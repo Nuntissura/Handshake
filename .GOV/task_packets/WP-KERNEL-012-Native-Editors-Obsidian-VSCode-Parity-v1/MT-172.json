@@ -16143,5 +16143,19 @@
     "decision": "At the writer's current data-operation result, classify only the SDK Internal database error whose raw message starts with the exact pinned identity-index violation header. Return a static typed StorageError::Conflict. Preserve the ordinary conversion for every unmatched error. Keep the existing unique index, bindings, transaction, receipt linkage, rollback and exact-scope lookup unchanged.",
     "privacy": "Keep protected payload or IDs outside the public message, receipts and diagnostics. Existing storage diagnostics only observe success/error status.",
     "proof": "Run the exact seven UserManual cases because they consume the changed writer. Carry forward the unchanged fresh BASE inspector proof. No new tests or broad binaries required."
+  },
+  "r172_18_manual_identity_conflict_candidate_20261128": {
+    "recorded_by": "ORCHESTRATOR (Codex), direct Git and exact writer-only diff, runner and process verification",
+    "recorded_on": "2026-11-28",
+    "basis": "#/r172_18_manual_identity_conflict_normalization_decision_20261128",
+    "candidate": "c993662d0ae181e2d362d488cc74abe748f26ff0",
+    "tree": "e37e54967042c727a76db954d62aa140c93dc2d2",
+    "changed_path": "src/backend/handshake_core/src/storage/surreal/user_manual_knowledge.rs",
+    "proof": {
+      "state": "Running",
+      "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r172-18-user-manual-identity-20261128/final-01",
+      "wrapper_sha256": "5869190953802bbe13f884b4e1a26c51baeafddab3bb51196a3e03301f721b45",
+      "scope": "Seven exact UserManual cases affected by the writer. Reuse the unchanged BASE inspector contract."
+    }
   }
 }
