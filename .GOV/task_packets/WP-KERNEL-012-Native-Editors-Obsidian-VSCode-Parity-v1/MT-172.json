@@ -16179,5 +16179,101 @@
       "state": "Running",
       "scope": "Only the existing seven UserManual cases. Relative output location and unique slot owner/wait identity changed. No product code change."
     }
+  },
+  "r172_18_manual_identity_confirmation_20261128": {
+    "recorded_by": "ORCHESTRATOR (Codex), direct monitored proof and independent artifact readback",
+    "recorded_on": "2026-11-28",
+    "basis": [
+      "#/r172_18_composed_fixture_proof_20261128",
+      "#/r172_18_manual_identity_collision_red_20261128",
+      "#/r172_18_manual_identity_final_interruption_20261128",
+      "R172-18 SC-10a"
+    ],
+    "candidate": "c993662d0ae181e2d362d488cc74abe748f26ff0",
+    "tree": "e37e54967042c727a76db954d62aa140c93dc2d2",
+    "source_delta": {
+      "parent": "3407237b7aa62046d1cc1563327bb9ad080447d6",
+      "only_path": "src/backend/handshake_core/src/storage/surreal/user_manual_knowledge.rs",
+      "finding": "The writer maps the named storage uniqueness conflict to a constant public conflict. The existing exact business-collision case passed with no private field disclosure, no losing receipt, the winner unchanged, and no losing-scope visibility. The other six pinned UserManual cases passed on the same candidate."
+    },
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r172-18-user-manual-identity-20261128/final-02",
+    "exact_case_counts": {
+      "selected": 7,
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0
+    },
+    "cases": [
+      {
+        "suite": "handshake_core::user_manual_knowledge_surreal_tests",
+        "name": "ambiguous_or_mismatched_citations_fail_closed_without_mutation_or_leakage",
+        "outcome": "passed"
+      },
+      {
+        "suite": "handshake_core::user_manual_knowledge_surreal_tests",
+        "name": "each_scope_dimension_mismatch_and_mixed_or_incomplete_scope_fail_closed",
+        "outcome": "passed"
+      },
+      {
+        "suite": "handshake_core::user_manual_knowledge_surreal_tests",
+        "name": "exact_scope_retry_and_predecessor_chain_survive_shutdown_and_reopen",
+        "outcome": "passed"
+      },
+      {
+        "suite": "handshake_core::user_manual_knowledge_surreal_tests",
+        "name": "mismatched_canonical_receipt_fails_closed_after_legitimate_entity_creation",
+        "outcome": "passed"
+      },
+      {
+        "suite": "handshake_core::user_manual_knowledge_surreal_tests",
+        "name": "orphan_receipt_blocks_entity_mutation_without_disclosure",
+        "outcome": "passed"
+      },
+      {
+        "suite": "handshake_core::user_manual_knowledge_surreal_tests",
+        "name": "same_workspace_manual_entity_collision_is_denied_without_disclosure",
+        "outcome": "passed"
+      },
+      {
+        "suite": "handshake_core::user_manual_knowledge_surreal_tests",
+        "name": "stale_predecessor_race_rejects_changed_and_identical_targets_without_mutation",
+        "outcome": "passed"
+      }
+    ],
+    "process": {
+      "admission": "r172-manual18-final-observed-02 2026-11-28T22:51:38.424168+00:00 pid=40016",
+      "started_utc": "2026-11-28T22:51:43.167572+00:00",
+      "completed_utc": "2026-11-28T23:39:04.208642+00:00",
+      "released_utc": "2026-11-28T23:39:08.190679+00:00",
+      "launcher_exit": 0,
+      "nextest_exit": 0,
+      "target_peak_bytes": 192966689342,
+      "minimum_sample_free_bytes": 91368665088,
+      "stop_reason": null,
+      "normal_slot_release_verified": true,
+      "compiler_census_after_release": "cargo.exe and rustc.exe absent"
+    },
+    "unchanged_inputs": {
+      "worktree_entries": 7873,
+      "raw_sha256": "35d6afa6ce65af7ab008a338708f2d559f00c5c2ff95751f72b09bddfb5921c4",
+      "index_sha256": "5dcb10b4af83f4a51981265f4e3d60ba7812817fa8d521c9b3089ccb12190326",
+      "only_untracked": ".gameplan-active"
+    },
+    "digests": {
+      "run.log": "a8fbff01979af7776bebde6ab79c569bf85e8e3ad2893e986881b2b9341d21ae",
+      "nextest/default/junit.xml": "e72afa906638da13baefe22db9f2429edb67ec38f38988b0857b47ba9d17ac4a",
+      "result.json": "df9f95636e6cb97dad6d8d286c02e3b73ae7d1c13ef123f926e6ff580f684a62",
+      "case-receipts.json": "89aef42bdc170b9cf5213e02623e7235f713ba5a1f2f6fedaaff1af48212caa0",
+      "focused-wrapper-result.json": "ae57846c42a40443a110a9bce9b15e2ac09ab18e075de9349b79b83073fc69aa",
+      "stage-inputs-before.json": "9610c77d3795f2d03bac79707ffcbc2d6f58e36d75f53e9be304c26687b3d67e",
+      "stage-inputs-after.json": "9610c77d3795f2d03bac79707ffcbc2d6f58e36d75f53e9be304c26687b3d67e",
+      "slot-acquired.json": "f95923d15fc8783fa5e6f9bb68bca2543c1c740f8dfe95ca41d86726fafa53ff",
+      "slot-released.json": "2158c81a21b8990531119a68caba1f4d7a2094b4933df8ae2d1d75e8a9780768",
+      "confirmation-scope.json": "630cdc59d7650f6e5d637626f1da4873b348db035eb6d19c832540f184dfe3e5",
+      "samples.jsonl": "34184a0e9a9004f4f475629c25009148006ad9689f31bfa071077b22dd2b990c",
+      "run_focused.py": "e8c44c41827f22748b4b4437e936dfd9399d95fd2d1f06d1fdf9fa2800d5ea58",
+      "run_r172_manual18_final.py": "ae9c9b8dc1b6cccaad4d8cd6e821d61fe2dfc6aef4af0503537de4d2fda5bba0"
+    },
+    "disposition": "R172-18 focused confirmation passed. The previously verified catalog and BASE-inspector evidence remains recorded separately. R172-19 G02 comes next. This record does not issue an independent MT or WP validator verdict."
   }
 }
