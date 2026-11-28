@@ -823,5 +823,37 @@
     "checkout_refresh": "create-assets before-use fetched the direct origin but stopped before fast-forward because overlapping local Kumihimo registry edits and untracked WP-KUM-024 paths would be overwritten. Existing work preserved. Direct GitHub HEAD and its tree were separately read. Asset checkout parity and host adoption remain unproven.",
     "decision": "Keep MT-218 owning the Handshake control timing and retarget policy while Kumihimo retains renderer progress and deadline. Do not create a second pane-animation scheduler or adopt a private unpublished interface. A repeated destination preserves an active timeline, while a reduced preference still settles it and drops any continuation demand.",
     "first_proof": "Before applying S1 product code, record the exact warm native host rebuild time, relinked test binaries, and relevant pre-move host test counts under AC218-9 and SA218-TESTS. No matching baseline exists in the current artifact root. Keep implementation in the assigned product worktree once the active build releases. S1 never edits app.rs or requires deferred x64 desktop proof."
+  },
+  "pre_s1_genuine_warm_baseline_routing_20261128": {
+    "recorded_by": "ORCHESTRATOR (Codex), GUI proof preparation and separate adversarial readback",
+    "recorded_on": "2026-11-28",
+    "basis": [
+      "#/closure_unit/materialized_acceptance/8",
+      "#/proof/checks/1",
+      "HBR-COMPART-002",
+      "WP_VALIDATOR_PROTOCOL.md#VPX-011",
+      "#/s1_asset_boundary_and_baseline_readback_20261128"
+    ],
+    "prepared_plan": {
+      "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-218/gui-pre-s1-baseline-prep-20261129/baseline-plan.json",
+      "sha256": "5eb9272d2c2e4da7554bb452a71aa73bb2d9fff141004d566dc13a3f73eb59c6",
+      "verified_source_case_counts": {
+        "lib": 82,
+        "test_layout_persistence": 2,
+        "test_navigation_bus": 1,
+        "test_settings_dialog": 2,
+        "test_app_host_mount": 6,
+        "total": 93
+      }
+    },
+    "decision": "Reject the plan's proposed mtime-only probe of app.rs. VPX-011 permits refreshing only paths changed by the committed candidate and expressly forbids touching an unchanged export file. Prime a real earlier revision at one owner-exclusive fixed export and observe the forward refresh to the frozen candidate on the same idle host, target and profile. Independently verify the exact dependency closure and export identities at admission.",
+    "transition": {
+      "warmup": "4f75baac636264b18bef8173ec5ba5382e584bb7",
+      "warmup_tree": "56462084bdc47f1373f06e75a40324d72d1314c5",
+      "candidate_at_readback": "c993662d0ae181e2d362d488cc74abe748f26ff0",
+      "candidate_tree": "e37e54967042c727a76db954d62aa140c93dc2d2",
+      "native_inputs": "The native host tree and selected source files agree. The two changed files in the identified local native manifest closure are palmistry_launch/src/lib.rs and palmistry_launch/tests/test_two_hosts_argv.rs; test-only module code moved to its integration-test file. Record this specific workload, not a layout-isolation claim. If the candidate advances, recalculate the smallest authentic compatible transition instead of applying this pair by assumption."
+    },
+    "gate": "The initial fixed-coordinate compile is warmup. Only actual observed native test executable relinks and compile time during the forward refresh count. A zero-relink observation leaves AC218-9 open. Run the retained tests headlessly on the approved private desktop, preserving the named runtime identities and counts for later comparison. No compile, test, GPU, export write or permission exception occurred for this decision. The real x64 proof remains pending."
   }
 }
