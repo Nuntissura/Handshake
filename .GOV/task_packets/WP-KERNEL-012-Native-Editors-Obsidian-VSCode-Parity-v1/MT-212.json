@@ -38596,5 +38596,28 @@
       "native x64 GPU, real IME, real screen reader"
     ],
     "routing": "E9-F1: 8003327ce adds 0.5 s per shutdown without settling anything; fix design goes to a GUI specialist with an adversarial pass, with a per-slot probe from the eval agent; E9-F2 back to diagnosis; egui runtime failures and the cwd-relative artifact path to owner routing (MT-017, MT-033, MT-034, MT-068, MT-069, MT-099)"
+  },
+  "ckc_current_routing_historical_pin_readback_20261128": {
+    "recorded_by": "ORCHESTRATOR (Codex), independent path, route and JSON-pointer comparison with dependency review",
+    "recorded_on": "2026-11-28",
+    "basis": [
+      "#/picotask_plan/original_contract_coverage",
+      "#/vulkan_direct_routing_20261125",
+      "packet.json#/shared_vulkan_routing_20261128"
+    ],
+    "counts": {
+      "original_paths": 302,
+      "current_routes": 92,
+      "ckc_anchors_checked_in_four_contracts": 22
+    },
+    "contract_set": [
+      "WP-CKC-posekit-overhaul/MT-009",
+      "WP-CKC-posekit-overhaul/MT-023",
+      "WP-CKC-posekit-overhaul/MT-056",
+      "WP-CKC-posekit-overhaul/MT-060"
+    ],
+    "current_readback": "All 22 current authority pointers reach the intended contract values and equal their pre-a70adf386 values. Every referenced pico has its current direct Vulkan route. Existing WP012, CKC and WP1 packet links resolve.",
+    "historical_proof": "Dependency reviewer checked the available committed history of each exact path and plain LF, CRLF and UTF-8 BOM variants. The four previously recorded digest differences remain unresolved. Current-path equality does not certify the original pinned bytes.",
+    "decision": "Use the verified current routing and preserve historical pins. Retain any separately required original-proof reconciliation under existing acceptance authority."
   }
 }
