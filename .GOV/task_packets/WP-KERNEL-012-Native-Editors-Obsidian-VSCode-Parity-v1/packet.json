@@ -15363,5 +15363,19 @@
     ],
     "execution": "One implementation picotask at a time. Use focused checks; deliberate blockers with a specialist and independent red-team agent and record the decision and reason. x64 proof is pending by Operator direction.",
     "preservation": "Retain historical claims, scope limits, blockers, independent acceptance, and pinned governance."
+  },
+  "shared_vulkan_routing_20261128": {
+    "source_ref": "packet.json#/operator_vulkan_gui_refactor_20261125",
+    "coverage_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/picotask_plan/original_contract_coverage",
+    "coverage_selector": {
+      "field": "source_domain",
+      "equals": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1"
+    },
+    "routing_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125",
+    "join": "Match the domain and exact canonical source contract path or source_mt. Resolve its picos in the Vulkan routing.",
+    "native_drawing_gate_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-213.json#/execution/start_precondition",
+    "native_drawing_gate_applies_to": "Affected native drawing and migration rows only. Use each individual disposition and dependencies.",
+    "verified_source_contract_count": 204,
+    "scope_effect": "Directory into the existing original contracts and picos. The dedicated Vulkan migration and diagnostics contracts keep their own authority, scopes, proofs and verdicts."
   }
 }
