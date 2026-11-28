@@ -1062,5 +1062,34 @@
       "#/motion_decision_20261126/decision"
     ],
     "effect": "Reference evidence for existing MT-200/MT-218 motion and Handpick parity. Existing timings, design, implementation authority and dependency gates carry forward."
+  },
+  "motion_first_slice_readback_20261128": {
+    "recorded_by": "ORCHESTRATOR (Codex), GUI specialist and independent source readback",
+    "recorded_on": "2026-11-28",
+    "basis": [
+      "#/motion_decision_20261126",
+      "#/motion_reference_readback_20261128",
+      "MT-218.json#/execution/first_coding_slice"
+    ],
+    "references": [
+      {
+        "source": "https://learn.microsoft.com/en-us/windows/apps/develop/motion/connected-animation",
+        "application": "Direct 150 ms deceleration corroborates the existing moved-pane orientation reference. Only the moved pane or tab strip follows motion."
+      },
+      {
+        "source": "https://www.w3.org/WAI/ARIA/apg/patterns/treeview/",
+        "application": "Keep Cabinet focus and selection distinct. Do not delay semantic and keyboard state for a visual transition."
+      },
+      {
+        "source": "https://www.w3.org/WAI/ARIA/apg/patterns/combobox/",
+        "application": "The dismissal and focus analogy supports preserving the Portal Handpick contract, including nested Escape, IME handling and editor focus return."
+      },
+      {
+        "source": "https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions.html",
+        "application": "Existing reduced-motion preference snaps to the committed outcome without another animation wake."
+      }
+    ],
+    "next_slice": "MT-218 S1 uses only the new workspace root, lock and standalone motion crate, with no app.rs edit. The app.rs release applies when extraction begins. S1 has no live desktop or asset-adoption dependency.",
+    "open_live_context": "Resolve the active-presenter D8 motion capture against the later quiet-window policy before a real animation run. Keep settled/reduced-motion capture and the private-desktop rule. Current readback grants no change of rule, timing, lifecycle or user scope."
   }
 }
