@@ -922,8 +922,13 @@ impl CanonicalNavigationFixture {
         let _ = server.await;
         assert_eq!(
             status,
-            reqwest::StatusCode::CREATED,
+            reqwest::StatusCode::OK,
             "document producer: {body}"
+        );
+        assert_eq!(
+            body.get("created").and_then(serde_json::Value::as_bool),
+            Some(true),
+            "document producer must create a fresh document"
         );
         let document_id = body["document"]["rich_document_id"]
             .as_str()

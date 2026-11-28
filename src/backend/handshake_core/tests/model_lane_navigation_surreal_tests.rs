@@ -286,7 +286,12 @@ impl NavigationFixture {
                 "content_json": {"type": "doc", "content": []}})).send().await.expect("real authenticated document producer");
         let status = response.status(); let body: serde_json::Value = response.json().await.expect("canonical document response");
         server.abort(); let _ = server.await;
-        assert_eq!(status, reqwest::StatusCode::CREATED, "document producer: {body}");
+        assert_eq!(status, reqwest::StatusCode::OK, "document producer: {body}");
+        assert_eq!(
+            body.get("created").and_then(serde_json::Value::as_bool),
+            Some(true),
+            "document producer must create a fresh document"
+        );
         let document_id = body["document"]["rich_document_id"].as_str().expect("actual document ID").to_owned();
         let scope = ResourceScope::new(OwnerAccountId::from_uuid(uuid::Uuid::parse_str(&account.account_id).expect("actual account")),
             ActorPrincipalId::from_uuid(uuid::Uuid::parse_str(&account.principal_id).expect("actual principal")))
