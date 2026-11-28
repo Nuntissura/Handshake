@@ -16275,5 +16275,102 @@
       "run_r172_manual18_final.py": "ae9c9b8dc1b6cccaad4d8cd6e821d61fe2dfc6aef4af0503537de4d2fda5bba0"
     },
     "disposition": "R172-18 focused confirmation passed. The previously verified catalog and BASE-inspector evidence remains recorded separately. R172-19 G02 comes next. This record does not issue an independent MT or WP validator verdict."
+  },
+  "r172_19_g02_document_fixture_status_red_20261128": {
+    "recorded_by": "ORCHESTRATOR (Codex), navigation specialist and independent adversarial PoV",
+    "recorded_on": "2026-11-28",
+    "basis": [
+      "#/rev172_plan_20261127",
+      "R172-19 SC-10b secondary-failure rule (plan.json:1090)",
+      "#/r172_18_manual_identity_confirmation_20261128",
+      "Master Spec v02.229 WP012-P2-AUTH-R2-001"
+    ],
+    "candidate": "c993662d0ae181e2d362d488cc74abe748f26ff0",
+    "tree": "e37e54967042c727a76db954d62aa140c93dc2d2",
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r172-19-navigation-20261128/g02-01",
+    "exact_case_counts": {
+      "selected": 5,
+      "passed": 0,
+      "failed": 5,
+      "skipped": 0
+    },
+    "cases": [
+      {
+        "suite": "handshake_core::model_lane_navigation_api_surreal_tests",
+        "name": "real_axum_navigation_and_recovery_are_exact_scoped_absent_shaped_and_non_mutating",
+        "outcome": "failure",
+        "setup_anchor": "src/backend/handshake_core/tests/model_lane_navigation_api_surreal_tests.rs:352"
+      },
+      {
+        "suite": "handshake_core::model_lane_navigation_api_tests",
+        "name": "model_lane_navigation_routes_return_run_lane_message_artifact_trace_and_recovery",
+        "outcome": "failure",
+        "setup_anchor": "src/backend/handshake_core/tests/model_lane_navigation_api_tests.rs:923"
+      },
+      {
+        "suite": "handshake_core::model_lane_navigation_api_tests",
+        "name": "model_lane_navigation_user_manual_registry_rows_match_runtime_routes",
+        "outcome": "failure",
+        "setup_anchor": "src/backend/handshake_core/tests/model_lane_navigation_api_tests.rs:923"
+      },
+      {
+        "suite": "handshake_core::model_lane_navigation_surreal_tests",
+        "name": "all_eight_navigation_surfaces_replay_after_same_namespace_restart",
+        "outcome": "failure",
+        "setup_anchor": "src/backend/handshake_core/tests/model_lane_navigation_surreal_tests.rs:289"
+      },
+      {
+        "suite": "handshake_core::model_lane_navigation_surreal_tests",
+        "name": "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+        "outcome": "failure",
+        "setup_anchor": "src/backend/handshake_core/tests/model_lane_navigation_surreal_tests.rs:289"
+      }
+    ],
+    "finding": "New triage group: all five stopped in the authenticated document setup. The real POST /knowledge/documents returned exact 200, created:true, a canonical document ID and save_receipt_event_id, and null receipt_error. The three helpers expected 201. The navigation assertions were not reached; this result does not establish navigation success or a different row-4 fix.",
+    "authority_readback": [
+      "api/knowledge_documents.rs:234-235,1093-1145 returns Json success (HTTP 200).",
+      "knowledge_documents_api_tests.rs:558-569,737-749 independently assert 200 for fresh and concurrent create.",
+      "handshake_document/src/operations.rs distinguishes created:true from title reuse; these request bodies omit the optional reuse flag.",
+      "The relevant product handler, operation and three fixture paths are unchanged between 57c6fcad4 and c993662d."
+    ],
+    "decision": "Dispatch one fresh backend coding actor for the three existing MT-172-owned test paths. Require StatusCode::OK and assert JSON created is boolean true next to it, preserving existing response document and scoped navigation checks. Scope is existing MT-172 test authority; the MT-172 lifecycle claim is untouched. No production status or schema edit. Rerun only the same five G02 cases. Five route binaries and two distinct controls wait for exact G02 green.",
+    "write_paths": [
+      "src/backend/handshake_core/tests/model_lane_navigation_api_surreal_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_navigation_api_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_navigation_surreal_tests.rs"
+    ],
+    "process": {
+      "build_slot_identity": "r172-19-g02-eval 2026-11-28T23:40:34.866738+00:00 pid=51984",
+      "started_utc": "2026-11-28T23:40:37.487694+00:00",
+      "completed_utc": "2026-11-28T23:47:31.934576+00:00",
+      "released_utc": "2026-11-28T23:47:35.486070+00:00",
+      "nextest_exit": 100,
+      "launcher_exit": 0,
+      "target_peak_bytes": 192897318911,
+      "minimum_sample_free_bytes": 90500165632,
+      "normal_slot_release_verified": true,
+      "compiler_census_after_release": "cargo.exe and rustc.exe absent"
+    },
+    "unchanged_inputs": {
+      "worktree_entries": 7873,
+      "raw_sha256": "35d6afa6ce65af7ab008a338708f2d559f00c5c2ff95751f72b09bddfb5921c4",
+      "index_sha256": "5dcb10b4af83f4a51981265f4e3d60ba7812817fa8d521c9b3089ccb12190326"
+    },
+    "digests": {
+      "run.log": "704795f3914c94a332644adca36b70d4499e0078901e21d1396975196e911cf7",
+      "nextest/default/junit.xml": "b64ec38d46f33fb53377c99863955d9a66e224655e4fa9f56149f604acc6542c",
+      "result.json": "8bd1af85da36baa671d4e6c24fe66b8a5d6649e713b75f65bda82e3c4e135f34",
+      "case-receipts.json": "2f24ad7ef0be2adf2ae5a4b7fd27f93c5ca707d6bda9276b49ed60f46040fb4c",
+      "focused-wrapper-result.json": "e0b173f5fab76762fb3d7f4364bde1ab010369e4082c2911480d86f25c2156e3",
+      "stage-inputs-before.json": "13732dfc7dc43b6aca3994669ea766746d86684a38c8351d4e341ee64921e9ad",
+      "stage-inputs-after.json": "13732dfc7dc43b6aca3994669ea766746d86684a38c8351d4e341ee64921e9ad",
+      "slot-acquired.json": "226fa8d99b125962d6b9e64558e82684ee054208fc1b3359f90c99fac30e00f3",
+      "slot-released.json": "ac52d3de5becbb937ddc506902cc3e3735dda0690a4b034817f231384f47f6d5",
+      "confirmation-scope.json": "37f445cd13940aad2912c46e88bb41407777d513437c2de30c921a9ee95d6003",
+      "samples.jsonl": "1f5d25c87e03258134658fc0802021d759549916429ff142a194593da26994e6",
+      "run_focused.py": "a9c1d347577cbf8cefc66191cd05307c7e3de7d4549bdc9f978a3338f87cfbc7",
+      "run_r172_navigation_g02.py": "c655ccebaf81d64f1df8f0d9407f691604876405c2db4c7bba55fa9fcb08b9b6"
+    },
+    "disposition": "Exact scoped RED. This is evidence and routing for the next remediation, with no change to an independent verdict."
   }
 }
