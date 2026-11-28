@@ -807,5 +807,21 @@
     "see": "MT-200.json#/motion_decision_20261126",
     "clock_rules_ref": "MT-200.json#/motion_decision_20261126/decision/mt218_clock_rules",
     "note": "the motion clock crate implements these rules"
+  },
+  "s1_asset_boundary_and_baseline_readback_20261128": {
+    "recorded_by": "ORCHESTRATOR (Codex), GUI asset specialist and separate adversarial readback",
+    "recorded_on": "2026-11-28",
+    "basis": [
+      "#/execution/first_coding_slice",
+      "#/proof/extra_build_proofs",
+      "MT-200.json#/motion_decision_20261126"
+    ],
+    "observed_asset_origin": "8eadc5b57dc20d96bf29340f835505ad8ff7cbc8",
+    "asset_source": "Kumihimo/product/kumihimo-vulkan/src/decorative_transition.rs",
+    "asset_source_sha256": "8694e82e2671b0cb9928b24a3ee6ddcb554317c5373e8af96a05a9e745e439bb",
+    "asset_boundary": "Published WP-KUM-024 private presenter transition supplies normalized progress and a presentation deadline for committed content. It has no exported crate API or host control retarget/reversal interface. Its presenter remains separate. The separate Studio motion API is authored timeline evaluation and is not a UI input-state seam.",
+    "checkout_refresh": "create-assets before-use fetched the direct origin but stopped before fast-forward because overlapping local Kumihimo registry edits and untracked WP-KUM-024 paths would be overwritten. Existing work preserved. Direct GitHub HEAD and its tree were separately read. Asset checkout parity and host adoption remain unproven.",
+    "decision": "Keep MT-218 owning the Handshake control timing and retarget policy while Kumihimo retains renderer progress and deadline. Do not create a second pane-animation scheduler or adopt a private unpublished interface. A repeated destination preserves an active timeline, while a reduced preference still settles it and drops any continuation demand.",
+    "first_proof": "Before applying S1 product code, record the exact warm native host rebuild time, relinked test binaries, and relevant pre-move host test counts under AC218-9 and SA218-TESTS. No matching baseline exists in the current artifact root. Keep implementation in the assigned product worktree once the active build releases. S1 never edits app.rs or requires deferred x64 desktop proof."
   }
 }

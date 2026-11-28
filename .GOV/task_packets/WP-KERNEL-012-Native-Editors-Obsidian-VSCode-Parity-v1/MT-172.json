@@ -16157,5 +16157,27 @@
       "wrapper_sha256": "5869190953802bbe13f884b4e1a26c51baeafddab3bb51196a3e03301f721b45",
       "scope": "Seven exact UserManual cases affected by the writer. Reuse the unchanged BASE inspector contract."
     }
+  },
+  "r172_18_manual_identity_final_interruption_20261128": {
+    "recorded_by": "ORCHESTRATOR (Codex), live process and exact temporary lock readback",
+    "recorded_on": "2026-11-28",
+    "basis": "#/r172_18_manual_identity_conflict_candidate_20261128",
+    "candidate": "c993662d0ae181e2d362d488cc74abe748f26ff0",
+    "tree": "e37e54967042c727a76db954d62aa140c93dc2d2",
+    "first_attempt": {
+      "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r172-18-user-manual-identity-20261128/final-01",
+      "observation": "The evaluator reported an automated safety interruption. Owned wrapper and compiler were initially still live, then all recorded process identities disappeared. No JUnit, result, unchanged-input receipt or normal release exists. No selected runtime verdict observed.",
+      "run_log_sha256": "224e23f96a38990e20a83815cd7d0cd3b8a568cb1d7ba68f26f6a2f29de64797",
+      "orchestrator_stale_slot_release_sha256": "26224eff8a949f5ee8a7ac11bdabc30b6a77938b51573d2e7be484475d9361ee"
+    },
+    "decision": "Release this exact abandoned temporary slot after repeated compiler and PID census. Run the existing ordinary product integration proof on the identical candidate once in a new artifact folder under direct orchestration supervision. Preserve the first run and avoid expanding the test set.",
+    "recovery": {
+      "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r172-18-user-manual-identity-20261128/final-02",
+      "wrapper_sha256": "ae9c9b8dc1b6cccaad4d8cd6e821d61fe2dfc6aef4af0503537de4d2fda5bba0",
+      "runner_sha256": "e8c44c41827f22748b4b4437e936dfd9399d95fd2d1f06d1fdf9fa2800d5ea58",
+      "session_id": 85496,
+      "state": "Running",
+      "scope": "Only the existing seven UserManual cases. Relative output location and unique slot owner/wait identity changed. No product code change."
+    }
   }
 }
