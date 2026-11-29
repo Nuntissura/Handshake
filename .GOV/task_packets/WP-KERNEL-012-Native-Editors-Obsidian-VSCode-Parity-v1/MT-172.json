@@ -19240,5 +19240,84 @@
       "MT-174/kb-phase02/target/debug/.fingerprint/handshake_core-6548016359010512/test-lib-handshake_core": "989d5bc151a757759e231d5996733b3b978361ec13225b296b6eddb9082d1b1a",
       "MT-174/kb-phase02/target/debug/.fingerprint/handshake_core-6548016359010512/test-lib-handshake_core.json": "dc8b465cd31f657fb86d7b3300ab496470685a6245d760052b55823198cf2a4d"
     }
+  },
+  "r172_16_revision171_base_final_reopen_confirmed_20261129": {
+    "status": "R172_16_EXACT_REVISION171_BASE_FINAL_UPGRADE_REOPEN_CONFIRMED",
+    "basis": [
+      "#/r172_16_revision171_prebuilt_console_confirmation_admission_20261129",
+      "#/r172_16_revision171_exact_test_pass_wrapper_inconclusive_20261129"
+    ],
+    "product": {
+      "commit": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+      "tree": "74c487b7d11095c3823e81c4eec6e6e387bd1381"
+    },
+    "architecture": {
+      "host": "Windows ARM64",
+      "test_binary": "Windows x64 PE32+"
+    },
+    "validation": {
+      "outer_exit": 0,
+      "test_exit": 0,
+      "case": "storage::surreal::schema::tests::revision_171_upgrade_and_reopen_preserves_base_and_final",
+      "elapsed_seconds": 54.06,
+      "selected": 1,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "filtered": 2606,
+      "cargo_builds": 0,
+      "unchanged_inputs": true,
+      "image_sha256": "77469219480c273b9ad2a455632ea576e4ff8b65551213fd6c2293edc8b6c3c6"
+    },
+    "ownership": {
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "roles": {
+        "61144": "exact_libtest",
+        "38872": "pinned_system32_console"
+      },
+      "closed_handles": 2,
+      "termination_attempts": 0,
+      "slot_released": true,
+      "waiter_absent": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-16-r171-reopen-03/result.json",
+        "sha256": "f1c23b17d8396b8fa44f7a7a9460aad1fc4a33b494c3d132b3f2250387aae7b2"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-16-r171-reopen-03/preflight.json",
+        "sha256": "94a0973dfd468c0bcc2d2c48cf1d7e63f1908666374ea056a7bab7113f9a3bd4"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-16-r171-reopen-03/launch.json",
+        "sha256": "e2918ce9678fc4f30425985e143db5620161f2d8ad594e875eb93bc906039634"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-16-r171-reopen-03/slot-released.json",
+        "sha256": "4807a0791c7f8bb58245d8c5d79be3460d6db8159942fa925205a5f128d25b85"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-16-r171-reopen-03/libtest.stdout",
+        "sha256": "c11c986a84b8a25eacb5e353be29885eb2a9cc7afa64926855c3ae1cf081fc9c"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-16-r171-reopen-03/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-16-r171-reopen-03/owned-job-samples.jsonl",
+        "sha256": "6619eaa30d6c5cae4e4c2f6b0dddd5eb091c541481ace41db3d6ef9d45bea272"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-16-r171-reopen-03/job-retained-handles.jsonl",
+        "sha256": "0cde2405d2821bc4adeaa1b6e44e6df490223f7b9f84392a8bf53c653fbb425a"
+      }
+    },
+    "disposition": "The exact current revision-171 on-disk BASE and FINAL upgrade, mixed-catalog rejection, data retention and reopen case is confirmed. Other R172-16 affected cases, G02, MT-172 and physical x64 proof remain open."
   }
 }
