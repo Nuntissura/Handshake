@@ -18370,5 +18370,67 @@
       "MT-174/kb-phase02/primary-durable-capture-20261021-01/schema166-b-stack32m-host-profile-01.json": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e"
     },
     "entrypoint_sha256": "a51f454cee7363e89e9c02df3a0cef2754e28cdec0b91053452f1216f33fab2d"
+  },
+  "r172_19_ordinary_g02_crdt_document_stack_overflow_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and fresh independent ordinary G02 evaluator",
+    "status": "ORDINARY_G02_RED_WINDOWS_X64_TEST_THREAD_STACK_OVERFLOW",
+    "admission_ref": "#/r172_19_ordinary_g02_crdt_document_live_admission_20261129",
+    "admission_governance": "2e56f6bbbc02c5224eb56c53204b64141fb25b31",
+    "product": {
+      "commit": "c3a75c0fb2c8761bc9b0a1baa42c4b51b8fad181",
+      "tree": "012bcfa90486acddbb640d1ae7b6d7bbcca5821a",
+      "target": "x86_64-pc-windows-msvc",
+      "host": "ARM64 Windows"
+    },
+    "result": {
+      "artifact_ref": "MT-172/r172-19-navigation-20261128/g02-crdt-document-live-01",
+      "case": "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+      "suite": "handshake_core::model_lane_navigation_surreal_tests",
+      "executed": 1,
+      "passed": 0,
+      "failed": 1,
+      "errors": 0,
+      "selected_skipped": 0,
+      "seconds": 68.782,
+      "nextest_exit": 100,
+      "started_utc": "2026-11-29T13:21:34.256519+00:00",
+      "completed_utc": "2026-11-29T14:01:21.064218+00:00",
+      "released_utc": "2026-11-29T14:01:25.646602+00:00",
+      "target_bytes_peak": 193857037825,
+      "binary": {
+        "path": "MT-174/kb-phase02/target/debug/deps/model_lane_navigation_surreal_tests-035dd882bfaf04b4.exe",
+        "sha256": "d696ee5dd2b9438226c60f2c096649b02580527b660b6ba28a92a78e37f831bf",
+        "pe": "8664",
+        "bytes": 219993088
+      },
+      "artifact_sha256": {
+        "result.json": "738f35f23da4e39d41ba1330a4af50c4454aacc256333e642713ec16cec46ac4",
+        "run.log": "9c205ff2514529349e52f0b00c22108dfe0e379b888e31ab65fc9cdb1e076a08",
+        "nextest/default/junit.xml": "15dfa326c2c5e2e58d8ba1a86024a3cefe770dd2a4618fd7a4f14ac9a2b6ef85",
+        "stage-inputs-before.json": "6b41e4652cd6b2a35d1b8a5d5bd98b34dbb527312bd46f4ae2ccb1da497888ed",
+        "stage-inputs-after.json": "6b41e4652cd6b2a35d1b8a5d5bd98b34dbb527312bd46f4ae2ccb1da497888ed",
+        "slot-released.json": "10c3343737ddfac87389aab0452e18b50f6936d89a4b4a21398da98fb105eda5"
+      }
+    },
+    "observed_failure": {
+      "code": "0xc00000fd",
+      "class": "Windows native stack overflow",
+      "log_lines": "5083–5104",
+      "compiled": "38m 12s",
+      "scope": "The selected named test thread aborted and the ordinary log/JUnit provide no SurrealDB assertion location."
+    },
+    "outputs": {
+      "backend_app": {
+        "path": "MT-174/kb-phase02/target/debug/handshake_core.exe",
+        "sha256": "3f629099ac1bae2cb3279c950b58797599969afb1cbb24b4569a9f3e8bd3adbf",
+        "pe_machine": "8664",
+        "provenance": "MT-099/mounted-notes-surreal-20261129/core-x64-build-provenance-c3a75c0f.json",
+        "provenance_sha256": "d828919023b30312f05d217e422df6dc58ffeb9b735a2a7240e027f4449fed49"
+      }
+    },
+    "slot_and_input_proof": "Owned slot, its unique waiter and compiler/test processes drained. Stage input receipts match byte for byte and exact published product agrees with local and tracking. The separately governed Notes and GUI records appended during the build did not change MT-172 or the admitted entrypoint.",
+    "next": "Identify the exact crash boundary using retained evidence and one bounded diagnostic if needed. Reuse the verified compiled x64 test image. Avoid an unchanged retry. Keep all ordinary acceptance pending until the required assertions run.",
+    "lifecycle_effect": "Red evidence only; R172-19 and MT-172 remain open."
   }
 }
