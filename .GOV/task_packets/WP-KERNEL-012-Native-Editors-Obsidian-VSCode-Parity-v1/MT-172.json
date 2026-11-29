@@ -18828,5 +18828,29 @@
       "path": "MT-172/r172-19-navigation-20261128/g02-corrected-live-01/retained-executables.json",
       "sha256": "801b3f99dcd381781d76b72b0a1a4b4d4231315163675af5b469d434a2add1a1"
     }
+  },
+  "r172_19_g02_corrected_dispatch_review_rejected_20261129": {
+    "recorded_utc": "2026-11-29T17:02:45.173690+00:00",
+    "status": "CORRECTED_G02_EXECUTION_NOT_STARTED_AUTOMATIC_REVIEW_REJECTED_EVALUATOR",
+    "basis": "#/r172_19_ordinary_g02_corrected_live_admission_20261129",
+    "candidate": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+    "tree": "0e00fe9c5bb163beb265af57fee8fdf7c24aff37",
+    "governance_admission_commit": "50578743d92a925170ae39eb28f6e857feacc0cd",
+    "preflight": "Canonical published selector readback passed for one case with exact stack/config and retained copies.",
+    "dispatch": "The evaluator turn was rejected by automatic review for possible cybersecurity risk. No compiler or test launch, no build-slot or waiter, and no runtime artifacts are present.",
+    "counts": {
+      "cargo_builds": 0,
+      "runtime_cases": 0
+    },
+    "prior_retained_proof_result_sha256": "590ddc4c60157299b525efd8e0db778ed5dfe08c8c839dffb6c6c9046cd5b9f1",
+    "actual_phase_files": [
+      "admission-pinned-record.json",
+      "admission-record.json",
+      "retained-core-x64-3cd537cc.exe",
+      "retained-executables.json",
+      "retained-g02-x64-c3a75c0f.exe",
+      "run-g02.py"
+    ],
+    "disposition": "Keep corrected G02 and MT-172 runtime evidence open. Continue the independent mounted Notes remediation."
   }
 }
