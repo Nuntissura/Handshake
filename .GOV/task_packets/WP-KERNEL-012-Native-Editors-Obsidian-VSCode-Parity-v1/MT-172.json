@@ -17959,5 +17959,56 @@
     },
     "execution": "Windows x64 Rust 1.97.1 on ARM64 host, exact ordinary locked/offline integration setup with one job. Keep case and placement from the successful predecessor compilation and strict runtime gate. Independent evaluator dispatch and slot census establish attribution, and the old inner string is template metadata.",
     "disposition": "Confirm only the observed G02 denial case at the repaired fixture candidate. Keep the four other G02 cases, routed writer tests and each affected migration/reopen or MT proof pending. Physical x64 remains operator-deferred."
+  },
+  "r172_19_ordinary_g02_crdt_event_ledger_red_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and independent ordinary evaluator, exact nested exit, JUnit and source/log readback",
+    "status": "ORDINARY_G02_RED_AT_CRDT_EVENT_LEDGER_REFERENCE",
+    "admission_ref": "#/r172_19_ordinary_g02_crdt_schema_live_admission_20261129",
+    "governance_admission": "1f187c7dae3e95f2c710da6ac04f3449681f90a4",
+    "candidate": "c15951df41da4b51a79e6b61162dfc92dca4e07a",
+    "tree": "75966272d1e6d3a94f7809b9fc0a550a5e6f4296",
+    "target": "x86_64-pc-windows-msvc",
+    "host": "ARM64 Windows",
+    "exact_case": {
+      "suite": "handshake_core::model_lane_navigation_surreal_tests",
+      "name": "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+      "executed": 1,
+      "passed": 0,
+      "failed": 1,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 74.804
+    },
+    "nextest_exit": 100,
+    "started_utc": "2026-11-29T11:50:37.952799Z",
+    "completed_utc": "2026-11-29T12:41:32.777244Z",
+    "failure": {
+      "location": "src/backend/handshake_core/tests/model_lane_navigation_surreal_tests.rs:360:34",
+      "stage": "First CRDT update's ordinary Surreal transaction",
+      "table": "kernel_crdt_updates",
+      "field": "event_ledger_event_id",
+      "linked_table": "kernel_event_ledger",
+      "observed": "The assigned receipt record reference failed the required record::exists($value) assertion.",
+      "source_observation": "The authenticated fixture advances past its prior Rust schema ID failure, through the canonical pre-update validation, into the provider's linked receipt and update statement sequence. The exact navigation assertions remain unexecuted."
+    },
+    "resources": {
+      "slot_owner": "r172-19-g02-crdt-schema-confirm-01",
+      "released_utc": "2026-11-29T12:41:37.305311Z",
+      "owner_and_waiter_absent": true,
+      "final_compiler_census_clear": true,
+      "observed_peak_target_bytes": 193856903012,
+      "stage_inputs_equal": true
+    },
+    "artifact_ref": "MT-172/r172-19-navigation-20261128/g02-crdt-schema-confirm-01",
+    "artifact_sha256": {
+      "run.log": "f938e7ec9c84a6776509a9a4b7aa5a37c0554b65816779a8cf3c8e5bc28fcfc0",
+      "nextest/default/junit.xml": "530a8c37ddf48c1b70e17fcef2a802e54fe16527d11fd0579b7139cfb6d713f6",
+      "result.json": "f8476f97a319c7c1a679a70e6c640e4be1ce4677949a33f5d3ee76ef03d7389f",
+      "slot-released.json": "b8364896f84fdbd63f5f772e0b56f1de51e29b4c5e1e0d2c7391e76e37f7d03d",
+      "stage-inputs-before.json": "569782f74e2a148c2c3615110fdb1a52d7d871626946a92c30e65a1587d0522b",
+      "stage-inputs-after.json": "569782f74e2a148c2c3615110fdb1a52d7d871626946a92c30e65a1587d0522b"
+    },
+    "disposition": "The exact precursor fixture correction advanced through the previous Rust validation. Open a separate precise receipt/authority triage and retain the referential guard, existing qualified pins and ordinary G02 acceptance. No unchanged rerun."
   }
 }
