@@ -17183,5 +17183,79 @@
     },
     "reuse_basis": "Both schema.rs and schema.surql changed since the recorded positive candidates. The LaneCreate product commit itself touches four Surreal schema files. Evidence reuse is assertion and input specific.",
     "lifecycle_effect": "Historical focused statuses recorded. Existing MT state and ownership retained with no independent validator verdict."
+  },
+  "r172_19_lanecreate_catalog_less_debug_oom_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with independent evaluator and Windows resource-event readback",
+    "status": "SECOND_COMPILE_OOM_ZERO_CASES",
+    "admission_ref": "#/r172_19_lanecreate_catalog_calibration_less_debug_admission_20261129",
+    "candidate": "fd663fd7a18abe5b18a0bcb5a648b33ccbe39a8d",
+    "tree": "b682ee1cef8acdb9a5409590bbeeb61ff1594565",
+    "target": "x86_64-pc-windows-msvc",
+    "host": "ARM64 Windows",
+    "started_utc": "2026-11-29T09:35:59.603894Z",
+    "completed_utc": "2026-11-29T09:56:20.122595Z",
+    "slot_released_utc": "2026-11-29T09:56:26.609653Z",
+    "counts": {
+      "executed": 0,
+      "raw_base": 0,
+      "raw_final": 0
+    },
+    "junit": null,
+    "exit_codes": {
+      "nextest": 101,
+      "wrapper": 101,
+      "rustc": "0xc0000409"
+    },
+    "actual_compiler": {
+      "compiled_packages": [
+        "handshake_core"
+      ],
+      "same_x64_test_command_with_debug_omitted_and_retained_surreal_rlib": true,
+      "sampled_exact_lineage": [
+        53316,
+        15628,
+        59372
+      ],
+      "valid_samples": 50,
+      "post_exit_samples": 1,
+      "unattributed": 0,
+      "unreadable": 0,
+      "peak_sampled_compiler_private_bytes": 24317136896,
+      "peak_sampled_system_commit_bytes": 66750607360,
+      "min_sampled_headroom_bytes": 1439129600
+    },
+    "windows_resource_event": {
+      "record_id": 44099,
+      "provider": "Microsoft-Windows-Resource-Exhaustion-Detector",
+      "event_id": 2004,
+      "diagnosis_utc": "2026-11-29T09:55:59.8853705Z",
+      "commit_charge_bytes": 68176379904,
+      "commit_limit_bytes": 68191776768,
+      "headroom_bytes": 15396864,
+      "compiler_pid": 53316,
+      "compiler_creation_utc": "2026-11-29T09:36:09.6389594Z",
+      "compiler_commit_charge_bytes": 24406106112,
+      "meaning": "Windows system-wide observation between live samples, without per-compiler instantaneous peak."
+    },
+    "disk": {
+      "periodic_peak_target_bytes": 193624659443,
+      "final_apparent_target_bytes": 193625638349,
+      "guard_target_bytes": 209000000000,
+      "stopped_by_guard": false
+    },
+    "stage_inputs_unchanged": true,
+    "requirement_state": "Keep both catalog pins, R172-19 and its ordinary G02 open. No current catalog assertion executed.",
+    "artifact_ref": "MT-172/r172-19-navigation-20261128/g02-lanecreate-pin-calibration-02",
+    "artifact_sha256": {
+      "run.log": "0a35546ee53d95a79987a86b8816bf5816aa3d702d9773643f0cc66b1e83860d",
+      "result.json": "a867bba31ac57debd420234f8fd36dc950f34144d1f5b1806f0ecb8ecb2ec1fe",
+      "samples.jsonl": "f5c7fc4291d35f53745be4322a7e1d16d7322685132eda25aa358deb9be44a36",
+      "focused-wrapper-result.json": "8091eaee49960e1ab07245d9968d5ac84a20a1fd1c07ee68ff0d3cc672de1497",
+      "slot-released.json": "01573e2dbd3cb280837b71853084e947b4de68b2fb63f2f9799fa7c1181544dc",
+      "stage-inputs-before.json": "d41704c2cb3dc6f2b1e045f654243f410d2ed80217433bcb88d38b5e2fefd5fd",
+      "stage-inputs-after.json": "d41704c2cb3dc6f2b1e045f654243f410d2ed80217433bcb88d38b5e2fefd5fd"
+    },
+    "decision": "End this full-test compiler approach after the same memory failure with two different exact package profiles. Prepare a separately versioned cached-engine x64 diagnostic. Require full canonical comparison with all 656 raw scopes from the actual prior product run before measurement, exact independently validated candidate Git source and query bytes, dependency and native link identity, duplicate typed reads, exact allowed catalog differences, and no watcher credential values. A separate qualification decision is required before any new pins and the product proofs remain required."
   }
 }
