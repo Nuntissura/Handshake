@@ -1128,5 +1128,48 @@
     },
     "diagnosis": "The last sample had one unattributable job member. The immediately prior sample saw the PID as powershell.exe; its final image read failed while an immediate job membership snapshot still listed it. Old samples cannot prove the target image or exit at the failed observation. The existing audit failed closed, drained its own entire job and released the slot.",
     "decision": "Take one new runtime-only path with the exact verified, unchanged compiled test executable and prior single passing dependency case. Keep the pinned shared MT-218 helper untouched. A separate external S2 adapter may make tightly bounded fresh job membership and live image observations when the ordinary sample cannot resolve an image. Preserve the union of sampled job PIDs for operator ownership checks and the raw retry evidence. Confirm absence from the same complete job snapshot or exact live image attribution; any persistent unknown, image conflict, forbidden image or changed operator condition fails closed. Preserve both fresh power checks, 15-second Vulkan verification, private desktop, owned job and independent drain before release. No Cargo rebuild, no prior proof overwrite, and real x64 desktop stays pending."
+  },
+  "s2_private_process_exit_triage_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), S2 evaluator, Windows specialist and adversarial review",
+    "basis": [
+      "#/s2_private_attribution_triage_20261129"
+    ],
+    "candidate": "e0830594e0a639f1c912512adbc7d96f5207de1c",
+    "tree": "9cf4c5dd5d1ca58e619acec0562775ad1134aad4",
+    "prior_runtime_retry": {
+      "digests": {
+        "retry.py": "262780d798a459f91326af00415b13f1b9f01dd5d8a85a972ff245d46b34aa94",
+        "admission.json": "4c9651b38146ebf432099aa35e239d96ebd3d5304d8245583b8fa50c83f11709",
+        "slot-released.json": "ce01667974ce9c0d2574a373ff19ed0d7144c87b4aac007172b9959bc36bc925",
+        "runtime/runtime-result.json": "930eb31b7cc14f613e371265744c6f275d7e6d414eda0ccb25946c5a66222e38",
+        "runtime/operator-samples.jsonl": "db20f2b2f40691867d789efe0a3873784c51a4141d7e112993ebe5e331e22410",
+        "runtime/operator-z-order-changes.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "runtime/job-attribution.jsonl": "6c1474fd665d4b60161f708b4a055557a9e8cb83447c5e454335caa5d8e748a0",
+        "runtime/power-before-vulkan.stdout": "9e031c2c7aac9be44965e054afd6e7a2a1740612a72e5c08ac2493f9bac3f658",
+        "private.json": "a719717e2fbf88b8ab6330a49a99501349216be4deb75aff3e35fd81bceda1c5"
+      },
+      "samples": 28,
+      "retry_snapshots": 2,
+      "first_unknown_unresolved": true,
+      "second_membership_absent": true,
+      "elapsed_ms": [
+        16,
+        16
+      ],
+      "gpu_executed": false,
+      "owned_job_remaining": 0,
+      "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-213/s2-private-eval-retry-20261129",
+      "operator_changes": 0,
+      "dependency_case": "Prior exact 1/1 remains valid; no recompile or rerun.",
+      "status": "INCONCLUSIVE before either Vulkan completion or GPU case. Private job and slot drained."
+    },
+    "diagnosis": "The first retry still found the original process without an image. The next complete job query omitted that PID and independently attributed newly started vulkaninfo. Requiring a sleep before the next complete query consumed the 30 ms attribution window. A second omission was never measured. Reaching the first omission does not prove the old PID has a stable terminal state.",
+    "decision": "Change the attribution mechanism for one new external runtime-only proof. Capture exact job-member process objects using query plus synchronize access where available, then accept a signaled zero-wait terminal result only if the same handle is verified to belong to the same owned job. If the handle cannot produce a terminal result, a first confirmed omission triggers an immediate second complete same-job membership read, with no timer wait between them. Keep bounded count, measured duration, every observed PID for existing OS window veto, raw decision record and fail-closed on unexplained live process, conflict, foreground/clipboard/Z-order changes, incomplete membership or unsafe drain. Preserve untouched old evidence and actual latest wake, private 15-second Vulkan and one exact qualifying GPU test. No Cargo and no real x64 desktop claim.",
+    "primary_sources": [
+      "https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_process_id_list",
+      "https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-waitforsingleobject",
+      "https://learn.microsoft.com/en-us/windows/win32/procthread/terminating-a-process"
+    ]
   }
 }
