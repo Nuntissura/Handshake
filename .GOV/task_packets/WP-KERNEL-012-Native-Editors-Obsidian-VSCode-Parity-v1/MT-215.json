@@ -1786,5 +1786,41 @@
       "Locate the existing in-product UserManual entry and authorized owner for any changed diagnostic behavior, preserving its current scope. If the existing write scope cannot update that entry in the same change, request exact routing or scope and leave event switch blocked. Pending doc and live tier proof never imply PASS."
     ],
     "status_effect": "None on MT-215 S8, the original AC215-10 proof, or existing settled verdicts. Review MT-081/MT-095 input intersection on actual candidate under the WP pin. No cycle because MT-223 has no dependency on MT-215; its six metadata compatibility reads are against existing inputs."
+  },
+  "native_recorder_source_routing_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with independent specialist and adversarial source checks",
+    "candidate": "fd663fd7a18abe5b18a0bcb5a648b33ccbe39a8d",
+    "basis": [
+      "MT-220.json#/s2_internal_diagnostics_migration_map_20261129",
+      "MT-082.json AC-002-1 through AC-002-5",
+      "MT-199.json AC199-11",
+      "MT-214.json S7",
+      "MT-215.json AC215-10/11",
+      "packet.json#/swarm_production_20261014/coordination/internal_diagnostics_crate_extraction_20261015"
+    ],
+    "decision": "Stage a behavior-preserving extraction of typed recording in MT-082 before native adoption. Reuse the existing host-only handshake_internal_diagnostics package if its exact amended dependency graph and Primary custody are verified. Move bounded typed event recording, snapshot, drop accounting and the one guard shared with signed behavior observations. Keep legacy session, installation and heartbeat calls in their current adapter; retain one ring writer.",
+    "rejected_approaches": [
+      {
+        "approach": "Whole recorder move",
+        "evidence": "The shell path-dependency scan in shell/tests/source_scan.rs:415 and :540–548 reads raw Rust source. It rejects heartbeat writes outside ui_heartbeat even when unreachable by feature selection. Legacy recorder.rs:171 and :174 contain two such writes, and legacy heartbeat proof requires that adapter."
+      },
+      {
+        "approach": "Reuse the existing recorder directly in the heartbeat callback",
+        "evidence": "The recorder takes buffer.lock() at :121. ui_heartbeat present-stall handling happens before its next wake. Using the locked recorder on that callback changes the hot-path guarantee."
+      },
+      {
+        "approach": "Substitute the JSON diagnostics service or a second shared recorder",
+        "evidence": "The toolkit-free package currently exposes value types/watchdog. The native JSON diagnostics service has distinct state from the MT-082 typed ring and snapshot. A duplicate recorder or duplicate ring would lose same-event and one-writer proof."
+      }
+    ],
+    "prerequisites_for_first_source_slice": [
+      "Exact MT-082 amendment for the shared manifest and event module, old native facade, existing MT-082 proof retarget preserving its facade and payload assertions, and only actual affected manifests and locks under Primary.",
+      "Amend the original host-only package allocation's no-ring-edge clause for the narrow typed event use only after dependency check. Preserve host-only layer and no native/egui reverse edge.",
+      "Serialize source custody with the existing overlapping MT-175 recorder scope and MT-199 frozen-host namespace. The legacy bridge preserves existing behavior under the AC199-11 freeze.",
+      "Wait for release of the current revision 172 build slot and workspace input freeze before source edits."
+    ],
+    "first_adopter": "In MT-214 route the existing settled shutdown event after heartbeat returns the sole writer. Require this exact event in the local snapshot and matching nonce-bound V2 reader. Preserve ring_marked false on absence or rejection and watcher-ack behavior. Standalone Palmistry already reads the matching signed V2 path/nonce. Native startup, Settings (MT-087) and physical x64 P8 retain their own proof requirements.",
+    "status_effect": "Design routing. Preserve current writer, claim, allowed paths, source and verdict."
   }
 }
