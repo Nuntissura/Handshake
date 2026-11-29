@@ -22388,5 +22388,77 @@
       "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
       "MT-172/argus-ledger-libtest-link-01/admission-record.json": "9cfefe4a4252d4df83ce94a3fe2f7f3c2eab92ce1b9fd251bb51e87009e69ebf"
     }
+  },
+  "r172_16_current_catalog_replay_pass_20261129": {
+    "status": "R172_16_EXACT_DETERMINISTIC_AND_FRESH_CURRENT_SCHEMA_CATALOGS_PASS",
+    "basis": "#/r172_16_current_catalog_replay_admission_20261129",
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "validation": {
+      "cases": [
+        "storage::surreal::schema::tests::mt109_authority_catalog_pins_are_deterministic",
+        "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog"
+      ],
+      "outer_exit": 0,
+      "libtest_exit": 0,
+      "elapsed_seconds": 40.21,
+      "selected": 2,
+      "passed": 2,
+      "failed": 0,
+      "filtered": 2605,
+      "cargo_builds": 0,
+      "target": "Windows x64",
+      "host": "Windows ARM64",
+      "sha256": "26528eed174f2a63251ddd2146979406f10049a6952ddba381d2024d2c3351be",
+      "inputs_unchanged": true
+    },
+    "ownership": {
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "closed_handles": 2,
+      "termination_attempts": 0,
+      "slot_released": true,
+      "waiter_absent": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-16-current-catalog-01/result.json",
+        "sha256": "bf75a947c82ceea6470c5c6b828b93a7a223070a21f8817a526d93cbdc0bf47e"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-16-current-catalog-01/preflight.json",
+        "sha256": "512ae36018225253ae8691600133cebf42911f76885a5fb9f75a173b7ca57a85"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-16-current-catalog-01/launch.json",
+        "sha256": "1535b0675a1ebce76a28f963c91fd4d4eb982a426949b279fe94313832acd266"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-16-current-catalog-01/slot-released.json",
+        "sha256": "4cfa604c9bab50d8cdb69a95b95ac811858987793011e1a1f34bd56b40c483ab"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-16-current-catalog-01/libtest.stdout",
+        "sha256": "c1ae623f33e76f96b297844c5b3d899f324114f87bb7ed390e78e93469c7a642"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-16-current-catalog-01/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-16-current-catalog-01/owned-job-samples.jsonl",
+        "sha256": "ac0fb6d562ca07fd7f44316d0770f2c1e4aa38401305053d6134d2883b6f1dc3"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-16-current-catalog-01/job-retained-handles.jsonl",
+        "sha256": "8cfaf00041f6672e41d88f9aecb347f848540e6f9f945cb081ebc6e65c26caeb"
+      }
+    },
+    "disposition": "The existing Windows x64 libtest on the ARM64 host passed independent deterministic current and predecessor catalog fingerprint checks and confirmed the current raw BASE and production FINAL catalog fingerprints and counts."
   }
 }
