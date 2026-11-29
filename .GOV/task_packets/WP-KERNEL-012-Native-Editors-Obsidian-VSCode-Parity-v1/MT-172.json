@@ -17368,5 +17368,44 @@
       }
     },
     "disposition": "Publish one diagnostic scope and run only after exact kernel, worktree, preflight, source plan and cache readback. Historical parity failure aborts before any candidate observation. Keep product pins frozen pending independent review of complete actual evidence. Ordinary G02 and physical x64 remain separate pending acceptance."
+  },
+  "r172_19_lanecreate_cached_engine_long_path_failure_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and independent evaluator; exact Win32 path and complete read-only census reproduced separately",
+    "status": "DIAGNOSTIC_STOPPED_BEFORE_COMPILER_AT_WINDOWS_PATH_GUARD",
+    "admission_ref": "#/r172_19_lanecreate_cached_engine_diagnostic_admission_20261129",
+    "product_head": "fd663fd7a18abe5b18a0bcb5a648b33ccbe39a8d",
+    "product_tree": "b682ee1cef8acdb9a5409590bbeeb61ff1594565",
+    "governance_admission": "50eafcaf9a886dfd3fad5a0ad2aab713d012a42e",
+    "exit_code": 1,
+    "rustc_started": false,
+    "baseline_started": false,
+    "candidate_started": false,
+    "catalog_observations": 0,
+    "acquired_utc": "2026-11-29T10:17:35.219487Z",
+    "failed_utc": "2026-11-29T10:17:39.294182Z",
+    "released_utc": "2026-11-29T10:17:39.548567Z",
+    "diagnosis": {
+      "location": "g02-lanecreate-engine-diagnostic-01/run-cached-engine-diagnostic.py `tree_bytes(TARGET)` used bare Windows path for per-file stat",
+      "name": "CompilerIdCXX.lastbuildstate",
+      "path_length": 261,
+      "bare_winerror": 3,
+      "extended_stat_bytes": 317,
+      "retained_census_files": 82028,
+      "retained_apparent_bytes": 193625638349,
+      "paths_at_least_260_chars": 2,
+      "longest_path_chars": 265,
+      "free_bytes_preflight": 80607907840
+    },
+    "artifacts": {
+      "path": "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-01",
+      "sha256": {
+        "failed.json": "feacbcb866356b528727260aeee9f6766427e1552e5e1bbf51a16ba462ddebbd",
+        "slot-acquired.json": "d4170061087eeaa2e39a758f3c4368a24d36611d47eca6d4bd318d0bf5177517",
+        "slot-released.json": "71d5fb1953c1effcc0a93dc523f104e0ea827cf064efea2a907e5bed9e13edcad",
+        "stage-inputs-before.json": "d41704c2cb3dc6f2b1e045f654243f410d2ed80217433bcb88d38b5e2fefd5fd"
+      }
+    },
+    "decision": "Preserve this consumed phase. Correct only the stat/traversal path transport of the read-only disk guard using Windows extended-length absolute paths and the same accounting. Read the exact retained target successfully before a single changed-input diagnostic in a new phase with unique slot ownership. Keep all original diagnostic pins, architecture, parity gates, bounds and product acceptance."
   }
 }
