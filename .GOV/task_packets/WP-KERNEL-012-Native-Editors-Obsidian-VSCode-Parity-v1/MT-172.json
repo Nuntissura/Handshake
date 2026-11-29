@@ -19410,5 +19410,109 @@
       "MT-174/kb-phase02/target/debug/.fingerprint/handshake_core-6548016359010512/test-lib-handshake_core": "989d5bc151a757759e231d5996733b3b978361ec13225b296b6eddb9082d1b1a",
       "MT-174/kb-phase02/target/debug/.fingerprint/handshake_core-6548016359010512/test-lib-handshake_core.json": "dc8b465cd31f657fb86d7b3300ab496470685a6245d760052b55823198cf2a4d"
     }
+  },
+  "r172_16_structural_schema_delta_exact_failure_20261129": {
+    "status": "R172_16_STRUCTURAL_CURRENT_DELTA_REPLAY_FAILED",
+    "basis": "#/r172_16_schema_delta_prebuilt_admission_20261129",
+    "product_current": {
+      "commit": "b1c4a6ca6854aa4131e9b886794e4a69d3f21236",
+      "tree": "637dc3cd6e1763c998e3ea4f902971d9f62f3df2"
+    },
+    "prebuilt_basis": {
+      "commit": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+      "binary_sha256": "77469219480c273b9ad2a455632ea576e4ff8b65551213fd6c2293edc8b6c3c6",
+      "unchanged_core_inputs": true,
+      "host": "Windows ARM64",
+      "target": "Windows x64"
+    },
+    "execution": {
+      "selected": 1,
+      "passed": 0,
+      "failed": 1,
+      "filtered": 2606,
+      "seconds": 1.3,
+      "libtest_exit": 101,
+      "outer_exit": 1,
+      "cargo_builds": 0,
+      "inputs_unchanged": true,
+      "slot_released": true,
+      "waiter_absent": true,
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "closed_handles": 2
+    },
+    "failure": {
+      "case": "storage::surreal::schema::tests::schema_delta_upgrade_statements_re_emit_every_mt154_delta",
+      "path": "src/backend/handshake_core/src/storage/surreal/schema.rs:14768",
+      "declaration": "table:kernel_event_ledger",
+      "expected_occurrences": 1,
+      "actual_occurrences": 3
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-16-schema-delta-01/result.json",
+        "sha256": "26d6f7e701e248db87e27bc4234a1a0964ab066d79f1bb893d65553c1aea731c"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-16-schema-delta-01/preflight.json",
+        "sha256": "53b5b7d87c88ea848c6bbe46dccf5621e6de9f57b5cf29076352324f24b08ebd"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-16-schema-delta-01/launch.json",
+        "sha256": "346f098a5f6ed5f096050760e4b8748d4245f793fd250e4062ed1aa5bc30fdf4"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-16-schema-delta-01/slot-released.json",
+        "sha256": "c676acb8b1569d04a4c519e5e05c42583557e1e5ea59c871a27f5058c4351377"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-16-schema-delta-01/libtest.stdout",
+        "sha256": "a9b18585679f503ed2c7d37cc34ce70355f8807e3e84e5fb0d91d2f165fbb956"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-16-schema-delta-01/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-16-schema-delta-01/owned-job-samples.jsonl",
+        "sha256": "66c47d17267bc9334b69022038407714b03a31458dfe8c4caea82c0454303768"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-16-schema-delta-01/job-retained-handles.jsonl",
+        "sha256": "42a80174ef6b6f037148c0bdaa40311a3df62f713e5ac1d3216bce34c0cdfce1"
+      }
+    },
+    "disposition": "The one structural case produced an exact application failure with natural process retirement. Preserve the prior current revision-171 on-disk BASE and FINAL pass separately. Trace the three occurrences through the composed older upgrade path before modifying source. The R172-16 predecessor gate remains open."
+  },
+  "r172_16_exact_argus_ledger_emission_source_scope_20261129": {
+    "status": "R172_16_EXACT_ARGUS_LEDGER_OVERWRITE_DEDUPLICATION_SOURCE_ADMITTED",
+    "basis": "#/r172_16_structural_schema_delta_exact_failure_20261129",
+    "review": "Orchestrator, independent schema migration specialist and adversarial reviewer traced the active transactional composition and the exact failed assertion.",
+    "base": {
+      "commit": "b1c4a6ca6854aa4131e9b886794e4a69d3f21236",
+      "tree": "637dc3cd6e1763c998e3ea4f902971d9f62f3df2"
+    },
+    "cause": {
+      "schema": "pre_argus_current_upgrade_statements",
+      "production_caller": "schema.rs:9811",
+      "first": "schema.rs:3163 Argus shared headers",
+      "duplicates": [
+        "schema.rs:3525 Member Enrollment continuation",
+        "schema_revision166.rs:111 first-pin Routing continuation"
+      ],
+      "observed": "All three select the same complete current schema declaration. The revision 172 continuation already skips the table in this composite path. No other identity among the current 37 BASE and 99 FINAL changes overlaps in this composition."
+    },
+    "source": {
+      "allowed_path": "src/backend/handshake_core/src/storage/surreal/schema.rs",
+      "allowed_function": "pre_argus_current_upgrade_statements",
+      "decision": "Keep the required earliest Argus declaration. Omit the two later byte-identical complete canonical table declarations in this composite function alone using exact checked identity. Preserve all unrelated SQL and movement order, especially credential bootstrap and backfill. Keep standalone Member, First Pin and revision-171 paths, tests, frozen fixtures and schema/catalog pins as recorded."
+    },
+    "proof": {
+      "first_case": "storage::surreal::schema::tests::schema_delta_upgrade_statements_re_emit_every_mt154_delta",
+      "expectation": "Exactly one current table definition in both composed outputs, and the full original canonical assertions. The current retained binary is a negative control, because the source change invalidates it for the corrected code. One independent focused Windows x64 proof after source review. Review changed inputs and the relevant Argus storage proof separately."
+    }
   }
 }
