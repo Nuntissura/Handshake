@@ -409,6 +409,71 @@ DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_fence($row: object, $ki
         AND fn::wp012_context_coordination_holder($gate);
 };
 
+DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_run_create_access($row: object, $operation: object) {
+    IF !fn::mt109_live_session()
+        OR $operation.purpose != 'run_create' OR $operation.action != 'create' OR $operation.capability != 'fs.write'
+        OR $operation.subject_kind != 'workspace' OR $operation.subject_id != $row.workspace_id
+        OR $operation.workspace_id != $row.workspace_id OR $operation.session_id != record::id($auth.id)
+        OR $row.owner_account_id != record::id($auth.account_id)
+        OR $row.actor_principal_id != record::id($auth.principal_id)
+        OR $row.authenticated_session_id != record::id($auth.id)
+        OR $row.access_space_id != record::id($auth.access_space_id)
+        OR !type::is_string($operation.resource_id) OR !type::is_string($operation.grant_id) { RETURN false; };
+    LET $resource = type::record('protected_resources', $operation.resource_id);
+    LET $grant = type::record('resource_grants', $operation.grant_id);
+    RETURN fn::wp012_model_lane_resource_domain($resource, $row.workspace_id, 'workspace', $operation.subject_id) != NONE
+        AND fn::wp012_model_lane_original_grant($resource, $grant, $operation.capability, $operation.action)
+        AND fn::mt109_has_workspace_access($row.workspace_id, $operation.action, $operation.capability);
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_run_create_receipt($row: object, $write: bool, $operation: object) {
+    IF !fn::wp012_model_lane_run_create_access($row, $operation)
+        OR $row.source_component != 'model_lane' OR $row.event_type != 'MODEL_LANE_AUTHORITY_RECORDED'
+        OR $row.aggregate_type != 'run' OR $row.payload.record_kind != 'run'
+        OR $row.kernel_task_run_id != $row.payload.run_id OR $row.payload.event_stream_version != 1
+        OR $row.event_version != 'kernel_event_v1' OR $row.event_id != record::id($row.id)
+        OR $row.idempotency_key != $row.event_id OR $row.actor_kind != 'principal'
+        OR $row.actor_id != $row.actor_principal_id OR $row.authority_session_id != $auth.id
+        OR array::len($row.wsids) != 1 OR $row.wsids[0] != $row.workspace_id
+        OR crypto::sha256($row.payload.event_payload_json) != $row.payload_hash { RETURN false; };
+    IF $write AND (string::starts_with($row.event_id, 'evt-palmistry-adopt-')
+        OR $row.authority_resource_id != type::record('protected_resources', $operation.resource_id)
+        OR $row.authority_grant_id != type::record('resource_grants', $operation.grant_id)
+        OR $row.authority_action != $operation.action OR $row.authority_capability_id != $operation.capability) { RETURN false; };
+    LET $payload = encoding::json::decode($row.payload.event_payload_json);
+    LET $record = $payload.record;
+    RETURN $payload.schema_id = 'hsk.model_lane_run@1' AND $payload.dexterity_kernel = 'Dexterity'
+        AND $payload.owner_account_id = $row.owner_account_id AND $payload.actor_principal_id = $row.actor_principal_id
+        AND $payload.authenticated_session_id = $row.authenticated_session_id
+        AND $payload.access_space_id = $row.access_space_id AND $payload.workspace_id = $row.workspace_id
+        AND $record.run_id = $row.aggregate_id AND $record.run_id = $row.kernel_task_run_id
+        AND type::is_string($record.event_ledger_stream_id) AND string::trim($record.event_ledger_stream_id) != ''
+        AND $record.event_ledger_stream_id = $row.session_run_id;
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_run_create_projection($row: object, $write: bool, $operation: object) {
+    IF $row.record_kind != 'run' OR !fn::wp012_model_lane_run_create_access($row, $operation) { RETURN false; };
+    IF $row.event_ledger_event_id.event_type = 'MODEL_LANE_AUTHORITY_REPLACED' {
+        RETURN !$write AND fn::wp012_run_attachment_identity($row);
+    };
+    IF !type::is_string($row.aggregate_id) OR string::trim($row.aggregate_id) = ''
+        OR $row.run_id != $row.aggregate_id
+        OR !type::is_string($row.idempotency_key) OR string::trim($row.idempotency_key) = ''
+        OR $row.event_ledger_event_id = NONE { RETURN false; };
+    LET $key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'run', $row.aggregate_id,
+        $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
+        $row.access_space_id, $row.workspace_id], '\u0000'));
+    IF record::id($row.id) != $key { RETURN false; };
+    LET $ledger = (SELECT * FROM ONLY $row.event_ledger_event_id);
+    IF $ledger = NONE OR !fn::wp012_model_lane_run_create_receipt($ledger, $write, $operation)
+        OR $ledger.id != $row.event_ledger_event_id OR $ledger.event_id != $row.event_id
+        OR $ledger.event_sequence != $row.event_seq OR $row.event_seq != $row.transaction_seq
+        OR $row.event_stream_version != 1 OR $ledger.aggregate_id != $row.aggregate_id
+        OR $ledger.kernel_task_run_id != $row.run_id { RETURN false; };
+    LET $payload = encoding::json::decode($ledger.payload.event_payload_json);
+    RETURN $payload.record = encoding::json::decode($row.record_json);
+};
+
 -- Catalog metadata is prepared administratively; runtime cannot seed or repair it.
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_original_operation($row: object) {
     IF !fn::mt109_live_session() OR $wp012_original_grant = NONE
@@ -2320,11 +2385,15 @@ DEFINE TABLE OVERWRITE model_lane_authority SCHEMAFULL
         fn::wp012_model_lane_role_consume($this)
     } ELSE IF $wp012_role_evidence_create != NONE AND record_kind IN ['role_evidence', 'validator_designation', 'role_evidence_consumption'] {
         fn::wp012_model_lane_role_create($this)
+    } ELSE IF record_kind = 'run' AND $wp012_original_purpose = 'run_create' {
+        fn::wp012_model_lane_run_create_projection($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant })
     } ELSE {
         fn::wp012_model_lane_source_access($this, false) AND (IF $wp012_original_purpose = 'navigation_read' { fn::wp012_model_lane_navigation_identity($this) } ELSE { fn::wp012_model_lane_source_identity($this) })
     }
     FOR create WHERE IF $wp012_original_purpose = 'final_promotion_record' {
         fn::wp012_promotion_source_access($this, true) AND fn::wp012_promotion_identity($this)
+    } ELSE IF record_kind = 'run' AND $wp012_original_purpose = 'run_create' {
+        fn::wp012_model_lane_run_create_projection($this, true, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant })
     } ELSE IF record_kind = 'producer_association' {
         fn::wp012_validator_association_record($this, true)
     } ELSE IF record_kind = 'session_cleanup_receipt' AND $wp012_original_purpose = 'cloud_consent_revocation' {

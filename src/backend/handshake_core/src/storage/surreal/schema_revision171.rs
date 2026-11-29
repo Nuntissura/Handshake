@@ -44,6 +44,7 @@ pub(super) fn matches_observed_catalog(observed: &ObservedSchema, production: bo
 const SHARED_BLOCK_BEGIN: &str = "-- WP012_REVISION_172_BEGIN\n";
 const SHARED_BLOCK_END: &str = "-- WP012_REVISION_172_END\n\n";
 const MODEL_LANE_RECEIPT_HEADER: &str = "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_receipt(";
+const KERNEL_LEDGER_TABLE_HEADER: &str = "DEFINE TABLE OVERWRITE kernel_event_ledger ";
 const MODEL_LANE_SOURCE: &str = "model_lane";
 const KNOWLEDGE_ENTITY_IDENTITY_INDEX: &str =
     "DEFINE INDEX OVERWRITE uq_knowledge_entities_identity ON TABLE knowledge_entities ";
@@ -86,7 +87,7 @@ pub(super) fn upgrade_statements_after(production: bool, prior: PriorUpgrade) ->
         .iter()
         .filter_map(|(header, _)| match prior {
             PriorUpgrade::None => Some(*header),
-            PriorUpgrade::ModelLane if *header != MODEL_LANE_RECEIPT_HEADER => Some(*header),
+            PriorUpgrade::ModelLane if *header != MODEL_LANE_RECEIPT_HEADER && *header != KERNEL_LEDGER_TABLE_HEADER => Some(*header),
             _ => None,
         })
         .collect();
@@ -198,6 +199,15 @@ fn unique_offset(source: &str, fragment: &str) -> Option<usize> {
 }
 
 const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
+    (
+        KERNEL_LEDGER_TABLE_HEADER,
+        Inverse::Fragments(&[
+            (r#"IF aggregate_type = 'run' AND source_component = 'model_lane' AND event_type = 'MODEL_LANE_AUTHORITY_RECORDED' AND $wp012_original_purpose = 'run_create' { fn::wp012_model_lane_run_create_receipt($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }) } ELSE "#, r#""#),
+            (r#"= 'run' AND source_component = 'model_lane' AND event_type = 'MODEL_LANE_AUTHORITY_RECORDED' AND $wp012_original_purpose = 'run_create' {
+                    fn::wp012_model_lane_run_create_receipt($this, true, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant })
+                } ELSE IF aggregate_type "#, r#""#),
+        ]),
+    ),
     (
         "DEFINE FIELD OVERWRITE original ON TABLE member_enrollment_redemption_permits ",
         Inverse::Previous("DEFINE FIELD OVERWRITE original ON TABLE member_enrollment_redemption_permits TYPE object;"),
@@ -333,9 +343,18 @@ const USER_MANUAL_DECLARATIONS: &[(&str, Inverse)] = &[
 ];
 
 const MODEL_LANE_DECLARATIONS: &[(&str, Inverse)] = &[
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_run_create_access(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_run_create_receipt(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_run_create_projection(", Inverse::Added),
     (
         "DEFINE TABLE OVERWRITE model_lane_authority ",
         Inverse::Fragments(&[
+            (r#"    } ELSE IF record_kind = 'run' AND $wp012_original_purpose = 'run_create' {
+        fn::wp012_model_lane_run_create_projection($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant })
+"#, r#""#),
+            (r#"    } ELSE IF record_kind = 'run' AND $wp012_original_purpose = 'run_create' {
+        fn::wp012_model_lane_run_create_projection($this, true, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant })
+"#, r#""#),
             (r#"        fn::wp012_validator_association_record($this, false)
     } ELSE IF record_kind = 'session_cleanup_receipt' AND $wp012_original_purpose = 'cloud_consent_revocation' {
         fn::wp012_cloud_revocation_cleanup_projection($this, 'read')

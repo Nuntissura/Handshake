@@ -4792,7 +4792,7 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // MT-174 engine-profile declarations: exact source/catalog pins include five functions,
 // one authored field and one event. Live INFO and compatible reopen remain unmeasured.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "484e778038ef73837d608dacc04a457f34d2359630d5150ffa854ae9ebac0d25";
+    "06aa6b58c0e09171f9a49ac7cda7df9ab6df104cb44b018fac107b1b9daef352";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -7532,6 +7532,9 @@ const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
     "function:fn::wp012_cloud_revocation_cleanup_projection",
     "function:fn::wp012_cloud_revocation_cleanup_transition",
     "function:fn::wp012_cloud_revocation_cleanup_witness",
+    "function:fn::wp012_model_lane_run_create_access",
+    "function:fn::wp012_model_lane_run_create_receipt",
+    "function:fn::wp012_model_lane_run_create_projection",
 ];
 
 fn revision_172_catalog_additions(production: bool) -> impl Iterator<Item = &'static str> {
@@ -14742,7 +14745,7 @@ mod tests {
             .filter(|(identity, statement)| former.get(identity) != Some(statement))
             .map(|(identity, statement)| (identity, (statement, 0)))
             .collect();
-        assert_eq!(changed.len(), if production { 85 } else { 36 });
+        assert_eq!(changed.len(), if production { 89 } else { 37 });
         for fragment in fragments {
             for declaration in schema_declaration_occurrences(fragment).into_iter()
                 .filter(|declaration| declaration.overwrite)
