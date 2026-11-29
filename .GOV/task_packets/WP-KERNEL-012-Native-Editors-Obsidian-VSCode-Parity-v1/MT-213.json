@@ -1283,5 +1283,53 @@
       "reason": "The outer proof reader assumed an integer Vulkan API version. The published renderer DeviceIdentity uses [u32; 3] (device.rs:27), serialized by the test. Independent offline readback verified the actual triplet and original receipts, current complete sources, direct remote, binary, exact scoped GPU test, native ARM64 host and unchanged quiet audit; no runtime or build replay."
     },
     "boundary": "AMD64 test binary ran on ARM64 Windows. Actual x64 desktop acceptance and MT-213's integrated eleven checks stay pending."
+  },
+  "s3_quiet_swapchain_slice_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), GUI specialist and independent adversarial review",
+    "basis": [
+      "#/execution/start_precondition",
+      "#/execution/implementation_steps/2",
+      "#/s2_gpu_owner_lifecycle_proof_20261129",
+      "WP-KERNEL-012 handoff build and private-desktop rules"
+    ],
+    "baseline": "e0830594e0a639f1c912512adbc7d96f5207de1c",
+    "published_prerequisites": {
+      "window": {
+        "commit": "198dae691ffde2aa6765725fae6b98ea864c285b",
+        "tree": "a11ecab3ec963b56193b3a9bbec4365e5b3ab1dc"
+      },
+      "surface": {
+        "commit": "6f71cac070e97eeda135ca67ebc1aeee05d128cb",
+        "tree": "e7ef6ae6cc7d85114e93415407ce63b5f97e7443"
+      },
+      "present_renderer": {
+        "commits": [
+          "992ca2b34068931a3787aaaba5b23ef126edd04c",
+          "dc61ad3f57b71d3b5a006124c31cdb4be08a0696"
+        ],
+        "tree": "b1ba60aac7a883a218d78661df93b9227b8955ea"
+      }
+    },
+    "assigned_actor": "/root/mt213_s3_shell_gate_coder",
+    "admitted_scope": "MT-213 S3 only. Keep S1 headless and S2 test usable. No CLI or shared manual write, no external input or source changes to existing window, surface and renderer packages.",
+    "paths": [
+      "src/frontend/handshake_shell_gate/Cargo.toml",
+      "src/frontend/handshake_shell_gate/Cargo.lock",
+      "src/frontend/handshake_shell_gate/tests/dependency_closure.rs",
+      "src/frontend/handshake_shell_gate/tests/** for one focused S3 case",
+      "src/frontend/handshake_shell_gate/README.md"
+    ],
+    "decision": "Add the published window and surface as exact normal path dependencies. The locked closure permits only the existing registry sources, exact four required root packages and window/renderer repetitions solely beneath the canonical surface parent. Retain the entire toolkit ban. Prove one hidden-then-quiet window on the real PresentHost, default clear and real present, idle no work, one actual requested damage ticket and exactly one resulting due/submitted/presented delta, newer matching physical swapchain on resize, actual minimized/suspended/no visible active swapchain and no frame increment, then non-activating restore with a newer matching swapchain and fresh present. Minimized suspension may retain an inactive object for safe retire; prove old resources retire after restore or shutdown. Require the real accepted device, exact created/destroyed counts, no quiet breach or leftover window, release/settlement and owner close with Destroyed. Use the owning wake lane and phase guard; no skipped GPU/device path and no operator desktop interaction.",
+    "writer": {
+      "target": "Handshake_Artifacts/WP-KERNEL-012/MT-214/gui-agent/target",
+      "marker": ".build-slot-wait-mt213-s3-writer-01",
+      "proof": "Single offline lockfile source preparation if needed in slot, exact commit before compile, one locked normal x64 cargo tree and one scoped cargo check --tests. Do not launch GPU from writer."
+    },
+    "evaluator": {
+      "target": "Handshake_Artifacts/WP-KERNEL-012/MT-214/eval-agent/target",
+      "marker": ".build-slot-wait-mt213-s3-eval-01",
+      "proof": "Verify exact published commit and compiled artifacts. Run the updated dependency closure case and one S3 hardware case only. Reuse proven private desktop observation, exact job exit attribution and owned drain, the focus/Z-order/clipboard checks and full window receipts, fresh latest 507 and 15-second vulkaninfo. Operating the test in the real operator desktop remains forbidden. Physical x64 proof stays pending."
+    }
   }
 }
