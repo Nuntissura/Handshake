@@ -18,11 +18,14 @@ RETRY_KEY = "r172_19_lanecreate_catalog_calibration_less_debug_admission_2026112
 RETRY = "--retry-no-handshake-core-debuginfo"
 CACHED_KEY = "r172_19_lanecreate_cached_engine_diagnostic_admission_20261129"
 CACHED = "--cached-engine-diagnostic"
+CACHED_LONG_KEY = "r172_19_lanecreate_cached_engine_long_path_admission_20261129"
+CACHED_LONG = "--cached-engine-diagnostic-long-paths"
 READBACK = "--readback-only"
 SELECTORS = {
     "": (KEY, "7541f2d49ab16e539d9b54b16829e418f3929e06"),
     RETRY: (RETRY_KEY, "c2a6ccd59354ff94d6f4315695e64e010824b1f1"),
-    CACHED: (CACHED_KEY, None),
+    CACHED: (CACHED_KEY, "50eafcaf9a886dfd3fad5a0ad2aab713d012a42e"),
+    CACHED_LONG: (CACHED_LONG_KEY, None),
 }
 
 
@@ -62,7 +65,7 @@ def main():
         "command": command, "config_files": [CONFIG.name]
     } and record["entrypoint_sha256"] == script_sha,
          "The typed calibration admission differs")
-    if selector == CACHED:
+    if selector in (CACHED, CACHED_LONG):
         need(record["scope"] == "cached_engine_diagnostic_only"
              and record["executor"] == "independent_evaluator", "The cached engine admission scope differs")
     for relative, expected in record["artifact_sha256"].items():
