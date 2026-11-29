@@ -17529,5 +17529,56 @@
       "witness_bytes": 317,
       "reparse_dirs_skipped": 0
     }
+  },
+  "r172_19_lanecreate_cached_engine_probe_result_failure_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with independent evaluator and raw compiled-source/error readback",
+    "status": "CACHED_ENGINE_DRIVER_COMPILE_FAILED_RESULT_ALIAS",
+    "admission_ref": "#/r172_19_lanecreate_cached_engine_long_path_admission_20261129",
+    "candidate": "fd663fd7a18abe5b18a0bcb5a648b33ccbe39a8d",
+    "tree": "b682ee1cef8acdb9a5409590bbeeb61ff1594565",
+    "governance_admission": "f3a6756a34ef59d50196879e6018eb44eee439f2",
+    "win_target": "x86_64-pc-windows-msvc",
+    "host_architecture": "ARM64 Windows",
+    "started_compiler": true,
+    "compiler_pid": 60632,
+    "compiler_exit": 1,
+    "ended_before": "linking",
+    "baseline_started": false,
+    "candidate_started": false,
+    "catalog_observations": 0,
+    "long_path_guard": {
+      "file_entries": 82028,
+      "total_apparent_bytes": 193625638349,
+      "exact_witness_bytes": 317,
+      "reparse_dirs": 0,
+      "outcome": "passed after real slot acquisition"
+    },
+    "failing_location": {
+      "first": "inputs/baseline/schema.rs:378",
+      "generated_import": "inputs/baseline/schema.rs:2 and matching candidate",
+      "shadowing_definition": "inputs/main.rs:5",
+      "diagnostics": {
+        "E0107": 12,
+        "E0277": 2,
+        "E0308": 32
+      },
+      "root_cause": "A diagnostic `Result<T>` alias made its way into the exact extracted helpers' module through a generated import. Those helpers expect the standard `Result<T, String>`. Other type errors in the observed log derive from the same boxed-versus-String resolution."
+    },
+    "release": {
+      "utc": "2026-11-29T10:26:02.804721Z",
+      "slot": "r172-lanecreate-engine-diagnostic-02",
+      "census": "owner and waiter absent, no compiler or diagnostic executable running"
+    },
+    "artifact_ref": "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-02",
+    "artifact_sha256": {
+      "rustc.log": "5e93b2336953a5b3a13abed2cf6f1d7ef1cc109fb8556f65bd7c6cf3cf9c5ab0",
+      "failed.json": "724a4b797fb297ac6947a4dc14d7b813b5c8b8c821468f1017453101db2ce4e6",
+      "slot-acquired.json": "493f7c553851e4e3fd48bee2db0827d67df6baab43c3a57d3eaa8374115d9149",
+      "slot-released.json": "212ce7b21755bf67ce11ee5e47f0c11ed1dee090075ddf9e1dd2446c2ea4b84a",
+      "compile-source-readback.json": "f1b0d3023216604fe34eca7ab1acd5b0b88d8b2948cd0fd89655475b056652df",
+      "rustc-invocation.json": "6c5fd62de19e0e32e06ac66d784c11c0d55c93fc6b9fed16a862d1d60ed415f6"
+    },
+    "decision": "Preserve the consumed phase. Rename the diagnostic facade result type and its generated wrapper imports to ProbeResult while keeping the copied original two-generic helpers exact. Use a new owned phase with identical compiler, source inputs, catalog gates and disk protections. No pins changed and the ordinary product G02 stays open."
   }
 }
