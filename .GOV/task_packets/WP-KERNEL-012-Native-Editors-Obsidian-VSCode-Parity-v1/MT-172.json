@@ -17580,5 +17580,63 @@
       "rustc-invocation.json": "6c5fd62de19e0e32e06ac66d784c11c0d55c93fc6b9fed16a862d1d60ed415f6"
     },
     "decision": "Preserve the consumed phase. Rename the diagnostic facade result type and its generated wrapper imports to ProbeResult while keeping the copied original two-generic helpers exact. Use a new owned phase with identical compiler, source inputs, catalog gates and disk protections. No pins changed and the ordinary product G02 stays open."
+  },
+  "r172_19_lanecreate_cached_engine_probe_result_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator, independent evaluator, alias repair author and separate source checker",
+    "scope": "cached_engine_diagnostic_only",
+    "executor": "independent_evaluator",
+    "status": "ONE_BOUNDED_PROBE_RESULT_TYPE_RECOVERY",
+    "basis": [
+      "#/r172_19_lanecreate_cached_engine_diagnostic_admission_20261129",
+      "#/r172_19_lanecreate_cached_engine_long_path_admission_20261129",
+      "#/r172_19_lanecreate_cached_engine_probe_result_failure_20261129",
+      "CX-EXEC-003A and CX-VAL-007"
+    ],
+    "candidate": "fd663fd7a18abe5b18a0bcb5a648b33ccbe39a8d",
+    "tree": "b682ee1cef8acdb9a5409590bbeeb61ff1594565",
+    "baseline": "2d8fde74def35e67f4f461a4c3b7904842aa13dd",
+    "baseline_tree": "7901a067b82dcf84e89da98aa6ecb83a712fb7f6",
+    "failing_assertion": "Under the published long-path diagnostic, x64 rustc rejected the inherited extracted helpers because their generated module imported the probe-only one-parameter Result, rather than resolving the existing standard Result<T, String> signatures.",
+    "correction": "Rename the facade alias and its six driver tokens to ProbeResult. In each generated schema module change only the facade import and the run return type. The original helper bytes, exact statements and bindings, retained engine and linker inputs, witness census and complete parity gating remain bound to the existing records. Reject a consumed phase with a failure receipt.",
+    "entrypoint_sha256": "9cd0246c573df008c44eb2c63f3fc5bd5470107e67022403766b2192413f431e",
+    "test_entrypoint": {
+      "command": "python -I -B WPV-lanecreate-catalog-measure.py --cached-engine-diagnostic-probe-result",
+      "config_files": [
+        "MT-172.json"
+      ]
+    },
+    "runner": "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-03/run-cached-engine-diagnostic.py",
+    "diagnostic_source_plan_sha256": "062b53bdfcf189e8cc00e7789eee9b0047060e0efa0e7ff778609d27c06a6f1e",
+    "retained_direct_archive_sha256": {
+      "surrealdb": "801e4dc5ad9c0f0a5c2412fa01af674a63a19e8781d4209260b8b6fe1f987f8c",
+      "tokio": "47c5ea0bfb77d651755499d2eb3f39114a4e61f8c43fe847a30d34c94b6331ea",
+      "serde": "45246c195cc83b6fe1976b71eebab8fcac4a06dc8fd460561638a1351046f11c",
+      "serde_json": "005f0dd309808fd2c2445663264cf8366efac45c31c3c9470c41ebf4d73be23f",
+      "sha2": "efee2525871f9b7d396d9c792f78d10238ff6feb8736d8ababa96ce55f71e91d"
+    },
+    "slot": {
+      "retained_target": "MT-174/kb-phase02/target",
+      "owner": "r172-lanecreate-engine-diagnostic-03",
+      "wait_file": ".build-slot-wait-r172-lanecreate-engine-diagnostic-03",
+      "target_and_phase_guard_bytes": 209000000000,
+      "phase_guard_bytes": 1000000000,
+      "free_guard_bytes": 15000000000,
+      "max_seconds_per_owned_phase": 240
+    },
+    "qualification": "Run the single scoped diagnostic on the same published candidate. Verify complete historical typed parity and launched query/compiled-source receipts before any candidate catalog review. Apply the original exact allowed definitions set. Keep existing product pins and separate ordinary G02, migration, reopen, MT and physical x64 proof pending.",
+    "artifact_sha256": {
+      "MT-172/r172-19-navigation-20261128/g02-runcreate-pin-calibration-01/run.log": "169a731c147d2f8735f9e1cdad523c31a9825505685b8c7f7ef98d7362f0de7f",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-pin-calibration-02/run.log": "0a35546ee53d95a79987a86b8816bf5816aa3d702d9773643f0cc66b1e83860d",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-pin-calibration-02/running.json": "b5743085d15e48ce963a5d88c2f672283f0bba22e093a2997c95bf43ecc190be",
+      "MT-172/r172-14-pin-measure-20261128/focused-02/run_stage_measure.py": "5270ee27ff264a7df8849c4a3f0a07fe91375bff71b77968c67588cd37f430fb",
+      "MT-174/kb-phase02/primary-durable-capture-20261021-01/schema166-b-stack32m-host-profile-01.json": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-03/run-cached-engine-diagnostic.py": "ba0ef4f45ea5d0737d2fe7a228ad14acc6a76e9f444ee5b0636427b64f537f54",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-03/extract-engine-inputs.py": "da3aa18e6818285119f3202571b4197d2999a6a8fd88a1305c254081f23287f3",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-03/engine-driver.rs": "90878e8d8f23b9df2573b291c086ce4fe300e0962c63523b9078a3392b340fae",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-03/verify-engine-catalog.py": "00f706c972f1b056830b3187c6bc2be1a2fb7e816eb272a8da335b95abc0d101",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-02/rustc.log": "5e93b2336953a5b3a13abed2cf6f1d7ef1cc109fb8556f65bd7c6cf3cf9c5ab0",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-02/slot-released.json": "212ce7b21755bf67ce11ee5e47f0c11ed1dee090075ddf9e1dd2446c2ea4b84a"
+    }
   }
 }
