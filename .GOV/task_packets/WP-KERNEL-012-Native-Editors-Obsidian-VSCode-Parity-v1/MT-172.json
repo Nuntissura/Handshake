@@ -19034,5 +19034,66 @@
       }
     },
     "disposition": "The one file-backed BASE and FINAL revision 171 upgrade and reopen assertion passed. The outer action could not certify natural drain because an owned Visual C++ helper remained after the timeout. Keep that evidence and exact prior binary archives. Any clean confirmation should reuse a newly and independently bound current x64 test image, with no Cargo rebuild. Other SC-8 cases, G02 and the independent MT lifecycle remain open."
+  },
+  "r172_16_revision171_reopen_prebuilt_admission_20261129": {
+    "status": "R172_16_EXACT_REVISION171_PREBUILT_REPLAY_ADMITTED",
+    "basis": "#/r172_16_revision171_exact_test_pass_wrapper_inconclusive_20261129",
+    "basis_governance_commit": "e818bf5d87c2d95c16760a4458e8ed6878c35621",
+    "launcher": "MT-172/r172-16-r171-reopen-02/replay-reopen.py",
+    "launcher_sha256": "6e8642ffd414e4196387692c0a3c1bd3580fe5432779bd00f66168193efe6703",
+    "product": {
+      "commit": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+      "tree": "74c487b7d11095c3823e81c4eec6e6e387bd1381"
+    },
+    "image": {
+      "path": "MT-174/kb-phase02/target/debug/deps/handshake_core-6548016359010512.exe",
+      "sha256": "77469219480c273b9ad2a455632ea576e4ff8b65551213fd6c2293edc8b6c3c6",
+      "bytes": 455962624,
+      "machine": "0x8664"
+    },
+    "phase": "MT-172/r172-16-r171-reopen-02",
+    "case": "storage::surreal::schema::tests::revision_171_upgrade_and_reopen_preserves_base_and_final",
+    "argv": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\handshake_core-6548016359010512.exe",
+      "storage::surreal::schema::tests::revision_171_upgrade_and_reopen_preserves_base_and_final",
+      "--exact",
+      "--test-threads=1",
+      "--color",
+      "never"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\backend\\handshake_core",
+    "cwd_basis": "Nextest runs this library test with its Cargo package root as the working directory",
+    "scope": {
+      "attempts": 1,
+      "selected": 1,
+      "cargo_builds": 0,
+      "quiet": "headless hidden",
+      "expected_owned_processes": 1,
+      "test_timeout_seconds": 300
+    },
+    "environment": {
+      "PATH": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps;C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug;C:\\Windows\\System32;C:\\Windows",
+      "RUST_MIN_STACK": "33554432",
+      "HANDSHAKE_ARTIFACTS_ROOT": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts",
+      "HANDSHAKE_SURREAL_TEST_STORE_ROOT": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-r171-reopen-02\\t",
+      "TEMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-r171-reopen-02\\t",
+      "TMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-r171-reopen-02\\t",
+      "TMPDIR": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-r171-reopen-02\\t",
+      "USERPROFILE": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-r171-reopen-02\\profile",
+      "LOCALAPPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-r171-reopen-02\\profile\\local",
+      "APPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-r171-reopen-02\\profile\\roaming"
+    },
+    "environment_basis": "Original 32 MiB Rust stack, phase-local temp/store/profile, normal Windows system and target DLL paths; no inherited Cargo, Nextest, or Surreal options.",
+    "database_sync": "Default. HANDSHAKE_TEST_SURREAL_SYNC unset as in the observed prior profile.",
+    "slot_owner_prefix": "mt172-r172-16-r171-reopen-02",
+    "unique_wait_file": ".build-slot-wait-mt172-r172-16-r171-reopen-02",
+    "pins": {
+      "MT-172/r172-16-r171-reopen-01/run-reopen.py": "13fda1dc5fc1b366320bd8d9ba4d94ba5fdac5e5709db221c67e7b98c5cb9887",
+      "MT-172/r172-16-r171-reopen-01/result.json": "41da605c511d82d75a36f39e0b93ff2f5d5bd1fdee5cad4d98dd62eb1ba87817",
+      "MT-172/r172-16-r171-reopen-01/nextest/default/junit.xml": "bfa92c661582cc5bf72d3e3e69367e941c90634680fe946e9c7090298704000a",
+      "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
+      "MT-174/kb-phase02/target/debug/.fingerprint/handshake_core-6548016359010512/test-lib-handshake_core": "989d5bc151a757759e231d5996733b3b978361ec13225b296b6eddb9082d1b1a",
+      "MT-174/kb-phase02/target/debug/.fingerprint/handshake_core-6548016359010512/test-lib-handshake_core.json": "dc8b465cd31f657fb86d7b3300ab496470685a6245d760052b55823198cf2a4d"
+    }
   }
 }
