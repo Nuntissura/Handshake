@@ -4477,5 +4477,31 @@
       }
     },
     "disposition": "The typed shutdown recorder adopter has focused CPU and live fixture evidence for quiet drain with one watcher acknowledgement and a typed watcher timeout. Standalone Palmistry P8/P8b, physical Windows x64 and the independent formal WP verdict remain pending. MT-214 lifecycle remains READY for its remaining work."
+  },
+  "s7_p8b_three_path_shell_scaffold_scope_20261129": {
+    "status": "P8B_THREE_PATH_SHELL_TEST_SCAFFOLD_SOURCE_ONLY_ADMITTED",
+    "basis": [
+      "#/s7_typed_recorder_two_private_vulkan_cases_pass_20261129",
+      "#/s7_p8b_standalone_event_observation_gap_20261129",
+      "#/s7_p8b_child_witness_prospective_20261129"
+    ],
+    "review": "Orchestrator, GUI source specialist and independent adversarial reviewer checked the exact pinned patch and current scoped source.",
+    "product": {
+      "commit": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+      "tree": "74c487b7d11095c3823e81c4eec6e6e387bd1381"
+    },
+    "patch": {
+      "path": "MT-214/gui-agent/p8b-child-witness-prospective-20261129/mt214-s7-p8-after-adopter.proposed.patch",
+      "sha256": "4ef26f6ca0c01a04615808c8560e70ffc59ecc79b6208bf7ea55ea8c3c695a6a",
+      "exclude": "src/frontend/handshake_shell/shell/tests/palmistry_live.rs",
+      "git_apply_check_exit": 0
+    },
+    "paths": [
+      "src/frontend/handshake_shell/shell/tests/palmistry_live_support/mod.rs",
+      "src/frontend/handshake_shell/shell/tests/shell_program.rs",
+      "src/frontend/handshake_shell/shell/tests/source_scan.rs"
+    ],
+    "decision": "Apply just the existing MT-214 private test scaffold after the held backend candidate is released. It adds one ignored P8b case using the unchanged signed watcher and updates the source scan from three to four private program call sites. Other two default cases and separate P8a/P8c binary stay separate. Use the same x64 scope check for shell_program and source_scan with no GUI launch.",
+    "followup": "A separately scoped MT-090 watcher receipt remains necessary to identify the event read by the standalone child. It must bind actual opened files to the proof directory and validate ordinary event reserved bytes. Existing signature and launcher rules, formal P8 and the operator-deferred physical Windows x64 proof remain pending."
   }
 }

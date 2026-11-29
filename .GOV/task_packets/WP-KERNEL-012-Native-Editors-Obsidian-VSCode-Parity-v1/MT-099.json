@@ -1577,5 +1577,24 @@
       "The existing non-probing registry is used by process-ledger fixtures and no admitted managed Core entrypoint selects it. MT-099 forbids source changes under src/backend."
     ],
     "remaining": "A separately admitted provisioned private managed backend or scoped backend proof support must preserve normal Notes auth, actual SurrealDB, the durable save receipt and a fresh reopen. Full startup and physical Windows x64 proofs are distinct."
+  },
+  "mounted_notes_two_startup_dependencies_20261129": {
+    "status": "MANAGED_NOTES_PROOF_RETAINS_TWO_STARTUP_DEPENDENCIES",
+    "basis": "#/mounted_notes_private_startup_dependency_decision_20261129",
+    "review": "Orchestrator, managed storage specialist and independent adversarial source reviewer compared the active backend and existing admitted proof.",
+    "product": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+    "findings": [
+      "The activation flow constructs the startup-recovery registry and separately constructs the process-reclaim sandbox registry. Both independently discover optional execution adapters. The existing synchronous fixture registry registers real launch-capable adapters and is unsuitable for the private Notes proof.",
+      "The authorized test asserts a persisted document and exact EventLedger receipt before a fresh mounted editor reopen in one owned Core. A full Core restart needs distinct proof."
+    ],
+    "source_refs": [
+      "src/backend/handshake_core/src/backend_runtime/mod.rs:390",
+      "src/backend/handshake_core/src/backend_runtime/mod.rs:466",
+      "src/backend/handshake_core/src/backend_runtime/startup_recovery.rs:7",
+      "src/backend/handshake_core/src/process_ledger/runtime.rs:394",
+      "src/backend/handshake_core/src/sandbox/bootstrap.rs:51"
+    ],
+    "decision": "MT-172 owns the shared backend dependency. A distinct, narrowly authorized test-only composition could exercise the same real Notes boundary with no optional execution available. Preserve the ordinary startup, real Core identity, loopback mount, account/workspace activation, existing authorization, real embedded SurrealDB, durable receipt, private observer and fresh document reopen. Both registry constructions and any optional model providers must be covered by the composition, on a fresh isolated store. Existing proof feature flags alone do not select this behavior. This record issues no source or runtime custody.",
+    "pending": "A subsequent named and independently reviewed source admission is required before any work on that test profile. Managed Notes persistence remains unproven on this candidate."
   }
 }
