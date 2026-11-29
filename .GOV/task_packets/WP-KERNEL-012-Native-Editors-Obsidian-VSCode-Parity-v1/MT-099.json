@@ -613,5 +613,49 @@
     "decision": "The retained G02 diagnostic used its existing x64 test executable and zero Cargo. The next Notes prerequisite is a newly materialized Core application executable, so a type check cannot supply it. Use the existing warm target and profile under sequential custody. This command selects only handshake_core, with no G02 or other test target and no runtime launch.",
     "admission_checks": "Exact clean tracked commit/tree and before/after input digest, isolated owner path and short temporary directory, no concurrent compiler/slot, bounded owned process and disk monitoring, preservation of the old app and retained G02 receipts, fresh x64 PE and matching candidate/source provenance on success. No app launch, no configured provider access and no broad validation.",
     "proof_limits": "Producer artifact only. Independent Notes runtime still requires the published exact candidate, matching native test executable and previously recorded private isolated managed proof."
+  },
+  "mounted_notes_same_candidate_core_bin_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and Kernel Builder with independent artifact readback",
+    "status": "SAME_CANDIDATE_WINDOWS_X64_CORE_MATERIALIZED_RUNTIME_OPEN",
+    "basis": [
+      "#/mounted_notes_same_candidate_core_bin_admission_20261129",
+      "#/mounted_notes_surreal_source_and_x64_compile_result_20261129"
+    ],
+    "candidate": {
+      "commit": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+      "tree": "0e00fe9c5bb163beb265af57fee8fdf7c24aff37",
+      "published": false
+    },
+    "backend": {
+      "path": "MT-174/kb-phase02/target/debug/handshake_core.exe",
+      "sha256": "094aafd6b4f34acc3040e74cea8f7a2967d6305f3a72f2f13cc88259abb16255",
+      "bytes": 396516864,
+      "pe_machine": "8664",
+      "mtime_utc": "2026-11-29T16:16:52.266617Z",
+      "provenance_ref": "MT-099/core-bin-x64-3cd537cc-01/binary-materialization-verification.json",
+      "provenance_sha256": "bed50e028280918bda5000ae9490693420cd57e1be45c95b316de41010ca1b76"
+    },
+    "proof": {
+      "artifact_phase": "MT-099/core-bin-x64-3cd537cc-01",
+      "command_kind": "Core executable only",
+      "cargo_exit": 0,
+      "cargo_reported_elapsed": "26m 33s",
+      "original_wrapper_exit": 1,
+      "original_wrapper_error": "Owned compiler descendants did not drain within the natural-drain window",
+      "natural_drain": "UNVERIFIED",
+      "final_owned_job_active": 0,
+      "final_owned_job_terminated_count": 0,
+      "slot_released": true,
+      "waiter_absent": true,
+      "compiler_census_empty": true,
+      "result_sha256": "9575138b1b4b2556a71a4edf20dceaf8088735e5a87ada482a649cfe67158b1f",
+      "log_sha256": "40b2eb044a4ab7c16dc381d0d0c638fd0690c569d823a54e3ac91dbceb08622b",
+      "same_inputs_before_after_sha256": "098179bca06ef21f8104b16071ec3a0310500e9fa3b6951c9c0fbe3f18180c4b",
+      "same_retained_inputs_before_after_sha256": "74b7849ab413717f9ceea55825ce96a5f46b3906e34fa13c3120073d2364e485",
+      "release_sha256": "384c311714d0a795768aa0c19f908ac34235dbf0afefcd0b1a46a5157f8af141"
+    },
+    "decision": "Cargo succeeded and the independently opened x64 executable has a fresh timestamp in the launch window and a new digest. Accept those facts as the prerequisite artifact. Preserve the wrapper's timeout as a separate infrastructure finding and the observed final zero members. Repeating the same build would add no artifact evidence.",
+    "proof_limits": "The retained old Core copy, G02 executable, isolated WAL and run evidence remained byte-identical. No tests or app were launched. No G02, R172-25 or mounted Notes runtime verdict follows. The Notes run requires the admitted published candidate, verified fixed native export and exact native integration binary."
   }
 }
