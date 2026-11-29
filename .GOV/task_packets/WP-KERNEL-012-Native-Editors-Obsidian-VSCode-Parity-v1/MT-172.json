@@ -18204,5 +18204,115 @@
       "MT-172/r172-14-pin-measure-20261128/focused-02/run_stage_measure.py": "5270ee27ff264a7df8849c4a3f0a07fe91375bff71b77968c67588cd37f430fb",
       "MT-174/kb-phase02/primary-durable-capture-20261021-01/schema166-b-stack32m-host-profile-01.json": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e"
     }
+  },
+  "r172_19_g02_crdt_document_catalog_qualified_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and independent cached-engine evaluator, each from raw typed replay",
+    "status": "EXACT_CURRENT_CRDT_CATALOG_VALUES_QUALIFIED_FOR_PIN_ENROLLMENT",
+    "admission": "#/r172_19_g02_crdt_document_cached_engine_admission_20261129",
+    "admission_governance_commit": "595ffdd0bb387be2ebbe4343d50ed2c1ef3ef0f7",
+    "product": {
+      "candidate": "29db668f7f3d1ae747d9b41522b4dd23b9f2a8de",
+      "tree": "0cea99212c19bcfca0e5df337b5041f020bdd9fe",
+      "baseline": "c15951df41da4b51a79e6b61162dfc92dca4e07a",
+      "published": true
+    },
+    "engine": {
+      "target": "x86_64-pc-windows-msvc",
+      "host": "ARM64 Windows",
+      "machine": "8664",
+      "selected_surreal": "3.2.0",
+      "linked_archive_entries": 312,
+      "compiled_source_file_hashes": 27,
+      "ordered_queries_per_run": 36,
+      "typed_scopes_per_run": 656,
+      "baseline_replayed_exactly": true,
+      "independent_raw_fingerprint": true,
+      "production_source_sha256": "32c5a50d1da9b3a5535bca21883c4a5a24e6a662a9271fcbf5c22ce5cb2690b5",
+      "production_catalog_sha256": "e6ecee0a2fbaf4152a61a07764104c7f0614e724f018399166c72693c810eda5"
+    },
+    "observed": {
+      "BASE": {
+        "tables": 313,
+        "fields": 4013,
+        "indexes": 860,
+        "info_sha256": "c820cdf1c9f593d6a7850119b505ea811c30a2d9bcd70ff36362f0f25003f134"
+      },
+      "FINAL": {
+        "tables": 341,
+        "fields": 4596,
+        "indexes": 937,
+        "info_sha256": "381ff118e13d8a6ec72a592af809b1268f41f2c07018d9772fb49331df3970d5"
+      }
+    },
+    "catalog_delta": {
+      "base": {
+        "table_permissions": [
+          "kernel_event_ledger"
+        ]
+      },
+      "final": {
+        "table_permissions": [
+          "kernel_event_ledger",
+          "kernel_crdt_updates",
+          "kernel_crdt_snapshots"
+        ],
+        "functions_added": [
+          "wp012_model_lane_crdt_document_key",
+          "wp012_model_lane_crdt_document_operation",
+          "wp012_model_lane_crdt_document_projection",
+          "wp012_model_lane_crdt_document_receipt"
+        ],
+        "functions_changed": [
+          "wp012_model_lane_crdt_document_identity"
+        ]
+      }
+    },
+    "exact_enrollment": {
+      "allowed_product_path": "src/backend/handshake_core/src/storage/surreal/schema.rs",
+      "literals": [
+        {
+          "symbol": "ROUTING_SUCCESSOR_BASE_INFO",
+          "before": "e624f058f9fa8471d46f5c1291297d73162fd20b9f4c6f92e1442137f2a15b49",
+          "after": "c820cdf1c9f593d6a7850119b505ea811c30a2d9bcd70ff36362f0f25003f134"
+        },
+        {
+          "symbol": "ROUTING_SUCCESSOR_PRODUCTION_INFO INFO field",
+          "before": "32711020d72449cec7a1bfc70acd4b6fc0bbf4934baecfa4d9dbd216e363134a",
+          "after": "381ff118e13d8a6ec72a592af809b1268f41f2c07018d9772fb49331df3970d5"
+        }
+      ],
+      "retain_field_index_tuple": [
+        4596,
+        937
+      ],
+      "retain_structural_floors": {
+        "base": 37,
+        "production": 99
+      },
+      "historical_pins_unchanged": true
+    },
+    "artifact_ref": "MT-172/r172-19-navigation-20261128/g02-crdt-document-engine-01",
+    "artifact_sha256": {
+      "result.json": "ba8a281a6047df6400877b676bba4c1a2afe2fa6115965538ac64730c87a1f60",
+      "baseline.log": "a1da1eb82790976f49fa6a8e2a25198bf94049d5bacad664d242f88ce9dd4baf",
+      "candidate.log": "081b10fc00ebf729f3e3531e311f150bd9a1e3e712b492dfbb177467d8ad5231",
+      "rustc.log": "c5ca1564c80341a039edce89b610d1707046f3b44c6dfc89cf5a0297d6ff5219",
+      "query-traces.json": "f9e35df6e4fba18c3ccf0bebaec1fbf76c3fbba19dca239387d85a51f5236daf",
+      "compile-source-readback.json": "119c2ebca5cc70b1fcff1eddc8cd80cc8c8c437ef71f270e764b0cb3b778ce31",
+      "link-archives.json": "0be59f1711dd3a0d0b0b978b42730af40fd6a5c7ca85e80472caa80360a54fc3",
+      "stage-inputs-before.json": "1d84470bca7fef77d7413baa14002b0cea51723e3359e127cf10fce4d4740bb0",
+      "stage-inputs-after.json": "1d84470bca7fef77d7413baa14002b0cea51723e3359e127cf10fce4d4740bb0",
+      "slot-released.json": "e6f44b593dbb19ccc29e65fa5eb058a286c76a5ea47ad9a5f2ac4641e8ea35cc",
+      "hsk-r172-cached-engine.exe": "afb3c591e25723964fde6da237b3e958e508805b83f6e3f2a145f97a835f849d"
+    },
+    "resources": {
+      "ownership": "r172-crdt-document-engine-01",
+      "released_utc": "2026-11-29T13:11:33.805302Z",
+      "owner_and_waiter_absent": true,
+      "compiler_census_clear": true,
+      "stage_inputs_identical": true
+    },
+    "next_proof": "The current BASE and FINAL values are eligible to enroll as exactly two literals. Independent ordinary authenticated G02 is next. The prior ledger assertion, native x64 target, migration/reopen and remaining MT acceptance retain their distinct proof requirements. Physical-machine x64 proof remains deferred."
   }
 }
