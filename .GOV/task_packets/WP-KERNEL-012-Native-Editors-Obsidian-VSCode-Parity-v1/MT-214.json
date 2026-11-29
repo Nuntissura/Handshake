@@ -4179,5 +4179,67 @@
       "target_tmp": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\tmp",
       "target_tmp_before": []
     }
+  },
+  "s7_typed_recorder_shell_program_console_observer_abort_20261129": {
+    "recorded_on": "2026-11-29",
+    "status": "S7_VULKAN_ADMITTED_PRIVATE_MONITOR_ABORT_BEFORE_CASE_VERDICT",
+    "basis": "#/s7_typed_recorder_shell_program_private_admission_20261129",
+    "candidate": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+    "tree": "74c487b7d11095c3823e81c4eec6e6e387bd1381",
+    "gpu_gate": {
+      "latest_event": {
+        "Id": 507,
+        "RecordId": 43896,
+        "UTC": "2026-11-27T19:10:30.5045091Z"
+      },
+      "native_gpu_uuid": "43510000-0700-0000-00d6-70000a0300d6",
+      "driver": "DRIVER_ID_QUALCOMM_PROPRIETARY",
+      "summary_seconds": 0.18700000003445894,
+      "at": "2026-11-29T18:12:00.930130+00:00"
+    },
+    "cases_announced": 2,
+    "completed_case_verdicts": 0,
+    "runtime_exit": 124,
+    "outer_exit": 125,
+    "failure": {
+      "event": "An unexpected executable entered the exact libtest Job",
+      "image": "C:/Windows/System32/conhost.exe",
+      "recorded_pid": 40940,
+      "verified_path_sha256": "25193318e83d0508392efa098b6d93e382601c47bc929caf9e99a02278d20e34",
+      "verified_installed_sha256": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239",
+      "live_owned_job_membership": true
+    },
+    "retirement": "Two sampled handles closed. Final Job was idle and both observed members and launcher were absent from a fresh census. Desktop returned to baseline before any private test desktop was observed. Natural drain and a complete post-run quiet sample are unproven. Stale exact slot separately reconciled and released.",
+    "decision": "Allow only the observed exact signed System32 console helper identity as a positively attributed in-Job helper in the corrected replay. Require exact separate test process and both private desktop identities, all sampled handles and helper accounting, no termination attempt on pass, and unchanged GPU/quiet/artifact checks. Retain the same prebuilt x64 test and both exact cases, with no rebuild or physical x64/P8.",
+    "proofs": {
+      "runtime": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-01/runtime/runtime-result.json",
+        "sha256": "280dcfe6b157ca360f2cd1f9cfe584af7b1d710e1e8afff54edf48ffe590f892"
+      },
+      "outer": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-01/owned-runtime-release.json",
+        "sha256": "78c7e5ab1a113ab59a7f1b81356699029ec91324b97fc543c0ad6e5e9b280da1"
+      },
+      "slot_recovery": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-01/stale-slot-recovery.json",
+        "sha256": "7897f4db9f4a6bc7c81666ed46f8b5982c7539443db1ec3adb3ff70d7ed9ccb1"
+      },
+      "gate": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-01/runtime/gpu-gate.json",
+        "sha256": "ca29f2e3ae4f6e29263446266b5eb6be94a9d4a2da19cb0b1d8a798ff20adaaf"
+      },
+      "stdout": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-01/runtime/nextest.stdout",
+        "sha256": "48c0f8b7412e9ebacffb92ec265e18ce547fbcd5e74e099463d79c6295986703"
+      },
+      "desktop": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-01/runtime/shell-private-desktops.json",
+        "sha256": "655c12c3b66af94a0515b396607b13c2c18f1fb079fecd9b35869944978567e4"
+      },
+      "job_ledger": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-01/runtime/job-retained-handles.jsonl",
+        "sha256": "8be525f472d522ed4937c220f2313f17512faccc6028d18a5380455f493a9ee7"
+      }
+    }
   }
 }
