@@ -16372,5 +16372,99 @@
       "run_r172_navigation_g02.py": "c655ccebaf81d64f1df8f0d9407f691604876405c2db4c7bba55fa9fcb08b9b6"
     },
     "disposition": "Exact scoped RED. This is evidence and routing for the next remediation, with no change to an independent verdict."
+  },
+  "r172_19_g02_authenticated_producer_red_20261129": {
+    "recorded_by": "ORCHESTRATOR (Codex), specialist and separate adversarial source readback",
+    "recorded_on": "2026-11-29",
+    "basis": [
+      "#/r172_19_g02_document_fixture_status_red_20261128",
+      "R172-19 SC-10b secondary-failure rule (plan.json:1090)"
+    ],
+    "candidate": "8e578ef49a863698fa36fcc6755c3b167da0fc24",
+    "tree": "2857aeeaf06eef7cd4cfa8587a7442653fe5db78",
+    "test_only_parent": "c993662d0ae181e2d362d488cc74abe748f26ff0",
+    "test_only_edited_paths": [
+      "src/backend/handshake_core/tests/model_lane_navigation_api_surreal_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_navigation_api_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_navigation_surreal_tests.rs"
+    ],
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r172-19-navigation-20261128/g02-02",
+    "exact_case_counts": {
+      "selected": 5,
+      "passed": 0,
+      "failed": 5,
+      "skipped": 0
+    },
+    "cases": [
+      {
+        "suite": "handshake_core::model_lane_navigation_api_surreal_tests",
+        "name": "real_axum_navigation_and_recovery_are_exact_scoped_absent_shaped_and_non_mutating",
+        "outcome": "failure",
+        "authenticated_producer_anchor": "src/backend/handshake_core/tests/model_lane_navigation_api_surreal_tests.rs:404"
+      },
+      {
+        "suite": "handshake_core::model_lane_navigation_api_tests",
+        "name": "model_lane_navigation_routes_return_run_lane_message_artifact_trace_and_recovery",
+        "outcome": "failure",
+        "authenticated_producer_anchor": "src/backend/handshake_core/tests/model_lane_navigation_api_tests.rs:1090"
+      },
+      {
+        "suite": "handshake_core::model_lane_navigation_api_tests",
+        "name": "model_lane_navigation_user_manual_registry_rows_match_runtime_routes",
+        "outcome": "failure",
+        "authenticated_producer_anchor": "src/backend/handshake_core/tests/model_lane_navigation_api_tests.rs:1090"
+      },
+      {
+        "suite": "handshake_core::model_lane_navigation_surreal_tests",
+        "name": "all_eight_navigation_surfaces_replay_after_same_namespace_restart",
+        "outcome": "failure",
+        "authenticated_producer_anchor": "src/backend/handshake_core/tests/model_lane_navigation_surreal_tests.rs:341"
+      },
+      {
+        "suite": "handshake_core::model_lane_navigation_surreal_tests",
+        "name": "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+        "outcome": "failure",
+        "authenticated_producer_anchor": "src/backend/handshake_core/tests/model_lane_navigation_surreal_tests.rs:341"
+      }
+    ],
+    "finding": "All five progressed beyond the corrected document status and fresh-creation assertions. Each then failed in the shared authenticated producer chain with Surreal Database Internal -32000 on model_lane_authority.event_ledger_event_id, where record::exists($value) reads an exact kernel_event_ledger reference. Navigation assertions were not reached.",
+    "source_evidence": [
+      "src/test_harness/crdt_workspace.rs:1092–1128 first runs the actual authenticated run and lane producers; the typed error can propagate from multiple producers without a stage label.",
+      "src/storage/surreal/model_lane.rs:5932–5943 creates the ledger and then links the resulting reference in one transaction; the existing field assertion is in model_lane_schema.surql:24.",
+      "Pinned SurrealDB core 3.2.0 src/fnc/record.rs:12–29 reads the record in the current operation; src/doc/create.rs:37–51 stores it before checking output SELECT permission. Thus either an absent record or a record invisible to the record user can produce the observed assertion. The empty CREATE return alone would not distinguish them."
+    ],
+    "decision": "Open this distinct triage group. Use one existing G02 case and the exact authenticated producer to identify the stage and distinguish rejected storage from permission-filtered readback without changing the normal producer, visibility, atomic rollback, pointer, or row 4. Keep diagnostic output to stage or boolean categories. Preserve the other route proofs behind G02. This is a distinct failure from the :189 computation-depth finding and the R172-20 suite.",
+    "process": {
+      "build_slot_identity": "r172-19-g02-fixture-confirm-02 2026-11-28T23:52:25.222797+00:00 pid=57896",
+      "started_utc": "2026-11-28T23:52:29.396906+00:00",
+      "completed_utc": "2026-11-29T00:58:30.864457+00:00",
+      "released_utc": "2026-11-29T00:58:34.577144+00:00",
+      "nextest_exit": 100,
+      "launcher_exit": 0,
+      "target_peak_bytes": 193832204168,
+      "minimum_sample_free_bytes": 85960753152,
+      "normal_slot_release_verified": true
+    },
+    "unchanged_inputs": {
+      "worktree_entries": 7873,
+      "raw_sha256": "1a0277ce2dbd96ce676ecc17851793abb7c334898d8319b5a039c52d4a15ed6c",
+      "index_sha256": "1aba9905b0fa9bf50736a65e0b9d888455d98399c0d2d3e736ad271a5ec76139"
+    },
+    "digests": {
+      "run.log": "2477521f67530268c59e488cd8859bd70a40fbf5e06220936894410e02fa51f1",
+      "nextest/default/junit.xml": "41cb863ae3083bfe984f66dcd418d1354544358a015576a2c9b29a17c921b374",
+      "result.json": "c178186526392a90db68e0c97599c32682dbe297f54054ff1a438acd9215d347",
+      "case-receipts.json": "a73a576a17f6caf331d71187fb524d59b300442541893e52b5e26ea1797a5187",
+      "focused-wrapper-result.json": "49b152e5ed1afba70201f63a7b9dde7af557116592b513a7760310731cb2c76d",
+      "stage-inputs-before.json": "17069de50043bda0501e5df46a64a56a5d6317fae38ce89143cab7bfe4b12dec",
+      "stage-inputs-after.json": "17069de50043bda0501e5df46a64a56a5d6317fae38ce89143cab7bfe4b12dec",
+      "slot-acquired.json": "0cc6c4487b0f80cccd02ac7099ed0a29be64fec01116950ae06480c2af23d822",
+      "slot-released.json": "9435eac47de1b13a3a3cf7a1395e4effd42468149ef561850d6ce093ef1faa22",
+      "confirmation-scope.json": "680a3d2c18e69861f8ec2621846abecea8a3374496eb0f0868ec647b0ea668b4",
+      "samples.jsonl": "a9d30e2e4c3911c8ca693c24409f1c40d9de78b4445c554e5a315af203299f16",
+      "run_focused.py": "a9c1d347577cbf8cefc66191cd05307c7e3de7d4549bdc9f978a3338f87cfbc7",
+      "run_r172_navigation_g02.py": "33dafbf907afdacda9192a57bcee3bc4352ab283977521b37ee10aa9d0e2b89d"
+    },
+    "disposition": "Focused RED at a later and distinct stage. No final MT or WP verdict."
   }
 }
