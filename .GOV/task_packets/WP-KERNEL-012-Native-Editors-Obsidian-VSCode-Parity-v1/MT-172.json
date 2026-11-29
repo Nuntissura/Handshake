@@ -23177,5 +23177,171 @@
       }
     },
     "next": "Replay only the twelve exact crash-safety fixture cases under the reviewed private Windows observer. Runtime proof is pending."
+  },
+  "r172_16_crash_safety_replay_admission_20261129": {
+    "status": "R172_16_EXACT_CRASH_SAFETY_PREBUILT_REPLAY_ADMITTED",
+    "basis": "#/r172_16_crash_safety_link_verified_20261129",
+    "linked_result": {
+      "path": "MT-172/r172-16-crash-safety-link-01/result.json",
+      "sha256": "f14c9f19f3b7c062db52e338e5220871d9c913e6f0674beba70839ad7bdb3857"
+    },
+    "link_metadata": {
+      "path": "MT-172/r172-16-crash-safety-link-01/compile-list.stdout",
+      "sha256": "8a0033bb78c189660e4507f50c0d59bea45b81b41a3ec675a597096b59b273e4"
+    },
+    "launcher": "MT-172/r172-16-crash-safety-replay-01/replay-crash-safety.py",
+    "launcher_sha256": "9c7e0694aeaf3a0166c6811faed57c8072560e346c4bfd593e917054367bb67f",
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "link_candidate_readback": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc",
+      "parent": "b1c4a6ca6854aa4131e9b886794e4a69d3f21236",
+      "parent_tree": "637dc3cd6e1763c998e3ea4f902971d9f62f3df2",
+      "local_origin": "b93d261745d381514acf07979145aa363c99a10a",
+      "status": [
+        "?? .gameplan-active"
+      ],
+      "changes": [
+        "M\tsrc/backend/handshake_core/src/storage/surreal/schema.rs"
+      ],
+      "index_sha256": "05677b44bcdc607be30ee4be279e395af182d9d1d1f5cf04dfb941e121c6d92d",
+      "tracked_inputs": {
+        "src/backend/handshake_core/src/storage/surreal/schema.rs": "fde7662a8d6b10bd970cf4183e89a25e4995f0decfd3c18aae9b12ed3b52e9be",
+        "rust-toolchain.toml": "c21bf5332cb4de77dd5fee388926a4122801016da78b3594747eee6f7cf259de",
+        "src/backend/handshake_core/Cargo.toml": "8753d89e73aa817752d21c5dec2f6ee395cd616af14970ba8dca79e507776138",
+        "src/backend/handshake_core/Cargo.lock": "3f0943e207d51cb3ad585b840f0fce9169d29bc39e33148e8ef02d80c96cd4f6",
+        "src/backend/handshake_core/build.rs": "7f7976b5a003c0ba4084644e59d61f9591c17f81fcfca6892b17f29dfaa533e4"
+      },
+      "cargo_config_candidates": {
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config.toml": "198cab865667ecea51e405d2f86f56366529cd907c4839144dff166f4ca29faf",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config.toml": null,
+        "C:\\Projects\\.cargo\\config": null,
+        "C:\\Projects\\.cargo\\config.toml": null,
+        "C:\\.cargo\\config": null,
+        "C:\\.cargo\\config.toml": null,
+        "C:\\hsk-wp012-cargo\\config": null,
+        "C:\\hsk-wp012-cargo\\config.toml": null
+      }
+    },
+    "host": "Windows ARM64",
+    "image": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\surreal_test_store_crash_safety_tests-67cbfacf76562ef4.exe",
+      "bytes": 153387520,
+      "sha256": "78bb2835afd3b62ad719b08b9bcb31a9ec84d8202094374eab8ee260db58047b",
+      "mtime_ns": 1795990870912335000,
+      "pe_machine": "0x8664",
+      "metadata": {
+        "binary-id": "handshake_core::surreal_test_store_crash_safety_tests",
+        "binary-name": "surreal_test_store_crash_safety_tests",
+        "kind": "test",
+        "build-platform": "target",
+        "package-id": "path+file:///C:/Projects/LLM%20Projects/handshake-desktop/wtc-WP-KERNEL-012/src/backend/handshake_core#0.1.0"
+      }
+    },
+    "phase": "MT-172/r172-16-crash-safety-replay-01",
+    "cases": [
+      "arbitrary_outside_root_is_rejected_without_touching_a_sentinel",
+      "bounded_backlog_recovery_records_counts_bytes_and_open_timings",
+      "graceful_shutdown_removes_the_owned_scope",
+      "interrupted_quarantine_is_recovered_by_the_next_normal_creation",
+      "killed_child_orphan_is_reclaimed_without_touching_live_owners",
+      "live_quarantine_keeps_its_marker_until_owner_release",
+      "nonexistent_cleanup_root_is_rejected_without_creating_it",
+      "parallel_sweep_skips_a_live_owner",
+      "plain_drop_and_caught_unwind_retain_ownership_until_process_exit",
+      "remaining_leak_modes_are_explicit_and_bounded",
+      "reparse_candidate_is_rejected_and_external_content_survives",
+      "reparse_cleanup_root_is_rejected_even_when_its_target_is_contained"
+    ],
+    "embedded_case_byte_offsets": {
+      "arbitrary_outside_root_is_rejected_without_touching_a_sentinel": 105670072,
+      "bounded_backlog_recovery_records_counts_bytes_and_open_timings": 105670336,
+      "graceful_shutdown_removes_the_owned_scope": 105670552,
+      "interrupted_quarantine_is_recovered_by_the_next_normal_creation": 105670752,
+      "killed_child_orphan_is_reclaimed_without_touching_live_owners": 105670968,
+      "live_quarantine_keeps_its_marker_until_owner_release": 105671184,
+      "nonexistent_cleanup_root_is_rejected_without_creating_it": 105671616,
+      "parallel_sweep_skips_a_live_owner": 105671824,
+      "plain_drop_and_caught_unwind_retain_ownership_until_process_exit": 105672016,
+      "remaining_leak_modes_are_explicit_and_bounded": 105672232,
+      "reparse_candidate_is_rejected_and_external_content_survives": 105672432,
+      "reparse_cleanup_root_is_rejected_even_when_its_target_is_contained": 105672648,
+      "mt123_surreal_test_store_child_holds_owner_marker": 105663367
+    },
+    "argv": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\surreal_test_store_crash_safety_tests-67cbfacf76562ef4.exe",
+      "arbitrary_outside_root_is_rejected_without_touching_a_sentinel",
+      "bounded_backlog_recovery_records_counts_bytes_and_open_timings",
+      "graceful_shutdown_removes_the_owned_scope",
+      "interrupted_quarantine_is_recovered_by_the_next_normal_creation",
+      "killed_child_orphan_is_reclaimed_without_touching_live_owners",
+      "live_quarantine_keeps_its_marker_until_owner_release",
+      "nonexistent_cleanup_root_is_rejected_without_creating_it",
+      "parallel_sweep_skips_a_live_owner",
+      "plain_drop_and_caught_unwind_retain_ownership_until_process_exit",
+      "remaining_leak_modes_are_explicit_and_bounded",
+      "reparse_candidate_is_rejected_and_external_content_survives",
+      "reparse_cleanup_root_is_rejected_even_when_its_target_is_contained",
+      "--exact",
+      "--test-threads=1",
+      "--color",
+      "never"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\backend\\handshake_core",
+    "scope": {
+      "attempts": 1,
+      "selected": 12,
+      "cargo_builds": 0,
+      "quiet": "headless, fresh non-input WinSta0 desktop",
+      "test_timeout_seconds": 300,
+      "poll_seconds": 0.002,
+      "expected_owned_children": 6,
+      "maximum_system32_command_fallbacks": 2,
+      "fixture_child_not_selected": "mt123_surreal_test_store_child_holds_owner_marker"
+    },
+    "environment": {
+      "PATH": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps;C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug;C:\\Windows\\System32;C:\\Windows",
+      "RUST_MIN_STACK": "33554432",
+      "HANDSHAKE_ARTIFACTS_ROOT": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts",
+      "HANDSHAKE_SURREAL_TEST_STORE_ROOT": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-crash-safety-replay-01\\t",
+      "TEMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-crash-safety-replay-01\\t",
+      "TMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-crash-safety-replay-01\\t",
+      "TMPDIR": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-crash-safety-replay-01\\t",
+      "USERPROFILE": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-crash-safety-replay-01\\profile",
+      "LOCALAPPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-crash-safety-replay-01\\profile\\local",
+      "APPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-crash-safety-replay-01\\profile\\roaming"
+    },
+    "system_images": {
+      "C:\\Windows\\System32\\cmd.exe": {
+        "role": "system32_command_fallback",
+        "sha256": "6359936316ec3e7c1df611bfb5d9e9855e46ea42a3906471736a97d339bf9008"
+      },
+      "C:\\Windows\\System32\\conhost.exe": {
+        "role": "system32_console",
+        "sha256": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239"
+      }
+    },
+    "slot_owner_prefix": "mt172-r172-16-crash-safety-replay-01",
+    "unique_wait_file": ".build-slot-wait-mt172-r172-16-crash-safety-replay-01",
+    "pins": {
+      "MT-172/r172-16-r171-reopen-02/replay-reopen.py": "6e8642ffd414e4196387692c0a3c1bd3580fe5432779bd00f66168193efe6703",
+      "MT-213/s3-winsta-private-eval-20261129/run-s3-winsta-private.py": "73a7c9e58043821f9ccdd821a131ec90c7b64391cb5bf83c657d0e26cb4f422e",
+      "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
+      "MT-172/argus-ledger-named-check-01/run_check.py": "eb71495059804fb45a57db8aeeb2816d4b72d9a009647031807663834a50651b",
+      "MT-213/s3-winsta-retained-job-eval-20261129/run-s3-winsta-retained-job.py": "42b9fb29c1351901aa4f72c15becedb87e595ff1043aa30c52169b6f98675802",
+      "MT-218/private-runtime-adapter-prep-20261129/run-private-native-nextest.py": "adf007794801a2e43323bdb7dfda7466dd6ac52d1c6cb80c453bde1afc7d19c4",
+      "MT-172/r172-16-pin-confirm-20261128/focused-01/nextest/default/junit.xml": "45bc37c4db355650e935a0702d32f2f75b722e65cfd2e072e5f895ff834f6e1c"
+    },
+    "linked_retirement_recovery": {
+      "path": "MT-172/r172-16-crash-safety-link-01/late-owned-drain.json",
+      "sha256": "9da0c68161e340c5b0fc0f105d2b7b3fa4d20a0b49ccbb04daa644ec2bafb8c1"
+    }
   }
 }
