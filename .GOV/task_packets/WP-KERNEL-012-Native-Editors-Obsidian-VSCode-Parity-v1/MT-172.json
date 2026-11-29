@@ -16702,5 +16702,36 @@
       }
     },
     "decision": "Retain the true no-put result only from the earlier pointer-observer case. Any product correction must pass the existing transaction's exact operation to the actual ledger and authority policies, keep the same authenticated principal, canonical grant, resource, action, capability, rollback and row identity, and keep the rest of the parameter-dependent paths outside this repair. The current sole Rust writer permit does not authorize shared SQL edits. MT-213 S2 is the one active writer while the exact SQL change and schema proof ownership are verified."
+  },
+  "r172_19_operator_approved_runcreate_sql_scope_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), Operator scope approval and separate defensive code review",
+    "basis": [
+      "#/r172_19_exact_run_create_materialization_probe_20261129",
+      "#/r172_19_run_create_input_observation_20261129",
+      "#/r172_19_create_context_diagnosis_20261129"
+    ],
+    "operator_approval": {
+      "verbatim": "scope approved, put agents on it asap in parallel",
+      "scope": "The previously presented four-file RunCreate authorization-context repair, after the live G02 status update identified the exact outstanding scope."
+    },
+    "product": {
+      "branch": "feat/WP-KERNEL-012",
+      "base": "ba7b040e9ec9180fc86af27874aa287ac88d493e",
+      "tree": "6307c1d985c4cfb1bcc3c6d224237d8069c97f8d"
+    },
+    "allowed_files": [
+      "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs"
+    ],
+    "permitted_behavior": "Preserve the exact bound original operation during only the RunCreate ledger and authority permission paths reached on CREATE and required SELECT, and bring only the RunCreate projection's canonical row identity into exact agreement with the Rust NUL-delimited stable hash. Preserve authenticated principal, original scope and resource, grant purpose and live rotation, capability and action checks, required read visibility, write and rollback invariants, immutable historical oracle, and every unrelated consumer. Apply schema upgrade/pin verification only as needed by the exact four-file change.",
+    "actors": {
+      "coding": "/root/r172_g02_sql_coder",
+      "code_and_dependency_check": "/root/r172_g02_code_dependency",
+      "independent_adversarial_review": "/root/r172_g02_adversarial"
+    },
+    "proof_order": "One active coder and one picotask. Perform design review while the retired evaluators release. After independent diff review, admit the single named G02 behavior first on the pinned Windows x64 toolchain and serialized backend build slot. Use only affected pin or migration checks next once the named case succeeds. Keep broad routes behind the existing focused predecessor. No new action touching any other product file or target."
   }
 }
