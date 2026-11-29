@@ -5197,7 +5197,7 @@ impl SurrealModelLaneStore {
         let busy_observer = CONTEXT_COORDINATION_BUSY_OBSERVER.try_with(Clone::clone).ok();
         tokio::spawn(async move {
             let storage = provider.storage.clone();
-            let work = async move {
+            let work = Box::pin(async move {
                 let mut guards = Vec::new();
                 let mut domains = std::collections::VecDeque::from(domains);
                 while let Some((kind, id, run)) = domains.pop_front() {
@@ -5261,7 +5261,7 @@ impl SurrealModelLaneStore {
                     return Err(E::from(SurrealStorageError::TransactionCancelled));
                 }
                 provider.execute_context_operation(guards, cancellation, operation).await
-            };
+            });
             let scoped_work = async move {
                 let work = async move {
                     let work = async move {
