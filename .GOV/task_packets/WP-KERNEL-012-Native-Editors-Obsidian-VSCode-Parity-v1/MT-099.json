@@ -699,5 +699,77 @@
     },
     "decision": "Run the existing verified exact export transition once under a distinct compiler-free owner slot. Reuse the existing fixed source directory and owned native target. Preserve unchanged backend timestamps, G02 evidence and the separately built Core executable. Verify the complete successor identity before release. This authorizes an export update only.",
     "scope_limits": "No Cargo, test or Core invocation. No runtime or G02 admission. Native test binary and private isolated SurrealDB run need their own exact published-candidate inputs."
+  },
+  "mounted_notes_published_owner_export_result_20261129": {
+    "status": "EXACT_PUBLISHED_NOTES_EXPORT_READY",
+    "recorded_on": "2026-11-29",
+    "basis": "#/mounted_notes_published_owner_export_transition_20261129",
+    "candidate": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+    "tree": "0e00fe9c5bb163beb265af57fee8fdf7c24aff37",
+    "file_count": 7884,
+    "manifest_sha256": "b1e77ae3aa51a88b7258d508bf785539ba4ad58b8e74d5b1ec2432dd3f863645",
+    "identity_sha256": "3118f5d82232cba6147250a1063164a69cfe64db1824c62425ad7062db37b172",
+    "changes": {
+      "src/backend/handshake_core/src/storage/surreal/model_lane.rs": "M",
+      "src/backend/handshake_core/tests/model_lane_launch_surreal_tests.rs": "M",
+      "src/frontend/handshake_internal_diagnostics/Cargo.toml": "M",
+      "src/frontend/handshake_internal_diagnostics/src/lib.rs": "M",
+      "src/frontend/handshake_internal_diagnostics/src/recorder.rs": "A",
+      "src/frontend/handshake_native/Cargo.lock": "M",
+      "src/frontend/handshake_native/src/diagnostics/recorder.rs": "M",
+      "src/frontend/handshake_native/tests/test_internal_diagnostics.rs": "M",
+      "src/frontend/handshake_native/tests/test_layout_persistence.rs": "M",
+      "src/frontend/handshake_native/tests/test_notes_end_to_end.rs": "M",
+      "src/frontend/handshake_native_composition_tests/Cargo.lock": "M"
+    },
+    "preserved_backend_schema_timestamps": {
+      "paths": 1616,
+      "sha256": "398c59a0620071a3dce7de2e8fa5b9db124cc6a4f2d7f26eb05cd20867aa420e"
+    },
+    "artifact_guards": {
+      "MT-174/kb-phase02/target/debug/handshake_core.exe": {
+        "sha256": "094aafd6b4f34acc3040e74cea8f7a2967d6305f3a72f2f13cc88259abb16255",
+        "bytes": 396516864,
+        "mtime_ns": 1795969012266616600
+      },
+      "MT-099/core-bin-x64-3cd537cc-01/retained-core-x64-c3a75c0f.exe": {
+        "sha256": "3f629099ac1bae2cb3279c950b58797599969afb1cbb24b4569a9f3e8bd3adbf",
+        "bytes": 396233728,
+        "mtime_ns": 1795960381124573500
+      },
+      "MT-174/kb-phase02/target/debug/deps/model_lane_navigation_surreal_tests-035dd882bfaf04b4.exe": {
+        "sha256": "d696ee5dd2b9438226c60f2c096649b02580527b660b6ba28a92a78e37f831bf",
+        "bytes": 219993088,
+        "mtime_ns": 1795959836233282800
+      },
+      "MT-172/r172-19-navigation-20261128/g02-crdt-stack-probe-01/t/surreal-test-store-01a227b2c2ec757396b626f7718f0670-fbf4cabf0d4345e5a5fe2b4b0b2a3676/embedded/000004.log": {
+        "sha256": "674dc6b0ad4caf962479aab0d8d1e25e362a76c3b1f970e67830a6afc780737c",
+        "bytes": 7305370,
+        "mtime_ns": 1795962397527751700
+      },
+      "MT-172/r172-19-navigation-20261128/g02-crdt-stack-probe-01/run.log": {
+        "sha256": "bc3a3c5eac346806d46f274aac0c79472920ecfc3a4012e2b05ff83ec0374efa",
+        "bytes": 1017,
+        "mtime_ns": 1795962397626428200
+      },
+      "MT-172/r172-19-navigation-20261128/g02-crdt-stack-probe-01/result.json": {
+        "sha256": "590ddc4c60157299b525efd8e0db778ed5dfe08c8c839dffb6c6c9046cd5b9f1",
+        "bytes": 679,
+        "mtime_ns": 1795962399923960400
+      }
+    },
+    "independent_readback": "Fresh published Git identity and full exported blob readback, six protected file digests and timestamps, no slot or matching waiter.",
+    "slot_release": {
+      "identity": "mt099-mounted-notes-export-3cd537cc 2026-11-29T16:38:13.003621+00:00 pid=42516",
+      "utc": "2026-11-29T16:38:33.128568+00:00",
+      "slot_absent": true,
+      "waiter_absent": true,
+      "poller_used": false
+    },
+    "receipt": {
+      "path": "MT-099/mounted-notes-surreal-20261129/native-export-3cd537cc-result.json",
+      "sha256": "fcb35847654f97f68504cac8b500d3b553b75202e2499a0cb96304879658de27"
+    },
+    "disposition": "Compiler-free source preparation complete. The exact native test link and one private-desktop mounted Notes runtime case remain open."
   }
 }
