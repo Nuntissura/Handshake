@@ -5929,18 +5929,129 @@ impl SurrealModelLaneStore {
             access_space_id: scope.access_space_id.clone(),
             workspace_id: scope.workspace_id.clone(),
         };
-        let rows = query.query_values_at::<StoredRow, _>(
-                "BEGIN TRANSACTION;\
+        macro_rules! immutable_put_statement {
+            ($pre_link_guard:expr) => {
+                concat!(
+                    "BEGIN TRANSACTION;\
                  LET $existing = (SELECT aggregate_id, run_id, idempotency_key, record_json, event_id, event_seq, event_stream_version, transaction_seq FROM type::record('model_lane_authority', $record_id) WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id);\
                  IF array::len($existing) > 0 { RETURN $existing; } ELSE {\
-                   LET $ledger = CREATE type::record('kernel_event_ledger', $event_id) CONTENT { event_id: $event_id, event_version: 'kernel_event_v1', kernel_task_run_id: $run_id, session_run_id: IF $event_ledger_stream_id = NONE { $run_id } ELSE { $event_ledger_stream_id }, aggregate_type: $record_kind, aggregate_id: $aggregate_id, idempotency_key: $event_id, event_type: 'MODEL_LANE_AUTHORITY_RECORDED', actor_kind: 'principal', actor_id: $actor_principal_id, causation_id: NONE, correlation_id: NONE, payload_hash: $event_payload_hash, source_component: 'model_lane', payload: { record_kind: $record_kind, run_id: $run_id, event_stream_version: 1, event_payload_json: $event_payload_json }, authority_resource_id: type::record('protected_resources', $wp012_original_resource), authority_grant_id: type::record('resource_grants', $wp012_original_grant), authority_session_id: $auth.id, authority_capability_id: $wp012_original_capability, authority_action: $wp012_original_action, wsids: [$workspace_id], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };\
-                   LET $seq = $ledger[0].event_sequence;\
+                   LET $ledger_id = type::record('kernel_event_ledger', $event_id);\
+                   LET $ledger_input = { event_id: $event_id, event_version: 'kernel_event_v1', kernel_task_run_id: $run_id, session_run_id: IF $event_ledger_stream_id = NONE { $run_id } ELSE { $event_ledger_stream_id }, aggregate_type: $record_kind, aggregate_id: $aggregate_id, idempotency_key: $event_id, event_type: 'MODEL_LANE_AUTHORITY_RECORDED', actor_kind: 'principal', actor_id: $actor_principal_id, causation_id: NONE, correlation_id: NONE, payload_hash: $event_payload_hash, source_component: 'model_lane', payload: { record_kind: $record_kind, run_id: $run_id, event_stream_version: 1, event_payload_json: $event_payload_json }, authority_resource_id: type::record('protected_resources', $wp012_original_resource), authority_grant_id: type::record('resource_grants', $wp012_original_grant), authority_session_id: $auth.id, authority_capability_id: $wp012_original_capability, authority_action: $wp012_original_action, wsids: [$workspace_id], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };\
+                   LET $ledger = CREATE $ledger_id CONTENT $ledger_input;",
+                    $pre_link_guard,
+                    "LET $seq = $ledger[0].event_sequence;\
                    RETURN CREATE type::record('model_lane_authority', $record_id) CONTENT { record_kind: $record_kind, aggregate_id: $aggregate_id, run_id: $run_id, idempotency_key: $idempotency_key, record_json: $record_json, search_terms: $search_terms, event_id: $event_id, event_ledger_event_id: type::record('kernel_event_ledger', $event_id), event_seq: $seq, event_stream_version: 1, transaction_seq: $seq, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };\
                  };\
                  COMMIT TRANSACTION;",
-                bindings,
-                2,
-            ).await?;
+                )
+            };
+        }
+        macro_rules! run_create_ledger_guard {
+            ($on_failure:literal) => {
+                concat!(
+                    r#"
+                    LET $exact_run_create_ledger = IF !type::is_array($ledger) { false }
+                        ELSE IF array::len($ledger) != 1 { false } ELSE {
+                            type::is_record($ledger[0].id) AND $ledger[0].id = $ledger_id
+                            AND type::is_string($ledger[0].event_id) AND $ledger[0].event_id = $event_id
+                            AND type::is_int($ledger[0].event_sequence) AND $ledger[0].event_sequence > 0
+                        };
+                    IF !$exact_run_create_ledger {
+                    "#,
+                    $on_failure,
+                    "};",
+                )
+            };
+        }
+        let run_create = kind == ModelLaneRecordKind::Run
+            && super::MODEL_LANE_OPERATION_PURPOSE
+                .try_with(|purpose| matches!(purpose, ContextCoordinationPurpose::RunCreate))
+                .unwrap_or(false)
+            && super::current_record_user_scope()
+                .is_some_and(|original| {
+                    original.action == super::resource_authority::ResourceAction::Create
+                });
+        let statement = if run_create {
+            immutable_put_statement!(run_create_ledger_guard!("THROW 'HSK-R172-RUN-CREATE-LEDGER-MISSING';"))
+        } else {
+            immutable_put_statement!("")
+        };
+        #[cfg(feature = "test-utils")]
+        let observe = run_create
+            && matches!(
+                std::env::var("HSK_R172_G02_RUN_CREATE_INPUT_OBSERVE").as_deref(),
+                Ok("1")
+            );
+        #[cfg(feature = "test-utils")]
+        let statement = if observe {
+            immutable_put_statement!(run_create_ledger_guard!(r#"
+                LET $candidate = object::extend($ledger_input, { id: $ledger_id });
+                LET $payload = encoding::json::decode($candidate.payload.event_payload_json);
+                LET $original_scope = type::is_record($auth.account_id) AND type::is_record($auth.principal_id)
+                    AND type::is_record($auth.id) AND type::is_record($auth.access_space_id)
+                    AND $candidate.owner_account_id = record::id($auth.account_id)
+                    AND $candidate.actor_principal_id = record::id($auth.principal_id)
+                    AND $candidate.authenticated_session_id = record::id($auth.id)
+                    AND $candidate.access_space_id = record::id($auth.access_space_id)
+                    AND $candidate.workspace_id = $wp012_original_workspace
+                    AND $candidate.authenticated_session_id = $wp012_original_session;
+                LET $original_authority = $wp012_original_action = 'create'
+                    AND $wp012_original_purpose = 'run_create' AND $wp012_original_capability = 'fs.write'
+                    AND $wp012_original_subject_kind = 'workspace' AND $wp012_original_subject_id = $candidate.workspace_id
+                    AND type::is_record($candidate.authority_resource_id) AND type::is_record($candidate.authority_grant_id)
+                    AND $wp012_original_resource = record::id($candidate.authority_resource_id)
+                    AND $wp012_original_grant = record::id($candidate.authority_grant_id)
+                    AND $candidate.authority_session_id = $auth.id
+                    AND $candidate.authority_action = $wp012_original_action
+                    AND $candidate.authority_capability_id = $wp012_original_capability;
+                LET $event_envelope = $candidate.id = $ledger_id AND record::id($candidate.id) = $event_id
+                    AND $candidate.event_id = $event_id AND $candidate.idempotency_key = $candidate.event_id
+                    AND $candidate.aggregate_type = 'run' AND $candidate.aggregate_id = $aggregate_id
+                    AND $candidate.kernel_task_run_id = $run_id AND $candidate.aggregate_id = $candidate.kernel_task_run_id
+                    AND $candidate.event_version = 'kernel_event_v1' AND $candidate.event_type = 'MODEL_LANE_AUTHORITY_RECORDED'
+                    AND $candidate.source_component = 'model_lane' AND $candidate.actor_kind = 'principal'
+                    AND $candidate.actor_id = $candidate.actor_principal_id AND $candidate.wsids = [$candidate.workspace_id]
+                    AND $candidate.causation_id = NONE AND $candidate.correlation_id = NONE
+                    AND $candidate.payload.record_kind = 'run' AND $candidate.payload.run_id = $candidate.kernel_task_run_id
+                    AND $candidate.payload.event_stream_version = 1 AND $candidate.payload.event_payload_json = $event_payload_json;
+                LET $payload_envelope = $payload.schema_id = 'hsk.model_lane_run@1' AND $payload.dexterity_kernel = 'Dexterity'
+                    AND $payload.owner_account_id = $candidate.owner_account_id
+                    AND $payload.actor_principal_id = $candidate.actor_principal_id
+                    AND $payload.authenticated_session_id = $candidate.authenticated_session_id
+                    AND $payload.access_space_id = $candidate.access_space_id AND $payload.workspace_id = $candidate.workspace_id
+                    AND $payload.record.run_id = $candidate.kernel_task_run_id
+                    AND $payload.record = encoding::json::decode($record_json);
+                LET $payload_digest = crypto::sha256($candidate.payload.event_payload_json) = $candidate.payload_hash;
+                LET $stream = type::is_string($payload.record.event_ledger_stream_id)
+                    AND string::trim($payload.record.event_ledger_stream_id) != ''
+                    AND $payload.record.event_ledger_stream_id = $event_ledger_stream_id
+                    AND $payload.record.event_ledger_stream_id = $candidate.session_run_id;
+                -- These calls have normal query permissions, unlike evaluation inside the CREATE permission.
+                LET $normal_context_original_operation = fn::wp012_model_lane_original_operation($candidate);
+                LET $normal_context_receipt = fn::wp012_model_lane_receipt($candidate, true);
+                THROW string::join('',
+                    'HSK-R172-G02-RUN-CREATE-INPUT ',
+                    IF $original_scope { '1' } ELSE { '0' },
+                    IF $original_authority { '1' } ELSE { '0' },
+                    IF $event_envelope { '1' } ELSE { '0' },
+                    IF $payload_envelope { '1' } ELSE { '0' },
+                    IF $payload_digest { '1' } ELSE { '0' },
+                    IF $stream { '1' } ELSE { '0' },
+                    IF $normal_context_original_operation { '1' } ELSE { '0' },
+                    IF $normal_context_receipt { '1' } ELSE { '0' }
+                );
+            "#))
+        } else {
+            statement
+        };
+        let result = query.query_values_at::<StoredRow, _>(statement, bindings, 2).await;
+        #[cfg(feature = "test-utils")]
+        let result = result.inspect_err(|error| {
+            if observe {
+                report_run_create_input_observation(error);
+            }
+        });
+        let rows = result?;
         let row: SurrealModelLaneRecord = rows.into_iter().next().map(Into::into).ok_or(
             SurrealStorageError::InvalidModelLaneRecord {
                 reason: "model-lane authority write returned no row",
@@ -9262,6 +9373,41 @@ COMMIT TRANSACTION;
             .await?;
         Ok(rows.into_iter().map(Into::into).collect())
     }
+}
+
+#[cfg(feature = "test-utils")]
+fn report_run_create_input_observation(error: &SurrealStorageError) {
+    let SurrealStorageError::Database(error) = error else {
+        return;
+    };
+    if !error.is_thrown() {
+        return;
+    }
+    let Some(flags) = error
+        .message()
+        .strip_prefix("An error occurred: HSK-R172-G02-RUN-CREATE-INPUT ")
+    else {
+        return;
+    };
+    let [scope, authority, event, payload, digest, stream, normal_operation, normal_receipt] =
+        flags.as_bytes()
+    else {
+        return;
+    };
+    if !flags.bytes().all(|flag| matches!(flag, b'0' | b'1')) {
+        return;
+    }
+    eprintln!(
+        "HSK_R172_G02_RUN_CREATE_INPUT original_scope={} original_authority={} event_envelope={} payload_envelope={} payload_digest={} stream={} normal_context_original_operation={} normal_context_receipt={}",
+        *scope == b'1',
+        *authority == b'1',
+        *event == b'1',
+        *payload == b'1',
+        *digest == b'1',
+        *stream == b'1',
+        *normal_operation == b'1',
+        *normal_receipt == b'1',
+    );
 }
 
 // Supplied transactions retain the caller's controller across every dependent read.
