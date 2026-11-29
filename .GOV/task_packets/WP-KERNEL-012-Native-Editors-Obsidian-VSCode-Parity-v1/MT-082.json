@@ -397,5 +397,54 @@
     ],
     "refactor_exposure": "low: internal_diagnostics module and open record API; no operator surface of its own. Its live call site is the HandshakeApp start, which is the egui host today; the zero-egui shell makes the same record call. Read by every Vulkan shell pane as a producer.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "typed_recorder_extraction_scope_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "WP-KERNEL-012 Orchestrator with independent dependency and adversarial checks",
+    "status": "AUTHORIZED_HOST_ONLY_TYPED_RECORDER_FOLLOWON_AWAITING_SOURCE_FREEZE_RELEASE",
+    "authority": "packet.json#/internal_diagnostics_typed_recorder_followon_scope_20261129",
+    "basis": [
+      "MT-215.json#/native_recorder_source_routing_20261129",
+      "#/scope/acceptance_criteria",
+      "#/validation_v1"
+    ],
+    "source_candidate_at_routing": "c3a75c0fb2c8761bc9b0a1baa42c4b51b8fad181",
+    "allowed_product_write_paths": [
+      "src/frontend/handshake_internal_diagnostics/Cargo.toml",
+      "src/frontend/handshake_internal_diagnostics/src/lib.rs",
+      "src/frontend/handshake_internal_diagnostics/src/recorder.rs",
+      "src/frontend/handshake_native/src/diagnostics/recorder.rs",
+      "src/frontend/handshake_native/tests/test_internal_diagnostics.rs",
+      "src/frontend/handshake_native/Cargo.lock",
+      "src/frontend/handshake_native_composition_tests/Cargo.lock"
+    ],
+    "evidence": {
+      "dependency_anchors": [
+        "handshake_internal_diagnostics/Cargo.toml:9–11",
+        "handshake_native/diag_ring/Cargo.toml:21,30–35",
+        "handshake_native/Cargo.lock:1993",
+        "handshake_native_composition_tests/Cargo.lock:3849"
+      ],
+      "behavior_anchors": [
+        "handshake_native/src/diagnostics/recorder.rs:69–156,167–193,216–250",
+        "handshake_native/diag_ring/src/ring.rs:248–278,565–587",
+        "handshake_native/tests/test_internal_diagnostics.rs:339–365"
+      ],
+      "shell_adoption_anchors": [
+        "handshake_shell/shell/src/program.rs:498,767–800",
+        "handshake_shell/shell/tests/source_scan.rs:415,541–568,605–650,699",
+        "handshake_shell/shell/tests/shell_program.rs:93,134–166",
+        "handshake_host_ports/ui_heartbeat/src/port.rs:229–235",
+        "palmistry/src/ring_reader.rs:322–380"
+      ]
+    },
+    "exact_behavior": "Move bounded typed event recording, snapshots, drop accounting and shared synchronization to the host-only package while preserving native facade calls. Under the existing ordinary-event guard, queue the event and increment drops on full buffer before the optional V1/V2 write. For signed observations retain heartbeat validation, guard-protected sequence allocation, ring-first publication and current accepted eviction accounting. Keep one writer path and host-owned storage, install/fallback, and heartbeat lifecycle. The ordinary path retains its existing short mutex; the frame-path heartbeat retains its wait-free behavior.",
+    "proof_order": [
+      "Independently trace single writer ownership and exact path-only dependency and lock delta, and retarget the runtime and source proof to both owning API surfaces.",
+      "Run the five exact existing cases when the implementation is stable: record_writes_ring_and_buffer, record_is_nonblocking_panic_free_under_stress, record_degrades_gracefully_with_no_writer, live_startup_marker_is_recorded, public_api_has_no_free_text_surface.",
+      "Preserve separately the contractual boundary suite and independent WP verdict. Route the native Vulkan and Palmistry handshake, settings and physical x64 proof through their existing acceptance entries."
+    ],
+    "start_condition": "The active G02 product input freeze stays in effect through its owned process/slot release. The next source dispatch must check the exact assignment and live product head before any edit.",
+    "lifecycle_effect": "A staged follow-on to the original recorded verdict. Only direct proof on the resulting exact product qualifies this follow-on."
   }
 }

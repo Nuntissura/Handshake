@@ -15391,5 +15391,44 @@
     "native_drawing_gate_applies_to": "Affected native drawing and migration rows only. Use each individual disposition and dependencies.",
     "verified_source_contract_count": 204,
     "scope_effect": "Directory into the existing original contracts and picos. The dedicated Vulkan migration and diagnostics contracts keep their own authority, scopes, proofs and verdicts."
+  },
+  "internal_diagnostics_typed_recorder_followon_scope_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "WP-KERNEL-012 Orchestrator with a dependency specialist and independent adversarial review",
+    "status": "EXACT_STAGE_ONE_TYPED_RECORDER_SCOPE_APPROVED_SOURCE_FROZEN",
+    "basis": [
+      "MT-215.json#/native_recorder_source_routing_20261129",
+      "MT-082.json#/scope/acceptance_criteria",
+      "MT-199.json AC199-11",
+      "MT-214.json S7"
+    ],
+    "operator_authority": {
+      "verbatim": "dont ask for permisions or approvals, everything is granted and waived for this session, i am off to bed",
+      "application": "Single narrow host-only allocation and downstream proof routing for typed diagnostics."
+    },
+    "effective_scope": {
+      "owner": "Primary coordinator for the shared dependency graph and active worktree custody",
+      "implementation": "One assigned GUI source writer after the active product input freeze releases and exact paths are reread.",
+      "base_readback": {
+        "commit": "c3a75c0fb2c8761bc9b0a1baa42c4b51b8fad181",
+        "tree": "012bcfa90486acddbb640d1ae7b6d7bbcca5821a"
+      },
+      "exact_paths": [
+        "src/frontend/handshake_internal_diagnostics/Cargo.toml",
+        "src/frontend/handshake_internal_diagnostics/src/lib.rs",
+        "src/frontend/handshake_internal_diagnostics/src/recorder.rs",
+        "src/frontend/handshake_native/src/diagnostics/recorder.rs",
+        "src/frontend/handshake_native/tests/test_internal_diagnostics.rs",
+        "src/frontend/handshake_native/Cargo.lock",
+        "src/frontend/handshake_native_composition_tests/Cargo.lock"
+      ]
+    },
+    "specific_amendment": {
+      "prior_field": "#/swarm_production_20261014/coordination/internal_diagnostics_crate_extraction_20261015/leaf_dependencies",
+      "scope": "Admit one forward dependency from the existing host-only handshake_internal_diagnostics package to the sibling handshake-diag-ring substrate, through ../handshake_native/diag_ring, for bounded typed recording. Retain the std, serde and uuid pins and the original prohibition on core/native/egui reverse coupling. Resolve the already-consumed substrate in the native and native composition lockfiles."
+    },
+    "ownership_guard": "Preserve one private recorder guard across normal events and signed behavior observations. Keep writer creation, installation, package identity, heartbeat and session behavior at their existing host boundaries. Authorize transfer of the reclaimed sole V2 writer from the port to the shell record call as a later staged consumer.",
+    "downstream": "Require the first actual shell adoption under MT-214 S7. Its source scans currently require an inlined V2 write. Enroll their exact semantic retarget together with the consumer and independently verify the returned ring_marked outcome, local same-event snapshot and nonce-bound V2 reader in standalone Palmistry. Manage that consumer under its own exact source and proof receipt.",
+    "next_ref": "MT-082.json#/typed_recorder_extraction_scope_20261129"
   }
 }
