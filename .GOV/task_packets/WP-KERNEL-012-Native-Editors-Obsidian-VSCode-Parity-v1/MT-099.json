@@ -448,5 +448,54 @@
     "verification": "Patch SHA, one file, real private binding guard position, zero-whitespace-error apply-check on the current frozen candidate, and unchanged tracked worktree were independently read.",
     "pending": "After the workspace freeze and priority backend pico, admit and compile the exact test candidate with an independently bound same-candidate x64 backend. Run the scoped headless integration proof. Native Vulkan adoption and deferred physical x64 remain open.",
     "lifecycle_effect": "Prospective source candidate only, retain the historical validator evidence."
+  },
+  "mounted_notes_surreal_retained_export_prepared_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "WP-KERNEL-012 Orchestrator and asynchronous GUI proof agent",
+    "status": "RETAINED_NATIVE_EXPORT_ADVANCED_BEFORE_EXACT_X64_BACKEND_COMPILATION",
+    "basis": [
+      "#/mounted_notes_surreal_exact_proof_routing_20261129",
+      "#/mounted_notes_surreal_prospective_case_20261129",
+      "MT-172.json#/r172_19_ordinary_g02_crdt_document_live_admission_20261129"
+    ],
+    "product_source": {
+      "sha": "c3a75c0fb2c8761bc9b0a1baa42c4b51b8fad181",
+      "tree": "012bcfa90486acddbb640d1ae7b6d7bbcca5821a",
+      "file_count": 7883,
+      "manifest_sha256": "bcddabfc39af9d81fd060e31f4a2a9d3d846aacce3683d6f45e57ca54a0f44e7"
+    },
+    "prior_source": {
+      "sha": "6439be9d7b71f341049f00a10f341f45ede9924e",
+      "tree": "8f867032dae86d26cf77208859d0f284f632c957",
+      "file_count": 7879,
+      "manifest_sha256": "be82626578512957accdee920fa7c1b8f9052ab3f5336453f5eaf331f7ed0156"
+    },
+    "exact_export_change_modes": {
+      "src/backend/handshake_core/src/storage/surreal/model_lane.rs": "M",
+      "src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql": "M",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs": "M",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql": "M",
+      "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs": "M",
+      "src/backend/handshake_core/src/test_harness/crdt_workspace.rs": "M",
+      "src/frontend/handshake_app_state/Cargo.lock": "A",
+      "src/frontend/handshake_app_state/Cargo.toml": "A",
+      "src/frontend/handshake_app_state/motion/Cargo.toml": "A",
+      "src/frontend/handshake_app_state/motion/src/lib.rs": "A"
+    },
+    "artifact_sha256": {
+      "MT-099/mounted-notes-surreal-20261129/native-export-before-g02-c3a75c0f.json": "d32a368059ed15681b210abd8108f262948256cd75758dcc60449b0451c3b920",
+      "MT-099/mounted-notes-surreal-20261129/prepare-preserved-native-export.py": "56105571a8bf29a68e4037842eff6b36f3e6cd96dc43c48c7cb91cd2f26104f0",
+      "MT-215/eval-agent/export-current.identity": "c8239841b39c92e1d9c628f7303dd7eac352196d9745965cbab4231806ca1ae2"
+    },
+    "verification": {
+      "previous_full_blob_census": 7879,
+      "fresh_full_blob_census": 7883,
+      "preserved_unchanged_backend_mtimes": 1612,
+      "slot_identity": "mt099-notes-native-export-20261129 2026-11-29T13:20:24.875329+00:00 pid=27004",
+      "natural_release_utc": "2026-11-29T13:20:33.677439+00:00",
+      "slot_and_waiter_absent": true
+    },
+    "decision": "Advance the existing retained export with its exact Git delta before production G02 Cargo. After the isolated backend build, a Notes-only source change can use the same native export and target while all backend source blobs and timestamps remain bound to the exact current executable. That executable still needs independently attributed x64 compiler and digest evidence.",
+    "pending": "Prospective Notes test source is still unapplied. Authenticate and verify the actual mounted case on the future published proof candidate after the active backend freeze. No runtime verdict or native Vulkan completion follows from this export."
   }
 }
