@@ -17004,5 +17004,50 @@
     "windows": "x64 Windows MSVC Rust 1.97.1 on ARM64; offline locked one job; no product runtime G02 or physical host proof.",
     "preflight": "Published candidate and direct GitHub SHA matched; product only `.gameplan-active`; named Cargo/rustc census empty; no slot or waiter; free bytes 81906651136. Bound plan declares only before_merge expensive action. The exploratory formal before_round query reported missing or stale confirmations on this new SHA; this one-case catalog measurement is not a WP validator round or merge and inherits the previously approved calibration proof path. Keep validator and integration preparation intact.",
     "interpretation": "The existing INFO pins are intentionally unchanged until exact new engine measurement. Only both live BASE and FINAL catalog records followed by the expected stale-pin assertion may supply calibration values. BASE declaration count expected 37 and production 92 from static review. Do not change test assertions or infer new digests. Exact ordinary G02 on independently re-pinned candidate follows, with focused migration checks; no broad validation."
+  },
+  "r172_19_lanecreate_catalog_calibration_oom_20261129": {
+    "status": "COMPILE_FAILED_NO_CATALOG_MEASUREMENT",
+    "result": "LLVM exhausted memory compiling the x86_64-pc-windows-msvc handshake_core test crate. The selected catalog case did not execute. BASE and FINAL pins remain unchanged. R172-19 and its G02 runtime proof remain open.",
+    "product_head": "fd663fd7a18abe5b18a0bcb5a648b33ccbe39a8d",
+    "product_tree": "b682ee1cef8acdb9a5409590bbeeb61ff1594565",
+    "governance_admission": "7541f2d49ab16e539d9b54b16829e418f3929e06",
+    "authority_ref": "#/r172_19_lanecreate_catalog_calibration_admission_20261129",
+    "target_triple": "x86_64-pc-windows-msvc",
+    "host_architecture": "ARM64 Windows",
+    "test_case": "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+    "started_utc": "2026-11-29T08:59:10Z",
+    "completed_utc": "2026-11-29T09:23:29Z",
+    "slot_released_utc": "2026-11-29T09:23:35Z",
+    "cargo_exit_code": 101,
+    "rustc_exit_code": "0xc0000409",
+    "executed_count": 0,
+    "base_info_records": 0,
+    "final_info_records": 0,
+    "junit": null,
+    "input_digests_equal": true,
+    "peak_target_apparent_bytes": 193313103866,
+    "target_apparent_limit_bytes": 209000000000,
+    "final_volume_free_bytes": 81211617280,
+    "windows_resource_event": {
+      "channel": "System",
+      "provider": "Microsoft-Windows-Resource-Exhaustion-Detector",
+      "event_id": 2004,
+      "event_record_id": 44095,
+      "observed_utc": "2026-11-29T09:22:59.6396442Z",
+      "commit_charge_bytes": 68144148480,
+      "commit_limit_bytes": 68191776768,
+      "commit_headroom_bytes": 47628288,
+      "scope": "System-wide at observation time. Individual compiler peak is unknown."
+    },
+    "artifact_root": "MT-172/r172-19-navigation-20261128/g02-lanecreate-pin-calibration-01",
+    "artifact_sha256": {
+      "run.log": "bebb34441c6dd7e72e450db0c1bf091eef5010127a01f45bbe28a959c79aff71",
+      "result.json": "4df017e28fb2e3dd118049f7ebf09e9b4bdc1d4eb9a66d346660f2e9593b78aa",
+      "focused-wrapper-result.json": "ee271bc4a8e8876dea9c856096f4216576b4490d23735205bfb01a6d6e555e9e",
+      "slot-released.json": "a17d3122e39b5555c80432e5f2a60d200d21e9b943b917de25ff0b38495ff7c5",
+      "stage-inputs-before.json": "d41704c2cb3dc6f2b1e045f654243f410d2ed80217433bcb88d38b5e2fefd5fd",
+      "stage-inputs-after.json": "d41704c2cb3dc6f2b1e045f654243f410d2ed80217433bcb88d38b5e2fefd5fd"
+    },
+    "decision": "An unchanged retry would repeat the observed compiler settings with no established additional commit headroom. Preserve the exact failure, request a specialist and adversarial check of the smallest changed test-only input, and keep product pins frozen until fresh catalog observations exist."
   }
 }
