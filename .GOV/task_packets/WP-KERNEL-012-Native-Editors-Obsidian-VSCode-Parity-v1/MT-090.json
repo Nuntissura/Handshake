@@ -328,5 +328,24 @@
     ],
     "refactor_exposure": "none: Palmistry ring reader, separate process; nothing moves to the Vulkan shell from this MT.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "p8b_standalone_watcher_writer_batch_20261129": {
+    "status": "EXACT_P8B_SHARED_WATCHER_SOURCE_BATCH_ADMITTED",
+    "scope_ref": "MT-214.json#/s7_p8b_standalone_watcher_writer_scope_20261129",
+    "batch_owner": "MT-214",
+    "covered_mts": [
+      "MT-214",
+      "MT-090"
+    ],
+    "base_product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "write_paths": [
+      "src/frontend/palmistry/Cargo.toml",
+      "src/frontend/palmistry/src/main.rs",
+      "src/frontend/palmistry/src/p8b_shutdown_receipt.rs"
+    ],
+    "historic_lifecycle_effect": "None. The original standalone reader PASS stays bound to its independently validated candidate. The new narrow companion proof is pending."
   }
 }

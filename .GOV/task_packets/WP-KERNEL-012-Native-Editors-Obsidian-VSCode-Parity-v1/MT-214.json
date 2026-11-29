@@ -4618,5 +4618,42 @@
       ]
     },
     "disposition": "The test scaffold is published and type-checks for the Windows x64 target. The standalone Palmistry child witness, live P8 variants and physical x64 remain pending. Existing MT lifecycle remains open."
+  },
+  "s7_p8b_standalone_watcher_writer_scope_20261129": {
+    "status": "P8B_STANDALONE_WATCHER_WRITER_EXACT_THREE_PATH_SOURCE_ADMITTED",
+    "basis": [
+      "MT-214.json#/s7_p8b_standalone_event_observation_gap_20261129",
+      "MT-214.json#/s7_p8b_three_path_shell_scaffold_compile_published_20261129",
+      "MT-090.json#/scope/acceptance_criteria",
+      "MT-175.json signed local watcher launch and owned clean wait"
+    ],
+    "batch_owner": "MT-214",
+    "covered_mts": [
+      "MT-214",
+      "MT-090"
+    ],
+    "operator_authority": "The Operator explicitly directed wiring Vulkan diagnostics into the standalone Palmistry watcher and explicitly granted and waived session approvals. HBR-STOP-005 applies only to the exact companion writer paths below.",
+    "base_product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "patch": {
+      "path": "MT-214/gui-agent/p8b-writer-rooted-draft-02/mt214-p8b-staged-rooted-writer.proposed.patch",
+      "sha256": "afe0a0ef24e81ff69d5ba4cab2fd4f95b6df9a01d8534a4045fa490ef4bdd7c2"
+    },
+    "write_paths": {
+      "src/frontend/palmistry/Cargo.toml": "Enable four feature gates on the existing locked windows-sys dependency. The same enabled storage feature exposes handle rename.",
+      "src/frontend/palmistry/src/main.rs": "Wire a Windows-only binary-private module beside the final attached typed V2 snapshot in the existing clean watcher path.",
+      "src/frontend/palmistry/src/p8b_shutdown_receipt.rs": "Add the Windows-only proof receipt writer. Keep native handle and proof configuration code private to the Palmistry binary."
+    },
+    "review": {
+      "finding": "The first draft exposed the final receipt before flush and final identity checks. Its ordinary warning could not independently prove a write outcome because the current signed launcher discards child diagnostics.",
+      "decision": "Keep the exclusive staging and final receipt under the retained proof-case directory. Write and flush the exact owned file handle, verify same file and parent directory identities, then publish via a handle-relative same-directory rename without replacement as the final fallible step.",
+      "precedent": "src/backend/handshake_core/src/storage/artifacts.rs::legacy_publish_stream_file",
+      "alternative": "Requiring a separate retained correlated completion channel would expand the signed watcher lifecycle. Open a private binary module so the proof code is reviewable without expanding the public Palmistry library.",
+      "independent_readback": "Separate source reviewer checked the revised digest, prior finding disposition, source blobs, locked Win32 binding gates and variable-sized x64 rename buffer. Root verified the exact patch hash, exact three paths, clean candidate and strict git apply check."
+    },
+    "proof_limits": "Source admission only. Apply through the assigned coder after the active pinned Core replay sequence releases the candidate, then scope a Windows x64 check. Before live P8b, separately verify bounded readers using the actual opened handles, exact typed ring/results, watcher process identity and signed clean shutdown. No build, runtime or physical x64 evidence in this record.",
+    "lifecycle_effect": "None. MT-090 historic PASS remains pinned to its original candidate. Affected formal acceptance follows the normal independent scoped validation."
   }
 }
