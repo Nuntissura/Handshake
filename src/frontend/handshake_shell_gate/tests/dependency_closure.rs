@@ -3,6 +3,8 @@ use std::io::Read;
 use std::path::Path;
 
 const LOCKFILE: &str = include_str!("../Cargo.lock");
+const RENDERER: &str = "handshake-vulkan-renderer";
+const RENDERER_PATH: &str = "../handshake_native/vulkan-renderer";
 const BANNED: &[&str] = &[
     "egui",
     "eframe",
@@ -37,6 +39,23 @@ fn locked_normal_dependency_closure_excludes_toolkits() {
     assert!(check_closure("0:foreign-package v0.1.0", root).is_err());
     assert!(check_closure(&root_line, root).is_err());
     assert!(check_closure(&format!("{root_line}\ninvalid"), root).is_err());
+    let renderer = format!("{RENDERER} v0.1.0 ({})", root.join(RENDERER_PATH).display());
+    let serde = "1:serde_json v1.0.151";
+    for invalid in [
+        serde.to_owned(),
+        format!("1:{renderer}"),
+        format!("{serde}\n2:{renderer}"),
+        format!("{serde}\n1:{renderer}\n1:{renderer}"),
+        format!("{serde}\n1:{renderer}\n{serde}"),
+        format!("{serde}\n1:{RENDERER} v0.1.0 ({})", root.display()),
+        format!(
+            "{serde}\n1:{RENDERER} v0.0.0 ({})",
+            root.join(RENDERER_PATH).display()
+        ),
+        format!("{serde}\n1:{renderer}\n2:itoa v1.0.18 ({})", root.display()),
+    ] {
+        assert!(check_closure(&format!("{root_line}\n{invalid}"), root).is_err());
+    }
     for name in BANNED {
         for (depth, prefix) in [(1, ""), (2, "1:serde_json v1.0.151\n")] {
             assert_eq!(
@@ -54,20 +73,27 @@ fn locked_normal_dependency_closure_excludes_toolkits() {
         .take(65_537)
         .read_to_string(&mut closure)
         .expect("read the UTF-8 cargo tree");
-    assert!(closure.len() <= 65_536, "captured cargo tree exceeds 64 KiB");
-    check_closure(&closure, root).expect("verify S1's locked x64 normal dependency closure");
+    assert!(
+        closure.len() <= 65_536,
+        "captured cargo tree exceeds 64 KiB"
+    );
+    check_closure(&closure, root).expect("verify the locked x64 normal dependency closure");
 }
 
 fn check_closure(tree: &str, root: &Path) -> Result<(), String> {
     let mut previous_depth = None;
-    let mut direct = None;
+    let mut direct_renderer = false;
+    let mut direct_serde = false;
     for line in tree.lines() {
         let (depth, package) = line
             .split_once(':')
             .ok_or("expected depth-prefixed cargo tree output")?;
         let depth: usize = depth.trim().parse().map_err(|_| "invalid tree depth")?;
         let mut fields = package.trim().splitn(3, ' ');
-        let name = fields.next().filter(|name| !name.is_empty()).ok_or("missing package")?;
+        let name = fields
+            .next()
+            .filter(|name| !name.is_empty())
+            .ok_or("missing package")?;
         let version = fields
             .next()
             .and_then(|version| version.strip_prefix('v'))
@@ -76,15 +102,10 @@ fn check_closure(tree: &str, root: &Path) -> Result<(), String> {
         let source = fields.next();
 
         if previous_depth.is_none() {
-            let path = source
-                .and_then(|source| source.strip_prefix('('))
-                .and_then(|source| source.strip_suffix(')'))
-                .ok_or("missing local package path")?;
             if depth != 0
                 || name != env!("CARGO_PKG_NAME")
                 || version != env!("CARGO_PKG_VERSION")
-                || Path::new(path).canonicalize().map_err(|_| "invalid tree root path")?
-                    != root.canonicalize().map_err(|_| "invalid manifest directory")?
+                || !matches_local_path(source, root)
             {
                 return Err("tree root does not match this gate package".into());
             }
@@ -95,29 +116,60 @@ fn check_closure(tree: &str, root: &Path) -> Result<(), String> {
             if BANNED.contains(&name) {
                 return Err(format!("banned crate in normal dependency closure: {name}"));
             }
-            if source.is_some() || !is_locked_registry_package(name, version) {
-                return Err("dependency does not match a locked registry package".into());
-            }
-            if depth == 1 && (name != "serde_json" || direct.replace(name).is_some()) {
-                return Err("unexpected direct dependency for S1".into());
+            if name == RENDERER {
+                if depth != 1
+                    || direct_renderer
+                    || !matches_local_path(source, &root.join(RENDERER_PATH))
+                    || !is_locked_package(name, version, false)
+                {
+                    return Err("dependency does not match the locked renderer path".into());
+                }
+                direct_renderer = true;
+            } else {
+                if source.is_some() || !is_locked_package(name, version, true) {
+                    return Err("dependency does not match a locked registry package".into());
+                }
+                if depth == 1 {
+                    if name != "serde_json" || direct_serde {
+                        return Err("unexpected direct registry dependency".into());
+                    }
+                    direct_serde = true;
+                }
             }
         }
         previous_depth = Some(depth);
     }
 
-    if direct.is_none() {
-        return Err("missing direct serde_json dependency".into());
+    if !direct_renderer || !direct_serde {
+        return Err("missing direct renderer or serde_json dependency".into());
     }
     Ok(())
 }
 
-fn is_locked_registry_package(name: &str, version: &str) -> bool {
+fn matches_local_path(source: Option<&str>, expected: &Path) -> bool {
+    let Some(path) = source.and_then(|source| source.strip_prefix('(')?.strip_suffix(')')) else {
+        return false;
+    };
+    expected.canonicalize().is_ok_and(|expected| {
+        Path::new(path)
+            .canonicalize()
+            .is_ok_and(|actual| actual == expected)
+    })
+}
+
+fn is_locked_package(name: &str, version: &str, registry: bool) -> bool {
     let name_line = format!("name = \"{name}\"");
     let version_line = format!("version = \"{version}\"");
     LOCKFILE.split("[[package]]").skip(1).any(|package| {
         let mut lines = package.trim_start().lines();
-        lines.next() == Some(name_line.as_str())
-            && lines.next() == Some(version_line.as_str())
-            && lines.next() == Some("source = \"registry+https://github.com/rust-lang/crates.io-index\"")
+        if lines.next() != Some(name_line.as_str()) || lines.next() != Some(version_line.as_str()) {
+            return false;
+        }
+        let source = lines.next();
+        if registry {
+            source == Some("source = \"registry+https://github.com/rust-lang/crates.io-index\"")
+        } else {
+            !source.is_some_and(|line| line.starts_with("source = "))
+        }
     })
 }

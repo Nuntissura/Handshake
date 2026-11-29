@@ -31,3 +31,21 @@ In a governed run, capture stdout from this exact normal-dependency query on the
 ```powershell
 cargo +1.97.1-x86_64-pc-windows-msvc tree --locked --offline -e normal --target x86_64-pc-windows-msvc --manifest-path src/frontend/handshake_shell_gate/Cargo.toml --prefix depth --format ':{p}' --no-dedupe
 ```
+
+The normal closure must contain the locked `serde_json` package and the pinned `handshake-vulkan-renderer` path. Other packages must come from the locked registry, and the toolkit ban applies at every depth.
+
+## Prove the offscreen owner lifecycle
+
+Build the `gpu_owner` test with the governed build slot and the assigned evaluation target. Use the `executable` emitted for that test target by Cargo.
+
+```powershell
+cargo +1.97.1-x86_64-pc-windows-msvc test --locked --offline --manifest-path src/frontend/handshake_shell_gate/Cargo.toml --test gpu_owner --no-run --message-format=json -j 1
+```
+
+Use the private-desktop evaluation harness. Require Kernel-Power event 507 to be newer than 506 and `vulkaninfo --summary` to succeed within 15 seconds before running this exact test.
+
+```powershell
+& $testExecutable --ignored --exact owner_admits_and_settles_one_offscreen_claim --nocapture --test-threads=1
+```
+
+The test opens the Vulkan owner without a window and admits one render claim. A second owner must return `OwnerAlreadyOpen`. The claim settles with `NoEffect` and releases its one-byte reservation. The owner closes with `Destroyed`. Retain the `S2_GPU_OWNER` JSON line, the single passing test result, and the private-desktop audit from the same run. This run supplies the offscreen lifecycle proof for S2.

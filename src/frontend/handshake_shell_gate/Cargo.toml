@@ -11,4 +11,5 @@ name = "shell-gate"
 path = "src/main.rs"
 
 [dependencies]
+handshake-vulkan-renderer = { version = "=0.1.0", path = "../handshake_native/vulkan-renderer" }
 serde_json = "=1.0.151"
