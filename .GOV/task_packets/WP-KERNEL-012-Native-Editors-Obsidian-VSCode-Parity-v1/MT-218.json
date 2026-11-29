@@ -1070,5 +1070,84 @@
       "sha256": "e7f76b8fd64e2d7bbd5b1856a118be29f0f54e963d33c3dd77121787990de43a",
       "scope": "Byte-verified rebind of measured phase, runtime phase and unique owner prefix. Exact existing private headless runner, 93 cases and no build."
     }
+  },
+  "pre_s1_measured_candidate_drain_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), independent evaluator, retirement specialist and adversarial reviewer",
+    "basis": [
+      "#/pre_s1_post_prime_measurement_admission_20261129",
+      "#/pre_s1_prime_compile_drain_triage_20261129"
+    ],
+    "candidate": "ba7b040e9ec9180fc86af27874aa287ac88d493e",
+    "candidate_tree": "6307c1d985c4cfb1bcc3c6d224237d8069c97f8d",
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-215/eval-agent/mt218-pre-s1-ba7b-post-prime-measure",
+    "warmup": {
+      "compile_list_exit": 0,
+      "elapsed_ns": 3259953400,
+      "compiled_crates": 0,
+      "relinked_binaries": 0,
+      "observed_launch_config": true,
+      "observed_idle_fraction": 0.9040735873850198
+    },
+    "candidate_measurement": {
+      "compile_list_exit": 0,
+      "elapsed_ns": 246325301400,
+      "started_unix_ns": "1795926698707277400",
+      "completed_unix_ns": "1795926945032863100",
+      "observed_idle_fraction": 0.9417852522639069,
+      "files_modified": 55,
+      "files_added": 13,
+      "archive_files": 7879,
+      "archive_manifest_sha256": "fc0d9af413da9d42c540e8a79f034bfa916874ae519aad93507d329434ac24a3",
+      "same_cargo_config_and_stable_launch_environment": true,
+      "compiled_crates": [
+        "palmistry_launch",
+        "handshake-native"
+      ],
+      "observed_relinks": 5,
+      "host_machine": "0xaa64",
+      "test_pe_machine": "0x8664",
+      "amd64_pe_sha256": {
+        "handshake_native": "e753a69ea1585058b3e518d663c79f2d259792ddb88cfb966d881b15352405e3",
+        "test_app_host_mount": "9dfa9753aa618b595fc60fef40ef2fefe0e643db25e345889bbb09866fbb168b",
+        "test_layout_persistence": "c8281af4d5207d158023333c46229347a585f770e8334d9f06f39dfbb8ec1c95",
+        "test_navigation_bus": "a2a2fda028ee4475ea177c16f1978633ed744b345b66048bb11182334e3287a5",
+        "test_settings_dialog": "9758b357757d649ab29298c47c3e7d281e0f83293b23b0543f07dd7b7e6cb2d4"
+      },
+      "tests_executed": 0
+    },
+    "digests": {
+      "transition-result.json": "18660ad4c381cb6295ff8e5d9fd9df0a56f687dc181d675d410e5602366bf5f4",
+      "slot-release-by-owner.json": "94d9d8649997b86ca057c475a3b0d22dba3b35c89c032d4eadb00890d12dc008",
+      "before-job-cleanup.json": "8f19873a9b3939b5f7f0566f7e33b6d0b9ceb28352388bd53e5552f730a72136",
+      "compile-list-command.json": "8df8b6247f911c26193606d240abc6252acbd8023607a5c1008fb5fa6b10a128",
+      "compile-list.stdout": "6837c1eab29de29992d6d813ab75a24884b89a596004fdedab429526cc67549f",
+      "compile-list.stderr": "701d14c7d8caf63410bfdfba406e9ac601440cf1cf29fb5824f71fef4387097a",
+      "compile-launch-inputs.json": "95fedf250a21500406c22255c7068a1ec352febe4f89240ba52c53ae8217ae18",
+      "export-current.identity": "d490e85e201f4bd8ed081729de5b40c8d095d2ddf1bd13323659f7c96299dafc",
+      "deps-before.json": "4e445ecd3b169c7eac385734064994afe99ab9fc1a011c6d160519a58c4ea4bc"
+    },
+    "launcher_retirement": {
+      "exit": 125,
+      "natural_drain": "FAILED",
+      "drain_samples": 41,
+      "sole_observed_job_pid": 27076,
+      "executable": "UNKNOWN",
+      "named_build_census_during_natural_drain": [],
+      "owned_termination_attempted": true,
+      "cleanup_or_close_error": false,
+      "final_job_count_before_after": [
+        0,
+        0
+      ],
+      "final_members_before_after": [
+        [],
+        []
+      ],
+      "final_build_census": [],
+      "metadata_run": false,
+      "slot_released_on_independent_reconciliation": true
+    },
+    "decision": "Credit the independently verified timed and relink observations as the before-first-slice measurement, preserving its separate launcher failure and post-cleanup retirement. HBR-COMPART-002 and AC218-9 require the actual warm duration and relinks before S1 and after the last slice. No after-last-slice result exists yet. Recover only the missing binding using the already authorized exact offline locked Cargo metadata command under a fresh slot with identical full current export, config, binary path/mtime/hash and no build. Pin the failed original transition and its eventual drain release. A new metadata receipt and new private runtime evaluator are required. Repeating the compile would add no proof of the committed transition. Runtime and physical x64 proof remain pending."
   }
 }
