@@ -1166,5 +1166,65 @@
       "https://learn.microsoft.com/en-us/windows/win32/procthread/terminating-a-process",
       "https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_accounting_information"
     ]
+  },
+  "ac197_3_exact_handle_prototype_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with separate exact-process observer author and adversarial review",
+    "basis": [
+      "#/ac197_3_private_process_attribution_diagnosis_20261129",
+      "CX-EXEC-003A",
+      "CX-VAL-007"
+    ],
+    "status": "ADMITTED",
+    "attempts_authorized": 1,
+    "scope": "isolated static Handpick prototype",
+    "operator_approval": "Approve one confirmation (Recommended)",
+    "actor": "/root/mt197_handpick_exact_confirmation",
+    "technical_leader": "Orchestrator",
+    "independent_partner": "/root/handpick_private_observer_specialist",
+    "adversarial_gate_review": "/root/mt221_retirement_dependency_red",
+    "test_entrypoint": {
+      "command": "python -I -B WPV-handpick-prototype-proof.py",
+      "config_files": [
+        "MT-197.json"
+      ]
+    },
+    "entrypoint_sha256": "6be821fa0363a66def46d7f045f964d0df5427951d09e2e3a04e305de332def1",
+    "controller": "MT-197/handpick-focus-exact-handle-eval-20261129/run-private-exact-handle.py",
+    "inert_proof": "MT-197/handpick-focus-exact-handle-eval-20261129/inert-proof.json",
+    "artifact_sha256": {
+      "MT-197/handpick-focus-exact-handle-eval-20261129/run-private-exact-handle.py": "4ab40bde225f46c59afafb9a072cb168a000b8b8fde47518f72eb4f7fcd00193",
+      "MT-197/handpick-focus-exact-handle-eval-20261129/exact_job_census.py": "db45bcdebe42d762b8a4220292b80b6c85114e506d0e2d8e0d63967ca95c041f",
+      "MT-197/handpick-focus-exact-handle-eval-20261129/verify-exact-census.py": "5bbb2d22c14b322c4d7c994e4c14488474526fbc83bff53c5a0dc7652524c20a",
+      "MT-197/handpick-focus-exact-handle-eval-20261129/inert-proof.json": "5f6e1742be2db02d8ce3b0201dbf73eb49e911cd799c2b08e287ad7b4fe94911",
+      "MT-197/handpick-focus-single-page-eval-20261129/check-focus-single-page.cjs": "0c1cb27bee71ac2ce99d242f6707576c702c1cefeca97cefcf6efc520244e83c",
+      "MT-218/private-runtime-adapter-prep-20261129/run-private-native-nextest.py": "adf007794801a2e43323bdb7dfda7466dd6ac52d1c6cb80c453bde1afc7d19c4",
+      "MT-197/handpick-focus-20261129/handpick-focus.html": "00ec88b1cf6552a39edc9345f709379d06b3159c7a4069845c4cdd3f5e1806f4",
+      "ui-design-candidates-20261024-01/frontend-interaction/handpick-interaction-candidate.html": "707c05ebcf6f89095e5b99b1d85fe2b46c6b663793689c6ca4e06a09d488525f"
+    },
+    "proof_floor": "Five expected original failures out of ten, all eighteen successor cases pass, complete operator observation and empty natural job drain with unchanged inputs. Static HTML-only evidence. No retry, native application, GPU/compilation, foreground, or clipboard action."
+  },
+  "ac197_1_ckc_wp1_current_design_reconciliation_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and independent design coverage worker",
+    "basis": [
+      "#/ac197_1_current_contract_coverage_204_223_20261129",
+      "#/design_result/all_contract_coverage"
+    ],
+    "outcome": "CKC_AND_WP1_CURRENT_DESIGN_COVERAGE_RECONCILED",
+    "artifact_ref": "WP-KERNEL-012/MT-197/coverage-ckc-wp1-current-20261129.json",
+    "artifact_sha256": "6c10b71aecf83cf8a83a531e728bb012a9c593c774769b8587c05258f4da213f",
+    "rows_pointer": "#/rows",
+    "kernel_source_pin": "dfc5b8f2731ec4d22c3fa7fad707a602b0b0d0a9",
+    "verified": {
+      "ckc": 68,
+      "wp1": 30,
+      "historical_exact_digest_matches": 89,
+      "direct_current_rebindings": 9,
+      "current_pico_links": 215,
+      "acceptance_links": 593,
+      "proof_links": 253
+    },
+    "proof_limit": "Design mapping and evidence links only. Three CKC contracts lack explicit current proof fields (MT-042/043/044); their exact retained evidence links remain. Eight differing literal lifecycle/source status statements preserved. WP012 historical rows and independent design verdict remain open."
   }
 }
