@@ -4684,5 +4684,52 @@
     "decision": "The existing ignored shell test emits one typed ProgramReport and nonce-bound ring observation after the signed clean exit. The independent evaluator owns the same-handle bounded receipt read and matches the exact outer launch handle, immediate inner parent and standalone watcher lineage. Keep the child receipt read outside the shell crate so only the independent proof producer opens it.",
     "next": "Apply only the reviewed source paths after current backend proof releases the fixed product candidate. Separately plan and review the direct pinned shell PE phase, with the pinned watcher, GPU fail-fast, private desktop, raw stderr or merged capture, pre-resume Job enrollment and retained launch binding, and final verification before closing the handles.",
     "proof_limit": "Source adoption eligibility only. The evaluator remains a non-running draft. No new compile, runtime or physical x64 proof or lifecycle verdict."
+  },
+  "s7_p8b_exact_source_candidate_20261129": {
+    "status": "P8B_EXACT_FIVE_PATH_SOURCE_CANDIDATE_LOCAL",
+    "recorded_utc": "2026-11-29T23:04:21.061602+00:00",
+    "basis": [
+      "#/s7_p8b_standalone_watcher_writer_scope_20261129",
+      "#/s7_p8b_two_path_shell_consumer_source_admission_20261129",
+      "MT-172.json#/r172_16_current_exact_confirmation_20261129"
+    ],
+    "product": {
+      "commit": "f4a8ac5c1a3094581d5c5bb9cd383371f9b8f09f",
+      "tree": "1351b5e74b893eb30cb055d8b87e1ea862c8d4f8",
+      "parent": "b93d261745d381514acf07979145aa363c99a10a",
+      "direct_remote_at_readback": "b93d261745d381514acf07979145aa363c99a10a",
+      "branch": "refs/heads/feat/WP-KERNEL-012"
+    },
+    "blobs": {
+      "src/frontend/handshake_shell/shell/tests/palmistry_live_support/mod.rs": {
+        "blob": "e942ac67f8f4996190ba47c0bdbd28045750aa89",
+        "sha256": "6eaa468957be31f5291b83b0acd94d3519d0a4ba00fe5860e546130dbee3da43"
+      },
+      "src/frontend/handshake_shell/shell/tests/shell_program.rs": {
+        "blob": "605288be9572a9098a1ab11c874dd36085d6f417",
+        "sha256": "d6e12748131738fe775a4c133a869b1ef4bcb080325839349eec3a3129ac2efa"
+      },
+      "src/frontend/palmistry/Cargo.toml": {
+        "blob": "bc57f3f2543df3f000f1d76245acfdbfdcae64b7",
+        "sha256": "cc4dd82edf2825ab5790fba678a6b43f74be61a1128078998338ffb0d8c280d7"
+      },
+      "src/frontend/palmistry/src/main.rs": {
+        "blob": "494b39347680b4952d825a8c98e36b6202bb81d7",
+        "sha256": "3b215c1987c4b44758d3f27eb21300147fa724fa3de6445c2c2484c424a89830"
+      },
+      "src/frontend/palmistry/src/p8b_shutdown_receipt.rs": {
+        "blob": "9f111b7cb3932266bd593b43c657dc2fc3274efb",
+        "sha256": "3f30616e268196220454d6ed4638140f3ab28a37a28bdab176d0d2685c38dcc4"
+      }
+    },
+    "review": "Independently matched the reviewed source patches, exact five committed blobs, direct remote parent, clean tracked state and whitespace check. Both frontend lockfiles are outside this diff.",
+    "decision": "Retain the reviewed source already staged during the R172-16 closeout and link the exact GUI pair. The next Core link will re-evaluate its compile-derived worktree manifest because its build script watches the whole tree.",
+    "next": "Materialize the Palmistry binary and the shell_program integration binary in the existing warm Windows x64 GUI target under the exact pair admission. Publish this product source after independent link proof. Run only the separately admitted live P8b case with that pair.",
+    "runtime_launcher": {
+      "path": "MT-214/eval-agent/p8b-private-receipt-01/run_p8b_private_receipt.py",
+      "sha256": "e72ed6ee914bf05e1beed14d9c0a5df063db4a6706a9248bd3de4765b8cf83d3",
+      "status": "reviewed source, awaiting compiled inputs and separate runtime admission"
+    },
+    "proof_limit": "Source candidate only. No compile or live proof in this receipt, and no change to formal MT status."
   }
 }
