@@ -15,6 +15,7 @@
 //! controlled no-egress recording provider, so "zero provider calls" is
 //! observable rather than asserted.
 
+mod account_session_support;
 mod surreal_test_store_support;
 
 use std::collections::HashMap;
@@ -322,35 +323,6 @@ fn assert_absent_without_scope_leak<T: std::fmt::Debug>(
         );
     }
     rendered
-}
-
-/// Cloud consent authority denies a foreign context through the CX-MM-007
-/// consent failstate rather than through row absence, so this asserts that
-/// shape explicitly instead of coercing it into a `NotFound`.
-fn assert_cloud_authority_denied_without_scope_leak<T: std::fmt::Debug>(
-    result: Result<T, ModelLaneError>,
-    changed_dimension: &str,
-    restricted: &ExactResourceScopeAttribution,
-) {
-    let denied = result.expect_err("a one-dimension foreign scope must not revoke foreign consent");
-    let rendered = denied.to_string();
-    assert!(
-        matches!(
-            &denied,
-            ModelLaneError::AuthorityDenied(_) | ModelLaneError::NotFound(_)
-        ),
-        "foreign {changed_dimension} consent revocation must fail closed: {denied}"
-    );
-    assert!(
-        rendered.contains("CX-MM-007"),
-        "foreign {changed_dimension} consent revocation must carry the CX-MM-007 failstate: {rendered}"
-    );
-    for identifier in expected_scope_values(restricted) {
-        assert!(
-            !rendered.contains(&identifier),
-            "foreign {changed_dimension} consent denial leaked restricted scope identifier {identifier}: {rendered}"
-        );
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -798,28 +770,160 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
 /// behaviour for a live launch". A foreign context switch must not retarget or
 /// terminate a live launch, and an authorized revocation must terminate it
 /// without mutating its immutable original attribution.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch() {
-    let harness = Harness::create("live-revocation").await;
-    let (ledger, _drain) = LedgerBatcher::manual_for_tests(
-        LedgerBatcherConfig {
-            capacity: 128,
-            ..LedgerBatcherConfig::default()
-        },
-        Arc::new(NoopOverflowSink),
-    )
-    .expect("manual process ledger");
-    let coordinator = SwarmCoordinator::new_with_model_lane_store(
-        SwarmConfig::new(RunBudget::defaulted(2)),
-        Arc::new(DexterityLaunchProofFactory {
-            ledger: ledger.clone(),
-            loads: Arc::new(AtomicUsize::new(0)),
-            unloads: Arc::new(AtomicUsize::new(0)),
-        }),
-        Arc::new(RecordingSwarmSink::new()),
-        ledger,
-        harness.store.clone(),
+    use handshake_core::api::{
+        account_scope::ProductLocalResourceScope, operator_chat, workspaces,
+    };
+    use handshake_core::capabilities::CapabilityRegistry;
+    use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use handshake_core::process_ledger::{
+        drain_and_join_ledger_writer, LedgerDrainJoinOutcome, LedgerEventKind, ReclaimResourceScope,
+    };
+    use handshake_core::storage::surreal::{
+        resource_authority::{AuthorizationRequest, ResourceAction, ResourceKind},
+        SurrealDatabase, SurrealProcessLedgerStore, SurrealSwarmOutboxStore,
+    };
+    use handshake_core::swarm_orchestration::events::{DurableSwarmFrBridge, SwarmFrEventId};
+    use handshake_core::swarm_orchestration::operator_chat::OperatorChatLaunchService;
+    use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation;
+    use handshake_core::AccountBootstrapState;
+    use sha2::{Digest, Sha256};
+    use surrealdb::types::{RecordId, ToSql};
+    use uuid::Uuid;
+
+    let isolated = IsolatedSurrealTestStore::create()
+        .await
+        .expect("own cancellation store");
+    let storage = isolated.storage().clone();
+    let account = account_session_support::AccountFixture::install(&storage).await;
+    let capabilities = Arc::new(CapabilityRegistry::new());
+    let bootstrap = AccountBootstrapState::new(
+        Arc::new(SurrealDatabase::new(storage.clone())),
+        storage.clone(),
+        capabilities.clone(),
     );
+    let workspace = cancellation_proof_post(
+        &workspaces::bootstrap_routes(bootstrap.clone()),
+        &account,
+        "/workspaces",
+        json!({"name": "Isolated live cancellation"}),
+        axum::http::StatusCode::CREATED,
+    )
+    .await;
+    let workspace_id = workspace["id"]
+        .as_str()
+        .expect("workspace producer returned canonical ID");
+    let scope = ResourceScope::new(
+        OwnerAccountId::from_uuid(Uuid::parse_str(&account.account_id).expect("owner UUID")),
+        ActorPrincipalId::from_uuid(Uuid::parse_str(&account.principal_id).expect("actor UUID")),
+    )
+    .with_session(AuthenticatedSessionRef::from_uuid(
+        Uuid::parse_str(&account.session_id).expect("session UUID"),
+    ))
+    .with_access_space(AccessSpaceRef::from_uuid(
+        Uuid::parse_str(&account.access_space_id).expect("access space UUID"),
+    ))
+    .with_workspace(WorkspaceScopeRef::new(workspace_id).expect("created workspace"));
+    let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope)
+        .expect("complete native account workspace scope");
+    let lifecycle = storage.resource_access_lifecycle();
+    register_active_context(&lifecycle, &scope);
+    let store = ModelLaneStore::new_scoped_with_lifecycle(
+        storage.clone(),
+        scope.clone(),
+        lifecycle.clone(),
+    );
+    let request = |action, capability: &str| AuthorizationRequest {
+        session_token: account.session_token.clone(),
+        channel_binding_hash: Some(hex::encode(Sha256::digest(
+            account.binding_token().as_bytes(),
+        ))),
+        capability_id: capability.to_owned(),
+        resource_kind: ResourceKind::Workspace,
+        external_resource_id: workspace_id.to_owned(),
+        action,
+    };
+    let create = AuthenticatedModelLaneTestOperation::authorize(
+        storage.clone(),
+        request(ResourceAction::Create, "fs.write"),
+        exact.clone(),
+    )
+    .await
+    .expect("authorize canonical workspace Create");
+    let read = AuthenticatedModelLaneTestOperation::authorize(
+        storage.clone(),
+        request(ResourceAction::Read, "fs.read"),
+        exact.clone(),
+    )
+    .await
+    .expect("authorize canonical workspace Read");
+    let harness = Harness {
+        isolated,
+        storage,
+        scope,
+        exact: exact.clone(),
+        lifecycle,
+        store,
+    };
+
+    let ledger_store = Arc::new(SurrealProcessLedgerStore::new(harness.storage.clone()));
+    let (ledger, ledger_writer) = LedgerBatcher::spawn(
+        ledger_store.clone(),
+        Arc::new(NoopOverflowSink),
+        LedgerBatcherConfig::default(),
+    );
+    let outbox = SurrealSwarmOutboxStore::new_exact(harness.storage.clone(), exact.clone());
+    outbox
+        .prepare()
+        .await
+        .expect("prepare scoped durable outbox");
+    let (bridge, outbox_drain) = DurableSwarmFrBridge::spawn_outbox_only(outbox.clone(), 32);
+    let vault = Arc::new(InMemorySecretsVault::default());
+    let vault_key = "r172-25-isolated-provider";
+    vault
+        .put(vault_key, "inert test credential")
+        .expect("initialize isolated vault");
+    let cloud_builds = Arc::new(AtomicUsize::new(0));
+    let provider_calls = Arc::new(AtomicUsize::new(0));
+    let cloud = CloudLaneFactoryConfig {
+        openai: Some(Arc::new(NoEgressCloudBuilder::new(
+            ProviderKind::ByokCloud,
+            vault,
+            vault_key,
+            cloud_builds.clone(),
+            provider_calls.clone(),
+        ))),
+        ..CloudLaneFactoryConfig::unconfigured()
+    };
+    let coordinator = Arc::new(build_production_swarm_coordinator(
+        ledger.clone(),
+        cloud,
+        harness.store.clone(),
+        Some(2),
+        Uuid::now_v7(),
+        move |event| bridge.emit(event),
+    ));
+    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+    let service = Arc::new(OperatorChatLaunchService::new(
+        coordinator.clone(),
+        None::<Arc<handshake_core::model_runtime::ModelCatalog>>,
+        recorder.clone(),
+    ));
+    let mounted_router = |mounted_scope| {
+        operator_chat::scoped_routes(
+            operator_chat::OperatorChatState::production()
+                .with_account_bootstrap(bootstrap.clone())
+                .with_launch_service(service.clone())
+                .with_recorder(recorder.clone()),
+        )
+        .layer(axum::Extension(
+            ProductLocalResourceScope::from_exact(mounted_scope)
+                .expect("mount the selected native context"),
+        ))
+        .layer(axum::Extension(harness.lifecycle.clone()))
+    };
+    let router = mounted_router(exact.clone());
 
     let idx = 0usize;
     let raw = launch_request(
@@ -835,32 +939,67 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
         idx,
         spawn_contract_from_normalized(&normalized),
     );
-    seed_cloud_launch_authority(
-        &harness.store,
-        &spawn,
-        &DexterityLaunchAdapterKind::ByokCloudOpenAi,
-        idx,
-    )
-    .await;
     let instance_id = spawn.instance_id;
     let contract = spawn
         .dexterity_launch
         .as_ref()
         .expect("cloud launch retains its contract")
         .clone();
-    coordinator
-        .spawn_session(spawn)
+    create
+        .run_with_configured_registry(capabilities.clone(), async {
+            seed_cloud_launch_authority(
+                &harness.store,
+                &spawn,
+                &DexterityLaunchAdapterKind::ByokCloudOpenAi,
+                idx,
+            )
+            .await;
+            Ok(coordinator.spawn_session(spawn).await)
+        })
         .await
-        .expect("live cloud launch commits");
-    assert!(
-        coordinator.session_runtime(instance_id).is_some(),
-        "the launch under test must actually be live"
+        .expect("authenticate Workspace Create")
+        .expect("canonical Workspace Create launches the owned cloud session");
+    let cancel = coordinator
+        .session_cancel_token(instance_id)
+        .expect("cloud session is live");
+    assert!(!cancel.is_cancelled());
+    assert_eq!(cloud_builds.load(Ordering::SeqCst), 1);
+    let exact_reader = harness.exact_reader();
+    let running = read
+        .run(exact_reader.replay_run(&contract.run_id))
+        .await
+        .expect("read committed launch");
+    assert_eq!(running.lanes.len(), 1);
+    assert_eq!(running.lanes[0].lane_id, contract.lane_id);
+    let process_uuid = running.lanes[0]
+        .process_ownership_ref
+        .as_deref()
+        .and_then(|reference| reference.strip_prefix("process-ledger://"))
+        .and_then(|id| Uuid::parse_str(id).ok())
+        .expect("launch published PID-less process UUID");
+    let process_scope = ReclaimResourceScope::from_exact(&exact).expect("exact process scope");
+    let start = ledger_store
+        .inspect_ownership_by_process_uuid(&process_scope, process_uuid)
+        .await
+        .expect("read committed START")
+        .expect("launch owns a START");
+    assert_eq!(start.process_uuid, process_uuid);
+    assert_eq!(start.lifecycle_state, LedgerEventKind::Start);
+    assert_eq!(start.resource_scope, process_scope);
+    assert_eq!(
+        start.os_pid, None,
+        "cloud fixture has no external OS process"
     );
     let scope_before = harness.persisted_scope(&contract.lane_id).await;
     assert_eq!(scope_before, expected_scope_values(&harness.exact));
 
     // A live context switch must fail closed: it can neither terminate the
     // lane, retarget its attribution, nor disturb the owner's live runtime.
+    let receipt_id = contract
+        .consent_receipt_ref
+        .clone()
+        .expect("cloud launch has a consent receipt");
+    let revocation_path = "/operator-chat/cloud/single-run/revoke";
     for (dimension, foreign) in foreign_exact_scopes(&harness.exact) {
         let switched = harness.writer_for(&foreign);
         assert_absent_without_scope_leak(
@@ -874,19 +1013,25 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
             dimension,
             &harness.exact,
         );
-        assert_cloud_authority_denied_without_scope_leak(
-            switched
-                .test_commit_cloud_consent_revocation(
-                    &contract
-                        .consent_receipt_ref
-                        .clone()
-                        .expect("cloud launch has a consent receipt"),
-                    "operator://mt003/foreign-revoke",
-                    "a switched context must not revoke another account's consent",
-                )
-                .await,
-            dimension,
-            &harness.exact,
+        let denied = cancellation_proof_post(
+            &mounted_router(foreign),
+            &account,
+            revocation_path,
+            json!({
+                "consent_receipt_id": receipt_id,
+                "revoked_by_ref": "operator://mt003/foreign-revoke",
+                "reason": "a switched context must not revoke another account's consent",
+            }),
+            axum::http::StatusCode::FORBIDDEN,
+        )
+        .await;
+        assert_eq!(
+            denied,
+            json!({
+                "error": "resource_access_denied",
+                "code": "RESOURCE_SCOPE_EXACT_ATTRIBUTION_MISMATCH",
+            }),
+            "foreign {dimension} must receive only the stable scope denial"
         );
         assert!(
             coordinator.session_runtime(instance_id).is_some(),
@@ -901,18 +1046,24 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
 
     // The authorized owner revokes: the live launch is terminated, its terminal
     // record stays readable to the owner, and its attribution is unchanged.
-    let receipt_id = contract
-        .consent_receipt_ref
-        .clone()
-        .expect("cloud launch has a consent receipt");
-    let revoked = coordinator
-        .revoke_cloud_consent_receipt(
-            &receipt_id,
-            "operator://mt003/scope-revocation",
-            "MT-003 exact-scope live-launch revocation proof",
+    let revoke = || {
+        cancellation_proof_post(
+            &router,
+            &account,
+            revocation_path,
+            json!({
+                "consent_receipt_id": receipt_id,
+                "revoked_by_ref": "operator://mt003/scope-revocation",
+                "reason": "MT-003 exact-scope live-launch revocation proof",
+            }),
+            axum::http::StatusCode::OK,
         )
-        .await
-        .expect("authorized revocation must cancel the exact live launch");
+    };
+    let first_revocation = revoke().await;
+    assert_eq!(first_revocation["consent_receipt_id"], receipt_id);
+    let revoked: Vec<ModelLaneRecord> =
+        serde_json::from_value(first_revocation["cancelled_lanes"].clone())
+            .expect("canonical cancelled lane response");
     assert_eq!(revoked.len(), 1, "single-lane consent revokes one launch");
     assert_eq!(revoked[0].status, ModelLaneStatus::Cancelled);
     assert!(
@@ -925,9 +1076,12 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
         "revocation must terminate the launch without retargeting its immutable scope"
     );
 
-    let exact_reader = harness.exact_reader();
-    let replay = exact_reader
-        .replay_run(&contract.run_id)
+    assert!(
+        cancel.is_cancelled(),
+        "the original live session observed cancellation"
+    );
+    let replay = read
+        .run(exact_reader.replay_run(&contract.run_id))
         .await
         .expect("the original exact owner retains its terminal audit record");
     assert_eq!(replay.lanes.len(), 1);
@@ -938,16 +1092,206 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
         scope_before,
         "the terminal EventLedger event keeps the launch's exact attribution"
     );
-    let consent = harness
-        .store
-        .replay_cloud_consent_authority(&contract.run_id)
+    let consent = read
+        .run(exact_reader.replay_cloud_consent_authority(&contract.run_id))
         .await
         .expect("replay the revoked consent authority");
+    assert_eq!(consent.consent_receipts.len(), 1);
+    assert_eq!(consent.consent_receipts[0].consent_receipt_id, receipt_id);
     assert_eq!(
         consent.consent_receipts[0].status,
         ModelLaneCloudConsentReceiptStatus::Revoked
     );
     assert!(!consent.consent_receipts[0].approved);
+
+    let terminal = cancellation_proof_row(
+        &harness,
+        "kernel_event_ledger",
+        "event_id",
+        &terminal_event_id,
+        &["payload"],
+    )
+    .await;
+    assert_eq!(terminal.values["payload"]["provider_call_cancelled"], true);
+    let stop = ledger_store
+        .inspect_ownership_by_process_uuid(&process_scope, process_uuid)
+        .await
+        .expect("read durable STOP")
+        .expect("the same process still has an audit row");
+    assert_eq!(stop.process_uuid, process_uuid);
+    assert_eq!(stop.lifecycle_state, LedgerEventKind::Stop);
+    assert_eq!(stop.started_at, start.started_at);
+    assert_ne!(stop.event_ledger_event_id, start.event_ledger_event_id);
+    assert_eq!(stop.os_pid, None);
+    assert_eq!(stop.exit_code, Some(-1));
+    let mut receipts = exact_reader
+        .test_cleanup_receipts_bounded(4)
+        .await
+        .expect("read linked committed cleanup receipt");
+    assert_eq!(receipts.len(), 1);
+    let receipt = receipts.pop().expect("one cleanup receipt");
+    assert_eq!(receipt.status, "completed");
+    assert_eq!(receipt.lane_id.as_deref(), Some(contract.lane_id.as_str()));
+    assert_eq!(receipt.instance_id, instance_id.to_string());
+    assert_eq!(receipt.process_uuid, process_uuid);
+    assert_eq!(receipt.terminal_state, "Cancelled");
+    assert_eq!(receipt.exit_code, -1);
+    assert_eq!(stop.stop_reason.as_deref(), Some(receipt.reason.as_str()));
+    assert_ne!(receipt.terminal_event_id, receipt.resource_evicted_event_id);
+    let cleanup_row = cancellation_proof_row(
+        &harness,
+        "model_lane_authority",
+        "record_kind",
+        "session_cleanup_receipt",
+        &[
+            "event_id",
+            "event_seq",
+            "event_ledger_event_id",
+            "record_json",
+        ],
+    )
+    .await;
+    let mut committed_edges = Vec::new();
+    for (id, kind) in [
+        (receipt.terminal_event_id, SwarmFrEventId::SessionCancelled),
+        (
+            receipt.resource_evicted_event_id,
+            SwarmFrEventId::ResourceEvicted,
+        ),
+    ] {
+        let key = id.to_string();
+        let row = cancellation_proof_row(
+            &harness,
+            "swarm_terminal_event_outbox",
+            "event_id",
+            &key,
+            &["event_json", "event_ledger_event_id"],
+        )
+        .await;
+        let event: handshake_core::flight_recorder::FlightRecorderEvent = serde_json::from_str(
+            row.values["event_json"]
+                .as_str()
+                .expect("stored event JSON"),
+        )
+        .expect("decode committed outbox event");
+        assert_eq!(event.event_id, id);
+        assert_eq!(event.payload["instance_id"], instance_id.to_string());
+        assert_eq!(event.payload["fr_event_id"], kind.as_str());
+        let edge = cancellation_proof_row(
+            &harness,
+            "kernel_event_ledger",
+            "aggregate_id",
+            &key,
+            &["event_id", "source_component", "payload"],
+        )
+        .await;
+        assert_eq!(edge.values["source_component"], "swarm_terminal_outbox");
+        assert_eq!(
+            row.values["event_ledger_event_id"],
+            RecordId::new(
+                "kernel_event_ledger",
+                edge.record_id
+                    .key_string()
+                    .expect("canonical outbox EventLedger key")
+            )
+            .to_sql()
+        );
+        assert_eq!(edge.values["payload"]["event_id"], key);
+        assert_eq!(
+            edge.values["payload"]["event_json"],
+            row.values["event_json"]
+        );
+        committed_edges.push((key, row, edge));
+    }
+
+    assert_eq!(
+        revoke().await,
+        first_revocation,
+        "matching retry returns the same result"
+    );
+    assert_eq!(
+        exact_reader
+            .test_cleanup_receipts_bounded(4)
+            .await
+            .expect("read retry receipt"),
+        vec![receipt]
+    );
+    assert_eq!(
+        cancellation_proof_row(
+            &harness,
+            "model_lane_authority",
+            "record_kind",
+            "session_cleanup_receipt",
+            &[
+                "event_id",
+                "event_seq",
+                "event_ledger_event_id",
+                "record_json"
+            ],
+        )
+        .await,
+        cleanup_row
+    );
+    assert_eq!(
+        ledger_store
+            .inspect_ownership_by_process_uuid(&process_scope, process_uuid)
+            .await
+            .expect("read STOP after retry"),
+        Some(stop),
+    );
+    assert_eq!(
+        cancellation_proof_row(
+            &harness,
+            "kernel_event_ledger",
+            "event_id",
+            &terminal_event_id,
+            &["payload"]
+        )
+        .await,
+        terminal,
+    );
+    for (key, row, edge) in committed_edges {
+        assert_eq!(
+            cancellation_proof_row(
+                &harness,
+                "swarm_terminal_event_outbox",
+                "event_id",
+                &key,
+                &["event_json", "event_ledger_event_id"]
+            )
+            .await,
+            row
+        );
+        assert_eq!(
+            cancellation_proof_row(
+                &harness,
+                "kernel_event_ledger",
+                "aggregate_id",
+                &key,
+                &["event_id", "source_component", "payload"]
+            )
+            .await,
+            edge
+        );
+    }
+    let inspector = harness.inspector();
+    let outbox_table = inspector
+        .table_selector("swarm_terminal_event_outbox")
+        .await
+        .expect("isolated terminal outbox table");
+    let event_id_field = outbox_table
+        .field("event_id")
+        .expect("outbox event ID field");
+    let rows = inspector
+        .project(&outbox_table, &[event_id_field], RowFilter::All)
+        .await
+        .expect("count committed terminal edges after retry");
+    assert_eq!(
+        rows.len(),
+        2,
+        "retry creates no additional terminal outbox row"
+    );
+    assert_eq!(provider_calls.load(Ordering::SeqCst), 0);
 
     // After revocation the terminal record is still owner-only.
     for (dimension, foreign) in foreign_exact_scopes(&harness.exact) {
@@ -968,7 +1312,119 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
             &harness.exact,
         );
     }
+    drop(router);
+    drop(service);
+    drop(coordinator);
+    let shutdown_wait = Duration::from_secs(5);
+    assert!(
+        !outbox_drain.drain_and_join(shutdown_wait).await,
+        "outbox-only mode does not report delivered shutdown"
+    );
+    assert!(
+        outbox_drain.drain_and_join(shutdown_wait).await,
+        "the owned outbox task handle must be retired"
+    );
+    assert!(
+        outbox
+            .next_pending()
+            .await
+            .expect("inspect retained delivery")
+            .is_some(),
+        "durable acceptance does not claim Flight Recorder delivery"
+    );
+    assert!(matches!(
+        drain_and_join_ledger_writer(&ledger, ledger_writer, shutdown_wait).await,
+        LedgerDrainJoinOutcome::Flushed | LedgerDrainJoinOutcome::AlreadyDrained,
+    ));
+    drop(outbox_drain);
+    drop(outbox);
+    drop(ledger);
+    drop(ledger_store);
+    drop(exact_reader);
+    drop(create);
+    drop(read);
+    harness
+        .storage
+        .revoke_session(&account.session_id)
+        .await
+        .expect("revoke isolated Owner");
+    drop(account);
     harness.cleanup().await;
+}
+
+async fn cancellation_proof_post(
+    router: &axum::Router,
+    account: &account_session_support::OwnerSession,
+    path: &str,
+    body: serde_json::Value,
+    expected_status: axum::http::StatusCode,
+) -> serde_json::Value {
+    use axum::body::{to_bytes, Body};
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    let mut request = Request::post(path)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .expect("build owned local JSON request");
+    request.headers_mut().extend(account.headers());
+    let response = router
+        .clone()
+        .oneshot(request)
+        .await
+        .expect("dispatch mounted local route");
+    assert_eq!(
+        response.status(),
+        expected_status,
+        "mounted request to {path}"
+    );
+    let body = to_bytes(response.into_body(), 128 * 1024)
+        .await
+        .expect("bounded local response");
+    serde_json::from_slice(&body).expect("local route JSON")
+}
+
+async fn cancellation_proof_row(
+    harness: &Harness,
+    table: &str,
+    key: &str,
+    value: &str,
+    fields: &[&str],
+) -> handshake_core::storage::surreal::ProjectedRow {
+    let inspector = harness.inspector();
+    let selector = inspector
+        .table_selector(table)
+        .await
+        .expect("canonical committed table");
+    let projection = fields
+        .iter()
+        .chain(&SCOPE_FIELDS)
+        .map(|field| selector.field(field).expect("canonical committed field"))
+        .collect::<Vec<_>>();
+    let rows = inspector
+        .project(
+            &selector,
+            &projection,
+            RowFilter::FieldEquals {
+                field: selector.field(key).expect("canonical committed key"),
+                value: value.to_owned().into(),
+            },
+        )
+        .await
+        .expect("inspect isolated committed record");
+    let [row]: [_; 1] = rows
+        .try_into()
+        .expect("one committed record for the exact witness key");
+    for (field, expected) in SCOPE_FIELDS
+        .into_iter()
+        .zip(expected_scope_values(&harness.exact))
+    {
+        assert_eq!(
+            row.values[field], expected,
+            "{table}.{field} retains exact scope"
+        );
+    }
+    row
 }
 
 // ---------------------------------------------------------------------------
