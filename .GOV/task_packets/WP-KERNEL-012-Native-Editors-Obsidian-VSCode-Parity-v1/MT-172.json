@@ -19095,5 +19095,72 @@
       "MT-174/kb-phase02/target/debug/.fingerprint/handshake_core-6548016359010512/test-lib-handshake_core": "989d5bc151a757759e231d5996733b3b978361ec13225b296b6eddb9082d1b1a",
       "MT-174/kb-phase02/target/debug/.fingerprint/handshake_core-6548016359010512/test-lib-handshake_core.json": "dc8b465cd31f657fb86d7b3300ab496470685a6245d760052b55823198cf2a4d"
     }
+  },
+  "r172_16_revision171_prebuilt_console_observer_abort_20261129": {
+    "status": "REVISION171_PREBUILT_OBSERVER_ABORTED_ON_CONSOLE_HOST_BEFORE_TEST_COMPLETION",
+    "basis": [
+      "#/r172_16_revision171_reopen_prebuilt_admission_20261129",
+      "#/r172_16_revision171_exact_test_pass_wrapper_inconclusive_20261129",
+      "MT-214.json#/s7_typed_recorder_shell_program_console_observer_abort_20261129"
+    ],
+    "product_commit": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+    "binary_sha256": "77469219480c273b9ad2a455632ea576e4ff8b65551213fd6c2293edc8b6c3c6",
+    "execution": {
+      "outer_exit": 1,
+      "started": 1,
+      "completed": 0,
+      "cargo_builds": 0,
+      "owned_cleanup_attempted": true,
+      "active_processes_after": 0,
+      "slot_released": true
+    },
+    "process_observation": {
+      "assigned_count": 2,
+      "members": [
+        {
+          "pid": 49752,
+          "image": "handshake_core-6548016359010512.exe"
+        },
+        {
+          "pid": 16284,
+          "image": "conhost.exe"
+        }
+      ]
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-16-r171-reopen-02/result.json",
+        "sha256": "343f291a7e429da711574d2840e64173508f51a4b83dc5ad524262d68dcf2f03"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-16-r171-reopen-02/preflight.json",
+        "sha256": "8aeb3f529dde94aadb657a958053c8590eabac33d34af82e0400c12fc1d6404e"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-16-r171-reopen-02/launch.json",
+        "sha256": "08874c138dd2db40bbfce4cc64e1629af843068f38c9c5e1d2b989c165fd2533"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-16-r171-reopen-02/slot-released.json",
+        "sha256": "84978cf025186bba0c61106b69595cb71ea6209cfa048ac5892eb9d62b812a79"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-16-r171-reopen-02/libtest.stdout",
+        "sha256": "5be2c24d6fb99bec495e1d197b49a1343a1929389d00bfefd2146a2c22cf599a"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-16-r171-reopen-02/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-16-r171-reopen-02/owned-job-samples.jsonl",
+        "sha256": "318d8330ce31cc920572902ea58fac319e78ccb741a65995833d281b893d880e"
+      },
+      "owned-cleanup.json": {
+        "path": "MT-172/r172-16-r171-reopen-02/owned-cleanup.json",
+        "sha256": "a356506f6f936075e593699f8756824a5d5673c65eb026bedbb8fca000c50d6f"
+      }
+    },
+    "decision": "The direct replay stopped at the singleton Job assertion before the case could finish. Only the basename of the additional child is proven in this phase. A separately checked observer may qualify the exact pinned Microsoft System32 console host via a live retained handle and its exact resolved path and bytes, then reconcile every Job process with natural drain. Reuse the same x64 binary and one named migration case with no compiler. Preserve the original application pass and this inconclusive runtime."
   }
 }
