@@ -1753,5 +1753,65 @@
     },
     "next_proof": "After exact source review, use a scoped compile on Windows x64. The existing single headless MemoryTransport test is the independent runtime target for this correction when the exact candidate is admitted. Do not rerun the 93-case baseline or use this case as real SurrealDB/process restart or Vulkan evidence.",
     "lifecycle_effect": "This releases the one test function only. MT-218 S2 host custody, runtime acceptance and MT-172 G02 remain separate and pending."
+  },
+  "layout_roundtrip_expectation_x64_compile_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator, Kernel Builder and independent adversarial reviewer",
+    "status": "EXACT_LAYOUT_EXPECTATION_REPAIRED_AND_WINDOWS_X64_TYPE_CHECKED",
+    "basis": [
+      "#/layout_roundtrip_exact_expectation_admission_20261129",
+      "#/pre_s1_quiet_reuse_runtime_result_20261129/sole_failure"
+    ],
+    "implementation": {
+      "branch": "feat/WP-KERNEL-012",
+      "source_local": true,
+      "commits": [
+        "6673575e920970bd2f7f2ff806b0719199dfbef8",
+        "f393fb24d6942351b690f31bfc609025494eeac3"
+      ],
+      "tree": "4f84efc480125b1bb5b8a3b4b6832b52839ea32e",
+      "source": "src/frontend/handshake_native/tests/test_layout_persistence.rs",
+      "blob": "b16b16f2ec93c9a67bf8be68b8720a3f14f4d4b6"
+    },
+    "source_verification": "The retained failure's snapshots differ by exactly one pane-a: MAIN entry. The final test reads the real MemoryTransport PUT payload and asserts absence of pane_modules, so explicitly saved routes cannot substitute for the legacy restore path. The expected snapshot accounts for that one binding. The existing whole snapshot comparison, CKC/MAIN cases, fixture producer and product restore remain unchanged.",
+    "validation": {
+      "proof_records": [
+        {
+          "executor_role": "KERNEL_BUILDER",
+          "kind": "COMPILE_ONLY",
+          "covered_mts": [
+            "MT-218"
+          ],
+          "candidate_commit": "f393fb24d6942351b690f31bfc609025494eeac3",
+          "candidate_tree": "4f84efc480125b1bb5b8a3b4b6832b52839ea32e",
+          "target": "x86_64-pc-windows-msvc",
+          "host": "ARM64 Windows",
+          "cwd": "src/frontend/handshake_native",
+          "argv": [
+            "cargo",
+            "check",
+            "--locked",
+            "--offline",
+            "-j",
+            "1",
+            "-p",
+            "handshake-native",
+            "--test",
+            "test_layout_persistence"
+          ],
+          "artifact_path": "MT-215/gui-agent/mt218-layout-ck01-20261129",
+          "target_owner": "MT-215/gui-agent/target",
+          "elapsed_seconds_cargo_reported": 9.83,
+          "exit": 0,
+          "executed_runtime_cases": 0,
+          "log_sha256": "17810a722eee11fd97f0bf168534b864387c65c16c51516c2aaf4cabe130fabd",
+          "result_sha256": "e315918e71cfa80777947e5ebec309e7fdaf82254dae42279cedcd0c04c6d5a0",
+          "same_before_after_sha256": "4813621766fc3158eeb86f2b689d042c6e666ac682baee5ac7345e491db6ca0a",
+          "profile_sha256": "d7c3cdea0a8d282e65d94bb5f755af8ff66606b00a046150c922574034314985",
+          "release_sha256": "59e13af73e72a5ee866b250aefdb740bb034d6e2eb1379af46b1b893cb8d5293"
+        }
+      ]
+    },
+    "disposition": "Source and compiler evidence only. The exact headless runtime case still needs independent admission on the published candidate. No broad baseline rerun or S2 host source custody follows from this check. MT-172 G02 remains open."
   }
 }
