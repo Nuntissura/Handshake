@@ -19162,5 +19162,83 @@
       }
     },
     "decision": "The direct replay stopped at the singleton Job assertion before the case could finish. Only the basename of the additional child is proven in this phase. A separately checked observer may qualify the exact pinned Microsoft System32 console host via a live retained handle and its exact resolved path and bytes, then reconcile every Job process with natural drain. Reuse the same x64 binary and one named migration case with no compiler. Preserve the original application pass and this inconclusive runtime."
+  },
+  "r172_16_revision171_prebuilt_console_confirmation_admission_20261129": {
+    "status": "R172_16_EXACT_REVISION171_PREBUILT_REPLAY_ADMITTED",
+    "basis": "#/r172_16_revision171_exact_test_pass_wrapper_inconclusive_20261129",
+    "observer_abort_basis": "#/r172_16_revision171_prebuilt_console_observer_abort_20261129",
+    "observer_abort_governance_commit": "508615b9ea2cc8a2345abaf298b57e39c6bd932e",
+    "observer_abort_result_sha256": "343f291a7e429da711574d2840e64173508f51a4b83dc5ad524262d68dcf2f03",
+    "observer_correction": "Exact live root PE and pinned System32 console host only, with retained handles and whole-Job natural drain.",
+    "console_image": {
+      "path": "C:\\Windows\\System32\\conhost.exe",
+      "file_sha256": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239",
+      "path_sha256": "25193318e83d0508392efa098b6d93e382601c47bc929caf9e99a02278d20e34",
+      "pinned_file_signature": "Valid Authenticode, CN=Microsoft Windows"
+    },
+    "observer_pins": {
+      "MT-172/r172-16-r171-reopen-02/replay-reopen.py": "6e8642ffd414e4196387692c0a3c1bd3580fe5432779bd00f66168193efe6703",
+      "MT-172/r172-16-r171-reopen-02/result.json": "343f291a7e429da711574d2840e64173508f51a4b83dc5ad524262d68dcf2f03",
+      "MT-213/s3-winsta-retained-job-eval-20261129/run-s3-winsta-retained-job.py": "42b9fb29c1351901aa4f72c15becedb87e595ff1043aa30c52169b6f98675802",
+      "MT-218/private-runtime-adapter-prep-20261129/run-private-native-nextest.py": "adf007794801a2e43323bdb7dfda7466dd6ac52d1c6cb80c453bde1afc7d19c4"
+    },
+    "basis_governance_commit": "e818bf5d87c2d95c16760a4458e8ed6878c35621",
+    "launcher": "MT-172/r172-16-r171-reopen-03/replay-reopen.py",
+    "launcher_sha256": "83be9f06905cbdc259a975d02e6cd684571edcdc2f8caf39dada2819ea9a8315",
+    "product": {
+      "commit": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+      "tree": "74c487b7d11095c3823e81c4eec6e6e387bd1381"
+    },
+    "image": {
+      "path": "MT-174/kb-phase02/target/debug/deps/handshake_core-6548016359010512.exe",
+      "sha256": "77469219480c273b9ad2a455632ea576e4ff8b65551213fd6c2293edc8b6c3c6",
+      "bytes": 455962624,
+      "machine": "0x8664"
+    },
+    "phase": "MT-172/r172-16-r171-reopen-03",
+    "case": "storage::surreal::schema::tests::revision_171_upgrade_and_reopen_preserves_base_and_final",
+    "argv": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\handshake_core-6548016359010512.exe",
+      "storage::surreal::schema::tests::revision_171_upgrade_and_reopen_preserves_base_and_final",
+      "--exact",
+      "--test-threads=1",
+      "--color",
+      "never"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\backend\\handshake_core",
+    "cwd_basis": "Nextest runs this library test with its Cargo package root as the working directory",
+    "scope": {
+      "attempts": 1,
+      "selected": 1,
+      "cargo_builds": 0,
+      "quiet": "headless hidden",
+      "expected_owned_root_processes": 1,
+      "permitted_additional_owned_role": "pinned_system32_console",
+      "test_timeout_seconds": 300
+    },
+    "environment": {
+      "PATH": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps;C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug;C:\\Windows\\System32;C:\\Windows",
+      "RUST_MIN_STACK": "33554432",
+      "HANDSHAKE_ARTIFACTS_ROOT": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts",
+      "HANDSHAKE_SURREAL_TEST_STORE_ROOT": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-r171-reopen-03\\t",
+      "TEMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-r171-reopen-03\\t",
+      "TMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-r171-reopen-03\\t",
+      "TMPDIR": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-r171-reopen-03\\t",
+      "USERPROFILE": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-r171-reopen-03\\profile",
+      "LOCALAPPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-r171-reopen-03\\profile\\local",
+      "APPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-r171-reopen-03\\profile\\roaming"
+    },
+    "environment_basis": "Original 32 MiB Rust stack, phase-local temp/store/profile, normal Windows system and target DLL paths; no inherited Cargo, Nextest, or Surreal options.",
+    "database_sync": "Default. HANDSHAKE_TEST_SURREAL_SYNC unset as in the observed prior profile.",
+    "slot_owner_prefix": "mt172-r172-16-r171-reopen-03",
+    "unique_wait_file": ".build-slot-wait-mt172-r172-16-r171-reopen-03",
+    "pins": {
+      "MT-172/r172-16-r171-reopen-01/run-reopen.py": "13fda1dc5fc1b366320bd8d9ba4d94ba5fdac5e5709db221c67e7b98c5cb9887",
+      "MT-172/r172-16-r171-reopen-01/result.json": "41da605c511d82d75a36f39e0b93ff2f5d5bd1fdee5cad4d98dd62eb1ba87817",
+      "MT-172/r172-16-r171-reopen-01/nextest/default/junit.xml": "bfa92c661582cc5bf72d3e3e69367e941c90634680fe946e9c7090298704000a",
+      "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
+      "MT-174/kb-phase02/target/debug/.fingerprint/handshake_core-6548016359010512/test-lib-handshake_core": "989d5bc151a757759e231d5996733b3b978361ec13225b296b6eddb9082d1b1a",
+      "MT-174/kb-phase02/target/debug/.fingerprint/handshake_core-6548016359010512/test-lib-handshake_core.json": "dc8b465cd31f657fb86d7b3300ab496470685a6245d760052b55823198cf2a4d"
+    }
   }
 }
