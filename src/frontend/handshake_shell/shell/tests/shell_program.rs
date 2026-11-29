@@ -136,12 +136,17 @@ fn the_program_runs_drains_marks_the_ring_and_asks_the_watcher_once() {
     assert_eq!(report.watcher, Some(WatcherAck::Acknowledged));
     assert_eq!(asked.load(Ordering::SeqCst), 1, "asked exactly once");
     let reader = DiagRingReaderV2::open(ring.path(), NONCE).expect("the reader");
-    let marked = reader
-        .read_last_n(32)
+    let retained = reader.read_last_n(reader.capacity());
+    let mut marked = retained
         .iter()
-        .filter(|event| event.event.event_code == DiagEventCode::Shutdown.as_u16())
-        .count();
-    assert_eq!(marked, 1, "one shutdown marker in the ring");
+        .filter(|event| event.event.event_code == DiagEventCode::Shutdown.as_u16());
+    let published = marked.next().expect("the shutdown event in the ring");
+    assert!(marked.next().is_none(), "one shutdown event in the ring");
+    assert_eq!(
+        report.shutdown_event,
+        Some(published.event),
+        "the ring published the complete local shutdown event"
+    );
 }
 
 #[test]
@@ -163,4 +168,8 @@ fn a_watcher_that_does_not_answer_is_a_typed_ending_not_a_clean_one() {
     assert!(report.settled, "it was the watcher's silence, not unsettled work");
     support::assert_shutdown_proved(&report.present, 1);
     assert!(!report.ring_marked, "no ring was given, so none was marked");
+    assert_eq!(report.watcher, Some(WatcherAck::NotAcknowledged));
+    let local = report.shutdown_event.expect("the settled shutdown was recorded locally");
+    assert_eq!(local.event_code, DiagEventCode::Shutdown.as_u16());
+    assert_eq!(local.counter_a, report.beats);
 }

@@ -70,6 +70,7 @@ use std::time::{Duration, Instant};
 use handshake_diag_ring::ring::DiagRingWriterV2;
 use handshake_diag_ring::schema::DiagEventV2;
 use handshake_diag_ring::{DiagEvent, DiagEventCode, DiagPhase, DiagSeverity};
+use handshake_internal_diagnostics::TypedRecorder;
 use handshake_shell_accessibility::{AccessReport, Accessibility, SemanticFrame};
 use handshake_shell_input::{InputReport, InputTracker};
 use handshake_shell_surface::{
@@ -161,7 +162,7 @@ impl ProgramConfig {
     }
 }
 
-/// What the program counted, from the five crates. Mechanical numbers only: no title, name or content.
+/// Mechanical counters and the locally recorded typed shutdown event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProgramReport {
     /// The window crate's run.
@@ -192,6 +193,8 @@ pub struct ProgramReport {
     pub settled: bool,
     /// Whether the ring's shutdown marker was written.
     pub ring_marked: bool,
+    /// The settled shutdown event read from the program's local recorder.
+    pub shutdown_event: Option<DiagEvent>,
     /// What the watcher answered; `None` when the shutdown was not settled and nothing was asked.
     pub watcher: Option<WatcherAck>,
     /// Windows the program opened, by kind.
@@ -359,6 +362,7 @@ struct ProgramApp {
     origin: Instant,
     watcher: Box<dyn ShutdownWatcher>,
     ring: RefCell<Option<DiagRingWriterV2>>,
+    shutdown_recorder: TypedRecorder,
     heartbeat: RefCell<Option<ShellHeartbeat<Option<DiagRingWriterV2>>>>,
     access: RefCell<Accessibility>,
     input: RefCell<InputTracker>,
@@ -420,6 +424,7 @@ impl ProgramApp {
             origin: Instant::now(),
             watcher,
             ring: RefCell::new(ring),
+            shutdown_recorder: TypedRecorder::default(),
             heartbeat: RefCell::new(None),
             access: RefCell::new(Accessibility::new()),
             input: RefCell::new(InputTracker::new()),
@@ -760,8 +765,8 @@ impl ProgramApp {
         }
     }
 
-    /// `LoopEnding`, with the loop still running: the heartbeat has stopped. Check what the owner reported, and only a
-    /// settled shutdown of a run with no typed failure is marked in the ring and acknowledged by the watcher.
+    /// `LoopEnding`, after the heartbeat stops: a settled run without a typed failure records shutdown locally,
+    /// publishes to the reclaimed ring when available, and asks the watcher.
     fn ended(&self, shell: &Shell<'_>) {
         let mut ended = Ended::default();
         if let Some(heartbeat) = self.heartbeat.borrow_mut().take() {
@@ -783,21 +788,24 @@ impl ProgramApp {
             run.windows_destroyed,
         );
         if may_acknowledge(ended.settled, self.failure.get()) {
-            if let Some(ring) = self.ring.borrow().as_ref() {
-                let nanos = u64::try_from(self.origin.elapsed().as_nanos()).unwrap_or(u64::MAX);
-                let marker = DiagEvent::generic(
-                    DiagEventCode::Shutdown,
-                    DiagPhase::End,
-                    DiagSeverity::Info,
-                    0,
-                    0,
-                    ended.beats,
-                    0,
-                    0,
-                    nanos,
-                );
-                // Marked only when the ring took the record: a refused write is not a marked ring.
-                ended.ring_marked = DiagEventV2::ordinary(marker).is_some_and(|event| ring.write(event));
+            let nanos = u64::try_from(self.origin.elapsed().as_nanos()).unwrap_or(u64::MAX);
+            let marker = DiagEvent::generic(
+                DiagEventCode::Shutdown,
+                DiagPhase::End,
+                DiagSeverity::Info,
+                0,
+                0,
+                ended.beats,
+                0,
+                0,
+                nanos,
+            );
+            {
+                let mut recording = self.shutdown_recorder.lock_recording();
+                recording.append_ordinary(marker);
+                if let Some(ring) = self.ring.borrow().as_ref() {
+                    ended.ring_marked = DiagEventV2::ordinary(marker).is_some_and(|event| ring.write(event));
+                }
             }
             ended.watcher = Some(self.watcher.acknowledge_shutdown());
         }
@@ -828,6 +836,7 @@ impl ProgramApp {
             present_stalls: ended.present_stalls,
             settled: ended.settled,
             ring_marked: ended.ring_marked,
+            shutdown_event: self.shutdown_recorder.snapshot_last_n(1).pop(),
             watcher: ended.watcher,
             windows: self.book.borrow().counts(),
             windows_closed_early: self

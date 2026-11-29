@@ -1280,6 +1280,7 @@ fn no_window_library_or_graphics_binding_in_the_crates_code() {
             "handshake_shell_accessibility",
             "ui_heartbeat",
             "handshake-diag-ring",
+            "handshake_internal_diagnostics",
             "handshake-vulkan-renderer",
             "palmistry_launch",
             "handshake_runtime_instance",

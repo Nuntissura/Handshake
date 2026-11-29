@@ -553,6 +553,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_internal_diagnostics"
+version = "0.1.0"
+dependencies = [
+ "handshake-diag-ring",
+ "serde",
+ "uuid",
+]
+
+[[package]]
 name = "handshake_runtime_instance"
 version = "0.1.0"
 dependencies = [
@@ -569,6 +578,7 @@ version = "0.1.0"
 dependencies = [
  "handshake-diag-ring",
  "handshake-vulkan-renderer",
+ "handshake_internal_diagnostics",
  "handshake_runtime_instance",
  "handshake_shell_accessibility",
  "handshake_shell_input",
