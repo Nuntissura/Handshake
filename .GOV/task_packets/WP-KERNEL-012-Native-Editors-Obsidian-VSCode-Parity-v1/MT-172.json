@@ -16651,5 +16651,56 @@
     },
     "interpretation": "On the authorized exact G02 case, all six live bound-input groups matched. The unchanged ledger CREATE returned no accepted exact row; the exact RocksDB ledger put was not observed despite positive document control. The earlier guard intercepted the previous pointer assertion and rolled the transaction back. Both calls returned false from an ordinary query context, which does not identify the failed leaf or report the table CREATE permission context. The prior 16 durable matches remain a separate persisted-state result.",
     "decision": "Record the one-case diagnostic as RED and leave formal G02 acceptance open. Inspect the exact function dependency chain and call context with one specialist and an independent adversarial pass before selecting any next edit or run. No unchanged rerun, route suite, authorization expansion, scope change, or inferred cause."
+  },
+  "r172_19_create_context_diagnosis_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex) with separate storage specialist and adversarial source review",
+    "supersedes_part_of": "#/r172_19_run_create_input_observation_20261129/interpretation",
+    "correction": "The current probe's old observer exact-put=false is non-discriminating. tests/model_lane_navigation_surreal_tests.rs:449–468 can construct the event fingerprint only from the prior pointer assertion. The new earlier guard intentionally hid that assertion, so the observer had no event fingerprint. The prior diagnostic g02-observer-01 remains the exact no-put observation; the current run verified the earlier guard, six live input groups, two ordinary-context outputs and document control.",
+    "exact_runtime": {
+      "baseline": "166e79af2efeed2e5f7d4a2ed9dca9d43ad01e63",
+      "current_junit_sha256": "387b734608d493cce79e91f3a03502282118071df7e993c4de3b9a12ead13750",
+      "prior_exact_put_ref": "#/r172_19_record_run_observer_result_20261129",
+      "current_numeric_wal_sha256": "562096ce844f4910b41068f74b36b6074882f5a43530a38125055728fdf43299"
+    },
+    "findings": [
+      {
+        "item": "Create-time context",
+        "basis": [
+          "surrealdb-core 3.2.0 dbs/executor.rs:829–855",
+          "exec/planner.rs:1229–1236",
+          "doc/create.rs:33–51",
+          "doc/check.rs:448–469",
+          "expr/function.rs:111–150",
+          "ctx/context.rs:998–1006",
+          "cnf/mod.rs:23",
+          "expr/param.rs:119–142",
+          "model_lane_schema.surql:413–429"
+        ],
+        "detail": "The actual CREATE path uses legacy expression evaluation. The permission predicate disables nested checks but invokes custom functions with isolated lexical state and only declared arguments plus protected variables. The RunCreate operation/grant variables are ordinary bindings, absent in that function. On the exact retained fixture the independent WAL inspection found no DB parameter fallback. The original-operation helper therefore denies the legitimate write. The ordinary call also has restricted field visibility, so its result alone does not distinguish this cause."
+      },
+      {
+        "item": "Canonical identity on projection",
+        "basis": [
+          "model_lane_schema.surql:1979–1991",
+          "model_lane.rs:10170–10187",
+          "surrealdb-core 3.2.0 fnc/string.rs:83–99"
+        ],
+        "detail": "The existing source identity check passes the hash inputs as an array to a separator-first variadic function and hashes one NUL instead of Rust's NUL-delimited stable identity. Ledger and authority CREATE and SELECT checks are reached as part of materialization and returning the rows; authority lookup also uses the SELECT check."
+      }
+    ],
+    "engine": {
+      "package_sha256": "9ad0e632d0ba78dede6e1432ef902b3dac4d9ce7999dc413b6d12e942db57f57",
+      "archive_confirmed_source_sha256": {
+        "src/doc/check.rs": "e47348cbc9e520d5a8e353f52e3421c2f308528d19c38f4a0f0a84e538380890",
+        "src/doc/create.rs": "f750623851594967493e2e5ea16e4f3d7a64b39241dc4163aa0d4115e2c27666",
+        "src/dbs/options.rs": "08caf48683e935c78c8220b564707ec4c138349d84012efe3c0a99bd1a1886c2",
+        "src/expr/function.rs": "f363472bc0cc757c9ea9a4878a89b18491836db325f2c137c38b7dbeee9e08e2",
+        "src/expr/param.rs": "d31da11febbba2fbb5de9419f190c9478fa72ded77e828a093b515569d499ffa",
+        "src/ctx/context.rs": "819b058d3d5895310bfe8ff9a0f54b64cda0569cc1da75ad9f86b8559854e7c7",
+        "src/cnf/mod.rs": "666b79aa1f0e794d3471e56adda6439c5334a7711a2bd6c2465e4f08760d3274"
+      }
+    },
+    "decision": "Retain the true no-put result only from the earlier pointer-observer case. Any product correction must pass the existing transaction's exact operation to the actual ledger and authority policies, keep the same authenticated principal, canonical grant, resource, action, capability, rollback and row identity, and keep the rest of the parameter-dependent paths outside this repair. The current sole Rust writer permit does not authorize shared SQL edits. MT-213 S2 is the one active writer while the exact SQL change and schema proof ownership are verified."
   }
 }
