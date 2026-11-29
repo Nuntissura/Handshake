@@ -1494,5 +1494,116 @@
       "Studio change",
       "Lifecycle or acceptance verdict change"
     ]
+  },
+  "s1_standalone_motion_focused_proof_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), owned GUI build routing and independent input readback",
+    "basis": [
+      "#/s1_standalone_motion_source_admission_20261129",
+      "#/execution/first_coding_slice",
+      "#/proof/checks",
+      "MT-200.json#/motion_first_slice_readback_20261128"
+    ],
+    "published_source_admission_commit": "3073c5ea37e67650e06c5a094471b0fb29f8f4c1",
+    "candidate": {
+      "commit": "7ce0891ad40bada686763e2777c5cbfe10b211cf",
+      "tree": "e2f54a566767c0cc1cf2c8672c78dc47fb37cc25",
+      "parent": "6439be9d7b71f341049f00a10f341f45ede9924e",
+      "branch": "refs/heads/feat/WP-KERNEL-012",
+      "direct_origin_before_check": "6439be9d7b71f341049f00a10f341f45ede9924e"
+    },
+    "exact_inputs": {
+      "workspace": "src/frontend/handshake_app_state",
+      "four_added_file_sha256": {
+        "Cargo.toml": "dc0f2a34f286707bf4a4931537c425cdbe959a8c9105ae491b2b3856f18cc41a",
+        "Cargo.lock": "f64bbe67df8e857aa12d85496baa76c458df1bdf44da12f759e8e7813fa2d62b",
+        "motion/Cargo.toml": "d23d77ddfa81011799b7b7983e55b26f5708515df6bf6140c7a9560aa7fb45d5",
+        "motion/src/lib.rs": "da82a0d7e6990a9c77d88643e62e14b97ee1274afe902febd7d19ceea0f053af"
+      },
+      "root_cargo_config_sha256": "198cab865667ecea51e405d2f86f56366529cd907c4839144dff166f4ca29faf"
+    },
+    "launcher": {
+      "path": "MT-218/s1-motion-proof-prep-20261129/run-s1-proof.py",
+      "sha256": "fbbe8cbc7f4e21d9da3c1ed5695794c8ee9ce06a4dc54e5c1975926eb578fb31",
+      "working_directory": "Handshake_Artifacts/WP-KERNEL-012"
+    },
+    "controls": {
+      "host": "Windows ARM64",
+      "toolchain": "1.97.1-x86_64-pc-windows-msvc",
+      "test_target_architecture": "Windows x64",
+      "offline": true,
+      "locked": true,
+      "jobs": 1,
+      "existing_cargo_target": "Handshake_Artifacts/WP-KERNEL-012/MT-214/gui-agent/target",
+      "free_space_start_minimum_gib": 20,
+      "owned_stop_below_free_gib": 15,
+      "slot_initially_absent": true,
+      "waiters_initially_absent": true,
+      "input_handling": "Recheck exact commit, tree, branch, root Cargo configuration and all four file hashes before and after each owned command."
+    },
+    "prepublication_check": {
+      "start_precondition": "The dispatcher verifies the independent checker result before execution.",
+      "actor": "/root/mt218_s1_motion_coder",
+      "waiter": ".build-slot-wait-MT218-s1-motion-coder-20261129-n",
+      "phase": "MT-218/s1-motion-check-20261129",
+      "launcher_argv": [
+        "python",
+        "-I",
+        "-B",
+        "MT-218/s1-motion-proof-prep-20261129/run-s1-proof.py",
+        "check",
+        "7ce0891ad40bada686763e2777c5cbfe10b211cf",
+        "/root/mt218_s1_motion_coder"
+      ],
+      "cargo_argv": [
+        "cargo",
+        "+1.97.1-x86_64-pc-windows-msvc",
+        "check",
+        "--offline",
+        "--locked",
+        "--tests",
+        "--manifest-path",
+        "src/frontend/handshake_app_state/Cargo.toml",
+        "-j",
+        "1"
+      ],
+      "expected": "Exit 0 with unchanged exact inputs and an empty owned job and compiler census."
+    },
+    "postpublication_independent_test": {
+      "start_precondition": "The prepublication check passes and the dispatcher verifies the exact published commit and tree.",
+      "actor": "/root/mt218_s1_motion_eval",
+      "waiter": ".build-slot-wait-MT218-s1-motion-eval-20261129-p",
+      "phase": "MT-218/s1-motion-test-20261129",
+      "launcher_argv": [
+        "python",
+        "-I",
+        "-B",
+        "MT-218/s1-motion-proof-prep-20261129/run-s1-proof.py",
+        "test",
+        "7ce0891ad40bada686763e2777c5cbfe10b211cf",
+        "/root/mt218_s1_motion_eval"
+      ],
+      "cargo_argv": [
+        "cargo",
+        "test",
+        "--offline",
+        "--locked",
+        "--lib",
+        "--manifest-path",
+        "src/frontend/handshake_app_state/Cargo.toml",
+        "-j",
+        "1"
+      ],
+      "expected_cases": [
+        "tests::starts_at_the_displayed_value_and_wakes_only_until_settled",
+        "tests::interruption_samples_the_current_curve_before_retargeting",
+        "tests::reversing_preserves_the_current_sample_and_does_not_overshoot",
+        "tests::reduced_and_suppressed_motion_settle_without_future_wakes",
+        "tests::duplicate_commits_do_not_restart_an_active_transition"
+      ],
+      "expected": "Exactly these five pure library cases execute and pass."
+    },
+    "scope": "One standalone check followed by one independent standalone test after verified publication. The native suite, desktop, GPU and physical x64 execution stay out of this admission. The existing layout failure, fixture ownership and SA218 acceptance remain open.",
+    "disposition": "The source review, check and runtime result are pending. No MT lifecycle or acceptance verdict changes."
   }
 }
