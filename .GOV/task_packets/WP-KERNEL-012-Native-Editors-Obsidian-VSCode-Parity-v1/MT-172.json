@@ -21029,5 +21029,77 @@
       "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
       "MT-172/argus-ledger-libtest-link-01/admission-record.json": "9cfefe4a4252d4df83ce94a3fe2f7f3c2eab92ce1b9fd251bb51e87009e69ebf"
     }
+  },
+  "r172_16_revision166_first_pin_disk_replay_pass_20261129": {
+    "status": "R172_16_REVISION166_FIRST_PIN_DISK_MIGRATION_PAIR_PASS",
+    "basis": "#/r172_16_revision166_first_pin_disk_replay_admission_20261129",
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "validation": {
+      "cases": [
+        "storage::surreal::schema::tests::revision166_upgrade::revision_166_first_pin_mixed_catalog_is_rejected_without_mutation",
+        "storage::surreal::schema::tests::revision166_upgrade::revision_166_first_pin_upgrade_preserves_data_and_restarts_current"
+      ],
+      "outer_exit": 0,
+      "libtest_exit": 0,
+      "elapsed_seconds": 66.51,
+      "selected": 2,
+      "passed": 2,
+      "failed": 0,
+      "filtered": 2605,
+      "cargo_builds": 0,
+      "target": "Windows x64",
+      "host": "Windows ARM64",
+      "sha256": "26528eed174f2a63251ddd2146979406f10049a6952ddba381d2024d2c3351be",
+      "inputs_unchanged": true
+    },
+    "ownership": {
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "closed_handles": 2,
+      "termination_attempts": 0,
+      "slot_released": true,
+      "waiter_absent": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-16-r166-first-pin-disk-01/result.json",
+        "sha256": "c7c48671d82c506bb35f5bf296f2aa090cc324e343d5921a8ed63210b8c4de89"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-16-r166-first-pin-disk-01/preflight.json",
+        "sha256": "418f98c6cf616c71724d2514f02e6b640f74d333091d45ebfcef4891f2327ed9"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-16-r166-first-pin-disk-01/launch.json",
+        "sha256": "478bc38ee0e852964903b3b25d9445a55c97fd416867725f5f58ed46e64e9c9b"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-16-r166-first-pin-disk-01/slot-released.json",
+        "sha256": "ea2b6daf8e9ecb23f6ae59d6c67ab85103ed4f27738773db592931c996f5f6c4"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-16-r166-first-pin-disk-01/libtest.stdout",
+        "sha256": "255facff78caab0dad642ab07ca04706f6fd9d1b631b576b99aa6ed8a806160d"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-16-r166-first-pin-disk-01/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-16-r166-first-pin-disk-01/owned-job-samples.jsonl",
+        "sha256": "4b2120693406f07dc3f782700b9eca005e44a2142c0caaa1adc25bb2e63aa620"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-16-r166-first-pin-disk-01/job-retained-handles.jsonl",
+        "sha256": "ba3f88d36cba55179447c7083344c7063ff620853a6c60cd4366866ca0f701a3"
+      }
+    },
+    "disposition": "First Pin upgrade preserves data through restart, and the mixed catalog is rejected without mutation. The exact two R166 on-disk cases and the previously verified current declaration proofs cover this family. Other R172-16 conditions remain open."
   }
 }
