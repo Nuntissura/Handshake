@@ -1436,5 +1436,44 @@
       "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getuserobjectinformationw",
       "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-iswindowvisible"
     ]
+  },
+  "s3_winsta_owned_process_triage_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), S3 runtime evaluator, Windows specialist and independent adversarial pass",
+    "basis": [
+      "#/s3_private_native_visibility_triage_20261129",
+      "#/s2_private_process_exit_triage_20261129"
+    ],
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-213/s3-winsta-private-eval-20261129",
+    "result": {
+      "sha256": {
+        "runtime/runtime-result.json": "0267f1407d01c5e7a108b099e8ab2fc82aacf9f5e540d169519bbb76c794430b",
+        "runtime/job-attribution.jsonl": "b96a3365f50e75447c37468bd60c3d22c6c9229bcbb5a941dbb4f1beb407cc23",
+        "runtime/private-desktop.json": "12c24519f0dbdb6dd24fb89738dcb3fd2abb6e94fd9b74322df9cb47f9026c0a",
+        "runtime/operator-samples.jsonl": "6cca36e159a6777d8060a9defc673f7498b2c4ed11a0846e4679f981c189248e",
+        "runtime/power-before-test.stdout": "9e031c2c7aac9be44965e054afd6e7a2a1740612a72e5c08ac2493f9bac3f658",
+        "runtime/vulkaninfo.stdout": "e334e0d6f7367463877f044d667ed062d6364eea587d04ca89b57206e722a180",
+        "slot-released.json": "86fdfcc296cea55231a45e0db221edbcdce4fb77dbe7fb3409e742a555f84024",
+        "inputs-before.json": "3fab6be23b0a42ebb36f3badff5ea303f61f5a637b508fb84df0eab27efae66f",
+        "inputs-after.json": "3fab6be23b0a42ebb36f3badff5ea303f61f5a637b508fb84df0eab27efae66f"
+      },
+      "candidate": "ba7b040e9ec9180fc86af27874aa287ac88d493e",
+      "hardware_binary_sha": "9807716d90277a7e7b64d068a33a2446172091973128100ae2b3b4b552a20831",
+      "native_private_station": "WinSta0",
+      "receives_input": false,
+      "test_executed": false,
+      "audit_samples": 50,
+      "owned_drain": 0,
+      "same_member_previously_observed": 17,
+      "exit_trace_snapshots": 4,
+      "exit_trace_ms": 11.3967
+    },
+    "diagnosis": "The fresh WinSta0 desktop was positively attested as non-input, both Kernel-Power checks and Vulkan preflight completed, and the test never started. The auditor saw the exact owned PowerShell image in 17 earlier samples, then could no longer freshly retrieve the image while the process still appeared in a complete job census. The existing per-sample inspector drops each verified process handle, so the later sample could not prove it was the still-live or terminated identity of the earlier sample. The operator state remained unchanged across 50 samples and the owned job drained.",
+    "decision": "Change the S3 observation only. For each currently listed exact job member, secure a bounded query+synchronize process handle and derive its image and exact job association before retaining that handle. At a later sample, a non-signaled verified handle must still be positively associated with the same job and a signaled verified handle proves its process terminated. Confirm the new complete membership snapshot, preserve the union for operator-window veto and raw evidence, reject genuinely unknown live or conflicting members and invalid handle checks. Keep the exact established handles through the final operator sample, then explicitly close all handles before the independent zero-active accounting check, with visible cleanup failure. No naked PID/name reuse, changes to private desktop topology, product source, Cargo builds, previously valid dependency proof or real x64 status. Evaluate one exact retained PE under the existing latest wake, Vulkan, non-input desktop and full operator audit.",
+    "primary_sources": [
+      "https://devblogs.microsoft.com/oldnewthing/20110107-00/?p=11803",
+      "https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-waitforsingleobject",
+      "https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_accounting_information"
+    ]
   }
 }
