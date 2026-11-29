@@ -3677,5 +3677,17 @@
     },
     "standalone_palmistry": "Retain its actual matching signed V2 reader. V2 attachment, wrong-nonce rejection and signed child identity are scoped existing tests. Exact shell event observation by the live standalone process requires the admitted isolated P8 witness with deferred physical x64 retained. An acknowledgement is the control receipt.",
     "lifecycle_effect": "Scoped follow-on preparation before implementation and proof; no validator verdict."
+  },
+  "s7_typed_recorder_dependency_scan_scope_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with GUI author and independent adversarial source review",
+    "status": "FIFTH_PATH_AUTHORIZED_FOR_EXACT_DEPENDENCY_ASSERTION",
+    "basis": "#/s7_typed_recorder_adoption_scope_20261129",
+    "product_candidate": "c3a75c0fb2c8761bc9b0a1baa42c4b51b8fad181",
+    "finding": "shell/tests/source_scan.rs:1251–1291, no_window_library_or_graphics_binding_in_the_crates_code, reads the ordered [dependencies] names from shell/Cargo.toml. The existing expected array has twelve entries. Adding the admitted host recorder package requires its exact name in that array.",
+    "additional_allowed_product_path": "src/frontend/handshake_shell/shell/tests/source_scan.rs",
+    "exact_change": "Insert handshake_internal_diagnostics between handshake-diag-ring and handshake-vulkan-renderer in both the manifest dependency order and the asserted expected list. Retain literal V2 ring ordering, forbidden-library checks, raw path closure and heartbeat publisher proof.",
+    "review_result": "Independent comparison found one additional exact manifest order assertion affected. Preserve the six scoped top-level manifest checks and package closure traversal so the new dependency's source is scanned through the existing gate.",
+    "lifecycle_effect": "Scope and verification correction for the planned adopter. Proof remains pending."
   }
 }
