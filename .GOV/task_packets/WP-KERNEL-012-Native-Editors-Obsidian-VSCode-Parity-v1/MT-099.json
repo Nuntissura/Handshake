@@ -403,5 +403,32 @@
     "decision_id": "WP012-EGUI-SIX-TESTS-VEHICLE-20261127",
     "note": "The six-test file this MT lists is repaired by MT-212 under this decision (blocker WP012-EGUI-SIX-TESTS-E0063-20261127). CX-VAL-009 applies when the file is edited: PASS MTs return to READY_FOR_VALIDATION at that point, not now. No status changed here.",
     "record_ref": "MT-212.json#/egui_six_tests_remediation_20261127"
+  },
+  "mounted_notes_surreal_exact_proof_routing_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator, GUI route specialist and adversarial reopen/save proof review",
+    "status": "EXACT_RETAINED_MOUNTED_NOTES_SURREAL_PROOF_ROUTED",
+    "candidate_reviewed": "298eb895018e2d2a30b8ce62df3edd22f9316b0c",
+    "basis": [
+      "Operator request for a working database with the Notes module",
+      "MT-099 AC-099-1 through AC-099-3",
+      "MT-202 current real application proof",
+      "MT-212 six-test remediation custody is historical"
+    ],
+    "observed": "The existing mounted Notes test drives the retained editor over NotesMockServer. The authenticated mounted-Surreal host fixture proves create/open. The CKC embed case has an existing real receipt pattern. The prepared next proof advances the retained Rust Notes route on current SurrealDB.",
+    "exact_source_slice": {
+      "owner": "MT-099",
+      "allowed_path": "src/frontend/handshake_native/tests/test_notes_end_to_end.rs",
+      "scope": "One headless integration test using existing UI controls and owned managed Surreal fixture, with no product implementation changes unless an actual new narrow failure is recorded."
+    },
+    "proof": [
+      "Force the fresh owned same-candidate backend executable on a private isolated data directory and verify owned_backend_binding_receipt, exact digest, store_present and surreal_embedded before joining the authenticated account and workspace. Use the current canonical managed test entrypoint and private runtime admission.",
+      "Seed one note. Open it via the product ShellNavigator, focus editor.rich.text in the mounted active frame, type the edit and invoke the real File Save action or chord. Wait for a fresh SaveManager receipt ID. Use currently owned runtime and ordinary UI loading without renderer state injection.",
+      "Fresh authenticated document GET must return exact edited text, one-version increment and content hash. Match the same receipt ID under the actual EventLedger document aggregate, with name KNOWLEDGE_RICH_DOCUMENT_SAVED, workspace, version, content hash and server-derived principal.",
+      "Reopen the same document through ShellNavigator. Verify the exact rich-editor.loading.<id> gate during the fresh generation and editable editor returning afterward with saved text. The retained document identity node is available before reload.",
+      "Disable GPU capture for the headless harness and verify owned resources cleaned up. Run this one actual case with exact current source inputs when the product worktree and build slot are available after the prioritized MT-172 action."
+    ],
+    "vulkan_followthrough": "Native Vulkan Notes retains MT-219/MT-222 device startup, MT-213 and MT-199 host gate/adoption, MT-217 rich-editor state and input with exact legacy file/Primary release, and MT-198 published pane and composition assets. Physical x64 proof remains pending.",
+    "lifecycle_effect": "Prior PASS_V1 is retained as historical evidence. The current managed mounted SurrealDB case and native adoption remain open until their own proofs."
   }
 }
