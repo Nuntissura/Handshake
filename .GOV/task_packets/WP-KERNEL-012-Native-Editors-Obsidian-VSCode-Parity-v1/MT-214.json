@@ -5066,5 +5066,110 @@
       "#/s7_p8b_prelaunch_nameerror_slot_release_20261129"
     ],
     "retry_change": "Bind the missing existing replace_once global in the pinned S7 helper and verify exact inherited start construction during readback. The original exact runtime binding, compiled pair, single case and reviewer protections are retained."
+  },
+  "s7_p8b_private_shell_pass_witness_publication_pending_20261130": {
+    "recorded_at_utc": "2026-11-29T23:30:04.896143+00:00",
+    "basis": "#/s7_p8b_private_receipt_runtime_admission_retry_20261130",
+    "status": "PARTIAL_P8B_OPEN",
+    "product": {
+      "commit": "f4a8ac5c1a3094581d5c5bb9cd383371f9b8f09f",
+      "tree": "1351b5e74b893eb30cb055d8b87e1ea862c8d4f8"
+    },
+    "host": "Windows ARM64 with x64 PE32+ shell and standalone watcher",
+    "physical_x64_pending": true,
+    "gpu": {
+      "latest_event": {
+        "Id": 507,
+        "RecordId": 43896,
+        "UTC": "2026-11-27T19:10:30.5045091Z"
+      },
+      "native_gpu_uuid": "43510000-0700-0000-00d6-70000a0300d6",
+      "driver": "DRIVER_ID_QUALCOMM_PROPRIETARY",
+      "summary_seconds": 0.18700000003445894,
+      "at": "2026-11-29T23:30:01.461070+00:00"
+    },
+    "shell_case": {
+      "name": "the_private_desktop_program_marks_the_ring_and_waits_for_a_real_watcher",
+      "passed": 1,
+      "failed": 0,
+      "filtered": 2,
+      "seconds": 1.72,
+      "exit_collected": false
+    },
+    "watcher": {
+      "session": "01a229a4-e34a-7952-86b2-28629e2754ec",
+      "inner_shell_pid": 50808,
+      "watcher_pid": 57500,
+      "typed_shutdown_end_info": [
+        10,
+        2,
+        0,
+        0,
+        0,
+        0,
+        8,
+        0,
+        0,
+        947236100
+      ],
+      "clean_shutdown_received": true,
+      "pending_receipt_bytes": 116,
+      "standalone_final_receipt_present": false
+    },
+    "independent_observer": {
+      "exit_code": 124,
+      "reported_error": "[WinError 2] The system cannot find the file specified.",
+      "job": {
+        "active": 0,
+        "total": 5,
+        "terminated": 0
+      },
+      "outer_and_inner_desktops_retired": true,
+      "input_desktop": "Default",
+      "slot_and_waiter_released": true
+    },
+    "decision": "Preserve the staged receipt and exact shell proof. The independent witness opened the missing final leaf. The product publication error is unverified. Isolate the publication failure before another GUI run.",
+    "proof": {
+      "owned-runtime-release.json": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-02/owned-runtime-release.json",
+        "sha256": "932245c7a65c117b25f94b934a750e8ff10ed32c6889857a5fdf19bed390e452"
+      },
+      "runtime/runtime-result.json": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-02/runtime/runtime-result.json",
+        "sha256": "6119c56ddf4b92da581f67e3b2903ce8e6464897869401294b494d4098e521fd"
+      },
+      "runtime/p8b-startup-desktop-retirement.json": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-02/runtime/p8b-startup-desktop-retirement.json",
+        "sha256": "a7f36fe38be83c6e852a4844a6e130f608c9c65d68b2723a0fc7682ebf210c87"
+      },
+      "runtime/nextest.stdout": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-02/runtime/nextest.stdout",
+        "sha256": "9dd673ff51cad6f4dd75cbb774e684631b47815f892ad16c1f68868e1e5a8e3e"
+      },
+      "runtime/nextest.stderr": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-02/runtime/nextest.stderr",
+        "sha256": "89982df3c786f67e537e465bb6d90a9c8b356a2155a13acb54b52e5da6c1a1a5"
+      },
+      "runtime/gpu-gate.json": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-02/runtime/gpu-gate.json",
+        "sha256": "a208c3bbe788e340bb7882be3ecdf7aae103ed28a6100b594694d3904d435e5c"
+      },
+      "runtime/job-retained-handles.jsonl": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-02/runtime/job-retained-handles.jsonl",
+        "sha256": "9df5525b3c7891b6957e66b22b69e2a9ae707f4cf235b4349ef2cbc8444b728c"
+      },
+      "runtime/proof/p8b/watcher.ring": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-02/runtime/proof/p8b/watcher.ring",
+        "sha256": "4c6e0ed76845d9a60db0d63202b6dd7050bad4456a9349d973fe63f8f825009f"
+      },
+      "runtime/proof/p8b/palmistry-shutdown-event.pending": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-02/runtime/proof/p8b/palmistry-shutdown-event.pending",
+        "sha256": "199e55ad6825714fa2c58e1d2940372234f5c01263e9c1bb14e070c7d7db9b2f"
+      },
+      "runtime/proof/p8b/palmistry-survivor-01a229a4-e34a-7952-86b2-28629e2754ec.json": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-02/runtime/proof/p8b/palmistry-survivor-01a229a4-e34a-7952-86b2-28629e2754ec.json",
+        "sha256": "fd606d418efe6458f8e3e9148344066052d11ba2b1eba938fba51b2051b96ca4"
+      }
+    }
   }
 }
