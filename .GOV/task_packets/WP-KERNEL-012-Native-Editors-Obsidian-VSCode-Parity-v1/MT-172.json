@@ -18645,5 +18645,50 @@
     "review_disposition": "The original direct navigation check has no Workspace authority, so it asserts the typed missing-authorization failure. Mounted scope denials and original launch attribution remain exercised. The cloud terminal record is inspected in the dedicated cloud authority and EventLedger; generic replay is used for the unchanged launch record. Pending outbox delivery remains distinct from retiring its worker handle.",
     "next": "Compile the named test on a matching Windows x64 candidate when admitted. Then run only the named case with its actual isolated dependencies. It exercises the coordination supervisor touched by G02. The retained pre-fix executable cannot prove it.",
     "lifecycle_effect": "Source checkpoint. R172-25 runtime, G02 and MT-172 acceptance remain open."
+  },
+  "r172_25_named_source_x64_check_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator",
+    "status": "R172_25_ONE_X64_TEST_TARGET_COMPILE_CHECK_ADMITTED",
+    "basis": [
+      "#/r172_25_cancellation_proof_source_result_20261129",
+      "MT-099.json#/mounted_notes_same_candidate_core_bin_result_20261129",
+      "KB-CAD-001",
+      "CX-EXEC-007",
+      "CX-EXEC-014"
+    ],
+    "candidate": {
+      "commit": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+      "tree": "0e00fe9c5bb163beb265af57fee8fdf7c24aff37",
+      "test_source_blob": "cb9b947efa2f52ee7e8b4278efa661c538b7d8d6",
+      "published": false
+    },
+    "compile": {
+      "variant": "compile only",
+      "cwd": "wtc-WP-KERNEL-012",
+      "target": "x86_64-pc-windows-msvc",
+      "toolchain": "1.97.1-x86_64-pc-windows-msvc",
+      "owner_target": "MT-174/kb-phase02/target",
+      "profile_ref": "MT-099.json#/mounted_notes_same_candidate_core_bin_admission_20261129/build",
+      "argv": [
+        "cargo",
+        "check",
+        "--locked",
+        "--offline",
+        "-j",
+        "1",
+        "--manifest-path",
+        "src/backend/handshake_core/Cargo.toml",
+        "--features",
+        "app-runtime,surreal-test-support,test-utils",
+        "--test",
+        "model_lane_launch_surreal_tests"
+      ],
+      "phase": "MT-172/r172-25-source-check-3cd537cc-01",
+      "apparent_target_guard_bytes": 209000000000,
+      "minimum_free_bytes": 15000000000
+    },
+    "safeguards": "Verify exact clean tracked source with only .gameplan-active untracked, no compiler or held slot, one owner and unique waiter, matching before/after source snapshot and exact launcher profile. Pin and recheck the newly materialized Core executable and the retained G02 EXE plus WAL and logs. Capture Cargo exit separately from owned process guard and release, including actual remaining members if guard intervention is needed.",
+    "boundaries": "Check the only backend test file changed in this candidate. No link or runtime test, no Core executable rebuild and no selection of the G02 target. Production source was already compiled for the verified Core binary. If this catches a concrete type mismatch, route only that failure under the exact R172-25 scope. No independent runtime verdict or automatic publication follows."
   }
 }
