@@ -667,5 +667,86 @@
       "decision": "The test derives its canonical artifact directory from its native package working directory. The isolated MT-092 scratch working directory cannot be reused unchanged. Require a separate governed runtime admission."
     },
     "disposition": "Build admission only. No executable or runtime proof produced under this admission yet. GPU, physical x64 execution, Vulkan, Studio and integration verdict are outside this admission. Preserve current lifecycle and historical verdicts."
+  },
+  "pt014_retained_watcher_build_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), watcher build evaluator and independent retained-input readback",
+    "basis": [
+      "#/pt014_retained_watcher_build_admission_20261129",
+      "MT-092.json#/retained_headless_client_proof_result_20261129"
+    ],
+    "published_build_admission_commit": "6ddae199d37be882ec90d79cd0b6738dffc70b74",
+    "admission_sha256_lf": "e5d4f719e6e3e094fe351361dc7cb5ed721460f334575b1882b0383c1ef08fcc",
+    "candidate": "7ce0891ad40bada686763e2777c5cbfe10b211cf",
+    "tree": "e2f54a566767c0cc1cf2c8672c78dc47fb37cc25",
+    "source_pe_commit": "6439be9d7b71f341049f00a10f341f45ede9924e",
+    "source_pe_tree": "8f867032dae86d26cf77208859d0f284f632c957",
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-094/pt014-watcher-exe-build-20261129",
+    "build": {
+      "cargo_exit": 0,
+      "elapsed_ns": 9548093400,
+      "host": "Windows ARM64",
+      "first_command_timestamp_unix_ns": 1795938557403413100,
+      "last_command_timestamp_unix_ns": 1795938566951657900,
+      "output": {
+        "path": "MT-215/eval-agent/target/debug/palmistry.exe",
+        "format": "Windows PE32+ AMD64",
+        "size_bytes": 10271232,
+        "mtime_unix_ns": 1795938566472437700,
+        "sha256": "6dab79e208b19302247970e39fe4e8598285e3014ab50908abbeb2d0623c0d44"
+      },
+      "retained_inputs": {
+        "frozen_archive_blob_count": 7879,
+        "manifest_sha256": "be82626578512957accdee920fa7c1b8f9052ab3f5336453f5eaf331f7ed0156",
+        "palmistry_manifest_lock_config": {
+          "Cargo.toml": "03ab0de4ea422614305d8cdfdc2128a012699f20597562f33afca17c96e90797",
+          "Cargo.lock": "eddb85f70ec1f2a1d2cd3142d39ff2e778bfce4195075306ab4bfbefd281065a",
+          ".cargo/config.toml": "daefd64a040b43cbafd6434f6b1d17fc3d61a2ec7ffd0556685c46cbe84eaa7f"
+        },
+        "retained_native_test_sha256": "78b5a1196db2efdc1799730ff00ce5f22b2d851361cfaabe1c79e5b58892efd2",
+        "other_retained_native_pes_rechecked": 2,
+        "published_source_and_candidate_rechecked": true
+      }
+    },
+    "launcher_retirement": {
+      "observed_outer_tool_exit": 1,
+      "original_json_status": 1,
+      "launcher_return_by_source": 125,
+      "actual_python_exit": "NOT_INDEPENDENTLY_OBSERVED",
+      "original_slot_retained": true,
+      "original_natural_drain_passed": false,
+      "natural_drain_samples": 182,
+      "observed_drain_seconds": 44.958,
+      "sole_pre_close_owned_pid": 60704,
+      "pre_close_job_zero_observed": false,
+      "post_close_job_zero": "NOT_INDEPENDENTLY_OBSERVED",
+      "job_close_flag": "KILL_ON_JOB_CLOSE",
+      "named_build_tools_observed_during_drain": [],
+      "recorded_cleanup_error": false,
+      "reconciled_old_pids_live_before_and_after_release": [
+        [],
+        []
+      ],
+      "reconciled_named_build_images_before_and_after_release": [
+        [],
+        []
+      ],
+      "reconciled_waiters_before_and_after_release": [
+        [],
+        []
+      ],
+      "process_stops_in_reconciliation": 0,
+      "slot_released_utc": "2026-11-29T07:52:31.1325408+00:00"
+    },
+    "digests": {
+      "build-result.json": "0f18f45e7b86d19c6c829f7e8adb4f9468232d6e1c3a813609daae0fc6417e2b",
+      "palmistry-build-command.json": "41b45ba13364048934b0e210a2a88f9f44219d2465521b36c1fe83f888cc891a",
+      "palmistry-build.stderr": "591e9eee997d6c811bf9c08d1d185edc314356161db5506ca305d3e0be766f54",
+      "palmistry-build.stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "slot-reconciled-release-by-owner.json": "6c44b99beeb36bd1fdb5dda47fbe6a62c86e1f801e53e9fa88e65abc88196180"
+    },
+    "decision": "Retain the AMD64 Palmistry executable produced by the successful Cargo command. Independent readback verified its hash and command-window timestamp along with the frozen sources and retained native binaries. Preserve the wrapper's failed natural drain and the separate owner reconciliation. Rebuilding would add no proof for those inputs.",
+    "future_runtime_boundary": "Signed PT-014-A and PT-014-C runtime remains subject to separate admission. An isolated working-directory layout may preserve the same canonical Handshake_Artifacts/handshake-test/wp-kernel-012-mt-094 leaf and use a separate fresh survivor directory if verified in that admission.",
+    "disposition": "No test or real watcher was executed by this build. Leave native runtime, GPU, physical x64 and whole MT acceptance pending. Existing lifecycle and historical verdicts remain unchanged."
   }
 }
