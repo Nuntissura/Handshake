@@ -21804,5 +21804,78 @@
       "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
       "MT-172/argus-ledger-libtest-link-01/admission-record.json": "9cfefe4a4252d4df83ce94a3fe2f7f3c2eab92ce1b9fd251bb51e87009e69ebf"
     }
+  },
+  "r172_16_older_imports_replay_pass_20261129": {
+    "status": "R172_16_MT139_MT141_MT150_HISTORICAL_IMPORT_REOPEN_PASS",
+    "basis": "#/r172_16_older_imports_replay_admission_20261129",
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "validation": {
+      "cases": [
+        "storage::surreal::schema::tests::mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current",
+        "storage::surreal::schema::tests::mt141_exact_mt150_pin_upgrade_moves_provenance_ref_constraint_and_restarts_current",
+        "storage::surreal::schema::tests::mt150_exact_mt109_pin_upgrade_adds_loom_edge_receipt_field_and_restarts_current"
+      ],
+      "outer_exit": 0,
+      "libtest_exit": 0,
+      "elapsed_seconds": 55.54,
+      "selected": 3,
+      "passed": 3,
+      "failed": 0,
+      "filtered": 2604,
+      "cargo_builds": 0,
+      "target": "Windows x64",
+      "host": "Windows ARM64",
+      "sha256": "26528eed174f2a63251ddd2146979406f10049a6952ddba381d2024d2c3351be",
+      "inputs_unchanged": true
+    },
+    "ownership": {
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "closed_handles": 2,
+      "termination_attempts": 0,
+      "slot_released": true,
+      "waiter_absent": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-16-older-imports-01/result.json",
+        "sha256": "d89d096a10f32accc58c75d241487c64b80db99e0c28e50d11b293a80f19ddb9"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-16-older-imports-01/preflight.json",
+        "sha256": "28d57feb5100f444551cdc39f7ab6b58764f72ff007cc5bf970e60753adc6db2"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-16-older-imports-01/launch.json",
+        "sha256": "edc5600af7946ab252b1c30261e5ab386e95e844e8efe551aee823c6a811fe85"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-16-older-imports-01/slot-released.json",
+        "sha256": "0832a6bf7ddef94708fb4811379a33e4dbbbdf754493e91cea3f0a3c4eb2461f"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-16-older-imports-01/libtest.stdout",
+        "sha256": "8c02facc678add7edfa62cac512b2761647c7f4a1a5dcf226be5c5dbac0493ce"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-16-older-imports-01/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-16-older-imports-01/owned-job-samples.jsonl",
+        "sha256": "3f417434aec426a4ba66e9a33dc82f52fba909e70097a36e24e69513cd7570ed"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-16-older-imports-01/job-retained-handles.jsonl",
+        "sha256": "5731c51cfbc2a1582869e8b40c0074e8e1d5d2b851f6fe434ca5479ff64bc1ad"
+      }
+    },
+    "disposition": "The existing Windows x64 libtest on the ARM64 host passed the exact MT139, MT141 and MT150 predecessor import cases through current-schema reopen. The named cases verify data preservation, the provenance reference constraint, and the Loom edge receipt field."
   }
 }
