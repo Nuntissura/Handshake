@@ -471,5 +471,35 @@
     "verified": "Root and reviewer independently rehashed the patch, checked its seven-path scope, applyability against the frozen source, and inspected ownership, both lock paths and accepted/rejected ordering. Rust syntax and the two exact lock edges were also independently read.",
     "next": "Verify exact latest source and custody at freeze release and compile the five existing MT-082 cases. Source review covers signed V2 order for this prepared patch. Live signed proof, standalone exact watcher observation, and native S7 adopter proof remain separate pending evidence.",
     "lifecycle_effect": "Prospective patch routing. No new formal verdict."
+  },
+  "typed_recorder_source_checkpoint_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator, assigned GUI coder and independent dependency checker",
+    "status": "TYPED_RECORDER_EXTRACTION_COMMITTED_LOCALLY",
+    "basis": [
+      "#/typed_recorder_extraction_scope_20261129",
+      "#/typed_recorder_prospective_v2_20261129",
+      "packet.json#/internal_diagnostics_typed_recorder_followon_scope_20261129"
+    ],
+    "product": {
+      "branch": "feat/WP-KERNEL-012",
+      "commit": "4b4bfc4feca964fa94e813e433a2fa415373deb0",
+      "tree": "cf832110a57db47688321821ba2400393eb16e8a",
+      "parent": "ca13e9be59dae6dfd6ea862ac50c5aa5d55d0c33",
+      "published": false
+    },
+    "artifact": {
+      "path": "MT-215/typed-recorder-scope-20261129/mt082-typed-recorder-v2.proposed.patch",
+      "sha256": "67b51c7575ce30a08275eff45c106e8bafce93de1647292be60f68cdae7ead19",
+      "bytes": 20249
+    },
+    "source_proof": [
+      "Only the seven authorized paths changed. The builder reconstructed and verified all staged file bytes from the exact patch. Root verified the immutable tree, ancestry, exact path list, reverse apply and whitespace check. Four Rust files passed read-only Rustfmt parsing.",
+      "Independent parsed lock comparison confirmed the unchanged inventories of 629 native and 1,058 native-composition packages. Each lock adds only one edge to the existing sibling handshake-diag-ring 0.1.0, with the path direction from the host-only recorder to the ring and no reverse host dependency.",
+      "The native host retains the sole V1/V2 writer, signed heartbeat validation and install/fallback. The leaf owns the bounded typed buffer and guard. Both ordinary and signed recording keep the covered lock scope and original accept/reject ordering."
+    ],
+    "runtime_proof": "Pending on an exact Windows x64 candidate. No build, test, application or watcher launched in this source checkpoint.",
+    "next": "Prove the five cases in the existing test_internal_diagnostics integration target. Then take the MT-214 native adopter into source custody under its existing separate scope.",
+    "lifecycle_effect": "This checkpoint records implementation of the recorder extraction only. Prior v1 verdict stays historical and the new producer has no validator verdict."
   }
 }
