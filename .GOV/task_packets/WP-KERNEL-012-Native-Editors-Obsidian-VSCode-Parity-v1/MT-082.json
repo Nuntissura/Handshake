@@ -446,5 +446,30 @@
     ],
     "start_condition": "The active G02 product input freeze stays in effect through its owned process/slot release. The next source dispatch must check the exact assignment and live product head before any edit.",
     "lifecycle_effect": "A staged follow-on to the original recorded verdict. Only direct proof on the resulting exact product qualifies this follow-on."
+  },
+  "typed_recorder_prospective_v2_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with one GUI author, dependency specialist and independent adversarial reviewer",
+    "status": "PROSPECTIVE_TYPED_RECORDER_V2_QUEUED_UNAPPLIED",
+    "scope_ref": "#/typed_recorder_extraction_scope_20261129",
+    "source": {
+      "commit": "c3a75c0fb2c8761bc9b0a1baa42c4b51b8fad181",
+      "tree": "012bcfa90486acddbb640d1ae7b6d7bbcca5821a"
+    },
+    "superseded_candidate": {
+      "artifact": "MT-215/typed-recorder-scope-20261129/mt082-typed-recorder.proposed.patch",
+      "sha256": "f417259f4de9a612bc3c18e08946cb8719e9a842f0469e2f334c52c5701b1649",
+      "finding": "Two independently locked recorders could accept a shared reference to the same SPSC ring writer and overlap its non-atomic payload copy. The exposed signed entry also omitted host heartbeat validation."
+    },
+    "queued_candidate": {
+      "artifact": "MT-215/typed-recorder-scope-20261129/mt082-typed-recorder-v2.proposed.patch",
+      "sha256": "67b51c7575ce30a08275eff45c106e8bafce93de1647292be60f68cdae7ead19",
+      "byte_count": 20249,
+      "authorized_file_count": 7
+    },
+    "decision": "Use a lifetime-bound typed recording guard in the shared leaf. Native privately owns the sole optional V1/V2 writer and validates the signed heartbeat before locking. The guard spans ordinary append and direct publication, and signed sequence allocation, direct write, and accepted-only append. Rejected signed publication consumes the assigned sequence and keeps local event storage intact. Preserve ordinary-drop accounting only on its existing path. Keep heartbeat outside the guard.",
+    "verified": "Root and reviewer independently rehashed the patch, checked its seven-path scope, applyability against the frozen source, and inspected ownership, both lock paths and accepted/rejected ordering. Rust syntax and the two exact lock edges were also independently read.",
+    "next": "Verify exact latest source and custody at freeze release and compile the five existing MT-082 cases. Source review covers signed V2 order for this prepared patch. Live signed proof, standalone exact watcher observation, and native S7 adopter proof remain separate pending evidence.",
+    "lifecycle_effect": "Prospective patch routing. No new formal verdict."
   }
 }
