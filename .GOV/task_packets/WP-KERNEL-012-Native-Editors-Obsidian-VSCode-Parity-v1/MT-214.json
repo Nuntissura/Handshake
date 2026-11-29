@@ -4027,5 +4027,48 @@
       }
     },
     "lifecycle_effect": "CPU source checks complete for the shell adopter. The two GUI runtime cases require the separately admitted Vulkan fixture and private desktop. P8 and physical Windows x64 remain pending."
+  },
+  "s7_typed_recorder_shell_program_link_admission_20261129": {
+    "candidate": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+    "tree": "74c487b7d11095c3823e81c4eec6e6e387bd1381",
+    "target": "x86_64-pc-windows-msvc",
+    "basis": "#/s7_typed_recorder_adopter_compile_published_20261129",
+    "cpu_basis": "#/s7_typed_recorder_two_cpu_source_checks_pass_20261129",
+    "scope": "one-shell-program-test-pe-link-no-run",
+    "test_source_sha256": "6529a700bd604948cf259a8bbf01b871360519a6da0824f68986689441db555a",
+    "cases_reserved_for_independent_runtime": [
+      "the_program_runs_drains_marks_the_ring_and_asks_the_watcher_once",
+      "a_watcher_that_does_not_answer_is_a_typed_ending_not_a_clean_one"
+    ],
+    "launcher": "MT-214/gui-agent/s7-shell-program-link-01/link_shell_program.py",
+    "launcher_sha256": "5fe4345c8de022f2dcd737d9c30ae0f6f2fe5e2ff64340ff26f6a5e95501b7c7",
+    "driver_sha256": "77fd78156d96b511653792c2e2595126a16e622ee52c566ba3bef207ee3dae98",
+    "base_compiler_profile_sha256": "5e1b95d9abad3ee3e10f1389033c5c5b8b94d1130cf419418674b94c7ea4ed8f",
+    "tool_sha256": {
+      "cargo.exe": "ddfbad20b31b918d3439d070945ec59bbfe037a6ec0ab5b584459e69c8b37d1b",
+      "rustc.exe": "cf79cfd77b0a144c56a0a6af6bf10bcdf095a73718cd4bf2b9d4fe2d2cbded55",
+      "cl.exe": "71b5252c224dc8729b7db863dde63ecff9d873a430799c51a6e371adb9015fa8",
+      "link.exe": "9ddb99a5b2f6739701585a1c3228315b3180093814fd54c9d2d7b82a55f2134e",
+      "rc.exe": "49cb21bf37cbcb6b4212b002d31bbc5b33a50cee0dd2fdfb1b7b6814ee62b5f5"
+    },
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_shell",
+    "cargo_target_dir": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target",
+    "cargo_target_tmpdir": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\tmp",
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "test",
+      "--locked",
+      "--offline",
+      "-j",
+      "1",
+      "-p",
+      "handshake_shell",
+      "--test",
+      "shell_program",
+      "--no-run",
+      "--message-format=json"
+    ],
+    "slot_owner": "mt214-s7-shell-program-link-01",
+    "unique_wait_file": ".build-slot-wait-mt214-s7-shell-program-link-01"
   }
 }
