@@ -2041,5 +2041,35 @@
         "C:\\Windows\\System32\\conhost.exe": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239"
       }
     }
+  },
+  "layout_roundtrip_private_publisher_binding_rejected_20261129": {
+    "status": "LAYOUT_PRIVATE_PREFLIGHT_REFUSED_NO_TEST_STARTED",
+    "basis": "#/layout_roundtrip_exact_private_runtime_admission_20261129",
+    "phase": "MT-215/eval-agent/mt218-layout-private-01",
+    "attempt": {
+      "outer_exit": 1,
+      "error": "The current governance tip does not bind this exact runtime record",
+      "runtime_cases": 0,
+      "cargo_builds": 0,
+      "slot_acquired": false
+    },
+    "independent_readback": {
+      "governance_tip": "03e1f8e24eacd256710cd17eada5412596f94cb3",
+      "generated_local_published_equal": true,
+      "actual_packet": "MT-099.json",
+      "expected_packet": "MT-218.json",
+      "actual_key": "mounted_notes_activation_private_runtime_admission_20261129",
+      "expected_key": "layout_roundtrip_exact_private_runtime_admission_20261129",
+      "detached_mapping": true,
+      "phase_files": [
+        "admission-record.json",
+        "replay-layout.py"
+      ],
+      "proof_shas": {
+        "replay-layout.py": "245e8bac868217e4839256ca5c87ede3e14643e5df31b19c84bf8f3f9ebc6723",
+        "admission-record.json": "0a38fa9f1d0cc1caf1bd1ae2e8296aeb1b2deb7ffa1de22d7d707b1f4dfc4b36"
+      }
+    },
+    "decision": "The standard strict publication guard stayed intact. Updating the dictionary returned by runpy did not affect the shared namespace used by its publisher and launcher, which retained MT-099 bindings. Preserve the old phase. Correct only the actual helper binding in a fresh phase and require compiler-free readback of the exact published scope. Replay the same exact prebuilt x64 test after that check, with no relinking."
   }
 }

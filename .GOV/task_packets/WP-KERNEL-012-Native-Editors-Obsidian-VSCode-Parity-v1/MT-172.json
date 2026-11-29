@@ -18946,5 +18946,93 @@
       "disk_sample_seconds": 15
     },
     "result_scope": "One affected R172-16 case only. Whole confirmation and G02 remain open."
+  },
+  "r172_16_revision171_exact_test_pass_wrapper_inconclusive_20261129": {
+    "status": "R172_16_EXACT_REVISION171_TEST_PASSED_WRAPPER_DRAIN_INCONCLUSIVE",
+    "basis": "#/r172_16_revision171_reopen_exact_admission_20261129",
+    "product": {
+      "commit": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+      "tree": "74c487b7d11095c3823e81c4eec6e6e387bd1381"
+    },
+    "admission_governance_commit": "9e5f2550477807ef98a9aeb8b60beae17b59129b",
+    "architectures": {
+      "host": "Windows ARM64",
+      "target": "x86_64-pc-windows-msvc"
+    },
+    "execution": {
+      "compiler_attempts": 1,
+      "cargo_elapsed": "28m 57s",
+      "runtime_attempts": 1,
+      "nextest_exit": 0,
+      "outer_exit": 1,
+      "outer_status": "INCONCLUSIVE",
+      "case": "storage::surreal::schema::tests::revision_171_upgrade_and_reopen_preserves_base_and_final",
+      "case_seconds": 107.234,
+      "selected": 1,
+      "passed": 1,
+      "unselected": 2606,
+      "failed": 0,
+      "skipped_inside_selection": 0
+    },
+    "resources": {
+      "intervention_limit_reached": false,
+      "minimum_commit_headroom_bytes": 11496263680,
+      "peak_target_bytes": 199292936496,
+      "minimum_volume_free_bytes": 70150082560
+    },
+    "ownership": {
+      "owned_job": {
+        "total": 25,
+        "active": 0,
+        "terminated": 0
+      },
+      "cleanup": {
+        "assigned_count": 1,
+        "members": [
+          {
+            "pid": 49228,
+            "image": "vctip.exe"
+          }
+        ]
+      },
+      "slot_released": true,
+      "waiter_absent": true,
+      "inputs_unchanged": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-16-r171-reopen-01/result.json",
+        "sha256": "41da605c511d82d75a36f39e0b93ff2f5d5bd1fdee5cad4d98dd62eb1ba87817"
+      },
+      "before.json": {
+        "path": "MT-172/r172-16-r171-reopen-01/before.json",
+        "sha256": "c01fbc38631a8765d98a8df0c5d03fb81dbf4770997f9641ec3993b780995c84"
+      },
+      "after.json": {
+        "path": "MT-172/r172-16-r171-reopen-01/after.json",
+        "sha256": "c01fbc38631a8765d98a8df0c5d03fb81dbf4770997f9641ec3993b780995c84"
+      },
+      "stderr.log": {
+        "path": "MT-172/r172-16-r171-reopen-01/stderr.log",
+        "sha256": "d421f79aacbf1c44a954648bc18fcef8d9630c96d165b5f47f0e5b5275c92ca2"
+      },
+      "samples.jsonl": {
+        "path": "MT-172/r172-16-r171-reopen-01/samples.jsonl",
+        "sha256": "f7266eb1910bad95b1a80e1200a14f9ee528bfa76acb95f7195b38e36797cbfc"
+      },
+      "forced-cleanup.json": {
+        "path": "MT-172/r172-16-r171-reopen-01/forced-cleanup.json",
+        "sha256": "4821198b2900fa50b3b4634b33371edbad5a8a84cc0f1f6d8deda52b84c65148"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-16-r171-reopen-01/slot-released.json",
+        "sha256": "05eda4ceb9cbbb92c324560ec6ea264b9dae06225b7bf8a4529e9cde65c5545a"
+      },
+      "nextest/default/junit.xml": {
+        "path": "MT-172/r172-16-r171-reopen-01/nextest/default/junit.xml",
+        "sha256": "bfa92c661582cc5bf72d3e3e69367e941c90634680fe946e9c7090298704000a"
+      }
+    },
+    "disposition": "The one file-backed BASE and FINAL revision 171 upgrade and reopen assertion passed. The outer action could not certify natural drain because an owned Visual C++ helper remained after the timeout. Keep that evidence and exact prior binary archives. Any clean confirmation should reuse a newly and independently bound current x64 test image, with no Cargo rebuild. Other SC-8 cases, G02 and the independent MT lifecycle remain open."
   }
 }
