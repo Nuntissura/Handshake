@@ -4541,5 +4541,82 @@
     "slot_owner": "mt214-p8b-scaffold-check-01",
     "wait_file": ".build-slot-wait-mt214-p8b-scaffold-check-01",
     "bounds": "One locked offline compile-only check of shell_program and source_scan in the established warm GUI target. The ignored P8b test remains runtime-pending."
+  },
+  "s7_p8b_three_path_shell_scaffold_compile_published_20261129": {
+    "status": "P8B_THREE_PATH_SHELL_TEST_SCAFFOLD_COMPILED_AND_PUBLISHED",
+    "basis": [
+      "#/s7_p8b_three_path_shell_scaffold_scope_20261129",
+      "#/s7_p8b_three_path_shell_scaffold_compile_admission_20261129"
+    ],
+    "product": {
+      "commit": "b1c4a6ca6854aa4131e9b886794e4a69d3f21236",
+      "tree": "637dc3cd6e1763c998e3ea4f902971d9f62f3df2",
+      "parent": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+      "remote": "refs/heads/feat/WP-KERNEL-012",
+      "confirmed_direct_origin": true
+    },
+    "implementation": "One ignored standalone watcher test path, its private proof helper and the related source-scan expectation. Three test paths, 153 insertions and one deletion, with no runtime or watcher production changes.",
+    "validation": {
+      "proof_records": [
+        {
+          "executor_role": "KERNEL_BUILDER",
+          "kind": "COMPILE_ONLY",
+          "covered_mts": [
+            "MT-214"
+          ],
+          "candidate_commit": "b1c4a6ca6854aa4131e9b886794e4a69d3f21236",
+          "candidate_tree": "637dc3cd6e1763c998e3ea4f902971d9f62f3df2",
+          "host": "ARM64 Windows",
+          "target": "x86_64-pc-windows-msvc",
+          "argv": [
+            "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "check",
+            "--locked",
+            "--offline",
+            "-j",
+            "1",
+            "-p",
+            "handshake_shell",
+            "--test",
+            "shell_program",
+            "--test",
+            "source_scan"
+          ],
+          "exit": 0,
+          "runtime_cases": 0,
+          "cargo_elapsed_seconds": 3.59,
+          "slot_released": true,
+          "input_digest_equal": true,
+          "artifact_root": "MT-214/gui-agent/p8b-scaffold-check-01",
+          "logs": {
+            "before.json": {
+              "path": "MT-214/gui-agent/p8b-scaffold-check-01/before.json",
+              "sha256": "bea6f1b7061b4643e6c691ab1801d5a470d3008020d6e81d94096b3d7b49cff4"
+            },
+            "after.json": {
+              "path": "MT-214/gui-agent/p8b-scaffold-check-01/after.json",
+              "sha256": "bea6f1b7061b4643e6c691ab1801d5a470d3008020d6e81d94096b3d7b49cff4"
+            },
+            "result.json": {
+              "path": "MT-214/gui-agent/p8b-scaffold-check-01/result.json",
+              "sha256": "25cbf2048a20a236c5c61caf2a84ac0acad05ff91f33e22ccbab3e22ae501270"
+            },
+            "profile.json": {
+              "path": "MT-214/gui-agent/p8b-scaffold-check-01/profile.json",
+              "sha256": "f21146263420f910b177dcc1106977a9ea5f602fec8b0695fd222516f17de699"
+            },
+            "stderr.log": {
+              "path": "MT-214/gui-agent/p8b-scaffold-check-01/stderr.log",
+              "sha256": "59c5116e130ccf1d763206fa93dcb464697736f033f1a981bb0ae4bd6600ecf6"
+            },
+            "slot-released.json": {
+              "path": "MT-214/gui-agent/p8b-scaffold-check-01/slot-released.json",
+              "sha256": "64e090001d3f720a58fadd0446d889d1d373b0045e5149bba317e44b6d80164b"
+            }
+          }
+        }
+      ]
+    },
+    "disposition": "The test scaffold is published and type-checks for the Windows x64 target. The standalone Palmistry child witness, live P8 variants and physical x64 remain pending. Existing MT lifecycle remains open."
   }
 }
