@@ -4655,5 +4655,34 @@
     },
     "proof_limits": "Source admission only. Apply through the assigned coder after the active pinned Core replay sequence releases the candidate, then scope a Windows x64 check. Before live P8b, separately verify bounded readers using the actual opened handles, exact typed ring/results, watcher process identity and signed clean shutdown. No build, runtime or physical x64 evidence in this record.",
     "lifecycle_effect": "None. MT-090 historic PASS remains pinned to its original candidate. Affected formal acceptance follows the normal independent scoped validation."
+  },
+  "s7_p8b_two_path_shell_consumer_source_admission_20261129": {
+    "status": "P8B_TWO_PATH_SHELL_PROOF_CONSUMER_SOURCE_ADMITTED",
+    "basis": [
+      "#/s7_p8b_three_path_shell_scaffold_compile_published_20261129",
+      "#/s7_p8b_standalone_watcher_writer_scope_20261129",
+      "#/s7_p8b_standalone_event_observation_gap_20261129"
+    ],
+    "batch_owner": "MT-214",
+    "base_product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "patch": {
+      "path": "MT-214/gui-agent/p8b-receipt-consumer-draft-02/mt214-p8b-shell-receipt-consumer.proposed.patch",
+      "sha256": "bd2b2d6bf18c660330bcecc45cc4b26ccc4c719911e61bbcb8551d552b246163"
+    },
+    "evaluator_draft": {
+      "path": "MT-214/gui-agent/p8b-receipt-consumer-draft-02/evaluator/p8b_receipt.py",
+      "sha256": "36f2276128f53bfbc0a6c585cd052b2480f776817150931fb2e500e2a8b6db52"
+    },
+    "write_paths": [
+      "src/frontend/handshake_shell/shell/tests/shell_program.rs",
+      "src/frontend/handshake_shell/shell/tests/palmistry_live_support/mod.rs"
+    ],
+    "review": "A GUI specialist revised the exact draft after an independent reviewer found a comparison requiring an unavailable Debug implementation and inadequate external parent-generation proof. The second review confirmed both fixes. Root recomputed both hashes and strict Git forward applicability on the unchanged product candidate.",
+    "decision": "The existing ignored shell test emits one typed ProgramReport and nonce-bound ring observation after the signed clean exit. The independent evaluator owns the same-handle bounded receipt read and matches the exact outer launch handle, immediate inner parent and standalone watcher lineage. Keep the child receipt read outside the shell crate so only the independent proof producer opens it.",
+    "next": "Apply only the reviewed source paths after current backend proof releases the fixed product candidate. Separately plan and review the direct pinned shell PE phase, with the pinned watcher, GPU fail-fast, private desktop, raw stderr or merged capture, pre-resume Job enrollment and retained launch binding, and final verification before closing the handles.",
+    "proof_limit": "Source adoption eligibility only. The evaluator remains a non-running draft. No new compile, runtime or physical x64 proof or lifecycle verdict."
   }
 }
