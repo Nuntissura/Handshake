@@ -158,14 +158,14 @@ fn full_layout_round_trips_through_the_app() {
     assert!(expected.pane_modules.is_empty());
     h1.state().save_layout_now();
 
-    // The blob is now in the shared backing store under the default workspace id.
+    let saved = transport
+        .load(DEFAULT_PROJECT_ID)
+        .expect("load layout from memory transport")
+        .expect("layout saved for default workspace");
+    let saved_fields = saved.as_object().expect("saved layout is a JSON object");
     assert!(
-        transport
-            .store
-            .lock()
-            .unwrap()
-            .contains_key(DEFAULT_PROJECT_ID),
-        "expected layout blob stored for {DEFAULT_PROJECT_ID}"
+        !saved_fields.contains_key("pane_modules"),
+        "the stored layout must exercise legacy pane binding on restore"
     );
 
     // ── Shell #2: fresh defaults, then load+apply the saved layout. ─────────────────────────────
