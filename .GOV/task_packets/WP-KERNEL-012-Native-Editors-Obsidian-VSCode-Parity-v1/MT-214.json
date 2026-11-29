@@ -4241,5 +4241,73 @@
         "sha256": "8be525f472d522ed4937c220f2313f17512faccc6028d18a5380455f493a9ee7"
       }
     }
+  },
+  "s7_typed_recorder_shell_program_private_console_confirmation_admission_20261129": {
+    "basis": "#/s7_typed_recorder_shell_program_link_result_20261129",
+    "console_observer_correction_basis": "#/s7_typed_recorder_shell_program_console_observer_abort_20261129",
+    "console_observer_correction_governance_commit": "3af070c4a668f881f48b41675f202f665c7e3898",
+    "console_image_path_sha256": "25193318e83d0508392efa098b6d93e382601c47bc929caf9e99a02278d20e34",
+    "console_admission": "Exact live in-Job retained handle, whole Job census, natural drain without termination",
+    "cpu_basis": "#/s7_typed_recorder_two_cpu_source_checks_pass_20261129",
+    "launcher": "MT-214/gui-agent/s7-shell-program-private-02/replay_shell_program.py",
+    "launcher_sha256": "f50682c8a21bb8c7e0774d765fe54a7bc270746f340ab48605a714d2de731ddb",
+    "phase": "MT-214/gui-agent/s7-shell-program-private-02",
+    "slot_owner_prefix": "mt214-s7-shell-program-private-02",
+    "unique_wait_file": ".build-slot-wait-mt214-s7-shell-program-private-02",
+    "scope": "prebuilt-two-shell-program-cases-vulkan-private",
+    "launch": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\deps\\shell_program-c7e5d048d4a38dc8.exe",
+      "--nocapture",
+      "--test-threads=1"
+    ],
+    "cases": [
+      "the_program_runs_drains_marks_the_ring_and_asks_the_watcher_once",
+      "a_watcher_that_does_not_answer_is_a_typed_ending_not_a_clean_one"
+    ],
+    "gpu_env": {
+      "HANDSHAKE_REQUIRE_VULKAN_GPU": "1",
+      "HANDSHAKE_GPU_SCREENSHOT": "0",
+      "VK_LOADER_DRIVERS_DISABLE": "dzn_icd*"
+    },
+    "gpu_uuid": "43510000-0700-0000-00d6-70000a0300d6",
+    "helper_pins": {
+      "MT-099/mounted-notes-surreal-20261129/run-mounted-notes-private.py": "9d08b97c6ba3cd1ed0fd6a7876b77e79b5be7ee34dc10b912235949977f26082",
+      "MT-099/mounted-notes-surreal-20261129/launch-owned-mounted-notes-p02.py": "67eb2c1509585adb428991a761280a92d5eb270cbe18f9ee2d7bc9c2af6fa7d7",
+      "MT-214/gui-agent/s7-shell-program-link-01/link_shell_program.py": "5fe4345c8de022f2dcd737d9c30ae0f6f2fe5e2ff64340ff26f6a5e95501b7c7",
+      "MT-214/gui-agent/s7-shell-program-private-01/replay_shell_program.py": "c8bc1220effadad9018d6e0dd87470d3b88d24d35beb8a23c96e5e791ac38d78"
+    },
+    "system_tool_pins": {
+      "System32/conhost.exe": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239",
+      "System32/vulkaninfo.exe": "3b1e913f8019bd8e169a51a95c49f79cdcf9fdcf3cf10f2a55503df4c812edbf",
+      "System32/WindowsPowerShell/v1.0/powershell.exe": "24cb64fe85c94518efae8acda65e7ef5ce979f02d025f0bdbd22935472645532"
+    },
+    "runtime_binding": {
+      "commit": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+      "tree": "74c487b7d11095c3823e81c4eec6e6e387bd1381",
+      "test_path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\deps\\shell_program-c7e5d048d4a38dc8.exe",
+      "test_sha256": "141900cb7e90af3a79edbe10123917b0bf21f755773426f10c17c2c803398c03",
+      "test_bytes": 5381120,
+      "cases": [
+        "the_program_runs_drains_marks_the_ring_and_asks_the_watcher_once",
+        "a_watcher_that_does_not_answer_is_a_typed_ending_not_a_clean_one"
+      ],
+      "link_proofs": {
+        "shell-program-link-proof.json": "9a2f4837958f03bb791b5e3d448831670332d4f9d08dfe9e588dd14a7d5de0f7",
+        "linked-pe-held.json": "5d05365b1abe86d50079d35836ff27ee953197ecb19d5f86b5a6321357853e25",
+        "result.json": "888423752b8b76c060bc9566ead1ed86f91274d746761dc08dad568962ffe288",
+        "slot-released.json": "0c3c5be10a3d18beb00965e39086faf488debaaaaefd30c718b96dccd851ce52",
+        "stdout.log": "d7a4d2413c3d9475fdc9eaa52237372e880f4529d3668fec3741124034a9fbc5"
+      },
+      "published_link_proofs": {
+        "link": "9a2f4837958f03bb791b5e3d448831670332d4f9d08dfe9e588dd14a7d5de0f7",
+        "release": "0c3c5be10a3d18beb00965e39086faf488debaaaaefd30c718b96dccd851ce52",
+        "cargo_json": "d7a4d2413c3d9475fdc9eaa52237372e880f4529d3668fec3741124034a9fbc5",
+        "stderr": "b6cecbce54f97071d2be4ec7223a32f2c883c1314d09231853aa8197bac9f76b",
+        "source_before_after": "7871897a34da11ee6b3001fed1a6bb93d4b07b3bd018345035a28f6b4a07b37d"
+      },
+      "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target",
+      "target_tmp": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\tmp",
+      "target_tmp_before": []
+    }
   }
 }
