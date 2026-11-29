@@ -1299,5 +1299,43 @@
     },
     "proof_floor": "Five expected original failures out of ten, all eighteen successor cases pass, complete operator observation and empty natural job drain with unchanged inputs. Static HTML-only evidence. No retry, native application, GPU/compilation, foreground, or clipboard action.",
     "change_basis": "The prior exact observer proof retired naturally. The failed Escape assertion now has a reviewed two-handler fixture-only fix, with all original case expectations unchanged. The private controller, observer, and fixture pins are bound before this single fresh confirmation."
+  },
+  "ac197_3_escape_prototype_confirmation_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and separate private-desktop evaluator",
+    "basis": [
+      "#/ac197_3_exact_handle_prototype_result_20261129",
+      "#/ac197_3_escape_prototype_admission_20261129"
+    ],
+    "outcome": "PASS_SCOPED_HANDPICK_KEYBOARD_PROTOTYPE",
+    "artifact_ref": "WP-KERNEL-012/MT-197/handpick-escape-confirm-20261129/run-01",
+    "digests": {
+      "private-receipt.json": "bd8682f98dcc4fa3b3ceaa8656d7cf73a3c7b918bc065c392d44ddb8380bbdbf",
+      "browser-results.json": "0c0e3aeb982ad33813800b16807193a09d60a146b0b7e315d979729d5e3f2ebf",
+      "operator.jsonl": "3d9e1459790352b895f4839a9bd55407249c090cbecba0c1bf0986a3e0d8e028",
+      "process-ownership.jsonl": "27f3363080d1a83e16cbb72dd24e15f2254f89dd14dfb295ddfbdc2c818285e1",
+      "handpick-800.png": "921832a3c9764106b2ad2c5eddfe4f8a5d5e1c827f7251789516b73e1d4a2281",
+      "handpick-1280.png": "e42e8c6d66aa5e0006c965ec2a9fdccfd4877645a5fb25071ef08c3728ee2adb"
+    },
+    "observed": {
+      "original_expected_failures": 5,
+      "original_passing_controls": 5,
+      "successor_passed": 18,
+      "unique_cases": 28,
+      "viewport_widths": [
+        800,
+        1280
+      ],
+      "browser_exit": 0,
+      "operator_and_process_samples_each": 57,
+      "operating_samples": 38,
+      "owned_processes_total": 14,
+      "final_job_active": 0,
+      "final_job_pids": [],
+      "natural_drain": true,
+      "unresolved_process_samples": 0
+    },
+    "behavior": "At both widths the picker contains Tab and Shift+Tab. After modeled composition ends, Escape closes the picker before its search field clears the text, retains the query and original editor context, and restores the exact opener. The visible View-menu opener restores at 1280. Original Tab failures at both widths and original menu Escape at 1280 reproduced.",
+    "proof_limit": "Scoped AC197-3 workflow-tester evidence for the local HTML prototype. Modeled composition is synthetic. No native IME, Vulkan Handpick host integration, complete AC197-3 verdict, or physical x64 result."
   }
 }
