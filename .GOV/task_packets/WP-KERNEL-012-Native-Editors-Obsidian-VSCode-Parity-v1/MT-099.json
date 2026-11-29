@@ -1099,5 +1099,39 @@
       }
     },
     "disposition": "The owned Core and embedded SurrealDB started. Notes edit, save and reopen remain unproven; MT-099 is open."
+  },
+  "mounted_notes_workspace_activation_compile_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "status": "ONE_FOCUSED_X64_NOTES_ACTIVATION_SOURCE_CHECK_ADMITTED",
+    "basis": "#/mounted_notes_private_runtime_red_20261129",
+    "candidate": "28507ac156f3e7adcd4baf12e8d59d445aa2f537",
+    "parent": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+    "tree": "ac6b53c1e6da74f7227db3a4612d6c7f372b64ab",
+    "changed_path": "src/frontend/handshake_native/tests/test_notes_end_to_end.rs",
+    "source_blob": "9bf2942102f4d7f75e0ef61416569e6d11def083",
+    "patch_sha256": "4ed30210f09f60498c608f9c78171cdfc97bdbe875e67c94d10add792d460c20",
+    "host": "ARM64 Windows",
+    "target": "x86_64-pc-windows-msvc",
+    "kind": "COMPILE_ONLY",
+    "command": [
+      "cargo",
+      "check",
+      "--locked",
+      "--offline",
+      "-j",
+      "1",
+      "-p",
+      "handshake-native",
+      "--features",
+      "integration",
+      "--test",
+      "test_notes_end_to_end"
+    ],
+    "owner_target": "MT-215/gui-agent/target",
+    "slot_owner": "mt099-notes-activation-ck02-20261129",
+    "unique_wait_file": ".build-slot-wait-mt099-notes-activation-ck02-20261129",
+    "launcher": "MT-215/gui-agent/mt099-notes-activation-ck02-20261129/run_check.py",
+    "launcher_sha256": "0bf2f03106118f6228b36d02a2291164aa1b7c7091af6c9c1306ea80bea859e5",
+    "guard": "One local test source change. Read compiler/cargo/rustc census and exact branch before the single check. Reuse the prior warm GUI builder and leave compiled Notes runtime artifacts, logs, and the retained G02 evidence unchanged."
   }
 }
