@@ -1,10 +1,18 @@
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
 const LOCKFILE: &str = include_str!("../Cargo.lock");
 const RENDERER: &str = "handshake-vulkan-renderer";
-const RENDERER_PATH: &str = "../handshake_native/vulkan-renderer";
+const SURFACE: &str = "handshake_shell_surface";
+const WINDOW: &str = "handshake_shell_window";
+const SERDE_JSON: &str = "serde_json";
+const LOCAL_PACKAGES: &[(&str, &str)] = &[
+    (RENDERER, "../handshake_native/vulkan-renderer"),
+    (SURFACE, "../handshake_shell/surface"),
+    (WINDOW, "../handshake_shell/window"),
+];
 const BANNED: &[&str] = &[
     "egui",
     "eframe",
@@ -39,20 +47,29 @@ fn locked_normal_dependency_closure_excludes_toolkits() {
     assert!(check_closure("0:foreign-package v0.1.0", root).is_err());
     assert!(check_closure(&root_line, root).is_err());
     assert!(check_closure(&format!("{root_line}\ninvalid"), root).is_err());
-    let renderer = format!("{RENDERER} v0.1.0 ({})", root.join(RENDERER_PATH).display());
+    let local =
+        |(name, path)| -> String { format!("{name} v0.1.0 ({})", root.join(path).display()) };
+    let renderer = local(LOCAL_PACKAGES[0]);
+    let surface = local(LOCAL_PACKAGES[1]);
+    let window = local(LOCAL_PACKAGES[2]);
     let serde = "1:serde_json v1.0.151";
+    let allowed =
+        format!("1:{renderer}\n1:{window}\n1:{surface}\n2:{renderer}\n2:{window}\n{serde}");
+    assert!(check_closure(&format!("{root_line}\n{allowed}"), root).is_ok());
     for invalid in [
-        serde.to_owned(),
-        format!("1:{renderer}"),
-        format!("{serde}\n2:{renderer}"),
-        format!("{serde}\n1:{renderer}\n1:{renderer}"),
-        format!("{serde}\n1:{renderer}\n{serde}"),
-        format!("{serde}\n1:{RENDERER} v0.1.0 ({})", root.display()),
+        allowed.replacen(&format!("1:{renderer}\n"), "", 1),
+        allowed.replacen(&format!("2:{window}\n"), "", 1),
+        format!("{allowed}\n1:{renderer}"),
+        format!("{allowed}\n{serde}"),
         format!(
-            "{serde}\n1:{RENDERER} v0.0.0 ({})",
-            root.join(RENDERER_PATH).display()
+            "1:{surface}\n2:{renderer}\n2:{window}\n1:{window}\n2:{renderer}\n1:{renderer}\n{serde}"
         ),
-        format!("{serde}\n1:{renderer}\n2:itoa v1.0.18 ({})", root.display()),
+        format!(
+            "1:{renderer}\n1:{window}\n1:{surface}\n2:{surface}\n2:{renderer}\n2:{window}\n{serde}"
+        ),
+        allowed.replacen(&window, &format!("{WINDOW} v0.1.0 ({})", root.display()), 1),
+        allowed.replacen(&window, &window.replace("v0.1.0", "v0.0.0"), 1),
+        format!("{allowed}\n2:itoa v1.0.18 ({})", root.display()),
     ] {
         assert!(check_closure(&format!("{root_line}\n{invalid}"), root).is_err());
     }
@@ -81,9 +98,9 @@ fn locked_normal_dependency_closure_excludes_toolkits() {
 }
 
 fn check_closure(tree: &str, root: &Path) -> Result<(), String> {
-    let mut previous_depth = None;
-    let mut direct_renderer = false;
-    let mut direct_serde = false;
+    let mut ancestry = Vec::new();
+    let mut direct = BTreeSet::new();
+    let mut surface_children = BTreeSet::new();
     for line in tree.lines() {
         let (depth, package) = line
             .split_once(':')
@@ -101,7 +118,7 @@ fn check_closure(tree: &str, root: &Path) -> Result<(), String> {
             .ok_or("missing package version")?;
         let source = fields.next();
 
-        if previous_depth.is_none() {
+        if ancestry.is_empty() {
             if depth != 0
                 || name != env!("CARGO_PKG_NAME")
                 || version != env!("CARGO_PKG_VERSION")
@@ -110,38 +127,46 @@ fn check_closure(tree: &str, root: &Path) -> Result<(), String> {
                 return Err("tree root does not match this gate package".into());
             }
         } else {
-            if depth == 0 || previous_depth.is_some_and(|previous| depth - 1 > previous) {
+            if depth == 0 || depth > ancestry.len() {
                 return Err("invalid dependency nesting".into());
             }
             if BANNED.contains(&name) {
                 return Err(format!("banned crate in normal dependency closure: {name}"));
             }
-            if name == RENDERER {
-                if depth != 1
-                    || direct_renderer
-                    || !matches_local_path(source, &root.join(RENDERER_PATH))
+            if let Some((_, path)) = LOCAL_PACKAGES.iter().find(|(package, _)| *package == name) {
+                if !matches_local_path(source, &root.join(path))
                     || !is_locked_package(name, version, false)
                 {
-                    return Err("dependency does not match the locked renderer path".into());
+                    return Err(format!("dependency does not match the locked path: {name}"));
                 }
-                direct_renderer = true;
+                if depth != 1
+                    && !(depth == 2
+                        && ancestry[1] == SURFACE
+                        && matches!(name, RENDERER | WINDOW)
+                        && surface_children.insert(name))
+                {
+                    return Err(format!("unexpected local dependency edge: {name}"));
+                }
             } else {
                 if source.is_some() || !is_locked_package(name, version, true) {
                     return Err("dependency does not match a locked registry package".into());
                 }
-                if depth == 1 {
-                    if name != "serde_json" || direct_serde {
-                        return Err("unexpected direct registry dependency".into());
-                    }
-                    direct_serde = true;
+                if depth == 1 && name != SERDE_JSON {
+                    return Err(format!("unexpected direct registry dependency: {name}"));
                 }
             }
+            if depth == 1 && !direct.insert(name) {
+                return Err(format!("duplicate direct dependency: {name}"));
+            }
         }
-        previous_depth = Some(depth);
+        ancestry.truncate(depth);
+        ancestry.push(name);
     }
 
-    if !direct_renderer || !direct_serde {
-        return Err("missing direct renderer or serde_json dependency".into());
+    if direct != BTreeSet::from([RENDERER, SURFACE, WINDOW, SERDE_JSON])
+        || surface_children != BTreeSet::from([RENDERER, WINDOW])
+    {
+        return Err("missing direct dependency or canonical surface dependency".into());
     }
     Ok(())
 }

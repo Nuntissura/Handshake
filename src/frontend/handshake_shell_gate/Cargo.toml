@@ -12,4 +12,6 @@ path = "src/main.rs"
 
 [dependencies]
 handshake-vulkan-renderer = { version = "=0.1.0", path = "../handshake_native/vulkan-renderer" }
+handshake_shell_surface = { version = "=0.1.0", path = "../handshake_shell/surface" }
+handshake_shell_window = { version = "=0.1.0", path = "../handshake_shell/window" }
 serde_json = "=1.0.151"
