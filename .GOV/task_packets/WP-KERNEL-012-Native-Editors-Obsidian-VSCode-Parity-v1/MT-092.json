@@ -557,5 +557,92 @@
     "preconditions": "Finish root and independent review of the exact entrypoint. Publish it together with this admission, then verify the canonical governance commit and all retained input pins before dispatch.",
     "decision": "Use one retained headless native client self-test before any wider union. The simulated exception and real minidumper server thread inside the headless native child can establish the named PT-012-C client proof. The production external Palmistry writer and reader require separate evidence.",
     "disposition": "No process or test has run under this admission. Physical x64, external Palmistry production proof, the union run and the whole MT verdict remain pending. Existing MT lifecycle, PASS_V1 history and union configuration remain unchanged."
+  },
+  "retained_headless_client_proof_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), fresh Integration Validator and independent retained-input readback",
+    "basis": [
+      "#/retained_headless_client_proof_admission_20261129",
+      "MT-175.json#/bounded_diag_compile_and_reconciled_slot_20261129"
+    ],
+    "published_admission_commit": "72a7b6d744da505c4d48b7690caeda5dcaf92d0f",
+    "admission_sha256_lf": "9e5c2430971e0650f3a463318a8a00f4b91185c22fdc0f9acbc2f046eae4f0bf",
+    "candidate": "7ce0891ad40bada686763e2777c5cbfe10b211cf",
+    "tree": "e2f54a566767c0cc1cf2c8672c78dc47fb37cc25",
+    "source_pe_commit": "6439be9d7b71f341049f00a10f341f45ede9924e",
+    "source_pe_tree": "8f867032dae86d26cf77208859d0f284f632c957",
+    "actor": "/root/mt092_scoped_iv",
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-092/pt012c-client-selftest-20261129",
+    "evidence": {
+      "proof_target": "PT-012-C",
+      "binary_id": "handshake-native::test_crash_client_install",
+      "test_case": "crash_client_install_signals_minidumper_and_dumps_out_of_process",
+      "run_id": "a9a156b2-1eec-4ddf-92b7-c6e5bbbe6b27",
+      "exit_code": 0,
+      "selected": 1,
+      "passed": 1,
+      "failed": 0,
+      "errors": 0,
+      "selected_skipped": 0,
+      "filtered_out": 4,
+      "case_elapsed_ms": 237,
+      "run_elapsed_ms": 238,
+      "scope": "The installed crash-handler callback signaled a real minidumper server thread inside the same headless native child after a simulated exception. The passing test asserted a nontrivial dump over 1 KiB.",
+      "owned_child_pid_observed": 41108,
+      "owned_child_image_path_sha256": "28e42ac3ee12debb55f7b6369c1ef2fcf19644020d206bab0b11cd8e12771d8b",
+      "host": "Windows ARM64",
+      "test_pe_format": "Windows PE32+ AMD64",
+      "verified_retained_binaries": {
+        "debug/deps/test_crash_client_install-bd73be43094c7644.exe": {
+          "sha256": "94035d2d4a8713764a526efc8f7f7e152cfc916b51f3ffebada48e5ec9690793",
+          "mtime_unix_ns": 1795934978686171200
+        },
+        "debug/handshake-native.exe": {
+          "sha256": "a7324d5970cf5ab5b8644e59110670f12f534660ca935c4f106ba3a431980665",
+          "mtime_unix_ns": 1795934971577115700
+        }
+      },
+      "retained_pe_hash_and_mtime_checks": "Matched the admitted inputs and original compile interval.",
+      "runtime_input_readback": "matched",
+      "cargo": false,
+      "rebuild": false,
+      "gpu": false,
+      "normal_gui": false,
+      "real_palmistry_watcher": false
+    },
+    "quiet_and_cleanup": {
+      "non_input_private_desktop_present_before_bootstrap": true,
+      "private_desktop_absent_after_drain": true,
+      "desktop_observation_handle_closed": true,
+      "observed_desktop_clipboard_focus_and_order": "UNCHANGED",
+      "valid_focus_samples": {
+        "before": 12,
+        "runtime": 11,
+        "after": 1
+      },
+      "owned_job": {
+        "active": 0,
+        "total": 10,
+        "terminated": 0
+      },
+      "isolated_workspace_after_phase": [
+        "Cargo.toml"
+      ],
+      "temporary_and_profile_directories_empty": true,
+      "build_census_after_release": [],
+      "slot_released_utc": "2026-11-29T07:39:33.162183+00:00",
+      "slot_absent": true
+    },
+    "digests": {
+      "proof-result.json": "56f1f7c788e7cade42c9f265b3b0230953c17dd9649ed8e59363534478616839",
+      "nextest/default/junit.xml": "0dffe036c45ca6d4548cbe1cf22c49cc11c7642acb9896c18b9f317a8d2a4768",
+      "runtime/nextest.stderr": "0646e42cb6e775699580cb00cbedcb347c87d6bded6adcfd53ec2c3c02da52f8",
+      "runtime/runtime-result.json": "c7652fb44bfbbb0fa0e6402176d4f9657c6adcfca3c731e9bdb26b3ed383fa75",
+      "runtime/desktop-retirement.json": "d82d881a94f8a676a2b18387c730d11b2890020ca63fd4727a3d459fde0d449f",
+      "runtime/runtime-command.json": "4a8df7361995ceb1def1d173d7b46bd4c7cbe301fa9f708118ba8032cfed4bae",
+      "runtime/job-retained-handles.jsonl": "0b6ac9bcf56362bed35ad18a2db4d37ea272642156297347828ece802b5b99c3",
+      "slot-release-by-owner.json": "69fd33a99573e517875493965c38910310cabaa80c3618b897b9254f4e9b1709"
+    },
+    "disposition": "Credit this as supplemental PT-012-C client-side evidence only. Separate evidence is still required for the production external Palmistry writer and reader, physical x64 execution, the union, and full MT acceptance. Leave the MT lifecycle, validated_by and historical verdicts unchanged."
   }
 }
