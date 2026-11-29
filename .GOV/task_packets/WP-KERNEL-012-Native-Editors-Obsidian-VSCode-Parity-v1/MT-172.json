@@ -16766,5 +16766,75 @@
       "preflight": "Fresh slot absent, waiters absent, Cargo/rustc tasklists empty and clean product with sole .gameplan-active marker. Shared before_merge-only gameplan has no applicable stage for this named focused evaluator proof."
     },
     "following_proof": "Enroll observed current BASE/FINAL INFO only after independent verification. Run exact existing single G02 against new published candidate, then only affected revision-171 and staged catalog checks. No broad navigation sweep now."
+  },
+  "r172_19_runcreate_catalog_calibration_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), bounded evaluator and independent readback",
+    "basis": [
+      "#/r172_19_runcreate_catalog_calibration_admission_20261129"
+    ],
+    "picotask": "R172-19",
+    "completed_substep": "Exact candidate BASE and FINAL catalog observations",
+    "published_candidate": "2d8fde74def35e67f4f461a4c3b7904842aa13dd",
+    "published_tree": "7901a067b82dcf84e89da98aa6ecb83a712fb7f6",
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r172-19-navigation-20261128/g02-runcreate-pin-calibration-01",
+    "outcome": "MEASURED_STALE_PIN_ASSERTION",
+    "case": "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+    "case_counts": {
+      "executed": 1,
+      "passed": 0,
+      "failed": 1,
+      "skipped": 0,
+      "errors": 0
+    },
+    "command_status": {
+      "nextest_exit": 100,
+      "adapter_exit": 0,
+      "definitions_statement_errors": 0,
+      "indexes_and_rest_statement_errors": 0
+    },
+    "assertion": {
+      "source": "src/backend/handshake_core/src/storage/surreal/schema.rs:12458",
+      "observed_base_sha256": "edb04ba39c3c2a7315dcc7704dda92262e671dabc6bb0ef1ec08b2635f7cbe09",
+      "enrolled_previous_base_sha256": "ddba2a065732ad9906f9315452e2c925e65cca2856975b66d966294fe1e43db3",
+      "finding": "The sole stale BASE pin assertion ran after full BASE and FINAL observations. This is a measurement, not a passing test."
+    },
+    "observations": {
+      "BASE": {
+        "info_sha256": "edb04ba39c3c2a7315dcc7704dda92262e671dabc6bb0ef1ec08b2635f7cbe09",
+        "tables": 313,
+        "fields": 4013,
+        "indexes": 860
+      },
+      "FINAL": {
+        "info_sha256": "3116c620eef3744ff4eef6acfdf559d584f019970af85f0840028bb32ccb592c",
+        "tables": 341,
+        "fields": 4596,
+        "indexes": 937
+      }
+    },
+    "raw_readback": "Root and evaluator separately reconstructed the observed SHA-256 values from the exact raw JSON records using typed canonicalization.",
+    "generated_source_sha256": "06aa6b58c0e09171f9a49ac7cda7df9ab6df104cb44b018fac107b1b9daef352",
+    "production_source_sha256": "a0a4be3a5b33e978519dffa0135b41031781f1eab1de487c6e6c2dbc4f4fa5f6",
+    "production_catalog_sha256": "5dacc3f21e3cd55897ad3998eed5cea0f01126a6b9b2a823b1a6a2b62759c7d8",
+    "digests": {
+      "run.log": "169a731c147d2f8735f9e1cdad523c31a9825505685b8c7f7ef98d7362f0de7f",
+      "nextest/default/junit.xml": "1aaeb70fec04aa26cb7d7b7fdcb5bdc482fc9d3fc49e31dbcd1a9259c85756d5",
+      "result.json": "f41219180642af4a43a1c49816e8af49892af560f3d2933cf3f0acf2e54e0f12",
+      "focused-wrapper-result.json": "e3d5bf169493c2a6574c9cd5155b32adaf2cb5b7f8af1680f50eb0d0d8dee6f6",
+      "slot-released.json": "b22faeae95f4197fa0df33fc5f28bd407f371969b30340049aac6cbe232d9377",
+      "stage-inputs-before.json": "30807c4865d01ed3405ff35db86ae1d9e629d02fe625c127ffa16039f7b49dcb",
+      "stage-inputs-after.json": "30807c4865d01ed3405ff35db86ae1d9e629d02fe625c127ffa16039f7b49dcb"
+    },
+    "inputs_unchanged": true,
+    "peak_target_bytes": 195572626197,
+    "slot": {
+      "released_utc": "2026-11-29T05:25:08.402Z",
+      "slot_absent": true,
+      "waiter_absent": true,
+      "cargo_rustc_census_empty": true
+    },
+    "disposition": "Catalog observation substep complete. R172-19 and MT-172 remain open. No G02 or migration verdict.",
+    "next": "Enroll the two current INFO pins only, publish that candidate, then run exact Windows x64 G02 and the affected migrations."
   }
 }
