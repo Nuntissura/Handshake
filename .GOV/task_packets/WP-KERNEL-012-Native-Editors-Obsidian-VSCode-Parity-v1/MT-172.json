@@ -23343,5 +23343,106 @@
       "path": "MT-172/r172-16-crash-safety-link-01/late-owned-drain.json",
       "sha256": "9da0c68161e340c5b0fc0f105d2b7b3fa4d20a0b49ccbb04daa644ec2bafb8c1"
     }
+  },
+  "r172_16_current_exact_confirmation_20261129": {
+    "status": "R172_16_CURRENT_EXACT_SCHEMA_AND_ISOLATED_CRASH_SAFETY_CONFIRMATION_PASS",
+    "basis": [
+      "#/rev172_plan_20261127",
+      "#/r172_16_schema_core_final_replay_pass_20261129",
+      "#/r172_16_crash_safety_link_verified_20261129",
+      "#/r172_16_crash_safety_replay_admission_20261129"
+    ],
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "picotask": "R172-16",
+    "core": {
+      "selected": 31,
+      "passed": 31,
+      "failed": 0,
+      "binary_sha256": "26528eed174f2a63251ddd2146979406f10049a6952ddba381d2024d2c3351be",
+      "batches": 15,
+      "coverage": "All names in the original scoped Core JUnit selection matched exactly once to current raw successful output and published independently verified records."
+    },
+    "integration": {
+      "cases": [
+        "arbitrary_outside_root_is_rejected_without_touching_a_sentinel",
+        "bounded_backlog_recovery_records_counts_bytes_and_open_timings",
+        "graceful_shutdown_removes_the_owned_scope",
+        "interrupted_quarantine_is_recovered_by_the_next_normal_creation",
+        "killed_child_orphan_is_reclaimed_without_touching_live_owners",
+        "live_quarantine_keeps_its_marker_until_owner_release",
+        "nonexistent_cleanup_root_is_rejected_without_creating_it",
+        "parallel_sweep_skips_a_live_owner",
+        "plain_drop_and_caught_unwind_retain_ownership_until_process_exit",
+        "remaining_leak_modes_are_explicit_and_bounded",
+        "reparse_candidate_is_rejected_and_external_content_survives",
+        "reparse_cleanup_root_is_rejected_even_when_its_target_is_contained"
+      ],
+      "selected": 12,
+      "passed": 12,
+      "failed": 0,
+      "filtered": 1,
+      "target": "Windows x64",
+      "host": "Windows ARM64",
+      "elapsed_seconds": 7.5,
+      "libtest_exit": 0,
+      "outer_exit": 0,
+      "sha256": "78bb2835afd3b62ad719b08b9bcb31a9ec84d8202094374eab8ee260db58047b",
+      "cargo_builds_during_replay": 0
+    },
+    "ownership": {
+      "job": {
+        "total": 12,
+        "active": 0,
+        "terminated": 0
+      },
+      "exact_roles": {
+        "exact_libtest": 1,
+        "system32_console": 3,
+        "expected_test_owned_fixture_child": 6,
+        "system32_command_fallback": 2
+      },
+      "owned_fixture_actions": "The integration fixture explicitly ends its six owned child processes. The supervisor made no termination attempt.",
+      "private_desktop_retired": true,
+      "slot_released": true,
+      "waiter_absent": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-16-crash-safety-replay-01/result.json",
+        "sha256": "0d49914e978f4ae79dff48db00fa803d0b64efa7e96fff6360590191d95387ad"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-16-crash-safety-replay-01/preflight.json",
+        "sha256": "b3d0edf8aeaec312825d78e7bd4220c631d392e61b207e0326d8c0640ece8178"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-16-crash-safety-replay-01/launch.json",
+        "sha256": "d9d71fb4cc53a1a989517d2931ec96917b40d7d1e4ccfb1e217c0029cc9445b3"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-16-crash-safety-replay-01/slot-released.json",
+        "sha256": "b1d1bc2077627c3b1221ca8a875c29564f919668d90b9f4bb9b0c06bce638a9d"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-16-crash-safety-replay-01/libtest.stdout",
+        "sha256": "1d89aec59a1a1dca80622dff4eb834c25016ae9eb9214747953021ca844a9b85"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-16-crash-safety-replay-01/libtest.stderr",
+        "sha256": "db662f3392f14449cef5b2d303952e960d35d5e4d97479866891a1cbe505fe14"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-16-crash-safety-replay-01/owned-job-samples.jsonl",
+        "sha256": "59ec3ae06510efda532b0e3f75b00f09ed010b824bf4fa50bd7eabf4b87ce6ca"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-16-crash-safety-replay-01/job-retained-handles.jsonl",
+        "sha256": "20a84e049ebaee860ce5d9ea998aa4d2c6de3099ddda56c89c1b04a1fb86e399"
+      }
+    },
+    "disposition": "The complete focused R172-16 schema confirmation and its isolated integration dependency pass at this candidate. This closes the picotask proof. The MT lifecycle and independent WP verdict remain open."
   }
 }
