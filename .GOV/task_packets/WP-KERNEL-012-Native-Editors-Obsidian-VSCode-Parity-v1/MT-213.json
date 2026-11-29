@@ -1475,5 +1475,172 @@
       "https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-waitforsingleobject",
       "https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_accounting_information"
     ]
+  },
+  "s3_quiet_swapchain_lifecycle_proof_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), independent S3 evaluator and direct receipt readback",
+    "basis": [
+      "#/s3_quiet_swapchain_slice_admission_20261129",
+      "#/s3_private_first_frame_triage_20261129",
+      "#/s3_private_native_visibility_triage_20261129",
+      "#/s3_winsta_owned_process_triage_20261129"
+    ],
+    "status": "PASS_S3_ONLY",
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-213/s3-winsta-retained-job-eval-20261129",
+    "proof": {
+      "commit": "ba7b040e9ec9180fc86af27874aa287ac88d493e",
+      "tree": "6307c1d985c4cfb1bcc3c6d224237d8069c97f8d",
+      "hardware": {
+        "selected": 1,
+        "passed": 1
+      },
+      "dependency_reused": {
+        "selected": 1,
+        "passed": 1
+      },
+      "native_host": "0xaa64",
+      "binary_machine": "0x8664",
+      "pe_sha": "9807716d90277a7e7b64d068a33a2446172091973128100ae2b3b4b552a20831",
+      "audit_samples": 92,
+      "retained_handles_closed": 12,
+      "quiet_private_non_input": true,
+      "stage": {
+        "created_hidden": true,
+        "damage": {
+          "after": {
+            "due": 2,
+            "presented": 2,
+            "submitted": 2
+          },
+          "before": {
+            "due": 1,
+            "presented": 1,
+            "submitted": 1
+          },
+          "cause": "Requested",
+          "ticket": "FrameTicket(2)"
+        },
+        "first": {
+          "counts": {
+            "due": 1,
+            "presented": 1,
+            "submitted": 1
+          },
+          "extent": [
+            480,
+            320
+          ],
+          "swapchain": 1
+        },
+        "idle_end": {
+          "due": 1,
+          "presented": 1,
+          "submitted": 1
+        },
+        "idle_ms": 514,
+        "minimized": {
+          "active_swapchain": null,
+          "after": {
+            "due": 6,
+            "presented": 6,
+            "submitted": 6
+          },
+          "before": {
+            "due": 6,
+            "presented": 6,
+            "submitted": 6
+          },
+          "display": "Minimized",
+          "elapsed_ms": 310,
+          "suspended": true
+        },
+        "resized": {
+          "counts": {
+            "due": 6,
+            "presented": 6,
+            "submitted": 6
+          },
+          "extent": [
+            400,
+            240
+          ],
+          "swapchain": 2
+        },
+        "resized_live_swapchains": 1,
+        "restored": {
+          "counts": {
+            "due": 7,
+            "presented": 7,
+            "submitted": 7
+          },
+          "extent": [
+            400,
+            240
+          ],
+          "swapchain": 3
+        },
+        "startup": {
+          "counts": {
+            "due": 1,
+            "presented": 1,
+            "submitted": 1
+          },
+          "display": "Normal",
+          "initial_damage_requested": true,
+          "matching_swapchain": true,
+          "pending": false
+        }
+      },
+      "release": {
+        "abandoned": 0,
+        "claims": 1,
+        "in_flight": 0,
+        "open_claims": 0,
+        "shutdown": "Destroyed",
+        "surfaces": 1,
+        "targets": 1
+      },
+      "windows": {
+        "created": 1,
+        "destroyed": 1,
+        "left": 0,
+        "quiet_broken": 0
+      },
+      "digests": {
+        "result.json": "7c397552a07cac83e6c0672ecb1948a755e824a4adbb81ab70d7fe9745b4aedf",
+        "slot-released.json": "d0be404ff11385b35f14f3c13f7e1e061090fbb9434374630aac9da2379a3016",
+        "inputs-before.json": "3fab6be23b0a42ebb36f3badff5ea303f61f5a637b508fb84df0eab27efae66f",
+        "inputs-after.json": "3fab6be23b0a42ebb36f3badff5ea303f61f5a637b508fb84df0eab27efae66f",
+        "runtime/runtime-result.json": "988b1a3dd6a436c50058bc8ead578031c9e9f7241db47cc14cf394e9e3f03075",
+        "runtime/s3.stdout": "27a32658078aea9cfae5feb6c58914f5c2e5c2d47606b940c3da2d5470e40710",
+        "runtime/operator-samples.jsonl": "a46e1aa81a65876839a1032297856fcb6a437d82df4bfe59cd750f5834d2ed20",
+        "runtime/job-retained-handles.jsonl": "39036650a36e3e621f7aa0bc67421280c748b4b58b8b899da9583ebd415ffe7e",
+        "runtime/private-desktop.json": "c209c83a8dcd0777e7077f5a63ef4786f03806e063d8be3d03b35e830fc505b7",
+        "runtime/private-desktop-closed.json": "acf47ac0dfab1cab13e646e6fb8d4a56c8ca70090b59f89abe76dddf68a53ca3",
+        "runtime/vulkaninfo.stdout": "e334e0d6f7367463877f044d667ed062d6364eea587d04ca89b57206e722a180",
+        "private-run-verified.json": "6fc70048494663f60bd4869b85699f57f4988168eeb6a6d17db7ded41d14a9cb"
+      }
+    },
+    "interpretation": "Same retained AMD64 test executable on ARM64 Windows. Actual non-input private WinSta0 presentation, one startup request, unchanged 514 ms idle, exact separate requested frame increment, newer resize and restore swapchains, 310 ms minimized silence, complete window/surface/target/claim/device release. The operator audit completed across before, during and after. Twelve exact bound handles closed before independently checked job drain. No live use of the retained-handle fallback or same-handle exit path occurred in this successful run; those paths have offline replay only. The working isolation topology is verified on this candidate. No physical x64 or integrated MT-213 closure claim.",
+    "dependency_proof_sha256": "57b4d8544e4bc654186a4c1bab68b549790655a16c55f22d1511f05cb89adc02"
+  },
+  "s4_canonical_asset_prerequisite_readback_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), direct canonical asset Git and same request-thread readback",
+    "basis": [
+      "#/execution/start_precondition",
+      "MT-198.json#/standalone_source_gaps_20261125"
+    ],
+    "required_for": "MT-213 S4 onward",
+    "asset_request_thread": "codex://threads/01a17374-1d96-7e02-9aea-77b0f62f20dc",
+    "request_ack_turn": "01a220e5-9ecc-7053-a4ae-08fdbf92e5df",
+    "direct_origin": {
+      "repository": "https://github.com/Nuntissura/assets",
+      "default_ref": "refs/heads/codex/handpick",
+      "commit": "8eadc5b57dc20d96bf29340f835505ad8ff7cbc8",
+      "tree": "e7c30da9586a44db09f9028e1c73b80e4aac8c06"
+    },
+    "observation": "The asset owner acknowledged the request and the host/asset boundary. No published exact API, tree or passing proof for KG-01 through KG-05 was supplied. The checked canonical commit does not contain published Kumihimo UI/text/host-image-pass package manifests for these rows. Its WP-KUM-023 state describes the shared-clipping proof. The asset owner reports an existing stop on new tests, proof and publication work, and Studio remains paused.",
+    "decision": "S4 start prerequisite remains unsatisfied. Use the first independently admissible WP proof while awaiting the exact canonical asset publication. Preserve the existing asset adapters, host/asset boundary, and Studio pause. No host copy, dependency adoption, asset repository change or lifecycle verdict for the paused owner."
   }
 }
