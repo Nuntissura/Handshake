@@ -16871,5 +16871,71 @@
       "checked_host_profile_no_G02_diagnostics": true
     },
     "interpretation": "First ordinary live G02 uses the private authenticated RunCreate fixture and later fixture actions. Inspect the exact outcome. A failure after RunCreate can localize improvement but cannot confer G02 PASS or widen the authorized repair. The exact migration and staged emission checks remain after this case. No broad suite admitted."
+  },
+  "r172_19_runcreate_g02_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), bounded evaluator, and separate specialist and adversarial readbacks",
+    "basis": [
+      "#/r172_19_runcreate_g02_live_admission_20261129"
+    ],
+    "picotask": "R172-19",
+    "candidate": "45e7375fd27466901bf78656ead208e49609dc26",
+    "candidate_tree": "d521d3dba3a85b152ee8203aa2211ac8c5b717af",
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r172-19-navigation-20261128/g02-runcreate-confirm-01",
+    "exact_case": {
+      "suite": "handshake_core::model_lane_navigation_surreal_tests",
+      "name": "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+      "elapsed_seconds": 58.475,
+      "selected": 1,
+      "passed": 0,
+      "failed": 1,
+      "errors": 0,
+      "skipped": 0
+    },
+    "launch": {
+      "platform": "Windows x64 on Windows ARM64",
+      "pe_format": "PE32+ AMD64",
+      "test_executable_sha256": "b40a4e75cea0ca8080156a43846502fe0c4f1e12a8bc442c31645745dc000dcb",
+      "nextest_exit": 100,
+      "outer_exit": 100,
+      "reused_wrapper_inner_exit": 0,
+      "inputs_unchanged": true,
+      "peak_target_bytes": 193036656117
+    },
+    "outcome": "SCOPED_RED_LANE_CREATE",
+    "stage_readback": {
+      "completed_positive_substep": "The authenticated RunCreate fixture committed one durable run ledger entry and one linked run projection. The event link and scope match.",
+      "failure_stage": "The subsequent authenticated LaneCreate reached the projection field assertion model_lane_authority.event_ledger_event_id record::exists($value), before its table CREATE permission.",
+      "failure_source": "src/backend/handshake_core/tests/model_lane_navigation_surreal_tests.rs:360:34",
+      "pinned_wal_sha256": "8519c06da91ccc0bf4df56853eba7ca73991cec7918a7c611f861e913b25b7ba",
+      "wal_findings": "Offline stable lane derivation matches the observed failure. The exact failed lane event and projection have no committed puts or deletes. The WAL readback does not establish whether transient writes occurred and rolled back.",
+      "pinned_engine_source": {
+        "version": "SurrealDB core 3.2.0",
+        "refs": [
+          "src/doc/create.rs:33–39",
+          "src/doc/field.rs:623–657",
+          "src/fnc/record.rs:12–25",
+          "src/val/record_id.rs:430–455"
+        ],
+        "interpretation": "The field existence check performs a permissioned nested SELECT before projection CREATE policy evaluation. Independent source review identifies the legacy Lane path's generic lexical helper. The field guard was not changed."
+      }
+    },
+    "digests": {
+      "result.json": "5efed130fd67c666b7a03b370fb1b68da2fc3622ea44e5c589cd944851803338",
+      "run.log": "70fe341e4ec0f3523dcb97fd8fc48e62ef3e4a6eb8ce9238ac57fed882f16178",
+      "nextest/default/junit.xml": "691b2cc548b774e82921ad3e3f750a1cedbb5ed68a6c4fc18681bd17376a2084",
+      "focused-wrapper-result.json": "55367b1b42a58c2d324345f88b6244a58f8f3e0d7c494c9435da1b8bf982dc1f",
+      "stage-inputs-before.json": "b6191a87f2e1fca88e4d52fe4dbcd9602f790336521aacb229a89f95afa04857",
+      "stage-inputs-after.json": "b6191a87f2e1fca88e4d52fe4dbcd9602f790336521aacb229a89f95afa04857",
+      "slot-released.json": "abb9b015f3afa34231367c9ed5e24e51682a3e53072d6d3ba1c4d810257de152"
+    },
+    "slot": {
+      "released_utc": "2026-11-29T06:03:08.669987Z",
+      "slot_absent": true,
+      "waiter_absent": true,
+      "cargo_rustc_census_empty": true
+    },
+    "disposition": "The authenticated RunCreate positive substep is proven. G02, R172-19 and MT-172 remain open. Wider route proofs remain gated on the ordinary five G02 cases.",
+    "next": "A narrowly scoped LaneCreate repair requires separate Operator approval. Approval has been requested. Keep the existing RunCreate scope and exact rollback and authorization guarantees while that decision is pending."
   }
 }
