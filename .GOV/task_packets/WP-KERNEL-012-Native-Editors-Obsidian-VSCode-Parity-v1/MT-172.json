@@ -17722,5 +17722,58 @@
       "hsk-r172-cached-engine.exe": "64a8d73b4addb8f55328d2b213f05603050b347f3417de337c0f875d23103f9c"
     },
     "disposition": "Diagnostic result recorded and independently reconstructed. Product pins await explicit qualification before editing. Ordinary G02, migration and reopen, independent MT/WP verdict, and physical x64 proof are open."
+  },
+  "r172_19_lanecreate_catalog_values_qualified_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with independent run evaluator, source distinction specialist and adversarial qualification",
+    "status": "INDEPENDENT_ENGINE_CATALOG_VALUES_QUALIFIED_FOR_EXACT_PIN_ENROLLMENT",
+    "scope": "R172-19 pin enrollment and exact declaration count expectation",
+    "basis": [
+      "#/r172_19_operator_approved_lanecreate_scope_20261129",
+      "#/r172_19_lanecreate_cached_engine_diagnostic_result_20261129",
+      "Operator session authorization and focused remediation instruction"
+    ],
+    "predecessor_candidate": "fd663fd7a18abe5b18a0bcb5a648b33ccbe39a8d",
+    "predecessor_tree": "b682ee1cef8acdb9a5409590bbeeb61ff1594565",
+    "diagnostic_governance_record": "1a78eb6f840760e3a2af297ea8368dbc04891459",
+    "decision": "Qualify the observed BASE and FINAL INFO hashes for enrollment. The versioned diagnostic actually ran the same cached SurrealDB engine and exact fresh setup, bindings and module source for both objects. A complete matching owner-observed historical oracle, allowed current definition-only delta, exact compiled and executed query bytes, matching linked engine and two independent typed reconstructions establish both values. Preserve the source run's diagnostic status.",
+    "allowed_product_write_path": "src/backend/handshake_core/src/storage/surreal/schema.rs",
+    "exact_changes": [
+      {
+        "target": "ROUTING_SUCCESSOR_BASE_INFO",
+        "old": "edb04ba39c3c2a7315dcc7704dda92262e671dabc6bb0ef1ec08b2635f7cbe09",
+        "new": "e624f058f9fa8471d46f5c1291297d73162fd20b9f4c6f92e1442137f2a15b49"
+      },
+      {
+        "target": "ROUTING_SUCCESSOR_PRODUCTION_INFO INFO slot",
+        "old": "3116c620eef3744ff4eef6acfdf559d584f019970af85f0840028bb32ccb592c",
+        "new": "32711020d72449cec7a1bfc70acd4b6fc0bbf4934baecfa4d9dbd216e363134a",
+        "expected_fields": 4596,
+        "expected_indexes": 937
+      },
+      {
+        "target": "assert_revision_172_overwrites_once production changed-identity literal only",
+        "old": 89,
+        "new": 92,
+        "base_stays": 37,
+        "reason": "The revised authorization statements change two table definitions already present in the revision-172 delta. Three new function identities are confined to model_lane and its production inverse. The historical exact test passed with the prior count."
+      }
+    ],
+    "retained_acceptance": [
+      "Preserve production and BASE exact equality, exact named identity membership and once-only migration emission, and all older pins.",
+      "Run ordinary exact model_lane_navigation_surreal_tests::navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field on the published repin as the next current product proof.",
+      "Exact Lib test storage::surreal::schema::tests::schema_delta_upgrade_statements_re_emit_every_mt154_delta covers the changed numeric expectation and emission behavior. It remains to be confirmed on current inputs.",
+      "Preserve the five-case G02 gate before routed writer proofs, ordinary migration/reopen and formal independent acceptance.",
+      "Physical x64 proof remains operator-deferred."
+    ],
+    "independent_basis": {
+      "diag_result_sha256": "10a6c43a6205c7c06d8d4b84fc49fa63077979626953aeeb57dafa08144573c5",
+      "raw_phase_candidate_sha256": "a1da1eb82790976f49fa6a8e2a25198bf94049d5bacad664d242f88ce9dd4baf",
+      "compiled_inputs_checked": 27,
+      "baseline_normalized_scopes": 656,
+      "ordered_trace_receipts_per_run": 36,
+      "prior_delta_check_ref": "#/r172_16_imported_base_catalog_confirmation_20261128"
+    },
+    "lifecycle_effect": "Permission to enroll three exact source literals and prove them. Current formal MT lifecycle remains open."
   }
 }
