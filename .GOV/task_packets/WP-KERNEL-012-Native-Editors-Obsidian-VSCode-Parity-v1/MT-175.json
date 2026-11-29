@@ -14367,5 +14367,163 @@
       "binary(=test_crash_client_install) & test(=main_arms_the_crash_client_after_palmistry_launch)"
     ],
     "proof": "One fresh JUnit with exactly the three intended cases and scoped headless foreground audit. No app, GPU or real watcher selected. Existing native product integration remains under its separate named proof. No edits or run for this record."
+  },
+  "bounded_diag_compile_and_reconciled_slot_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), bounded compile evaluator, recovery specialist and independent adversarial readback",
+    "basis": [
+      "#/operator_decision_20261128_bounded_diag_repairs",
+      "#/operator_claim_transfer_20261128",
+      "#/bounded_diag_exact_anchor_readback_20261128",
+      "#/bounded_diag_focused_proof_route_20261128",
+      "MT-218.json#/pre_s1_measured_candidate_drain_20261129",
+      "MT-218.json#/pre_s1_metadata_recovery_admission_20261129"
+    ],
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-175/diag-three-compile-20261129",
+    "published_candidate": {
+      "branch": "refs/heads/feat/WP-KERNEL-012",
+      "commit": "6439be9d7b71f341049f00a10f341f45ede9924e",
+      "tree": "8f867032dae86d26cf77208859d0f284f632c957",
+      "parent": "45e7375fd27466901bf78656ead208e49609dc26",
+      "reviewed_patch_id": "d7faf20410b37e79f51203e68a717faa6a7e6505",
+      "only_test_function_bodies": [
+        "src/frontend/handshake_native/tests/test_palmistry_launch.rs::main_launches_palmistry_before_run_native",
+        "src/frontend/handshake_native/tests/test_crash_client_install.rs::main_arms_the_crash_client_after_palmistry_launch",
+        "src/frontend/handshake_native/src/internal_diagnostics.rs::palmistry_supervisor_is_lifetime_scoped_and_never_retains_plaintext_http_body"
+      ],
+      "changed_production_behavior": false
+    },
+    "compile_only": {
+      "profile": "default",
+      "locked": true,
+      "offline": true,
+      "build_jobs": 1,
+      "candidate": "6439be9d7b71f341049f00a10f341f45ede9924e",
+      "direct_origin_at_compile": "45e7375fd27466901bf78656ead208e49609dc26",
+      "started": "2026-11-29T06:47:44.593696+00:00",
+      "completed": "2026-11-29T06:51:40.098476+00:00",
+      "elapsed_ns": 235505188000,
+      "started_unix_ns": 1795934864593696600,
+      "completed_unix_ns": 1795935100098476800,
+      "nextest_exit": 0,
+      "archive": {
+        "verified_blob_count": 7879,
+        "manifest_sha256": "be82626578512957accdee920fa7c1b8f9052ab3f5336453f5eaf331f7ed0156",
+        "identity_sha256": "0e31b0d8ac211d1f34135f74bc634c882a3b18590e5a353c1f37469c247d13c5"
+      },
+      "windows_host": "ARM64 (0xaa64)",
+      "binary_format": "PE32+ AMD64 (0x8664)",
+      "verified_binaries": {
+        "handshake-native": {
+          "path_relative_to_native_target": "debug/deps/handshake_native-cbc9190e32da8026.exe",
+          "size_bytes": 125707264,
+          "mtime_unix_ns": 1795935099607135600,
+          "sha256": "c4e75ffc56ae58ed24a00d871e3e6dda5ad4159f42f645eb1d5547b86450fc40"
+        },
+        "handshake-native::test_crash_client_install": {
+          "path_relative_to_native_target": "debug/deps/test_crash_client_install-bd73be43094c7644.exe",
+          "size_bytes": 3747840,
+          "mtime_unix_ns": 1795934978686171200,
+          "sha256": "94035d2d4a8713764a526efc8f7f7e152cfc916b51f3ffebada48e5ec9690793"
+        },
+        "handshake-native::test_palmistry_launch": {
+          "path_relative_to_native_target": "debug/deps/test_palmistry_launch-c5d8797f1fdbc717.exe",
+          "size_bytes": 5274112,
+          "mtime_unix_ns": 1795934975673674500,
+          "sha256": "78b5a1196db2efdc1799730ff00ce5f22b2d851361cfaabe1c79e5b58892efd2"
+        }
+      },
+      "tests_executed": 0,
+      "cargo_metadata": "PENDING"
+    },
+    "launcher_retirement": {
+      "status": "RECONCILED_OWNED_SLOT_RELEASED",
+      "outer_tool_exit": 125,
+      "natural_drain_passed": false,
+      "natural_drain_samples": 183,
+      "observed_drain_seconds": 44.723,
+      "one_owned_job_pid": 35876,
+      "retained_process_image": "UNVERIFIED",
+      "owned_job_termination_attempted": true,
+      "final_owned_job_active_before_and_after_census": [
+        0,
+        0
+      ],
+      "final_owned_job_pids_before_and_after_census": [
+        [],
+        []
+      ],
+      "final_named_build_census": [],
+      "reconciliation_process_stops": 0,
+      "slot_released_at_utc": "2026-11-29T06:55:11.1574864+00:00",
+      "slot_absent_on_owner_readback": true
+    },
+    "digests": {
+      "compile-list-command.json": "6a196620d522fdf5a14f9b6c6b703ee96ddbec6023061d0feae7ae7e1a5d32f4",
+      "compile-list.stdout": "f9c0dc22407bc4949c5a31e2b06e9c010e49a91418478137d35584f0323707ff",
+      "compile-list.stderr": "239a7281de918ae6ffa38c5754bad7843477c6eae36e8c2ce16c4777d431dec7",
+      "compile-nextest.toml": "f637748a1d50c2c0a9b45c8175406a59e56032762ed6bd4349604f3ac1519d68",
+      "compile-result.json": "2ab88c954329c3593b002986623310c292ca58d789b714965cfed8f087012a67",
+      "slot-reconciled-release-by-owner.json": "376d56c89bc1ac2f6a22eb09a8a3885f90b856e2052d39a73b38692d6d021388"
+    },
+    "decision": "Credit the inner compile and the three exact AMD64 binaries. Each file timestamp falls inside the compile command window. Independent readback verified the file hashes and the frozen 7,879-blob export. Preserve the original wrapper exit 125 and failed natural drain. The owner reconciled and released the slot after verifying the empty owned job and current compiler and PID census. Reuse the retained binaries because recompilation would add no proof for these inputs. Separately admit only the missing locked offline Cargo metadata under a fresh slot before the named three-case no-build runtime proof.",
+    "disposition": "Physical x64 execution, the three-case runtime result and the MT verdict are pending."
+  },
+  "bounded_diag_metadata_only_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), metadata recovery specialist and independent adversarial readback",
+    "basis": [
+      "#/bounded_diag_focused_proof_route_20261128",
+      "#/bounded_diag_compile_and_reconciled_slot_20261129",
+      "MT-218.json#/pre_s1_metadata_recovery_admission_20261129"
+    ],
+    "candidate": "6439be9d7b71f341049f00a10f341f45ede9924e",
+    "candidate_tree": "8f867032dae86d26cf77208859d0f284f632c957",
+    "origin_ref": "refs/heads/feat/WP-KERNEL-012",
+    "direct_origin_at_metadata": "6439be9d7b71f341049f00a10f341f45ede9924e",
+    "direct_origin_at_original_compile": "45e7375fd27466901bf78656ead208e49609dc26",
+    "actor": "/root/mt175_metadata_recovery_specialist",
+    "waiter": ".build-slot-wait-MT175-metadata-recovery-specialist-20261129-c",
+    "phase": "MT-175/diag-three-metadata-recovery-20261129",
+    "launcher": {
+      "path": "MT-175/diag-three-recovery-prep-20261129/recover-mt175-metadata-runtime.py",
+      "sha256": "0235366ca5a52452928e36623355837388c859ed25a5b01f172a2adf820181ea",
+      "argv": [
+        "python",
+        "-I",
+        "-B",
+        "MT-175/diag-three-recovery-prep-20261129/recover-mt175-metadata-runtime.py",
+        "metadata",
+        "/root/mt175_metadata_recovery_specialist",
+        "376d56c89bc1ac2f6a22eb09a8a3885f90b856e2052d39a73b38692d6d021388"
+      ]
+    },
+    "original_compile_disposition": {
+      "inner_exit": 0,
+      "outer_exit": 125,
+      "natural_drain_passed": false,
+      "result_sha256": "2ab88c954329c3593b002986623310c292ca58d789b714965cfed8f087012a67",
+      "reconciled_slot_release_sha256": "376d56c89bc1ac2f6a22eb09a8a3885f90b856e2052d39a73b38692d6d021388"
+    },
+    "command": [
+      "cargo",
+      "metadata",
+      "--format-version",
+      "1",
+      "--offline",
+      "--locked",
+      "--manifest-path",
+      "<fixed export>/src/frontend/handshake_native/Cargo.toml"
+    ],
+    "admission_readback": {
+      "slot_absent": true,
+      "waiters": [],
+      "phase_absent": true,
+      "frozen_archive_blobs": 7879,
+      "retained_amd64_images": 3
+    },
+    "decision": "Admit one locked offline Cargo metadata command for the three verified AMD64 builds. The original launcher finished the inner build and failed its owned drain before metadata ran. Independent source and executable readback plus the reconciled owner release support recovering the missing binding without repeating the build.",
+    "scope": "Acquire a fresh build slot and require this metadata job to drain naturally with an empty final job and compiler census. Verify the published commit and tree, all 7,879 archive files, effective Cargo configuration, original result and owner release, and the three PE identities, timestamps and hashes before and after the command. Preserve original outer exit 125, failed natural drain and reconciled release. No compiler, app, GPU, watcher or runtime test launches. A fresh evaluator may run only the three previously named cases once on the private desktop after canonical review verifies the metadata binding.",
+    "disposition": "Metadata and runtime results, physical x64 execution and the MT verdict are pending."
   }
 }
