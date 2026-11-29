@@ -497,5 +497,67 @@
     },
     "decision": "Advance the existing retained export with its exact Git delta before production G02 Cargo. After the isolated backend build, a Notes-only source change can use the same native export and target while all backend source blobs and timestamps remain bound to the exact current executable. That executable still needs independently attributed x64 compiler and digest evidence.",
     "pending": "Prospective Notes test source is still unapplied. Authenticate and verify the actual mounted case on the future published proof candidate after the active backend freeze. No runtime verdict or native Vulkan completion follows from this export."
+  },
+  "mounted_notes_surreal_source_and_x64_compile_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator, GUI Kernel Builder and independent Notes source reviewer",
+    "status": "MOUNTED_NOTES_TEST_SOURCE_AND_WINDOWS_X64_COMPILE_VERIFIED",
+    "basis": [
+      "#/mounted_notes_surreal_exact_proof_routing_20261129",
+      "#/mounted_notes_surreal_prospective_case_20261129",
+      "#/mounted_notes_surreal_retained_export_prepared_20261129"
+    ],
+    "source": {
+      "branch": "feat/WP-KERNEL-012",
+      "commit": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+      "tree": "0e00fe9c5bb163beb265af57fee8fdf7c24aff37",
+      "parent": "a1c22edd5d4cae5420cfeff0ecc98998aed9a64c",
+      "path": "src/frontend/handshake_native/tests/test_notes_end_to_end.rs",
+      "blob": "67235fef0e7c9cdba0a007080235171b4531eeb7",
+      "patch_sha256": "d56e82ef5801531bdbfc31b0c947a70247f2a543536a6d1697cd19ad46468361",
+      "published": false
+    },
+    "scope": "The one managed_surrealdb_mounted_notes_edit_save_reopen test drives the mounted editor's real save action and verifies edited content, version, a durable EventLedger receipt and fresh reopen with the loading gate. The change touches the one expected test file.",
+    "validation": {
+      "proof_records": [
+        {
+          "executor_role": "KERNEL_BUILDER",
+          "kind": "COMPILE_ONLY",
+          "covered_mts": [
+            "MT-099"
+          ],
+          "candidate_commit": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+          "candidate_tree": "0e00fe9c5bb163beb265af57fee8fdf7c24aff37",
+          "target": "x86_64-pc-windows-msvc",
+          "host": "ARM64 Windows",
+          "cwd": "src/frontend/handshake_native",
+          "argv": [
+            "cargo",
+            "check",
+            "--locked",
+            "--offline",
+            "-j",
+            "1",
+            "-p",
+            "handshake-native",
+            "--features",
+            "integration",
+            "--test",
+            "test_notes_end_to_end"
+          ],
+          "target_owner": "MT-215/gui-agent/target",
+          "artifact_path": "MT-215/gui-agent/mt099-notes-ck01-20261129",
+          "elapsed_seconds_cargo_reported": 34.68,
+          "exit": 0,
+          "executed_runtime_cases": 0,
+          "log_sha256": "c6ffe863cb33f5ac781881059d7fa0ea15443ae0a168c6127c08cda33556c49a",
+          "result_sha256": "f26aa24a892ceb70be2328cb39e57827c35124cf77455aec1c5cfadc6ef6e967",
+          "same_before_after_sha256": "5c6ab6724185ed8098441893715e86535fb592b46f499668f734c17a26abda35",
+          "profile_sha256": "1ed21d77c72aee26934b43addb1d22d60e4d15096d5f9f52231869d593e83198",
+          "release_sha256": "1e45f5baab4016e2d8703f29c329531ac8e8125c43e54de5360867df343fde26"
+        }
+      ]
+    },
+    "proof_limits": "No backend or test ran. The private managed Notes test still needs the admitted exact Windows x64 Core executable or its verified source-equivalent immediate Notes-only predecessor, matching UI test binary, and actual isolated embedded SurrealDB. The retained c3a75c0f backend predates production changes in the current ancestry. Native Vulkan adoption and physical x64 proof remain open."
   }
 }
