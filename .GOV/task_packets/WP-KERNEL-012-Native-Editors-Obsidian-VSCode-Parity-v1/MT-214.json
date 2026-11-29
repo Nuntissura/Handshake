@@ -3644,5 +3644,38 @@
     "released_at_utc": "2026-11-28T14:27:09.793694+00:00",
     "quiet": "Private desktop exercised on three GPU commands. No attributed foreground, focus, Z-order or clipboard changes. Clipboard sequence 467 remained constant throughout all six commands. Owned jobs reported zero active processes and scratch restored. Slot and unique wait gone.",
     "disposition": "PT-4 now has all three required repetitions, along with existing zero-time negative and mutation. PT-5 diagnostic remains valid. PT-6 current UIA and three exact consuming static scans passed. This is focused evaluator evidence. No formal MT verdict. Operator-deferred x64 P8 remains pending."
+  },
+  "s7_typed_recorder_adoption_scope_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator, dependency specialist and independent adversarial verification",
+    "status": "AUTHORIZED_FOUR_PATH_PROSPECTIVE_S7_TYPED_RECORDER_ADOPTION",
+    "basis": [
+      "MT-082.json#/typed_recorder_prospective_v2_20261129",
+      "MT-215.json#/native_recorder_source_routing_20261129",
+      "MT-214 S7 and AC214-11"
+    ],
+    "product_source": {
+      "commit": "c3a75c0fb2c8761bc9b0a1baa42c4b51b8fad181",
+      "tree": "012bcfa90486acddbb640d1ae7b6d7bbcca5821a"
+    },
+    "operator_authority": "The session-wide grant authorizes exact staged host-only integration.",
+    "allowed_product_paths": [
+      "src/frontend/handshake_shell/Cargo.lock",
+      "src/frontend/handshake_shell/shell/Cargo.toml",
+      "src/frontend/handshake_shell/shell/src/program.rs",
+      "src/frontend/handshake_shell/shell/tests/shell_program.rs"
+    ],
+    "start_condition": "Prospective patch preparation uses artifact storage while the product inputs are frozen. Actual source application requires released workspace/slot, accepted current MT-082 producer extraction and reread of both fixed source candidates.",
+    "required_behavior": "After consuming the heartbeat port and reclaiming the sole V2 ring writer, use the existing settled/no-failure branch. Construct the existing typed Shutdown event once, append it to the shared host recorder under the typed RAII guard, and keep the same exact inline optional V2 write and real ring_marked result. Leave the guarded block before snapshot or watcher IPC. Preserve one watcher acknowledgement attempt and the local event even when no ring is present. Surface the actual owner's matching local snapshot event through the program's typed report before the owner drops. Preserve the current output line format.",
+    "proof_mapping": {
+      "source": [
+        "shell/src/program.rs:767–800,807–843",
+        "shell/tests/source_scan.rs:606–649,1331–1350",
+        "shell/tests/shell_program.rs:93–145,148–166"
+      ],
+      "required": "Keep the literal writer and scope checks. Extend the existing positive case to compare the complete typed local snapshot event with the sole same-session Shutdown event in the nonce-bound V2 ring. Extend the existing silent-watcher/no-ring case for a local Shutdown event, false ring_marked and one request. Apply existing quiet GPU resource admission, private desktop and same-device checks for the runtime proof."
+    },
+    "standalone_palmistry": "Retain its actual matching signed V2 reader. V2 attachment, wrong-nonce rejection and signed child identity are scoped existing tests. Exact shell event observation by the live standalone process requires the admitted isolated P8 witness with deferred physical x64 retained. An acknowledgement is the control receipt.",
+    "lifecycle_effect": "Scoped follow-on preparation before implementation and proof; no validator verdict."
   }
 }
