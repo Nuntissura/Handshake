@@ -4309,5 +4309,173 @@
       "target_tmp": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\tmp",
       "target_tmp_before": []
     }
+  },
+  "s7_typed_recorder_two_private_vulkan_cases_pass_20261129": {
+    "recorded_at_utc": "2026-11-29T18:23:07.250236+00:00",
+    "status": "S7_TYPED_SHUTDOWN_RECORDER_TWO_EXACT_PRIVATE_VULKAN_CASES_PASS",
+    "basis": [
+      "#/s7_typed_recorder_shell_program_private_console_confirmation_admission_20261129",
+      "#/s7_typed_recorder_two_cpu_source_checks_pass_20261129",
+      "MT-082.json#/typed_recorder_producer_five_private_cases_pass_20261129"
+    ],
+    "review": "Independent GUI evaluator ran the published replay once. Orchestrator re-read the raw case log, native GPU, live retained handles, desktop retirement and release. All disk digests were independently compared with the runtime verdict.",
+    "admission_governance_commit": "d221ab17cc1c4eb673862e5bb210fed0b6d1b8a7",
+    "product_commit": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+    "product_tree": "74c487b7d11095c3823e81c4eec6e6e387bd1381",
+    "architecture": {
+      "native_host_machine": "0xaa64",
+      "observer_process_machine": "0xaa64",
+      "test_pe_machine": "0x8664",
+      "test_pe_format": "PE32+"
+    },
+    "linked_executable": {
+      "sha256": "141900cb7e90af3a79edbe10123917b0bf21f755773426f10c17c2c803398c03",
+      "bytes": 5381120
+    },
+    "validation": {
+      "kind": "EXACT_PREBUILT_PRIVATE_RUNTIME",
+      "runtime_attempts": 1,
+      "cargo_builds": 0,
+      "case_verdicts": {
+        "the_program_runs_drains_marks_the_ring_and_asks_the_watcher_once": "PASS",
+        "a_watcher_that_does_not_answer_is_a_typed_ending_not_a_clean_one": "PASS"
+      },
+      "counts": {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      "outer_exit": 0,
+      "libtest_exit": 0,
+      "libtest_seconds": 2.22
+    },
+    "gpu": {
+      "latest_event": {
+        "Id": 507,
+        "RecordId": 43896,
+        "UTC": "2026-11-27T19:10:30.5045091Z"
+      },
+      "native_gpu_uuid": "43510000-0700-0000-00d6-70000a0300d6",
+      "driver": "DRIVER_ID_QUALCOMM_PROPRIETARY",
+      "summary_seconds": 0.10900000005494803,
+      "at": "2026-11-29T18:23:02.724976+00:00"
+    },
+    "privacy": {
+      "desktop": {
+        "operator_station": "WinSta0",
+        "baseline": [
+          "Default"
+        ],
+        "seen": [
+          "hsk-shell-test-2696-0",
+          "hsk-shell-test-60768-0"
+        ],
+        "after": [
+          "Default"
+        ],
+        "retired": true
+      },
+      "job_accounting": {
+        "active": 0,
+        "total": 4,
+        "terminated": 0
+      },
+      "shell_pids": [
+        2696,
+        57500,
+        60768
+      ],
+      "console_pids": [
+        22676
+      ],
+      "retained_handles_closed": 4,
+      "owned_termination_attempts": [],
+      "quiet_samples": {
+        "before": 8,
+        "runtime": 73,
+        "after": 1
+      },
+      "final_input_readback": "matched",
+      "slot_released": true,
+      "unique_waiter_absent": true,
+      "target_tmp_empty": true
+    },
+    "proofs": {
+      "kernel-power.log": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/kernel-power.log",
+        "sha256": "3f963fc23ef4ec9266ba14a8589bf95419c338d25fe3a4ff1d2836745d5d36f2"
+      },
+      "vulkan-summary.log": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/vulkan-summary.log",
+        "sha256": "d85066cdcaa80fe8a7e606584bd9df7bcefde1681b45b8dae5d780b85bce7819"
+      },
+      "gpu-gate.json": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/gpu-gate.json",
+        "sha256": "65caaab64713cf917688136a20c11e1599a51d0ef26dbb3f0ac3ecb28f04c0e1"
+      },
+      "nextest.stdout": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/nextest.stdout",
+        "sha256": "f9628469009100be0b2357259ef35dddadbd35642cfd8ff509c4f87db798b429"
+      },
+      "nextest.stderr": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/nextest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "operator-samples.jsonl": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/operator-samples.jsonl",
+        "sha256": "2a51af88a13a0280ecd04df61dc70a7c2ac638f4f66fbc09d0c801abe7af05ba"
+      },
+      "operator-z-order-changes.jsonl": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/operator-z-order-changes.jsonl",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/job-retained-handles.jsonl",
+        "sha256": "56b5bc1a8551aae043e36dcff864d6e358297f63dd00de6134398dab6874410d"
+      },
+      "runtime-result.json": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/runtime-result.json",
+        "sha256": "5f07bf61da69391619527aa4f4e8e955d57acc9f15014dc83590de709e55cc84"
+      },
+      "runtime-command.json": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/runtime-command.json",
+        "sha256": "005d4c97444bf69a41bf59a3b38463add0de1ce7489f69495f9bb762faf582ff"
+      },
+      "shell-private-desktops.json": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/shell-private-desktops.json",
+        "sha256": "98bb2e8bf4d011aaa2e252a5b81b8b59f928cb620fc1660afe03cd9bc149b695"
+      },
+      "runtime-process.json": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/runtime-process.json",
+        "sha256": "1e66bb8f74211825422f59e2c12284d0582b6f6539b0c136de9db7885be95c68"
+      },
+      "job-attribution.jsonl": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/job-attribution.jsonl",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "nextest-exit.json": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/nextest-exit.json",
+        "sha256": "3dd0f8424a8eaf57914837112f2380f425d50e7a3e6219225f8be41fbc4ac430"
+      },
+      "admission-record.json": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/admission-record.json",
+        "sha256": "7415d4658823862f81f2b3e067b27b303a8979ce95aeb99ce1c432828cf0e432"
+      },
+      "runtime-admission.json": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime-admission.json",
+        "sha256": "fc4e86000174692d36fe055bf4ac61b4eea8178e9bf8463f138ba819d3641668"
+      },
+      "owned-runtime-release.json": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/owned-runtime-release.json",
+        "sha256": "f2f1ee3512c1b3edb7d96b7c0e9e17d2bdc3c5a04138568dcb49c66cbf293118"
+      },
+      "s7-shell-program-verdict.json": {
+        "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/s7-shell-program-verdict.json",
+        "sha256": "4d6290be60b17320ff317100319e65822799f9e2c77903462b8b135ef16c9b5c"
+      }
+    },
+    "disposition": "The typed shutdown recorder adopter has focused CPU and live fixture evidence for quiet drain with one watcher acknowledgement and a typed watcher timeout. Standalone Palmistry P8/P8b, physical Windows x64 and the independent formal WP verdict remain pending. MT-214 lifecycle remains READY for its remaining work."
   }
 }
