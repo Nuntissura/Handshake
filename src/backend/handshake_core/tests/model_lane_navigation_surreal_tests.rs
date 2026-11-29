@@ -26,8 +26,8 @@ async fn all_eight_navigation_surfaces_replay_after_same_namespace_restart() {
         .await
         .expect("allocate navigation scope");
     let storage = isolated.storage().clone();
-    let fixture = NavigationFixture::create(&storage, "navigation").await;
-    let posture = fixture.posture("navigation").await;
+    let fixture = NavigationFixture::create(&storage, "navigation", None).await;
+    let posture = fixture.posture("navigation", None).await;
     let message = fixture.create.run(fixture.store.record_message(posture.message.clone())).await.expect("record message");
     fixture.context("navigation", &posture, &message).await;
     let NavigationFixture { account, scope, lifecycle, store, create, read, nav, document_update,
@@ -105,12 +105,13 @@ async fn all_eight_navigation_surfaces_replay_after_same_namespace_restart() {
 
 #[tokio::test]
 async fn navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field() {
+    let observer = ledger_put_observer::Observer::start();
     let mut isolated = IsolatedSurrealTestStore::create()
         .await
         .expect("allocate navigation denial scope");
     let storage = isolated.storage().clone();
-    let fixture = NavigationFixture::create(&storage, "navigation-denial").await;
-    let posture = fixture.posture("navigation-denial").await;
+    let fixture = NavigationFixture::create(&storage, "navigation-denial", observer.as_ref()).await;
+    let posture = fixture.posture("navigation-denial", observer.as_ref()).await;
     let message = fixture.create.run(fixture.store.record_message(posture.message.clone())).await.expect("record message");
     let NavigationFixture { account, scope, lifecycle, store: owner, create, read, nav, document_update,
         document_id: _, model_id: _, catalog } = fixture;
@@ -260,7 +261,11 @@ struct NavigationFixture {
     document_id: String, model_id: String, catalog: std::sync::Arc<handshake_core::model_runtime::ModelCatalog>,
 }
 impl NavigationFixture {
-    async fn create(storage: &SurrealStorage, label: &str) -> Self {
+    async fn create(
+        storage: &SurrealStorage,
+        label: &str,
+        observer: Option<&ledger_put_observer::Observer>,
+    ) -> Self {
         bootstrap_production_schemas(storage).await.expect("bootstrap canonical navigation producers");
         let mut account = account_session_support::AccountFixture::install(storage).await;
         account.owner = account_session_support::OwnerSession::provision_with_capabilities(storage,
@@ -286,7 +291,12 @@ impl NavigationFixture {
                 "content_json": {"type": "doc", "content": []}})).send().await.expect("real authenticated document producer");
         let status = response.status(); let body: serde_json::Value = response.json().await.expect("canonical document response");
         server.abort(); let _ = server.await;
-        assert_eq!(status, reqwest::StatusCode::OK, "document producer: {body}");
+        if let Some(observer) = observer {
+            assert_eq!(status, reqwest::StatusCode::OK, "document producer failed");
+            observer.document_receipt(body["save_receipt_event_id"].as_str());
+        } else {
+            assert_eq!(status, reqwest::StatusCode::OK, "document producer: {body}");
+        }
         assert_eq!(
             body.get("created").and_then(serde_json::Value::as_bool),
             Some(true),
@@ -331,14 +341,23 @@ impl NavigationFixture {
         bootstrap_production_schemas(storage).await.expect("administratively reconcile exact actual fixture metadata");
         Self { account, scope, lifecycle, store, create, read, nav, document_update, document_id, model_id, catalog }
     }
-    async fn posture(&self, label: &str) -> SurrealAdmissibleCrdtPosture {
+    async fn posture(
+        &self,
+        label: &str,
+        observer: Option<&ledger_put_observer::Observer>,
+    ) -> SurrealAdmissibleCrdtPosture {
         // Draft producer input: only its known canonical run/locus/session identity
         // participates in the production context-ID derivation before record_run.
         let draft = navigation_handoff_draft(label);
         let context_id = lane::model_lane_context_bundle_id_for_handoff(&draft).expect("production context identity before run creation");
-        let mut posture = build_surreal_admissible_crdt_posture_authenticated_with_context(&self.store,
+        let result = build_surreal_admissible_crdt_posture_authenticated_with_context(&self.store,
             self.scope.workspace.as_ref().expect("workspace").as_str(), label, &self.model_id, &self.document_id,
-            &self.create, &self.document_update, &context_id).await.expect("actual authenticated CRDT producer chain");
+            &self.create, &self.document_update, &context_id).await;
+        if let Some(observer) = observer {
+            observer.report(result.as_ref().err());
+            assert!(result.is_ok(), "actual authenticated CRDT producer chain failed in G02 observation");
+        }
+        let mut posture = result.expect("actual authenticated CRDT producer chain");
         use sha2::{Digest, Sha256};
         let payload = json!({"schema_id": "hsk.model_lane_context_payload@1", "message_id": posture.message.message_id, "summary": posture.message.summary});
         posture.message.payload_sha256 = hex::encode(Sha256::digest(handshake_storage_support::canonical_json::canonical_json_bytes(&payload)));
@@ -374,6 +393,179 @@ impl NavigationFixture {
         self.create.run(self.store.record_context_bundle_handoff(input)).await.expect("actual authorized canonical handoff producer");
     }
 }
+
+mod ledger_put_observer {
+    use super::lane::ModelLaneError;
+    use handshake_core::storage::surreal::SurrealStorageError;
+    use sha2::{Digest, Sha256};
+    use std::sync::{Arc, Mutex};
+    use tracing::field::{Field, Visit};
+    use tracing::span::Attributes;
+    use tracing::Subscriber;
+    use tracing_subscriber::layer::{Context, SubscriberExt};
+    use tracing_subscriber::Layer;
+
+    type Fingerprint = [u8; 32];
+
+    #[derive(Default)]
+    struct Capture {
+        puts: Vec<(Fingerprint, Fingerprint)>,
+        receipt: Option<Fingerprint>,
+        incomplete: bool,
+    }
+
+    #[derive(Default)]
+    pub(super) struct Observer(Arc<Mutex<Capture>>);
+
+    impl Observer {
+        pub(super) fn start() -> Option<Self> {
+            if !matches!(
+                std::env::var("HSK_R172_G02_LEDGER_PUT_OBSERVE").as_deref(),
+                Ok("1")
+            ) {
+                return None;
+            }
+            let observer = Self::default();
+            let layer = PutLayer(Arc::clone(&observer.0)).with_filter(
+                tracing_subscriber::filter::filter_fn(|meta| {
+                    meta.is_span()
+                        && meta.target() == "surrealdb::core::kvs::api"
+                        && meta.name() == "put"
+                }),
+            );
+            let subscriber = tracing_subscriber::registry().with(layer);
+            if tracing::subscriber::set_global_default(subscriber).is_err() {
+                observer.report(None);
+                panic!("G02 ledger put observer could not subscribe");
+            }
+            Some(observer)
+        }
+
+        pub(super) fn document_receipt(&self, receipt: Option<&str>) {
+            self.0.lock().expect("G02 capture lock").receipt =
+                receipt.filter(|id| !id.is_empty()).map(fingerprint);
+        }
+
+        pub(super) fn report(&self, error: Option<&ModelLaneError>) {
+            let event = error.and_then(pointer_event);
+            let capture = self.0.lock().expect("G02 capture lock");
+            let mut controls = capture
+                .puts
+                .iter()
+                .filter(|(_, id)| Some(*id) == capture.receipt);
+            let scope = controls
+                .next()
+                .filter(|_| controls.next().is_none())
+                .map(|(scope, _)| *scope);
+            let control_ok = !capture.incomplete && scope.is_some();
+            let attempt_seen = control_ok
+                && scope
+                    .zip(event)
+                    .is_some_and(|entry| capture.puts.contains(&entry));
+            eprintln!(
+                "r172_g02_ledger_put_observation observer_control_ok={control_ok} exact_failing_ledger_put_attempt_seen={attempt_seen} expected_pointer_error={}",
+                event.is_some()
+            );
+        }
+    }
+
+    struct PutLayer(Arc<Mutex<Capture>>);
+
+    impl<S: Subscriber> Layer<S> for PutLayer {
+        fn on_new_span(&self, attrs: &Attributes<'_>, _: &tracing::Id, _: Context<'_, S>) {
+            // RocksDB creates this span before polling the write future.
+            attrs.record(&mut PutKey(&self.0));
+        }
+    }
+
+    struct PutKey<'a>(&'a Mutex<Capture>);
+
+    impl Visit for PutKey<'_> {
+        fn record_debug(&mut self, _: &Field, _: &dyn std::fmt::Debug) {}
+
+        fn record_str(&mut self, field: &Field, key: &str) {
+            if field.name() != "key" || !key.contains(r"*kernel_event_ledger\x00*\x03") {
+                return;
+            }
+            let mut capture = self.0.lock().expect("G02 capture lock");
+            match record_key(key) {
+                Some(entry) if capture.puts.contains(&entry) => {}
+                Some(entry) if capture.puts.len() < 128 => capture.puts.push(entry),
+                _ => capture.incomplete = true,
+            }
+        }
+    }
+
+    fn record_key(key: &str) -> Option<(Fingerprint, Fingerprint)> {
+        if key.len() > 512 {
+            return None;
+        }
+        let mut escaped = key.bytes();
+        let mut bytes = Vec::with_capacity(key.len());
+        while let Some(byte) = escaped.next() {
+            let byte = if byte == b'\\' {
+                match escaped.next()? {
+                    b'x' => {
+                        let mut decoded = [0];
+                        hex::decode_to_slice([escaped.next()?, escaped.next()?], &mut decoded)
+                            .ok()?;
+                        decoded[0]
+                    }
+                    b'n' => b'\n',
+                    b'r' => b'\r',
+                    b't' => b'\t',
+                    escaped @ (b'\\' | b'\'' | b'"') => escaped,
+                    _ => return None,
+                }
+            } else {
+                byte
+            };
+            bytes.push(byte);
+        }
+        let scope = bytes.get(..11)?;
+        if !scope.starts_with(b"/*") || scope[6] != b'*' {
+            return None;
+        }
+        let id = bytes[11..]
+            .strip_prefix(b"*kernel_event_ledger\0*\x03")?
+            .strip_suffix(b"\0")?;
+        if id.is_empty() || id.contains(&0) {
+            return None;
+        }
+        Some((Sha256::digest(scope).into(), Sha256::digest(id).into()))
+    }
+
+    fn pointer_event(error: &ModelLaneError) -> Option<Fingerprint> {
+        let ModelLaneError::Surreal(SurrealStorageError::Database(error)) = error else {
+            return None;
+        };
+        if !error.is_internal() {
+            return None;
+        }
+        let (event, authority) = error
+            .message()
+            .strip_prefix("Found kernel_event_ledger:`")?
+            .split_once(
+                "` for field `event_ledger_event_id`, with record `model_lane_authority:",
+            )?;
+        let authority =
+            authority.strip_suffix("`, but field must conform to: record::exists($value)")?;
+        let authority = authority
+            .strip_prefix('`')
+            .and_then(|id| id.strip_suffix('`'))
+            .unwrap_or(authority);
+        if authority.len() != 64 || !authority.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        uuid::Uuid::parse_str(event.strip_prefix("evt-model-lane-")?).ok()?;
+        Some(fingerprint(event))
+    }
+
+    fn fingerprint(id: &str) -> Fingerprint {
+        Sha256::digest(id.as_bytes()).into()
+    }
+}
+
 fn navigation_request(account: &account_session_support::AccountFixture, kind: ResourceKind, id: &str, action: ResourceAction, capability: &str) -> AuthorizationRequest {
     use sha2::{Digest, Sha256};
     AuthorizationRequest { session_token: account.session_token.clone(), channel_binding_hash: Some(hex::encode(Sha256::digest(account.channel_binding_token.as_bytes()))),
