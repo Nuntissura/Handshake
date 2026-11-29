@@ -4070,5 +4070,52 @@
     ],
     "slot_owner": "mt214-s7-shell-program-link-01",
     "unique_wait_file": ".build-slot-wait-mt214-s7-shell-program-link-01"
+  },
+  "s7_typed_recorder_shell_program_link_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "status": "S7_EXACT_SHELL_PROGRAM_WINDOWS_X64_TEST_PE_LINKED",
+    "basis": "#/s7_typed_recorder_shell_program_link_admission_20261129",
+    "candidate": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+    "tree": "74c487b7d11095c3823e81c4eec6e6e387bd1381",
+    "windows_target": "x86_64-pc-windows-msvc",
+    "windows_host": "ARM64",
+    "test_binary": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\deps\\shell_program-c7e5d048d4a38dc8.exe",
+      "sha256": "141900cb7e90af3a79edbe10123917b0bf21f755773426f10c17c2c803398c03",
+      "bytes": 5381120,
+      "pe_machine": "0x8664",
+      "cargo_fresh": false
+    },
+    "exact_cases": [
+      "the_program_runs_drains_marks_the_ring_and_asks_the_watcher_once",
+      "a_watcher_that_does_not_answer_is_a_typed_ending_not_a_clean_one"
+    ],
+    "linked_test_target": "shell_program",
+    "cargo_exit": 0,
+    "duration_cargo_seconds": 1.62,
+    "runtime_cases": 0,
+    "proofs": {
+      "link": {
+        "path": "MT-214/gui-agent/s7-shell-program-link-01/shell-program-link-proof.json",
+        "sha256": "9a2f4837958f03bb791b5e3d448831670332d4f9d08dfe9e588dd14a7d5de0f7"
+      },
+      "release": {
+        "path": "MT-214/gui-agent/s7-shell-program-link-01/slot-released.json",
+        "sha256": "0c3c5be10a3d18beb00965e39086faf488debaaaaefd30c718b96dccd851ce52"
+      },
+      "cargo_json": {
+        "path": "MT-214/gui-agent/s7-shell-program-link-01/stdout.log",
+        "sha256": "d7a4d2413c3d9475fdc9eaa52237372e880f4529d3668fec3741124034a9fbc5"
+      },
+      "stderr": {
+        "path": "MT-214/gui-agent/s7-shell-program-link-01/stderr.log",
+        "sha256": "b6cecbce54f97071d2be4ec7223a32f2c883c1314d09231853aa8197bac9f76b"
+      },
+      "source_before_after": {
+        "path": "MT-214/gui-agent/s7-shell-program-link-01/before.json",
+        "sha256": "7871897a34da11ee6b3001fed1a6bb93d4b07b3bd018345035a28f6b4a07b37d"
+      }
+    },
+    "disposition": "The build owner has released the warm target. Independently reserve its exact compiled target/tmp path for private, prebuilt, two-case runtime after fresh Handoff GPU admission and protected operator-state sampling. Physical x64 and standalone P8 remain deferred."
   }
 }
