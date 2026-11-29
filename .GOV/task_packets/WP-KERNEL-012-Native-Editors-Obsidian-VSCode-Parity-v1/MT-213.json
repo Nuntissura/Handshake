@@ -887,5 +887,41 @@
     "receipt": "Expose shell-gate --receipt <path> and judge a real headless invocation. Report native machine architecture separately from toolchain/build architecture and only package identifiers supported by the current lock or source. The eleven acceptance case statuses remain NOT_RUN. Invalid invocation or write must fail. Named feature checks remain with their later S10 scope.",
     "proof": "For the S1 static proof, independently bind successful locked x64 cargo tree normal dependency output to the exact candidate manifest and lock, target and exit. Reject absent, empty, malformed, wrong-root and banned-transitive closure input. Retain the contract's API source scan and exact implementer compile with matching before/after input digest.",
     "limits": "S1 can prove the standalone static and receipt surfaces only. The integrated AC213-1 and operator-deferred real x64 desktop proof remain unexecuted. No source edits or product tests for this record."
+  },
+  "s1_writer_and_build_admission_20261129": {
+    "recorded_by": "ORCHESTRATOR (Codex), dependency checker and separate adversarial readback",
+    "recorded_on": "2026-11-29",
+    "basis": [
+      "#/execution/implementation_steps/0",
+      "#/operator_s1_manual_scope_20261128",
+      "#/s1_narrow_build_and_receipt_decision_20261128",
+      "WP-KERNEL-012 handoff build target assignments",
+      "CX-EXEC-007",
+      "KB-OUT-008"
+    ],
+    "admitted_scope": "MT-213 S1 only. One writer coordinates with the GUI lane. Work starts after clean G02 release while R172-19's specialists perform read-only triage. No overlapping product writer.",
+    "assigned_actor": "/root/mt213_s1_shell_gate_coder",
+    "baseline": "9afe5ed4590c7395f1284100bb99c5e364c27281",
+    "paths": [
+      "src/frontend/handshake_shell_gate/Cargo.toml",
+      "src/frontend/handshake_shell_gate/Cargo.lock",
+      "src/frontend/handshake_shell_gate/src/**",
+      "src/frontend/handshake_shell_gate/tests/**",
+      "src/frontend/handshake_shell_gate/README.md",
+      "src/backend/handshake_core/src/user_manual/seed.rs",
+      "src/backend/handshake_core/src/user_manual/mod.rs"
+    ],
+    "writer": {
+      "target": "Handshake_Artifacts/WP-KERNEL-012/MT-214/gui-agent/target",
+      "marker": ".build-slot-wait-mt213-s1-writer-01",
+      "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-213/s1-writer-20261129",
+      "proof": "An offline generate-lockfile source preparation may run under the same slot protocol if needed, no compilation. Make one exact local commit before any build. While clean except .gameplan-active, run locked, offline x64 normal dependency closure inspection and the single exact MT-213 cargo check --tests with pinned toolchain, one job, line tables, no rustc incremental and bounded resources. The orchestrator publishes that exact tree normally after verification."
+    },
+    "evaluator": {
+      "target": "Handshake_Artifacts/WP-KERNEL-012/MT-214/eval-agent/target",
+      "marker": ".build-slot-wait-mt213-s1-headless-eval-01",
+      "proof": "Independently freeze the pushed candidate, compile the one standalone executable and verify the documented shell-gate --receipt invocation against an owned path. Verify separate native/build architecture, package identifiers, eleven NOT_RUN values, static closure and same-commit manual update. No release build, GPU, UI, integration or real x64 desktop proof for S1."
+    },
+    "isolation": "Targets independently inspected as ordinary directories. Record the named GUI assignments and proof inputs. The backend MT-174 grant does not transfer. Own MT-213 logs/TMP/receipts, exact remote/artifact re-read, exclusive slot and compiler census."
   }
 }
