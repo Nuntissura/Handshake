@@ -3932,5 +3932,56 @@
       "sha256": "a974ab0cc35118a5e825b4f8af8f131360c92ca4de11d87293f0d08368123d2a",
       "decision": "Keep the same serialism, five 60-second periods and JUnit. The shell-only test target does not consume the native app's backend-fixture override. Preserve this phase and use a fresh admission with the same two exact cases."
     }
+  },
+  "s7_typed_recorder_two_cpu_source_checks_confirmation_admission_20261129": {
+    "candidate": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+    "tree": "74c487b7d11095c3823e81c4eec6e6e387bd1381",
+    "target": "x86_64-pc-windows-msvc",
+    "basis": "#/s7_typed_recorder_adopter_compile_published_20261129",
+    "scope": "exact-two-cpu-source-checks",
+    "case_count": 2,
+    "cases": [
+      "the_watcher_is_asked_only_inside_the_settled_check_after_the_ring_marker",
+      "no_window_library_or_graphics_binding_in_the_crates_code"
+    ],
+    "launcher": "MT-214/gui-agent/s7-recorder-source-scan-02/run_source_scan.py",
+    "launcher_sha256": "126ac41e28155e7b393d00aec99680c139bed1174fdbc02e25c927f38bbf97ca",
+    "driver_sha256": "77fd78156d96b511653792c2e2595126a16e622ee52c566ba3bef207ee3dae98",
+    "nextest_sha256": "124cf1963c7c4c43cfc698e17daf441eb8ab8e160c053d83ebe2d40e82834f4c",
+    "base_compiler_profile_sha256": "5e1b95d9abad3ee3e10f1389033c5c5b8b94d1130cf419418674b94c7ea4ed8f",
+    "tool_sha256": {
+      "cargo.exe": "ddfbad20b31b918d3439d070945ec59bbfe037a6ec0ab5b584459e69c8b37d1b",
+      "rustc.exe": "cf79cfd77b0a144c56a0a6af6bf10bcdf095a73718cd4bf2b9d4fe2d2cbded55",
+      "cl.exe": "71b5252c224dc8729b7db863dde63ecff9d873a430799c51a6e371adb9015fa8",
+      "link.exe": "9ddb99a5b2f6739701585a1c3228315b3180093814fd54c9d2d7b82a55f2134e",
+      "rc.exe": "49cb21bf37cbcb6b4212b002d31bbc5b33a50cee0dd2fdfb1b7b6814ee62b5f5"
+    },
+    "versioned_shell_config_sha256": "a974ab0cc35118a5e825b4f8af8f131360c92ca4de11d87293f0d08368123d2a",
+    "phase_config_sha256": "26b977c2011b3b0045b372a8d8ae23dbc62ee2f3beb2c54d985bd6006fd9c8e2",
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_shell",
+    "cargo_target_dir": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target",
+    "argv": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\gov-runtime\\tools\\cargo-nextest\\0.9.146\\cargo-nextest.exe",
+      "nextest",
+      "run",
+      "--config-file",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\s7-recorder-source-scan-02\\shell-nextest.toml",
+      "--profile",
+      "default",
+      "--locked",
+      "--offline",
+      "--build-jobs",
+      "1",
+      "-p",
+      "handshake_shell",
+      "--test",
+      "source_scan",
+      "-E",
+      "binary_id(=handshake_shell::source_scan) & (test(=the_watcher_is_asked_only_inside_the_settled_check_after_the_ring_marker) | test(=no_window_library_or_graphics_binding_in_the_crates_code))",
+      "--no-fail-fast"
+    ],
+    "slot_owner": "mt214-s7-recorder-source-scan-02",
+    "unique_wait_file": ".build-slot-wait-mt214-s7-recorder-source-scan-02",
+    "junit": "MT-214/gui-agent/s7-recorder-source-scan-02/nextest/default/junit.xml"
   }
 }
