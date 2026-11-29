@@ -892,5 +892,31 @@
       "The artifact now requires Cargo and Nextest metadata to agree with the native package, five exact build targets and output path; verified config fingerprints guard runner settings and the final JUnit path stays within the named phase."
     ],
     "still_required": "At admission, rebind and independently verify the authentic committed transition and profile at the same fixed export. The old helper/measurement stamps c993662d, while 8e578ef49 adds only three backend navigation test changes to that pin. Prewarm separately and measure actual native relinks only in the admitted idle window. Use the authorized outer disk guard, frozen launch input and exact readback of 93 raw JUnit cases. No native test, export write, GUI, slot or runtime was executed during this preparation. Real x64 proof remains pending."
+  },
+  "pre_s1_ba7b_warm_measurement_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), native dependency specialist and independent wrapper checker",
+    "basis": [
+      "#/pre_s1_genuine_warm_baseline_routing_20261128",
+      "#/pre_s1_private_runtime_routing_20261129",
+      "MT-213.json#/s4_canonical_asset_prerequisite_readback_20261129"
+    ],
+    "status": "ADMITTED_PROOF_ONLY",
+    "candidate": "ba7b040e9ec9180fc86af27874aa287ac88d493e",
+    "candidate_tree": "6307c1d985c4cfb1bcc3c6d224237d8069c97f8d",
+    "warmup": "4f75baac636264b18bef8173ec5ba5382e584bb7",
+    "warmup_tree": "56462084bdc47f1373f06e75a40324d72d1314c5",
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-218/gui-baseline-current-prep-20261129",
+    "digests": {
+      "export-current.py": "ca0f3790f455b613b11fb9da16f7985acf4e6c4a4b3e1643bbe206d18e97e8ae",
+      "measurement.json": "d1ec6e5cca6663bc61e683c4e47b922db6ef606e4261fc7b7292738cc38b37f0",
+      "source-readback.json": "451ad6baf41849fe8db2f1d18a420b0cfd30b9f211f55f53575d80626c58ba12",
+      "measure-warm-baseline.py": "0ce821344a8c2c2b35f241215f752a3b2139155a0d3ab6158581c55f893cda63"
+    },
+    "source_readback": "Canonical direct product pin current; 15 byte-identical native dependency manifests, eight native subject hashes checked, exact release transition 13 adds plus 55 modifications, no deletion. Only the Palmistry launcher source and dedicated integration file change inside the native closure. This is an authentic warm workload and does not by itself prove layout isolation.",
+    "decision": "Use the exact fixed MT-215/eval-agent exporter and target under one admitted owner slot. Prime the genuine old source using the five selected native binaries as a compile-only warmup, then refresh the exact committed differences to the current candidate at the same path and compiler profile. Observe real relinks only during the measured candidate compile, actual compile crate list and timing, X64 PE identities and host device architecture. No runtime case in this admission. Existing exact 93-case baseline remains required in a separately pinned private runtime, with no duplicate compilation and actual fresh evidence of job drain. No product edit, S1 start, Studio release or physical x64 desktop claim.",
+    "assigned_actor": "/root/mt218_warm_baseline_run",
+    "slot_marker": ".build-slot-wait-mt218-pre-s1-eval-01",
+    "run_name": "mt218-pre-s1-ba7b"
   }
 }
