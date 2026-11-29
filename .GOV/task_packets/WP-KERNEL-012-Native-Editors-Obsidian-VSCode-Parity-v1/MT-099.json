@@ -1558,5 +1558,24 @@
         "sha256": "f07f309c281de5aaf83cc87b908f3b7fcaca8c4819dabccc48e339365f837d11"
       }
     }
+  },
+  "mounted_notes_private_startup_dependency_decision_20261129": {
+    "recorded_on": "2026-11-29",
+    "status": "MANAGED_NOTES_RUNTIME_EVIDENCE_OPEN_AT_PRIVATE_STARTUP_DEPENDENCY",
+    "basis": "#/mounted_notes_activation_private_runtime_infrastructure_20261129",
+    "candidate": "28507ac156f3e7adcd4baf12e8d59d445aa2f537",
+    "decided_by": "Orchestrator, managed Notes runtime specialist and independent adversarial reviewer",
+    "evidence": {
+      "runtime_abort_record": "MT-099/mounted-notes-surreal-20261129/notes-activation-private-runtime-infrastructure-record.json",
+      "sha256": "ebc867756d8a8b9dbaf14d72d950e6f004f3f25d47b13319b72f62acab306754"
+    },
+    "decision": "Preserve the private monitor, both consumed runtime phases, and the scoped published activation fix. Current proof requires a fresh owned managed Core on the private desktop. Production startup recovery eagerly probes System32 WSL during the required activation, and no supported existing selector avoids it. A distinct isolated non-launching fixture would need backend authority outside this MT's allowed paths. Retain the exact managed persistence proof as open and continue the independent typed diagnostics product work.",
+    "reviewed_alternatives": [
+      "Source-proven current create/open integration route uses the same probing managed backend and does not exercise save/reopen.",
+      "Offline mounted Notes round-trip exercises the client and mock; it cannot demonstrate real Persist and EventLedger receipt.",
+      "Allowing WSL in the host process monitor would not account for the subprocesses started in a WSL guest.",
+      "The existing non-probing registry is used by process-ledger fixtures and no admitted managed Core entrypoint selects it. MT-099 forbids source changes under src/backend."
+    ],
+    "remaining": "A separately admitted provisioned private managed backend or scoped backend proof support must preserve normal Notes auth, actual SurrealDB, the durable save receipt and a fresh reopen. Full startup and physical Windows x64 proofs are distinct."
   }
 }
