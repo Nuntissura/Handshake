@@ -4503,5 +4503,43 @@
     ],
     "decision": "Apply just the existing MT-214 private test scaffold after the held backend candidate is released. It adds one ignored P8b case using the unchanged signed watcher and updates the source scan from three to four private program call sites. Other two default cases and separate P8a/P8c binary stay separate. Use the same x64 scope check for shell_program and source_scan with no GUI launch.",
     "followup": "A separately scoped MT-090 watcher receipt remains necessary to identify the event read by the standalone child. It must bind actual opened files to the proof directory and validate ordinary event reserved bytes. Existing signature and launcher rules, formal P8 and the operator-deferred physical Windows x64 proof remain pending."
+  },
+  "s7_p8b_three_path_shell_scaffold_compile_admission_20261129": {
+    "status": "THREE_PATH_P8B_SCAFFOLD_X64_COMPILE_ADMITTED",
+    "basis": "#/s7_p8b_three_path_shell_scaffold_scope_20261129",
+    "candidate": "b1c4a6ca6854aa4131e9b886794e4a69d3f21236",
+    "parent": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+    "tree": "637dc3cd6e1763c998e3ea4f902971d9f62f3df2",
+    "blobs": {
+      "src/frontend/handshake_shell/shell/tests/palmistry_live_support/mod.rs": "da28c49b9d2c7ff638df7ba5502ca4a0c49f98de",
+      "src/frontend/handshake_shell/shell/tests/shell_program.rs": "b86e57beefdd192e4577d57711fac964601311ab",
+      "src/frontend/handshake_shell/shell/tests/source_scan.rs": "2dfa945b17d6b91905d81d6218718390d761b30f"
+    },
+    "host": "ARM64 Windows",
+    "target": "x86_64-pc-windows-msvc",
+    "command": [
+      "cargo",
+      "check",
+      "--locked",
+      "--offline",
+      "-j",
+      "1",
+      "-p",
+      "handshake_shell",
+      "--test",
+      "shell_program",
+      "--test",
+      "source_scan"
+    ],
+    "target_owner": "MT-214/gui-agent/target",
+    "previous_launcher": "MT-214/gui-agent/s7-typed-recorder-check-20261129/run_check.py",
+    "previous_launcher_sha256": "77fd78156d96b511653792c2e2595126a16e622ee52c566ba3bef207ee3dae98",
+    "existing_profile": "MT-214/gui-agent/pt9env.sh",
+    "existing_profile_sha256": "092ac873d8c3ce2e1bd3c5f65a8d783514086f27f1a86ed0663b2136e7a2a226",
+    "launcher": "MT-214/gui-agent/p8b-scaffold-check-01/run_check.py",
+    "launcher_sha256": "ca1e3c479384a4108149ece0674d683b827d93f4edd75fb90e02371c30023e52",
+    "slot_owner": "mt214-p8b-scaffold-check-01",
+    "wait_file": ".build-slot-wait-mt214-p8b-scaffold-check-01",
+    "bounds": "One locked offline compile-only check of shell_program and source_scan in the established warm GUI target. The ignored P8b test remains runtime-pending."
   }
 }
