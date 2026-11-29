@@ -748,5 +748,91 @@
     "decision": "Retain the AMD64 Palmistry executable produced by the successful Cargo command. Independent readback verified its hash and command-window timestamp along with the frozen sources and retained native binaries. Preserve the wrapper's failed natural drain and the separate owner reconciliation. Rebuilding would add no proof for those inputs.",
     "future_runtime_boundary": "Signed PT-014-A and PT-014-C runtime remains subject to separate admission. An isolated working-directory layout may preserve the same canonical Handshake_Artifacts/handshake-test/wp-kernel-012-mt-094 leaf and use a separate fresh survivor directory if verified in that admission.",
     "disposition": "No test or real watcher was executed by this build. Leave native runtime, GPU, physical x64 and whole MT acceptance pending. Existing lifecycle and historical verdicts remain unchanged."
+  },
+  "pt014_retained_signed_watcher_proof_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), signed-runtime specialist and separate path and input review",
+    "basis": [
+      "#/pt014_retained_watcher_build_result_20261129",
+      "#/pt014_retained_watcher_build_admission_20261129",
+      "#/scope/proof_targets",
+      "MT-092.json#/retained_headless_client_proof_result_20261129",
+      "packet.json#WP012-OPERATOR-TARGETED-FIRST-CADENCE-20261001"
+    ],
+    "candidate": "7ce0891ad40bada686763e2777c5cbfe10b211cf",
+    "tree": "e2f54a566767c0cc1cf2c8672c78dc47fb37cc25",
+    "source_pe_commit": "6439be9d7b71f341049f00a10f341f45ede9924e",
+    "source_pe_tree": "8f867032dae86d26cf77208859d0f284f632c957",
+    "actor": "/root/mt094_signed_iv",
+    "entrypoint_sha256": "c5565eb46330adc778af10a031defeeb9a4c60a95d375c372e4650f7980e9cbc",
+    "test_entrypoint": {
+      "command": "python -I -B WPV-retained-signed-watcher-proof.py",
+      "config_files": [
+        "MT-094.json",
+        "WPV-nextest-native.toml"
+      ]
+    },
+    "assignment": {
+      "role": "INTEGRATION_VALIDATOR",
+      "fresh_for_runtime": true,
+      "evidence_scope": "Supplemental PT-014-A and PT-014-C signed startup and clean shutdown."
+    },
+    "retained_inputs": {
+      "published_watcher_build_result_commit": "db6249ada50897def41fc40f08e3d9877b435cd3",
+      "watcher_build_release_sha256": "6c44b99beeb36bd1fdb5dda47fbe6a62c86e1f801e53e9fa88e65abc88196180",
+      "source_archive_manifest_sha256": "be82626578512957accdee920fa7c1b8f9052ab3f5336453f5eaf331f7ed0156",
+      "source_archive_blob_count": 7879,
+      "candidate_delta_additions": [
+        "src/frontend/handshake_app_state/Cargo.toml",
+        "src/frontend/handshake_app_state/Cargo.lock",
+        "src/frontend/handshake_app_state/motion/Cargo.toml",
+        "src/frontend/handshake_app_state/motion/src/lib.rs"
+      ],
+      "native_input_closure_unchanged": true,
+      "artifact_target": "MT-215/eval-agent/target",
+      "pe_format": "PE32+ AMD64",
+      "signed_native_test": {
+        "path_relative_to_target": "debug/deps/test_palmistry_launch-c5d8797f1fdbc717.exe",
+        "sha256": "78b5a1196db2efdc1799730ff00ce5f22b2d851361cfaabe1c79e5b58892efd2"
+      },
+      "watcher": {
+        "path_relative_to_target": "debug/palmistry.exe",
+        "sha256": "6dab79e208b19302247970e39fe4e8598285e3014ab50908abbeb2d0623c0d44"
+      },
+      "native_nextest_config_sha256": "790f1077eaba5580d2ba8732e0d2ffed8ea1b5dd4badefc2b8da07c6fb0da91f"
+    },
+    "exact_test": {
+      "nextest_filter": "binary_id(=handshake-native::test_palmistry_launch) & test(=signed_current_owned_launch_binds_actual_child_and_retains_clean_shutdown)",
+      "nextest_ignored_selection": [
+        "--run-ignored",
+        "only"
+      ],
+      "expected_selected": 1
+    },
+    "runtime": {
+      "phase": "MT-094/pt014-signed-watcher-20261129",
+      "waiter": ".build-slot-wait-MT094-signed-iv-20261129-j",
+      "entrypoint_working_directory": "Packet directory.",
+      "private_bootstrap_cwd": "MT-094/pt014-signed-watcher-20261129",
+      "nextest_workspace_remap": "MT-094/pt014-signed-watcher-20261129",
+      "canonical_fixture_artifact_dir": "Handshake_Artifacts/handshake-test/wp-kernel-012-mt-094",
+      "canonical_fixture_leaf_state_at_admission": "ABSENT",
+      "phase_state_at_admission": "ABSENT",
+      "slot_state_at_admission": "ABSENT",
+      "survivor_dir_env": {
+        "HANDSHAKE_PALMISTRY_SURVIVOR_DIR": "MT-094/pt014-signed-watcher-20261129/survivors"
+      },
+      "private_temp_dir": "MT-094/pt014-signed-watcher-20261129/runtime/tmp",
+      "environment": "Credential-free sanitized environment with isolated TEMP, TMP and TMPDIR. Use the existing target and its debug/palmistry.exe without a watcher executable override. The private survivor override keeps the old user store outside the test.",
+      "quiet_and_retirement": "Use a fresh owned job and non-input service desktop, passive numeric observations, and exact owned process and desktop retirement. At most two owned headless watcher children are in scope.",
+      "allowed_output": "Only the test's uniquely named artifacts in the canonical fresh fixture leaf, plus its private phase inputs, logs and survivor receipts.",
+      "build": false,
+      "cargo": false,
+      "gpu": false,
+      "normal_app_or_window": false
+    },
+    "cwd_decision": "Use the isolated phase root as the private bootstrap working directory and Nextest workspace remap with the retained native manifest. Its four-up path resolves to the same canonical fixture leaf. This supersedes the earlier suggested real-product CWD for this one runtime.",
+    "preconditions": "Complete independent source review and publish the exact runner and MT admission before dispatch. Verify the published configuration and retained PE hashes and compile-window mtimes. Keep the canonical fixture leaf and phase fresh.",
+    "disposition": "Admission only. No action has run under this admission. The case covers signed startup and clean shutdown. Production crash writer and parent-death behavior, Vulkan, physical x64, the full union and whole MT acceptance remain pending. Preserve the MT lifecycle and prior verdicts."
   }
 }
