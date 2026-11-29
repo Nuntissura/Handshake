@@ -19893,5 +19893,96 @@
       "DISK_PERIOD": 15,
       "LIVE_PERIOD": 1.5
     }
+  },
+  "r172_16_argus_ledger_libtest_link_verified_20261129": {
+    "status": "ARGUS_REPAIRED_CORE_LIBTEST_LINK_AND_IMAGE_VERIFIED",
+    "basis": [
+      "#/r172_16_argus_ledger_libtest_link_admission_20261129",
+      "#/r172_16_argus_ledger_named_compile_published_20261129"
+    ],
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "binary": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\handshake_core-6548016359010512.exe",
+      "bytes": 455919616,
+      "sha256": "26528eed174f2a63251ddd2146979406f10049a6952ddba381d2024d2c3351be",
+      "mtime_ns": 1795984911556888000,
+      "pe_machine": "0x8664",
+      "case_names_found": [
+        "storage::surreal::schema::tests::schema_delta_upgrade_statements_re_emit_every_mt154_delta",
+        "storage::surreal::schema::tests::argus_revision_164_upgrade_preserves_data_and_restarts_current"
+      ]
+    },
+    "eligible_for_exact_prebuilt_replay": true,
+    "link": {
+      "nextest_exit": 0,
+      "cargo_elapsed": "26m53s",
+      "runtime_cases": 0,
+      "outer_exit": 1,
+      "outer_status": "BINARY_RECORDED_DRAIN_INCONCLUSIVE",
+      "natural_drain": false,
+      "scoped_cleanup": {
+        "assigned_count": 1,
+        "members": [
+          {
+            "pid": 4812,
+            "image": "vctip.exe"
+          }
+        ]
+      },
+      "final_job": {
+        "total": 22,
+        "active": 0,
+        "terminated": 0
+      },
+      "slot_released": true,
+      "waiter_absent": true,
+      "inputs_unchanged": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/argus-ledger-libtest-link-01/result.json",
+        "sha256": "92b3b1cd7aaad659224f4b6cfdd3ff0d148fb32afa66e70c9ffeb4c1ecceaed7"
+      },
+      "before.json": {
+        "path": "MT-172/argus-ledger-libtest-link-01/before.json",
+        "sha256": "85ee00551525877724e908a326469d7e73605efe4ce5dc8371408427106d026a"
+      },
+      "after.json": {
+        "path": "MT-172/argus-ledger-libtest-link-01/after.json",
+        "sha256": "85ee00551525877724e908a326469d7e73605efe4ce5dc8371408427106d026a"
+      },
+      "compile-list.stdout": {
+        "path": "MT-172/argus-ledger-libtest-link-01/compile-list.stdout",
+        "sha256": "9d82ed4213af6b89b62b8c94db28f112a1fe446b1a9a552f11e913fc4503df8e"
+      },
+      "compile-list.stderr": {
+        "path": "MT-172/argus-ledger-libtest-link-01/compile-list.stderr",
+        "sha256": "f16cdececfce2fd33ea0dd6619c4cc7b685a7fbc639a12ba7142d2b14748a34d"
+      },
+      "compile-list-command.json": {
+        "path": "MT-172/argus-ledger-libtest-link-01/compile-list-command.json",
+        "sha256": "ae84e5f57c4a24c34a657780738f4fd1e249c219572cc5e2320a7e3e8ffd019b"
+      },
+      "linked-image.json": {
+        "path": "MT-172/argus-ledger-libtest-link-01/linked-image.json",
+        "sha256": "7810a38504119417ac3650f10185819cd2658ca0c0b646d17569283a4f1f95b6"
+      },
+      "prior-images.json": {
+        "path": "MT-172/argus-ledger-libtest-link-01/prior-images.json",
+        "sha256": "a8e04cebf090c2ddf25302df0beb29d8810e908f42a00f694602e13e6b994bd1"
+      },
+      "samples.jsonl": {
+        "path": "MT-172/argus-ledger-libtest-link-01/samples.jsonl",
+        "sha256": "4a6a625163dd59d5d9299bf7c200b6c25ca90d71c6deb54f3be9930cd2634ded"
+      },
+      "slot-released.json": {
+        "path": "MT-172/argus-ledger-libtest-link-01/slot-released.json",
+        "sha256": "defad373d79b045e4af0b919297510adff6037ce4af0513a890e6d620c4aaef7"
+      }
+    },
+    "decision": "Complete hashed child metadata proves the exact corrected Windows x64 libtest image was created within the owned command window. The unchanged source and verified independent old PE copy were reread. The outer drain remains inconclusive because an owned Visual C++ helper outlasted its bound. Final owned and live process census is empty. The linked PE is eligible for a fresh separately admitted exact prebuilt replay with no further Cargo. Structural case first, followed by the affected on-disk case only if it passes."
   }
 }
