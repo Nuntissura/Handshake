@@ -1044,5 +1044,60 @@
         "provenance_sha256": "bed50e028280918bda5000ae9490693420cd57e1be45c95b316de41010ca1b76"
       }
     }
+  },
+  "mounted_notes_private_runtime_red_20261129": {
+    "recorded_on": "2026-11-29",
+    "status": "ONE_MOUNTED_NOTES_CASE_RED_BEFORE_EDIT_SAVE_REOPEN",
+    "basis": "#/mounted_notes_private_runtime_admission_20261129",
+    "evaluator": "mt099_exact_mounted_notes_evaluator",
+    "candidate": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+    "tree": "0e00fe9c5bb163beb265af57fee8fdf7c24aff37",
+    "host": "ARM64 Windows",
+    "test_pe_machine": "0x8664",
+    "case": "managed_surrealdb_mounted_notes_edit_save_reopen",
+    "counts": {
+      "passed": 0,
+      "failed": 1,
+      "filtered": 30
+    },
+    "duration_seconds": 77.403,
+    "nextest_exit": 100,
+    "outer_exit": 125,
+    "first_failure": {
+      "http": 503,
+      "code": "workspace_activation_required",
+      "route": "POST /knowledge/documents",
+      "fixture": "src/frontend/handshake_native/tests/test_notes_end_to_end.rs:851",
+      "assertion": "src/frontend/handshake_native/tests/backend_proof_support/mod.rs:2366"
+    },
+    "remediation": "Use the existing bounded authenticated fixture request for one normal workspace activation before the seed, with an operation UUID and the existing typed acknowledgement parser bound to the same account, principal, session, access space and workspace. Preserve the mounted edit, durable save and fresh reopen assertions. No product implementation change or test retry has been made.",
+    "retirement": "The inner Job drained naturally and the exact private desktop retired. The outer check compared 17 sampled handles with 25 cumulative Job members and retained the slot. A fresh independent process census and the exact inner retirement evidence permitted the orchestrator to release only this stale owner. A later private launcher revision must distinguish sampled handle closure from cumulative Job accounting and preserve the independent retirement and attribution checks.",
+    "proofs": {
+      "junit": {
+        "path": "MT-099/p01/nextest/default/junit.xml",
+        "sha256": "2c274fbd1af6534d0768281a18feedc4006a1a042bc39bfc42cb24cb240a2031"
+      },
+      "test_log": {
+        "path": "MT-099/p01/runtime/nextest.stderr",
+        "sha256": "ac64981dc7ff53fb144697828e91e98593ddd6b9da7eebf4f16e4f9ba7e8a1fc"
+      },
+      "inner_runtime": {
+        "path": "MT-099/p01/runtime/runtime-result.json",
+        "sha256": "20161f5ee063a081e55dfe01f754f09b28563f4819cd0253e533fa301e932d24"
+      },
+      "desktop_retirement": {
+        "path": "MT-099/p01/runtime/desktop-retirement.json",
+        "sha256": "3fd6020ed46f74a47cde2782ab2f62ca52a9e8a67d0ab6e7672e51721a6cc1df"
+      },
+      "outer_runtime": {
+        "path": "MT-099/p01/owned-runtime-release.json",
+        "sha256": "3053afbeb301765856155567a227b0ad3cd71fe2e7e8f0baeef5725c8c272b2d"
+      },
+      "slot_recovery": {
+        "path": "MT-099/mounted-notes-surreal-20261129/native-test-3cd537cc-runtime-slot-recovery.json",
+        "sha256": "2378e02bf6d1e3e837396c5e1ba8a4183f36fa633fda27d5edb3c649e5cefc23"
+      }
+    },
+    "disposition": "The owned Core and embedded SurrealDB started. Notes edit, save and reopen remain unproven; MT-099 is open."
   }
 }

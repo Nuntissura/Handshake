@@ -18758,5 +18758,75 @@
     "preflight_finding": "The first verifier rejected a mistyped retained G02 result hash before slot acquisition or Cargo. Root and Builder independently confirmed the actual artifact digest; the revised launcher corrected only the pin. One compiler invocation ran.",
     "publication_decision": "The Core binary compiled the changed production code. The cancellation, typed recorder, layout and Notes test targets have scoped compile-only evidence. The earlier local hold applied while the repair lacked compile evidence. Apply CX-EXEC-007 and CX-EXEC-012: publish the exact compiled checkpoint through the existing branch by normal fast-forward and require separate independent runtime proof on that pushed candidate. No branch, merge, verdict or runtime admission is created by this record.",
     "retained_boundary": "The current Core, G02 executable and WAL/log are byte-identical before and after this check. Selection contains no G02 test. The previous retained diagnostic remains spent. A new corrected-candidate G02 proof requires its own named admission and normal stack."
+  },
+  "r172_19_ordinary_g02_corrected_live_admission_20261129": {
+    "status": "ONE_ORDINARY_G02_CONFIRMATION_AFTER_RECORDED_SOURCE_REPAIRS",
+    "recorded_on": "2026-11-29",
+    "scope": "ordinary_lanecreate_g02_live",
+    "executor": "independent_evaluator",
+    "basis": [
+      "#/r172_19_ordinary_g02_crdt_document_stack_overflow_20261129",
+      "#/r172_19_g02_crdt_stack_probe_result_20261129",
+      "#/r172_19_g02_crdt_source_repairs_20261129/next_proof",
+      "#/r172_25_named_source_x64_check_result_20261129",
+      "CX-EXEC-003A and CX-VAL-007"
+    ],
+    "candidate": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+    "tree": "0e00fe9c5bb163beb265af57fee8fdf7c24aff37",
+    "test_entrypoint": {
+      "command": "python -I -B WPV-lanecreate-catalog-measure.py --g02-corrected-live",
+      "config_files": [
+        "MT-172.json",
+        "WPV-nextest-core.toml"
+      ]
+    },
+    "nextest_config_sha256": "522fb158b73b5501edd4e8ac5c4a8a38fedfbaedadf1c1cb7a0518fbb95fc262",
+    "case": "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+    "suite": "model_lane_navigation_surreal_tests",
+    "case_count": 1,
+    "target": "x86_64-pc-windows-msvc",
+    "ordinary_stack_bytes": 33554432,
+    "slot": {
+      "owner": "r172-19-g02-corrected-live-01",
+      "wait_file": ".build-slot-wait-r172-19-g02-corrected-live-01",
+      "retained_target": "MT-174/kb-phase02/target",
+      "target_guard_bytes": 209000000000,
+      "free_guard_bytes": 15000000000
+    },
+    "runner": "MT-172/r172-19-navigation-20261128/g02-corrected-live-01/run-g02.py",
+    "artifact_sha256": {
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-confirm-01/run-g02.py": "1ff9adb89e250d574faf8fb156c51125d72d3040fb0bcb6f687e312dd2dd1b76",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-confirm-01/run.log": "1eda2ef9fe6884213a37c45af6b2f0361349b9ae5a2d7020fed33022908a2e85",
+      "MT-172/r172-19-navigation-20261128/g02-runcreate-confirm-01/run-g02.py": "ce9e0d745cf9a5597bd24683ecdf3bdc5b4498500be43af6dd6f0710cc35c3c0",
+      "MT-172/r172-19-navigation-20261128/g02-runcreate-pin-calibration-01/run-pin-calibration.py": "80376956ea5f479318d059af7326dde5a1739d11b804c720cf36e2c12c3563de",
+      "MT-172/r172-19-navigation-20261128/g02-run-input-01/run_focused.py": "3bcfb947880bcbb55d45bad84bae852e8b33f8e604621262c1a30b1efe16fa6d",
+      "MT-172/r172-14-pin-measure-20261128/focused-02/run_stage_measure.py": "5270ee27ff264a7df8849c4a3f0a07fe91375bff71b77968c67588cd37f430fb",
+      "MT-174/kb-phase02/primary-durable-capture-20261021-01/schema166-b-stack32m-host-profile-01.json": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+      "MT-172/r172-19-navigation-20261128/g02-corrected-live-01/run-g02.py": "9f5c284a398b1fe0b2bf2900efe5ecf9e666616c5efcf6a74c0a2f138ecbf559",
+      "MT-172/r172-19-navigation-20261128/g02-corrected-live-01/retained-g02-x64-c3a75c0f.exe": "d696ee5dd2b9438226c60f2c096649b02580527b660b6ba28a92a78e37f831bf",
+      "MT-172/r172-19-navigation-20261128/g02-corrected-live-01/retained-core-x64-3cd537cc.exe": "094aafd6b4f34acc3040e74cea8f7a2967d6305f3a72f2f13cc88259abb16255",
+      "MT-172/r172-19-navigation-20261128/g02-corrected-live-01/retained-executables.json": "801b3f99dcd381781d76b72b0a1a4b4d4231315163675af5b469d434a2add1a1"
+    },
+    "entrypoint_sha256": "2d1af8ce16f658a72fc30635f5caeaa9c1516c67a8c4b8da12b26fe0140dcd7a",
+    "retained_executables": [
+      {
+        "source": "MT-174/kb-phase02/target/debug/deps/model_lane_navigation_surreal_tests-035dd882bfaf04b4.exe",
+        "copy": "MT-172/r172-19-navigation-20261128/g02-corrected-live-01/retained-g02-x64-c3a75c0f.exe",
+        "sha256": "d696ee5dd2b9438226c60f2c096649b02580527b660b6ba28a92a78e37f831bf",
+        "bytes": 219993088
+      },
+      {
+        "source": "MT-174/kb-phase02/target/debug/handshake_core.exe",
+        "copy": "MT-172/r172-19-navigation-20261128/g02-corrected-live-01/retained-core-x64-3cd537cc.exe",
+        "sha256": "094aafd6b4f34acc3040e74cea8f7a2967d6305f3a72f2f13cc88259abb16255",
+        "bytes": 396516864
+      }
+    ],
+    "sequence": "The earlier no-Cargo retained diagnostic is spent. Start this fresh one-case confirmation after the mounted Notes runtime releases the slot. Before linking, compare the exact retained executable copies to their original SHA-256s and leave the previous diagnostic WAL, logs and result in place. Read back the live Core after the run.",
+    "proof_boundary": "Use current published product, locked offline x64 tools and the warm MT-174 cache on ARM64 Windows. A passing verdict requires exactly one matching JUnit case, zero actual Nextest exit, unchanged source snapshots and released slot. Record actual evaluator separately from the inherited template actor label. If any step fails, preserve first failure and distinguish capture wrapper exit from Nextest exit. Other cases, formal acceptance and physical x64 remain open.",
+    "retained_readback": {
+      "path": "MT-172/r172-19-navigation-20261128/g02-corrected-live-01/retained-executables.json",
+      "sha256": "801b3f99dcd381781d76b72b0a1a4b4d4231315163675af5b469d434a2add1a1"
+    }
   }
 }
