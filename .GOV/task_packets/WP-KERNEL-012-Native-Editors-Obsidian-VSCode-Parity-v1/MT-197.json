@@ -1098,5 +1098,73 @@
       "case_verdict": "No successor assertion result. Existing original repro retained. AC197-3 remains open."
     },
     "next_evidence_path": "Do not repeat under identical process attribution inputs. A changed method needs precise Win32 operation/failure attribution and independent process-identity/departure evidence, while continuing to reject unresolved active members and preserving every quiet and ownership check."
+  },
+  "ac197_3_private_process_attribution_diagnosis_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator, Windows process specialist, and independent adversarial review",
+    "basis": [
+      "#/ac197_3_handpick_prototype_focus_20261129",
+      "#/ac197_3_handpick_single_page_proof_result_20261129",
+      "CX-EXEC-003A"
+    ],
+    "failing_assertion": {
+      "source": "WP-KERNEL-012/MT-218/private-runtime-adapter-prep-20261129/run-private-native-nextest.py:500–516,589",
+      "condition": "Each active member of the exact owned job must be attributable. Unknown potentially live members fail closed."
+    },
+    "changed_attempts": [
+      {
+        "run": "MT-197/handpick-focus-eval-20261129/run-04",
+        "changed": "Moved the View menu test to its visible viewport after the original 800px selector error. The runner used a separate context and page per case group.",
+        "browser_samples": 40,
+        "unknown_pid": 54996,
+        "previous_image": "msedge.exe",
+        "signal_proven": false,
+        "verdict": "INCONCLUSIVE"
+      },
+      {
+        "run": "MT-197/handpick-focus-single-page-eval-20261129/run-01",
+        "changed": "Reused one context and page across fresh navigations, with the same checks and no custody changes.",
+        "browser_samples": 42,
+        "unknown_pid": 59432,
+        "previous_image": "msedge.exe",
+        "signal_proven": false,
+        "verdict": "INCONCLUSIVE"
+      }
+    ],
+    "own_process_probe": {
+      "artifact_ref": "WP-KERNEL-012/MT-197/observer-attribution-20261129/probe-owned-retirement.py",
+      "sha256": "34afeef94bd629e4638908f2d172b753b04e8d0494895fbafc39637e9c8add66",
+      "readback": {
+        "pid": 59896,
+        "live": {
+          "same_job": true,
+          "query_image": "python.exe",
+          "zero_time_wait_code": 258
+        },
+        "normally_exited": {
+          "exit_code": 0,
+          "same_job": true,
+          "zero_time_wait_code": 0,
+          "image_query_win32_error": 31,
+          "pid_missing_from_job_list": true
+        },
+        "final_after_owned_handles_closed": {
+          "active_job_processes": 0,
+          "job_pid_list": []
+        }
+      },
+      "limit": "An intentionally controlled headless child demonstrated that the same valid handle can positively signal exit while image query fails. The former Edge process handles were never retained and there is no retrospective proof of their exact exit state or Win32 failure."
+    },
+    "selected_approach": {
+      "hypothesis": "Existing PID sampling conflates an exact owned process object that already exited with a still-live or not-attributable job member. Losing the image name alone cannot tell those cases apart.",
+      "correction": "Temporarily bind non-inheritable read/synchronize handles to exact job member identity (PID, creation time, image and membership). On later missing attribution, accept retirement only if that same verified object is signaled. Retire its handle, repeat a complete job census after it is closed, and fail any unresolved active or new member. Preserve the complete raw PID union for operator window ownership checks; continue clipboard/focus/Z-order comparison and require a naturally drained exact job with zero active count and empty PID list.",
+      "validation": "Use a focused inert owned-job live, signaled-exit and unknown-live negative readback on the proposed observer. Only after source review and that check may one named independent prototype confirmation run exercise the same two pinned fixtures and exact keyboard cases. No product compilation, native runtime proof, GPU work or physical x64 proof."
+    },
+    "research": [
+      "https://learn.microsoft.com/en-us/windows/win32/procthread/process-handles-and-identifiers",
+      "https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/ns-processthreadsapi-process_information",
+      "https://learn.microsoft.com/en-us/windows/win32/procthread/terminating-a-process",
+      "https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_accounting_information"
+    ]
   }
 }
