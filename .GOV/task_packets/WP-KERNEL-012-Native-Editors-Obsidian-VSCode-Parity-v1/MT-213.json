@@ -1065,5 +1065,68 @@
       "shared_adapter_sha256": "adf007794801a2e43323bdb7dfda7466dd6ac52d1c6cb80c453bde1afc7d19c4",
       "proof": "Recheck the published candidate and exact executable receipt. Run the closure check and one hardware test only. Require latest 507 and 15-second vulkaninfo, sampled focus/Z-order/clipboard invariance on a private desktop, actual identity/claim/refusal/settlement/shutdown and owned process drain. Runtime is pending and x64 acceptance remains deferred."
     }
+  },
+  "s2_private_attribution_triage_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), independent evaluator, Windows specialist and adversarial review",
+    "basis": [
+      "#/s2_gpu_owner_slice_admission_20261129"
+    ],
+    "candidate": "e0830594e0a639f1c912512adbc7d96f5207de1c",
+    "tree": "9cf4c5dd5d1ca58e619acec0562775ad1134aad4",
+    "published_scope": "Five files in src/frontend/handshake_shell_gate; renderer and S1 receipt source unchanged. Normal locked x64 tree and cargo check --tests exit 0.",
+    "writer": {
+      "rev": "e0830594e0a639f1c912512adbc7d96f5207de1c",
+      "tree": "9cf4c5dd5d1ca58e619acec0562775ad1134aad4",
+      "raw": "fa67a054e287578cd483c172837ce2472cc3672f4d6197df1f249b4e1ad25b80",
+      "index_sha256": "e17b2b7a4545369c225e4f63293009b499fe3ad4bc18feb3310bb24d29d8758a",
+      "entries": 7879,
+      "locked_normal_rows": 16,
+      "distinct_packages": 13,
+      "banned_names": 17,
+      "results": 0,
+      "slot_released": "2026-11-29T03:00:31.380950+00:00"
+    },
+    "independent_evaluation": {
+      "native_machine": "0xaa64",
+      "test_machine": "0x8664",
+      "gpu_started": false,
+      "digests": {
+        "s2-eval-20261129/cargo.json": "da1f169767f442a35f9a8a65f89fc66b1717706c60b77c782dc59aa2e3a30eed",
+        "s2-eval-20261129/cargo.stdout": "b294f1ebae1b870f632c01ef43219f108e864ff58de8ad48e7b6e07716403327",
+        "s2-eval-20261129/dependency.stdout": "d57dac1d34b404898463478c8e6a99f4a9f34c65e0b5b8258170340d55d62733",
+        "s2-eval-20261129/binaries.json": "58aa636ad7d00963aa568d4be4998f12e91b16ff93b7eed112c36f99904132e5",
+        "s2-eval-20261129/inputs-before.json": "617b1822ed23ea8aab24936ec63e5a98436fa62b10f2c5a655ce54fd91a2c57c",
+        "s2-eval-20261129/private.json": "dbb99d8f12fe803466edbe0e41917dc26357ab584b65cadf540d22491dab4a8d",
+        "s2-eval-20261129/slot-released.json": "57bae14918fb6753157c93633ac0ba019b43bf111060cb0aa24f20b1d923dde6",
+        "s2-private-eval-prep-20261129/admission.json": "56c71d533ab147278939c54e8d0730233a797d2e43d8d4f429318bd6bc0eb055",
+        "s2-private-eval-prep-20261129/runtime/runtime-result.json": "aca7e098eb5a500e337b623dbfba3ae73666fa6692c4b2aaaf73d7899ff31f76",
+        "s2-private-eval-prep-20261129/runtime/operator-samples.jsonl": "9f5ef0bd67721fc3dabe485f8243e53f2f9946a18bc784fecd016fe8713bd847",
+        "s2-private-eval-prep-20261129/runtime/operator-z-order-changes.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "s2-private-eval-prep-20261129/runtime/private-desktop.json": "6dae9482f109ced48079d1f8389dda7674ec34cf74e0b13b76ab529dc2de32b1",
+        "s2-private-eval-prep-20261129/runtime/vulkaninfo.stdout": "e334e0d6f7367463877f044d667ed062d6364eea587d04ca89b57206e722a180",
+        "s2-private-eval-prep-20261129/runtime/power-before-vulkan.stdout": "9e031c2c7aac9be44965e054afd6e7a2a1740612a72e5c08ac2493f9bac3f658",
+        "s2-private-eval-prep-20261129/runtime/power-before-test.stdout": "9e031c2c7aac9be44965e054afd6e7a2a1740612a72e5c08ac2493f9bac3f658"
+      },
+      "binary_shas": {
+        "gpu_owner": "bc2577cf00acbe0612ee4f2fb8ee8dac083be513f1fbfdeb7d1e18dbdb129d30",
+        "dependency_closure": "28ab1f7c8a72456cab0c6f339db3f0e748b4db40f4c9dafd78cd95172cc05e3f"
+      },
+      "dependency_cases": {
+        "selected": 1,
+        "passed": 1
+      },
+      "gpu_cases": {
+        "selected": 0,
+        "passed": 0
+      },
+      "same_operator_state_samples": 68,
+      "operator_z_order_change_bytes": 0,
+      "private_preflight": "Exact preceding Kernel-Power events 507/43896 and 506/43890; pinned private vulkaninfo command succeeded inside its 15-second bound.",
+      "drained_owned_job": true,
+      "runtime_conclusion": "INCONCLUSIVE before the hardware case."
+    },
+    "diagnosis": "The last sample had one unattributable job member. The immediately prior sample saw the PID as powershell.exe; its final image read failed while an immediate job membership snapshot still listed it. Old samples cannot prove the target image or exit at the failed observation. The existing audit failed closed, drained its own entire job and released the slot.",
+    "decision": "Take one new runtime-only path with the exact verified, unchanged compiled test executable and prior single passing dependency case. Keep the pinned shared MT-218 helper untouched. A separate external S2 adapter may make tightly bounded fresh job membership and live image observations when the ordinary sample cannot resolve an image. Preserve the union of sampled job PIDs for operator ownership checks and the raw retry evidence. Confirm absence from the same complete job snapshot or exact live image attribution; any persistent unknown, image conflict, forbidden image or changed operator condition fails closed. Preserve both fresh power checks, 15-second Vulkan verification, private desktop, owned job and independent drain before release. No Cargo rebuild, no prior proof overwrite, and real x64 desktop stays pending."
   }
 }
