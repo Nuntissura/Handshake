@@ -1171,5 +1171,39 @@
       "https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-waitforsingleobject",
       "https://learn.microsoft.com/en-us/windows/win32/procthread/terminating-a-process"
     ]
+  },
+  "s2_private_quiet_contract_triage_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), S2 evaluator, Windows specialist and adversarial review",
+    "basis": [
+      "#/s2_private_process_exit_triage_20261129",
+      "HANDSHAKE_BUILD_RULES.json#/HBR-QUIET-001–003",
+      "WP-KERNEL-012 handoff /build/operator_safety"
+    ],
+    "candidate": "e0830594e0a639f1c912512adbc7d96f5207de1c",
+    "tree": "9cf4c5dd5d1ca58e619acec0562775ad1134aad4",
+    "prior_runtime": {
+      "digests": {
+        "exit-proof.py": "b96b7b56f39f3fae27411b5dcf7150470c9357927ecce5d2a7fcebf1c2140553",
+        "admission.json": "0c364f41c15e2fe2edc6f5cd1d3466a2e31996f46b361b90431f905b83cfea6e",
+        "slot-released.json": "69584ecda1d9e180f9bb8fc051976dc71cccee6de4b2c7c6645a5f7addd23885",
+        "runtime/runtime-result.json": "3e2c7a07a0d8e4be40bb9370af76897437613e28eda5c014b217bf006f524bfb",
+        "runtime/operator-samples.jsonl": "e78965bbd691fe3eceb98b28b806833d7315bb8f63156f45d4866b514b983a45",
+        "runtime/operator-z-order-changes.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "runtime/job-attribution.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "private.json": "55107c79ae208f02281ea7b37a4a8fa50025b38ff065bcfa663112419109dafe"
+      },
+      "samples": 7,
+      "message_only_additions": 1,
+      "message_only_removals": 0,
+      "message_only_window_matches_owned_job": 0,
+      "gpu_executed": false,
+      "owned_job_remaining": 0,
+      "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-213/s2-private-eval-exit-proof-20261129",
+      "status": "INCONCLUSIVE before power, Vulkan or hardware test."
+    },
+    "diagnosis": "The S2-only addition required the entire HWND_MESSAGE list of the operator desktop to equal its first sample. The additional background message-only window appeared once and its PID was absent from the sampled owned job. The seven required input-desktop, foreground/focus, clipboard and top-level Z-order comparisons did not change. The PID was gone on later readback and its identity and origin remain undetermined.",
+    "decision": "Remove only S2's added equality of the entire attributed background message-only window list, both in its private launcher and independent analyzer. Retain raw samples and the pinned MT-218 absolute veto for any owned-job window on the operator desktop, including message-only windows and all historical PIDs in the sampled union. Independently reject an unattributed window, any owned-job window, any required operator-state change, any unresolved active process, missing private attestation, failed power/Vulkan gate or unproven drain. This restores the evidence boundary of HBR-QUIET and the packet; it does not publish a runtime verdict from the aborted attempt. Reuse exact prior binaries and dependency case, no Cargo, real x64 desktop deferred.",
+    "primary_source": "https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features#message-only-windows"
   }
 }
