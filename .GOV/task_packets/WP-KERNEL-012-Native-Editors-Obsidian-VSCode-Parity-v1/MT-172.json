@@ -17638,5 +17638,89 @@
       "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-02/rustc.log": "5e93b2336953a5b3a13abed2cf6f1d7ef1cc109fb8556f65bd7c6cf3cf9c5ab0",
       "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-02/slot-released.json": "212ce7b21755bf67ce11ee5e47f0c11ed1dee090075ddf9e1dd2446c2ea4b84a"
     }
+  },
+  "r172_19_lanecreate_cached_engine_diagnostic_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and independent exact-run evaluator with independent typed catalog reconstruction",
+    "status": "CACHED_ENGINE_DIAGNOSTIC_OBSERVED_BASE_AND_FINAL",
+    "scope": "cached_engine_diagnostic_only",
+    "admission_ref": "#/r172_19_lanecreate_cached_engine_probe_result_admission_20261129",
+    "governance_admission": "3fc6b30147fa2b02df122968086b00fb7a25c05a",
+    "candidate": "fd663fd7a18abe5b18a0bcb5a648b33ccbe39a8d",
+    "tree": "b682ee1cef8acdb9a5409590bbeeb61ff1594565",
+    "baseline": "2d8fde74def35e67f4f461a4c3b7904842aa13dd",
+    "baseline_tree": "7901a067b82dcf84e89da98aa6ecb83a712fb7f6",
+    "host": "ARM64 Windows",
+    "diagnostic_target": "x86_64-pc-windows-msvc",
+    "pe_machine": "0x8664",
+    "pe_bytes": 91526656,
+    "launcher_exit_code": 0,
+    "baseline_parity": {
+      "normalized_raw_records_matched": 656,
+      "owner_oracle_sha256": "169a731c147d2f8735f9e1cdad523c31a9825505685b8c7f7ef98d7362f0de7f",
+      "BASE": "edb04ba39c3c2a7315dcc7704dda92262e671dabc6bb0ef1ec08b2635f7cbe09",
+      "FINAL": "3116c620eef3744ff4eef6acfdf559d584f019970af85f0840028bb32ccb592c"
+    },
+    "candidate_observation": {
+      "raw_typed_records": 656,
+      "BASE": {
+        "info_sha256": "e624f058f9fa8471d46f5c1291297d73162fd20b9f4c6f92e1442137f2a15b49",
+        "tables": 313,
+        "fields": 4013,
+        "indexes": 860,
+        "permission_changes": [
+          "kernel_event_ledger"
+        ],
+        "added_functions": []
+      },
+      "FINAL": {
+        "info_sha256": "32711020d72449cec7a1bfc70acd4b6fc0bbf4934baecfa4d9dbd216e363134a",
+        "tables": 341,
+        "fields": 4596,
+        "indexes": 937,
+        "permission_changes": [
+          "kernel_event_ledger",
+          "model_lane_authority"
+        ],
+        "added_functions": [
+          "fn::wp012_model_lane_lane_create_access",
+          "fn::wp012_model_lane_lane_create_projection",
+          "fn::wp012_model_lane_lane_create_receipt"
+        ]
+      },
+      "production_source": "477e2f2dcb772b9914c7a0ff595b28dc84e28356c3842a1e19745ac53b814ff9",
+      "production_declarative_inventory": "00a628a0fe8b52edfbb1b2ce4c422f7ea242db1eadeb239d337722ed76c57f33"
+    },
+    "verification": {
+      "query_receipts_by_phase": {
+        "baseline": 36,
+        "candidate": 36
+      },
+      "compiled_source_hashes_rechecked": 27,
+      "sql_files_compared_to_exact_git": 20,
+      "linked_explicit_archive_paths": 312,
+      "linked_surreal_archive_sha256": "801e4dc5ad9c0f0a5c2412fa01af674a63a19e8781d4209260b8b6fe1f987f8c",
+      "retained_direct_archive_count": 5,
+      "before_after_scope_sha256": "d41704c2cb3dc6f2b1e045f654243f410d2ed80217433bcb88d38b5e2fefd5fd",
+      "same_compiler_source_alias_only": true
+    },
+    "slot": {
+      "owner": "r172-lanecreate-engine-diagnostic-03",
+      "released_utc": "2026-11-29T10:32:30.149112Z",
+      "owner_waiter_absent": true,
+      "final_census_clear": true
+    },
+    "artifact_ref": "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-03",
+    "artifact_sha256": {
+      "result.json": "10a6c43a6205c7c06d8d4b84fc49fa63077979626953aeeb57dafa08144573c5",
+      "baseline-parity.json": "064b4e8600ad0fe66a38739aad86718a3dc6e1a94b69d4fa6e84cee21379adb7",
+      "baseline.log": "3b3ac9741439ca213a822b06b8565b507b6d84b04cbb9be70364728420a3d6d1",
+      "candidate.log": "a1da1eb82790976f49fa6a8e2a25198bf94049d5bacad664d242f88ce9dd4baf",
+      "query-traces.json": "33133247016f62d155e6b090cc9dc081de5e7727b6a63a938705ac2cd92559ec",
+      "compile-source-readback.json": "993e82788bfcaa25c76422c5c1cb2914bb3b9514a291a7b560db5b6b27a361e4",
+      "slot-released.json": "dfd7c2a92212508cae1d54e97f367ee50d68b6244c77439caf2f1ab6412000e3",
+      "hsk-r172-cached-engine.exe": "64a8d73b4addb8f55328d2b213f05603050b347f3417de337c0f875d23103f9c"
+    },
+    "disposition": "Diagnostic result recorded and independently reconstructed. Product pins await explicit qualification before editing. Ordinary G02, migration and reopen, independent MT/WP verdict, and physical x64 proof are open."
   }
 }
