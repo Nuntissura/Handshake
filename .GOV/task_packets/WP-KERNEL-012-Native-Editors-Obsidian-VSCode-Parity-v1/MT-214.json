@@ -3689,5 +3689,31 @@
     "exact_change": "Insert handshake_internal_diagnostics between handshake-diag-ring and handshake-vulkan-renderer in both the manifest dependency order and the asserted expected list. Retain literal V2 ring ordering, forbidden-library checks, raw path closure and heartbeat publisher proof.",
     "review_result": "Independent comparison found one additional exact manifest order assertion affected. Preserve the six scoped top-level manifest checks and package closure traversal so the new dependency's source is scanned through the existing gate.",
     "lifecycle_effect": "Scope and verification correction for the planned adopter. Proof remains pending."
+  },
+  "s7_typed_recorder_prospective_patch_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and independent GUI source and adversarial reviewers",
+    "status": "S7_TYPED_SHUTDOWN_RECORDER_PROSPECTIVE_PATCH_QUEUED",
+    "basis": [
+      "#/s7_typed_recorder_adoption_scope_20261129",
+      "#/s7_typed_recorder_dependency_scan_scope_20261129",
+      "MT-082.json#/typed_recorder_prospective_v2_20261129"
+    ],
+    "source": {
+      "commit": "c3a75c0fb2c8761bc9b0a1baa42c4b51b8fad181",
+      "tree": "012bcfa90486acddbb640d1ae7b6d7bbcca5821a"
+    },
+    "artifacts": {
+      "MT-215/typed-recorder-scope-20261129/mt082-typed-recorder-v2.proposed.patch": "67b51c7575ce30a08275eff45c106e8bafce93de1647292be60f68cdae7ead19",
+      "MT-215/typed-recorder-scope-20261129/mt214-s7-recorder-adoption.proposed.patch": "89a5f60130d0275f8e6c075b8b65c0b1fd8b0826ff3c456b3e7274cb171265cc"
+    },
+    "scope": {
+      "files": 5,
+      "new_registry_packages": 0
+    },
+    "verified": "Independent raw hashes, exact five paths, joint whitespace-error apply-check, Rust parse and ordered dependency source assertion. Inspection confirms one reclaimed writer, actual owned recorder snapshot returned before host drop, exact settled-only writer result and watcher ordering, whole typed event comparison in the same nonce-bound V2 ring, and a local event when no ring is present.",
+    "admission_condition": "Reread current product at freeze release, prove MT-082 extraction through its own closure, then apply the shell adopter using the existing matching source and exact scoped checks. Patches remain in external artifact storage.",
+    "remaining": "Locked compilation, focused native private desktop cases, exact live standalone watcher observation and deferred physical x64 P8.",
+    "lifecycle_effect": "Prepared source evidence only. Existing independent verdict route governs acceptance."
   }
 }
