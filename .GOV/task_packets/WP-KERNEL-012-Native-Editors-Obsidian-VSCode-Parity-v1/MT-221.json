@@ -694,5 +694,66 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": null
+  "updated_at_utc": null,
+  "legacy_app_census_and_retirement_sequence_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with the census author, independent dependency specialist and independent adversarial reviewer",
+    "basis": [
+      "#/execution/implementation_steps/0",
+      "#/closure_unit/materialized_acceptance/0",
+      "#/closure_unit/materialized_acceptance/1",
+      "#/closure_unit/materialized_acceptance/2"
+    ],
+    "census": {
+      "outcome": "S1_STATIC_CENSUS_PRODUCED_AND_INDEPENDENTLY_CHECKED",
+      "ref": "WP-KERNEL-012/MT-221/legacy-census/legacy-app-census.json",
+      "sha256": "d934d178c0ee29021c97e182852d80c4d179c41fbc836e4299f386e7d788e5db",
+      "bytes": 2602339,
+      "pins": {
+        "product_commit": "7ce0891ad40bada686763e2777c5cbfe10b211cf",
+        "operator_reference_baseline": "71cc3b6d34ee47eb90a94fb4c45e998fc925360b",
+        "app_tree_both": "9396ae4b1bc27092072a95f115c6608d1598ea0a",
+        "kernel_commit": "107e8974a23caeba4d3c7b2754e516e559db402f"
+      },
+      "counts": {
+        "paths": 475,
+        "behavior_rows": 2890,
+        "external_references": 623,
+        "file_dispositions": {
+          "native_source_candidate": 56,
+          "wp_kernel_017": 88,
+          "open_question": 331
+        }
+      },
+      "verification": "Independently re-read tracked path, mode, and blob for every row on both product commits. Confirmed Git app tree identity, behavior row uniqueness and source membership, external line metadata, and counts. Static scans do not prove mounted native behavior or resolve dynamic references. Keep all open rows in required parity and retirement proof."
+    },
+    "interlock": {
+      "state": "CONFIRMED_BY_TWO_INDEPENDENT_REVIEWS",
+      "edges": [
+        "WP012's current MT-221 forbids final retirement until WP017 MT-264 is complete with its Notes-removal gate GREEN.",
+        "WP017 MT-264 reaches MT-261 through MT-262/263. MT-261 requires WP012 packet-level PASS/COMPLETE as well as all of its native parity, performance, and Operator conditions.",
+        "WP017 activation independently requires the validated and merged WP012, WP1, and CKC output on stable main. An exemption at MT-261 alone would leave this predecessor."
+      ],
+      "refs": [
+        "MT-221.json#/execution/start_precondition",
+        "packet.json#/operator_vulkan_gui_refactor_20261125/order_and_gate/4",
+        "../WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/ACTIVATION_READINESS.json#/known_blockers_and_gates/1",
+        "../WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-261.json#/scope/acceptance_criteria/1",
+        "../WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-264.json#/execution/depends_on",
+        "Codex CX-PROOF-005"
+      ]
+    },
+    "operator_decision": {
+      "choice": "Approve sequencing fix (Recommended)",
+      "authorized_change": "Keep all Vulkan parity, switch-over, and census work in WP-KERNEL-012. Move remaining React/Tauri removal and its post-removal proofs into a required follow-on after WP-KERNEL-017 MT-264 passes. The existing WP017 activation and Notes-removal proofs remain prerequisites.",
+      "preserved": [
+        "Every original acceptance obligation, including unchanged native token values and external replacement verification",
+        "Exact Operator-approved deletion list and approved rollback archive location",
+        "Last buildable legacy commit and dependency lockfiles",
+        "Independent current-candidate review and final CI"
+      ],
+      "authority_limit": "Sequencing and bookkeeping only. This approval authorizes no source removal, no approval substitution and no completed MT or WP verdict."
+    },
+    "disposition": "Record the approved dependency sequence now. Apply it to machine-readable packet and successor ownership before changing merge eligibility. Preserve historical acceptance and every open runtime check."
+  }
 }
