@@ -22781,5 +22781,78 @@
       "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
       "MT-172/argus-ledger-libtest-link-01/admission-record.json": "9cfefe4a4252d4df83ce94a3fe2f7f3c2eab92ce1b9fd251bb51e87009e69ebf"
     }
+  },
+  "r172_16_schema_core_final_replay_pass_20261129": {
+    "status": "R172_16_FINAL_CORE_SCHEMA_CONFIRMATION_CASES_PASS",
+    "basis": "#/r172_16_schema_core_final_replay_admission_20261129",
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "validation": {
+      "cases": [
+        "storage::surreal::schema::routing_catalog_header_tests::routing_successor_catalog_keeps_multiline_field_index_event_identities",
+        "storage::surreal::schema::tests::revision_166_first_pin_info_matches_historical_catalog",
+        "user_manual::seed::tests::mt139_manual_covers_declarative_schema_authority"
+      ],
+      "outer_exit": 0,
+      "libtest_exit": 0,
+      "elapsed_seconds": 10.57,
+      "selected": 3,
+      "passed": 3,
+      "failed": 0,
+      "filtered": 2604,
+      "cargo_builds": 0,
+      "target": "Windows x64",
+      "host": "Windows ARM64",
+      "sha256": "26528eed174f2a63251ddd2146979406f10049a6952ddba381d2024d2c3351be",
+      "inputs_unchanged": true
+    },
+    "ownership": {
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "closed_handles": 2,
+      "termination_attempts": 0,
+      "slot_released": true,
+      "waiter_absent": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-16-schema-core-final-01/result.json",
+        "sha256": "2bb5d8b9c5fe38c50de0272f607954cd10fc51a451378857fbbf2d27f3aeafde"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-16-schema-core-final-01/preflight.json",
+        "sha256": "34f93f7dbf9c49a9da5b68df778130c96a43e21bdafb99ca3d49d6966dc779a7"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-16-schema-core-final-01/launch.json",
+        "sha256": "fd638310b2717a845bcbe6d9ffc352964b57e040a923898b02aba2fafdceb995"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-16-schema-core-final-01/slot-released.json",
+        "sha256": "ab64c2d2ec6029def003c5e6fa12f2ee4a78b38e1a50762e962aa3c147526463"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-16-schema-core-final-01/libtest.stdout",
+        "sha256": "8342dc8375465ad7b6b37b2f10addaf826f05b77ed42251aa5888312f49a2d77"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-16-schema-core-final-01/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-16-schema-core-final-01/owned-job-samples.jsonl",
+        "sha256": "a09281a1d5a42493676dde1f74eb94ee6bed65c292688e185f031ce3906b3e9f"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-16-schema-core-final-01/job-retained-handles.jsonl",
+        "sha256": "a230afbb0a89cb50941e2dd7dc26c38a833f96a68ba8a2aef9909542b6108efc"
+      }
+    },
+    "disposition": "The existing Windows x64 libtest on the ARM64 host passed the final three exact Core confirmations: multiline catalog declarations, frozen revision 166 catalog fingerprints and counts, and Atelier UserManual schema authority."
   }
 }
