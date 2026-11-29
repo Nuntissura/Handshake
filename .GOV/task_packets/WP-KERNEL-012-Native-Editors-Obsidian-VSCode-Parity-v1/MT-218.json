@@ -1187,5 +1187,56 @@
       "test_PE_count": 5,
       "fresh_inert_readback_exit": 0
     }
+  },
+  "pre_s1_recovered_metadata_and_runtime_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), independent metadata evaluator, adapter checker and binding readback",
+    "basis": [
+      "#/pre_s1_measured_candidate_drain_20261129",
+      "#/pre_s1_metadata_recovery_admission_20261129"
+    ],
+    "candidate": "ba7b040e9ec9180fc86af27874aa287ac88d493e",
+    "candidate_tree": "6307c1d985c4cfb1bcc3c6d224237d8069c97f8d",
+    "metadata": {
+      "status": "METADATA_RECOVERED",
+      "phase": "MT-215/eval-agent/mt218-pre-s1-ba7b-metadata-recovery",
+      "exit_code": 0,
+      "elapsed_ns": 4573607900,
+      "drained_naturally": true,
+      "final_owned_job_active": 0,
+      "final_owned_PIDs": [],
+      "final_build_census": [],
+      "new_compiles": 0,
+      "tests_executed": 0,
+      "matched_AMD64_executables": 5,
+      "original_compile_natural_drain": false,
+      "slot_released_utc": "2026-11-29T04:44:42.904Z",
+      "digests": {
+        "metadata-recovery-result.json": "34ede008c0aaca1830590b512d2c9e648740d635c8253b943e086a1646c34ce2",
+        "cargo-metadata-command.json": "d0e4d2bfa53b354b23f622236df36d55a144ce21e059c208ffe22dab996b13b6",
+        "cargo-metadata.stdout": "39baafaf7fe311d0487ea1b2f84ca90aa27fd14faf4a655857981de1f392815c",
+        "native-binaries.json": "6837c1eab29de29992d6d813ab75a24884b89a596004fdedab429526cc67549f",
+        "runtime-admission.json": "1e04be1985edf27d4bda282b39081640cdf6ddecf19f4ab1d40d71a676e64bbc",
+        "native-nextest.toml": "73b75cf608e8c975e252ab98d404256fe0e93758d70c098683bfd8effc66c212",
+        "slot-release-by-owner.json": "ab96f818ad9cf7c5d445512709613de9fb2640f7656407352c417c13a83dea9b"
+      }
+    },
+    "runtime_admission": {
+      "actor": "/root/mt218_metadata_private_eval",
+      "slot_prefix": "mt218-pre-s1-metadata-recovery-runtime-01",
+      "waiter": ".build-slot-wait-mt218-pre-s1-metadata-recovery-runtime-01",
+      "phase": "MT-215/eval-agent/mt218-pre-s1-ba7b-metadata-recovery-runtime",
+      "runner": "MT-218/private-runtime-metadata-recovery-prep-20261129/run-metadata-recovery-private-native.py",
+      "runner_sha256": "1325585c31769146ea3a8cef0d350a8b3edf391e8beeb064dd96278107ee39cd",
+      "exact_case_counts": {
+        "handshake_native": 82,
+        "test_layout_persistence": 2,
+        "test_navigation_bus": 1,
+        "test_settings_dialog": 2,
+        "test_app_host_mount": 6,
+        "total": 93
+      },
+      "scope": "One private headless no-build Nextest run against the retained five AMD64 PEs on the ARM64 host. Borrow only the verified metadata under a new named slot, use the pinned non-input service desktop and retained owned handles, confirm no Cargo, no operator-window changes, exact case identities and clean owned retirement. Do not create the phase before the launcher. Physical x64 remains pending. No focused evaluator gameplan action applies."
+    }
   }
 }
