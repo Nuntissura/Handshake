@@ -33,9 +33,9 @@ pub const SCHEMA_REVISION: i64 = 172;
 
 // Enroll these pins only after independent BASE and FINAL engine INFO measurement.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> =
-    Some(("3116c620eef3744ff4eef6acfdf559d584f019970af85f0840028bb32ccb592c", 4596, 937));
+    Some(("32711020d72449cec7a1bfc70acd4b6fc0bbf4934baecfa4d9dbd216e363134a", 4596, 937));
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("edb04ba39c3c2a7315dcc7704dda92262e671dabc6bb0ef1ec08b2635f7cbe09");
+    Some("e624f058f9fa8471d46f5c1291297d73162fd20b9f4c6f92e1442137f2a15b49");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
@@ -14748,7 +14748,7 @@ mod tests {
             .filter(|(identity, statement)| former.get(identity) != Some(statement))
             .map(|(identity, statement)| (identity, (statement, 0)))
             .collect();
-        assert_eq!(changed.len(), if production { 89 } else { 37 });
+        assert_eq!(changed.len(), if production { 92 } else { 37 });
         for fragment in fragments {
             for declaration in schema_declaration_occurrences(fragment).into_iter()
                 .filter(|declaration| declaration.overwrite)
