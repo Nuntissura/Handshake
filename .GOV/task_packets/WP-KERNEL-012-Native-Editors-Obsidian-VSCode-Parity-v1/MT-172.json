@@ -18618,5 +18618,32 @@
     "exact_scope": "Source only for the existing named case and strictly case-local fixture support in that same test file. Reuse the existing authenticated account/workspace fixture, genuine mounted Workspace Update route, real isolated Surreal STOP batcher and durable outbox author. Keep a no-egress controlled provider process or session already owned by the case. Preserve all prior exact attribution and denial assertions. Independently read the persisted STOP process, both stable outbox IDs and exact completed receipt, then assert identical matching retry and unchanged receipt/event identities.",
     "boundaries": "Use existing local author and storage APIs only. No production edits, new public authority seam or manufactured receipt; no change to the G02 candidate inputs outside this test; no runtime or build admission here. If existing custody or fixture APIs cannot support one file, preserve the exact candidate and report the specific dependency.",
     "lifecycle_effect": "One independent source slice for R172-25 after R172-24 source. The product publication, runtime proof and G02 stay open."
+  },
+  "r172_25_cancellation_proof_source_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator, Kernel Builder and independent adversarial reviewer",
+    "status": "R172_25_DURABLE_CANCELLATION_TEST_SOURCE_COMMITTED_RUNTIME_OPEN",
+    "basis": [
+      "#/r172_25_cancellation_proof_source_admission_20261129",
+      "#/operator_cloud_revocation_cleanup_scope_20261128",
+      "#/r172_19_g02_crdt_source_repairs_20261129"
+    ],
+    "source": {
+      "branch": "feat/WP-KERNEL-012",
+      "commits": [
+        "af75c1900584c01644bfae2e2250a2f0eca47574",
+        "a1c22edd5d4cae5420cfeff0ecc98998aed9a64c"
+      ],
+      "tree": "12a975eaf101c22baf39142e9275dab36a0b4a2c",
+      "path": "src/backend/handshake_core/tests/model_lane_launch_surreal_tests.rs",
+      "blob": "cb9b947efa2f52ee7e8b4278efa661c538b7d8d6",
+      "published": false
+    },
+    "case": "model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch",
+    "verification": "Only the admitted test file changed. Exact Git diff and whitespace checks passed. Builder verified Rustfmt syntax and unaffected source ranges. Independent reviewer traced test types, persisted fields and the expected authority outcomes through the existing producers. The test has no compile or runtime verdict.",
+    "implemented": "Uses a genuine isolated Owner/workspace and locally mounted Workspace Update request. An owned no-egress provider fixture drives the production pidless START/STOP ledger and durable outbox. The test independently reads the exact started process, STOP, completed receipt, scoped cloud terminal/event and both linked outbox events. Matching retry preserves original IDs, scoped records and the two committed outbox rows.",
+    "review_disposition": "The original direct navigation check has no Workspace authority, so it asserts the typed missing-authorization failure. Mounted scope denials and original launch attribution remain exercised. The cloud terminal record is inspected in the dedicated cloud authority and EventLedger; generic replay is used for the unchanged launch record. Pending outbox delivery remains distinct from retiring its worker handle.",
+    "next": "Compile the named test on a matching Windows x64 candidate when admitted. Then run only the named case with its actual isolated dependencies. It exercises the coordination supervisor touched by G02. The retained pre-fix executable cannot prove it.",
+    "lifecycle_effect": "Source checkpoint. R172-25 runtime, G02 and MT-172 acceptance remain open."
   }
 }
