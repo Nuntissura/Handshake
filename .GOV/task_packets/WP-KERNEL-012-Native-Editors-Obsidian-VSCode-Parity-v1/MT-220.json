@@ -802,5 +802,48 @@
     "baseline": "71cc3b6d34ee47eb90a94fb4c45e998fc925360b",
     "verified": "Compared exact paths and blob IDs for 237 native source files and 221 native and composition test files on both commits. Reproduced the case-insensitive literal egui test filename result (171 of 218 on both). Native source matches 179 to 180, composition matches 2 of 3 for both. Verified 92 active owner-route records and retained all three composition paths.",
     "limits": "The 171 count is a textual marker, including comments, not resolved crate linkage or behavioral equivalence. The separate historical 175/239 broader context lacks its original selector; the explicit frontend tests .rs directory predicate yields 174/234 historical and 182/291 current. Dynamic identities and individual replacement test receipts remain open. MT-199 switch-over and MT-202 parity still gate removal; no deletion or MT verdict authorized."
+  },
+  "s2_focus_audit_migration_map_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator, independently verified source anchors, artifact hashes, case results and unchanged proof inputs after GUI specialist mapping",
+    "basis": [
+      "#/execution/implementation_steps/1",
+      "AC220-4",
+      "MT-202.json AC202-8, AC202-11, AC202-12, AC202-14 and AC202-15",
+      "MT-215.json AC215-5 and AC215-8"
+    ],
+    "outcome": "S2_FOCUS_AUDIT_MAPPING_VERIFIED_REMAINING_NATIVE_PROOF_OPEN",
+    "candidate": "fd663fd7a18abe5b18a0bcb5a648b33ccbe39a8d",
+    "tree": "b682ee1cef8acdb9a5409590bbeeb61ff1594565",
+    "artifact_ref": "MT-220/egui-census/focus-mapping-20261129/test-focus-audit-migration.json",
+    "artifact_sha256": "3720c03a359354254deb55865615e1a536bbdf1bdd5e9ee933c85b8da29c91fe",
+    "counts": {
+      "legacy_files": 2,
+      "legacy_cases": 9,
+      "mapped_behavior_or_scanner_invariant": 4,
+      "partial": 3,
+      "open": 2
+    },
+    "independent_verification": "Confirmed both legacy Git blob IDs, all nine source anchors, each replacement function and five passing proof logs. The 255 pinned private PT-4/PT-6 inputs have zero changed paths. The UIA scratch CRLF digest is reproducible from the published LF blob by line ending conversion. Retrieved the older window and input proof inputs from the exact operative Git paths with zero changes.",
+    "legacy_source_drift": {
+      "test": "test_focus_audit_quiet.rs:359",
+      "scope_ref": "MT-175.json#/execution/allowed_write_paths/81",
+      "test_list_entries": 8,
+      "guard_list_entries": 13,
+      "guard_only": [
+        "SetFocus",
+        "SetWindowPos",
+        "ShowWindow",
+        "ShowWindowAsync",
+        "AttachThreadInput"
+      ],
+      "proof": "Source comparison only. No test was rerun."
+    },
+    "remaining": [
+      "MT-215 mounted native Argus click, value and presented-window Vulkan capture proof",
+      "MT-215 and MT-202 complete cross-root coverage with scope and allow-list invariants",
+      "MT-202 independently live keyboard and foreground attribution during real mounted actions"
+    ],
+    "disposition": "Keep both old focus-audit test files retained. Scoped mapping records proof coverage and gaps for S2. No MT verdict or removal authorization."
   }
 }
