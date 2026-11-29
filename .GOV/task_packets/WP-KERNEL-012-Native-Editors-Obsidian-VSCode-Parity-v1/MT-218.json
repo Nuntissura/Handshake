@@ -855,5 +855,42 @@
       "native_inputs": "The native host tree and selected source files agree. The two changed files in the identified local native manifest closure are palmistry_launch/src/lib.rs and palmistry_launch/tests/test_two_hosts_argv.rs; test-only module code moved to its integration-test file. Record this specific workload, not a layout-isolation claim. If the candidate advances, recalculate the smallest authentic compatible transition instead of applying this pair by assumption."
     },
     "gate": "The initial fixed-coordinate compile is warmup. Only actual observed native test executable relinks and compile time during the forward refresh count. A zero-relink observation leaves AC218-9 open. Run the retained tests headlessly on the approved private desktop, preserving the named runtime identities and counts for later comparison. No compile, test, GPU, export write or permission exception occurred for this decision. The real x64 proof remains pending."
+  },
+  "pre_s1_private_runtime_routing_20261129": {
+    "recorded_by": "ORCHESTRATOR (Codex), GUI specialist, separate adversarial review and independent static checks",
+    "recorded_on": "2026-11-29",
+    "basis": [
+      "#/pre_s1_genuine_warm_baseline_routing_20261128",
+      "#/proof/checks/1",
+      "VPX-011",
+      "WP-KERNEL-012 handoff private desktop rule"
+    ],
+    "decision": "Prepare one narrowly bound evaluator artifact for the metadata-only native test invocation. The earlier clipboard probe demonstrates a private desktop; the earlier UIA evaluator demonstrates owned job drain and audit. Neither existing tool by itself provides both for this command. Keep the observer on the operator station, separately attest the already-job-enrolled child on the private desktop before Nextest begins, check ordered Z-order, and release only on observed owned-job drain.",
+    "artifacts": {
+      "export_helper": {
+        "ref": "Handshake_Artifacts/WP-KERNEL-012/MT-218/gui-baseline-admission-prep-20261129/export-current.py",
+        "sha256": "09ccb3ecf6e378392aea2f5cbc1fe80e5378a690284356b4d0e62f2223118342"
+      },
+      "measurement_recipe": {
+        "ref": "Handshake_Artifacts/WP-KERNEL-012/MT-218/gui-baseline-admission-prep-20261129/measurement.json",
+        "sha256": "d28832e5b7f5e3528b5acc96da15c40b4fe4d99654785ac9530419b35621b5b3"
+      },
+      "revised_adapter": {
+        "ref": "Handshake_Artifacts/WP-KERNEL-012/MT-218/private-runtime-adapter-prep-20261129/run-private-native-nextest.py",
+        "sha256": "adf007794801a2e43323bdb7dfda7466dd6ac52d1c6cb80c453bde1afc7d19c4"
+      }
+    },
+    "authority_sources": [
+      "https://raw.githubusercontent.com/nextest-rs/nextest/cargo-nextest-0.9.146/nextest-metadata/src/test_list.rs",
+      "https://nexte.st/docs/features/target-runners/",
+      "https://doc.rust-lang.org/cargo/commands/cargo-metadata.html",
+      "https://learn.microsoft.com/en-us/windows/win32/debug/pe-format"
+    ],
+    "independently_checked": [
+      "Adapter SHA and static path/job/desktop readback. Parsed one historical native AMD64 PE header with the isolated helper; an in-memory ARM64 machine header and a truncated image were rejected. This is historical parser evidence.",
+      "The isolated comparisons detected reorder-only Z-order change and clipboard sequence change; path acceptance rejected an unrelated owner. No OS mutation used.",
+      "The artifact now requires Cargo and Nextest metadata to agree with the native package, five exact build targets and output path; verified config fingerprints guard runner settings and the final JUnit path stays within the named phase."
+    ],
+    "still_required": "At admission, rebind and independently verify the authentic committed transition and profile at the same fixed export. The old helper/measurement stamps c993662d, while 8e578ef49 adds only three backend navigation test changes to that pin. Prewarm separately and measure actual native relinks only in the admitted idle window. Use the authorized outer disk guard, frozen launch input and exact readback of 93 raw JUnit cases. No native test, export write, GUI, slot or runtime was executed during this preparation. Real x64 proof remains pending."
   }
 }
