@@ -3983,5 +3983,49 @@
     "slot_owner": "mt214-s7-recorder-source-scan-02",
     "unique_wait_file": ".build-slot-wait-mt214-s7-recorder-source-scan-02",
     "junit": "MT-214/gui-agent/s7-recorder-source-scan-02/nextest/default/junit.xml"
+  },
+  "s7_typed_recorder_two_cpu_source_checks_pass_20261129": {
+    "recorded_on": "2026-11-29",
+    "status": "S7_SHUTDOWN_AND_DEPENDENCY_SOURCE_CHECKS_PASS",
+    "basis": "#/s7_typed_recorder_two_cpu_source_checks_confirmation_admission_20261129",
+    "candidate": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+    "tree": "74c487b7d11095c3823e81c4eec6e6e387bd1381",
+    "host": "ARM64 Windows",
+    "target": "x86_64-pc-windows-msvc",
+    "evaluator": "mt214_s7_two_source_scans_confirmation",
+    "case_verdicts": {
+      "no_window_library_or_graphics_binding_in_the_crates_code": "PASS",
+      "the_watcher_is_asked_only_inside_the_settled_check_after_the_ring_marker": "PASS"
+    },
+    "counts": {
+      "passed": 2,
+      "failed": 0,
+      "filtered": 18
+    },
+    "nextest_exit": 0,
+    "runtime_seconds_reported": 0.079,
+    "proofs": {
+      "verdict": {
+        "path": "MT-214/gui-agent/s7-recorder-source-scan-02/source-scan-verdict.json",
+        "sha256": "2179350a7f0a325a8652570f189b66cc054066725220cc3c4f792fef333ccf39"
+      },
+      "junit": {
+        "path": "MT-214/gui-agent/s7-recorder-source-scan-02/nextest/default/junit.xml",
+        "sha256": "1e9d5989b4c121dca562bd2d4e4ddcaed86c0058e8229a6c939521fbbc2183af"
+      },
+      "stderr": {
+        "path": "MT-214/gui-agent/s7-recorder-source-scan-02/stderr.log",
+        "sha256": "3dade5938c95dd0db94cc0c447692d1b33685bd9c670968aeee12707c1372362"
+      },
+      "slot_release": {
+        "path": "MT-214/gui-agent/s7-recorder-source-scan-02/slot-released.json",
+        "sha256": "80ff08f7bae3909bf096fdbceef7abd2ee9d830a9fd6fad4da599cb6488a6998"
+      },
+      "matched_source": {
+        "path": "MT-214/gui-agent/s7-recorder-source-scan-02/before.json",
+        "sha256": "7871897a34da11ee6b3001fed1a6bb93d4b07b3bd018345035a28f6b4a07b37d"
+      }
+    },
+    "lifecycle_effect": "CPU source checks complete for the shell adopter. The two GUI runtime cases require the separately admitted Vulkan fixture and private desktop. P8 and physical Windows x64 remain pending."
   }
 }
