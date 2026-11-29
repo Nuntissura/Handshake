@@ -18010,5 +18010,42 @@
       "stage-inputs-after.json": "569782f74e2a148c2c3615110fdb1a52d7d871626946a92c30e65a1587d0522b"
     },
     "disposition": "The exact precursor fixture correction advanced through the previous Rust validation. Open a separate precise receipt/authority triage and retain the referential guard, existing qualified pins and ordinary G02 acceptance. No unchanged rerun."
+  },
+  "r172_19_ordinary_g02_crdt_document_receipt_scope_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "WP-KERNEL-012 Orchestrator",
+    "status": "EXACT_G02_CRDT_DOCUMENT_RECEIPT_REMEDIATION_AUTHORIZED",
+    "basis": [
+      "#/r172_19_ordinary_g02_crdt_event_ledger_red_20261129",
+      "#/r172_19_create_context_diagnosis_20261129",
+      "#/execution/allowed_write_paths/320",
+      "#/execution/allowed_write_paths/321",
+      "#/execution/allowed_write_paths/322",
+      "#/execution/allowed_write_paths/328"
+    ],
+    "operator_authority": {
+      "verbatim": "dont ask for permisions or approvals, everything is granted and waived for this session, i am off to bed",
+      "application": "Exact existing MT-172 R172-19 runtime remediation and its current-revision schema/inverse only. Physical Windows x64 proof remains deferred under the earlier explicit direction."
+    },
+    "product": {
+      "branch": "feat/WP-KERNEL-012",
+      "base": "c15951df41da4b51a79e6b61162df3edd22f9316b0c",
+      "tree": "75966272d1e6d3a94f7809b9fc0a550a5e6f4296"
+    },
+    "review": {
+      "specialist": "/root/r172_g02_crdt_ledger_specialist",
+      "adversarial": "/root/r172_g02_crdt_ledger_red",
+      "agreed": "Record lookup in the field assertion applies SELECT permissions. Before projection insertion the existing SELECT expects the dependent row. The same ordinary CREATE permission path uses isolated function-context variables, and the scoped projection hash has the previously proven array-join defect. The RED alone cannot distinguish a denied receipt insert from a receipt that was hidden inside the rolled-back transaction."
+    },
+    "allowed_product_write_paths": [
+      "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs"
+    ],
+    "decision": "Use the explicit operation approach already implemented for RunCreate and LaneCreate for the exact RichDocument update and snapshot events and their projections, including necessary linked same-operation or same-document reads. The subsequent snapshot uses the same reference assertion and needs its covered update. Use the canonical NUL-separated scoped row identity. Separate catalog pin enrollment from the source candidate and derive any changes from a fresh exact cached-engine readback against the published predecessor.",
+    "invariants": "Require exact original session, active protected resource, live matching grant and action/capability, actor and five scope fields, the deterministic CRDT event and projection identities, receipt payload hash and linked typed data. Any bootstrap read must be restricted to the exact pending event, with existing linked read semantics preserved. Preserve record::exists, atomic rollback, ordinary legacy read/create permissions, navigation behavior, historical pins, and unrelated CRDT lease/proposal or ledger routes.",
+    "verification": "One source writer. Independently review exact source diff and rollback/inverse, measure the changed catalog with same-engine x64 proof before pin enrollment, then run only the same authenticated G02 denial case on the published candidate with one serialized x64 build on ARM64. Keep R172-19 and the full MT open.",
+    "lifecycle_effect": "Authorized remediation only."
   }
 }
