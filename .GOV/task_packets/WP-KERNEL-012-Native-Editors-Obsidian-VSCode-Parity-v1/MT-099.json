@@ -1507,5 +1507,56 @@
         "provenance_sha256": "bed50e028280918bda5000ae9490693420cd57e1be45c95b316de41010ca1b76"
       }
     }
+  },
+  "mounted_notes_activation_private_runtime_infrastructure_20261129": {
+    "recorded_on": "2026-11-29",
+    "status": "MOUNTED_NOTES_CONFIRMATION_INFRASTRUCTURE_ABORT_AT_STARTUP_ADAPTER_DISCOVERY",
+    "basis": "#/mounted_notes_activation_private_runtime_admission_20261129",
+    "candidate": "28507ac156f3e7adcd4baf12e8d59d445aa2f537",
+    "tree": "ac6b53c1e6da74f7227db3a4612d6c7f372b64ab",
+    "case": "managed_surrealdb_mounted_notes_edit_save_reopen",
+    "windows_target": "x86_64-pc-windows-msvc",
+    "windows_host": "ARM64",
+    "runtime_exit": 124,
+    "nextest_exit": null,
+    "selected_cases": 1,
+    "completed_case_verdicts": 0,
+    "observed": "The named private case started. After workspace creation, the Job recorded System32 wsl.exe during workspace activation. The private process guard ended the run before any test verdict or mounted Notes proof.",
+    "unexpected_image": {
+      "name": "wsl.exe",
+      "path_sha256": "99000cede609bd55f36d0601b90a9c3ccd323e1aa8615ce108237f1b43725918",
+      "pid": 52112,
+      "argv_captured": false
+    },
+    "source_trace": [
+      "src/backend/handshake_core/src/backend_runtime/mod.rs:377-393",
+      "src/backend/handshake_core/src/backend_runtime/startup_recovery.rs:3-7",
+      "src/backend/handshake_core/src/sandbox/bootstrap.rs:51-54",
+      "src/backend/handshake_core/src/sandbox/wsl2_podman/wsl_detection.rs:96-102"
+    ],
+    "retirement": "16 sampled handles closed, 23 cumulative Job members, zero active or forced terminations. The observed desktop retired and the slot and waiter were absent on an independent reread.",
+    "disposition": "Activation correction remains published. Mounted Notes persistence still needs a successful proof. Preserve the private process boundary. The first optional sandbox probe has no supported configuration to suppress it on the pinned launch. Review a strictly test-only Notes composition with unavailable model execution and unchanged normal safeguards to enable a new focused proof.",
+    "proofs": {
+      "runtime": {
+        "path": "MT-099/p02/runtime/runtime-result.json",
+        "sha256": "57aacb7b5359affd4c9716cf81c9adaf7cd281ee4db1693471fefdc34bd1f3f4"
+      },
+      "release": {
+        "path": "MT-099/p02/owned-runtime-release.json",
+        "sha256": "6ee860cf9f054037dd0b596143f2a10b46ba26a429fcc8117f8cb7bc6c937971"
+      },
+      "desktop": {
+        "path": "MT-099/p02/runtime/desktop-retirement.json",
+        "sha256": "fdc136426912f97794020e6ec9b66419dbe90b97914c95ac979d8a0185d8f262"
+      },
+      "handles": {
+        "path": "MT-099/p02/runtime/job-retained-handles.jsonl",
+        "sha256": "f10d360746f03c4ebaa83651cc2636ede1b8d95a2e6f864610693283de86ed7d"
+      },
+      "nextest_log": {
+        "path": "MT-099/p02/runtime/nextest.stderr",
+        "sha256": "f07f309c281de5aaf83cc87b908f3b7fcaca8c4819dabccc48e339365f837d11"
+      }
+    }
   }
 }
