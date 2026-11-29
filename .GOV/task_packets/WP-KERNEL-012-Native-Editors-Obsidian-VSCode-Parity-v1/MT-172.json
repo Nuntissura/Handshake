@@ -17257,5 +17257,116 @@
       "stage-inputs-after.json": "d41704c2cb3dc6f2b1e045f654243f410d2ed80217433bcb88d38b5e2fefd5fd"
     },
     "decision": "End this full-test compiler approach after the same memory failure with two different exact package profiles. Prepare a separately versioned cached-engine x64 diagnostic. Require full canonical comparison with all 656 raw scopes from the actual prior product run before measurement, exact independently validated candidate Git source and query bytes, dependency and native link identity, duplicate typed reads, exact allowed catalog differences, and no watcher credential values. A separate qualification decision is required before any new pins and the product proofs remain required."
+  },
+  "r172_19_lanecreate_cached_engine_diagnostic_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator, exact source and binding readback after specialist, adversarial and independent runner checks",
+    "scope": "cached_engine_diagnostic_only",
+    "executor": "independent_evaluator",
+    "status": "ONE_BOUNDED_CACHED_ENGINE_DIAGNOSTIC",
+    "basis": [
+      "#/r172_19_lanecreate_catalog_calibration_oom_20261129",
+      "#/r172_19_lanecreate_catalog_less_debug_oom_20261129",
+      "CX-EXEC-003A and CX-VAL-007"
+    ],
+    "candidate": "fd663fd7a18abe5b18a0bcb5a648b33ccbe39a8d",
+    "tree": "b682ee1cef8acdb9a5409590bbeeb61ff1594565",
+    "baseline": "2d8fde74def35e67f4f461a4c3b7904842aa13dd",
+    "baseline_tree": "7901a067b82dcf84e89da98aa6ecb83a712fb7f6",
+    "failing_location": "The owning handshake_core --test LLVM compilation exhausted Windows system commit twice on the same exact LaneCreate catalog case. The second compile consumed the package-only debug change and retained dependencies. Neither launched the SQL test.",
+    "new_approach": "One direct Windows x64 Rust diagnostic links the original cached SurrealDB 3.2.0 engine and dependencies. Both exact product Git objects supply their actual fresh bootstrap splitter, typed inputs, source and declarative functions, and ordered module queries. Check the full historical typed catalog before current observation. Use the same nonce-independent Mem namespace/database and leave watcher inputs absent. This is a changed diagnostic approach distinct from the owning test. Keep G02, migration, current re-open behavior and MT acceptance independently pending.",
+    "test_entrypoint": {
+      "command": "python -I -B WPV-lanecreate-catalog-measure.py --cached-engine-diagnostic",
+      "config_files": [
+        "MT-172.json"
+      ]
+    },
+    "entrypoint_sha256": "9af130416a62c20ea9615b894ade96627d2e12bd14444e0b8daa54d54256d3e3",
+    "runner": "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-01/run-cached-engine-diagnostic.py",
+    "diagnostic_source_plan_sha256": "4f514dab341f3ba21e861734f0713e980423747d65b646ffb5438330a1a4c2bb",
+    "artifact_sha256": {
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-01/run-cached-engine-diagnostic.py": "2c0f6339f6a59a68b2b0f93fa68499083e26ffb734ccd15606d19694a83f2305",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-01/extract-engine-inputs.py": "f2636e8d75e17dcb21d791dc40d8beb2905bd2430217f9b08d7916105b42980e",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-01/engine-driver.rs": "343e53be969a7cd5908ece1e2a389a7b2fe806d45da469f90f127b2c944bc6e7",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-01/verify-engine-catalog.py": "00f706c972f1b056830b3187c6bc2be1a2fb7e816eb272a8da335b95abc0d101",
+      "MT-172/r172-19-navigation-20261128/g02-runcreate-pin-calibration-01/run.log": "169a731c147d2f8735f9e1cdad523c31a9825505685b8c7f7ef98d7362f0de7f",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-pin-calibration-02/run.log": "0a35546ee53d95a79987a86b8816bf5816aa3d702d9773643f0cc66b1e83860d",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-pin-calibration-02/running.json": "b5743085d15e48ce963a5d88c2f672283f0bba22e093a2997c95bf43ecc190be",
+      "MT-172/r172-14-pin-measure-20261128/focused-02/run_stage_measure.py": "5270ee27ff264a7df8849c4a3f0a07fe91375bff71b77968c67588cd37f430fb",
+      "MT-174/kb-phase02/primary-durable-capture-20261021-01/schema166-b-stack32m-host-profile-01.json": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e"
+    },
+    "retained_direct_archive_sha256": {
+      "surrealdb": "801e4dc5ad9c0f0a5c2412fa01af674a63a19e8781d4209260b8b6fe1f987f8c",
+      "tokio": "47c5ea0bfb77d651755499d2eb3f39114a4e61f8c43fe847a30d34c94b6331ea",
+      "serde": "45246c195cc83b6fe1976b71eebab8fcac4a06dc8fd460561638a1351046f11c",
+      "serde_json": "005f0dd309808fd2c2445663264cf8366efac45c31c3c9470c41ebf4d73be23f",
+      "sha2": "efee2525871f9b7d396d9c792f78d10238ff6feb8736d8ababa96ce55f71e91d"
+    },
+    "compiler": {
+      "target": "x86_64-pc-windows-msvc",
+      "version": "1.97.1",
+      "host": "ARM64 Windows",
+      "compiler_sha256": "cf79cfd77b0a144c56a0a6af6bf10bcdf095a73718cd4bf2b9d4fe2d2cbded55",
+      "system_linker_sha256": "9ddb99a5b2f6739701585a1c3228315b3180093814fd54c9d2d7b82a55f2134e",
+      "prior_native_search_dirs": 17,
+      "launch_reference": "https://github.com/rust-lang/rust/blob/1.97.1/compiler/rustc_codegen_ssa/src/back/link.rs#L871-L886"
+    },
+    "slot": {
+      "retained_target": "MT-174/kb-phase02/target",
+      "owner": "r172-lanecreate-engine-diagnostic-01",
+      "wait_file": ".build-slot-wait-r172-lanecreate-engine-diagnostic-01",
+      "target_and_phase_guard_bytes": 209000000000,
+      "phase_guard_bytes": 1000000000,
+      "free_guard_bytes": 15000000000,
+      "max_seconds_per_owned_phase": 240
+    },
+    "runtime_binding": {
+      "baseline": {
+        "definitions_sha256": "96800201fc486fb3d65876ae3a5e8b4528c9a3ff7c003266b6c55921fce8c6b3",
+        "definitions_bytes": 836224,
+        "typed_bootstrap_sha256": "9ee7f75b6ed18a2137414fb1def739400fb6d4a2a9a598c82eaeee2d54935fad",
+        "production_source": "a0a4be3a5b33e978519dffa0135b41031781f1eab1de487c6e6c2dbc4f4fa5f6",
+        "production_declarative_inventory": "5dacc3f21e3cd55897ad3998eed5cea0f01126a6b9b2a823b1a6a2b62759c7d8",
+        "production_declarations": 6180
+      },
+      "candidate": {
+        "definitions_sha256": "aea29fd5e3faa1304a7e5aa7c09caf11c7a8e7afa5bf52b3edd96eeb72e2bb44",
+        "definitions_bytes": 837387,
+        "typed_bootstrap_sha256": "eec62e0895dddd9908842ca3d43c3235a03ee999866fe822c9a545f6c6e57624",
+        "production_source": "477e2f2dcb772b9914c7a0ff595b28dc84e28356c3842a1e19745ac53b814ff9",
+        "production_declarative_inventory": "00a628a0fe8b52edfbb1b2ce4c422f7ea242db1eadeb239d337722ed76c57f33",
+        "production_declarations": 6183
+      },
+      "rest_sha256": "ff888b1e8c0127d3e1b3603d2a6fd3f65e3dbd3f6b6f7c59de458f44792e3ba8",
+      "rest_bytes": 247248,
+      "same_engine_baseline": {
+        "raw_scopes": 656,
+        "BASE": {
+          "tables": 313,
+          "fields": 4013,
+          "indexes": 860,
+          "info": "edb04ba39c3c2a7315dcc7704dda92262e671dabc6bb0ef1ec08b2635f7cbe09"
+        },
+        "FINAL": {
+          "tables": 341,
+          "fields": 4596,
+          "indexes": 937,
+          "info": "3116c620eef3744ff4eef6acfdf559d584f019970af85f0840028bb32ccb592c"
+        }
+      },
+      "allowed_candidate_changes": {
+        "BASE": [
+          "kernel_event_ledger permissions"
+        ],
+        "FINAL": [
+          "kernel_event_ledger permissions",
+          "model_lane_authority permissions",
+          "fn::wp012_model_lane_lane_create_access",
+          "fn::wp012_model_lane_lane_create_receipt",
+          "fn::wp012_model_lane_lane_create_projection"
+        ]
+      }
+    },
+    "disposition": "Publish one diagnostic scope and run only after exact kernel, worktree, preflight, source plan and cache readback. Historical parity failure aborts before any candidate observation. Keep product pins frozen pending independent review of complete actual evidence. Ordinary G02 and physical x64 remain separate pending acceptance."
   }
 }

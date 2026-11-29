@@ -1,4 +1,4 @@
-"""Measure the two R172-19 LaneCreate catalogs through the one enrolled lib case."""
+"""Run the enrolled R172-19 catalog measurement or cached engine diagnostic."""
 import hashlib
 import json
 import os
@@ -16,7 +16,14 @@ CONFIG = PACKET / "MT-172.json"
 KEY = "r172_19_lanecreate_catalog_calibration_admission_20261129"
 RETRY_KEY = "r172_19_lanecreate_catalog_calibration_less_debug_admission_20261129"
 RETRY = "--retry-no-handshake-core-debuginfo"
+CACHED_KEY = "r172_19_lanecreate_cached_engine_diagnostic_admission_20261129"
+CACHED = "--cached-engine-diagnostic"
 READBACK = "--readback-only"
+SELECTORS = {
+    "": (KEY, "7541f2d49ab16e539d9b54b16829e418f3929e06"),
+    RETRY: (RETRY_KEY, "c2a6ccd59354ff94d6f4315695e64e010824b1f1"),
+    CACHED: (CACHED_KEY, None),
+}
 
 
 def git(*args):
@@ -30,7 +37,10 @@ def need(condition, message):
 
 def main():
     args = sys.argv[1:]
-    need(os.name == "nt" and args in ([], [READBACK], [RETRY], [RETRY, READBACK]) and Path.cwd().resolve() == PACKET,
+    selector = args[0] if args and args[0] != READBACK else ""
+    selected_args = [selector] if selector else []
+    need(os.name == "nt" and selector in SELECTORS
+         and args in (selected_args, selected_args + [READBACK]) and Path.cwd().resolve() == PACKET,
          "Use the enrolled command from the canonical Windows packet directory")
     tip = git("rev-parse", "HEAD").decode().strip()
     need(git("symbolic-ref", "HEAD").decode().strip() == REF
@@ -40,20 +50,21 @@ def main():
         local = path.read_bytes().replace(b"\r\n", b"\n")
         need(local == git("show", f"{tip}:{path.relative_to(KERNEL).as_posix()}"),
              f"Unpublished catalog measurement input: {path.name}")
-    key = RETRY_KEY if RETRY in args else KEY
+    key, original_tip = SELECTORS[selector]
     script_sha = hashlib.sha256(ENTRYPOINT.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-    if key == KEY:
-        # Read the historical command from the exact published original source.
-        original_tip = "7541f2d49ab16e539d9b54b16829e418f3929e06"
+    if original_tip:
         script_sha = hashlib.sha256(git("show", f"{original_tip}:{ENTRYPOINT.relative_to(KERNEL).as_posix()}")).hexdigest()
     record = json.loads(CONFIG.read_bytes())[key]
     command = f"python -I -B {ENTRYPOINT.name}"
-    if key == RETRY_KEY:
-        command += f" {RETRY}"
+    if selector:
+        command += f" {selector}"
     need(record["test_entrypoint"] == {
         "command": command, "config_files": [CONFIG.name]
     } and record["entrypoint_sha256"] == script_sha,
          "The typed calibration admission differs")
+    if selector == CACHED:
+        need(record["scope"] == "cached_engine_diagnostic_only"
+             and record["executor"] == "independent_evaluator", "The cached engine admission scope differs")
     for relative, expected in record["artifact_sha256"].items():
         path = (WP / relative).resolve(strict=True)
         need(path.is_file() and path.is_relative_to(WP) and hashlib.sha256(path.read_bytes()).hexdigest() == expected,
