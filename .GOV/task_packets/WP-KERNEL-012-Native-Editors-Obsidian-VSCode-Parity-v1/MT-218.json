@@ -2126,5 +2126,132 @@
         "C:\\Windows\\System32\\conhost.exe": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239"
       }
     }
+  },
+  "layout_roundtrip_exact_private_case_pass_verified_offline_20261129": {
+    "status": "MT218_EXACT_LAYOUT_CASE_PASS_VERIFIED_OFFLINE",
+    "basis": [
+      "#/layout_roundtrip_exact_private_runtime_publisher_correction_admission_20261129",
+      "#/layout_roundtrip_exact_linked_image_recovered_20261129"
+    ],
+    "candidate": {
+      "commit": "28507ac156f3e7adcd4baf12e8d59d445aa2f537",
+      "tree": "ac6b53c1e6da74f7227db3a4612d6c7f372b64ab",
+      "live_product": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+      "image_sha256": "10dc4846e8359ed9d075d42c6520ff7a1b37c223fefb4b076de2169f9387e28a"
+    },
+    "architectures": {
+      "native_host_machine": "0xaa64",
+      "observer_process_machine": "0xaa64",
+      "test_pe_machine": "0x8664",
+      "test_pe_format": "PE32+"
+    },
+    "case": {
+      "name": "full_layout_round_trips_through_the_app",
+      "elapsed_seconds": 0.89,
+      "selected": 1,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "filtered": 24,
+      "libtest_exit": 0,
+      "evaluator_replays": 1,
+      "cargo_rebuilds": 0
+    },
+    "launcher": {
+      "outer_exit": 1,
+      "reason": "The output report hardcoded eight unrelated filtered tests. The actual binary contains 25 total cases and the exact command selected one. The admitted command, named test and 1 passed / 0 failed are independently read from the unchanged raw test evidence."
+    },
+    "privacy": {
+      "owned_job": {
+        "active": 0,
+        "total": 6,
+        "terminated": 0
+      },
+      "closed_handles": 6,
+      "termination_attempts": 0,
+      "private_desktop_retired": true,
+      "quiet_samples": {
+        "before": 13,
+        "runtime": 25,
+        "after": 1
+      },
+      "slot_released": true,
+      "waiter_absent": true
+    },
+    "proofs": {
+      "runtime/operator-samples.jsonl": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/runtime/operator-samples.jsonl",
+        "sha256": "98077745ca2514e61fec16996a516f498e1e3895607511f443796c7e31309653"
+      },
+      "runtime/operator-z-order-changes.jsonl": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/runtime/operator-z-order-changes.jsonl",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/nextest.stdout": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/runtime/nextest.stdout",
+        "sha256": "7f6db0917672dcd7171cc137ffe4d81ae187f9ebc44a40c9fa57ebd5bc20d0ba"
+      },
+      "runtime/nextest.stderr": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/runtime/nextest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/nextest-exit.json": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/runtime/nextest-exit.json",
+        "sha256": "ebd8fc6142f3451194323b93499f44e056486015ad4101c55642b76380d06193"
+      },
+      "runtime/runtime-command.json": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/runtime/runtime-command.json",
+        "sha256": "248df90576babfeb9e5c87ead8c93e23777e1fe5f702a1dcc900cd30cb2675a4"
+      },
+      "runtime/runtime-process.json": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/runtime/runtime-process.json",
+        "sha256": "9fbf690c86f2d0474738bf1baa2a62e4e1ef92ac15f22cd3a35fdf75b13eb6ee"
+      },
+      "runtime/job-retained-handles.jsonl": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/runtime/job-retained-handles.jsonl",
+        "sha256": "a06d88b463a0d40e1dc598eb37bec149515aa0ed9cd8f1cc14ddf3e6812652bd"
+      },
+      "runtime/job-attribution.jsonl": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/runtime/job-attribution.jsonl",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/desktop-ready.json": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/runtime/desktop-ready.json",
+        "sha256": "6dd5eba82943f76ac82b745e6103770b5d6a483787d2a1b643f0bb2306748428"
+      },
+      "runtime/desktop-release.json": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/runtime/desktop-release.json",
+        "sha256": "9e2dc5a8c7c2d49a7167477b2c1eb5f53f6ba9d20bccbb6241079b274e12d556"
+      },
+      "runtime/holder-enrolled.json": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/runtime/holder-enrolled.json",
+        "sha256": "d474efd985994363387db6ce8ab53e96f667c401b697d907fddbcaf5c6bae6d5"
+      },
+      "runtime/bootstrap-enrolled.json": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/runtime/bootstrap-enrolled.json",
+        "sha256": "223a9787a9e4682c1f5903262e019188be5a1d2e59d01a18e8a50e66ff4e9eef"
+      },
+      "runtime/runtime-result.json": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/runtime/runtime-result.json",
+        "sha256": "b851371343e5f1c6d896da25bf8ad26bfa3cff607271b23f1b954c0884003898"
+      },
+      "runtime/desktop-retirement.json": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/runtime/desktop-retirement.json",
+        "sha256": "5ad32923b23d94bb2a00d963613ce00ec0e2d46ab389ed2ebcc2df9571d37c14"
+      },
+      "owned-runtime-release.json": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/owned-runtime-release.json",
+        "sha256": "e40e6ca97ffa676f5d21480c06ab2b9c09184d83c3aebe26481d1ae27d3a3ff2"
+      },
+      "owned-run.stderr": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/owned-run.stderr",
+        "sha256": "f369929e54be14add5804b29f014350181f82ac908e08f262e058fe990e47cce"
+      },
+      "admission-record.json": {
+        "path": "MT-215/eval-agent/mt218-layout-private-02/admission-record.json",
+        "sha256": "8279a0843650365a2708af1dcfc199e8b5861d256873641829c8b4a7c276032a"
+      }
+    },
+    "disposition": "The exact corrected headless MemoryTransport layout round trip passed and all scoped private evidence survived. No rerun needed. Real SurrealDB, Vulkan presentation, other UI cases and formal validator status remain separate."
   }
 }
