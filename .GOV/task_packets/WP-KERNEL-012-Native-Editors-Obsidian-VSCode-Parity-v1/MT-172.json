@@ -20091,5 +20091,77 @@
       "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
       "MT-172/argus-ledger-libtest-link-01/admission-record.json": "9cfefe4a4252d4df83ce94a3fe2f7f3c2eab92ce1b9fd251bb51e87009e69ebf"
     }
+  },
+  "r172_16_argus_ledger_structural_replay_pass_20261129": {
+    "status": "ARGUS_LEDGER_EXACT_STRUCTURAL_REGRESSION_FIXED",
+    "basis": [
+      "#/r172_16_argus_ledger_structural_replay_admission_20261129",
+      "#/r172_16_structural_schema_delta_exact_failure_20261129"
+    ],
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "validation": {
+      "case": "storage::surreal::schema::tests::schema_delta_upgrade_statements_re_emit_every_mt154_delta",
+      "outer_exit": 0,
+      "libtest_exit": 0,
+      "elapsed_seconds": 5.99,
+      "selected": 1,
+      "passed": 1,
+      "failed": 0,
+      "filtered": 2606,
+      "cargo_builds": 0,
+      "target": "Windows x64",
+      "host": "Windows ARM64",
+      "sha256": "26528eed174f2a63251ddd2146979406f10049a6952ddba381d2024d2c3351be",
+      "inputs_unchanged": true
+    },
+    "ownership": {
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "closed_handles": 2,
+      "termination_attempts": 0,
+      "slot_released": true,
+      "waiter_absent": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/argus-ledger-structural-replay-01/result.json",
+        "sha256": "63aa8c9001ff9bbe56c8f36129276209d2330b0efbddab4f14285a66edbf046e"
+      },
+      "preflight.json": {
+        "path": "MT-172/argus-ledger-structural-replay-01/preflight.json",
+        "sha256": "de6c5f13b7876c4ccbb2be91a1fe56151506bfd9f9bf02ddf921629a6a29d57e"
+      },
+      "launch.json": {
+        "path": "MT-172/argus-ledger-structural-replay-01/launch.json",
+        "sha256": "907942bb0bec46005b9e3cf56ec27d6b79a5d8f2da41556657729685cb54e16a"
+      },
+      "slot-released.json": {
+        "path": "MT-172/argus-ledger-structural-replay-01/slot-released.json",
+        "sha256": "608e2a7d270ca429d3d58b54aca9540f9cc2a7d14fdf632ab73f794cb9cec000"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/argus-ledger-structural-replay-01/libtest.stdout",
+        "sha256": "944981447f0184ff63584773cc15e392e73534dbac138ba67a29f28382cd7084"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/argus-ledger-structural-replay-01/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/argus-ledger-structural-replay-01/owned-job-samples.jsonl",
+        "sha256": "8ff27125e4acc0cdfad1ccf4a26842e5820b118528cd012cb94dec44a88dab20"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/argus-ledger-structural-replay-01/job-retained-handles.jsonl",
+        "sha256": "8649d9b0898f67fcc16cfaa6caa60c9df1b33af182b717d64729d2b3e7de8fad"
+      }
+    },
+    "disposition": "The original structural test validates the full declared BASE and FINAL delta and exactly one occurrence of each current identity through the Argus composition, including kernel_event_ledger. Run the separately admitted revision-164 real on-disk upgrade and restart case using this same Windows x64 binary. R172-16 and MT-172 remain open."
   }
 }
