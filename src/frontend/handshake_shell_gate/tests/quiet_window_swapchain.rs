@@ -77,6 +77,7 @@ struct Lifecycle {
     lane: Option<WakeLane>,
     phase: Phase,
     since: Instant,
+    initial_damage_requested: bool,
     requested_ticket: Option<FrameTicket>,
     failure: Option<String>,
     evidence: serde_json::Map<String, Value>,
@@ -89,6 +90,7 @@ impl Lifecycle {
             lane: None,
             phase: Phase::Hidden,
             since: Instant::now(),
+            initial_damage_requested: false,
             requested_ticket: None,
             failure: None,
             evidence: serde_json::Map::new(),
@@ -161,7 +163,26 @@ impl Lifecycle {
             Phase::FirstFrame => {
                 if let Some(frame) = frame.filter(|frame| frame.counts.presented > 0) {
                     self.evidence.insert("first".into(), frame.evidence());
+                    self.evidence.insert(
+                        "startup".into(),
+                        json!({
+                            "initial_damage_requested": self.initial_damage_requested,
+                            "display": "Normal",
+                            "matching_swapchain": true,
+                            "pending": frames.waiting.is_some(),
+                            "counts": counts.evidence(),
+                        }),
+                    );
                     self.enter(Phase::Idle(frame));
+                } else if !self.initial_damage_requested
+                    && frame.is_some()
+                    && counts.due == 0
+                    && presentation.last_error.is_none()
+                {
+                    shell
+                        .damage(window)
+                        .map_err(|error| format!("initial damage refused: {error:?}"))?;
+                    self.initial_damage_requested = true;
                 }
             }
             Phase::Idle(before) => {
@@ -343,7 +364,30 @@ impl ShellApp for QuietWindow {
             return;
         }
         if lifecycle.since.elapsed() >= PHASE_LIMIT {
-            let reason = format!("timed out in {:?}: {:?}", lifecycle.phase, shell.report());
+            let reason = if matches!(lifecycle.phase, Phase::FirstFrame) {
+                let window = lifecycle.window.expect("a window was requested");
+                let state = shell
+                    .control()
+                    .window_state(window)
+                    .map(|state| (state.display, state.inner));
+                let swapchain = shell.presentation(window).map(|presentation| {
+                    (
+                        presentation.suspended,
+                        presentation.swapchain.map(|swapchain| swapchain.extent),
+                        presentation.last_error,
+                    )
+                });
+                let frames = shell.control().frame_progress(window);
+                let submitted = shell.owner().counters().submitted;
+                format!(
+                    "timed out in FirstFrame: initial_damage_requested={}, window={state:?}, \
+                     swapchain={swapchain:?}, frames={frames:?}, submitted={submitted}, {:?}",
+                    lifecycle.initial_damage_requested,
+                    shell.report(),
+                )
+            } else {
+                format!("timed out in {:?}: {:?}", lifecycle.phase, shell.report())
+            };
             lifecycle.stop(shell, Err(reason));
             return;
         }
