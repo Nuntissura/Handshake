@@ -168,6 +168,8 @@ use crate::kernel::{
 use crate::{
     kernel::crdt::{
         actor_site::{derive_knowledge_site_id, KnowledgeActorIdV1, KnowledgeActorKind},
+        persistence::CRDT_UPDATE_RECORD_SCHEMA_ID,
+        snapshot::CRDT_SNAPSHOT_RECORD_SCHEMA_ID,
         state_vector::KnowledgeStateVectorV1,
     },
     swarm_orchestration::model_lane::{
@@ -1199,7 +1201,7 @@ async fn build_surreal_admissible_crdt_posture_with_operations(
     expect_stored_update(
         run_crdt_fixture_operation(operations.map(|(_, document)| document), store
             .append_crdt_update(NewModelLaneCrdtUpdate {
-                schema_id: "hsk.kernel.crdt_update@1".into(),
+                schema_id: CRDT_UPDATE_RECORD_SCHEMA_ID.into(),
                 document_id: document_id.clone(),
                 crdt_document_id: crdt_document_id.clone(),
                 update_id: pre_update_id.clone(),
@@ -1224,7 +1226,7 @@ async fn build_surreal_admissible_crdt_posture_with_operations(
         .encode_state_as_update_v1(&StateVector::default());
     let snapshot = run_crdt_fixture_operation(operations.map(|(_, document)| document), store
         .append_crdt_snapshot(NewModelLaneCrdtSnapshot {
-            schema_id: "hsk.kernel.crdt_snapshot@1".into(),
+            schema_id: CRDT_SNAPSHOT_RECORD_SCHEMA_ID.into(),
             snapshot_id: format!("snapshot-mt018-{label}"),
             document_id: document_id.clone(),
             crdt_document_id: crdt_document_id.clone(),
@@ -1336,7 +1338,7 @@ async fn build_surreal_admissible_crdt_posture_with_operations(
     let update = expect_stored_update(
         run_crdt_fixture_operation(operations.map(|(_, document)| document), store
             .append_crdt_update(NewModelLaneCrdtUpdate {
-                schema_id: "hsk.kernel.crdt_update@1".into(),
+                schema_id: CRDT_UPDATE_RECORD_SCHEMA_ID.into(),
                 document_id: document_id.clone(),
                 crdt_document_id: crdt_document_id.clone(),
                 update_id: update_id.clone(),
