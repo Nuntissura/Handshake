@@ -950,5 +950,26 @@
     },
     "decision": "Keep the original failed phase receipts and exact partial bytes. Use a new helper with absolute Windows extended-length paths only for tar extraction and filesystem readback. Preserve the canonical unprefixed Cargo working directory, target and identity, existing archive member guards, complete exact old/new Git blob counts and forward 68-path refresh. Fresh warmup and measure phase names keep the original attempts intact. The new attempt must produce and verify the complete warmup identity before Cargo. The reviewed in-place approach would need a new resumable-subset contract; the verified same-parent rename preserves the clean-start export contract and the partial evidence. No registry, product or cache change.",
     "primary_source": "https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation"
+  },
+  "pre_s1_rebound_long_path_warm_measurement_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), warm baseline evaluator and independent path reviewers",
+    "basis": [
+      "#/pre_s1_ba7b_warm_measurement_admission_20261129",
+      "#/pre_s1_fixed_export_long_path_triage_20261129"
+    ],
+    "candidate": "ba7b040e9ec9180fc86af27874aa287ac88d493e",
+    "candidate_tree": "6307c1d985c4cfb1bcc3c6d224237d8069c97f8d",
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-218/gui-baseline-long-path-prep-20261129",
+    "digests": {
+      "export-current.py": "d4c5e1b05edc2556472b5ab6361c440383eb0ea51068d226399ac1e2566779c0",
+      "measurement.json": "6248094c7855f2c07de2bd97da2100bf2de8f4fca42c017a72e4fad2c7c1501f",
+      "source-readback.json": "6e1545af312100ad3784293828ff4522e4be111e31df0d5f9066e628788af5cc",
+      "measure-warm-baseline.py": "94c96d3aff821f7df23ceb7b382bb9a3406254fb347dfc02045e3a40ef4311ef"
+    },
+    "admission": "Retain same source and target coordinates and exactly the prior five compile targets. The only effective exporter change is absolute Windows extended-length file operations during extraction and complete blob readback. The previously preserved export is separate. Fresh prime must prove all 7,866 warmup files before Cargo, followed by the actual 68-path refresh to 7,879 files. No runtime case, cache deletion, prior archive rewrite or registry edit.",
+    "owner": "/root/mt218_warm_baseline_run",
+    "waiter": ".build-slot-wait-mt218-pre-s1-long-path-eval-01",
+    "run_name": "mt218-pre-s1-ba7b-long-path"
   }
 }
