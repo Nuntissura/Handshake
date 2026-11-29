@@ -501,5 +501,59 @@
     "runtime_proof": "Pending on an exact Windows x64 candidate. No build, test, application or watcher launched in this source checkpoint.",
     "next": "Prove the five cases in the existing test_internal_diagnostics integration target. Then take the MT-214 native adopter into source custody under its existing separate scope.",
     "lifecycle_effect": "This checkpoint records implementation of the recorder extraction only. Prior v1 verdict stays historical and the new producer has no validator verdict."
+  },
+  "typed_recorder_x64_compile_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and Kernel Builder compile owner",
+    "status": "TYPED_RECORDER_X64_COMPILE_CHECK_PASSED_RUNTIME_OPEN",
+    "basis": [
+      "#/typed_recorder_source_checkpoint_20261129",
+      "#/typed_recorder_extraction_scope_20261129"
+    ],
+    "validation": {
+      "proof_records": [
+        {
+          "executor_role": "KERNEL_BUILDER",
+          "covered_mts": [
+            "MT-082"
+          ],
+          "kind": "COMPILE_ONLY",
+          "candidate_commit": "4b4bfc4feca964fa94e813e433a2fa415373deb0",
+          "candidate_tree": "cf832110a57db47688321821ba2400393eb16e8a",
+          "crate_cwd": "src/frontend/handshake_native",
+          "argv": [
+            "cargo",
+            "check",
+            "--locked",
+            "--offline",
+            "-j",
+            "1",
+            "-p",
+            "handshake-native",
+            "--test",
+            "test_internal_diagnostics"
+          ],
+          "target": "x86_64-pc-windows-msvc",
+          "host": "ARM64 Windows",
+          "toolchain": "1.97.1-x86_64-pc-windows-msvc",
+          "target_owner": "MT-215/gui-agent/target",
+          "started_at_utc": "2026-11-29T14:50:43.379888+00:00",
+          "finished_at_utc": "2026-11-29T14:56:20.839293+00:00",
+          "result": "Cargo exit 0. The test target type-checked with native crate +crt-static. Cargo reported 5m 36s, and 26 native library warnings. Zero test cases executed.",
+          "artifact_path": "MT-215/gui-agent/mt082-ck01-20261129",
+          "hashes": {
+            "before.json": "e0595c84b5c418544185da8a2f997f6d0263f3cabfec2115591fcd79c06ca30a",
+            "after.json": "e0595c84b5c418544185da8a2f997f6d0263f3cabfec2115591fcd79c06ca30a",
+            "result.json": "40e75f3e9803e816526d1f70123ed32169a464b50523c965672be1b7da53c1ff",
+            "stderr.log": "86e70513d59fb4648367e8b8da9c0fff219e57f949f5e985edbdb1de0dd1477c",
+            "stdout.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "slot-released.json": "5a39414155e8b0836e0cfb237e732991a3aeb052fbff01928a621c3a3190d0eb"
+          }
+        }
+      ]
+    },
+    "decision": "Use the canonical live GUI owner target for the local compile check. The warm evaluator export requires the published frozen candidate and keeps its existing retained Notes input. Publication remains separate from the type check.",
+    "next": "Independent exact test_internal_diagnostics runtime for the five existing cases on a published and admitted x64 candidate. The MT-214 adopter follows the producer proof and uses its own acceptance.",
+    "lifecycle_effect": "Compile-only evidence for the follow-on. MT-082 runtime acceptance, MT-214 adoption, physical x64 P8 and MT-172 G02 remain open."
   }
 }
