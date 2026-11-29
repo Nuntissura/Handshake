@@ -16836,5 +16836,40 @@
     },
     "disposition": "Catalog observation substep complete. R172-19 and MT-172 remain open. No G02 or migration verdict.",
     "next": "Enroll the two current INFO pins only, publish that candidate, then run exact Windows x64 G02 and the affected migrations."
+  },
+  "r172_19_runcreate_g02_live_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex) with independent post-calibration checker",
+    "basis": [
+      "#/r172_19_runcreate_catalog_calibration_result_20261129",
+      "#/r172_19_operator_approved_runcreate_sql_scope_20261129"
+    ],
+    "candidate": "45e7375fd27466901bf78656ead208e49609dc26",
+    "candidate_tree": "d521d3dba3a85b152ee8203aa2211ac8c5b717af",
+    "parent": "2d8fde74def35e67f4f461a4c3b7904842aa13dd",
+    "publish": "Local HEAD, remote-tracking ref and direct GitHub branch all match after a normal fast-forward.",
+    "pin_readback": "Diff from the measured candidate changes only the two current INFO hash strings in schema.rs. Prior pins, FINAL 4596 fields/937 indexes, SQL and runtime behavior are unchanged from the verified candidate.",
+    "phase": "MT-172/r172-19-navigation-20261128/g02-runcreate-confirm-01",
+    "runner_sha256": "ce9e0d745cf9a5597bd24683ecdf3bdc5b4498500be43af6dd6f0710cc35c3c0",
+    "runner": "run-g02.py",
+    "evaluator": "/root/r172_runcreate_g02_evaluator",
+    "slot_owner": "r172-19-g02-runcreate-confirm-01",
+    "waiter": ".build-slot-wait-r172-19-g02-runcreate-confirm-01",
+    "exact_case": {
+      "binary": "model_lane_navigation_surreal_tests",
+      "name": "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+      "suite": "handshake_core::model_lane_navigation_surreal_tests",
+      "expected_executed": 1
+    },
+    "window": "x64 product toolchain 1.97.1-x86_64-pc-windows-msvc on Windows ARM64; locked, offline, single job with the existing backend target.",
+    "preflight": {
+      "empty_named_census": true,
+      "slot_absent": true,
+      "waiters_absent": true,
+      "sole_product_worktree_marker": ".gameplan-active",
+      "free_bytes": 78954815488,
+      "checked_host_profile_no_G02_diagnostics": true
+    },
+    "interpretation": "First ordinary live G02 uses the private authenticated RunCreate fixture and later fixture actions. Inspect the exact outcome. A failure after RunCreate can localize improvement but cannot confer G02 PASS or widen the authorized repair. The exact migration and staged emission checks remain after this case. No broad suite admitted."
   }
 }
