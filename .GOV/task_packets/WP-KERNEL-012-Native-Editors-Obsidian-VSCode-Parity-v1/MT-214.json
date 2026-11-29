@@ -4849,5 +4849,38 @@
     },
     "slot_owner": "mt214-p8b-x64-pair-link-01",
     "unique_wait_file": ".build-slot-wait-mt214-p8b-x64-pair-link-01"
+  },
+  "s7_p8b_exact_owned_helper_retirement_scope_20261129": {
+    "status": "P8B_EXACT_OWNED_LINK_HELPER_RETIREMENT_ADMITTED",
+    "basis": "#/s7_p8b_x64_pair_link_admission_20261129",
+    "candidate": {
+      "commit": "f4a8ac5c1a3094581d5c5bb9cd383371f9b8f09f",
+      "tree": "1351b5e74b893eb30cb055d8b87e1ea862c8d4f8"
+    },
+    "link_result_sha256": "a0d4b99dee99f34c39bf0a2e5887deca12c46d339f15d787cee6526cad1d015c",
+    "drain_sha256": "5439432dc824effbc4c5303e70add2780f709c8325b3fb06b41df42680e26dc8",
+    "pid": 22384,
+    "creation_filetime": 134404673870990504,
+    "image_path": "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\vctip.exe",
+    "image_sha256": "be08fd6799ee1e8b70961a631408718350bc4261a87db9d26d9230ccd46a27bf",
+    "parent_pid_seen_live": 54052,
+    "original_cargo_pids": [
+      45412,
+      32804
+    ],
+    "owned_slot_marker": "mt214-p8b-x64-pair-link-01 2026-11-29T23:09:38.633213+00:00 runner_pid=42096",
+    "proof": {
+      "path": "MT-214/gui-agent/p8b-x64-pair-link-01/retained-vctip-observation.jsonl",
+      "sha256": "f664532dff46e1dfceb5873ab1d8b7df639a8642c32f205fc256a272d1cf4d18"
+    },
+    "authority": "Operator's explicit session authorization, CX-SAFE-001, CX-HOST-001 and exact owned process rule in the WP handoff. This is separate post-run retirement of the one process from the original paired link Job.",
+    "decision": "Original named build evaluator and independent reviewer verified both Cargo exits, fresh PE hashes, absence of compiler and launcher roots, same sole Job member at three boundaries, valid Microsoft signature and same live image and creation time. Natural drain and a fresh retained-handle wait elapsed. The separate previous Core helper procedure supplies only the diagnostic pattern; it grants no custody of this new generation.",
+    "allowed_action": "After required local minimal dump and verified thread stack walk, the original build evaluator may make at most one stop request using the same verified handle for this exact session-owned uploader. Natural terminal signal takes precedence. Treat an unverifiable or different process as outside the action.",
+    "preconditions": [
+      "Verify current exact scope publication, original raw paired result and drain hashes, helper birth/image/signature and exact unchanged slot marker.",
+      "Freshly verify the compiler and known Cargo roots are absent, together with the original runner and any direct descendant of this bound uploader.",
+      "Record the on-host required minimum dump and offline stack walk in the same phase before any stop. Preserve raw contents locally and report only receipt hashes and aggregate counts."
+    ],
+    "closure": "Require the same handle to signal and record its exit. Root independently rechecks and releases only the exact old slot. Preserve the original INCOMPLETE result and publish separate verified recovery before treating either PE as eligible for live P8b."
   }
 }
