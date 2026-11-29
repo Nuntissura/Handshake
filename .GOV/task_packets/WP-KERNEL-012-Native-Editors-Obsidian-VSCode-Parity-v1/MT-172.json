@@ -22001,5 +22001,78 @@
       "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
       "MT-172/argus-ledger-libtest-link-01/admission-record.json": "9cfefe4a4252d4df83ce94a3fe2f7f3c2eab92ce1b9fd251bb51e87009e69ebf"
     }
+  },
+  "r172_16_older_imports_tail_replay_pass_20261129": {
+    "status": "R172_16_MT151_MT152_HISTORICAL_IMPORT_REOPEN_AND_SIBLING_BACKFILL_PASS",
+    "basis": "#/r172_16_older_imports_tail_replay_admission_20261129",
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "validation": {
+      "cases": [
+        "storage::surreal::schema::tests::mt151_exact_mt142_pin_upgrade_materialises_journal_key_and_restarts_current",
+        "storage::surreal::schema::tests::mt152_exact_mt151_pin_upgrade_adds_fems_write_anchors_and_restarts_current",
+        "storage::surreal::schema::tests::mt152_exact_mt151_pin_upgrade_backfills_folder_sibling_keys_and_rejects_root_duplicates"
+      ],
+      "outer_exit": 0,
+      "libtest_exit": 0,
+      "elapsed_seconds": 50.34,
+      "selected": 3,
+      "passed": 3,
+      "failed": 0,
+      "filtered": 2604,
+      "cargo_builds": 0,
+      "target": "Windows x64",
+      "host": "Windows ARM64",
+      "sha256": "26528eed174f2a63251ddd2146979406f10049a6952ddba381d2024d2c3351be",
+      "inputs_unchanged": true
+    },
+    "ownership": {
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "closed_handles": 2,
+      "termination_attempts": 0,
+      "slot_released": true,
+      "waiter_absent": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-16-older-imports-tail-01/result.json",
+        "sha256": "0cea44dec4ec6dea39804e4aaf859cee95e7b3b829d132cd59c1813ae4b3dca5"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-16-older-imports-tail-01/preflight.json",
+        "sha256": "c129f6b2da887839c45541a5a8cb565b87a5a12c0e710dc9883130c2309f293a"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-16-older-imports-tail-01/launch.json",
+        "sha256": "77201579a70ff35ea77912d5f4b5e4123a9038ddb6e42bb762cef8fbde2c3be2"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-16-older-imports-tail-01/slot-released.json",
+        "sha256": "d3045f82e4971ef6f0ba4e63b1bb3b2c076c33336edfab6ec47cb6539127486b"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-16-older-imports-tail-01/libtest.stdout",
+        "sha256": "1ba20e4cf59fc3a21b397d9b1b11c5c0bbd0aa36d5fe979793acaa25b1eae2c2"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-16-older-imports-tail-01/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-16-older-imports-tail-01/owned-job-samples.jsonl",
+        "sha256": "52b4c92627358336ff7d21e4e4e386612832ad6b55d009ecb2926d19d9a17e28"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-16-older-imports-tail-01/job-retained-handles.jsonl",
+        "sha256": "bf95d4ee98b35a152b8e0bddf1a6fd7b560aeee4fa0cc63e3147b396f78dc276"
+      }
+    },
+    "disposition": "The existing Windows x64 libtest on the ARM64 host passed the remaining historical schema cases. The cases cover journal-key migration, FEMS write-anchor migration, and folder sibling-key backfill with root duplicate rejection."
   }
 }
