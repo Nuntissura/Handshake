@@ -503,6 +503,26 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                  proofs have no alternate local database, in-memory, server, or mock fallback. Other integration-test \
                  targets may still be pending migration and must be inspected before use.",
             ),
+            section_with_json(
+                "run_commands",
+                "Write a headless shell-gate receipt",
+                "For the MT-213 shell feasibility gate, build `shell-gate` in the assigned \
+                 Cargo target using the locked manifest \
+                 `src/frontend/handshake_shell_gate/Cargo.toml`. Run \
+                 `shell-gate --receipt <path>` with the built executable. Use a new JSON file \
+                 in an existing owned artifact directory. The receipt records native and build \
+                 architecture, the locked package revisions, and AC213-1 through AC213-11 as \
+                 NOT_RUN. Exit 0 means the receipt was written, 2 means invalid arguments, \
+                 and 1 means creation or writing failed. Check the destination and use a fresh \
+                 path on retry. Read the receipt after exit 0.",
+                json!({
+                    "run_command": "shell-gate --receipt <path>",
+                    "build_manifest": "src/frontend/handshake_shell_gate/Cargo.toml",
+                    "headless": true,
+                    "receipt_status": "NOT_RUN",
+                    "exit_codes": {"0": "written", "1": "write_failed", "2": "invalid_arguments"}
+                }),
+            ),
             section(
                 "inputs_outputs",
                 "What every API speaks",
@@ -526,6 +546,11 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                 anchor_kind: "cli_command",
                 anchor_value: "cargo test -p handshake_core --features test-utils --test user_manual_api_tests"
                     .into(),
+                http_method: "",
+            },
+            NewManualAnchor {
+                anchor_kind: "cli_command",
+                anchor_value: "shell-gate --receipt <path>".into(),
                 http_method: "",
             },
         ],
