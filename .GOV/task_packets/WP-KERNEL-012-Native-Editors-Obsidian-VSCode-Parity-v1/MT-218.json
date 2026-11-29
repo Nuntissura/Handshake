@@ -1335,5 +1335,83 @@
       "cargo_rustc_empty": true,
       "free_bytes": 78350356480
     }
+  },
+  "pre_s1_quiet_reuse_runtime_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), independent runtime evaluator, and separate specialist readbacks",
+    "basis": [
+      "#/pre_s1_quiet_reuse_runtime_admission_20261129"
+    ],
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-215/eval-agent/mt218-pre-s1-ba7b-quiet-reuse-runtime",
+    "reuse": {
+      "binary_candidate": "ba7b040e9ec9180fc86af27874aa287ac88d493e",
+      "binary_tree": "6307c1d985c4cfb1bcc3c6d224237d8069c97f8d",
+      "live_candidate": "45e7375fd27466901bf78656ead208e49609dc26",
+      "live_tree": "d521d3dba3a85b152ee8203aa2211ac8c5b717af",
+      "invariant_inputs": 22,
+      "cargo_invoked": false,
+      "platform": "Windows ARM64 with PE32+ AMD64 test executables",
+      "physical_x64_proof": "pending"
+    },
+    "outcome": "SCOPED_RED_LAYOUT_PERSISTENCE",
+    "exact_case_counts": {
+      "selected": 93,
+      "passed": 92,
+      "failed": 1,
+      "errors": 0,
+      "skipped": 0,
+      "targets": {
+        "handshake-native": 82,
+        "handshake-native::test_layout_persistence": 2,
+        "handshake-native::test_navigation_bus": 1,
+        "handshake-native::test_settings_dialog": 2,
+        "handshake-native::test_app_host_mount": 6
+      }
+    },
+    "sole_failure": {
+      "suite": "handshake-native::test_layout_persistence",
+      "case": "full_layout_round_trips_through_the_app",
+      "location": "tests/test_layout_persistence.rs:59",
+      "comparison": "The saved expected left side omits pane_modules. The actual restored right side adds pane-a -> MAIN. Removing that one added map entry and its key makes the full serialized values equal.",
+      "source_readback": "Both specialists traced existing legacy MAIN materialization through packet.json:8494 and 8524–8529, app.rs:37300–37307, and test_layout_persistence.rs:271–307.",
+      "scope": "Identify the exact MT and owner for a scoped test-expectation review. This record grants no test change or acceptance waiver."
+    },
+    "quiet": {
+      "outcome": "passed",
+      "samples": {
+        "before": 12,
+        "runtime": 507,
+        "after": 1,
+        "total": 520
+      },
+      "stable_observations_verified": true,
+      "retained_owned_handles": 109,
+      "retained_owned_handles_all_closed": true,
+      "job_active": 0,
+      "exact_private_desktop_present_before_bootstrap": true,
+      "exact_private_desktop_absent_after_drain": true,
+      "same_enumerating_handle_closed": true,
+      "inputs_unchanged": true
+    },
+    "run": {
+      "nextest_exit": 100,
+      "adapter_exit": 100,
+      "exit_cause": "sole layout-persistence test failure"
+    },
+    "slot": {
+      "released_utc": "2026-11-29T06:13:40.700375Z",
+      "slot_absent": true,
+      "waiter_absent": true,
+      "cargo_rustc_census_empty": true
+    },
+    "digests": {
+      "runtime/runtime-result.json": "bb59a5a4471dac577f160dcafb7444f341b3a711e1f7d07a39d570a3a8117f8e",
+      "runtime/desktop-retirement.json": "15e3efe05ba6c2a144ca2d79f6db225be754c8ff429b148c0fa653e58471fdba",
+      "nextest/default/junit.xml": "da6062437b4c406a7523dbebbe0a10ab705de4bc7d576e5708d1a6775337281c",
+      "slot-release-by-owner.json": "d37cd56c5833525c730362d8284ef21118db600c2e247b364f30fe9d4875ef6a",
+      "runtime/operator-samples.jsonl": "c11daa074227acf8f1fda79e6ccbe95c763832c166284a33a0b64655d1a6e5ca",
+      "runtime/job-retained-handles.jsonl": "5d9c92c8dd3b8a06c88e092718f530b1529a4cd3336cdb60c7f6ecb2753d7d5a"
+    },
+    "disposition": "Quiet runtime observation passed. The exact baseline is still open at 92/93. MT-218 remains open."
   }
 }
