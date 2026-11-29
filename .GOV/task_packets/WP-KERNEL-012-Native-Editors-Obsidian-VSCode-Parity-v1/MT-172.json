@@ -18483,5 +18483,56 @@
     "artifact_sha256": {
       "MT-172/r172-19-navigation-20261128/g02-crdt-stack-probe-01/probe-existing-g02.py": "c3d15ad736ce06d4d48ee36af931524ba396075f8e49751d0ccad66be2f798a9"
     }
+  },
+  "r172_19_g02_crdt_stack_probe_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and independent retained executable evaluator",
+    "status": "RETAINED_X64_G02_ADVANCED_TO_PRODUCER_CHAIN_AUTHORITY_ERROR",
+    "basis": [
+      "#/r172_19_g02_crdt_stack_probe_admission_20261129",
+      "#/r172_19_ordinary_g02_crdt_document_stack_overflow_20261129"
+    ],
+    "candidate": "c3a75c0fb2c8761bc9b0a1baa42c4b51b8fad181",
+    "tree": "012bcfa90486acddbb640d1ae7b6d7bbcca5821a",
+    "binary_sha256": "d696ee5dd2b9438226c60f2c096649b02580527b660b6ba28a92a78e37f831bf",
+    "target": "x86_64-pc-windows-msvc",
+    "host": "ARM64 Windows",
+    "case": "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+    "cases": {
+      "selected": 1,
+      "passed": 0,
+      "failed": 1,
+      "ignored": 0,
+      "elapsed_seconds": 41.18
+    },
+    "direct_exit": 101,
+    "test_local_stack_bytes": 134217728,
+    "diagnostic": {
+      "operation_result": "Surreal(TransactionAuthorityRequired)",
+      "reported_at": "src/backend/handshake_core/tests/model_lane_navigation_surreal_tests.rs:360:34",
+      "boundary": "The authenticated CRDT fixture returned an error before the navigation assertions. Exact update and snapshot rows and their ledger records are present in the isolated store before the lease record.",
+      "runtime_limits": "One retained binary run and zero Cargo invocations. The isolated failed test store remains available as evidence."
+    },
+    "artifacts": {
+      "MT-172/r172-19-navigation-20261128/g02-crdt-stack-probe-01/result.json": "590ddc4c60157299b525efd8e0db778ed5dfe08c8c839dffb6c6c9046cd5b9f1",
+      "MT-172/r172-19-navigation-20261128/g02-crdt-stack-probe-01/run.log": "bc3a3c5eac346806d46f274aac0c79472920ecfc3a4012e2b05ff83ec0374efa",
+      "MT-172/r172-19-navigation-20261128/g02-crdt-stack-probe-01/stage-inputs-before.json": "6b41e4652cd6b2a35d1b8a5d5bd98b34dbb527312bd46f4ae2ccb1da497888ed",
+      "MT-172/r172-19-navigation-20261128/g02-crdt-stack-probe-01/stage-inputs-after.json": "6b41e4652cd6b2a35d1b8a5d5bd98b34dbb527312bd46f4ae2ccb1da497888ed",
+      "MT-172/r172-19-navigation-20261128/g02-crdt-stack-probe-01/slot-released.json": "1aba7d6d9e7c8115b3e2333716337cbf33da78636188f8202f45e257816d5008"
+    },
+    "slot_release": {
+      "owner": "r172-19-g02-crdt-stack-probe-01",
+      "identity": "r172-19-g02-crdt-stack-probe-01 2026-11-29T14:25:54.721107+00:00 pid=56600",
+      "slot_absent": true,
+      "own_wait_file_absent": true,
+      "time": "2026-11-29T14:26:40.122885+00:00"
+    },
+    "approved_stack_repair": {
+      "sole_initial_source_path": "src/backend/handshake_core/src/storage/surreal/model_lane.rs",
+      "exact_scope": "Place the existing innermost work future inside supervise_context_operation on the heap before it is passed through the nested task-local scopes. Preserve the existing async work and its poll location, the spawning and cancellation lifecycle, scoped inputs and settlement order.",
+      "review": "Independent Rust specialist and code checker agree that downstream Tokio task-local values store their future inline. Keeping the one allocation at the work boundary limits the size carried through those wrappers.",
+      "next": "Verify the source-only change; a subsequent authorized x64 rebuild and ordinary 32 MiB run are needed for runtime qualification."
+    },
+    "next": "Locate the exact source of the producer-chain error independently before changing any domain check. The recorded MT acceptance stays open."
   }
 }
