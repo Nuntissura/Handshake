@@ -785,5 +785,22 @@
     "current_navigation": {
       "#/ownership_check_20261125/boundary": "MT-220 owns only egui host and toolkit retirement, with its own removal approval and rollback conditions. MT-221 owns the legacy-app census and native ownership evidence. The successor owns residual React/Tauri removal. Asset-side crates stay with their asset owners."
     }
+  },
+  "s1_egui_source_census_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and separate design census author",
+    "basis": [
+      "#/execution/implementation_steps/0",
+      "#/proof/checks/0",
+      "AC220-2",
+      "AC220-4"
+    ],
+    "outcome": "S1_STATIC_INVENTORY_VERIFIED_REPLACEMENT_MAPPING_OPEN",
+    "artifact_ref": "WP-KERNEL-012/MT-220/egui-census/egui-host-census.json",
+    "artifact_sha256": "8cd7751b46878779bf116e54fbe13d7a70bbff736ff0954b87859cefe3aec3d9",
+    "candidate": "fd663fd7a18abe5b18a0bcb5a648b33ccbe39a8d",
+    "baseline": "71cc3b6d34ee47eb90a94fb4c45e998fc925360b",
+    "verified": "Compared exact paths and blob IDs for 237 native source files and 221 native and composition test files on both commits. Reproduced the case-insensitive literal egui test filename result (171 of 218 on both). Native source matches 179 to 180, composition matches 2 of 3 for both. Verified 92 active owner-route records and retained all three composition paths.",
+    "limits": "The 171 count is a textual marker, including comments, not resolved crate linkage or behavioral equivalence. The separate historical 175/239 broader context lacks its original selector; the explicit frontend tests .rs directory predicate yields 174/234 historical and 182/291 current. Dynamic identities and individual replacement test receipts remain open. MT-199 switch-over and MT-202 parity still gate removal; no deletion or MT verdict authorized."
   }
 }

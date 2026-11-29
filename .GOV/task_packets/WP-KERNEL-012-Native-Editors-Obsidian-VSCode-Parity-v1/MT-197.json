@@ -614,6 +614,7 @@
   },
   "design_result": {
     "status": "NOT_STARTED",
+    "effective_coverage_ref": "#/ac197_1_effective_coverage_314_20261129",
     "all_contract_coverage": [
       {
         "artifact_ref": "WP-KERNEL-012/ui-design-candidates-20261024-01/gui-contract-sequencing/wp012-current-all-mt-vulkan-reconciliation-candidate.json",
@@ -1337,5 +1338,90 @@
     },
     "behavior": "At both widths the picker contains Tab and Shift+Tab. After modeled composition ends, Escape closes the picker before its search field clears the text, retains the query and original editor context, and restores the exact opener. The visible View-menu opener restores at 1280. Original Tab failures at both widths and original menu Escape at 1280 reproduced.",
     "proof_limit": "Scoped AC197-3 workflow-tester evidence for the local HTML prototype. Modeled composition is synthetic. No native IME, Vulkan Handpick host integration, complete AC197-3 verdict, or physical x64 result."
+  },
+  "ac197_1_effective_coverage_314_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and independent design coverage specialist",
+    "basis": [
+      "#/closure_unit/materialized_acceptance/0",
+      "#/design_result/all_contract_coverage",
+      "#/ac197_1_current_contract_coverage_204_223_20261129",
+      "#/ac197_1_ckc_wp1_current_design_reconciliation_20261129"
+    ],
+    "outcome": "ALL_CANONICAL_IDENTITIES_AND_ACTIVE_DESIGN_ROUTES_RECONCILED",
+    "sources": [
+      {
+        "artifact_ref": "WP-KERNEL-012/MT-197/coverage-wp012-historical-current-20261129.json",
+        "artifact_sha256": "669eafbccaa82d5f0057e9a7140d367e1343e4f1a3884cdd54d81e798bc6885b",
+        "rows_pointer": "#/rows",
+        "kernel_source_pin": "5f25fa078318cdcb0a5d52e1dc0c8ebde9324400",
+        "rows": 196
+      },
+      {
+        "artifact_ref": "WP-KERNEL-012/MT-197/coverage-204-223-20261129.json",
+        "artifact_sha256": "6e0f64c19ecf8b976e8f77a386878af3e629ac07f693928230206ca38eeb978d",
+        "rows_pointer": "#/rows",
+        "kernel_source_pin": "107e8974a23caeba4d3c7b2754e516e559db402f",
+        "rows": 20
+      },
+      {
+        "artifact_ref": "WP-KERNEL-012/MT-197/coverage-ckc-wp1-current-20261129.json",
+        "artifact_sha256": "6c10b71aecf83cf8a83a531e728bb012a9c593c774769b8587c05258f4da213f",
+        "rows_pointer": "#/rows",
+        "kernel_source_pin": "dfc5b8f2731ec4d22c3fa7fad707a602b0b0d0a9",
+        "rows": 98
+      }
+    ],
+    "current_rows_override": {
+      "MT-220": {
+        "raw_sha256": "f6a18940d1ff668d1e6723e525157244d2bbd4766a8f906350552bd81dd363d8",
+        "retains_live_acceptance": "MT-220.json#/closure_unit/materialized_acceptance",
+        "retains_live_proof": "MT-220.json#/proof/checks",
+        "static_census": "MT-220.json#/s1_egui_source_census_20261129",
+        "navigation": "MT-220.json#/legacy_app_retirement_navigation_20261129",
+        "ownership_and_state": "Legacy egui host removal remains its own change after native parity, actual switch-over and exact removal approval. Static census verified; per-test and dynamic mapping open."
+      },
+      "MT-221": {
+        "raw_sha256": "efec1b6ec2ad4af8507f752ef19a658c205bb1bc078f4f19187b04b9f40077da",
+        "retains_live_acceptance": "MT-221.json#/closure_unit/materialized_acceptance",
+        "retains_live_proof": "MT-221.json#/proof/checks",
+        "static_census": "MT-221.json#/legacy_app_census_and_retirement_sequence_20261129/census",
+        "successor": ".GOV/task_packets/stubs/WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1.contract.json#/carried_acceptance",
+        "successor_activation_ref": ".GOV/task_packets/stubs/WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1.contract.json#/activation_contract",
+        "successor_scope_lineage_ref": ".GOV/task_packets/stubs/WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1.contract.json#/scope_lineage",
+        "historical_pointer_rebind": {
+          "MT-221.json#/closure_unit/materialized_acceptance/4": ".GOV/task_packets/stubs/WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1.contract.json#/carried_acceptance/4",
+          "MT-221.json#/closure_unit/materialized_acceptance/5": ".GOV/task_packets/stubs/WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1.contract.json#/carried_acceptance/5"
+        },
+        "ownership_and_state": "WP012 retains census, native parity evidence and switch-over. Required retirement in WP018 follows WP017's accepted integrated Notes cleanup; final product deletion and its checks remain open."
+      }
+    },
+    "verified_memberships": {
+      "wp012": 216,
+      "ckc": 68,
+      "wp1": 30,
+      "total": 314
+    },
+    "unresolved": [
+      "Eight historical WP012 and three CKC rows have no explicit current proof container or target; linked historical proof and original obligations stay attached.",
+      "MT-203 has direct GPU proof and diagnostics refs but no generic host_integration key. Current GPU owner and cross-process proof remain owned by its exact contract.",
+      "Prior candidate file references and exact paused or unresolved dispositions remain preserved. Verified coverage cannot supply independent native runtime, product or WP acceptance."
+    ],
+    "self_reference": {
+      "source_pin": "5f25fa078318cdcb0a5d52e1dc0c8ebde9324400",
+      "source_sha256": "dacde159a37d76eff800b14b73b12db7211de47c5f2e35865386838f08fbb106",
+      "live_delta": [
+        "#/design_result/effective_coverage_ref",
+        "#/ac197_1_effective_coverage_314_20261129"
+      ],
+      "comparison": "Use the earlier self-row pin for source provenance and compare its closure, execution, proof and ownership semantically against the current self-hosting MT-197. This record does not purport to contain its own final file digest."
+    },
+    "independent_coverage_review": {
+      "actor": "/root/mt197_all_coverage_independent_review",
+      "outcome": "SCOPED_AC197_1_DESIGN_COVERAGE_VERIFIED",
+      "findings": "314 current identities match the three canonical contract sets. An independent scan resolved 17,968 unique-per-row local JSON overlay references after addressing the two original MT221 retirement proof relocations. Live MT220 and MT221 override older active route assumptions. Missing typed proof containers retain exact original evidence links and unresolved native work.",
+      "limit": "This verifies census and design route membership. MT197 still requires the other independent design and runtime obligations."
+    },
+    "disposition": "The union is current for design routing with the exact overrides above. This membership/scoped source finding makes no MT-197 or native acceptance verdict."
   }
 }
