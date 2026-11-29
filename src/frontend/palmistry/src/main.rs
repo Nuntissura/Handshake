@@ -25,6 +25,9 @@
 //! parent exit). `2` = a configuration / startup error (refused a partial start, or could not bind the
 //! control socket). The startup error is printed to stderr.
 
+#[cfg(windows)]
+mod p8b_shutdown_receipt;
+
 // The watcher's reusable modules live in the `palmistry` LIBRARY crate (src/lib.rs) so the integration
 // tests under `tests/` can drive the REAL production types. The binary is a thin entrypoint over them.
 use palmistry::{
@@ -1339,6 +1342,13 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
         // server never wrote a dump (no CrashContext arrived) and the exit was not abnormal, so there is
         // nothing to write and nothing to clean up.
         tracing::debug!("clean shutdown — no crash record or minidump written (§6.13)");
+        #[cfg(windows)]
+        if reason == lifecycle::ExitReason::CleanShutdown {
+            if let Err(error) = p8b_shutdown_receipt::write_shutdown_receipt(&config, &last_events)
+            {
+                tracing::warn!(kind = ?error.kind(), "P8b shutdown receipt unavailable");
+            }
+        }
     }
 
     // Tear down: `run` is already false (set by run_lifecycle). The parent-watch thread observes it and

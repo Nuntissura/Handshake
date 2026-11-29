@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use handshake_diag_ring::ring::DiagRingReaderV2;
+use handshake_diag_ring::schema::DiagEventV2;
 use handshake_diag_ring::{DiagEventCode, DiagPhase, DiagSeverity};
 
 pub fn proof_root(watcher_variable: &str) -> PathBuf {
@@ -38,7 +39,17 @@ pub fn proof_root(watcher_variable: &str) -> PathBuf {
 
 pub fn proof_dir(case: &str, watcher_variable: &str) -> PathBuf {
     let directory = proof_root(watcher_variable).join(case);
-    std::fs::create_dir(&directory).expect("one fresh directory per proof case");
+    if case == "p8b" {
+        assert!(
+            std::fs::read_dir(&directory)
+                .expect("the evaluator prepared and retained the P8b case")
+                .next()
+                .is_none(),
+            "P8b must start in a fresh case"
+        );
+    } else {
+        std::fs::create_dir(&directory).expect("one fresh directory per proof case");
+    }
     directory
 }
 
@@ -75,7 +86,7 @@ pub fn assert_fields(record: &str, fields: &[String]) {
     }
 }
 
-pub fn ring_markers(path: &Path, nonce: [u8; 16], shutdown: bool) {
+pub fn ring_markers(path: &Path, nonce: [u8; 16], shutdown: bool) -> Vec<DiagEventV2> {
     let reader = DiagRingReaderV2::open(path, nonce).expect("live session's version 2 ring");
     let events = reader.read_last_n(32);
     let count = |code: DiagEventCode, phase: DiagPhase| {
@@ -97,4 +108,5 @@ pub fn ring_markers(path: &Path, nonce: [u8; 16], shutdown: bool) {
         if shutdown { 1 } else { 0 }
     );
     eprintln!("HSK_MT214_P8 ring={}", path.display());
+    events
 }

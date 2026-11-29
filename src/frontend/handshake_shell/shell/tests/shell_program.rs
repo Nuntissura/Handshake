@@ -22,7 +22,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use handshake_diag_ring::ring::{DiagRingReaderV2, DiagRingWriterV2};
-use handshake_diag_ring::{DiagEventCode, DEFAULT_CAPACITY};
+use handshake_diag_ring::schema::DiagEventV2;
+use handshake_diag_ring::{DiagEventCode, DiagPhase, DiagSeverity, DEFAULT_CAPACITY};
 use handshake_shell::{
     run_program, DeviceAuthority, EndAfter, ExitKind, ProgramConfig, ShutdownWatcher, TestBinary, WatcherAck,
 };
@@ -180,7 +181,7 @@ fn a_watcher_that_does_not_answer_is_a_typed_ending_not_a_clean_one() {
 #[test]
 #[ignore = "P8b: named x64 host, required Vulkan GPU, private desktop and standalone signed watcher"]
 fn the_private_desktop_program_marks_the_ring_and_waits_for_a_real_watcher() {
-    in_own_process!();
+    in_own_process!(&[("HSK_MT214_P8B_SHUTDOWN_RECEIPT", "1")]);
     let _limit = TimeLimit::new(TIME_LIMIT);
     let directory = live::proof_dir("p8b", "HANDSHAKE_PALMISTRY_EXE");
     let ring = directory.join("watcher.ring");
@@ -216,7 +217,28 @@ fn the_private_desktop_program_marks_the_ring_and_waits_for_a_real_watcher() {
     assert!(report.settled && report.ring_marked, "{report:?}");
     support::assert_shutdown_proved(&report.present, 1);
     assert_eq!(report.watcher, Some(WatcherAck::Acknowledged));
-    live::ring_markers(&ring, nonce, true);
+    let published = report
+        .shutdown_event
+        .expect("the shell published its settled shutdown");
+    assert_eq!(published.event_code, DiagEventCode::Shutdown.as_u16());
+    assert_eq!(published.phase_marker, DiagPhase::End.as_u8());
+    assert_eq!(published.severity, DiagSeverity::Info.as_u8());
+    assert!(published.is_survivable_ordinary());
+    let events = live::ring_markers(&ring, nonce, true);
+    let mut shutdowns = events
+        .iter()
+        .filter(|row| row.event.event_code == DiagEventCode::Shutdown.as_u16());
+    let observed = shutdowns
+        .next()
+        .expect("signed session ring has its shutdown event");
+    assert!(
+        shutdowns.next().is_none(),
+        "exactly one shutdown in the signed session ring"
+    );
+    assert!(
+        DiagEventV2::ordinary(published) == Some(*observed),
+        "the shell program report and its nonce-bound V2 shutdown event must match"
+    );
     live::lifecycle(&directory, &session, std::process::id(), true);
     assert!(!directory
         .join(format!("palmistry-crash-{session}.json"))
@@ -224,4 +246,19 @@ fn the_private_desktop_program_marks_the_ring_and_waits_for_a_real_watcher() {
     assert!(!directory
         .join(format!("palmistry-crash-{session}.dmp"))
         .exists());
+    println!(
+        "HSK_GPU_MT214_P8B {} {} {} {} {} {} {} {} {} {} {} {}",
+        session,
+        std::process::id(),
+        published.event_code,
+        published.phase_marker,
+        published.severity,
+        u32::from_le_bytes(published._reserved),
+        published.thread_id,
+        published.sequence_id,
+        published.counter_a,
+        published.counter_b,
+        published.metric_micros,
+        published.timestamp_nanos,
+    );
 }
