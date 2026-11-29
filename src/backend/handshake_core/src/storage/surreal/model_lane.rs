@@ -2021,14 +2021,6 @@ fn coordination_token() -> Result<zeroize::Zeroizing<String>, SurrealStorageErro
     Ok(zeroize::Zeroizing::new(hex::encode(entropy.as_ref())))
 }
 
-#[derive(SurrealValue)]
-struct ContextResourceBindings {
-    resource_id: String,
-    subject_kind: String,
-    subject_id: String,
-    workspace_id: String,
-}
-
 #[derive(Clone, SurrealValue)]
 struct ContextCoordinationBindings {
     domain_kind: String,
@@ -5799,17 +5791,69 @@ impl SurrealModelLaneStore {
             || decision.session_id != scope.authenticated_session_id || decision.access_space_id != scope.access_space_id {
             return Err(SurrealStorageError::TransactionAuthorityRequired);
         }
-        let resource_bindings = ContextResourceBindings {
-            resource_id: authority.resource_id.clone(), subject_kind: subject.kind.as_str().to_owned(),
-            subject_id: subject.external_id.clone(), workspace_id: scope.workspace_id.clone(),
+        use super::resource_authority::ResourceKind;
+        use surrealdb::types::{RecordId, RecordIdKey};
+
+        // Resolve identity without the record-user field mask. The guarded transaction
+        // below still checks the original grant and resource domain at write time.
+        let timeout = self.storage.effective_statement_timeout();
+        if timeout.is_zero() {
+            return Err(SurrealStorageError::StatementBudgetExhausted {
+                budget_ms: self.storage.config().statement_timeout().as_millis(),
+            });
+        }
+        let lookup = async {
+            let account = RecordId::new("local_accounts", scope.owner_account_id.clone());
+            let access_space = RecordId::new("access_spaces", scope.access_space_id.clone());
+            let resource = RecordId::new("protected_resources", authority.resource_id.clone());
+            let workspace = self
+                .storage
+                .canonical_resource_locator(ResourceKind::Workspace, &scope.workspace_id)
+                .await
+                .map_err(SurrealStorageError::from)?
+                .ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+            if workspace.id.table.as_str() != "protected_resources"
+                || workspace.external_resource_id != scope.workspace_id
+                || workspace.lifecycle_state != "active"
+                || workspace.owner_account_id != account
+                || workspace.access_space_id != access_space
+            {
+                return Err(SurrealStorageError::TransactionAuthorityRequired);
+            }
+            match subject.kind {
+                ResourceKind::Workspace
+                    if workspace.id == resource
+                        && workspace.external_resource_id == subject.external_id => {}
+                ResourceKind::RichDocument => {
+                    let document = self
+                        .storage
+                        .canonical_resource_locator(ResourceKind::RichDocument, &subject.external_id)
+                        .await
+                        .map_err(SurrealStorageError::from)?
+                        .ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+                    if document.id != resource
+                        || document.external_resource_id != subject.external_id
+                        || document.lifecycle_state != "active"
+                        || document.owner_account_id != account
+                        || document.access_space_id != access_space
+                        || document.parent_resource_id.as_ref() != Some(&workspace.id)
+                    {
+                        return Err(SurrealStorageError::TransactionAuthorityRequired);
+                    }
+                }
+                _ => return Err(SurrealStorageError::TransactionAuthorityRequired),
+            }
+
+            match workspace.id.key {
+                RecordIdKey::String(key) if !key.is_empty() => Ok(key),
+                _ => Err(SurrealStorageError::TransactionAuthorityRequired),
+            }
         };
-        let workspaces = self.storage.with_data_operation(|database| Box::pin(async move {
-            database.query_first::<String, _>(
-                "SELECT VALUE record::id(IF resource_kind = 'workspace' { id } ELSE { parent_resource_id }) FROM type::record('protected_resources', $resource_id) WHERE resource_kind = $subject_kind AND external_resource_id = $subject_id AND lifecycle_state = 'active' AND owner_account_id = $auth.account_id AND access_space_id = $auth.access_space_id AND created_by_principal_id.status = 'enabled' AND ((resource_kind = 'workspace' AND external_resource_id = $workspace_id) OR (resource_kind = 'rich_document' AND parent_resource_id.resource_kind = 'workspace' AND parent_resource_id.external_resource_id = $workspace_id AND parent_resource_id.lifecycle_state = 'active' AND parent_resource_id.owner_account_id = $auth.account_id AND parent_resource_id.access_space_id = $auth.access_space_id AND parent_resource_id.created_by_principal_id.status = 'enabled')) LIMIT 1;",
-                resource_bindings,
-            ).await
-        })).await?;
-        let canonical_workspace_id = workspaces.ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+        let canonical_workspace_id = tokio::time::timeout(timeout, lookup)
+            .await
+            .map_err(|_| SurrealStorageError::StatementTimeout {
+                waited_ms: timeout.as_millis(),
+            })??;
         let token = coordination_token()?;
         let token_hash = sha256_hex(token.as_bytes());
         let operation_id = uuid::Uuid::now_v7();
