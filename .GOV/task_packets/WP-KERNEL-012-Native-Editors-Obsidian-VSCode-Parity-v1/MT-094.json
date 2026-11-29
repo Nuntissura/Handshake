@@ -834,5 +834,110 @@
     "cwd_decision": "Use the isolated phase root as the private bootstrap working directory and Nextest workspace remap with the retained native manifest. Its four-up path resolves to the same canonical fixture leaf. This supersedes the earlier suggested real-product CWD for this one runtime.",
     "preconditions": "Complete independent source review and publish the exact runner and MT admission before dispatch. Verify the published configuration and retained PE hashes and compile-window mtimes. Keep the canonical fixture leaf and phase fresh.",
     "disposition": "Admission only. No action has run under this admission. The case covers signed startup and clean shutdown. Production crash writer and parent-death behavior, Vulkan, physical x64, the full union and whole MT acceptance remain pending. Preserve the MT lifecycle and prior verdicts."
+  },
+  "pt014_retained_signed_watcher_proof_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), fresh Integration Validator and independent signed artifact readback",
+    "basis": [
+      "#/pt014_retained_signed_watcher_proof_admission_20261129",
+      "#/pt014_retained_watcher_build_result_20261129"
+    ],
+    "published_admission_commit": "1b239e38ec89ab05e513294e3c4d2e74ee01cc46",
+    "admission_sha256_lf": "35c8ac67277ebf5e01cd4b471d1203a7094752afe9ae490b347ed39cb7b0fea6",
+    "candidate": "7ce0891ad40bada686763e2777c5cbfe10b211cf",
+    "tree": "e2f54a566767c0cc1cf2c8672c78dc47fb37cc25",
+    "source_pe_commit": "6439be9d7b71f341049f00a10f341f45ede9924e",
+    "source_pe_tree": "8f867032dae86d26cf77208859d0f284f632c957",
+    "actor": "/root/mt094_signed_iv",
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-094/pt014-signed-watcher-20261129",
+    "evidence": {
+      "proof_scope": [
+        "PT-014-A signed startup",
+        "PT-014-C clean shutdown"
+      ],
+      "binary_id": "handshake-native::test_palmistry_launch",
+      "case": "signed_current_owned_launch_binds_actual_child_and_retains_clean_shutdown",
+      "nextest_run_id": "9230f2a9-4720-4855-86c6-7f834b058ea0",
+      "exit_code": 0,
+      "selected": 1,
+      "passed": 1,
+      "failed": 0,
+      "errors": 0,
+      "selected_skipped": 0,
+      "filtered_out": 5,
+      "case_elapsed_ms": 13348,
+      "summary_elapsed_ms": 13349,
+      "host": "Windows ARM64",
+      "retained_pe_format": "Windows PE32+ AMD64",
+      "retained_inputs_matched": true,
+      "watcher_instances": [
+        {
+          "pid": 51700,
+          "role": "Signed startup then clean shutdown"
+        },
+        {
+          "pid": 15956,
+          "role": "Expected failed startup reaped with status 2, as asserted by the test"
+        }
+      ],
+      "watcher_image_path_sha256": "4acf57ba8eb5b3fa1288b5d0f78424bfc0e0e4281d6ddf4f21f065d1a6382af5",
+      "cargo": false,
+      "recompile": false,
+      "normal_gui": false,
+      "gpu": false,
+      "viewer": false
+    },
+    "canonical_fixture": {
+      "artifact_dir": "Handshake_Artifacts/handshake-test/wp-kernel-012-mt-094",
+      "phase_root_cwd_and_workspace_remap_verified": true,
+      "session_id": "01a22652-61bd-7861-84a8-67bbfca60814",
+      "parent_test_pid": 59932,
+      "shutdown_received": true,
+      "exit_reason": "CleanShutdown",
+      "abnormal_parent_exit": false,
+      "ring_and_survivor_share_session": true,
+      "crash_record_present": false,
+      "dump_present": false,
+      "files_sha256": {
+        "palmistry-survivor-01a22652-61bd-7861-84a8-67bbfca60814.json": "027651c436b041f0ad3b22e3370f450180938aa17430b5d711cb25c81475e2e3",
+        "ring-signed-01a22652-61bd-7861-84a8-67bbfca60814.ring": "a325b180bc7e323ecb6014d62b9c78c3457982eeeafe4aaed5e20091f4cb0699",
+        "signed-child-progress-01a22652-61bd-7861-84a8-67bbfca60814.txt": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+      }
+    },
+    "quiet_and_cleanup": {
+      "observed_desktop_clipboard_focus_and_order": "UNCHANGED",
+      "valid_focus_samples": {
+        "before": 13,
+        "runtime": 291,
+        "after": 1
+      },
+      "non_input_private_desktop_present_before_bootstrap": true,
+      "private_desktop_absent_after_drain": true,
+      "desktop_observation_handle_closed": true,
+      "job": {
+        "active": 0,
+        "total": 13,
+        "terminated": 0
+      },
+      "private_temp_profile_survivor_empty_after_phase": true,
+      "slot_released_utc": "2026-11-29T08:01:20.315983+00:00",
+      "slot_absent": true,
+      "build_census_after_release": []
+    },
+    "original_watcher_build": {
+      "natural_drain_passed": false,
+      "reconciled_slot_release_sha256": "6c44b99beeb36bd1fdb5dda47fbe6a62c86e1f801e53e9fa88e65abc88196180"
+    },
+    "digests": {
+      "proof-result.json": "4c56fde3cb0bfdf60ae317d82ed93e19eed318f21e30a5e29a13915168d625fa",
+      "nextest/default/junit.xml": "57c85c2bdec5e285f71ed43c0b4c2bbd03a92216e763e61412e42b1605ef4226",
+      "runtime/runtime-result.json": "53319110ccaa88a6fc2c21d4545bef86641ec1d5bb9ff755fd99c36d43c824e7",
+      "runtime/desktop-retirement.json": "919c3a8eda93d2988971d98a3681436c7f2c94a67cac28ee03c4dbfcfe8e9552",
+      "runtime/runtime-command.json": "85460702ec7c9ce78324cbf854d8d69819fefcbe7707277204f583cfa1c1a898",
+      "runtime/job-retained-handles.jsonl": "62e3391a2121c9e68ddd8b5fe4d8c871044c5280a41cfaa45589b4e73143c9e8",
+      "runtime/nextest.stderr": "48b5b55872d987e6c13065f9d7f6d51369f3509119c2835a7a02edad950f543f",
+      "slot-release-by-owner.json": "c414795cd4e10e79b7bde298f5fe8008f0214796590824f553231fd7727c9317"
+    },
+    "disposition": "Credit this one scoped signed-startup and clean-shutdown result. Production crash writer, mount, parent-death, physical x64 execution and the full MT verdict remain pending. Preserve existing lifecycle and historical verdicts."
   }
 }
