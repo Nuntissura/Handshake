@@ -1721,5 +1721,37 @@
     },
     "decision": "Close the standalone S1 slice on the verified check and five passing pure library tests. Preserve the exceptional test wrapper receipt and reconciled owner release. The raw Cargo result, test output, AMD64 executable and independent post-test input readback establish the narrow proof. A rerun would add no proof for the same inputs.",
     "disposition": "SA218-TESTS and full MT-218 acceptance remain open. Host, world and desktop proof and physical x64 execution remain pending. The existing layout persistence failure and fixture authority remain unchanged."
+  },
+  "layout_roundtrip_exact_expectation_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "WP-KERNEL-012 Orchestrator, layout source specialist and independent adversarial reviewer",
+    "status": "EXACT_RETAINED_LAYOUT_TEST_REMEDIATION_SOURCE_ADMITTED",
+    "basis": [
+      "#/pre_s1_quiet_reuse_runtime_result_20261129/sole_failure",
+      "MT-199.json#/scope/allowed_paths",
+      "packet.json layout_restore_test_source_20261015",
+      "Retained WP-KERNEL-011 MT-009 work-surface persistence and the current WP-KERNEL-012 layout route"
+    ],
+    "replay_evidence": {
+      "junit": "MT-215/eval-agent/mt218-pre-s1-ba7b-quiet-reuse-runtime/nextest/default/junit.xml",
+      "sha256": "da6062437b4c406a7523dbebbe0a10ab705de4bc7d576e5708d1a6775337281c",
+      "selected_case": "full_layout_round_trips_through_the_app",
+      "failure": "At tests/test_layout_persistence.rs:59 the saved snapshot omits pane_modules. The restored snapshot adds exactly pane-a: MAIN. All other legacy fields match."
+    },
+    "decision": {
+      "reason": "The current compatible restore intentionally materializes the active module on the active pane, falling back to the canonical first tab-bar pane. Explicit CKC and MAIN assignments are tested separately. The retained round-trip wrongly expects byte-identical absence of this one required fallback. Renderer inspection also confirms absent and explicit MAIN use the same canvas route for this case.",
+      "source_scope": "Single existing test function and its local expected snapshot in src/frontend/handshake_native/tests/test_layout_persistence.rs. Assert its saved fixture conditions (no active pane, active module Main, empty pane map), expect only the documented pane-a -> Main insertion, and keep the complete typed/JSON snapshot comparison. Preserve the separate explicit CKC/MAIN and legacy fallback cases.",
+      "preservation": "Do not change production behavior, serialization, fixture IO or test files other than the exact existing named function. This is a separate, narrow source admission under the allowed MT-199 test path and the Operator's current work session direction. It does not expand the previous S1 motion or runtime admission."
+    },
+    "custody": {
+      "owner": "Single assigned Kernel Builder coder",
+      "base_commit": "4b4bfc4feca964fa94e813e433a2fa415373deb0",
+      "base_tree": "cf832110a57db47688321821ba2400393eb16e8a",
+      "file": "src/frontend/handshake_native/tests/test_layout_persistence.rs",
+      "base_git_blob": "97bb16ce46d734f85669ae3c0effc5ccaac1744d",
+      "shared_host_files_released": false
+    },
+    "next_proof": "After exact source review, use a scoped compile on Windows x64. The existing single headless MemoryTransport test is the independent runtime target for this correction when the exact candidate is admitted. Do not rerun the 93-case baseline or use this case as real SurrealDB/process restart or Vulkan evidence.",
+    "lifecycle_effect": "This releases the one test function only. MT-218 S2 host custody, runtime acceptance and MT-172 G02 remain separate and pending."
   }
 }
