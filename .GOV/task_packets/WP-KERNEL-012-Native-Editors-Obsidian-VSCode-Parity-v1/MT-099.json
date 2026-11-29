@@ -928,5 +928,121 @@
       "wait_file": ".build-slot-wait-mt099-notes-native-3cd537cc-01"
     },
     "sequencing": "Complete the mounted Notes case before corrected G02 can relink the live Core. The current slot materializes only the one Notes integration target and its metadata. Runtime requires a fresh assigned evaluator and a separate private desktop slot."
+  },
+  "mounted_notes_native_test_materialization_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "status": "EXACT_X64_NOTES_TEST_BINARY_MATERIALIZED",
+    "basis": "#/mounted_notes_native_test_materialization_admission_20261129",
+    "candidate": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+    "tree": "0e00fe9c5bb163beb265af57fee8fdf7c24aff37",
+    "target": "x86_64-pc-windows-msvc",
+    "host": "ARM64 Windows",
+    "native_test": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\target\\debug\\deps\\test_notes_end_to_end-abf6fd411e3a7c00.exe",
+      "pe_machine": "0x8664",
+      "sha256": "8d80c377726076a20504ac94362cf97ec9d6d31c58252ccfa02ebb85462f46e8",
+      "bytes": 87221760,
+      "mtime_ns": 1795971037293284500,
+      "binary_metadata_sha256": "3d566f70cd2c206764c3734421bbd28f356f1e26d74f9116d7ac1c523b4ea44b",
+      "cargo_metadata_sha256": "27be6cc77e0a2d9624825d9a660bb33c30b1fb8a6c02d153c62240fefdd17f33"
+    },
+    "native_config_sha256": "9267527c1780ad332efdb678a63f144e009ded6518708bf424b284a1b041f6c5",
+    "proof": {
+      "path": "MT-099/p01/result.json",
+      "sha256": "9a05f9d0236b6e4dc0b8467a33943aeb1b6c52a5fa6aeb86bc3709de8e2a52e5"
+    },
+    "slot_release": {
+      "path": "MT-099/mounted-notes-surreal-20261129/native-test-3cd537cc-slot-release.json",
+      "sha256": "0a09d4346e8cf590259ea02f76adf8cad7f2f7788fe41f24d0f328c8c68f659c"
+    },
+    "timestamp_reconciliation": {
+      "path": "MT-099/mounted-notes-surreal-20261129/native-export-3cd537cc-mtime-result.json",
+      "sha256": "385e0477fd298fcca6b4623bbb01b0b4b0443dda06d2ebc6b35f42b6416b63ef"
+    },
+    "same_before_after": {
+      "path": "MT-099/p01/before.json",
+      "sha256": "91fec931d6f7b2636f82211c2dd17c856b795759227865f4fb661bf75a9905fa"
+    },
+    "command_receipts": {
+      "compile-list": {
+        "path": "MT-099/p01/compile-list-command.json",
+        "sha256": "280576ac6bf35f9e1782499c563e8c2881f63cdef75676b6e6411a3a3160fac2",
+        "elapsed_ns": 114594092400,
+        "exit": 0,
+        "log_sha256": {
+          "stdout": "3d566f70cd2c206764c3734421bbd28f356f1e26d74f9116d7ac1c523b4ea44b",
+          "stderr": "4799dbd0925b3056a0ff34fbb9b94648404c2b66dfebdba86bae1f7f073dd348"
+        }
+      },
+      "cargo-metadata": {
+        "path": "MT-099/p01/cargo-metadata-command.json",
+        "sha256": "d5d4c6b1baf6115a56a4b65751b5f137ad99ec75c854af9ef4573177a27dcfba",
+        "elapsed_ns": 3420659400,
+        "exit": 0,
+        "log_sha256": {
+          "stdout": "27be6cc77e0a2d9624825d9a660bb33c30b1fb8a6c02d153c62240fefdd17f33",
+          "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    "acceptance": "One native test executable, matching producer receipts, natural compiler drain and no runtime cases were independently verified."
+  },
+  "mounted_notes_private_runtime_admission_20261129": {
+    "launcher": "MT-099/mounted-notes-surreal-20261129/launch-owned-mounted-notes.py",
+    "launcher_sha256": "67e29bb1f88dfa4651761aa377a119873529f5deb546d09a5a7dd13b1c6849c8",
+    "private_runner_sha256": "9d08b97c6ba3cd1ed0fd6a7876b77e79b5be7ee34dc10b912235949977f26082",
+    "phase": "MT-099/p01",
+    "case": "managed_surrealdb_mounted_notes_edit_save_reopen",
+    "case_count": 1,
+    "slot_owner_prefix": "mt099-mounted-notes-3cd537cc-live-01",
+    "unique_wait_file": ".build-slot-wait-mt099-mounted-notes-3cd537cc-live-01",
+    "binary_result_sha256": "9a05f9d0236b6e4dc0b8467a33943aeb1b6c52a5fa6aeb86bc3709de8e2a52e5",
+    "binary_slot_release_sha256": "0a09d4346e8cf590259ea02f76adf8cad7f2f7788fe41f24d0f328c8c68f659c",
+    "source_timestamp_receipt_sha256": "385e0477fd298fcca6b4623bbb01b0b4b0443dda06d2ebc6b35f42b6416b63ef",
+    "runtime_binding": {
+      "commit": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+      "tree": "0e00fe9c5bb163beb265af57fee8fdf7c24aff37",
+      "export_identity_sha256": "3118f5d82232cba6147250a1063164a69cfe64db1824c62425ad7062db37b172",
+      "cargo_config_sha256": {
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\src\\frontend\\handshake_native\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\src\\frontend\\handshake_native\\.cargo\\config.toml": "4a5428098fa49565fa02802ed8d2b79947714253fbccd11790df4fa351552e1b",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\src\\frontend\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\src\\frontend\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\src\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\src\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\.cargo\\config.toml": "7177c25de33a73760fd6459f798e1d19ff1f87c3d2b55cf707d8240f1a7d851b",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config.toml": null,
+        "C:\\Projects\\.cargo\\config": null,
+        "C:\\Projects\\.cargo\\config.toml": null,
+        "C:\\.cargo\\config": null,
+        "C:\\.cargo\\config.toml": null,
+        "C:\\hsk-wp012-cargo\\config": null,
+        "C:\\hsk-wp012-cargo\\config.toml": null
+      },
+      "test_sha256": "8d80c377726076a20504ac94362cf97ec9d6d31c58252ccfa02ebb85462f46e8",
+      "config_sha256": "9267527c1780ad332efdb678a63f144e009ded6518708bf424b284a1b041f6c5",
+      "binaries_metadata_sha256": "3d566f70cd2c206764c3734421bbd28f356f1e26d74f9116d7ac1c523b4ea44b",
+      "cargo_metadata_sha256": "27be6cc77e0a2d9624825d9a660bb33c30b1fb8a6c02d153c62240fefdd17f33",
+      "backend": {
+        "commit": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+        "tree": "0e00fe9c5bb163beb265af57fee8fdf7c24aff37",
+        "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\handshake_core.exe",
+        "sha256": "094aafd6b4f34acc3040e74cea8f7a2967d6305f3a72f2f13cc88259abb16255",
+        "provenance_ref": "MT-099/core-bin-x64-3cd537cc-01/binary-materialization-verification.json",
+        "provenance_sha256": "bed50e028280918bda5000ae9490693420cd57e1be45c95b316de41010ca1b76"
+      }
+    }
   }
 }
