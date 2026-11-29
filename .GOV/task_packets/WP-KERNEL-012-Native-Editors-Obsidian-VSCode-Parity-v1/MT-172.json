@@ -21608,5 +21608,77 @@
       "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
       "MT-172/argus-ledger-libtest-link-01/admission-record.json": "9cfefe4a4252d4df83ce94a3fe2f7f3c2eab92ce1b9fd251bb51e87009e69ebf"
     }
+  },
+  "r172_16_atomic_resume_replay_pass_20261129": {
+    "status": "R172_16_ATOMIC_DUPLICATE_PREFLIGHT_AND_SCHEMA_RESUME_PASS",
+    "basis": "#/r172_16_atomic_resume_replay_admission_20261129",
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "validation": {
+      "cases": [
+        "storage::surreal::schema::tests::bootstrap_resumes_exact_current_schema_applied_state",
+        "storage::surreal::schema::tests::revision_171_knowledge_entity_duplicate_preflight_is_atomic"
+      ],
+      "outer_exit": 0,
+      "libtest_exit": 0,
+      "elapsed_seconds": 53.32,
+      "selected": 2,
+      "passed": 2,
+      "failed": 0,
+      "filtered": 2605,
+      "cargo_builds": 0,
+      "target": "Windows x64",
+      "host": "Windows ARM64",
+      "sha256": "26528eed174f2a63251ddd2146979406f10049a6952ddba381d2024d2c3351be",
+      "inputs_unchanged": true
+    },
+    "ownership": {
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "closed_handles": 2,
+      "termination_attempts": 0,
+      "slot_released": true,
+      "waiter_absent": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-16-atomic-resume-01/result.json",
+        "sha256": "ca25e738d779781077a77f8202981c11622f1815a6e7c92f2a2b7ee2a6947b0b"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-16-atomic-resume-01/preflight.json",
+        "sha256": "7f049a9b3f5fe3c2dff05ce76c3094c6dacb7a0ba0c8ef6ef953aeb477e80445"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-16-atomic-resume-01/launch.json",
+        "sha256": "6139875cb7ca5e43c9761a2eeef2c39f05c98be500b6ad884c2cfcb83ee77780"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-16-atomic-resume-01/slot-released.json",
+        "sha256": "72fc2e8aafc92e7e14c6e99d530f759d3e2f7a3f900b2abdb28afd51b26de1a7"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-16-atomic-resume-01/libtest.stdout",
+        "sha256": "3c0176803678b831f227b8e2ee77cf317cecba2b16fde431808db8bdbb0658e3"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-16-atomic-resume-01/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-16-atomic-resume-01/owned-job-samples.jsonl",
+        "sha256": "1d57b0cbda75756dd57d18d26eccfaecbcd18564ffae61297b8ad45fd5a28609"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-16-atomic-resume-01/job-retained-handles.jsonl",
+        "sha256": "0e7c6698b6a5b408fc14712cdb61820cb60a32c4af6f6761b8eca7f1c318dc1f"
+      }
+    },
+    "disposition": "The existing Windows x64 libtest on the ARM64 host passed exactly the revision 171 duplicate-preflight atomic rejection with predecessor reopen and the current-schema bootstrap resume from a partially applied state."
   }
 }
