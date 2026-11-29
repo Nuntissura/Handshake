@@ -1078,5 +1078,25 @@
     "current_navigation": {
       "#/design_result/renderer_decision/order/4": "Vulkan parity and switch-over stay in WP-KERNEL-012. MT-220 owns the separate egui retirement. MT-221 owns the legacy app census and native ownership evidence in WP-KERNEL-012. The successor owns residual React/Tauri removal after WP-KERNEL-017's Notes-cleanup gate and integration."
     }
+  },
+  "ac197_3_handpick_single_page_proof_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator, process specialist, independent adversarial reviewer and fresh browser evaluator",
+    "basis": "MT-197.json#/ac197_3_handpick_prototype_focus_20261129",
+    "decision": "Use one browser, one context and one page with fresh navigations to the two pinned fixtures at both viewport sizes. Remove repeated context/page lifecycle operations while preserving the original case table, strict private station/job, operator observation, sandbox, and natural-drain requirements.",
+    "reason": "Run-04 lost owned Edge image attribution while contexts were changing. Independent review ruled that a single page would retain the exact proof checks and reduce process churn. It did not assume the opaque Win32 failure was a process-exit race.",
+    "result": {
+      "outcome": "INCONCLUSIVE_PRIVATE_PROCESS_ATTRIBUTION",
+      "ref": "WP-KERNEL-012/MT-197/handpick-focus-single-page-eval-20261129/run-01",
+      "digests": {
+        "private-receipt.json": "ffda9adb189bce098750d107a30738e0a625cc0ccb968c21393cdaa5a2acbd19",
+        "operator.jsonl": "83754e962c6ba69e9b85e80d76020e78ca7bfb7617f7eac44e2032febcb4ba71",
+        "../check-focus-single-page.cjs": "0c1cb27bee71ac2ce99d242f6707576c702c1cefeca97cefcf6efc520244e83c",
+        "../run-private-single-page.py": "6a714b65a75fe5e471d5f00840bced75c4a189abca3e2e2b50bca6fb8ab2959e"
+      },
+      "observation": "In 42 browser-phase samples operator foreground, focus, clipboard sequence and Z-order stayed stable. PID 59432, previously attributed as Edge, became unresolved while still listed in the owned job. The controller failed closed and its cleanup drained the job to zero active of 15 total. Both fixture hashes remained unchanged. No terminal browser test result was emitted.",
+      "case_verdict": "No successor assertion result. Existing original repro retained. AC197-3 remains open."
+    },
+    "next_evidence_path": "Do not repeat under identical process attribution inputs. A changed method needs precise Win32 operation/failure attribution and independent process-identity/departure evidence, while continuing to reject unresolved active members and preserving every quiet and ownership check."
   }
 }
