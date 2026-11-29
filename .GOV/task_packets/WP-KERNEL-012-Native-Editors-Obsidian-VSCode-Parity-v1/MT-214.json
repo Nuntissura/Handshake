@@ -3852,5 +3852,56 @@
       "sha256": "ce4d45599b12ac2b2818e962a7b72cb64fd23435ba8ad40ce4666d36e7516623"
     },
     "scope": "The exact five-file adaptor is now published. The related CPU source checks and both Vulkan/private shell cases still need independent scoped proof. Standalone watcher P8 and physical Windows x64 are separate."
+  },
+  "s7_typed_recorder_two_cpu_source_checks_admission_20261129": {
+    "candidate": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+    "tree": "74c487b7d11095c3823e81c4eec6e6e387bd1381",
+    "target": "x86_64-pc-windows-msvc",
+    "basis": "#/s7_typed_recorder_adopter_compile_published_20261129",
+    "scope": "exact-two-cpu-source-checks",
+    "case_count": 2,
+    "cases": [
+      "the_watcher_is_asked_only_inside_the_settled_check_after_the_ring_marker",
+      "no_window_library_or_graphics_binding_in_the_crates_code"
+    ],
+    "launcher": "MT-214/gui-agent/s7-recorder-source-scan-01/run_source_scan.py",
+    "launcher_sha256": "18d57d5f1ec14e6aedfec6b39685489e0366c734ed3268d3d6f453b24883e771",
+    "driver_sha256": "77fd78156d96b511653792c2e2595126a16e622ee52c566ba3bef207ee3dae98",
+    "nextest_sha256": "124cf1963c7c4c43cfc698e17daf441eb8ab8e160c053d83ebe2d40e82834f4c",
+    "base_compiler_profile_sha256": "5e1b95d9abad3ee3e10f1389033c5c5b8b94d1130cf419418674b94c7ea4ed8f",
+    "tool_sha256": {
+      "cargo.exe": "ddfbad20b31b918d3439d070945ec59bbfe037a6ec0ab5b584459e69c8b37d1b",
+      "rustc.exe": "cf79cfd77b0a144c56a0a6af6bf10bcdf095a73718cd4bf2b9d4fe2d2cbded55",
+      "cl.exe": "71b5252c224dc8729b7db863dde63ecff9d873a430799c51a6e371adb9015fa8",
+      "link.exe": "9ddb99a5b2f6739701585a1c3228315b3180093814fd54c9d2d7b82a55f2134e",
+      "rc.exe": "49cb21bf37cbcb6b4212b002d31bbc5b33a50cee0dd2fdfb1b7b6814ee62b5f5"
+    },
+    "versioned_native_config_sha256": "790f1077eaba5580d2ba8732e0d2ffed8ea1b5dd4badefc2b8da07c6fb0da91f",
+    "phase_config_sha256": "cc97997f7f5c254573aaa11aa932c8680be664a39d773b8b31577778c72b99ac",
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_shell",
+    "cargo_target_dir": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target",
+    "argv": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\gov-runtime\\tools\\cargo-nextest\\0.9.146\\cargo-nextest.exe",
+      "nextest",
+      "run",
+      "--config-file",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\s7-recorder-source-scan-01\\native-nextest.toml",
+      "--profile",
+      "default",
+      "--locked",
+      "--offline",
+      "--build-jobs",
+      "1",
+      "-p",
+      "handshake_shell",
+      "--test",
+      "source_scan",
+      "-E",
+      "binary_id(=handshake_shell::source_scan) & (test(=the_watcher_is_asked_only_inside_the_settled_check_after_the_ring_marker) | test(=no_window_library_or_graphics_binding_in_the_crates_code))",
+      "--no-fail-fast"
+    ],
+    "slot_owner": "mt214-s7-recorder-source-scan-01",
+    "unique_wait_file": ".build-slot-wait-mt214-s7-recorder-source-scan-01",
+    "junit": "MT-214/gui-agent/s7-recorder-source-scan-01/nextest/default/junit.xml"
   }
 }
