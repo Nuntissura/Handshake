@@ -1133,5 +1133,62 @@
     "launcher": "MT-215/gui-agent/mt099-notes-activation-ck02-20261129/run_check.py",
     "launcher_sha256": "0bf2f03106118f6228b36d02a2291164aa1b7c7091af6c9c1306ea80bea859e5",
     "guard": "One local test source change. Read compiler/cargo/rustc census and exact branch before the single check. Reuse the prior warm GUI builder and leave compiled Notes runtime artifacts, logs, and the retained G02 evidence unchanged."
+  },
+  "mounted_notes_workspace_activation_compiled_and_export_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "status": "ACTIVATION_FIX_COMPILED_PUBLISHED_AND_ONE_FILE_EXPORT_ADMITTED",
+    "basis": "#/mounted_notes_workspace_activation_compile_admission_20261129",
+    "candidate": "28507ac156f3e7adcd4baf12e8d59d445aa2f537",
+    "tree": "ac6b53c1e6da74f7227db3a4612d6c7f372b64ab",
+    "source_compile": {
+      "elapsed_seconds_cargo_reported": 5.15,
+      "exit": 0,
+      "runtime_cases": 0,
+      "result": {
+        "path": "MT-215/gui-agent/mt099-notes-activation-ck02-20261129/result.json",
+        "sha256": "ce8b81c0710b2806b24450ba821fd8934d589df41abba4589c2fa0fd0317dd0f"
+      },
+      "stderr": {
+        "path": "MT-215/gui-agent/mt099-notes-activation-ck02-20261129/stderr.log",
+        "sha256": "5fb055279435f35a95a383c2e35b2d9952301270e7e55c2445a7413f02033b61"
+      },
+      "slot_release": {
+        "path": "MT-215/gui-agent/mt099-notes-activation-ck02-20261129/slot-released.json",
+        "sha256": "99ab0fc6945aebba26c848d6bd43a05825f499fcdf172f84e85701c050fea4b8"
+      },
+      "unchanged_before_after": {
+        "path": "MT-215/gui-agent/mt099-notes-activation-ck02-20261129/before.json",
+        "sha256": "eeaecfeb5f2bbb4ef05cff8423a676cd8972637cfa2030af9cf078f2ee3f10ef"
+      }
+    },
+    "publication": {
+      "branch": "refs/heads/feat/WP-KERNEL-012",
+      "local_tracking_direct_equal": true,
+      "commit": "28507ac156f3e7adcd4baf12e8d59d445aa2f537",
+      "tree": "ac6b53c1e6da74f7227db3a4612d6c7f372b64ab"
+    },
+    "export": {
+      "helper": {
+        "path": "MT-099/mounted-notes-surreal-20261129/prepare-preserved-native-export.py",
+        "sha256": "56105571a8bf29a68e4037842eff6b36f3e6cd96dc43c48c7cb91cd2f26104f0"
+      },
+      "expected_transition": {
+        "path": "MT-099/mounted-notes-surreal-20261129/native-export-28507ac-expected-transition.json",
+        "sha256": "7eba9fdef426f6488f6f3ea8ec982f6912480ad15f9d8a6fe7dc9bf9707af57e"
+      },
+      "slot_owner": "mt099-notes-export-28507ac-02",
+      "unique_wait_file": ".build-slot-wait-mt099-notes-export-28507ac-02",
+      "exact_change": {
+        "src/frontend/handshake_native/tests/test_notes_end_to_end.rs": "M"
+      },
+      "expected_file_count": 7884,
+      "expected_manifest_sha256": "dbc38a7dcbcfc7b71bf15804897b0ec5d9ff60c8f1fd1e7646afa0b9c63c6c1c",
+      "expected_identity_sha256": "cd605d79610e17dae21a80d59a607cd9650f000323816a19b9eab45da1c8780f",
+      "p01_preservation": {
+        "path": "MT-099/p01/retained-notes-executable.json",
+        "sha256": "1221ab03ea0f836f72e6cc57fdcf830f8a94aa9ba59aa8597e4062c456c5cf81"
+      },
+      "bounds": "Compiler-free export update to one proven committed LF blob. Retain unchanged backend metadata, Core and historical G02 evidence. Independently reread the complete export and release owned slot before further build."
+    }
   }
 }
