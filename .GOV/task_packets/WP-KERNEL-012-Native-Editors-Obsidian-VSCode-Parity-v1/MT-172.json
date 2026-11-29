@@ -17829,5 +17829,56 @@
     },
     "execution": "Windows x64 Rust 1.97.1 on ARM64 host. Preserve the locked, offline, single-job integration runner and existing ordinary line-table build settings. The evaluator dispatch and owner receipt establish attribution. The retained inner running receipt has an inherited CODER string.",
     "disposition": "Confirm the previously failing ordinary G02 case first. Require exact JUnit and actual exit with untouched product inputs. Remaining G02, writer, migration, reopen, MT acceptance and physical x64 prove separately."
+  },
+  "r172_19_lanecreate_ordinary_g02_crdt_schema_red_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and independent ordinary evaluator, exact current JUnit and producer source inspected",
+    "status": "ORDINARY_G02_RED_AT_CRDT_UPDATE_SCHEMA",
+    "admission_ref": "#/r172_19_lanecreate_ordinary_g02_admission_20261129",
+    "governance_admission": "c4512176a44cdee6cbf13a1ffc0d71b55b7d3e7b",
+    "candidate": "298eb895018e2d2a30b8ce62df3edd22f9316b0c",
+    "tree": "8c3e1d16456a17d1ac50ddd075377efd61c10570",
+    "target": "x86_64-pc-windows-msvc",
+    "host": "ARM64 Windows",
+    "exact_case": {
+      "suite": "handshake_core::model_lane_navigation_surreal_tests",
+      "name": "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+      "executed": 1,
+      "passed": 0,
+      "failed": 1,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 77.817
+    },
+    "nextest_exit": 100,
+    "started_utc": "2026-11-29T10:45:15.921554Z",
+    "completed_utc": "2026-11-29T11:39:59.355189Z",
+    "failure": {
+      "test_location": "src/backend/handshake_core/tests/model_lane_navigation_surreal_tests.rs:360:34",
+      "message": "CRDT update schema, sequence, or state-vector transition is invalid",
+      "producer": "src/backend/handshake_core/src/test_harness/crdt_workspace.rs:1201–1219",
+      "submitted": "hsk.kernel.crdt_update@1",
+      "required": "hsk.kernel.crdt_update_record@1",
+      "validator": "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs:13450",
+      "reached": "The fixture awaited successful authenticated RunCreate and LaneCreate before the first append_crdt_update. The ordinary denial assertions remain unexecuted."
+    },
+    "resources": {
+      "slot_owner": "r172-19-g02-lanecreate-confirm-01",
+      "released_utc": "2026-11-29T11:40:03.938548Z",
+      "owner_and_waiter_absent": true,
+      "final_compiler_census_clear": true,
+      "observed_peak_target_bytes": 193856557552,
+      "stage_inputs_equal": true
+    },
+    "artifact_ref": "MT-172/r172-19-navigation-20261128/g02-lanecreate-confirm-01",
+    "artifact_sha256": {
+      "run.log": "1eda2ef9fe6884213a37c45af6b2f0361349b9ae5a2d7020fed33022908a2e85",
+      "nextest/default/junit.xml": "18a19d82f80ef1d575f86eba306d357669096f1d75c1c74c86cd318c6cfa071f",
+      "result.json": "5d591bcc2341e5db0a65665f9d553321b8b845f72aa09644225de8e355601039",
+      "slot-released.json": "118149ed41bceee21a5f458dca70e85c6be5471de103a0777d6b93ee8897746c",
+      "stage-inputs-before.json": "b83b857248472d644c6d5144b5125997f74606bf97570b89f4c7d7f0c4684cf5",
+      "stage-inputs-after.json": "b83b857248472d644c6d5144b5125997f74606bf97570b89f4c7d7f0c4684cf5"
+    },
+    "disposition": "Previous LaneCreate blockage advanced in this exact fixture. Keep G02 and formal acceptance open. Deliberate on the current test-helper schema mismatch under a separate scoped triage. Retain the published schema pins and strict production record validation."
   }
 }
