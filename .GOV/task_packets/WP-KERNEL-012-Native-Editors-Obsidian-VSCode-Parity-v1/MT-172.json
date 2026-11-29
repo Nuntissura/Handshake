@@ -22854,5 +22854,198 @@
       }
     },
     "disposition": "The existing Windows x64 libtest on the ARM64 host passed the final three exact Core confirmations: multiline catalog declarations, frozen revision 166 catalog fingerprints and counts, and Atelier UserManual schema authority."
+  },
+  "r172_16_crash_safety_link_admission_20261129": {
+    "status": "R172_16_CRASH_SAFETY_INTEGRATION_LINK_ADMITTED",
+    "basis": [
+      "#/r172_16_schema_core_final_replay_pass_20261129",
+      "#/r172_16_argus_ledger_named_compile_admission_20261129"
+    ],
+    "named_compile_sha256": {
+      "result.json": "d8ed3ff23efb95f300e28eb2d0403a32f762e10adb106c194938622654b012ac",
+      "before.json": "06223b2663a6378d75d5b27ec74c3644d2cd9a7a43f556b091ba4a3f3a4dd10d",
+      "after.json": "06223b2663a6378d75d5b27ec74c3644d2cd9a7a43f556b091ba4a3f3a4dd10d",
+      "slot-released.json": "4165fcdac493af41f06656fd083a71ec8a8ca0e871826804f1280ad1034b0410"
+    },
+    "predecessor": {
+      "key": "r172_16_schema_core_final_replay_pass_20261129",
+      "path": "MT-172/r172-16-schema-core-final-01/result.json",
+      "sha256": "2bb5d8b9c5fe38c50de0272f607954cd10fc51a451378857fbbf2d27f3aeafde"
+    },
+    "linker_template_sha256": "37a517e42a8fe4d1dfddfb626ecb970486f3f18e935e2c65885b88824bcb949c",
+    "drain_grace_seconds": 90,
+    "resource_stop_scope": "retained Nextest root handle only",
+    "candidate": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc",
+      "parent": "b1c4a6ca6854aa4131e9b886794e4a69d3f21236",
+      "parent_tree": "637dc3cd6e1763c998e3ea4f902971d9f62f3df2",
+      "local_origin": "b93d261745d381514acf07979145aa363c99a10a",
+      "status": [
+        "?? .gameplan-active"
+      ],
+      "changes": [
+        "M\tsrc/backend/handshake_core/src/storage/surreal/schema.rs"
+      ],
+      "index_sha256": "05677b44bcdc607be30ee4be279e395af182d9d1d1f5cf04dfb941e121c6d92d",
+      "tracked_inputs": {
+        "src/backend/handshake_core/src/storage/surreal/schema.rs": "fde7662a8d6b10bd970cf4183e89a25e4995f0decfd3c18aae9b12ed3b52e9be",
+        "rust-toolchain.toml": "c21bf5332cb4de77dd5fee388926a4122801016da78b3594747eee6f7cf259de",
+        "src/backend/handshake_core/Cargo.toml": "8753d89e73aa817752d21c5dec2f6ee395cd616af14970ba8dca79e507776138",
+        "src/backend/handshake_core/Cargo.lock": "3f0943e207d51cb3ad585b840f0fce9169d29bc39e33148e8ef02d80c96cd4f6",
+        "src/backend/handshake_core/build.rs": "7f7976b5a003c0ba4084644e59d61f9591c17f81fcfca6892b17f29dfaa533e4"
+      },
+      "cargo_config_candidates": {
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config.toml": "198cab865667ecea51e405d2f86f56366529cd907c4839144dff166f4ca29faf",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config.toml": null,
+        "C:\\Projects\\.cargo\\config": null,
+        "C:\\Projects\\.cargo\\config.toml": null,
+        "C:\\.cargo\\config": null,
+        "C:\\.cargo\\config.toml": null,
+        "C:\\hsk-wp012-cargo\\config": null,
+        "C:\\hsk-wp012-cargo\\config.toml": null
+      }
+    },
+    "phase": "MT-172/r172-16-crash-safety-link-01",
+    "launcher": "MT-172/r172-16-crash-safety-link-01/link-crash-safety.py",
+    "launcher_sha256": "1ed2943a524a0a2d77da7f52b2018b8d090e5a3052ae4bcf995ba5eb064b9307",
+    "argv": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\gov-runtime\\tools\\cargo-nextest\\0.9.146\\cargo-nextest.exe",
+      "nextest",
+      "list",
+      "--list-type",
+      "binaries-only",
+      "--message-format",
+      "json",
+      "--locked",
+      "--offline",
+      "--manifest-path",
+      "src/backend/handshake_core/Cargo.toml",
+      "--features",
+      "app-runtime,surreal-test-support,test-utils",
+      "--test",
+      "surreal_test_store_crash_safety_tests",
+      "--build-jobs",
+      "1",
+      "--config-file",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wt-gov-kernel\\.GOV\\task_packets\\WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1\\WPV-nextest-core.toml",
+      "--tool-config-file",
+      "hsk-eval:C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-crash-safety-link-01\\nextest-store.toml"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012",
+    "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target",
+    "runtime_cases": 0,
+    "expected_binary_metadata": {
+      "binary-id": "handshake_core::surreal_test_store_crash_safety_tests",
+      "binary-name": "surreal_test_store_crash_safety_tests",
+      "kind": "test",
+      "build-platform": "target",
+      "package-id": "path+file:///C:/Projects/LLM%20Projects/handshake-desktop/wtc-WP-KERNEL-012/src/backend/handshake_core#0.1.0"
+    },
+    "historical_integration_cases": [
+      "arbitrary_outside_root_is_rejected_without_touching_a_sentinel",
+      "bounded_backlog_recovery_records_counts_bytes_and_open_timings",
+      "graceful_shutdown_removes_the_owned_scope",
+      "interrupted_quarantine_is_recovered_by_the_next_normal_creation",
+      "killed_child_orphan_is_reclaimed_without_touching_live_owners",
+      "live_quarantine_keeps_its_marker_until_owner_release",
+      "nonexistent_cleanup_root_is_rejected_without_creating_it",
+      "parallel_sweep_skips_a_live_owner",
+      "plain_drop_and_caught_unwind_retain_ownership_until_process_exit",
+      "remaining_leak_modes_are_explicit_and_bounded",
+      "reparse_candidate_is_rejected_and_external_content_survives",
+      "reparse_cleanup_root_is_rejected_even_when_its_target_is_contained"
+    ],
+    "profile_overrides": {
+      "CARGO_HOME": "C:/hsk-wp012-cargo",
+      "CARGO_TARGET_DIR": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target",
+      "CARGO_BUILD_JOBS": "1",
+      "CARGO_INCREMENTAL": "0",
+      "CARGO_PROFILE_DEV_DEBUG": "line-tables-only",
+      "CARGO_PROFILE_TEST_DEBUG": "line-tables-only",
+      "RUSTUP_TOOLCHAIN": "1.97.1-x86_64-pc-windows-msvc",
+      "RUSTC_WRAPPER": "",
+      "RUSTC_WORKSPACE_WRAPPER": "",
+      "RUSTC": "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\rustc.exe",
+      "RUSTDOC": "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\rustdoc.exe",
+      "CARGO_TERM_COLOR": "never",
+      "HANDSHAKE_COMPILER_HOST_PROFILE": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\primary-durable-capture-20261021-01\\schema166-b-stack32m-host-profile-01.json",
+      "RUST_MIN_STACK": "33554432",
+      "HANDSHAKE_ARTIFACTS_ROOT": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts",
+      "PYTHONOPTIMIZE": "",
+      "CARGO_CACHE_AUTO_CLEAN_FREQUENCY": "never",
+      "GIT_TERMINAL_PROMPT": "0",
+      "GCM_INTERACTIVE": "0",
+      "GIT_OPTIONAL_LOCKS": "0",
+      "CARGO_NET_OFFLINE": "true",
+      "CARGO": "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "TMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-crash-safety-link-01\\t",
+      "TEMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-crash-safety-link-01\\t",
+      "TMPDIR": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-crash-safety-link-01\\t"
+    },
+    "msvc": {
+      "link.exe": "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostARM64\\x64\\link.exe",
+      "cl.exe": "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostARM64\\x64\\cl.exe",
+      "lib.exe": "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostARM64\\x64\\lib.exe",
+      "rc.exe": "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.26100.0\\\\arm64\\rc.exe"
+    },
+    "windows_host": "ARM64",
+    "windows_target": "x86_64-pc-windows-msvc",
+    "pins": {
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\argus-ledger-named-check-01\\run_check.py": "eb71495059804fb45a57db8aeeb2816d4b72d9a009647031807663834a50651b",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\argus-ledger-named-check-01\\admission-record.json": "cc36f7889011127855ed2904b9c9d4cf951b08493f0db8ec55c6220dc1bc2367",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-r171-reopen-01\\run-reopen.py": "13fda1dc5fc1b366320bd8d9ba4d94ba5fdac5e5709db221c67e7b98c5cb9887",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-r171-reopen-01\\prior-core-pes.json": "ac5b41b2a33b3a2572b3c809ed976c58751356654d9cf7ad4c3125e130d978a8",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\schema-nextest-binaries-20261107-01\\binaries-metadata.json": "ff1e43dcc5f30186fdd833c19ee155af55824f92186c04415e4d30f2d2cc07ea",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wt-gov-kernel\\.GOV\\task_packets\\WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1\\WPV-nextest-core.toml": "522fb158b73b5501edd4e8ac5c4a8a38fedfbaedadf1c1cb7a0518fbb95fc262",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\gov-runtime\\tools\\cargo-nextest\\0.9.146\\cargo-nextest.exe": "124cf1963c7c4c43cfc698e17daf441eb8ab8e160c053d83ebe2d40e82834f4c",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-r171-reopen-03\\result.json": "f1c23b17d8396b8fa44f7a7a9460aad1fc4a33b494c3d132b3f2250387aae7b2",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-schema-delta-01\\result.json": "26d6f7e701e248db87e27bc4234a1a0964ab066d79f1bb893d65553c1aea731c",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-25-source-check-3cd537cc-01\\attempt-02\\run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\primary-durable-capture-20261021-01\\schema166-b-stack32m-host-profile-01.json": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe": "ddfbad20b31b918d3439d070945ec59bbfe037a6ec0ab5b584459e69c8b37d1b",
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\rustc.exe": "cf79cfd77b0a144c56a0a6af6bf10bcdf095a73718cd4bf2b9d4fe2d2cbded55",
+      "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\link.exe": "9ddb99a5b2f6739701585a1c3228315b3180093814fd54c9d2d7b82a55f2134e",
+      "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\cl.exe": "71b5252c224dc8729b7db863dde63ecff9d873a430799c51a6e371adb9015fa8",
+      "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\lib.exe": "1fb20195a9ac6deee2aace5d0f175210ba1d2bc0e2be798145ef2f7da87f20df",
+      "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.26100.0\\arm64\\rc.exe": "49cb21bf37cbcb6b4212b002d31bbc5b33a50cee0dd2fdfb1b7b6814ee62b5f5",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-pin-confirm-20261128\\focused-01\\nextest\\default\\junit.xml": "45bc37c4db355650e935a0702d32f2f75b722e65cfd2e072e5f895ff834f6e1c",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\backend\\handshake_core\\tests\\surreal_test_store_crash_safety_tests.rs": "4b82eb2467f72689150f056a2025b085e44edc7ea98f7050a263abdcb396ed47"
+    },
+    "prior_images": {
+      "surreal_test_store_crash_safety_tests-67cbfacf76562ef4.exe": {
+        "live": {
+          "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\surreal_test_store_crash_safety_tests-67cbfacf76562ef4.exe",
+          "bytes": 151550464,
+          "sha256": "e53b813bf4ac6efb44e82df72fdb10e174ed943802c4090c11dc45b4da15ab30",
+          "mtime_ns": 1795867942282859900,
+          "pe_machine": "0x8664"
+        },
+        "archive": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-crash-safety-link-01\\surreal_test_store_crash_safety_tests-67cbfacf76562ef4.exe"
+      },
+      "handshake_core-6548016359010512.exe": {
+        "live": {
+          "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\handshake_core-6548016359010512.exe",
+          "bytes": 455919616,
+          "sha256": "26528eed174f2a63251ddd2146979406f10049a6952ddba381d2024d2c3351be",
+          "mtime_ns": 1795984911556888000,
+          "pe_machine": "0x8664"
+        }
+      }
+    },
+    "slot_owner_prefix": "mt172-r172-16-crash-safety-link-01",
+    "unique_wait_file": ".build-slot-wait-mt172-r172-16-crash-safety-link-01",
+    "limits": {
+      "MAX_TARGET": 209000000000,
+      "MIN_FREE_DISK": 15000000000,
+      "MIN_ENTRY_COMMIT": 34000000000,
+      "MIN_LIVE_COMMIT": 4000000000,
+      "DISK_PERIOD": 15,
+      "LIVE_PERIOD": 1.5
+    }
   }
 }
