@@ -1023,5 +1023,52 @@
     },
     "finding": "Launcher line 243 combined two immediate drain checks with short-circuit evaluation and retained neither failing observation. The outer cleanup can terminate its own job before reading the eventual zero and empty census. Neither the first result nor whether cleanup terminated an owned job can be recovered. The previous launcher also did not persist launch-time effective Cargo configuration or the CPU sample before this error.",
     "decision": "Preserve the validated fixed warm export, target and raw compile outputs. Revalidate the five exact existing test binaries with one warm-cache binaries-only Nextest command, then apply the actual 68-path forward refresh and measure in the same fresh owner slot. The selected route captures effective Cargo config, controlled environment and CPU before each command, and adds bounded natural drain with both observations recorded separately. It preserves the launch-time proof required by measurement.json lines 144-147 without re-exporting or clearing the warm target. Line 53 permits a different slot owner after exact identity readback. AC218-9 and runtime remain open until the measured workload and exact private cases are observed."
+  },
+  "pre_s1_post_prime_measurement_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex) after independent code and dependency check",
+    "basis": [
+      "#/pre_s1_prime_compile_drain_triage_20261129",
+      "#/pre_s1_ba7b_warm_measurement_admission_20261129"
+    ],
+    "candidate": "ba7b040e9ec9180fc86af27874aa287ac88d493e",
+    "candidate_tree": "6307c1d985c4cfb1bcc3c6d224237d8069c97f8d",
+    "actor": "/root/mt218_post_prime_eval",
+    "waiter": ".build-slot-wait-mt218-pre-s1-post-prime-eval-01",
+    "run_name": "mt218-pre-s1-ba7b-post-prime",
+    "launcher": {
+      "path": "MT-218/gui-baseline-post-prime-prep-20261129/measure-post-prime.py",
+      "sha256": "3221817b5a5cfe7f343fecaa01df0dfe378c955ca9efea15ff925401138773ae"
+    },
+    "warm_source": {
+      "commit": "4f75baac636264b18bef8173ec5ba5382e584bb7",
+      "tree": "56462084bdc47f1373f06e75a40324d72d1314c5",
+      "files": 7866,
+      "manifest_sha256": "8cc179877da18fe4e77499d62a0c0109342adbaf7e0330f4cc7a1b6180a6f552"
+    },
+    "refresh": {
+      "added": 13,
+      "modified": 55,
+      "raw_name_status_sha256": "fdb99d2ca6f909955a137844ff9da56b8f4efff9a3db20673091f9f4f201b255",
+      "expected_archive_files": 7879,
+      "expected_archive_manifest_sha256": "fc0d9af413da9d42c540e8a79f034bfa916874ae519aad93507d329434ac24a3",
+      "live_inventory_files_with_marker": 7880
+    },
+    "scope": "One exact compile-only serial measurement. Use the existing warm export and native target. Revalidate the five listed binaries only with current launch config, environment and CPU captures. Forward refresh once with the pinned exporter, measure the same five compile/list targets, then reconcile Cargo metadata. Keep the timing boundaries separate from natural drain, reject observed unknown or foreign build PIDs, and credit natural drain only with no fallback termination or job-close error and empty final job views and census. Keep the 20 GiB admission and 15 GiB owned-stop thresholds. The physical x64 proof stays pending.",
+    "readback": {
+      "candidate_published": true,
+      "product_status": [
+        "?? .gameplan-active"
+      ],
+      "slot_absent": true,
+      "cargo_rustc_census": [],
+      "applicable_preparation": "not_applicable: shared gameplan.yaml declares only its before_merge actions, no admitted evaluator compile or runtime action"
+    },
+    "future_runtime": {
+      "admission": "Requires independent measured transition and a new evaluator, not active in this compile admission.",
+      "adapter": "MT-218/private-runtime-post-prime-prep-20261129/run-current-private-native.py",
+      "sha256": "e7f76b8fd64e2d7bbd5b1856a118be29f0f54e963d33c3dd77121787990de43a",
+      "scope": "Byte-verified rebind of measured phase, runtime phase and unique owner prefix. Exact existing private headless runner, 93 cases and no build."
+    }
   }
 }
