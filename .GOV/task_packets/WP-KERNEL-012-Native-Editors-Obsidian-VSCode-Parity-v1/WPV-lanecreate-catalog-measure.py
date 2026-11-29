@@ -26,6 +26,8 @@ CACHED_PROBE_RESULT_KEY = "r172_19_lanecreate_cached_engine_probe_result_admissi
 CACHED_PROBE_RESULT = "--cached-engine-diagnostic-probe-result"
 LIVE_G02_KEY = "r172_19_lanecreate_ordinary_g02_admission_20261129"
 LIVE_G02 = "--lanecreate-g02-live"
+CRDT_SCHEMA_G02_KEY = "r172_19_ordinary_g02_crdt_schema_live_admission_20261129"
+CRDT_SCHEMA_G02 = "--g02-crdt-schema-live"
 READBACK = "--readback-only"
 SELECTORS = {
     "": (KEY, "7541f2d49ab16e539d9b54b16829e418f3929e06"),
@@ -33,7 +35,8 @@ SELECTORS = {
     CACHED: (CACHED_KEY, "50eafcaf9a886dfd3fad5a0ad2aab713d012a42e"),
     CACHED_LONG: (CACHED_LONG_KEY, "f1e96c625966b2efec31f5b30c1f994b794b8684"),
     CACHED_PROBE_RESULT: (CACHED_PROBE_RESULT_KEY, "3fc6b30147fa2b02df122968086b00fb7a25c05a"),
-    LIVE_G02: (LIVE_G02_KEY, None),
+    LIVE_G02: (LIVE_G02_KEY, "c4512176a44cdee6cbf13a1ffc0d71b55b7d3e7b"),
+    CRDT_SCHEMA_G02: (CRDT_SCHEMA_G02_KEY, None),
 }
 
 
@@ -57,7 +60,7 @@ def main():
     need(git("symbolic-ref", "HEAD").decode().strip() == REF
          and git("ls-remote", "--exit-code", "origin", REF).decode().split() == [tip, REF],
          "The governance kernel differs from its published tip")
-    consumed_configs = (CONFIG, NEXT_CONFIG) if selector == LIVE_G02 else (CONFIG,)
+    consumed_configs = (CONFIG, NEXT_CONFIG) if selector in (LIVE_G02, CRDT_SCHEMA_G02) else (CONFIG,)
     for path in (*consumed_configs, ENTRYPOINT):
         local = path.read_bytes().replace(b"\r\n", b"\n")
         need(local == git("show", f"{tip}:{path.relative_to(KERNEL).as_posix()}"),
@@ -77,7 +80,7 @@ def main():
     if selector in (CACHED, CACHED_LONG, CACHED_PROBE_RESULT):
         need(record["scope"] == "cached_engine_diagnostic_only"
              and record["executor"] == "independent_evaluator", "The cached engine admission scope differs")
-    if selector == LIVE_G02:
+    if selector in (LIVE_G02, CRDT_SCHEMA_G02):
         need(record["scope"] == "ordinary_lanecreate_g02_live"
              and record["executor"] == "independent_evaluator"
              and record["nextest_config_sha256"] == NEXT_CONFIG_SHA
