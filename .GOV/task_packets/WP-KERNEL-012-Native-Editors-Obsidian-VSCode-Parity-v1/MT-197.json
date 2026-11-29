@@ -944,5 +944,130 @@
       "which text engine backs the text port for hosts without the Studio crates"
     ],
     "status": "handed to the Operator for relay 2026-11-26"
+  },
+  "ac197_1_current_contract_coverage_204_223_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with a design coverage specialist and a separate artifact author",
+    "basis": [
+      "#/closure_unit/materialized_acceptance/0",
+      "#/design_result/all_contract_coverage"
+    ],
+    "outcome": "PARTIAL_CURRENT_DESIGN_RECONCILIATION",
+    "kernel_commit": "107e8974a23caeba4d3c7b2754e516e559db402f",
+    "product_commit": "7ce0891ad40bada686763e2777c5cbfe10b211cf",
+    "design_result_all_contract_coverage": {
+      "artifact_ref": "WP-KERNEL-012/MT-197/coverage-204-223-20261129.json",
+      "artifact_sha256": "6e0f64c19ecf8b976e8f77a386878af3e629ac07f693928230206ca38eeb978d",
+      "rows_pointer": "#/rows",
+      "range": "MT-204 through MT-223",
+      "authority": "CURRENT_DESIGN_MAPPING_ONLY"
+    },
+    "verified": {
+      "canonical_members": {
+        "wp012": 216,
+        "ckc": 68,
+        "wp1": 30,
+        "total": 314
+      },
+      "new_contracts": 20,
+      "acceptance_requirement_pointers": 164,
+      "proof_check_pointers": 56,
+      "readback": "Verified exact ordered identity, worktree hash, pinned Git blob, current lifecycle and resolved JSON pointers. Each new row carries its role, constraints and proof limits."
+    },
+    "retained_rows": {
+      "total": 294,
+      "exact_historic_blob_matches": {
+        "wp012": 185,
+        "ckc": 64,
+        "wp1": 25,
+        "total": 274
+      },
+      "original_scope_proof_execution_recheck_required": [
+        "WP012 MT-174",
+        "WP012 MT-198",
+        "WP012 MT-199",
+        "WP012 MT-200",
+        "WP012 MT-201",
+        "WP012 MT-202",
+        "WP012 MT-203"
+      ],
+      "no_matching_governance_head_history_blob": {
+        "wp012": [
+          "MT-014",
+          "MT-015",
+          "MT-089",
+          "MT-171",
+          "MT-172",
+          "MT-173",
+          "MT-175",
+          "MT-187",
+          "MT-188",
+          "MT-189",
+          "MT-191"
+        ],
+        "ckc": [
+          "MT-009",
+          "MT-023",
+          "MT-056",
+          "MT-060"
+        ],
+        "wp1": [
+          "MT-005",
+          "MT-007",
+          "MT-008",
+          "MT-010",
+          "MT-017"
+        ]
+      },
+      "comparison": "Matched previous digest to actual Git path content at 8aec6517a or 27bcba2a9 using exact stored bytes or checkout LF/CRLF form. Verified every exceptional digest against its full path history reachable from the pinned kernel. All 274 matched comparisons show new GUI and HBR tier obligations; current host policy and evidence routes still need readback. Seven matched WP012 rows changed original scope/proof/execution fields. Rebuild the 20 unmatched mappings from present definitions and linked proof history."
+    },
+    "disposition": "The combined design candidates now enumerate all 314 identities. AC197-1 requires current reconciliation of the older 294 before independent design acceptance. No product source, promotion, or runtime verdict."
+  },
+  "ac197_3_handpick_prototype_focus_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with an independent adversarial evidence review, distinct design author, and separate private-desktop evaluator",
+    "basis": [
+      "#/closure_unit/materialized_acceptance/1",
+      "#/closure_unit/materialized_acceptance/2",
+      "#/design_result/design"
+    ],
+    "outcome": "PROTOTYPE_FOCUS_SUCCESSOR_WRITTEN_INDEPENDENT_RUNTIME_INCONCLUSIVE",
+    "old_input": {
+      "ref": "WP-KERNEL-012/ui-design-candidates-20261024-01/frontend-interaction/handpick-interaction-candidate.html",
+      "sha256": "707c05ebcf6f89095e5b99b1d85fe2b46c6b663793689c6ca4e06a09d488525f",
+      "prior_driver_result": "WP-KERNEL-012/ui-design-candidates-20261024-01/frontend-prototype-tests/results.json",
+      "prior_driver_result_sha256": "7f850d1a3c70c88e38be20093813d2c0e062bd328677652f75cd346bb6df73ce",
+      "readback": "The retained Tab sequence reaches document BODY; the captured final-inside assertion missed that step. View-menu launch followed by Escape retained focus on the hidden picker query. The exact original was independently rerun at 800 CSS pixels and forward and reverse Tab both reached BODY. View is intentionally hidden at this width and the menu case must use the 1280 CSS-pixel viewport."
+    },
+    "successor": {
+      "ref": "WP-KERNEL-012/MT-197/handpick-focus-20261129/handpick-focus.html",
+      "sha256": "00ec88b1cf6552a39edc9345f709379d06b3159c7a4069845c4cdd3f5e1806f4",
+      "bytes": 35023,
+      "scope": "Four localized JavaScript hunks. Wrap both Tab edges and remember the actual opener, returning menu launch to visible View. Use existing editor as fallback and preserve the composition and context behavior."
+    },
+    "evaluation": {
+      "root_ref": "WP-KERNEL-012/MT-197/handpick-focus-eval-20261129",
+      "baseline_run_03": {
+        "browser_result_sha256": "5aae43c50a8a289956e8f9b0d2ea2d525c1cc80ee782638035eeb7ad50282998",
+        "private_receipt_sha256": "82552e0cf3a517a4f9ef6d685e9ef7f5c76fb53dd51bb7edce8d4dcd781793fe",
+        "active": 0,
+        "owned_processes": 15,
+        "limit": "Original 800px direct opener, Tab and Shift+Tab observed. Exact responsive menu selector was inapplicable."
+      },
+      "successor_run_04": {
+        "private_receipt_sha256": "6791a1bceb0174ba94e355fe05df64b1483c7dc0963a547a854e0fcf332e99d9",
+        "operator_samples_sha256": "fb0e73228492363087fbdcbb913c7c080748773acaa4c84256f5e864036f7ff7",
+        "partial_screenshot_sha256": "921832a3c9764106b2ad2c5eddfe4f8a5d5e1c827f7251789516b73e1d4a2281",
+        "active": 0,
+        "owned_processes": 16,
+        "limit": "Private observer rejected an active owned job member whose executable image could not be resolved. The candidate rendered at 800px but emitted no final browser-result file. All owned processes drained. No successor assertions or native verdict credited."
+      }
+    },
+    "related_design_evidence": {
+      "retained_run": "WP-KERNEL-012/ui-design-candidates-20261024-01/frontend-interaction/prototype-current-driver/primary-run-01/results.json",
+      "sha256": "89e09bc9163664bd6a3362e6261b6d40475df73845d1932938f6412e3314a64b",
+      "findings": "Exact retained material pair shows genuinely different pane arrangements and touching boundaries. The old 800px DPR2 Designer screenshot clips its comparison, and the current top-level Designer HTML differs from the old run pin. Reuse only exact matched revision outputs."
+    },
+    "disposition": "AC197-2 and AC197-3 remain open. A further focused private run requires a concrete process attribution remedy and unchanged quiet checks. No host or asset source was changed."
   }
 }
