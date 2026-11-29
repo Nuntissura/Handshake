@@ -16937,5 +16937,34 @@
     },
     "disposition": "The authenticated RunCreate positive substep is proven. G02, R172-19 and MT-172 remain open. Wider route proofs remain gated on the ordinary five G02 cases.",
     "next": "A narrowly scoped LaneCreate repair requires separate Operator approval. Approval has been requested. Keep the existing RunCreate scope and exact rollback and authorization guarantees while that decision is pending."
+  },
+  "r172_19_operator_approved_lanecreate_scope_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with a separate LaneCreate implementation and adversarial code review",
+    "basis": [
+      "#/r172_19_runcreate_g02_result_20261129",
+      "#/r172_19_operator_approved_runcreate_sql_scope_20261129"
+    ],
+    "operator_approval": {
+      "verbatim": "dont ask for permisions or approvals, everything is granted and waived for this session, i am off to bed",
+      "application": "The previously pending narrow LaneCreate repair and active-session ownership authorization. No extension to unrelated routes or substitute proof."
+    },
+    "product": {
+      "branch": "feat/WP-KERNEL-012",
+      "base": "7ce0891ad40bada686763e2777c5cbfe10b211cf",
+      "tree": "e2f54a566767c0cc1cf2c8672c78dc47fb37cc25"
+    },
+    "allowed_files": [
+      "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs"
+    ],
+    "permitted_behavior": "Bind the original LaneCreate operation to exact event-ledger and authority CREATE/SELECT, including its exact authorized parent-run lookup. Preserve principal, scope, action, capability, grant resource, grant rotation, canonical identifiers, field-level receipt existence, atomic rollback, immutable historical oracle and verified RunCreate behavior. No widened access, test edits or guessed engine pins.",
+    "actors": {
+      "coder": "/root/r172_lanecreate_coder",
+      "reviewer": "/root/r172_lanecreate_codecheck"
+    },
+    "proof_order": "One same-branch source writer. After independent diff review, scope the changed schema proof and exact G02 navigation behavior first using the serialized Windows x64 build on ARM. Measured catalog pins and migration checks before wider validation. Physical x64 remains pending."
   }
 }
