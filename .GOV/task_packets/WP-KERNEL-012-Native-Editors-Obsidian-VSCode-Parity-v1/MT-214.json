@@ -3811,5 +3811,46 @@
     "launcher": "MT-214/gui-agent/s7-typed-recorder-check-20261129/run_check.py",
     "launcher_sha256": "77fd78156d96b511653792c2e2595126a16e622ee52c566ba3bef207ee3dae98",
     "bounds": "x64 compile only for the two affected test targets with reused canonical warm target. No runtime, GPU, P8 or physical Windows x64 work. Preserve other slots and protected prior runtime artifacts."
+  },
+  "s7_typed_recorder_adopter_compile_published_20261129": {
+    "recorded_on": "2026-11-29",
+    "status": "S7_TYPED_RECORDER_ADOPTER_X64_COMPILED_AND_PUBLISHED",
+    "basis": "#/s7_typed_recorder_adopter_compile_admission_20261129",
+    "candidate": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+    "tree": "74c487b7d11095c3823e81c4eec6e6e387bd1381",
+    "product_ref": "refs/heads/feat/WP-KERNEL-012",
+    "publication": "Normal fast-forward. Local, tracking and direct published identities all match.",
+    "target": "x86_64-pc-windows-msvc",
+    "host": "ARM64 Windows",
+    "compile": {
+      "exit": 0,
+      "targets": [
+        "shell_program",
+        "source_scan"
+      ],
+      "seconds_reported": 2.35,
+      "runtime_cases": 0,
+      "before_after": {
+        "path": "MT-214/gui-agent/s7-typed-recorder-check-20261129/before.json",
+        "sha256": "7871897a34da11ee6b3001fed1a6bb93d4b07b3bd018345035a28f6b4a07b37d"
+      },
+      "result": {
+        "path": "MT-214/gui-agent/s7-typed-recorder-check-20261129/result.json",
+        "sha256": "f69ccb2fff07b7ef921e703ea0d973bbf9409826fde2caab6f56c9558df8e05e"
+      },
+      "release": {
+        "path": "MT-214/gui-agent/s7-typed-recorder-check-20261129/slot-released.json",
+        "sha256": "401162e513a5c9a8c67dfa5b35722c1e1e538a8d8f6f967449a334da5a052b45"
+      },
+      "stderr": {
+        "path": "MT-214/gui-agent/s7-typed-recorder-check-20261129/stderr.log",
+        "sha256": "6c6cd6895bac417b83044689bb3c2b053dccf1172381a0c2a71f20bb443cb4e5"
+      }
+    },
+    "producer_proof": {
+      "path": "MT-082/p02/typed-recorder-proof.json",
+      "sha256": "ce4d45599b12ac2b2818e962a7b72cb64fd23435ba8ad40ce4666d36e7516623"
+    },
+    "scope": "The exact five-file adaptor is now published. The related CPU source checks and both Vulkan/private shell cases still need independent scoped proof. Standalone watcher P8 and physical Windows x64 are separate."
   }
 }
