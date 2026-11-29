@@ -202,6 +202,10 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
     (
         KERNEL_LEDGER_TABLE_HEADER,
         Inverse::Fragments(&[
+            (r#"IF aggregate_type = 'lane' AND source_component = 'model_lane' AND event_type = 'MODEL_LANE_AUTHORITY_RECORDED' AND $wp012_original_purpose = 'lane_create' { fn::wp012_model_lane_lane_create_receipt($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }) } ELSE "#, r#""#),
+            (r#"= 'lane' AND source_component = 'model_lane' AND event_type = 'MODEL_LANE_AUTHORITY_RECORDED' AND $wp012_original_purpose = 'lane_create' {
+                    fn::wp012_model_lane_lane_create_receipt($this, true, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant })
+                } ELSE IF aggregate_type "#, r#""#),
             (r#"IF aggregate_type = 'run' AND source_component = 'model_lane' AND event_type = 'MODEL_LANE_AUTHORITY_RECORDED' AND $wp012_original_purpose = 'run_create' { fn::wp012_model_lane_run_create_receipt($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }) } ELSE "#, r#""#),
             (r#"= 'run' AND source_component = 'model_lane' AND event_type = 'MODEL_LANE_AUTHORITY_RECORDED' AND $wp012_original_purpose = 'run_create' {
                     fn::wp012_model_lane_run_create_receipt($this, true, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant })
@@ -343,12 +347,21 @@ const USER_MANUAL_DECLARATIONS: &[(&str, Inverse)] = &[
 ];
 
 const MODEL_LANE_DECLARATIONS: &[(&str, Inverse)] = &[
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_access(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_projection(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_run_create_access(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_run_create_receipt(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_run_create_projection(", Inverse::Added),
     (
         "DEFINE TABLE OVERWRITE model_lane_authority ",
         Inverse::Fragments(&[
+            (r#"    } ELSE IF record_kind = 'lane' AND $wp012_original_purpose = 'lane_create' {
+        fn::wp012_model_lane_lane_create_projection($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant })
+"#, r#""#),
+            (r#"    } ELSE IF record_kind = 'lane' AND $wp012_original_purpose = 'lane_create' {
+        fn::wp012_model_lane_lane_create_projection($this, true, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant })
+"#, r#""#),
             (r#"    } ELSE IF record_kind = 'run' AND $wp012_original_purpose = 'run_create' {
         fn::wp012_model_lane_run_create_projection($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant })
 "#, r#""#),
