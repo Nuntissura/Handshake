@@ -727,5 +727,92 @@
       "release_receipt": "MT-082/typed-recorder-materialization-slot-release.json"
     },
     "bounds": "One default-feature native test binary and matching metadata in the verified existing warm evaluator export. Preserve all protected Notes and Core artifacts. Zero runtime cases during materialization. A separate evaluator and private desktop run will prove only the five named test cases."
+  },
+  "typed_recorder_native_link_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "status": "EXACT_X64_RECORDER_LINKED_METADATA_NOT_STARTED_AFTER_OWNED_DRAIN_FALLBACK",
+    "basis": "#/typed_recorder_native_materialization_admission_20261129",
+    "candidate": "28507ac156f3e7adcd4baf12e8d59d445aa2f537",
+    "tree": "ac6b53c1e6da74f7227db3a4612d6c7f372b64ab",
+    "compile_list_exit": 0,
+    "compile_list_elapsed_ns": 106474944000,
+    "launcher_exit": 1,
+    "runtime_cases": 0,
+    "slot_cleanup": "A residual owned Job member outlasted the 10-second natural drain deadline. The pinned owned fallback left zero Job members and empty compiler census. Both slot and waiter were released. Residual image name was unrecorded.",
+    "binary": {
+      "path": "MT-215/eval-agent/target/debug/deps/test_internal_diagnostics-31db222874b80764.exe",
+      "sha256": "615188811c0d3de5d12e20d2058b80e9a831536d41760fad8d24e26de86e7df8",
+      "bytes": 103095808,
+      "pe_machine": "0x8664",
+      "mtime_ns": 1795973561565282200
+    },
+    "result": {
+      "path": "MT-082/p01/result.json",
+      "sha256": "2d95629e14d953e9538f6c8348f9db6c450870501218dd84c484c18b64f5e65d"
+    },
+    "release": {
+      "path": "MT-082/typed-recorder-materialization-slot-release.json",
+      "sha256": "df9095d0ed7720b370b773d2c54f1f46b827883ba1c0cae7332677285224d43e"
+    },
+    "command": {
+      "path": "MT-082/p01/compile-list-command.json",
+      "sha256": "bea9211e5d9bbeea299f746d6364f9c114ed4431ac0f6a803e3d0c803da6af81"
+    },
+    "raw_nextest_list": {
+      "path": "MT-082/p01/compile-list.stdout",
+      "sha256": "18a85b462510e39b95ee8c220a8d82942e4aa2c74d9fec02f9df6669d3ff4d3b"
+    },
+    "stderr": {
+      "path": "MT-082/p01/compile-list.stderr",
+      "sha256": "77632082052d26e440d8ab21833adea975e675d6edd212296d76d7b8099b4eb5"
+    },
+    "before_inputs": {
+      "path": "MT-082/p01/before.json",
+      "sha256": "da9622ca8b034aedc655a40bffc49ac47f2c6379136c6561515fb55e8ee96239"
+    },
+    "disposition": "Preserve original failure and use a separately admitted metadata-only recovery under the existing MT-218 precedent. Reverify exact native export, Cargo/tool configuration, linked PE and protected Notes/G02 bytes before and after metadata; no recompile."
+  },
+  "typed_recorder_metadata_recovery_admission_20261129": {
+    "phase": "MT-082/p02",
+    "launcher_sha256": "247b103bb480af83d4fd6cc1fb8ebf01378cc6640be0b311c55c3239b2fa7384",
+    "slot_owner_prefix": "mt082-typed-recorder-metadata-28507ac-02",
+    "wait_file": ".build-slot-wait-mt082-typed-recorder-metadata-28507ac-02",
+    "candidate": "28507ac156f3e7adcd4baf12e8d59d445aa2f537",
+    "tree": "ac6b53c1e6da74f7227db3a4612d6c7f372b64ab",
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\src\\frontend\\handshake_native",
+    "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\target",
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "metadata",
+      "--format-version",
+      "1",
+      "--offline",
+      "--locked",
+      "--manifest-path",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\src\\frontend\\handshake_native\\Cargo.toml"
+    ],
+    "tools_sha256": {
+      "nextest": "124cf1963c7c4c43cfc698e17daf441eb8ab8e160c053d83ebe2d40e82834f4c",
+      "native_config": "790f1077eaba5580d2ba8732e0d2ffed8ea1b5dd4badefc2b8da07c6fb0da91f",
+      "cargo": "ddfbad20b31b918d3439d070945ec59bbfe037a6ec0ab5b584459e69c8b37d1b",
+      "rustc": "cf79cfd77b0a144c56a0a6af6bf10bcdf095a73718cd4bf2b9d4fe2d2cbded55",
+      "rustdoc": "0c6ccda72363b77afc177b2c9a75ced422e3b88c0930ec1aab552e83a40e381e"
+    },
+    "original_inputs_sha256": "da9622ca8b034aedc655a40bffc49ac47f2c6379136c6561515fb55e8ee96239",
+    "original_result_sha256": "2d95629e14d953e9538f6c8348f9db6c450870501218dd84c484c18b64f5e65d",
+    "original_release_sha256": "df9095d0ed7720b370b773d2c54f1f46b827883ba1c0cae7332677285224d43e",
+    "original_compile_exit": 0,
+    "original_wrapper_exit": 1,
+    "original_natural_drain": false,
+    "original_owned_fallback": true,
+    "original_binary_metadata_sha256": "18a85b462510e39b95ee8c220a8d82942e4aa2c74d9fec02f9df6669d3ff4d3b",
+    "test_binary": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\target\\debug\\deps\\test_internal_diagnostics-31db222874b80764.exe",
+      "bytes": 103095808,
+      "mtime_ns": 1795973561565282200,
+      "sha256": "615188811c0d3de5d12e20d2058b80e9a831536d41760fad8d24e26de86e7df8",
+      "pe_machine": "0x8664"
+    },
+    "runtime_config_sha256": "4589360d937212e99ffb3b67b59fc2d34d01f536f1194f3ae125a5692c12e11f"
   }
 }
