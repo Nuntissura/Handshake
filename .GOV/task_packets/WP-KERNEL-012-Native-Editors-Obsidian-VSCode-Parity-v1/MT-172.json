@@ -18534,5 +18534,68 @@
       "next": "Verify the source-only change; a subsequent authorized x64 rebuild and ordinary 32 MiB run are needed for runtime qualification."
     },
     "next": "Locate the exact source of the producer-chain error independently before changing any domain check. The recorded MT acceptance stays open."
+  },
+  "r172_19_g02_crdt_source_repairs_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator, Kernel Builder, independent SurrealDB specialist and adversarial source checker",
+    "basis": [
+      "#/r172_19_g02_crdt_stack_probe_result_20261129",
+      "#/r172_19_ordinary_g02_crdt_document_stack_overflow_20261129"
+    ],
+    "retained_g02": {
+      "candidate": "c3a75c0fb2c8761bc9b0a1baa42c4b51b8fad181",
+      "runtime_proof": "One x64 libtest case on ARM64 Windows. Exit 101 with TransactionAuthorityRequired during the authenticated CRDT fixture. The navigation assertions did not run.",
+      "store_wal": "MT-172/r172-19-navigation-20261128/g02-crdt-stack-probe-01/t/surreal-test-store-01a227b2c2ec757396b626f7718f0670-fbf4cabf0d4345e5a5fe2b4b0b2a3676/embedded/000004.log",
+      "store_wal_sha256": "674dc6b0ad4caf962479aab0d8d1e25e362a76c3b1f970e67830a6afc780737c",
+      "wal_inspection": "The specialist verified 14,167 masked CRC32C fragments and parsed 13,949 complete batches. The CRDT update and snapshot each wrote both ledger and projection rows. Two subsequent allow audits match the account, principal, session, access space and protected resource. No coordination or lease write followed."
+    },
+    "diagnosis": {
+      "source": "src/backend/handshake_core/src/storage/surreal/model_lane.rs acquire_context_coordination, base lines 5802–5812",
+      "finding": "The ordinary preflight SELECT filters on external_resource_id. The field's SELECT policy excludes ordinary rich document updates, and the pinned engine applies field permissions before WHERE. The filtered row set is empty and the preflight returns TransactionAuthorityRequired before the authenticated acquisition transaction.",
+      "references": [
+        "src/backend/handshake_core/src/storage/surreal/schema.surql:6075",
+        "https://github.com/surrealdb/surrealdb/blob/v3.2.0/surrealdb/core/src/exec/operators/scan/pipeline.rs#L411-L423",
+        "https://github.com/surrealdb/surrealdb/blob/v3.2.0/surrealdb/core/src/doc/check.rs#L303-L324"
+      ]
+    },
+    "operation": "Repair only the observed preflight failure and the independently diagnosed run-frame overflow. Resolve canonical workspace and subject identity through the existing bounded internal locator after exact reauthorization. Keep data mutation under the existing authenticated transaction and its current database policies.",
+    "proof_limits": "The retained x64 binary predates both source fixes. This session authorized one retained run and no build. MT-172 and G02 acceptance remain open. The next admitted proof is the same ordinary case on a fresh matching Windows x64 executable with the normal stack budget. The deferred physical x64 GUI proof remains separate.",
+    "status": "SOURCE_REPAIRS_COMMITTED_X64_RUNTIME_OPEN",
+    "product": {
+      "branch": "feat/WP-KERNEL-012",
+      "publication": "Two local source commits. The published branch remains at c3a75c0f pending exact compile and proof.",
+      "path": "src/backend/handshake_core/src/storage/surreal/model_lane.rs",
+      "stack": {
+        "commit": "5d3c1d6f731f2581d3d0924fce0a5ecf871fe778",
+        "tree": "241bf09b87c54038063829eef669d3feeeb6ad72",
+        "blob": "7d6df1922066b648e17d79dff7646cf6ef9cdf1e",
+        "sha256": "70f6307aba82dadd755eca1c1a630e881d2dec464618a7cd215b0d9a2fe41312",
+        "source_anchor": 5192
+      },
+      "coordination": {
+        "commit": "ca13e9be59dae6dfd6ea862ac50c5aa5d55d0c33",
+        "tree": "842ba78286e1b4a9347e8010bd4a9a994ca84caa",
+        "blob": "81964cddbf6f4406869ad88dce54cad3ca84ca1f",
+        "sha256": "95eb44ac8c6ab38fdd572042a8be7f9b61a1810e4006eb6702cd7a7aface959e",
+        "diff_sha256": "cf0b36022672a45c4cabfcca509c3b2381fe5eea49b0bf86510c7b9bd067e697",
+        "source_anchor": 5797
+      }
+    },
+    "static_review": {
+      "verdict": "No blocking source finding. Compile and runtime verdicts are pending.",
+      "checks": [
+        "Builder ran Rustfmt syntax checks. Root and independent checker confirmed git diff --check, commit ancestry and the single changed path.",
+        "Root unwrapped the boxed future in the committed blob and recovered the full previous blob. Root compared exact preauthorization and transaction tail bytes for the locator change.",
+        "The reviewer traced the raw string key to the unchanged typed protected-resource binding. Missing or mismatched workspace, subject, owner, access space, parent, lifecycle or key is rejected before issuing a coordination token. The previous statement timeout and exhausted-budget errors also cover the new read."
+      ],
+      "boundary": "A disabled parent creator may be rejected by the authenticated acquisition policy rather than by the preliminary read. The unchanged policy still rechecks both creators, live session, exact grant and resource-domain relation at write time. Schema, catalog pins and test sources are byte-identical."
+    },
+    "next_proof": {
+      "selection": "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+      "target": "x86_64-pc-windows-msvc",
+      "ordinary_stack_bytes": 33554432,
+      "requires": "An admitted x64 executable from the candidate tree. Reuse the owner cache and run only the named case before further remediation."
+    },
+    "lifecycle_effect": "Source remediation recorded. G02, picotask closure, the validator verdict and MT completion remain open."
   }
 }
