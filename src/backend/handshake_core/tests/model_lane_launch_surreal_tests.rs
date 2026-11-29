@@ -782,7 +782,7 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
     };
     use handshake_core::storage::surreal::{
         resource_authority::{AuthorizationRequest, ResourceAction, ResourceKind},
-        SurrealDatabase, SurrealProcessLedgerStore, SurrealSwarmOutboxStore,
+        SurrealDatabase, SurrealProcessLedgerStore, SurrealStorageError, SurrealSwarmOutboxStore,
     };
     use handshake_core::swarm_orchestration::events::{DurableSwarmFrBridge, SwarmFrEventId};
     use handshake_core::swarm_orchestration::operator_chat::OperatorChatLaunchService;
@@ -1064,8 +1064,22 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
     let revoked: Vec<ModelLaneRecord> =
         serde_json::from_value(first_revocation["cancelled_lanes"].clone())
             .expect("canonical cancelled lane response");
-    assert_eq!(revoked.len(), 1, "single-lane consent revokes one launch");
-    assert_eq!(revoked[0].status, ModelLaneStatus::Cancelled);
+    let [cancelled] = revoked.as_slice() else {
+        panic!("single-lane consent must revoke one launch");
+    };
+    assert_eq!(cancelled.status, ModelLaneStatus::Cancelled);
+    assert_eq!(cancelled.lane_id, contract.lane_id);
+    assert_eq!(cancelled.run_id, contract.run_id);
+    assert_eq!(
+        cancelled.model_session_id,
+        format!("swarm-session:{instance_id}")
+    );
+    assert_eq!(
+        cancelled.process_ownership_ref,
+        running.lanes[0].process_ownership_ref
+    );
+    let terminal_event_id = cancelled.event_ledger_event_id.as_str();
+    assert_ne!(terminal_event_id, running.lanes[0].event_ledger_event_id.as_str());
     assert!(
         coordinator.session_runtime(instance_id).is_none(),
         "a revoked launch must stop being usable"
@@ -1083,15 +1097,9 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
     let replay = read
         .run(exact_reader.replay_run(&contract.run_id))
         .await
-        .expect("the original exact owner retains its terminal audit record");
-    assert_eq!(replay.lanes.len(), 1);
-    assert_eq!(replay.lanes[0].status, ModelLaneStatus::Cancelled);
-    let terminal_event_id = replay.lanes[0].event_ledger_event_id.clone();
-    assert_eq!(
-        harness.ledger_event_scope(&terminal_event_id).await,
-        scope_before,
-        "the terminal EventLedger event keeps the launch's exact attribution"
-    );
+        .expect("the original exact owner retains its launch audit record");
+    assert_eq!(replay.run, running.run);
+    assert_eq!(replay.lanes, running.lanes);
     let consent = read
         .run(exact_reader.replay_cloud_consent_authority(&contract.run_id))
         .await
@@ -1104,15 +1112,69 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
     );
     assert!(!consent.consent_receipts[0].approved);
 
-    let terminal = cancellation_proof_row(
-        &harness,
-        "kernel_event_ledger",
-        "event_id",
-        &terminal_event_id,
-        &["payload"],
+    let read_cloud_terminal = || {
+        cancellation_proof_row(
+            &harness,
+            "model_lane_cloud_authority",
+            "event_id",
+            terminal_event_id,
+            &[
+                "kind",
+                "aggregate_id",
+                "run_id",
+                "consent_receipt_id",
+                "receipt_id",
+                "record_json",
+            ],
+        )
+    };
+    let read_cloud_event = || {
+        cancellation_proof_row(
+            &harness,
+            "model_lane_cloud_event_ledger",
+            "event_id",
+            terminal_event_id,
+            &["aggregate_kind", "aggregate_id", "run_id", "payload_json"],
+        )
+    };
+    let terminal = read_cloud_terminal().await;
+    let event = read_cloud_event().await;
+    assert_eq!(terminal.values["kind"], "lane_terminal");
+    assert_eq!(event.values["aggregate_kind"], "lane_terminal");
+    assert_eq!(terminal.values["aggregate_id"], contract.lane_id);
+    assert_eq!(event.values["aggregate_id"], contract.lane_id);
+    assert_eq!(terminal.values["run_id"], contract.run_id);
+    assert_eq!(event.values["run_id"], contract.run_id);
+    assert_eq!(terminal.values["consent_receipt_id"], receipt_id);
+    assert_eq!(event.record_id.key_string(), Some(terminal_event_id));
+    assert_eq!(
+        terminal.values["receipt_id"],
+        RecordId::new("model_lane_cloud_event_ledger", terminal_event_id.to_owned()).to_sql()
+    );
+    let terminal_record: ModelLaneRecord = serde_json::from_str(
+        terminal.values["record_json"]
+            .as_str()
+            .expect("cloud terminal JSON"),
     )
-    .await;
-    assert_eq!(terminal.values["payload"]["provider_call_cancelled"], true);
+    .expect("decode committed cloud terminal record");
+    assert_eq!(&terminal_record, cancelled);
+    let payload: serde_json::Value = serde_json::from_str(
+        event.values["payload_json"]
+            .as_str()
+            .expect("cloud EventLedger JSON"),
+    )
+    .expect("decode committed cloud EventLedger payload");
+    assert_eq!(payload["provider_call_cancelled"], true);
+    assert_eq!(payload["lane_id"], contract.lane_id);
+    assert_eq!(payload["run_id"], contract.run_id);
+    assert_eq!(payload["consent_receipt_id"], receipt_id);
+    assert_eq!(
+        payload["record"],
+        serde_json::to_value(cancelled).expect("encode returned cloud terminal record")
+    );
+    let payload_scope: ExactResourceScopeAttribution =
+        serde_json::from_value(payload).expect("cloud terminal event has exact scope");
+    assert_eq!(payload_scope, harness.exact);
     let stop = ledger_store
         .inspect_ownership_by_process_uuid(&process_scope, process_uuid)
         .await
@@ -1239,17 +1301,8 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
             .expect("read STOP after retry"),
         Some(stop),
     );
-    assert_eq!(
-        cancellation_proof_row(
-            &harness,
-            "kernel_event_ledger",
-            "event_id",
-            &terminal_event_id,
-            &["payload"]
-        )
-        .await,
-        terminal,
-    );
+    assert_eq!(read_cloud_terminal().await, terminal);
+    assert_eq!(read_cloud_event().await, event);
     for (key, row, edge) in committed_edges {
         assert_eq!(
             cancellation_proof_row(
@@ -1301,15 +1354,20 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
             dimension,
             &harness.exact,
         );
-        assert_absent_without_scope_leak(
-            foreign_store
-                .navigation_by_lookup(ModelLaneNavigationLookup {
-                    event_ledger_event_id: Some(terminal_event_id.clone()),
-                    ..Default::default()
-                })
-                .await,
-            dimension,
-            &harness.exact,
+        // This direct lookup has no mounted Workspace navigation authorization.
+        assert!(
+            matches!(
+                foreign_store
+                    .navigation_by_lookup(ModelLaneNavigationLookup {
+                        event_ledger_event_id: Some(terminal_event_id.to_owned()),
+                        ..Default::default()
+                    })
+                    .await,
+                Err(ModelLaneError::Surreal(
+                    SurrealStorageError::TransactionAuthorityRequired
+                ))
+            ),
+            "direct {dimension} lookup must reject missing navigation authorization"
         );
     }
     drop(router);
