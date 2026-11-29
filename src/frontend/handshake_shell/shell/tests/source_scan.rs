@@ -1348,7 +1348,7 @@ fn every_loop_of_a_test_runs_on_a_private_desktop() {
         assert!(direct.is_empty(), "{direct:#?}");
     }
     assert_eq!(loops, 2, "the scan sees both loops");
-    assert_eq!(program_loops, 3, "the scan sees the three program loops: two of the program, one of several windows");
+    assert_eq!(program_loops, 4, "the scan sees the two default program loops, the ignored live watcher loop and the multiwindow loop");
 }
 
 /// What leaves a test's ring file to chance: removing it by hand, which a failure skips, or making a ring without the

@@ -8,6 +8,9 @@
 //! unless `HANDSHAKE_REQUIRE_VULKAN_GPU` says a device is required.
 #![cfg(windows)]
 
+#[path = "palmistry_live_support/mod.rs"]
+mod live;
+
 #[path = "../../surface/tests/support/mod.rs"]
 mod support;
 
@@ -172,4 +175,53 @@ fn a_watcher_that_does_not_answer_is_a_typed_ending_not_a_clean_one() {
     let local = report.shutdown_event.expect("the settled shutdown was recorded locally");
     assert_eq!(local.event_code, DiagEventCode::Shutdown.as_u16());
     assert_eq!(local.counter_a, report.beats);
+}
+
+#[test]
+#[ignore = "P8b: named x64 host, required Vulkan GPU, private desktop and standalone signed watcher"]
+fn the_private_desktop_program_marks_the_ring_and_waits_for_a_real_watcher() {
+    in_own_process!();
+    let _limit = TimeLimit::new(TIME_LIMIT);
+    let directory = live::proof_dir("p8b", "HANDSHAKE_PALMISTRY_EXE");
+    let ring = directory.join("watcher.ring");
+    let path = ring.clone();
+    let (outcome, session, nonce) = on_private_desktop(LIMIT, move || {
+        let started = handshake_shell::palmistry::start(Some(&path));
+        assert_eq!(
+            started.state,
+            handshake_shell::palmistry::LaunchState::Launched,
+            "{}",
+            started.state_line()
+        );
+        assert!(started.watcher.confirmed());
+        let session = started.inputs.session.session_id.clone();
+        let nonce = started.inputs.launch_nonce;
+        let lease = started
+            .lease
+            .expect("the shell holds the signed watcher's lease");
+        let config = config(Some(started.ring.expect("shell version 2 ring")));
+        let authority = DeviceAuthority::Test(TestBinary::declare("shell_program_test"));
+        assert!(authority.receipt().contains("product=false"));
+        let outcome = run_program(config, authority, Box::new(started.watcher));
+        drop(lease);
+        (outcome, session, nonce)
+    });
+    assert_eq!(outcome.kind, ExitKind::Clean, "{}", outcome.line());
+    let report = outcome.report.expect("private desktop program ran");
+    assert_eq!(report.run.windows_created, 1);
+    assert_eq!(report.run.windows_destroyed, 1);
+    assert_eq!(report.run.quiet_broken, 0);
+    assert!(report.present.frames_presented >= 1, "{:?}", report.present);
+    assert_eq!(report.present.errors, 0);
+    assert!(report.settled && report.ring_marked, "{report:?}");
+    support::assert_shutdown_proved(&report.present, 1);
+    assert_eq!(report.watcher, Some(WatcherAck::Acknowledged));
+    live::ring_markers(&ring, nonce, true);
+    live::lifecycle(&directory, &session, std::process::id(), true);
+    assert!(!directory
+        .join(format!("palmistry-crash-{session}.json"))
+        .exists());
+    assert!(!directory
+        .join(format!("palmistry-crash-{session}.dmp"))
+        .exists());
 }

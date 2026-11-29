@@ -1,0 +1,100 @@
+use std::path::{Path, PathBuf};
+
+use handshake_diag_ring::ring::DiagRingReaderV2;
+use handshake_diag_ring::{DiagEventCode, DiagPhase, DiagSeverity};
+
+pub fn proof_root(watcher_variable: &str) -> PathBuf {
+    let variable = |name: &str| {
+        PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("{name} is required")))
+    };
+    let owner = variable("HANDSHAKE_ARTIFACTS_ROOT")
+        .join("WP-KERNEL-012/MT-214/eval-agent")
+        .canonicalize()
+        .expect("verified MT-214 eval artifact owner");
+    let root = variable("HSK_MT214_P8_PROOF_DIR")
+        .canonicalize()
+        .expect("fresh proof directory created by the eval runner");
+    assert!(root != owner && root.starts_with(&owner), "{root:?}");
+    let survivor = variable("HANDSHAKE_PALMISTRY_SURVIVOR_DIR")
+        .canonicalize()
+        .expect("fresh survivor store created by the eval runner");
+    assert_eq!(survivor, root.join("survivors"));
+    assert!(
+        std::fs::read_dir(&survivor)
+            .expect("survivor store")
+            .next()
+            .is_none(),
+        "each case needs an empty survivor store"
+    );
+    let watcher = variable(watcher_variable)
+        .canonicalize()
+        .expect("pinned and built palmistry.exe");
+    assert!(
+        watcher.is_file() && watcher.starts_with(&owner),
+        "{watcher:?}"
+    );
+    root
+}
+
+pub fn proof_dir(case: &str, watcher_variable: &str) -> PathBuf {
+    let directory = proof_root(watcher_variable).join(case);
+    std::fs::create_dir(&directory).expect("one fresh directory per proof case");
+    directory
+}
+
+pub fn lifecycle(directory: &Path, session: &str, parent: u32, shutdown: bool) {
+    let path = directory.join(format!("palmistry-survivor-{session}.json"));
+    let record = std::fs::read_to_string(&path).expect("watcher's lifecycle record");
+    let reason = if shutdown {
+        "CleanShutdown"
+    } else {
+        "ParentDiedAbnormally"
+    };
+    let abnormal = !shutdown;
+    assert_fields(
+        &record,
+        &[
+            format!(r#""session_id": "{session}""#),
+            format!(r#""parent_pid": {parent}"#),
+            format!(r#""abnormal_parent_exit": {abnormal}"#),
+            format!(r#""shutdown_received": {shutdown}"#),
+            format!(r#""reason": "{reason}""#),
+        ],
+    );
+    eprintln!("HSK_MT214_P8 lifecycle={}", path.display());
+}
+
+pub fn assert_fields(record: &str, fields: &[String]) {
+    for field in fields {
+        assert!(
+            record
+                .lines()
+                .any(|line| line.trim().trim_end_matches(',') == field),
+            "missing {field} in {record}"
+        );
+    }
+}
+
+pub fn ring_markers(path: &Path, nonce: [u8; 16], shutdown: bool) {
+    let reader = DiagRingReaderV2::open(path, nonce).expect("live session's version 2 ring");
+    let events = reader.read_last_n(32);
+    let count = |code: DiagEventCode, phase: DiagPhase| {
+        events
+            .iter()
+            .filter(|item| {
+                item.event.event_code == code.as_u16()
+                    && item.event.phase_marker == phase as u8
+                    && item.event.severity == DiagSeverity::Info as u8
+            })
+            .count()
+    };
+    assert_eq!(
+        count(DiagEventCode::PalmistryHandshake, DiagPhase::Start),
+        1
+    );
+    assert_eq!(
+        count(DiagEventCode::Shutdown, DiagPhase::End),
+        if shutdown { 1 } else { 0 }
+    );
+    eprintln!("HSK_MT214_P8 ring={}", path.display());
+}
