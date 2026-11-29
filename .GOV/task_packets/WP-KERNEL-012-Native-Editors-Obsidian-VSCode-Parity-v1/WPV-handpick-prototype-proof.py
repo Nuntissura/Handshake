@@ -11,7 +11,7 @@ PACKET = ENTRYPOINT.parent
 KERNEL = PACKET.parents[2]
 REF = "refs/heads/gov_kernel"
 CONFIG = PACKET / "MT-197.json"
-ADMISSION = "ac197_3_exact_handle_prototype_admission_20261129"
+ADMISSION = "ac197_3_escape_prototype_admission_20261129"
 ARTIFACTS = Path(os.environ.get("HANDSHAKE_ARTIFACTS_ROOT", KERNEL.parent / "Handshake_Artifacts"))
 WP = (ARTIFACTS / "WP-KERNEL-012").resolve(strict=True)
 

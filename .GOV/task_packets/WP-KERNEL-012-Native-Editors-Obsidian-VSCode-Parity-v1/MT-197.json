@@ -1262,5 +1262,42 @@
       "change": "In the open picker, handle non-composing Escape before native default and close through the existing opener restoration. Keep composing Escape owned by the IME. Pointer dismissal and Tab flow remain covered by prior source and focused browser observations."
     },
     "disposition": "The exact process observer is accepted for this proof session. Handpick AC197-3 remains open pending an independent confirmation of the changed Escape path and missing case records. No browser retry was taken and no native behavior is credited."
+  },
+  "ac197_3_escape_prototype_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with separate exact-process observer author and adversarial review",
+    "basis": [
+      "#/ac197_3_exact_handle_prototype_result_20261129",
+      "CX-VAL-007"
+    ],
+    "status": "ADMITTED",
+    "attempts_authorized": 1,
+    "scope": "isolated static Handpick prototype",
+    "operator_approval": "dont ask for permisions or approvals, everything is granted and waived for this session, i am off to bed",
+    "actor": "/root/mt197_handpick_escape_eval",
+    "technical_leader": "Orchestrator",
+    "independent_partner": "/root/handpick_private_observer_specialist",
+    "adversarial_gate_review": "/root/mt221_retirement_dependency_red",
+    "test_entrypoint": {
+      "command": "python -I -B WPV-handpick-prototype-proof.py",
+      "config_files": [
+        "MT-197.json"
+      ]
+    },
+    "entrypoint_sha256": "85a50d1042a2ca9b72ffe062749556aef6132184f727c4fc2b34e98beb7dc0b8",
+    "controller": "MT-197/handpick-escape-confirm-20261129/run-private-exact-handle.py",
+    "inert_proof": "MT-197/handpick-focus-exact-handle-eval-20261129/inert-proof.json",
+    "artifact_sha256": {
+      "MT-197/handpick-focus-exact-handle-eval-20261129/verify-exact-census.py": "5bbb2d22c14b322c4d7c994e4c14488474526fbc83bff53c5a0dc7652524c20a",
+      "MT-197/handpick-focus-exact-handle-eval-20261129/inert-proof.json": "5f6e1742be2db02d8ce3b0201dbf73eb49e911cd799c2b08e287ad7b4fe94911",
+      "MT-197/handpick-focus-single-page-eval-20261129/check-focus-single-page.cjs": "0c1cb27bee71ac2ce99d242f6707576c702c1cefeca97cefcf6efc520244e83c",
+      "MT-218/private-runtime-adapter-prep-20261129/run-private-native-nextest.py": "adf007794801a2e43323bdb7dfda7466dd6ac52d1c6cb80c453bde1afc7d19c4",
+      "ui-design-candidates-20261024-01/frontend-interaction/handpick-interaction-candidate.html": "707c05ebcf6f89095e5b99b1d85fe2b46c6b663793689c6ca4e06a09d488525f",
+      "MT-197/handpick-escape-confirm-20261129/run-private-exact-handle.py": "0121f7f35a8989f32262cf00e3dd49533a89a5852559aaa53c23296f8a4af0b8",
+      "MT-197/handpick-escape-confirm-20261129/exact_job_census.py": "db45bcdebe42d762b8a4220292b80b6c85114e506d0e2d8e0d63967ca95c041f",
+      "MT-197/handpick-escape-20261129/handpick-focus.html": "fa4f20933fc2555f96a28278a7c0f6b3f5e5ed5271423b2f1f16fa210a825303"
+    },
+    "proof_floor": "Five expected original failures out of ten, all eighteen successor cases pass, complete operator observation and empty natural job drain with unchanged inputs. Static HTML-only evidence. No retry, native application, GPU/compilation, foreground, or clipboard action.",
+    "change_basis": "The prior exact observer proof retired naturally. The failed Escape assertion now has a reviewed two-handler fixture-only fix, with all original case expectations unchanged. The private controller, observer, and fixture pins are bound before this single fresh confirmation."
   }
 }
