@@ -3770,5 +3770,46 @@
     "verification": "The two composition orders produce the same normalized bytes across eight files. Root rehashed the three artifacts and ran strict forward and reverse checks in their appropriate virtual trees. The Rust author checked Rustfmt parsing and both proposed evaluator scripts passed independent Python AST parsing.",
     "decision": "Use the corrected three-path Rust draft for planning. Its first revision failed review because of two Rust type issues and because the watcher identity was only self-reported. V2 reuses the exact signed attached V2 read, includes the watcher birth time and limits the typed clean event receipt to the scoped proof directory. The existing signed Launched and acknowledged clean exit remain required. The separate evaluator draft correlates the real immediate parent and child, image, PID and birth with the receipt and compares the admitted binary identities before and after the run.",
     "remaining": "A new named private P8b phase must bind the actual modified evaluator input. The historical hold regenerates the derived runner and does not dispatch P8b. Future enrollment needs the exact shell and watcher pins, outer owned job drain, one exact ignored case with 1 pass and 2 filtered, observer completeness, path containment to actual file opens, and the original GPU/private-desktop conditions. No new proof, source custody or lifecycle verdict was issued. Physical x64 P8 remains deferred."
+  },
+  "s7_typed_recorder_adopter_compile_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "status": "TWO_EXACT_S7_ADOPTER_X64_SOURCE_TEST_TARGETS_ADMITTED",
+    "basis": [
+      "#/s7_typed_recorder_prospective_patch_20261129",
+      "MT-082.json#/typed_recorder_producer_five_private_cases_pass_20261129"
+    ],
+    "candidate": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+    "parent": "28507ac156f3e7adcd4baf12e8d59d445aa2f537",
+    "tree": "74c487b7d11095c3823e81c4eec6e6e387bd1381",
+    "five_exact_blobs": {
+      "src/frontend/handshake_shell/Cargo.lock": "2419301d8a1e3168c815c508cb506291eaf079a6",
+      "src/frontend/handshake_shell/shell/Cargo.toml": "9ae94d518fe807d8c53ba7b55a86dc2a07910c0b",
+      "src/frontend/handshake_shell/shell/src/program.rs": "5e4ec968241e59b60503fdf43c88a36f64454c74",
+      "src/frontend/handshake_shell/shell/tests/shell_program.rs": "fa3af0c5a6a7dd5ad5f1efac34ed5e293366b1ab",
+      "src/frontend/handshake_shell/shell/tests/source_scan.rs": "9f0eb9fe864e1829d22dcf066bba7fd7be3299ea"
+    },
+    "host": "ARM64 Windows",
+    "target": "x86_64-pc-windows-msvc",
+    "command": [
+      "cargo",
+      "check",
+      "--locked",
+      "--offline",
+      "-j",
+      "1",
+      "-p",
+      "handshake_shell",
+      "--test",
+      "shell_program",
+      "--test",
+      "source_scan"
+    ],
+    "target_owner": "MT-214/gui-agent/target",
+    "existing_profile_sha256": "092ac873d8c3ce2e1bd3c5f65a8d783514086f27f1a86ed0663b2136e7a2a226",
+    "slot_owner": "s7-typed-recorder-check-20261129",
+    "wait_file": ".build-slot-wait-s7-typed-recorder-check-20261129",
+    "launcher": "MT-214/gui-agent/s7-typed-recorder-check-20261129/run_check.py",
+    "launcher_sha256": "77fd78156d96b511653792c2e2595126a16e622ee52c566ba3bef207ee3dae98",
+    "bounds": "x64 compile only for the two affected test targets with reused canonical warm target. No runtime, GPU, P8 or physical Windows x64 work. Preserve other slots and protected prior runtime artifacts."
   }
 }
