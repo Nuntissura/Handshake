@@ -20835,5 +20835,78 @@
       "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
       "MT-172/argus-ledger-libtest-link-01/admission-record.json": "9cfefe4a4252d4df83ce94a3fe2f7f3c2eab92ce1b9fd251bb51e87009e69ebf"
     }
+  },
+  "r172_16_current_schema_structure_replay_pass_20261129": {
+    "status": "R172_16_CURRENT_SCHEMA_DECLARATION_IDENTITY_AND_INDEX_ORDER_THREE_PASS",
+    "basis": "#/r172_16_current_schema_structure_replay_admission_20261129",
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "validation": {
+      "cases": [
+        "storage::surreal::schema::tests::declarative_schema_catalog_is_complete_and_content_sensitive",
+        "storage::surreal::schema::tests::fresh_bootstrap_script_runs_every_index_outside_an_explicit_transaction",
+        "storage::surreal::schema::tests::schema_contract_is_wave_scoped_and_identity_safe"
+      ],
+      "outer_exit": 0,
+      "libtest_exit": 0,
+      "elapsed_seconds": 0.59,
+      "selected": 3,
+      "passed": 3,
+      "failed": 0,
+      "filtered": 2604,
+      "cargo_builds": 0,
+      "target": "Windows x64",
+      "host": "Windows ARM64",
+      "sha256": "26528eed174f2a63251ddd2146979406f10049a6952ddba381d2024d2c3351be",
+      "inputs_unchanged": true
+    },
+    "ownership": {
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "closed_handles": 2,
+      "termination_attempts": 0,
+      "slot_released": true,
+      "waiter_absent": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-16-current-schema-structure-01/result.json",
+        "sha256": "83b191d0e1ca3936ffec5979a5ec92d33ec2d2430eca3ac4422aba11d475158a"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-16-current-schema-structure-01/preflight.json",
+        "sha256": "a09aacbc8552207d56ff44f6e63c508a022a87ef41a80a1188de402f55f97a2d"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-16-current-schema-structure-01/launch.json",
+        "sha256": "959475634e8d10406f20a23c140e9a67aa363e2614b6cd58d2ad3983a96d6473"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-16-current-schema-structure-01/slot-released.json",
+        "sha256": "cf398f276cf2eafa5d7e7223f8c19107b4cf4d33c0ae622fd4e929f873f909bd"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-16-current-schema-structure-01/libtest.stdout",
+        "sha256": "58998b392d4645ff27851eff6c0eb52ce89758ca31fb97648cd3d6c8b9a51348"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-16-current-schema-structure-01/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-16-current-schema-structure-01/owned-job-samples.jsonl",
+        "sha256": "3890185b88dc10a22c77a704422bd900aa2b36fbcd9f857c9b75491dd768cd30"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-16-current-schema-structure-01/job-retained-handles.jsonl",
+        "sha256": "bbfee40b9d9654f2101de6ff1d16073309ad4f5167762cac5b02de5d340b859a"
+      }
+    },
+    "disposition": "Current declaration coverage, wave-scoped identity, and bootstrap index ordering all pass on the linked current Core. Remaining file-backed migration and current startup or resume cases stay open under R172-16."
   }
 }
