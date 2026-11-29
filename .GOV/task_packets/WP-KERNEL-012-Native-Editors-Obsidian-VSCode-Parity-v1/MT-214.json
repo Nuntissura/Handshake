@@ -3747,5 +3747,28 @@
     "decision": "Keep the existing signed acknowledgement as control evidence and the parent readback as writer evidence. For the already required P8b child observation, route a narrowly opt-in typed receipt from Palmistry's existing attached V2 read through MT-090 and MT-175 source custody. Use the governed private proof root and record only the exact typed shutdown event and session/process correlation. Preserve signing, ring ownership, existing lifecycle receipts, and the clean exit crash and minidump behavior. Compare the exact event with ProgramReport.shutdown_event and the nonce-bound ring in the existing P8b case.",
     "next": "Close the MT-082 producer/adopter dependency in order. Stage the two existing shell_program cases for the exact adopter binary. Keep the live standalone P8b run pending the child-side witness and named private desktop and GPU conditions.",
     "proof_limits": "This is source and prospective patch evidence. No application launch or compiler ran. The physical Windows x64 P8 proof remains deferred."
+  },
+  "s7_p8b_child_witness_prospective_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator, assigned GUI coder and independent witness reviewer",
+    "status": "P8B_WITNESS_AND_EVALUATOR_PROSPECTIVE_UNAPPLIED",
+    "basis": [
+      "#/s7_p8b_standalone_event_observation_gap_20261129",
+      "#/s7_typed_recorder_prospective_patch_20261129",
+      "MT-082.json#/typed_recorder_x64_compile_result_20261129"
+    ],
+    "source": {
+      "commit": "4b4bfc4feca964fa94e813e433a2fa415373deb0",
+      "tree": "cf832110a57db47688321821ba2400393eb16e8a"
+    },
+    "artifact_root": "MT-214/gui-agent/p8b-child-witness-prospective-20261129",
+    "artifacts": {
+      "mt214-s7-p8-after-adopter.proposed.patch": "4ef26f6ca0c01a04615808c8560e70ffc59ecc79b6208bf7ea55ea8c3c695a6a",
+      "mt214-p8b-child-shutdown-witness-v2.proposed.patch": "0508f3d98523b06b0b54d27c7db34b259cf4f0400056a8bb30193931d870b4a1",
+      "mt214-p8b-owned-evaluator-identity-v2.proposed.patch": "31fb248133308f9b5953c13206c0f0e5d43ad1e3712550492d7d5b15479d7c76"
+    },
+    "verification": "The two composition orders produce the same normalized bytes across eight files. Root rehashed the three artifacts and ran strict forward and reverse checks in their appropriate virtual trees. The Rust author checked Rustfmt parsing and both proposed evaluator scripts passed independent Python AST parsing.",
+    "decision": "Use the corrected three-path Rust draft for planning. Its first revision failed review because of two Rust type issues and because the watcher identity was only self-reported. V2 reuses the exact signed attached V2 read, includes the watcher birth time and limits the typed clean event receipt to the scoped proof directory. The existing signed Launched and acknowledged clean exit remain required. The separate evaluator draft correlates the real immediate parent and child, image, PID and birth with the receipt and compares the admitted binary identities before and after the run.",
+    "remaining": "A new named private P8b phase must bind the actual modified evaluator input. The historical hold regenerates the derived runner and does not dispatch P8b. Future enrollment needs the exact shell and watcher pins, outer owned job drain, one exact ignored case with 1 pass and 2 filtered, observer completeness, path containment to actual file opens, and the original GPU/private-desktop conditions. No new proof, source custody or lifecycle verdict was issued. Physical x64 P8 remains deferred."
   }
 }
