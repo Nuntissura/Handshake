@@ -1238,5 +1238,53 @@
       },
       "scope": "One private headless no-build Nextest run against the retained five AMD64 PEs on the ARM64 host. Borrow only the verified metadata under a new named slot, use the pinned non-input service desktop and retained owned handles, confirm no Cargo, no operator-window changes, exact case identities and clean owned retirement. Do not create the phase before the launcher. Physical x64 remains pending. No focused evaluator gameplan action applies."
     }
+  },
+  "pre_s1_private_audit_abort_and_retirement_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), independent evaluator, private desktop specialist and adversarial review",
+    "basis": [
+      "#/pre_s1_recovered_metadata_and_runtime_admission_20261129"
+    ],
+    "product": "ba7b040e9ec9180fc86af27874aa287ac88d493e",
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-215/eval-agent/mt218-pre-s1-ba7b-metadata-recovery-runtime",
+    "quiet_verdict": "INCONCLUSIVE",
+    "host_machine": "0xaa64",
+    "test_PE_machine": "0x8664",
+    "adapter_exit": 124,
+    "owner_shell_exit": 125,
+    "audit_samples": {
+      "before": 4,
+      "runtime": 10,
+      "after": 0
+    },
+    "failure": "The final foreground-group sample changed only mouse capture from null to the already foreground, active and focused window. Its PID was outside every recorded owned membership. The last-input tick advanced. Input desktop, focus, clipboard sequence and top-level Z-order matched. The initiating action was not observed. The audited exception occurred before Nextest returned a receipt and before the normal desktop-release branch.",
+    "tests": {
+      "verified_cases": 0,
+      "expected_cases": 93,
+      "junit_present": false,
+      "nextest_exit_present": false,
+      "real_physical_x64": "NOT_RUN"
+    },
+    "retirement": {
+      "final_owned_job_active": 0,
+      "retained_owned_handles": 16,
+      "retained_owned_handles_closed": 16,
+      "failed_handle_closes": 0,
+      "observed_owned_and_outer_PIDs_absent": true,
+      "normal_release_marker_present": false,
+      "exact_private_desktop_absent_by_readonly_EnumDesktopsW": true,
+      "slot_absent": true,
+      "waiter_absent": true,
+      "census": [],
+      "released_utc": "2026-11-29T04:50:38.2453742Z"
+    },
+    "digests": {
+      "runtime/runtime-result.json": "078e18d02b218af57183ce5ea823244fd043d46f2a846ec18db2b8c4b543db5b",
+      "runtime/operator-samples.jsonl": "6d186a8382115f1aa04161b849a375646143582e62426bf9379ca59657c28294",
+      "runtime/job-retained-handles.jsonl": "636c2254b29fa46c4c6d83c3d1dcfeca9d46fd0df12316796634ea1f97e827c1",
+      "runtime/desktop-ready.json": "87609730f0ee539b93f17b265e806b2353d5204f71035a9605d56563eba8c3b2",
+      "slot-release-by-owner.json": "0675bca72489fcc0d22e0458352cfb43d1ce6a7d9684ba819e8e58907b41a0af"
+    },
+    "decision": "Keep the strict quiet requirement, original failed attempt and retained measured binary hashes. Retire the exact slot on the independently verified desktop-object and process absence. Next runtime attempt needs an exact current admission, stable prelaunch private/quiet readback and teardown attestation even on audit abort. Check the allowed proof-reuse inputs before reusing the measured executables if the live branch advances. MT-172 takes priority after Operator's exact scope approval."
   }
 }
