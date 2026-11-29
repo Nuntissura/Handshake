@@ -16487,5 +16487,73 @@
       "src/backend/handshake_core/tests/model_lane_navigation_surreal_tests.rs"
     ],
     "proof": "One exact existing case only with isolated embedded storage and normal PostgreSQL-free composed schema, same role and rollback, canonical backend target and serial nextest. Bind the exact published candidate, scoped source and raw log/JUnit/release bytes. R172-19 route suite remains gated on all five ordinary G02 cases passing."
+  },
+  "r172_19_record_run_observer_result_20261129": {
+    "recorded_by": "ORCHESTRATOR (Codex), independent evaluator readback",
+    "recorded_on": "2026-11-29",
+    "basis": [
+      "#/r172_19_g02_authenticated_producer_red_20261129",
+      "#/r172_19_record_run_observer_decision_20261129"
+    ],
+    "candidate": "9afe5ed4590c7395f1284100bb99c5e364c27281",
+    "tree": "312e96742079e53c9098448ea182f22ffc0348d1",
+    "source": {
+      "parent": "8e578ef49a863698fa36fcc6755c3b167da0fc24",
+      "only_path": "src/backend/handshake_core/tests/model_lane_navigation_surreal_tests.rs",
+      "change": "Opt-in observer of the existing exact producer test; normal production behavior and fixture authorization kept."
+    },
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r172-19-navigation-20261128/g02-observer-01",
+    "exact_case_counts": {
+      "selected": 1,
+      "passed": 0,
+      "failed": 1,
+      "skipped": 0
+    },
+    "cases": [
+      {
+        "suite": "handshake_core::model_lane_navigation_surreal_tests",
+        "name": "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+        "outcome": "failure"
+      }
+    ],
+    "observer": {
+      "observer_control_ok": true,
+      "exact_failing_ledger_put_attempt_seen": false,
+      "expected_pointer_error": true
+    },
+    "finding": "The exact ordinary document receipt positive control worked and the expected first-run pointer error remained. The observer did not see the put attempt for that exact failing event in the matching fixture database. This narrows the next inquiry to prerequisites, field validation, or CREATE admission before the observed storage call. It does not identify a specific denial or justify a permission or assertion change.",
+    "process": {
+      "build_slot_identity": "r172-19-g02-record-run-observer 2026-11-29T01:18:07.462302+00:00 pid=54260",
+      "started_utc": "2026-11-29T01:18:10.172729+00:00",
+      "completed_utc": "2026-11-29T01:45:55.565809+00:00",
+      "released_utc": "2026-11-29T01:46:00.008971+00:00",
+      "launcher_exit": 0,
+      "nextest_exit": 100,
+      "target_peak_bytes": 193034548464,
+      "minimum_sample_free_bytes": 85359640576,
+      "stop_reason": null,
+      "normal_slot_release_verified": true
+    },
+    "unchanged_inputs": {
+      "worktree_entries": 7873,
+      "raw_sha256": "e6c5386e0e023a4bf8c618396bb351df621b3638d2b04e8b8b9455324bfbdc86",
+      "index_sha256": "f68cc35bf8cce2947a82129a7b00f5d16f8c1d270fcd56185979050aa1f399b3"
+    },
+    "digests": {
+      "run.log": "2a871cae2a1ad1dac1cdf214f985f0063478ea053848ae85cb3df9800287d82b",
+      "nextest/default/junit.xml": "523b6132fd8913ad1b56c83c405e424579446d77fe8c80fdb212a9a06b4242b2",
+      "result.json": "7a0fd66fc2ce1b0c1851f6ad60f2e91f67dc1eeb849fd64b6a9f74c6768349ae",
+      "case-receipts.json": "f828a9ea04c64523d1f6dde65dd3b5948aa1731036d015dde72d52cd45afc0cd",
+      "focused-wrapper-result.json": "a0930a7a7552356653da82c0bd3da308a90c31e8ae09d28ec4d2bf060ac7db3f",
+      "stage-inputs-before.json": "27552cadf2644dc607b9e5634f10510108d40a02264df709cdab147c131f63c4",
+      "stage-inputs-after.json": "27552cadf2644dc607b9e5634f10510108d40a02264df709cdab147c131f63c4",
+      "slot-acquired.json": "351cbfd69f09f14676a6b96bd4ea9241d1d630c4f35ac50d4497dca46ecdd8ee",
+      "slot-released.json": "8515b821747d0359fd4c4cb0544c26d941edffc0d0eaea67f4309fee1f40405e",
+      "confirmation-scope.json": "e1353ac6d6cf7edbed483511c3c46297d16a5318ef181600998913a9b3f6419d",
+      "samples.jsonl": "e3a75a43f584935cd4b45aea5352fd73b24ccd77a868608eab180d9e39d38dcc",
+      "run_focused.py": "3bcfb947880bcbb55d45bad84bae852e8b33f8e604621262c1a30b1efe16fa6d",
+      "run_r172_record_run_observer.py": "d1600e9c3799178f719b5d547bd9938912524eb31ef26cefa3222003b0e1d85d"
+    },
+    "disposition": "Diagnostic ran as scoped, expected case RED, no G02/navigation or MT/WP verdict. Preserve authority and transaction invariants. Investigate the exact authenticated RunCreate gate with a specialist and separate adversarial readback. Keep the wider R172-19 route proof gated."
   }
 }
