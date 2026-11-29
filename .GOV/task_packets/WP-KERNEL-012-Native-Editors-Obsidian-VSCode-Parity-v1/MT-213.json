@@ -1029,5 +1029,41 @@
       "documented_no_context_invocation_ran": true
     },
     "disposition": "MT-213 S1 standalone implementation, static check, dependency closure test and headless receipt proven on the published tree. The eleven integrated checks and real x64 desktop proof remain pending. No completed MT or WP validator verdict and no later GUI slice implied."
+  },
+  "s2_gpu_owner_slice_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), after GUI specialist and adversarial review",
+    "basis": [
+      "#/execution/start_precondition",
+      "#/execution/implementation_steps/1",
+      "#/s1_standalone_headless_proof_20261129",
+      "WP-KERNEL-012 handoff GPU and build rules"
+    ],
+    "baseline": "166e79af2efeed2e5f7d4a2ed9dca9d43ad01e63",
+    "renderer_commit": "dc61ad3f57b71d3b5a006124c31cdb4be08a0696",
+    "renderer_subtree": "b1ba60aac7a883a218d78661df93b9227b8955ea",
+    "admitted_scope": "MT-213 S2 only. One writer uses the existing shell gate scope while R172-19 triage remains read-only. No shared UserManual changes from the S1-only approval.",
+    "assigned_actor": "/root/mt213_s2_shell_gate_coder",
+    "paths": [
+      "src/frontend/handshake_shell_gate/Cargo.toml",
+      "src/frontend/handshake_shell_gate/Cargo.lock",
+      "src/frontend/handshake_shell_gate/src/**",
+      "src/frontend/handshake_shell_gate/tests/**",
+      "src/frontend/handshake_shell_gate/README.md"
+    ],
+    "decision": "Use the published renderer and one internal ignored hardware case. Capture the actual plain device identity, admit one existing Render claim, exercise the typed second-owner refusal, settle NoEffect and verify the exact claim and its one released byte, and require settled close with DeviceFate::Destroyed. This proves S2 without presentation, new CLI functionality, raw toolkit types, or changing the headless S1 receipt result/status model. Adapt the normal dependency inspection to allow exactly the canonical locked renderer path and retain the full toolkit ban.",
+    "writer": {
+      "target": "Handshake_Artifacts/WP-KERNEL-012/MT-214/gui-agent/target",
+      "marker": ".build-slot-wait-mt213-s2-writer-01",
+      "proof": "Use one locked normal dependency closure check and the narrowest compile/check needed; collect the exact candidate and tool/process/slot receipts. No runtime GPU from writer."
+    },
+    "evaluation": {
+      "target": "Handshake_Artifacts/WP-KERNEL-012/MT-214/eval-agent/target",
+      "marker": ".build-slot-wait-mt213-s2-eval-01",
+      "adapter": "Handshake_Artifacts/WP-KERNEL-012/MT-213/s2-private-eval-prep-20261129/run-s2-private.py",
+      "adapter_sha256": "d5580e1246441a8c6fe1ccb83a1f523cc7cda8d95cb297434b57b5e98f9b4a68",
+      "shared_adapter_sha256": "adf007794801a2e43323bdb7dfda7466dd6ac52d1c6cb80c453bde1afc7d19c4",
+      "proof": "Recheck the published candidate and exact executable receipt. Run the closure check and one hardware test only. Require latest 507 and 15-second vulkaninfo, sampled focus/Z-order/clipboard invariance on a private desktop, actual identity/claim/refusal/settlement/shutdown and owned process drain. Runtime is pending and x64 acceptance remains deferred."
+    }
   }
 }
