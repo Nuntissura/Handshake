@@ -657,5 +657,47 @@
     },
     "decision": "Cargo succeeded and the independently opened x64 executable has a fresh timestamp in the launch window and a new digest. Accept those facts as the prerequisite artifact. Preserve the wrapper's timeout as a separate infrastructure finding and the observed final zero members. Repeating the same build would add no artifact evidence.",
     "proof_limits": "The retained old Core copy, G02 executable, isolated WAL and run evidence remained byte-identical. No tests or app were launched. No G02, R172-25 or mounted Notes runtime verdict follows. The Notes run requires the admitted published candidate, verified fixed native export and exact native integration binary."
+  },
+  "mounted_notes_published_owner_export_transition_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator",
+    "status": "PUBLISHED_MOUNTED_NOTES_OWNER_EXPORT_TRANSITION_ADMITTED",
+    "basis": [
+      "#/mounted_notes_surreal_retained_export_prepared_20261129",
+      "#/mounted_notes_same_candidate_core_bin_result_20261129",
+      "MT-172.json#/r172_25_named_source_x64_check_result_20261129"
+    ],
+    "product_publication": {
+      "branch": "feat/WP-KERNEL-012",
+      "previous": "c3a75c0fb2c8761bc9b0a1baa42c4b51b8fad181",
+      "commit": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+      "tree": "0e00fe9c5bb163beb265af57fee8fdf7c24aff37",
+      "verified": "Normal fast-forward, then independent fetch, matching branch and tree, direct remote reread, and clean tracked worktree."
+    },
+    "fixed_export": {
+      "owner": "MT-215/eval-agent",
+      "source": "MT-215/eval-agent/export-current",
+      "previous_tree": "012bcfa90486acddbb640d1ae7b6d7bbcca5821a",
+      "prior_files": 7883,
+      "prior_manifest_sha256": "bcddabfc39af9d81fd060e31f4a2a9d3d846aacce3683d6f45e57ca54a0f44e7",
+      "expected_files": 7884,
+      "helper": "MT-099/mounted-notes-surreal-20261129/prepare-preserved-native-export.py",
+      "helper_sha256": "56105571a8bf29a68e4037842eff6b36f3e6cd96dc43c48c7cb91cd2f26104f0",
+      "changes": {
+        "src/backend/handshake_core/src/storage/surreal/model_lane.rs": "M",
+        "src/backend/handshake_core/tests/model_lane_launch_surreal_tests.rs": "M",
+        "src/frontend/handshake_internal_diagnostics/Cargo.toml": "M",
+        "src/frontend/handshake_internal_diagnostics/src/lib.rs": "M",
+        "src/frontend/handshake_internal_diagnostics/src/recorder.rs": "A",
+        "src/frontend/handshake_native/Cargo.lock": "M",
+        "src/frontend/handshake_native/src/diagnostics/recorder.rs": "M",
+        "src/frontend/handshake_native/tests/test_internal_diagnostics.rs": "M",
+        "src/frontend/handshake_native/tests/test_layout_persistence.rs": "M",
+        "src/frontend/handshake_native/tests/test_notes_end_to_end.rs": "M",
+        "src/frontend/handshake_native_composition_tests/Cargo.lock": "M"
+      }
+    },
+    "decision": "Run the existing verified exact export transition once under a distinct compiler-free owner slot. Reuse the existing fixed source directory and owned native target. Preserve unchanged backend timestamps, G02 evidence and the separately built Core executable. Verify the complete successor identity before release. This authorizes an export update only.",
+    "scope_limits": "No Cargo, test or Core invocation. No runtime or G02 admission. Native test binary and private isolated SurrealDB run need their own exact published-candidate inputs."
   }
 }
