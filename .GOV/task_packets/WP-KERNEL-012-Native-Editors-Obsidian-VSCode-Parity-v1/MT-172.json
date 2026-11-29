@@ -17122,5 +17122,66 @@
     "readback": "Exact published candidate, filter, package-only override, observed x64 PE identity and original retained Surreal rlib. Wrong-candidate readback exits 2. Readback creates no slot or outputs. An owned inert-process read-only probe exercised telemetry.",
     "acceptance": "Only verified exact-case live BASE and FINAL INFO followed by the stale-pin assertion can supply pin measurements. Inspect command fingerprint for named x64 test and DEBUG=0 or omitted debug flag, retained Surreal rlib and actual compiled packages, raw hashes and JUnit. Any missing records or incomplete fingerprint require an explicit disposition. Product pins, ordinary G02 and physical x64 acceptance stay open.",
     "fallback": "A repeated LLVM OOM under the changed package setting ends this compiler approach. Reconstruct both exact published catalogs in a separately reviewed same-engine probe and compare with prior full typed catalogs before any use. A distinct ordinary confirmation stays bound to the enrolled product and proof; no automatic flags or retry."
+  },
+  "r172_16_19_focused_pico_state_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with separate paperwork readback, raw JUnit/count and changed-input verification",
+    "plan_ref": "#/rev172_plan_20261127",
+    "plan_sha256": "b66220fe5942d05a282acd63f807381d10b70d44e3e6eda2929a6bf8ae557d2d",
+    "current_product_candidate": "fd663fd7a18abe5b18a0bcb5a648b33ccbe39a8d",
+    "picotasks": {
+      "R172-16": {
+        "state": "HISTORICAL_FOCUSED_COMPLETE_CURRENT_SCHEMA_PROOF_PENDING",
+        "owner": "MT-172 and MT-173 with scoped evaluator",
+        "proof_candidate": "4cb6eefc6d7c71ea390c95e34e9661f16443b10b",
+        "proof_ref": "#/r172_16_imported_base_catalog_confirmation_20261128",
+        "latest_repair_cases": {
+          "selected": 7,
+          "passed": 7,
+          "failed": 0
+        },
+        "next": "Keep each earlier focused result bound to its evidence candidate. After LaneCreate pin enrollment, map catalog, delta, upgrade and reopen checks to the changed inputs before selecting any affected confirmation."
+      },
+      "R172-17": {
+        "state": "HISTORICAL_FOCUSED_COMPLETE_CURRENT_RUNTIME_PROOF_PENDING",
+        "owner": "MT-172 with scoped evaluator",
+        "proof_candidate": "4cb6eefc6d7c71ea390c95e34e9661f16443b10b",
+        "proof_ref": "#/r172_17_vm_registry_focused_confirmation_20261128",
+        "cases": {
+          "selected": 15,
+          "passed": 15,
+          "failed": 0
+        },
+        "separate_route": "TRQ-06/G13 owns three separately routed cases.",
+        "next": "Retain the direct no-DDL source proof against its unchanged owning source. The embedded runtime cases traverse the shared production bootstrap and require exact input mapping for reuse."
+      },
+      "R172-18": {
+        "state": "HISTORICAL_FOCUSED_COMPLETE_CURRENT_RUNTIME_PROOF_PENDING",
+        "owner": "MT-172 scoped evaluator and MT-173 writer owner",
+        "proof_candidate": "c993662d0ae181e2d362d488cc74abe748f26ff0",
+        "proof_ref": "#/r172_18_manual_identity_confirmation_20261128",
+        "cases": {
+          "selected": 7,
+          "passed": 7,
+          "failed": 0
+        },
+        "next": "Retain the six originals and non-disclosing collision evidence at its own candidate. Resolve shared production bootstrap changes for the required current validation with the unchanged writer and case assertions."
+      },
+      "R172-19": {
+        "state": "OPEN_LANECREATE_CATALOG_AND_G02",
+        "owner": "MT-172 with scoped evaluator",
+        "prior_g02_ref": "#/r172_19_runcreate_g02_result_20261129",
+        "prior_g02": {
+          "selected": 1,
+          "passed": 0,
+          "failed": 1
+        },
+        "first_calibration_ref": "#/r172_19_lanecreate_catalog_calibration_oom_20261129",
+        "current_calibration_ref": "#/r172_19_lanecreate_catalog_calibration_less_debug_admission_20261129",
+        "next": "Qualify both live catalogs before using new pins. The ordinary exact LaneCreate case follows, then the full five-case G02 gate precedes the routed writer cases."
+      }
+    },
+    "reuse_basis": "Both schema.rs and schema.surql changed since the recorded positive candidates. The LaneCreate product commit itself touches four Surreal schema files. Evidence reuse is assertion and input specific.",
+    "lifecycle_effect": "Historical focused statuses recorded. Existing MT state and ownership retained with no independent validator verdict."
   }
 }
