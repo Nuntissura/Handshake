@@ -1,4 +1,7 @@
 pub mod operation_watchdog;
+mod recorder;
+
+pub use recorder::{RecordingGuard, TypedRecorder, BUFFER_CAP};
 
 use serde::{Deserialize, Serialize};
 use std::{

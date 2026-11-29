@@ -337,29 +337,26 @@ fn live_startup_marker_is_recorded() {
 
 #[test]
 fn public_api_has_no_free_text_surface() {
-    // Source-scan the diagnostics module: the public `record` / `record_with` signatures must accept
-    // only DiagEvent / typed enums + integers — NO String/&str/[u8] content parameter. This keeps the
-    // typed-allowlist invariant (§5.8.3) structural at the boundary.
-    let recorder_src = include_str!("../src/diagnostics/recorder.rs");
+    let facade_src = include_str!("../src/diagnostics/recorder.rs");
     let mod_src = include_str!("../src/diagnostics/mod.rs");
+    let typed_src = include_str!("../../handshake_internal_diagnostics/src/recorder.rs");
 
-    // Extract the public free-function signatures (the open API surface).
-    for (label, src) in [("recorder.rs", recorder_src), ("mod.rs", mod_src)] {
-        // The public record/record_with fns must not name a String/&str/[u8] PARAMETER. We check the
-        // function signatures of the public surface specifically.
+    // The empty prefix scans every public leaf function, including the recording guard's append API.
+    for (label, src, prefix) in [
+        ("native recorder", facade_src, "record"),
+        ("native signed observations", facade_src, "publish_behavior_observation"),
+        ("diagnostics module", mod_src, "record"),
+        ("typed recorder and guard", typed_src, ""),
+    ] {
         assert!(
-            !public_fn_has_text_param(src, "record"),
-            "public `record*` API in {label} must not accept a String/&str/[u8] content parameter"
+            !public_fn_has_text_param(src, prefix),
+            "public recording API in {label} must accept only typed events and provenance"
         );
     }
 
-    // Belt-and-braces: the whole recorder source must not declare a String/Vec<u8> FIELD on the public
-    // record path's payload (DiagEvent is the only stored type, and it is the MT-081 typed allowlist).
-    // The recorder struct stores `VecDeque<DiagEvent>` only — assert the stored element type is
-    // DiagEvent (no String buffer).
     assert!(
-        recorder_src.contains("VecDeque<DiagEvent>"),
-        "the in-process buffer must store only the typed DiagEvent (no String/blob buffer)"
+        typed_src.contains("VecDeque<DiagEvent>"),
+        "the in-process buffer must store only the typed DiagEvent"
     );
     assert_no_local_artifact_dir();
 }

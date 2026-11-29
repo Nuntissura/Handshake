@@ -1993,6 +1993,7 @@ dependencies = [
 name = "handshake_internal_diagnostics"
 version = "0.1.0"
 dependencies = [
+ "handshake-diag-ring",
  "serde",
  "uuid",
 ]

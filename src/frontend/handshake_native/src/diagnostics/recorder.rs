@@ -23,11 +23,10 @@
 //!
 //! # The hard invariants (red-team controls)
 //!
-//! - **Non-blocking + panic-free on the hot path (RISK-002-1 / RISK-002-3).** The UI thread calls
-//!   `record()` every frame (MT-084/005). It therefore must never allocate heavily, never block on a
-//!   contended lock, and never panic. A poisoned buffer mutex is recovered (`into_inner`); a full
-//!   buffer drops the OLDEST event; a missing writer is a silent no-op on the ring side. [`DiagEvent`]
-//!   is a fixed-size `Copy` POD, so pushing one is allocation-free into a pre-reserved `VecDeque`.
+//! - **Bounded, panic-free recording (RISK-002-1 / RISK-002-3).** A short mutex serializes
+//!   buffering and ring publication. A poisoned mutex is recovered, a full buffer drops the oldest
+//!   event, and preallocated storage holds fixed-size `DiagEvent` values. The per-frame heartbeat
+//!   bypasses the recorder mutex and stays wait-free.
 //! - **Graceful degradation (RISK-002-5 / AC-002-3).** Before [`install`], and in any headless/test
 //!   shell that created no ring, `record()` still buffers in-process — it just is not visible to
 //!   Palmistry yet. A missing or failed ring NEVER crashes the app.
@@ -36,17 +35,15 @@
 //!   surface that accepts free text (`String`/`&str`) or a byte blob, so the no-sensitive-data
 //!   invariant (§5.8.3) is structural, not a runtime check.
 
-use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 
 use handshake_diag_ring::{DiagEvent, DiagEventCode, DiagPhase, DiagRingWriter, DiagSeverity};
+use handshake_diag_ring::schema::DiagEventV2;
+use handshake_internal_diagnostics::TypedRecorder;
 
-/// Capacity of the in-process last-N ring the Diagnostics Panel (MT-087) reads. Bounded so a
-/// long-running session can never grow it unbounded; the oldest event is dropped on overflow. Mirrors
-/// the `event_emitter` cap-20 error-ring shape, sized up to the §5.8.4 panel budget.
-pub const BUFFER_CAP: usize = 512;
+pub use handshake_internal_diagnostics::BUFFER_CAP;
 
 /// The per-session diagnostic identity that MT-094 passes to `palmistry.exe`: the session id (so a
 /// watcher can correlate) and the backing-file PATH of the shared-memory ring (so the watcher maps the
@@ -60,35 +57,24 @@ pub struct DiagSession {
     pub ring_path: PathBuf,
 }
 
-/// The Tier 2 internal_diagnostics recorder. One per process, behind the [`OnceLock`] global below.
-///
-/// Interior-mutable: `record()` takes `&self` (the global is shared `&'static`), pushes into the
-/// `Mutex<VecDeque>` buffer, and (if installed) writes the MT-081 ring. `dropped` counts events shed
-/// when the buffer is at cap, so the panel can show "N events dropped" rather than silently losing the
-/// count.
+enum RecorderRingWriter {
+    V1(DiagRingWriter),
+    V2(handshake_diag_ring::ring::DiagRingWriterV2),
+}
+
+/// The Tier 2 recorder and the private writer for this host session.
 pub struct DiagnosticsRecorder {
-    /// The MT-081 shared-memory ring writer. `None` until [`install`]; a headless/test shell that
-    /// created no ring leaves it `None` and records in-process only (graceful degradation).
-    writer: Option<DiagRingWriter>,
-    writer_v2: Option<handshake_diag_ring::ring::DiagRingWriterV2>,
+    writer: Option<RecorderRingWriter>,
     heartbeat_counter: AtomicU64,
-    observation_sequence: AtomicU64,
-    /// The bounded in-process last-N buffer the Diagnostics Panel reads. Drop-oldest on overflow.
-    buffer: Mutex<VecDeque<DiagEvent>>,
-    /// Count of events shed because the buffer was at cap (never grows the buffer; just accounts).
-    dropped: AtomicU64,
+    events: TypedRecorder,
 }
 
 impl DiagnosticsRecorder {
-    /// Construct an empty recorder with no ring writer (in-process-only until a writer is installed).
-    fn new(writer: Option<DiagRingWriter>) -> Self {
+    fn new(writer: Option<RecorderRingWriter>) -> Self {
         Self {
             writer,
-            writer_v2: None,
             heartbeat_counter: AtomicU64::new(0),
-            observation_sequence: AtomicU64::new(1),
-            buffer: Mutex::new(VecDeque::with_capacity(BUFFER_CAP)),
-            dropped: AtomicU64::new(0),
+            events: TypedRecorder::default(),
         }
     }
 
@@ -99,7 +85,7 @@ impl DiagnosticsRecorder {
     /// so the ring-read-back proof is DETERMINISTIC and does not fight the process-global `OnceLock`
     /// that the live-consumer test (AC-002-4) owns.
     pub fn with_writer(writer: DiagRingWriter) -> Self {
-        Self::new(Some(writer))
+        Self::new(Some(RecorderRingWriter::V1(writer)))
     }
 
     /// Construct a recorder with NO ring writer — the graceful-degradation instance (AC-002-3): records
@@ -108,46 +94,21 @@ impl DiagnosticsRecorder {
         Self::new(None)
     }
 
-    /// Record one event. NON-BLOCKING + PANIC-FREE: pushes into the bounded buffer (drop-oldest on
-    /// overflow, never grows, never blocks the caller longer than the short buffer lock) AND writes the
-    /// MT-081 ring if a writer is installed (the ring writer is itself wait-free by design). The ring
-    /// write happens UNDER the same buffer mutex — see the serialization note in the body.
-    ///
-    /// A poisoned buffer mutex is RECOVERED via `into_inner` rather than unwrapped, so a panic in some
-    /// unrelated holder of the lock can never propagate a poison panic into a diagnostics call on the
-    /// UI thread.
+    /// Buffer one typed event and publish it through the installed writer, if present.
     pub fn record(&self, event: DiagEvent) {
-        // In-process buffer (what the panel reads). Recover a poisoned lock instead of panicking.
-        let mut guard = match self.buffer.lock() {
-            Ok(g) => g,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        if guard.len() >= BUFFER_CAP {
-            guard.pop_front();
-            self.dropped.fetch_add(1, Ordering::Relaxed);
+        let mut recording = self.events.lock_recording();
+        recording.append_ordinary(event);
+        // Keep the same guard through the SPSC write to serialize all record producers.
+        match &self.writer {
+            Some(RecorderRingWriter::V1(writer)) => writer.write(event),
+            Some(RecorderRingWriter::V2(writer)) => {
+                if let Some(event) = DiagEventV2::ordinary(event) {
+                    writer.write(event);
+                }
+            }
+            None => {}
         }
-        guard.push_back(event);
-
-        // Shared-memory ring (what Palmistry reads). Silent no-op when no writer is installed.
-        //
-        // RING-WRITE SERIALIZATION (MT-082 remediation): the ring write happens WHILE STILL HOLDING
-        // the buffer mutex. The MT-081 `DiagRingWriter` is a SINGLE-PRODUCER seqlock ring (Relaxed
-        // `write_index` load + non-atomic payload copy) — but `record()` callers are multi-threaded
-        // in production since MT-105 (the watchdog poll thread emits `StalledOperation`) and MT-083
-        // (the panic hook records from the panicking thread), concurrent with the UI thread's
-        // SlowFrame/ResourceSample/Backend* emits. Two unserialized `record()` calls funneled into
-        // the SPSC writer can interleave a slot's odd/even seq such that a reader ACCEPTS a torn
-        // record — and are a plain Rust data race (UB). Holding the already-taken buffer mutex
-        // across the (wait-free, short, bounded) ring write restores the single-producer discipline
-        // at zero additional lock cost. The heartbeat slot deliberately stays lock-free: it is
-        // UI-thread-only and touches disjoint header fields (see [`Self::heartbeat`]).
-        if let Some(writer) = &self.writer {
-            writer.write(event);
-        }
-        if let (Some(writer), Some(event)) = (&self.writer_v2, handshake_diag_ring::schema::DiagEventV2::ordinary(event)) {
-            writer.write(event);
-        }
-        drop(guard);
+        drop(recording);
     }
 
     /// Publish the heartbeat slot (MT-084). Called from the UI thread every egui frame.
@@ -167,29 +128,21 @@ impl DiagnosticsRecorder {
     pub fn heartbeat(&self, counter: u64, timestamp_nanos: u64) {
         self.heartbeat_counter.store(counter, Ordering::Release);
         // No buffer lock, no allocation, no format!: just the wait-free ring header seqlock store.
-        if let Some(writer) = &self.writer {
-            writer.write_heartbeat(counter, timestamp_nanos);
-        }
-        if let Some(writer) = &self.writer_v2 {
-            writer.write_heartbeat(counter, timestamp_nanos);
+        match &self.writer {
+            Some(RecorderRingWriter::V1(writer)) => writer.write_heartbeat(counter, timestamp_nanos),
+            Some(RecorderRingWriter::V2(writer)) => writer.write_heartbeat(counter, timestamp_nanos),
+            None => {}
         }
     }
 
-    /// A snapshot of up to the last `n` events, oldest-first (the order the panel renders). Cheap
-    /// clone of `Copy` POD events under a brief lock.
+    /// A snapshot of up to the last `n` events, oldest first.
     pub fn snapshot_last_n(&self, n: usize) -> Vec<DiagEvent> {
-        let guard = match self.buffer.lock() {
-            Ok(g) => g,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        let len = guard.len();
-        let start = len.saturating_sub(n);
-        guard.iter().skip(start).copied().collect()
+        self.events.snapshot_last_n(n)
     }
 
     /// The number of events shed because the buffer was at cap.
     pub fn dropped_count(&self) -> u64 {
-        self.dropped.load(Ordering::Relaxed)
+        self.events.dropped_count()
     }
 }
 
@@ -214,13 +167,13 @@ fn global() -> &'static DiagnosticsRecorder {
 /// the ring writer cannot be retrofitted into the existing instance, so this returns `false` and the
 /// app degrades to in-process-only diagnostics for the session (it never panics or aborts startup).
 pub fn install(writer: DiagRingWriter) -> bool {
-    RECORDER.set(DiagnosticsRecorder::new(Some(writer))).is_ok()
+    RECORDER.set(DiagnosticsRecorder::with_writer(writer)).is_ok()
 }
 
 pub fn install_v2(writer: handshake_diag_ring::ring::DiagRingWriterV2) -> bool {
-    let mut recorder = DiagnosticsRecorder::new(None);
-    recorder.writer_v2 = Some(writer);
-    RECORDER.set(recorder).is_ok()
+    RECORDER
+        .set(DiagnosticsRecorder::new(Some(RecorderRingWriter::V2(writer))))
+        .is_ok()
 }
 
 pub fn current_heartbeat_counter() -> u64 {
@@ -234,23 +187,29 @@ pub fn publish_behavior_observation(
     correlation_hmac: [u8; 32],
 ) -> bool {
     let recorder = global();
-    let Some(writer) = &recorder.writer_v2 else { return false };
+    let Some(RecorderRingWriter::V2(writer)) = &recorder.writer else {
+        return false;
+    };
     if heartbeat_counter == 0 || heartbeat_counter != recorder.heartbeat_counter.load(Ordering::Acquire) {
         return false;
     }
-    let mut buffer = recorder.buffer.lock().unwrap_or_else(|error| error.into_inner());
-    let event = handshake_diag_ring::schema::DiagEventV2::behavior_observation(
-        recorder.observation_sequence.fetch_add(1, Ordering::Relaxed),
-        heartbeat_counter, observed_at_unix_ms, launch_nonce, correlation_hmac,
+    let mut recording = recorder.events.lock_recording();
+    let event = DiagEventV2::behavior_observation(
+        recording.next_observation_sequence(),
+        heartbeat_counter,
+        observed_at_unix_ms,
+        launch_nonce,
+        correlation_hmac,
     );
-    if !writer.write(event) { return false; }
-    if buffer.len() == BUFFER_CAP { buffer.pop_front(); }
-    buffer.push_back(event.event);
+    if !writer.write(event) {
+        return false;
+    }
+    recording.append_accepted_observation(event.event);
     true
 }
 
 /// THE open public API (§5.8.2). Record a pre-built typed [`DiagEvent`] from ANY module without a
-/// handle. Non-blocking, panic-free, and a silent no-op on the ring side when no writer is installed.
+/// handle. Bounded and panic-free, with local buffering available before writer installation.
 #[inline]
 pub fn record(event: DiagEvent) {
     global().record(event);
@@ -323,7 +282,7 @@ pub fn dropped_count() -> u64 {
 /// Used by tests + the install site's logging; not a hot-path API.
 #[inline]
 pub fn has_ring_writer() -> bool {
-    RECORDER.get().map(|r| r.writer.is_some() || r.writer_v2.is_some()).unwrap_or(false)
+    RECORDER.get().is_some_and(|recorder| recorder.writer.is_some())
 }
 
 #[cfg(test)]
