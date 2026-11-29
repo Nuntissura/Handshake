@@ -1389,5 +1389,52 @@
     "writer": "/root/mt213_s3_first_frame_coder",
     "writer_marker": ".build-slot-wait-mt213-s3-first-frame-writer-01",
     "runtime_marker": ".build-slot-wait-mt213-s3-first-frame-eval-01"
+  },
+  "s3_private_native_visibility_triage_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), independent S3 evaluator, Windows specialist and adversarial review",
+    "basis": [
+      "#/s3_private_first_frame_triage_20261129",
+      "WP-KERNEL-012 handoff /build/operator_safety",
+      "HBR-QUIET-001–003"
+    ],
+    "result": {
+      "candidate": "ba7b040e9ec9180fc86af27874aa287ac88d493e",
+      "tree": "6307c1d985c4cfb1bcc3c6d224237d8069c97f8d",
+      "digests": {
+        "MT-213/s3-first-frame-eval-20261129/cargo.json": "0774dfe47481c238d34750661dc7c152c51a4dd618ea8f8d585e17e6da91330d",
+        "MT-213/s3-first-frame-eval-20261129/cargo.stdout": "81e0ed62c63e53f176b9667a3c88ae6018b569b1c5234b3f35f61f086cda52ac",
+        "MT-213/s3-first-frame-eval-20261129/slot-released.json": "ee7ac990ba9ef7802bbe645db9fcaeea59920e0fe0202cb78cf2c1531ba4ecdf",
+        "MT-213/s3-first-frame-eval-20261129/inputs-before.json": "3fab6be23b0a42ebb36f3badff5ea303f61f5a637b508fb84df0eab27efae66f",
+        "MT-213/s3-first-frame-eval-20261129/inputs-after.json": "3fab6be23b0a42ebb36f3badff5ea303f61f5a637b508fb84df0eab27efae66f",
+        "MT-213/s3-first-frame-private-prep-20261129/runtime/runtime-result.json": "c9dcbb03c468a76f561320ba77df70125787e9b87759241f0c20459337db6cce",
+        "MT-213/s3-first-frame-private-prep-20261129/runtime/s3.stdout": "8dfb45be1862f140055e24ef859f1f59182297dbcc18deeac836d10af92b97ed",
+        "MT-213/s3-first-frame-private-prep-20261129/runtime/s3.stderr": "b0f218ed08d77279fec95695fa8d3c174e8f25a1101ef9ceaad2943f08e0b6b1",
+        "MT-213/s3-first-frame-private-prep-20261129/runtime/operator-samples.jsonl": "37e2ba25eaab46fba6a99d86f3b80500f2704a6e3815d81a9dccc3e542f56e03",
+        "MT-213/s3-first-frame-private-prep-20261129/runtime/private-desktop.json": "8b06446acab6c77c143d130871fa8981cf77b3c83f054a928bf4fedadaeaafc2",
+        "MT-214/eval-agent/gpu-pt4-repeat-pt6-current-20261128/run-4cb6eefc6d/eval-result-4cb6eefc6d-pt4-repeat-2.json": "2739cecad7a201635249d20e863face4fb5e89f84bdc29eb3951e62e85f06b2c",
+        "MT-214/eval-agent/gpu-pt4-repeat-pt6-current-20261128/run-4cb6eefc6d/eval-run-4cb6eefc6d-pt4-repeat-2.log": "7991b4e8acbdd07035975da34dc50ca708129e9215ed0ffef36d35f090650834"
+      },
+      "gpu_binary_sha256": "9807716d90277a7e7b64d068a33a2446172091973128100ae2b3b4b552a20831",
+      "gpu_cases": {
+        "selected": 1,
+        "failed": 1
+      },
+      "audit_samples": 252,
+      "previous_audited_presentation_cases": 3,
+      "owned_remaining": 0,
+      "failure_phase": "FirstFrame",
+      "native_visibility": "Hidden",
+      "startup_damage_requested": false
+    },
+    "diagnosis": "Quiet Show returned success. The confirmation's direct native state at the FirstFrame timeout was Hidden with a nonzero matching 480x320 configured swapchain, zero due, zero outstanding, zero submitted, and a healthy GPU. The intended startup damage guard never ran because visibility stayed false at the sampled deadline. The test receipt establishes a Service window station for this run. The audited earlier MT-214 real presentation run used a newly created non-input desktop in WinSta0 with identical committed window, surface and renderer trees. This establishes a concrete test-context difference. It does not establish whether Show failed to expose the native window or whether it was later hidden.",
+    "decision": "Reconfirm once using the same published feature, compiled S3 hardware test PE, exact dependency proof and no Cargo. Change only the dedicated proof launcher to create one fresh isolated non-input desktop in the existing WinSta0, matching prior audited presentation topology. Bind the suspended process to the exact qualified desktop, require exact native private desktop name and UOI_IO false before GUI work, no activation or SwitchDesktop, independent unchanged operator desktop/foreground/focus/Z-order/clipboard, unmodified owned-window veto and complete owned-job and desktop drain. Preserve both fresh latest Kernel-Power wake checks and 15-second Vulkan preflight. If the window still reads Hidden, instrument native style and DisplayChanged around the accepted Show in the same isolated scope before considering any placer change. No physical x64 acceptance.",
+    "primary_sources": [
+      "https://learn.microsoft.com/en-us/windows/win32/winstation/desktops",
+      "https://learn.microsoft.com/en-us/windows/win32/winstation/window-stations",
+      "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-createdesktopw",
+      "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getuserobjectinformationw",
+      "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-iswindowvisible"
+    ]
   }
 }
