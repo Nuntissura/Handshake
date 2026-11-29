@@ -18064,5 +18064,41 @@
       "#/r172_19_ordinary_g02_crdt_event_ledger_red_20261129"
     ],
     "effect": "The earlier malformed commit text is superseded. Exact authorized product tree, file scope, invariants and acceptance remain as recorded."
+  },
+  "r172_19_ordinary_g02_crdt_projection_rollback_scope_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "WP-KERNEL-012 Orchestrator",
+    "status": "EXACT_CRDT_PROJECTION_ROLLBACK_COMPANION_AUTHORIZED",
+    "basis": [
+      "#/r172_19_ordinary_g02_crdt_document_receipt_scope_20261129",
+      "#/r172_19_ordinary_g02_crdt_document_receipt_scope_base_correction_20261129",
+      "#/r172_19_ordinary_g02_crdt_event_ledger_red_20261129"
+    ],
+    "operator_authority": "The session-wide grant applies to preserving the atomic rollback invariant of these two existing R172-19 transactions.",
+    "product": {
+      "branch": "feat/WP-KERNEL-012",
+      "scope_base": "c15951df41da4b51a79e6b61162dfc92dca4e07a",
+      "sql_checkpoint": "0bcca7ab1be3562de9a5a620352892ecadca9da7",
+      "sql_checkpoint_tree": "997b2665f722865f0f161b7a0bdc532304b1a528"
+    },
+    "allowed_additional_product_path": "src/backend/handshake_core/src/storage/surreal/model_lane.rs",
+    "decision": "Inside the existing update and snapshot fresh-insert transaction branches, abort before COMMIT unless the current exact scoped projection SELECT returns exactly one row. For update reuse $stored. For snapshot bind its existing SELECT, run the same check, then return the original row array. Keep top-level query result ordinals 6 and 3 and the valid idempotent and stale-head branches.",
+    "proof_basis": {
+      "dependency": "surrealdb-core 3.2.0",
+      "archive_sha256": "9ad0e632d0ba78dede6e1432ef902b3dac4d9ce7999dc413b6d12e942db57f57",
+      "source": [
+        "src/doc/create.rs:33–51",
+        "src/doc/check.rs:449–472",
+        "src/dbs/iterator.rs:1276–1284",
+        "src/dbs/executor.rs:1439–1471,1589–1605"
+      ],
+      "independent_reviews": [
+        "/root/r172_crdt_projection_atomicity",
+        "/root/r172_crdt_document_candidate_review"
+      ],
+      "observation": "A false CREATE permission may produce an empty result without raising a SQL error. The existing Rust missing-row check runs only after COMMIT, so opening the receipt insertion path requires an in-transaction projection readback check."
+    },
+    "invariants": "Keep production event/projection relation, authority checks, strict record::exists, canonical row SELECT, and no cross-document read. No change to other event writers, test source, legacy read or historical pins.",
+    "verification": "Review failure and success paths and top-level result indexes independently. Prove the existing G02 case on the combined exact candidate, with no simulated authorization substituted for its live fixture."
   }
 }
