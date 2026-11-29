@@ -18690,5 +18690,73 @@
     },
     "safeguards": "Verify exact clean tracked source with only .gameplan-active untracked, no compiler or held slot, one owner and unique waiter, matching before/after source snapshot and exact launcher profile. Pin and recheck the newly materialized Core executable and the retained G02 EXE plus WAL and logs. Capture Cargo exit separately from owned process guard and release, including actual remaining members if guard intervention is needed.",
     "boundaries": "Check the only backend test file changed in this candidate. No link or runtime test, no Core executable rebuild and no selection of the G02 target. Production source was already compiled for the verified Core binary. If this catches a concrete type mismatch, route only that failure under the exact R172-25 scope. No independent runtime verdict or automatic publication follows."
+  },
+  "r172_25_named_source_x64_check_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and Kernel Builder compile owner",
+    "status": "R172_25_WINDOWS_X64_COMPILE_CHECK_PASSED_CANDIDATE_QUALIFIED_FOR_CHECKPOINT_PUSH",
+    "basis": [
+      "#/r172_25_named_source_x64_check_admission_20261129",
+      "#/r172_25_cancellation_proof_source_result_20261129",
+      "#/r172_19_g02_crdt_source_repairs_20261129",
+      "MT-099.json#/mounted_notes_same_candidate_core_bin_result_20261129",
+      "CX-EXEC-007",
+      "CX-EXEC-012"
+    ],
+    "candidate": {
+      "commit": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+      "tree": "0e00fe9c5bb163beb265af57fee8fdf7c24aff37",
+      "published_base": "c3a75c0fb2c8761bc9b0a1baa42c4b51b8fad181",
+      "local_commits": 8
+    },
+    "validation": {
+      "proof_records": [
+        {
+          "executor_role": "KERNEL_BUILDER",
+          "kind": "COMPILE_ONLY",
+          "covered_mts": [
+            "MT-172"
+          ],
+          "target": "x86_64-pc-windows-msvc",
+          "host": "Windows ARM64",
+          "candidate_commit": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+          "candidate_tree": "0e00fe9c5bb163beb265af57fee8fdf7c24aff37",
+          "argv": [
+            "cargo",
+            "check",
+            "--locked",
+            "--offline",
+            "-j",
+            "1",
+            "--manifest-path",
+            "src/backend/handshake_core/Cargo.toml",
+            "--features",
+            "app-runtime,surreal-test-support,test-utils",
+            "--test",
+            "model_lane_launch_surreal_tests"
+          ],
+          "artifact_path": "MT-172/r172-25-source-check-3cd537cc-01/attempt-02",
+          "cargo_exit": 0,
+          "elapsed_reported": "7m 29s",
+          "test_cases_executed": 0,
+          "natural_drain": true,
+          "job_total": 14,
+          "job_active": 0,
+          "job_terminated": 0,
+          "slot_released": true,
+          "hashes": {
+            "result.json": "a42e3d4c43fa5e9f7b590e853c1b57de72b95a865a2817c289ebdf4d9237a4b3",
+            "stderr.log": "122a21734f78916eb7836e323604f1b1e7af8c950f9d90e79ed624a32f489c0f",
+            "same_before_after": "40bbf3d3c2b7f2d76306aac5e354338965202799f197f1e8d83e49d073636b8f",
+            "same_retained_before_after": "e611ae478286bde615e108d80bb569af994e97f3d1550809d4f0c9ee276a48df",
+            "slot-released.json": "14a8e336958a57041d293515aeb51c14494a80949561a32a8bb2c43b7349cfab",
+            "first_preflight_result": "270ff67857e17d46f6c6ae4f7c2e0db9fa8aa28e925dc1880c8a7fcbc695f11a"
+          }
+        }
+      ]
+    },
+    "preflight_finding": "The first verifier rejected a mistyped retained G02 result hash before slot acquisition or Cargo. Root and Builder independently confirmed the actual artifact digest; the revised launcher corrected only the pin. One compiler invocation ran.",
+    "publication_decision": "The Core binary compiled the changed production code. The cancellation, typed recorder, layout and Notes test targets have scoped compile-only evidence. The earlier local hold applied while the repair lacked compile evidence. Apply CX-EXEC-007 and CX-EXEC-012: publish the exact compiled checkpoint through the existing branch by normal fast-forward and require separate independent runtime proof on that pushed candidate. No branch, merge, verdict or runtime admission is created by this record.",
+    "retained_boundary": "The current Core, G02 executable and WAL/log are byte-identical before and after this check. Selection contains no G02 test. The previous retained diagnostic remains spent. A new corrected-candidate G02 proof requires its own named admission and normal stack."
   }
 }
