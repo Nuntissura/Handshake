@@ -559,5 +559,59 @@
       ]
     },
     "proof_limits": "No backend or test ran. The private managed Notes test still needs the admitted exact Windows x64 Core executable or its verified source-equivalent immediate Notes-only predecessor, matching UI test binary, and actual isolated embedded SurrealDB. The retained c3a75c0f backend predates production changes in the current ancestry. Native Vulkan adoption and physical x64 proof remain open."
+  },
+  "mounted_notes_same_candidate_core_bin_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator, Core target specialist and independent adversarial admission check",
+    "status": "EXACT_WINDOWS_X64_CORE_BINARY_ONLY_BUILD_ADMITTED",
+    "basis": [
+      "#/mounted_notes_surreal_source_and_x64_compile_result_20261129",
+      "#/mounted_notes_surreal_exact_proof_routing_20261129",
+      "MT-172.json#/r172_19_g02_crdt_stack_probe_admission_20261129",
+      "KB-CAD-VPX-001"
+    ],
+    "candidate": {
+      "commit": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+      "tree": "0e00fe9c5bb163beb265af57fee8fdf7c24aff37",
+      "published": false
+    },
+    "build": {
+      "cwd": "wtc-WP-KERNEL-012",
+      "owner_target": "MT-174/kb-phase02/target",
+      "target": "x86_64-pc-windows-msvc",
+      "host": "ARM64 Windows",
+      "argv": [
+        "cargo",
+        "build",
+        "--locked",
+        "--offline",
+        "-j",
+        "1",
+        "--manifest-path",
+        "src/backend/handshake_core/Cargo.toml",
+        "--features",
+        "app-runtime,surreal-test-support,test-utils",
+        "--bin",
+        "handshake_core"
+      ],
+      "expected_output": "MT-174/kb-phase02/target/debug/handshake_core.exe",
+      "msvc_profile": "MT-174/kb-phase02/primary-durable-capture-20261021-01/schema166-b-stack32m-host-profile-01.json",
+      "msvc_profile_sha256": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+      "cargo": "1.97.1-x86_64-pc-windows-msvc",
+      "artifact_phase": "MT-099/core-bin-x64-3cd537cc-01",
+      "apparent_target_bytes_before": 193626640969,
+      "target_guard_bytes": 209000000000,
+      "free_space_floor_bytes": 15000000000
+    },
+    "retention": {
+      "before_manifest": "MT-099/core-bin-x64-3cd537cc-01/retained-inputs-before.json",
+      "sha256": "f6edfb27f424886b540510cf75615b8f53c4a20368bfcc4d41c37e9dde769039",
+      "old_core_preserved_sha256": "3f629099ac1bae2cb3279c950b58797599969afb1cbb24b4569a9f3e8bd3adbf",
+      "retained_g02_executable_sha256": "d696ee5dd2b9438226c60f2c096649b02580527b660b6ba28a92a78e37f831bf",
+      "retained_g02_wal_sha256": "674dc6b0ad4caf962479aab0d8d1e25e362a76c3b1f970e67830a6afc780737c"
+    },
+    "decision": "The retained G02 diagnostic used its existing x64 test executable and zero Cargo. The next Notes prerequisite is a newly materialized Core application executable, so a type check cannot supply it. Use the existing warm target and profile under sequential custody. This command selects only handshake_core, with no G02 or other test target and no runtime launch.",
+    "admission_checks": "Exact clean tracked commit/tree and before/after input digest, isolated owner path and short temporary directory, no concurrent compiler/slot, bounded owned process and disk monitoring, preservation of the old app and retained G02 receipts, fresh x64 PE and matching candidate/source provenance on success. No app launch, no configured provider access and no broad validation.",
+    "proof_limits": "Producer artifact only. Independent Notes runtime still requires the published exact candidate, matching native test executable and previously recorded private isolated managed proof."
   }
 }
