@@ -20,6 +20,9 @@ use egui_kittest::kittest::{NodeT, Queryable};
 mod screenshot_harness;
 use screenshot_harness::ScreenshotHarness as Harness;
 
+#[cfg(feature = "integration")]
+mod backend_proof_support;
+
 use handshake_native::app::{
     HandshakeApp, HealthDisplayState, NOTES_LOAD_ERROR_AUTHOR_ID, NOTES_LOAD_RETRY_AUTHOR_ID,
 };
@@ -804,6 +807,223 @@ fn open_edit_save_reopen_round_trips_through_knowledge_documents() {
         text_from_doc(save_body.get("content_json").unwrap()),
         SAVED_TEXT,
         "save body carries the live edited document content"
+    );
+}
+
+#[cfg(feature = "integration")]
+#[test]
+fn managed_surrealdb_mounted_notes_edit_save_reopen() {
+    use sha2::{Digest, Sha256};
+
+    assert!(
+        !screenshot_harness::screenshot_marker::gpu_screenshot_enabled(),
+        "the mounted Notes proof requires the admitted headless profile"
+    );
+    assert!(
+        std::env::var_os("HANDSHAKE_TEST_STAGE_BINDING_ROOT").is_some(),
+        "the managed proof must spawn a private owned backend"
+    );
+    let binary = std::fs::canonicalize(
+        std::env::var_os("HSK_TEST_BACKEND_BIN").expect("current-candidate managed backend path"),
+    )
+    .expect("resolve the admitted backend binary");
+    let binary_sha = format!(
+        "{:x}",
+        Sha256::digest(std::fs::read(&binary).expect("hash the admitted backend binary"))
+    );
+    let _native_binding = backend_proof_support::RealNativeMcpBinding::publish();
+    let mut backend = backend_proof_support::require_live_backend();
+    let binding = backend.owned_backend_binding_receipt();
+    assert_eq!(binding["owned"], true);
+    assert_eq!(binding["base_url"].as_str(), Some(backend.base.as_str()));
+    assert_eq!(binding["backend_binary"], serde_json::json!(binary));
+    assert_eq!(
+        binding["backend_binary_sha256"].as_str(),
+        Some(binary_sha.as_str())
+    );
+    assert_eq!(
+        binding["embedded_store"]["storage_mode"],
+        "surreal_embedded"
+    );
+    assert_eq!(binding["embedded_store"]["store_path_present"], true);
+    println!("MT-099 mounted Notes owned backend: {binding}");
+
+    let created = backend.post_json(
+        "/knowledge/documents",
+        &serde_json::json!({
+            "workspace_id": backend.workspace_id,
+            "title": "MT-099 managed Notes proof",
+            "content_json": paragraph_doc(INITIAL_TEXT),
+        }),
+    );
+    let original = &created["document"];
+    let document_id = original["rich_document_id"]
+        .as_str()
+        .expect("seeded note id");
+    let original_version = original["doc_version"]
+        .as_u64()
+        .expect("seeded note version");
+    assert_eq!(text_from_doc(&original["content_json"]), INITIAL_TEXT);
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("mounted Notes transport runtime");
+    let poll_transport = || {
+        runtime.block_on(async { tokio::time::sleep(Duration::from_millis(10)).await });
+    };
+    let mut app = ok_app();
+    backend.bind_app_account(&mut app);
+    app.bind_active_project_for_integration_test(backend.workspace_id.clone());
+    app.set_backend_base_url_for_test(&backend.base, runtime.handle().clone());
+    assert!(matches!(
+        app.open_document(document_id),
+        NavDispatchOutcome::Opened { .. }
+    ));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1180.0, 760.0))
+        .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+    let loading_id = format!("rich-editor.loading.{document_id}");
+    let wait_for_note = |harness: &mut Harness<'_, HandshakeApp>, text: &str, version| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            poll_transport();
+            harness.step();
+            if !find_author_node_exists(harness, &loading_id)
+                && find_author_node_exists(harness, "editor.rich.text")
+            {
+                let mounted = harness.state().mounted_rich_state();
+                let state = mounted.lock().unwrap();
+                if state.block_plain_text(0).as_deref() == Some(text)
+                    && state.save.as_ref().is_some_and(|save| {
+                        save.document_id() == document_id && save.doc_version == version
+                    })
+                {
+                    return;
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "mounted note did not load version {version}"
+            );
+        }
+    };
+
+    wait_for_note(&mut harness, INITIAL_TEXT, original_version);
+    let mounted = harness.state().mounted_rich_state();
+    assert!(mounted
+        .lock()
+        .unwrap()
+        .save
+        .as_ref()
+        .unwrap()
+        .last_save_receipt_event_id
+        .is_none());
+    focus_rich_editor_surface(&mut harness);
+    harness.event(egui::Event::Text(EDIT_PREFIX.to_owned()));
+    harness.step();
+    harness.step();
+    assert_eq!(
+        mounted.lock().unwrap().block_plain_text(0).as_deref(),
+        Some(SAVED_TEXT)
+    );
+    assert!(
+        !mounted.lock().unwrap().save_is_in_flight(),
+        "editing alone did not dispatch Save"
+    );
+
+    harness.event(egui::Event::Key {
+        key: egui::Key::S,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers {
+            ctrl: true,
+            command: true,
+            ..Default::default()
+        },
+    });
+    harness.step();
+    assert!(
+        mounted.lock().unwrap().save_is_in_flight(),
+        "the active-frame Save chord reached the mounted SaveManager"
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let receipt_id = loop {
+        poll_transport();
+        harness.step();
+        {
+            let state = mounted.lock().unwrap();
+            let save = state.save.as_ref().expect("mounted note SaveManager");
+            if let Some(receipt) = save.last_save_receipt_event_id.as_ref() {
+                assert!(
+                    !receipt.is_empty(),
+                    "save must return an EventLedger receipt ID"
+                );
+                assert_eq!(save.doc_version, original_version + 1);
+                assert!(!save.dirty, "receipt must acknowledge the active edit");
+                break receipt.clone();
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Save did not return a fresh managed receipt"
+        );
+    };
+
+    let (status, fresh) = backend.get_json_response(&format!("/knowledge/documents/{document_id}"));
+    assert_eq!(status, 200);
+    let saved = &fresh["document"];
+    assert_eq!(saved["rich_document_id"].as_str(), Some(document_id));
+    assert_eq!(
+        saved["workspace_id"].as_str(),
+        Some(backend.workspace_id.as_str())
+    );
+    assert_eq!(saved["doc_version"].as_u64(), Some(original_version + 1));
+    assert_eq!(text_from_doc(&saved["content_json"]), SAVED_TEXT);
+    let content_hash = saved["content_sha256"]
+        .as_str()
+        .expect("saved document content hash");
+    assert!(content_hash.len() == 64 && content_hash.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    assert_ne!(saved["content_sha256"], original["content_sha256"]);
+
+    let events = backend.get_json(&format!(
+        "/kernel/events/aggregates/knowledge_rich_document/{document_id}"
+    ));
+    let receipt = events
+        .as_array()
+        .expect("document aggregate receipt list")
+        .iter()
+        .find(|event| event["event_id"].as_str() == Some(receipt_id.as_str()))
+        .expect("document aggregate contains the new mounted-save receipt");
+    assert_eq!(receipt["event_type"], "KNOWLEDGE_RICH_DOCUMENT_SAVED");
+    assert_eq!(receipt["aggregate_type"], "knowledge_rich_document");
+    assert_eq!(receipt["aggregate_id"].as_str(), Some(document_id));
+    let payload = &receipt["payload"];
+    assert_eq!(payload["workspace_id"], saved["workspace_id"]);
+    assert_eq!(payload["doc_version"], saved["doc_version"]);
+    assert_eq!(payload["content_hash"].as_str(), Some(content_hash));
+    assert_eq!(
+        payload["minted_by_principal"].as_str(),
+        Some(backend.account_context.principal_id.as_str())
+    );
+
+    assert!(matches!(
+        harness.state_mut().open_document(document_id),
+        NavDispatchOutcome::Opened { .. }
+    ));
+    // The current-thread transport stays idle until the mounted frame exposes the fresh loading gate.
+    harness.step();
+    assert!(find_author_node_exists(&harness, &loading_id));
+    assert!(!find_author_node_exists(&harness, "editor.rich.text"));
+    wait_for_note(&mut harness, SAVED_TEXT, original_version + 1);
+
+    drop(harness);
+    runtime.shutdown_timeout(Duration::from_secs(2));
+    backend.assert_cleanup();
+    println!(
+        "MT-099 mounted Notes saved and reopened document={document_id} receipt={receipt_id} version={}",
+        original_version + 1
     );
 }
 
