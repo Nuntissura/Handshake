@@ -22584,5 +22584,78 @@
       "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
       "MT-172/argus-ledger-libtest-link-01/admission-record.json": "9cfefe4a4252d4df83ce94a3fe2f7f3c2eab92ce1b9fd251bb51e87009e69ebf"
     }
+  },
+  "r172_16_bootstrap_integrity_and_r171_replay_pass_20261129": {
+    "status": "R172_16_BOOTSTRAP_CATALOG_INTEGRITY_EXISTING_DATA_AND_EXACT_REVISION171_REOPEN_PASS",
+    "basis": "#/r172_16_bootstrap_integrity_and_r171_replay_admission_20261129",
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "validation": {
+      "cases": [
+        "storage::surreal::schema::tests::exact_current_bootstrap_rejects_complete_info_tampering",
+        "storage::surreal::schema::tests::fresh_bootstrap_rejects_and_preserves_preexisting_data",
+        "storage::surreal::schema::tests::revision_171_upgrade_and_reopen_preserves_base_and_final"
+      ],
+      "outer_exit": 0,
+      "libtest_exit": 0,
+      "elapsed_seconds": 93.29,
+      "selected": 3,
+      "passed": 3,
+      "failed": 0,
+      "filtered": 2604,
+      "cargo_builds": 0,
+      "target": "Windows x64",
+      "host": "Windows ARM64",
+      "sha256": "26528eed174f2a63251ddd2146979406f10049a6952ddba381d2024d2c3351be",
+      "inputs_unchanged": true
+    },
+    "ownership": {
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "closed_handles": 2,
+      "termination_attempts": 0,
+      "slot_released": true,
+      "waiter_absent": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-16-bootstrap-integrity-and-r171-01/result.json",
+        "sha256": "f37ecc4452d3ee75f372f631821275fb10aa6ed4dd9aa00aaa50914b1d2a8c4e"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-16-bootstrap-integrity-and-r171-01/preflight.json",
+        "sha256": "fa3706dd90ee0a75414cd647b7c423a2114af06b6cc8fba0440ea35a6f45767d"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-16-bootstrap-integrity-and-r171-01/launch.json",
+        "sha256": "b982033cadb9f4e71f09c919aebfa45b8ce5dd95223822158923b6269044015a"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-16-bootstrap-integrity-and-r171-01/slot-released.json",
+        "sha256": "7d0773365a7022f1622ad83ed8cd9fa136c98058ca81371bac3bb02143473a84"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-16-bootstrap-integrity-and-r171-01/libtest.stdout",
+        "sha256": "29747b7b69a8d336d7f6e51448d67b7c389a26545481093dc7e359a62f703dcc"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-16-bootstrap-integrity-and-r171-01/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-16-bootstrap-integrity-and-r171-01/owned-job-samples.jsonl",
+        "sha256": "ac8feb341e13f7a2c43e1a04d562363e5fc9c8984700e253ff8994e65055f47f"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-16-bootstrap-integrity-and-r171-01/job-retained-handles.jsonl",
+        "sha256": "240b1c0e7b9b258fe5ee2ed572b487edc446985893ebf7485de93b04ea3a3ae6"
+      }
+    },
+    "disposition": "The existing Windows x64 libtest on the ARM64 host passed the exact fingerprint mismatch rejection fixture, rejection of an already populated bootstrap target with its data intact, and the revision 171 BASE and FINAL import and reopen at the current candidate."
   }
 }
