@@ -1331,5 +1331,63 @@
       "marker": ".build-slot-wait-mt213-s3-eval-01",
       "proof": "Verify exact published commit and compiled artifacts. Run the updated dependency closure case and one S3 hardware case only. Reuse proven private desktop observation, exact job exit attribution and owned drain, the focus/Z-order/clipboard checks and full window receipts, fresh latest 507 and 15-second vulkaninfo. Operating the test in the real operator desktop remains forbidden. Physical x64 proof stays pending."
     }
+  },
+  "s3_private_first_frame_triage_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), S3 hardware evaluator, GUI specialist and adversarial readback",
+    "basis": [
+      "#/s3_quiet_swapchain_slice_admission_20261129"
+    ],
+    "result": {
+      "digests": {
+        "s3-eval-20261129/cargo.json": "a2fea322d3aa0f9ec44d587af48de74aba2c511d13b27b38cbb68007ca8ca0b1",
+        "s3-eval-20261129/cargo.stdout": "66291eaedec6c2a1f0e3cb3c6726467b1fb4ff3d8090a013bb5e9c619bc92884",
+        "s3-eval-20261129/dependency.stdout": "57b4d8544e4bc654186a4c1bab68b549790655a16c55f22d1511f05cb89adc02",
+        "s3-eval-20261129/slot-released.json": "401ceacd03c20629795559e7d6be8d376edc5b7d8fbddbcf8a6c8d1ee9cd5124",
+        "s3-eval-20261129/inputs-before.json": "c27146ea779d3e83a4967d3a535a4277df6fc069fe73eefe796136dbc813edc0",
+        "s3-eval-20261129/inputs-after-compile.json": "c27146ea779d3e83a4967d3a535a4277df6fc069fe73eefe796136dbc813edc0",
+        "s3-private-eval-prep-20261129/runtime/runtime-result.json": "76f526e7c7af49f81d07efd9c65983228c4c913fac3b2dcbb37c289f18389bb9",
+        "s3-private-eval-prep-20261129/runtime/s3.stdout": "be135b300f8a02fc31b98a90e31ed694f84197deff64a7a5287724e5548fbfeb",
+        "s3-private-eval-prep-20261129/runtime/s3.stderr": "bb7655adba425566779aff126e1abab4379ae01f759c76a920373170a8891dd1",
+        "s3-private-eval-prep-20261129/runtime/operator-samples.jsonl": "77a19c8eb65701d396109adba4d22b7adabe9f53bc9bf22575833218dcee3e56",
+        "s3-private-eval-prep-20261129/runtime/vulkaninfo.stdout": "e334e0d6f7367463877f044d667ed062d6364eea587d04ca89b57206e722a180",
+        "s3-private-eval-prep-20261129/runtime/job-attribution.jsonl": "3816f5fd35accdf956cfa6159641ed98ad0607a8a4f2ea368f1fa85ed629adc8",
+        "s3-private-eval-prep-20261129/runtime/private-desktop.json": "aaa99d5c8e49f548ad717c8f1f7ead5ab3a59c4662d3d864b78be34bd49c3043"
+      },
+      "candidate": "56d52925dd0ef089117d764b1e326fe0d08ff7c1",
+      "tree": "669838d4bedb31dac688a2247ae309a05e59e892",
+      "gpu_cases": {
+        "selected": 1,
+        "failed": 1
+      },
+      "dependency_cases": {
+        "selected": 1,
+        "passed": 1
+      },
+      "audit_samples": 260,
+      "owned_remaining": 0,
+      "failure_phase": "FirstFrame",
+      "state": {
+        "configured_surfaces": 1,
+        "configured_swapchains": 1,
+        "frames_due": 0,
+        "frames_presented": 0,
+        "frames_failed": 0,
+        "device": "Healthy"
+      }
+    },
+    "evidence_basis": [
+      "src/frontend/handshake_shell_gate/tests/quiet_window_swapchain.rs:161",
+      "src/frontend/handshake_shell_gate/tests/quiet_window_swapchain.rs:293",
+      "src/frontend/handshake_shell/surface/src/decide.rs:39",
+      "src/frontend/handshake_shell/surface/src/shell.rs:267",
+      "src/frontend/handshake_shell/window/src/platform/commands.rs:41",
+      "src/frontend/handshake_shell/window/src/platform/translate.rs:68"
+    ],
+    "diagnosis": "The S3 harness's Created handler shows the quiet window, then relies on a passive exposure for the initial frame. Show changes visibility without requesting a frame from an already configured Ready swapchain. The failed test proves that no FrameDue reached its healthy presenter on this private-desktop run. The source and runtime do not establish why no native exposure arrived.",
+    "decision": "Admit one correction to src/frontend/handshake_shell_gate/tests/quiet_window_swapchain.rs only. In the startup FirstFrame phase, request a frame once via the public Shell::damage path only after a Normal, ready, nonzero matching window and swapchain with no frame due or pending. Accept a naturally presented startup frame when available. Keep the later idle and measured explicit requested-damage ticket isolated and keep every existing resize, minimize, restore, quiet and drain assertion. Record startup request state and frame ledger in its existing timeout for exact readback. If no frame reaches the presenter after an accepted request, trace the native redraw path with a new diagnosis. Keep existing dependency proof only after verifying unchanged manifest, lock, dependency test, renderer/window/surface Git inputs and configuration. Narrow writer check and evaluator build to the one hardware target. No previous private evidence overwrite and no x64 acceptance claim.",
+    "writer": "/root/mt213_s3_first_frame_coder",
+    "writer_marker": ".build-slot-wait-mt213-s3-first-frame-writer-01",
+    "runtime_marker": ".build-slot-wait-mt213-s3-first-frame-eval-01"
   }
 }
