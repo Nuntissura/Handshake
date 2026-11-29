@@ -21415,5 +21415,77 @@
       "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
       "MT-172/argus-ledger-libtest-link-01/admission-record.json": "9cfefe4a4252d4df83ce94a3fe2f7f3c2eab92ce1b9fd251bb51e87009e69ebf"
     }
+  },
+  "r172_16_revision169_revision170_reopen_replay_pass_20261129": {
+    "status": "R172_16_REVISION169_AND_170_FILE_BACKED_UPGRADE_AND_REOPEN_PASS",
+    "basis": "#/r172_16_revision169_revision170_reopen_replay_admission_20261129",
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "validation": {
+      "cases": [
+        "storage::surreal::schema::tests::revision_169_credential_field_upgrade_and_reopen_preserves_base_and_final",
+        "storage::surreal::schema::tests::revision_170_workspace_receipt_parameter_upgrade_and_reopen_preserves_base_and_final"
+      ],
+      "outer_exit": 0,
+      "libtest_exit": 0,
+      "elapsed_seconds": 92.74,
+      "selected": 2,
+      "passed": 2,
+      "failed": 0,
+      "filtered": 2605,
+      "cargo_builds": 0,
+      "target": "Windows x64",
+      "host": "Windows ARM64",
+      "sha256": "26528eed174f2a63251ddd2146979406f10049a6952ddba381d2024d2c3351be",
+      "inputs_unchanged": true
+    },
+    "ownership": {
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "closed_handles": 2,
+      "termination_attempts": 0,
+      "slot_released": true,
+      "waiter_absent": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-16-r169-r170-reopen-01/result.json",
+        "sha256": "e3d0da9aa44844fac32f73135f6b55ec6dcc48923ee4c14e951e7d7194795155"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-16-r169-r170-reopen-01/preflight.json",
+        "sha256": "86148df11629f46f60be4b61d47b5d0d4fb7b8c18f7af6875779759a95d5ce9b"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-16-r169-r170-reopen-01/launch.json",
+        "sha256": "4cea093306ee19f53243bac3a660064adba69163980086eecf09102c6cdec153"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-16-r169-r170-reopen-01/slot-released.json",
+        "sha256": "3f77f5419a62e62167b10bb04a809459e8c7fa6850ee7221c16a945c56d6cc29"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-16-r169-r170-reopen-01/libtest.stdout",
+        "sha256": "510bc7275d2b2f51a420d625218ff6bb137eef497b31fc9d7b3016c9808d85ef"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-16-r169-r170-reopen-01/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-16-r169-r170-reopen-01/owned-job-samples.jsonl",
+        "sha256": "15b744f7203f8bb393a3edd7ea5c11f4288b33f31e1912c1362e1959309266ec"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-16-r169-r170-reopen-01/job-retained-handles.jsonl",
+        "sha256": "03b5616608a8463873f936d15488ca5b17951a7715eb246e99d076a617f18985"
+      }
+    },
+    "disposition": "The exact revision 169 and revision 170 BASE and FINAL upgrades and reopens pass on current Core. Other R172-16 historical imports and current restart or resume tests remain open."
   }
 }
