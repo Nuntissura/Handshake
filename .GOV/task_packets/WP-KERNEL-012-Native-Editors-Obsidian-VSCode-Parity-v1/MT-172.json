@@ -17880,5 +17880,28 @@
       "stage-inputs-after.json": "b83b857248472d644c6d5144b5125997f74606bf97570b89f4c7d7f0c4684cf5"
     },
     "disposition": "Previous LaneCreate blockage advanced in this exact fixture. Keep G02 and formal acceptance open. Deliberate on the current test-helper schema mismatch under a separate scoped triage. Retain the published schema pins and strict production record validation."
+  },
+  "r172_19_ordinary_g02_crdt_fixture_schema_scope_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with independent source specialist and adversarial review",
+    "status": "EXACT_CRDT_FIXTURE_SCHEMA_CONSTANT_REMEDIATION",
+    "basis": [
+      "#/r172_19_lanecreate_ordinary_g02_crdt_schema_red_20261129",
+      "#/execution/allowed_write_paths/139",
+      "#/scope/allowed_paths/138",
+      "CX-EXEC-003A and GLOBAL-REMEDIATE"
+    ],
+    "candidate": "298eb895018e2d2a30b8ce62df3edd22f9316b0c",
+    "failure_location": "G02 fixture first append_crdt_update in crdt_workspace.rs:1201–1219 reaches model_lane.rs:13450. The supplied ID omits `_record`, initiating the exact rejected disjunct. Sequence is 1 and the canonical encoded before and after vectors have different values with the existing prefix.",
+    "decision": "Use the constants already owned by kernel CRDT persistence and snapshot modules for the two update constructors and the intervening snapshot in the same shared fixture. This removes the exact schema label drift at all required constructors in the producer chain. The first update failure is runtime-observed. The snapshot and second update label mismatches are source-proven, with their live transitions pending.",
+    "allowed_product_write_path": "src/backend/handshake_core/src/test_harness/crdt_workspace.rs",
+    "exact_changes": [
+      "Import CRDT_UPDATE_RECORD_SCHEMA_ID and CRDT_SNAPSHOT_RECORD_SCHEMA_ID in the existing `cfg(feature = \"test-utils\")` block.",
+      "At the two NewModelLaneCrdtUpdate constructions use CRDT_UPDATE_RECORD_SCHEMA_ID.",
+      "At the NewModelLaneCrdtSnapshot construction in the same fixture use CRDT_SNAPSHOT_RECORD_SCHEMA_ID."
+    ],
+    "invariants": "Retain strict validators, runtime schema and pins, exact case assertions, auth/context/lane operations, update bytes, sequence, vector and snapshot data, and all other fixture behavior.",
+    "validation": "Confirm only the same ordinary G02 denial case on the next published exact candidate. Keep the five-case G02/writer gates pending. Another component failure receives its own exact triage. A test-only fixture change does not itself establish CRDT runtime proof.",
+    "lifecycle_effect": "Scoped authorized remediation only. Current MT lifecycle remains open."
   }
 }
