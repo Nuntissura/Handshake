@@ -33,9 +33,9 @@ pub const SCHEMA_REVISION: i64 = 172;
 
 // Enroll these pins only after independent BASE and FINAL engine INFO measurement.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> =
-    Some(("32711020d72449cec7a1bfc70acd4b6fc0bbf4934baecfa4d9dbd216e363134a", 4596, 937));
+    Some(("381ff118e13d8a6ec72a592af809b1268f41f2c07018d9772fb49331df3970d5", 4596, 937));
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("e624f058f9fa8471d46f5c1291297d73162fd20b9f4c6f92e1442137f2a15b49");
+    Some("c820cdf1c9f593d6a7850119b505ea811c30a2d9bcd70ff36362f0f25003f134");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
