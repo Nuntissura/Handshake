@@ -918,5 +918,37 @@
     "assigned_actor": "/root/mt218_warm_baseline_run",
     "slot_marker": ".build-slot-wait-mt218-pre-s1-eval-01",
     "run_name": "mt218-pre-s1-ba7b"
+  },
+  "pre_s1_fixed_export_long_path_triage_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), original evaluator, Windows export specialist and adversarial readback",
+    "basis": [
+      "#/pre_s1_ba7b_warm_measurement_admission_20261129"
+    ],
+    "candidate": "ba7b040e9ec9180fc86af27874aa287ac88d493e",
+    "stage": "prime_export",
+    "observed": {
+      "stopped_before_cargo": true,
+      "failed_absolute_path_length_utf16": 273,
+      "parent_length_utf16": 230,
+      "parent_exists": true,
+      "windows_LongPathsEnabled": 0,
+      "tracked_paths_at_or_above_260_both_pins": 42,
+      "failed_source_blob": "097d3443b4a0323003f95faf6ff9b086116274c2",
+      "raw_error_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-215/eval-agent/mt218-pre-s1-ba7b-prime/export.stderr",
+      "raw_error_sha256": "c2fb3fa88fb358a33ea7213b6b751fa003510f5a2a68152cc84d1c47f0dbd91d",
+      "transition_result_sha256": "82173aa3d9ebdc8bd46eb30fa2a4f13f6f15fa85057eb06aa662615190998350",
+      "original_release_sha256": "a4c180c1463495932655be508c07e62688f394814cbdc3ec2b3f219e714d2bb4",
+      "owned_job_active": 0,
+      "compiler_census": []
+    },
+    "preservation": {
+      "method": "Single same-parent directory rename, after exact path, no identity, no competing destination, no slot/compiler and no reparse checks.",
+      "relative_destination": "MT-215/eval-agent/export-current-failed-mt218-ba7b-20261129T041024Z",
+      "verified_files": 698,
+      "content_manifest_before_and_after_sha256": "18789a787ba75a72307b5c5cfe37e605b3e3e6245197359bba4147a9052276fa"
+    },
+    "decision": "Keep the original failed phase receipts and exact partial bytes. Use a new helper with absolute Windows extended-length paths only for tar extraction and filesystem readback. Preserve the canonical unprefixed Cargo working directory, target and identity, existing archive member guards, complete exact old/new Git blob counts and forward 68-path refresh. Fresh warmup and measure phase names keep the original attempts intact. The new attempt must produce and verify the complete warmup identity before Cargo. The reviewed in-place approach would need a new resumable-subset contract; the verified same-parent rename preserves the clean-start export contract and the partial evidence. No registry, product or cache change.",
+    "primary_source": "https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation"
   }
 }
