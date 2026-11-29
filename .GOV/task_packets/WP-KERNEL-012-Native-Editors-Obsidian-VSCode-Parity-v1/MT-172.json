@@ -16466,5 +16466,26 @@
       "run_r172_navigation_g02.py": "33dafbf907afdacda9192a57bcee3bc4352ab283977521b37ee10aa9d0e2b89d"
     },
     "disposition": "Focused RED at a later and distinct stage. No final MT or WP verdict."
+  },
+  "r172_19_record_run_observer_decision_20261129": {
+    "recorded_by": "ORCHESTRATOR (Codex), storage specialist and separate adversarial source review",
+    "recorded_on": "2026-11-29",
+    "basis": [
+      "#/r172_19_g02_authenticated_producer_red_20261129",
+      "R172-19 new-triage condition, plan.json:1090"
+    ],
+    "existing_evidence": {
+      "candidate": "8e578ef49a863698fa36fcc6755c3b167da0fc24",
+      "exact_case": "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+      "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r172-19-navigation-20261128/g02-02",
+      "matched_retained_fixture_wal_sha256": "912da6646ef7e3dc6b0eaa68e0cc412d325a7d65d9e7ab350789c53965764019",
+      "readback": "The read-only fixture WAL matches this case in raw JUnit. Its typed keys show a document and save receipt, no committed ModelLane authority or ledger event. Specialist matched the failing authority pointer to the first record_run from the document receipt and exact scope using the existing stable-record identity calculation. Root independently confirmed WAL identity, typed key controls and source order. Raw IDs remain in the original proof artifact only."
+    },
+    "decision": "Assign one MT-172 test-only edit in model_lane_navigation_surreal_tests.rs. In that one existing case when explicitly opted in, install a nonformatting process-wide tracing subscriber before fixture bootstrap. Match only the pinned engine RocksDB put call site and typed kernel_event_ledger record key. Use the exact created document receipt as positive control. Match the ordinary run's failing ledger event in memory. Emit only static categories and booleans, keep the original red test result, and leave default behavior unchanged. No production file, authorization rule, DDL, partial commit, alternate principal or extra test case authorized by this decision.",
+    "interpretation": "SurrealDB 3.2.0 traces the put future constructor at rocksdb/mod.rs:2149–2176. A matching trace proves an attempt, not storage success or durability. No matching trace with the working positive control constrains the failure to the pre-put path. A matching attempt and the original assertion narrow the work to the put or readback path; use additional exact evidence before a functional change. Subscriptions, key parsing, context match or control failure are inconclusive.",
+    "writes": [
+      "src/backend/handshake_core/tests/model_lane_navigation_surreal_tests.rs"
+    ],
+    "proof": "One exact existing case only with isolated embedded storage and normal PostgreSQL-free composed schema, same role and rollback, canonical backend target and serial nextest. Bind the exact published candidate, scoped source and raw log/JUnit/release bytes. R172-19 route suite remains gated on all five ordinary G02 cases passing."
   }
 }
