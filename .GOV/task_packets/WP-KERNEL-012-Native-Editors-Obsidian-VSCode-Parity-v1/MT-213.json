@@ -923,5 +923,111 @@
       "proof": "Independently freeze the pushed candidate, compile the one standalone executable and verify the documented shell-gate --receipt invocation against an owned path. Verify separate native/build architecture, package identifiers, eleven NOT_RUN values, static closure and same-commit manual update. No release build, GPU, UI, integration or real x64 desktop proof for S1."
     },
     "isolation": "Targets independently inspected as ordinary directories. Record the named GUI assignments and proof inputs. The backend MT-174 grant does not transfer. Own MT-213 logs/TMP/receipts, exact remote/artifact re-read, exclusive slot and compiler census."
+  },
+  "s1_standalone_headless_proof_20261129": {
+    "recorded_by": "ORCHESTRATOR (Codex), independent MT-213 S1 evaluator and direct artifact readback",
+    "recorded_on": "2026-11-29",
+    "basis": [
+      "#/s1_narrow_build_and_receipt_decision_20261128",
+      "#/s1_writer_and_build_admission_20261129",
+      "#/operator_s1_manual_scope_20261128"
+    ],
+    "candidate": "9aeeb0a07814e09b255ec8a19830b84455b2fe96",
+    "tree": "e41a16606af5e9b906ba51ff8027a7a92bdb24ab",
+    "static": {
+      "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-213/s1-writer-20261129/static-01",
+      "compile_exit": 0,
+      "normal_dependency_query_exit": 0,
+      "normal_dependency_nodes": [
+        [
+          0,
+          "handshake-shell-gate",
+          "0.1.0"
+        ],
+        [
+          1,
+          "serde_json",
+          "1.0.151"
+        ],
+        [
+          2,
+          "itoa",
+          "1.0.18"
+        ],
+        [
+          2,
+          "memchr",
+          "2.8.3"
+        ],
+        [
+          2,
+          "serde_core",
+          "1.0.229"
+        ],
+        [
+          2,
+          "zmij",
+          "1.0.23"
+        ]
+      ],
+      "topology": "Standalone normal dependency closure with no banned crate; public API contains no toolkit type.",
+      "input_digests": {
+        "cargo-tree-normal.stdout": "fae70e38f13460bd15291dc8086da1d636aaa6fa162d2bd46d5859144f4addc6",
+        "cargo-tree-normal.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "implementer-check.stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "implementer-check.stderr": "d149d77b9706ca055fcc558567a74ada6244f03672719b55a63eb03ec6b24290",
+        "inputs-before.json": "3c483ac53830c81f4ba831c6b676eb598d9483f8d633239b15804b386ed39136",
+        "inputs-after.json": "3c483ac53830c81f4ba831c6b676eb598d9483f8d633239b15804b386ed39136",
+        "result.json": "0c316deb92560074f809c8f842362742de0c0ad87807a116c799edfc5237f1b6",
+        "slot-released.json": "137dc9084b857f24c52c5d39f38220e2cbecbbaa241291d4f06299ba7d8cedb6"
+      },
+      "normal_release_utc": "2026-11-29T02:02:22.275648+00:00",
+      "lock_generation": {
+        "reported_origin": "One root-supervised offline lock-file generation using the staged exact manifest after worker compound command review declined. No compiler started or repeated.",
+        "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-213/s1-writer-20261129/lock-01",
+        "manifest_sha256": "11cb65689762f06020023fa597daa6fe94a396da5ed1e876c7fe669a20c817a6",
+        "lock_sha256": "9e4566fdc0641c38d1e9416638349e09d7c6bb238b0b3b39bc23298efde31e65",
+        "log_sha256": "3fdc0ec3f9c19e4d32ab2b3cd15d4492b0c7d5132bb97fab092ef0e379023ae7"
+      }
+    },
+    "headless": {
+      "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-213/s1-headless-eval-20261129",
+      "fixture_test_count": {
+        "passed": 1,
+        "failed": 0,
+        "selected": 1
+      },
+      "receipt_sha256": "a5ce3ffea87895d5bb9e52fc43f7874a1be57c0cc136328b01ed018482499a2f",
+      "binary_sha256": "8152e64a0ffcd89b3a4111a9e089451ce81b5fa907c357878d3b2e19b2c2f568",
+      "result_sha256": "0279242d6c348832ddd1c590debd79db7d7144179896fa282ee2827e93a5063b",
+      "compiler_stdout_sha256": "d57dac1d34b404898463478c8e6a99f4a9f34c65e0b5b8258170340d55d62733",
+      "compiler_stderr_sha256": "f0d80313ea7f91e74abbd55ba7d5c6cbd2506aec7ed5ec34948a239e65b7b823",
+      "unchanged_input_sha256": "64c2587fc207ad08d9df31a0e0b9c5a9fdd73e529583a4cfd11e720791ff84dc",
+      "normal_slot_release_sha256": "ab0b66da0fbdede319b1fcb1bb6311a935fe5fd100210ea5e8284f7f356d7199",
+      "runtime_exit_codes": {
+        "valid": 0,
+        "invalid_arguments": 2,
+        "existing_receipt": 1
+      },
+      "existing_receipt_preserved": true,
+      "receipt_not_run_count": 11,
+      "machine": {
+        "build": "x86_64",
+        "native": "aarch64",
+        "pe_machine": 34404,
+        "native_machine_code": 43620,
+        "process_machine_code": 0
+      },
+      "harness_recovery": "Initial evaluator check overconstrained the raw process code. The second readback used the same already emitted binary, corrected the constraint to the Windows API contract, and independently reproduced the byte-identical receipt without a second compile.",
+      "machine_code_reference": "https://learn.microsoft.com/en-us/windows/win32/api/wow64apiset/nf-wow64apiset-iswow64process2"
+    },
+    "user_manual": {
+      "version": "2.0.33",
+      "same_commit_verified": true,
+      "typed_startup_page": "startup-and-run-commands",
+      "typed_cli_anchor": "shell-gate --receipt <path>",
+      "documented_no_context_invocation_ran": true
+    },
+    "disposition": "MT-213 S1 standalone implementation, static check, dependency closure test and headless receipt proven on the published tree. The eleven integrated checks and real x64 desktop proof remain pending. No completed MT or WP validator verdict and no later GUI slice implied."
   }
 }
