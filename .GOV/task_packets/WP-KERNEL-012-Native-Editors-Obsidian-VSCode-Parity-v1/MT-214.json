@@ -3715,5 +3715,37 @@
     "admission_condition": "Reread current product at freeze release, prove MT-082 extraction through its own closure, then apply the shell adopter using the existing matching source and exact scoped checks. Patches remain in external artifact storage.",
     "remaining": "Locked compilation, focused native private desktop cases, exact live standalone watcher observation and deferred physical x64 P8.",
     "lifecycle_effect": "Prepared source evidence only. Existing independent verdict route governs acceptance."
+  },
+  "s7_p8b_standalone_event_observation_gap_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator, asynchronous GUI reviewer and independent adversarial checker",
+    "status": "P8B_STANDALONE_EVENT_OBSERVATION_NOT_YET_PROVEN",
+    "basis": [
+      "#/s7_typed_recorder_adoption_scope_20261129",
+      "#/s7_typed_recorder_prospective_patch_20261129",
+      "MT-090.json AC-010-1 and AC-010-4",
+      "MT-175.json signed launch ownership and proof"
+    ],
+    "candidate": {
+      "commit": "ca13e9be59dae6dfd6ea862ac50c5aa5d55d0c33",
+      "tree": "842ba78286e1b4a9347e8010bd4a9a994ca84caa"
+    },
+    "inspected": {
+      "prospective_p8_patch": "MT-214/gui-agent/p8-patch-167ae6a9b/mt214-s7-p8.patch",
+      "sha256": "633ae98f15fa041b903d958eaca92cb88d9a4f642d3f755076e5a0ab74b23218",
+      "checks": "P8 and the joint MT-082/native-adopter patches each passed read-only git apply --check --whitespace=error against this source.",
+      "finding": "P8b verifies a signed watcher acknowledgement and reads the Shutdown marker through a test-process V2 reader. Palmistry performs its own terminal attached V2 read after writing the clean lifecycle receipt. The exact event is absent from the clean receipt and the launcher discards child stdout and stderr. The two observations do not confirm which event the child read.",
+      "source_anchors": [
+        "src/frontend/palmistry/src/main.rs:1252",
+        "src/frontend/palmistry/src/main.rs:1281",
+        "src/frontend/palmistry/src/main.rs:1337",
+        "src/frontend/handshake_host_ports/palmistry_launch/src/lib.rs:1795",
+        "src/frontend/handshake_native/tests/test_three_tier_privacy_allowlist.rs:166",
+        "prospective P8 patch lines 391–412 and 470–472"
+      ]
+    },
+    "decision": "Keep the existing signed acknowledgement as control evidence and the parent readback as writer evidence. For the already required P8b child observation, route a narrowly opt-in typed receipt from Palmistry's existing attached V2 read through MT-090 and MT-175 source custody. Use the governed private proof root and record only the exact typed shutdown event and session/process correlation. Preserve signing, ring ownership, existing lifecycle receipts, and the clean exit crash and minidump behavior. Compare the exact event with ProgramReport.shutdown_event and the nonce-bound ring in the existing P8b case.",
+    "next": "Close the MT-082 producer/adopter dependency in order. Stage the two existing shell_program cases for the exact adopter binary. Keep the live standalone P8b run pending the child-side witness and named private desktop and GPU conditions.",
+    "proof_limits": "This is source and prospective patch evidence. No application launch or compiler ran. The physical Windows x64 P8 proof remains deferred."
   }
 }
