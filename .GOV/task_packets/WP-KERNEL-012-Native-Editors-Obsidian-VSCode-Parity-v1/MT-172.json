@@ -18597,5 +18597,26 @@
       "requires": "An admitted x64 executable from the candidate tree. Reuse the owner cache and run only the named case before further remediation."
     },
     "lifecycle_effect": "Source remediation recorded. G02, picotask closure, the validator verdict and MT completion remain open."
+  },
+  "r172_25_cancellation_proof_source_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "WP-KERNEL-012 Orchestrator, backend source specialist and independent cancellation proof reviewer",
+    "status": "R172_25_NAMED_CANCELLATION_CASE_SOURCE_ADMITTED",
+    "basis": [
+      "#/operator_cloud_revocation_cleanup_scope_20261128",
+      "#/r172_cleanup_local_stage_closeout_20261128/proof_decision",
+      "rev172-plan-20261127/plan.json R172-25/SC-11c"
+    ],
+    "source": {
+      "commit": "f393fb24d6942351b690f31bfc609025494eeac3",
+      "tree": "4f84efc480125b1bb5b8a3b4b6832b52839ea32e",
+      "file": "src/backend/handshake_core/tests/model_lane_launch_surreal_tests.rs",
+      "base_blob": "751e8fc7f4c2101d66ba2c66a8c1d86d372fa48b",
+      "case": "model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch"
+    },
+    "finding": "The active source already has the scoped Workspace Update route, receipt writer and exact STOP/outbox completion check. The one existing test still injects a manual process ledger and recording event sink. Those fixtures cannot prove durable completion or the same receipt and event IDs on retry.",
+    "exact_scope": "Source only for the existing named case and strictly case-local fixture support in that same test file. Reuse the existing authenticated account/workspace fixture, genuine mounted Workspace Update route, real isolated Surreal STOP batcher and durable outbox author. Keep a no-egress controlled provider process or session already owned by the case. Preserve all prior exact attribution and denial assertions. Independently read the persisted STOP process, both stable outbox IDs and exact completed receipt, then assert identical matching retry and unchanged receipt/event identities.",
+    "boundaries": "Use existing local author and storage APIs only. No production edits, new public authority seam or manufactured receipt; no change to the G02 candidate inputs outside this test; no runtime or build admission here. If existing custody or fixture APIs cannot support one file, preserve the exact candidate and report the specific dependency.",
+    "lifecycle_effect": "One independent source slice for R172-25 after R172-24 source. The product publication, runtime proof and G02 stay open."
   }
 }
