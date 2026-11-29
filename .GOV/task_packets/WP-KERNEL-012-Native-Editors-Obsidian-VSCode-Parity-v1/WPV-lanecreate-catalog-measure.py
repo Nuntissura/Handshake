@@ -28,6 +28,8 @@ LIVE_G02_KEY = "r172_19_lanecreate_ordinary_g02_admission_20261129"
 LIVE_G02 = "--lanecreate-g02-live"
 CRDT_SCHEMA_G02_KEY = "r172_19_ordinary_g02_crdt_schema_live_admission_20261129"
 CRDT_SCHEMA_G02 = "--g02-crdt-schema-live"
+CRDT_DOCUMENT_CACHED_KEY = "r172_19_g02_crdt_document_cached_engine_admission_20261129"
+CRDT_DOCUMENT_CACHED = "--g02-crdt-document-cached-engine"
 READBACK = "--readback-only"
 SELECTORS = {
     "": (KEY, "7541f2d49ab16e539d9b54b16829e418f3929e06"),
@@ -36,7 +38,8 @@ SELECTORS = {
     CACHED_LONG: (CACHED_LONG_KEY, "f1e96c625966b2efec31f5b30c1f994b794b8684"),
     CACHED_PROBE_RESULT: (CACHED_PROBE_RESULT_KEY, "3fc6b30147fa2b02df122968086b00fb7a25c05a"),
     LIVE_G02: (LIVE_G02_KEY, "c4512176a44cdee6cbf13a1ffc0d71b55b7d3e7b"),
-    CRDT_SCHEMA_G02: (CRDT_SCHEMA_G02_KEY, None),
+    CRDT_SCHEMA_G02: (CRDT_SCHEMA_G02_KEY, "1f187c7dae3e95f2c710da6ac04f3449681f90a4"),
+    CRDT_DOCUMENT_CACHED: (CRDT_DOCUMENT_CACHED_KEY, None),
 }
 
 
@@ -77,7 +80,7 @@ def main():
         "command": command, "config_files": [path.name for path in consumed_configs]
     } and record["entrypoint_sha256"] == script_sha,
          "The typed calibration admission differs")
-    if selector in (CACHED, CACHED_LONG, CACHED_PROBE_RESULT):
+    if selector in (CACHED, CACHED_LONG, CACHED_PROBE_RESULT, CRDT_DOCUMENT_CACHED):
         need(record["scope"] == "cached_engine_diagnostic_only"
              and record["executor"] == "independent_evaluator", "The cached engine admission scope differs")
     if selector in (LIVE_G02, CRDT_SCHEMA_G02):

@@ -18100,5 +18100,109 @@
     },
     "invariants": "Keep production event/projection relation, authority checks, strict record::exists, canonical row SELECT, and no cross-document read. No change to other event writers, test source, legacy read or historical pins.",
     "verification": "Review failure and success paths and top-level result indexes independently. Prove the existing G02 case on the combined exact candidate, with no simulated authorization substituted for its live fixture."
+  },
+  "r172_19_g02_crdt_document_cached_engine_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "WP-KERNEL-012 Orchestrator, independent dependency checker and adversarial reviewers",
+    "scope": "cached_engine_diagnostic_only",
+    "executor": "independent_evaluator",
+    "status": "SOURCE_REVIEWED_AND_EXACT_CRDT_DOCUMENT_CATALOG_DIAGNOSTIC_ADMITTED",
+    "basis": [
+      "#/r172_19_ordinary_g02_crdt_event_ledger_red_20261129",
+      "#/r172_19_ordinary_g02_crdt_document_receipt_scope_20261129",
+      "#/r172_19_ordinary_g02_crdt_document_receipt_scope_base_correction_20261129",
+      "#/r172_19_ordinary_g02_crdt_projection_rollback_scope_20261129",
+      "#/r172_19_lanecreate_cached_engine_diagnostic_result_20261129"
+    ],
+    "candidate": "29db668f7f3d1ae747d9b41522b4dd23b9f2a8de",
+    "tree": "0cea99212c19bcfca0e5df337b5041f020bdd9fe",
+    "baseline": "c15951df41da4b51a79e6b61162dfc92dca4e07a",
+    "baseline_tree": "75966272d1e6d3a94f7809b9fc0a550a5e6f4296",
+    "published_product": {
+      "branch": "refs/heads/feat/WP-KERNEL-012",
+      "verified_remote_tracking_and_direct": true,
+      "commits": [
+        "0bcca7ab1be3562de9a5a620352892ecadca9da7",
+        "998ad3815cfae6e89ba93acd76a86fa060351008",
+        "29db668f7f3d1ae747d9b41522b4dd23b9f2a8de"
+      ]
+    },
+    "failing_location": "The ordinary G02 first CRDT update could not read its required ledger reference during record::exists. The separately reviewed provider guard prevents a denied projection from leaving an orphan receipt.",
+    "source_readback": {
+      "shared_sql_git_sha256": "326c1f838869d8bcc635caf1c333d2266324e66f5912b070412e6859d0751c53",
+      "module_sql_git_sha256": "2d517c44f79842c2622ba1c1add0c831e11622e8defee30a6d7a73fcd47a493e",
+      "update_select_sha256": "c4a4b7756a9c71a95648b3e153ea19b9e4d9e016c90212ec1129c34e2d2cbbe2",
+      "snapshot_select_sha256": "455e46be83744088186604d30b2371545757d7ddf737458500c3f31fb6671218",
+      "provider_return_indexes": [
+        6,
+        3
+      ],
+      "inverse": "Independent exact reconstruction of both SQL blobs to the verified c159 product object. Named direct revision-172 structural delta BASE 37 and production 99. Historical pins unchanged."
+    },
+    "test_entrypoint": {
+      "command": "python -I -B WPV-lanecreate-catalog-measure.py --g02-crdt-document-cached-engine",
+      "config_files": [
+        "MT-172.json"
+      ]
+    },
+    "runner": "MT-172/r172-19-navigation-20261128/g02-crdt-document-engine-01/run-cached-engine-diagnostic.py",
+    "diagnostic_source_plan_sha256": "509d8605a73ee198a2deb22baa55fd084dd61f0e624c4f903374075a3adf8a0d",
+    "retained_direct_archive_sha256": {
+      "surrealdb": "801e4dc5ad9c0f0a5c2412fa01af674a63a19e8781d4209260b8b6fe1f987f8c",
+      "tokio": "47c5ea0bfb77d651755499d2eb3f39114a4e61f8c43fe847a30d34c94b6331ea",
+      "serde": "45246c195cc83b6fe1976b71eebab8fcac4a06dc8fd460561638a1351046f11c",
+      "serde_json": "005f0dd309808fd2c2445663264cf8366efac45c31c3c9470c41ebf4d73be23f",
+      "sha2": "efee2525871f9b7d396d9c792f78d10238ff6feb8736d8ababa96ce55f71e91d"
+    },
+    "slot": {
+      "owner": "r172-crdt-document-engine-01",
+      "wait_file": ".build-slot-wait-r172-crdt-document-engine-01",
+      "retained_target": "MT-174/kb-phase02/target",
+      "target_guard_bytes": 209000000000,
+      "free_guard_bytes": 15000000000,
+      "phase_guard_bytes": 1000000000
+    },
+    "qualification": {
+      "baseline_typed_scopes": 656,
+      "ordered_queries_each": 36,
+      "compiled_inputs": 27,
+      "candidate_allowed_table_permissions": {
+        "base": [
+          "kernel_event_ledger"
+        ],
+        "final": [
+          "kernel_event_ledger",
+          "kernel_crdt_updates",
+          "kernel_crdt_snapshots"
+        ]
+      },
+      "candidate_allowed_final_functions": {
+        "added": [
+          "wp012_model_lane_crdt_document_key",
+          "wp012_model_lane_crdt_document_operation",
+          "wp012_model_lane_crdt_document_receipt",
+          "wp012_model_lane_crdt_document_projection"
+        ],
+        "changed": [
+          "wp012_model_lane_crdt_document_identity"
+        ]
+      },
+      "expected_production_source_sha256": "32c5a50d1da9b3a5535bca21883c4a5a24e6a662a9271fcbf5c22ce5cb2690b5",
+      "expected_declarative_inventory_sha256": "e6ecee0a2fbaf4152a61a07764104c7f0614e724f018399166c72693c810eda5",
+      "baseline_oracle_sha256": "a1da1eb82790976f49fa6a8e2a25198bf94049d5bacad664d242f88ce9dd4baf"
+    },
+    "disposition": "Execute one cached same-engine x64 diagnostic on the Windows ARM64 host before enrolling observed current pins. The full current product compilation, authenticated update and snapshot, ordinary G02, migration/reopen, and formal acceptance remain separate evidence.",
+    "entrypoint_sha256": "187505957246c1f4e9a7a96493e976a87f50fdd234f21043206d42af70b6734c",
+    "artifact_sha256": {
+      "MT-172/r172-19-navigation-20261128/g02-crdt-document-engine-01/run-cached-engine-diagnostic.py": "eb721066f666a24994e1bb07ce081a9cf1d89abc05039d618278dcf820a867d3",
+      "MT-172/r172-19-navigation-20261128/g02-crdt-document-engine-01/extract-engine-inputs.py": "eb2eb38844255b2dca13bd1ad9a7a4145781f6efd2187b9279b2e2120ad631b2",
+      "MT-172/r172-19-navigation-20261128/g02-crdt-document-engine-01/verify-engine-catalog.py": "00c285c63dd933354477b621df17ade563189b3081afeef66d33bdacecfcf6d3",
+      "MT-172/r172-19-navigation-20261128/g02-crdt-document-engine-01/engine-driver.rs": "90878e8d8f23b9df2573b291c086ce4fe300e0962c63523b9078a3392b340fae",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-engine-diagnostic-03/candidate.log": "a1da1eb82790976f49fa6a8e2a25198bf94049d5bacad664d242f88ce9dd4baf",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-pin-calibration-02/run.log": "0a35546ee53d95a79987a86b8816bf5816aa3d702d9773643f0cc66b1e83860d",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-pin-calibration-02/running.json": "b5743085d15e48ce963a5d88c2f672283f0bba22e093a2997c95bf43ecc190be",
+      "MT-172/r172-14-pin-measure-20261128/focused-02/run_stage_measure.py": "5270ee27ff264a7df8849c4a3f0a07fe91375bff71b77968c67588cd37f430fb",
+      "MT-174/kb-phase02/primary-durable-capture-20261021-01/schema166-b-stack32m-host-profile-01.json": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e"
+    }
   }
 }
