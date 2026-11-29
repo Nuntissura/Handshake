@@ -30,6 +30,8 @@ CRDT_SCHEMA_G02_KEY = "r172_19_ordinary_g02_crdt_schema_live_admission_20261129"
 CRDT_SCHEMA_G02 = "--g02-crdt-schema-live"
 CRDT_DOCUMENT_CACHED_KEY = "r172_19_g02_crdt_document_cached_engine_admission_20261129"
 CRDT_DOCUMENT_CACHED = "--g02-crdt-document-cached-engine"
+CRDT_DOCUMENT_LIVE_KEY = "r172_19_ordinary_g02_crdt_document_live_admission_20261129"
+CRDT_DOCUMENT_LIVE = "--g02-crdt-document-live"
 READBACK = "--readback-only"
 SELECTORS = {
     "": (KEY, "7541f2d49ab16e539d9b54b16829e418f3929e06"),
@@ -39,7 +41,8 @@ SELECTORS = {
     CACHED_PROBE_RESULT: (CACHED_PROBE_RESULT_KEY, "3fc6b30147fa2b02df122968086b00fb7a25c05a"),
     LIVE_G02: (LIVE_G02_KEY, "c4512176a44cdee6cbf13a1ffc0d71b55b7d3e7b"),
     CRDT_SCHEMA_G02: (CRDT_SCHEMA_G02_KEY, "1f187c7dae3e95f2c710da6ac04f3449681f90a4"),
-    CRDT_DOCUMENT_CACHED: (CRDT_DOCUMENT_CACHED_KEY, None),
+    CRDT_DOCUMENT_CACHED: (CRDT_DOCUMENT_CACHED_KEY, "595ffdd0bb387be2ebbe4343d50ed2c1ef3ef0f7"),
+    CRDT_DOCUMENT_LIVE: (CRDT_DOCUMENT_LIVE_KEY, None),
 }
 
 
@@ -63,7 +66,7 @@ def main():
     need(git("symbolic-ref", "HEAD").decode().strip() == REF
          and git("ls-remote", "--exit-code", "origin", REF).decode().split() == [tip, REF],
          "The governance kernel differs from its published tip")
-    consumed_configs = (CONFIG, NEXT_CONFIG) if selector in (LIVE_G02, CRDT_SCHEMA_G02) else (CONFIG,)
+    consumed_configs = (CONFIG, NEXT_CONFIG) if selector in (LIVE_G02, CRDT_SCHEMA_G02, CRDT_DOCUMENT_LIVE) else (CONFIG,)
     for path in (*consumed_configs, ENTRYPOINT):
         local = path.read_bytes().replace(b"\r\n", b"\n")
         need(local == git("show", f"{tip}:{path.relative_to(KERNEL).as_posix()}"),
@@ -83,7 +86,7 @@ def main():
     if selector in (CACHED, CACHED_LONG, CACHED_PROBE_RESULT, CRDT_DOCUMENT_CACHED):
         need(record["scope"] == "cached_engine_diagnostic_only"
              and record["executor"] == "independent_evaluator", "The cached engine admission scope differs")
-    if selector in (LIVE_G02, CRDT_SCHEMA_G02):
+    if selector in (LIVE_G02, CRDT_SCHEMA_G02, CRDT_DOCUMENT_LIVE):
         need(record["scope"] == "ordinary_lanecreate_g02_live"
              and record["executor"] == "independent_evaluator"
              and record["nextest_config_sha256"] == NEXT_CONFIG_SHA

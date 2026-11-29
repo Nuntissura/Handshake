@@ -18314,5 +18314,61 @@
       "stage_inputs_identical": true
     },
     "next_proof": "The current BASE and FINAL values are eligible to enroll as exactly two literals. Independent ordinary authenticated G02 is next. The prior ledger assertion, native x64 target, migration/reopen and remaining MT acceptance retain their distinct proof requirements. Physical-machine x64 proof remains deferred."
+  },
+  "r172_19_ordinary_g02_crdt_document_live_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and independent reviewers with exact pin enrollment coder",
+    "scope": "ordinary_lanecreate_g02_live",
+    "executor": "independent_evaluator",
+    "status": "ONE_FOCUSED_ORDINARY_G02_AFTER_CRDT_DOCUMENT_RECEIPT_REPAIR",
+    "basis": [
+      "#/r172_19_ordinary_g02_crdt_event_ledger_red_20261129",
+      "#/r172_19_ordinary_g02_crdt_document_receipt_scope_20261129",
+      "#/r172_19_ordinary_g02_crdt_projection_rollback_scope_20261129",
+      "#/r172_19_g02_crdt_document_catalog_qualified_20261129",
+      "CX-EXEC-003A and CX-VAL-007"
+    ],
+    "candidate": "c3a75c0fb2c8761bc9b0a1baa42c4b51b8fad181",
+    "tree": "012bcfa90486acddbb640d1ae7b6d7bbcca5821a",
+    "parent": "29db668f7f3d1ae747d9b41522b4dd23b9f2a8de",
+    "product_publication": {
+      "branch": "refs/heads/feat/WP-KERNEL-012",
+      "local_tracking_and_direct_verified": true,
+      "schema_normalized_sha256": "c8c8722ffaf1edb9bd8df3760c11927952670ab016358c2a0eca5bed84fa2662",
+      "schema_raw_sha256": "0e012a56dea4c02526d716b216bf33b0a56b437e01d1fb219c81eb02f39ad2ca",
+      "change": "Exactly the two measured current INFO literals. The complete inverse check recovered the pinned parent Rust source. Field/index tuple and structural counts are unchanged by pin enrollment."
+    },
+    "test_entrypoint": {
+      "command": "python -I -B WPV-lanecreate-catalog-measure.py --g02-crdt-document-live",
+      "config_files": [
+        "MT-172.json",
+        "WPV-nextest-core.toml"
+      ]
+    },
+    "nextest_config_sha256": "522fb158b73b5501edd4e8ac5c4a8a38fedfbaedadf1c1cb7a0518fbb95fc262",
+    "runner": "MT-172/r172-19-navigation-20261128/g02-crdt-document-live-01/run-g02.py",
+    "suite": "model_lane_navigation_surreal_tests",
+    "case": "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+    "case_count": 1,
+    "slot": {
+      "owner": "r172-19-g02-crdt-document-live-01",
+      "wait_file": ".build-slot-wait-r172-19-g02-crdt-document-live-01",
+      "retained_target": "MT-174/kb-phase02/target",
+      "target_guard_bytes": 209000000000,
+      "free_guard_bytes": 15000000000
+    },
+    "proof_boundary": "Use the ordinary authenticated fixture, unchanged one-case selector, Windows x64 target on ARM64, retained canonical target, pinned locked/offline -j1 tools, and natural owned-process/slot release. The observed RED was before navigation assertions. Test case count settled only by JUnit and exact exit. Existing lease code uses a source-proven wrong argument order for the identity hash, recorded as separate downstream risk only; if it becomes the first failure, record its observed location and do not retry unchanged.",
+    "disposition": "This confirms the exact ordinary case after the repair. Other G02 cases, migration/reopen proof, genuine Notes and native parity, and Integration Validator acceptance remain pending. Physical Windows x64 remains deferred.",
+    "artifact_sha256": {
+      "MT-172/r172-19-navigation-20261128/g02-crdt-document-live-01/run-g02.py": "b117cc276b700fdc727755c1a1847e5ed0e13025ebddca92dcd713a9a1bb6371",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-confirm-01/run-g02.py": "1ff9adb89e250d574faf8fb156c51125d72d3040fb0bcb6f687e312dd2dd1b76",
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-confirm-01/run.log": "1eda2ef9fe6884213a37c45af6b2f0361349b9ae5a2d7020fed33022908a2e85",
+      "MT-172/r172-19-navigation-20261128/g02-runcreate-confirm-01/run-g02.py": "ce9e0d745cf9a5597bd24683ecdf3bdc5b4498500be43af6dd6f0710cc35c3c0",
+      "MT-172/r172-19-navigation-20261128/g02-runcreate-pin-calibration-01/run-pin-calibration.py": "80376956ea5f479318d059af7326dde5a1739d11b804c720cf36e2c12c3563de",
+      "MT-172/r172-19-navigation-20261128/g02-run-input-01/run_focused.py": "3bcfb947880bcbb55d45bad84bae852e8b33f8e604621262c1a30b1efe16fa6d",
+      "MT-172/r172-14-pin-measure-20261128/focused-02/run_stage_measure.py": "5270ee27ff264a7df8849c4a3f0a07fe91375bff71b77968c67588cd37f430fb",
+      "MT-174/kb-phase02/primary-durable-capture-20261021-01/schema166-b-stack32m-host-profile-01.json": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e"
+    },
+    "entrypoint_sha256": "a51f454cee7363e89e9c02df3a0cef2754e28cdec0b91053452f1216f33fab2d"
   }
 }
