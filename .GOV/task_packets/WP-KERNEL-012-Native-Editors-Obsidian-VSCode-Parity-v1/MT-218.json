@@ -1605,5 +1605,121 @@
     },
     "scope": "One standalone check followed by one independent standalone test after verified publication. The native suite, desktop, GPU and physical x64 execution stay out of this admission. The existing layout failure, fixture ownership and SA218 acceptance remain open.",
     "disposition": "The source review, check and runtime result are pending. No MT lifecycle or acceptance verdict changes."
+  },
+  "s1_standalone_motion_proof_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), standalone motion evaluator and independent adversarial readback",
+    "basis": [
+      "#/s1_standalone_motion_source_admission_20261129",
+      "#/s1_standalone_motion_focused_proof_admission_20261129",
+      "#/pre_s1_quiet_reuse_runtime_result_20261129"
+    ],
+    "published_focused_admission_commit": "f84bc715eb5e17367d03f38b54ee4dd33c07a4c6",
+    "published_candidate": "7ce0891ad40bada686763e2777c5cbfe10b211cf",
+    "candidate_tree": "e2f54a566767c0cc1cf2c8672c78dc47fb37cc25",
+    "input_binding": {
+      "four_source_sha256": {
+        "Cargo.toml": "dc0f2a34f286707bf4a4931537c425cdbe959a8c9105ae491b2b3856f18cc41a",
+        "Cargo.lock": "f64bbe67df8e857aa12d85496baa76c458df1bdf44da12f759e8e7813fa2d62b",
+        "motion/Cargo.toml": "d23d77ddfa81011799b7b7983e55b26f5708515df6bf6140c7a9560aa7fb45d5",
+        "motion/src/lib.rs": "da82a0d7e6990a9c77d88643e62e14b97ee1274afe902febd7d19ceea0f053af"
+      },
+      "root_cargo_config_sha256": "198cab865667ecea51e405d2f86f56366529cd907c4839144dff166f4ca29faf",
+      "check_before_after_matched": true,
+      "post_test_independent_readback_matched_original_pre_snapshot": true
+    },
+    "prepublication_check": {
+      "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-218/s1-motion-check-20261129",
+      "cargo_exit": 0,
+      "elapsed_ns": 276057400,
+      "natural_drain_passed": true,
+      "final_owned_job_active": 0,
+      "final_owned_job_pids": [],
+      "final_build_census": [],
+      "slot_released_utc": "2026-11-29T07:17:02.135306+00:00",
+      "digests": {
+        "result.json": "ffa4d99bdea574e1ae8d08fce54bd7eac3b0074804909ca497a01620f2af1515",
+        "check-command.json": "93bb76dfee508258a48b5a8ebcf3850bb7a90e6bd8355989fa682c20e1243e3f",
+        "check.stderr": "ccbdfb7b2ef7fc98c6b9af58a2dccc5ac16bcb9b25d4316d88372766ec9b48e0",
+        "slot-release-by-owner.json": "20cfac6c3b0ad5a5b017f6cb74a546ea09a754babf7d92a79b0924ed4b762815"
+      }
+    },
+    "postpublication_pure_tests": {
+      "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-218/s1-motion-test-20261129",
+      "cargo_exit": 0,
+      "elapsed_ns": 738345500,
+      "executed": 5,
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 0,
+      "cases": [
+        {
+          "name": "tests::reduced_and_suppressed_motion_settle_without_future_wakes",
+          "result": "PASS"
+        },
+        {
+          "name": "tests::interruption_samples_the_current_curve_before_retargeting",
+          "result": "PASS"
+        },
+        {
+          "name": "tests::duplicate_commits_do_not_restart_an_active_transition",
+          "result": "PASS"
+        },
+        {
+          "name": "tests::starts_at_the_displayed_value_and_wakes_only_until_settled",
+          "result": "PASS"
+        },
+        {
+          "name": "tests::reversing_preserves_the_current_sample_and_does_not_overshoot",
+          "result": "PASS"
+        }
+      ],
+      "host": "Windows ARM64",
+      "binary_format": "Windows PE32+ AMD64",
+      "test_binary": {
+        "path_relative_to_cargo_target": "debug/deps/handshake_app_state_motion-52ad6c2c2f9db4e0.exe",
+        "size_bytes": 749568,
+        "mtime_unix_ns": 1795936733703620400,
+        "sha256": "d2abe42ad3ee4df58e373378270025ac4daf37a5d1931f378e2f39d26948e19e",
+        "mtime_within_command_interval": true
+      },
+      "digests": {
+        "result.json": "9f71bc1274322e1cff8850f2fdd82b9da1b4d6f110b0cd3470a3591c8c65e417",
+        "test-command.json": "3013b92b5cd2bd5af93628e49e724c0a2bb5a7957ad3bee80efd2c3179e4c088",
+        "test.stdout": "f6957f98dfe3a70ff5ef07726b3cb6da04d69c994a02d8c1dcb96c1852c5e960",
+        "test.stderr": "aa38c6a3abb548025dd8a629be0232ea00bf723bc4be82bb4f5fd0dfae715893",
+        "slot-reconciled-release-by-owner.json": "a37c5a73fe0a1ddf85c3c4adcb9e11dc758b90305eb016a6656f4a42daaa923e"
+      }
+    },
+    "test_launcher_retirement": {
+      "observed_outer_tool_exit": 1,
+      "original_json_exit_code": 1,
+      "launcher_return_by_source": 125,
+      "actual_python_process_exit": "NOT_INDEPENDENTLY_OBSERVED",
+      "original_slot_retained": true,
+      "natural_drain_passed": false,
+      "natural_drain_samples": 183,
+      "observed_drain_seconds": 44.932,
+      "sole_owned_job_pid": 13956,
+      "owned_job_active_before_close": 1,
+      "named_build_census_during_drain": [],
+      "job_close_flag": "KILL_ON_JOB_CLOSE",
+      "recorded_cleanup_error": false,
+      "post_close_job_zero": "NOT_INDEPENDENTLY_OBSERVED",
+      "reconciled_original_live_pids_before_and_after_release": [
+        [],
+        []
+      ],
+      "reconciled_named_build_images_before_and_after_release": [
+        [],
+        []
+      ],
+      "process_stops_in_reconciliation": 0,
+      "slot_released_utc": "2026-11-29T07:22:40.6626124+00:00"
+    },
+    "decision": "Close the standalone S1 slice on the verified check and five passing pure library tests. Preserve the exceptional test wrapper receipt and reconciled owner release. The raw Cargo result, test output, AMD64 executable and independent post-test input readback establish the narrow proof. A rerun would add no proof for the same inputs.",
+    "disposition": "SA218-TESTS and full MT-218 acceptance remain open. Host, world and desktop proof and physical x64 execution remain pending. The existing layout persistence failure and fixture authority remain unchanged."
   }
 }
