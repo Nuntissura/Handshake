@@ -18432,5 +18432,56 @@
     "slot_and_input_proof": "Owned slot, its unique waiter and compiler/test processes drained. Stage input receipts match byte for byte and exact published product agrees with local and tracking. The separately governed Notes and GUI records appended during the build did not change MT-172 or the admitted entrypoint.",
     "next": "Identify the exact crash boundary using retained evidence and one bounded diagnostic if needed. Reuse the verified compiled x64 test image. Avoid an unchanged retry. Keep all ordinary acceptance pending until the required assertions run.",
     "lifecycle_effect": "Red evidence only; R172-19 and MT-172 remain open."
+  },
+  "r172_19_g02_crdt_stack_probe_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with two independent stack and embedded-store reviews",
+    "status": "ONE_RETAINED_X64_G02_STACK_DIAGNOSTIC_ADMITTED",
+    "scope": "cached_g02_stack_diagnostic_only",
+    "executor": "independent_evaluator",
+    "basis": [
+      "#/r172_19_ordinary_g02_crdt_document_stack_overflow_20261129",
+      "Operator instruction to run one G02 case with the existing x64 binary, skip Cargo rebuild, then fix and record"
+    ],
+    "candidate": "c3a75c0fb2c8761bc9b0a1baa42c4b51b8fad181",
+    "tree": "012bcfa90486acddbb640d1ae7b6d7bbcca5821a",
+    "target": "x86_64-pc-windows-msvc",
+    "host": "ARM64 Windows",
+    "test_entrypoint": {
+      "command": "python -I -B WPV-lanecreate-catalog-measure.py --g02-crdt-stack-probe",
+      "config_files": [
+        "MT-172.json"
+      ]
+    },
+    "runner": "MT-172/r172-19-navigation-20261128/g02-crdt-stack-probe-01/probe-existing-g02.py",
+    "case": "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+    "test_stack_bytes": 134217728,
+    "ordinary_test_stack_bytes": 33554432,
+    "slot": {
+      "owner": "r172-19-g02-crdt-stack-probe-01",
+      "wait_file": ".build-slot-wait-r172-19-g02-crdt-stack-probe-01",
+      "purpose": "Direct test binary execution only; zero Cargo uses"
+    },
+    "prior_embedded_wal": {
+      "sha256": "3a34cbb43bf039c7ff3b25dc838298c2fe98fd6084d68421726c23efe32f7d70",
+      "physical_crc32c_verified": 14184,
+      "complete_write_batches": 13965,
+      "update_batch": 25274,
+      "snapshot_batch": 25306,
+      "rows_in_each_batch": "Exact scoped ledger and projection puts",
+      "observed_fixture_lease_puts": 0
+    },
+    "retained_binary_evidence": {
+      "sha256": "d696ee5dd2b9438226c60f2c096649b02580527b660b6ba28a92a78e37f831bf",
+      "outer_runtime_function_rva": "0x1752ec0",
+      "inner_runtime_function_rva": "0x1190800",
+      "combined_fixed_bytes_including_pushes": 41123440,
+      "source": "Lease-specialized supervisor polling path and its record-user scope, corroborated by direct x64 unwind and symbol reads"
+    },
+    "disposition": "Run this single diagnostic against a fresh isolated store once. Keep all ordinary G02 and MT acceptance pending. Repair the exact product cause and record what this result exposes.",
+    "entrypoint_sha256": "761bff7d2f7f16491f5ce14d6f7c13d9fa0c64fdcbd251adf6fe9f514f901028",
+    "artifact_sha256": {
+      "MT-172/r172-19-navigation-20261128/g02-crdt-stack-probe-01/probe-existing-g02.py": "c3d15ad736ce06d4d48ee36af931524ba396075f8e49751d0ccad66be2f798a9"
+    }
   }
 }

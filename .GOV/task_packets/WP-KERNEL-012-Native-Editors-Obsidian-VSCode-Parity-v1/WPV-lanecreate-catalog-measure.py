@@ -32,6 +32,8 @@ CRDT_DOCUMENT_CACHED_KEY = "r172_19_g02_crdt_document_cached_engine_admission_20
 CRDT_DOCUMENT_CACHED = "--g02-crdt-document-cached-engine"
 CRDT_DOCUMENT_LIVE_KEY = "r172_19_ordinary_g02_crdt_document_live_admission_20261129"
 CRDT_DOCUMENT_LIVE = "--g02-crdt-document-live"
+CRDT_STACK_PROBE_KEY = "r172_19_g02_crdt_stack_probe_admission_20261129"
+CRDT_STACK_PROBE = "--g02-crdt-stack-probe"
 READBACK = "--readback-only"
 SELECTORS = {
     "": (KEY, "7541f2d49ab16e539d9b54b16829e418f3929e06"),
@@ -42,7 +44,8 @@ SELECTORS = {
     LIVE_G02: (LIVE_G02_KEY, "c4512176a44cdee6cbf13a1ffc0d71b55b7d3e7b"),
     CRDT_SCHEMA_G02: (CRDT_SCHEMA_G02_KEY, "1f187c7dae3e95f2c710da6ac04f3449681f90a4"),
     CRDT_DOCUMENT_CACHED: (CRDT_DOCUMENT_CACHED_KEY, "595ffdd0bb387be2ebbe4343d50ed2c1ef3ef0f7"),
-    CRDT_DOCUMENT_LIVE: (CRDT_DOCUMENT_LIVE_KEY, None),
+    CRDT_DOCUMENT_LIVE: (CRDT_DOCUMENT_LIVE_KEY, "2e56f6bbbc02c5224eb56c53204b64141fb25b31"),
+    CRDT_STACK_PROBE: (CRDT_STACK_PROBE_KEY, None),
 }
 
 
@@ -92,6 +95,9 @@ def main():
              and record["nextest_config_sha256"] == NEXT_CONFIG_SHA
              and hashlib.sha256(NEXT_CONFIG.read_bytes()).hexdigest() == NEXT_CONFIG_SHA,
              "The ordinary G02 admission scope or nextest configuration differs")
+    if selector == CRDT_STACK_PROBE:
+        need(record["scope"] == "cached_g02_stack_diagnostic_only"
+             and record["executor"] == "independent_evaluator", "The stack diagnostic admission differs")
     for relative, expected in record["artifact_sha256"].items():
         path = (WP / relative).resolve(strict=True)
         need(path.is_file() and path.is_relative_to(WP) and hashlib.sha256(path.read_bytes()).hexdigest() == expected,
