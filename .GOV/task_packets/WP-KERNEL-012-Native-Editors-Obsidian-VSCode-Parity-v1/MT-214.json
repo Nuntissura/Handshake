@@ -3903,5 +3903,34 @@
     "slot_owner": "mt214-s7-recorder-source-scan-01",
     "unique_wait_file": ".build-slot-wait-mt214-s7-recorder-source-scan-01",
     "junit": "MT-214/gui-agent/s7-recorder-source-scan-01/nextest/default/junit.xml"
+  },
+  "s7_typed_recorder_cpu_source_config_rejection_20261129": {
+    "recorded_on": "2026-11-29",
+    "status": "S7_NEXTEST_PROFILE_INCOMPATIBLE_BEFORE_EITHER_CASE",
+    "basis": "#/s7_typed_recorder_two_cpu_source_checks_admission_20261129",
+    "candidate": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+    "tree": "74c487b7d11095c3823e81c4eec6e6e387bd1381",
+    "nextest_exit": 96,
+    "case_verdicts": 0,
+    "failure": "The existing native-app backend override selected binary names absent from the selected shell source_scan binary.",
+    "proofs": {
+      "result": {
+        "path": "MT-214/gui-agent/s7-recorder-source-scan-01/result.json",
+        "sha256": "57d3f8003dd8d6d1a97cfd3492b953c151eeeda2bba78caee47625d78c91d188"
+      },
+      "stderr": {
+        "path": "MT-214/gui-agent/s7-recorder-source-scan-01/stderr.log",
+        "sha256": "571542bd75260dc52dc6ab44dfccf769eea80ddc76b6f0071c710c4f5d5da105"
+      },
+      "slot_release": {
+        "path": "MT-214/gui-agent/s7-recorder-source-scan-01/slot-released.json",
+        "sha256": "6434683d90851e6bb6fc12addfa72e082c5e744574d21eac8989e0bb5ba62f59"
+      }
+    },
+    "correction": {
+      "configuration": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WPV-nextest-shell.toml",
+      "sha256": "a974ab0cc35118a5e825b4f8af8f131360c92ca4de11d87293f0d08368123d2a",
+      "decision": "Keep the same serialism, five 60-second periods and JUnit. The shell-only test target does not consume the native app's backend-fixture override. Preserve this phase and use a fresh admission with the same two exact cases."
+    }
   }
 }
