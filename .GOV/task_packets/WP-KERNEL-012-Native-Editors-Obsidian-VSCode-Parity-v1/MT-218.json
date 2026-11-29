@@ -971,5 +971,57 @@
     "owner": "/root/mt218_warm_baseline_run",
     "waiter": ".build-slot-wait-mt218-pre-s1-long-path-eval-01",
     "run_name": "mt218-pre-s1-ba7b-long-path"
+  },
+  "pre_s1_prime_compile_drain_triage_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), independent warm evaluator, drain specialist and adversarial reviewer",
+    "basis": [
+      "#/pre_s1_ba7b_warm_measurement_admission_20261129",
+      "#/pre_s1_rebound_long_path_warm_measurement_20261129"
+    ],
+    "candidate": "ba7b040e9ec9180fc86af27874aa287ac88d493e",
+    "candidate_tree": "6307c1d985c4cfb1bcc3c6d224237d8069c97f8d",
+    "artifact_base": "Handshake_Artifacts/WP-KERNEL-012/MT-215/eval-agent",
+    "prime": {
+      "phase": "mt218-pre-s1-ba7b-long-path-prime",
+      "commit": "4f75baac636264b18bef8173ec5ba5382e584bb7",
+      "tree": "56462084bdc47f1373f06e75a40324d72d1314c5",
+      "file_count": 7866,
+      "manifest_sha256": "8cc179877da18fe4e77499d62a0c0109342adbaf7e0330f4cc7a1b6180a6f552",
+      "live_identity_rechecked": true,
+      "nextest_exit": 0,
+      "command_elapsed_ns": 257422699700,
+      "observed_relinks": 5,
+      "compiled_crates": 15,
+      "tests_executed": 0,
+      "digests": {
+        "export-current.identity": "f394bebfd738b22d8e39d715761b224cbb8baa577e364e96943767b30d9a66d0",
+        "compile-nextest.toml": "aa46043f26d75ca8b5dc0c1d11cf2f64160934a223065eaa39dca6a2cebfe93f",
+        "compile-list-command.json": "ba8a7acfc2090ee8bf1395b8b9668fe2772460ef2817996066833dbedd3ee7e1",
+        "compile-list.stdout": "6837c1eab29de29992d6d813ab75a24884b89a596004fdedab429526cc67549f",
+        "compile-list.stderr": "08bbe7de5b7e7015689a04435f959479bba07c06d4275984aceefbe13a6351b0",
+        "deps-before.json": "a59c9619f0969678d7991b07552058bc7412a3b1ef8faa5f6a7c5847090dabeb"
+      },
+      "amd64_pe_sha256": {
+        "handshake_native": "63e5d6fbb31ee8c3237331630a3c9a35c9b41317bc91f4cd864ea76b812a3510",
+        "test_app_host_mount": "6e6b14dfb89f9feae460b8f2167ddde0b62592b9887f11e451b4aa6d0bf08937",
+        "test_layout_persistence": "fecfe5b8a24dc373b9e3542df68bbe6ea9690250d46a96608880d45c2c08c973",
+        "test_navigation_bus": "8f48a6989b2182d794a4942d9ee5489263bf5ce74b5fcea08ee20cd73681e53c",
+        "test_settings_dialog": "e6861912defe10fba0ac265d2e7a3550bdbe6b901abe1715871fc5fbdfe4d55a"
+      }
+    },
+    "transition": {
+      "phase": "mt218-pre-s1-ba7b-long-path-measure",
+      "exit": 1,
+      "first_error": "compile-list left live build processes",
+      "result_sha256": "9687a2629b85c4b460af67ea8ad4e1966fa5246b7dbdc786f3c260d567cca327",
+      "release_sha256": "9ebcc622034cda0599001edf389e7bc166a461370e3b189480d2740f2ae9c00c",
+      "owned_job_active_final": 0,
+      "compiler_census_final": [],
+      "slot_absent": true,
+      "candidate_refresh_executed": false
+    },
+    "finding": "Launcher line 243 combined two immediate drain checks with short-circuit evaluation and retained neither failing observation. The outer cleanup can terminate its own job before reading the eventual zero and empty census. Neither the first result nor whether cleanup terminated an owned job can be recovered. The previous launcher also did not persist launch-time effective Cargo configuration or the CPU sample before this error.",
+    "decision": "Preserve the validated fixed warm export, target and raw compile outputs. Revalidate the five exact existing test binaries with one warm-cache binaries-only Nextest command, then apply the actual 68-path forward refresh and measure in the same fresh owner slot. The selected route captures effective Cargo config, controlled environment and CPU before each command, and adds bounded natural drain with both observations recorded separately. It preserves the launch-time proof required by measurement.json lines 144-147 without re-exporting or clearing the warm target. Line 53 permits a different slot owner after exact identity readback. AC218-9 and runtime remain open until the measured workload and exact private cases are observed."
   }
 }
