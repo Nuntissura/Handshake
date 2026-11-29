@@ -18047,5 +18047,22 @@
     "invariants": "Require exact original session, active protected resource, live matching grant and action/capability, actor and five scope fields, the deterministic CRDT event and projection identities, receipt payload hash and linked typed data. Any bootstrap read must be restricted to the exact pending event, with existing linked read semantics preserved. Preserve record::exists, atomic rollback, ordinary legacy read/create permissions, navigation behavior, historical pins, and unrelated CRDT lease/proposal or ledger routes.",
     "verification": "One source writer. Independently review exact source diff and rollback/inverse, measure the changed catalog with same-engine x64 proof before pin enrollment, then run only the same authenticated G02 denial case on the published candidate with one serialized x64 build on ARM64. Keep R172-19 and the full MT open.",
     "lifecycle_effect": "Authorized remediation only."
+  },
+  "r172_19_ordinary_g02_crdt_document_receipt_scope_base_correction_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "WP-KERNEL-012 Orchestrator",
+    "status": "CORRECT_TRANSCRIBED_SCOPE_BASE",
+    "supersedes_field": "#/r172_19_ordinary_g02_crdt_document_receipt_scope_20261129/product/base",
+    "product": {
+      "branch": "feat/WP-KERNEL-012",
+      "base": "c15951df41da4b51a79e6b61162dfc92dca4e07a",
+      "tree": "75966272d1e6d3a94f7809b9fc0a550a5e6f4296"
+    },
+    "basis": [
+      "git rev-parse --verify HEAD^{commit} and HEAD^{tree} from the assigned worktree",
+      "git ls-remote --exit-code origin refs/heads/feat/WP-KERNEL-012 from the assigned branch",
+      "#/r172_19_ordinary_g02_crdt_event_ledger_red_20261129"
+    ],
+    "effect": "The earlier malformed commit text is superseded. Exact authorized product tree, file scope, invariants and acceptance remain as recorded."
   }
 }
