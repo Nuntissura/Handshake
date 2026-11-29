@@ -17049,5 +17049,78 @@
       "stage-inputs-after.json": "d41704c2cb3dc6f2b1e045f654243f410d2ed80217433bcb88d38b5e2fefd5fd"
     },
     "decision": "An unchanged retry would repeat the observed compiler settings with no established additional commit headroom. Preserve the exact failure, request a specialist and adversarial check of the smallest changed test-only input, and keep product pins frozen until fresh catalog observations exist."
+  },
+  "r172_19_lanecreate_catalog_calibration_less_debug_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with an independent Windows build specialist, adversarial reviewer and runner checker",
+    "status": "ONE_CHANGED_INPUT_PROBE_ADMISSION",
+    "basis": [
+      "#/r172_19_lanecreate_catalog_calibration_admission_20261129",
+      "#/r172_19_lanecreate_catalog_calibration_oom_20261129",
+      "Handshake Codex CX-EXEC-003A and CX-VAL-007"
+    ],
+    "candidate": "fd663fd7a18abe5b18a0bcb5a648b33ccbe39a8d",
+    "tree": "b682ee1cef8acdb9a5409590bbeeb61ff1594565",
+    "attempt_history": [
+      {
+        "ordinal": 1,
+        "phase": "g02-lanecreate-pin-calibration-01",
+        "difference": "Existing line-tables-only profile, exact candidate and one test. Compilation exhausted Windows system commit. Cargo 101 with zero executed cases, zero catalogs and no assertion verdict."
+      },
+      {
+        "ordinal": 2,
+        "phase": "g02-lanecreate-pin-calibration-02",
+        "difference": "One package-scoped Cargo profile override before any test argument separator. Retain same case, x64 compiler, target directory, core dependency profile, locked/offline settings, single build job, and disk guards. Collect system commit and attributed compiler private bytes."
+      }
+    ],
+    "failure_location": "LLVM code generation for the x86_64-pc-windows-msvc handshake_core --test crate while attempting storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog. Windows System event 44095 observed 47,628,288 bytes of commit headroom.",
+    "hypothesis": "Omitting line-table generation for only the selected package will reduce its codegen pressure enough for this one measurement. The size of any memory saving has not been measured.",
+    "decision": "Accept one package-only changed-input probe. An identical retry repeats the root failure. Global profile changes risk replacing cached dependencies and changing build semantics outside this calibration. A standalone cached-engine replay requires exact fresh-bootstrap and production module-order parity and reproduction of both prior full typed catalogs first. Reserve it as a distinct diagnostic option, with the owning G02 proof still required.",
+    "only_cargo_argument_change": [
+      "--config",
+      "profile.test.package.handshake_core.debug=0"
+    ],
+    "references": {
+      "nextest_forwarding": "https://raw.githubusercontent.com/nextest-rs/nextest/cargo-nextest-0.9.146/cargo-nextest/src/cargo_cli.rs",
+      "cargo_named_override": "https://doc.rust-lang.org/cargo/reference/profiles.html",
+      "rustc_codegen": "https://doc.rust-lang.org/rustc/codegen-options/index.html",
+      "windows_system_commit": "https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/how-to-determine-the-appropriate-page-file-size-for-64-bit-versions-of-windows"
+    },
+    "test_entrypoint": {
+      "command": "python -I -B WPV-lanecreate-catalog-measure.py --retry-no-handshake-core-debuginfo",
+      "config_files": [
+        "MT-172.json"
+      ]
+    },
+    "entrypoint_sha256": "d93bf6e36fa2554871d83db6d2ae8fdd502f656097c945d2981b571b744be2d0",
+    "runner": "MT-172/r172-19-navigation-20261128/g02-lanecreate-pin-calibration-02/run-pin-calibration.py",
+    "artifact_sha256": {
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-pin-calibration-02/run-pin-calibration.py": "63121205665919fc6b1eaab17efad5b7fecc6ab0950f02e10d4cca2c03ba2fdb",
+      "MT-172/r172-14-pin-measure-20261128/focused-02/run_stage_measure.py": "5270ee27ff264a7df8849c4a3f0a07fe91375bff71b77968c67588cd37f430fb",
+      "MT-172/pt-arraylen-20261127/run_focused.py": "e57d458f3e76c6a9574ce1c0ea2e3243326cefb65a7659037adc7f0fcd552261",
+      "MT-174/kb-phase02/primary-durable-capture-20261021-01/schema166-b-stack32m-host-profile-01.json": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+      "MT-174/kb-phase02/target/debug/deps/libsurrealdb-576889f801fc2886.rlib": "801e4dc5ad9c0f0a5c2412fa01af674a63a19e8781d4209260b8b6fe1f987f8c"
+    },
+    "nextest": {
+      "version": "0.9.146",
+      "exe_sha256": "124cf1963c7c4c43cfc698e17daf441eb8ab8e160c053d83ebe2d40e82834f4c",
+      "governance_config": "WPV-nextest-core.toml",
+      "governance_config_raw_sha256": "522fb158b73b5501edd4e8ac5c4a8a38fedfbaedadf1c1cb7a0518fbb95fc262"
+    },
+    "case": "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+    "case_count": 1,
+    "target_triple": "x86_64-pc-windows-msvc",
+    "host_architecture": "ARM64 Windows",
+    "rustc_sha256": "cf79cfd77b0a144c56a0a6af6bf10bcdf095a73718cd4bf2b9d4fe2d2cbded55",
+    "slot": {
+      "retained_target": "MT-174/kb-phase02/target",
+      "owner": "r172-19-g02-lanecreate-pin-measure-02",
+      "wait_file": ".build-slot-wait-r172-19-g02-lanecreate-pin-measure-02",
+      "target_stop_bytes": 209000000000,
+      "free_stop_bytes": 15000000000
+    },
+    "readback": "Exact published candidate, filter, package-only override, observed x64 PE identity and original retained Surreal rlib. Wrong-candidate readback exits 2. Readback creates no slot or outputs. An owned inert-process read-only probe exercised telemetry.",
+    "acceptance": "Only verified exact-case live BASE and FINAL INFO followed by the stale-pin assertion can supply pin measurements. Inspect command fingerprint for named x64 test and DEBUG=0 or omitted debug flag, retained Surreal rlib and actual compiled packages, raw hashes and JUnit. Any missing records or incomplete fingerprint require an explicit disposition. Product pins, ordinary G02 and physical x64 acceptance stay open.",
+    "fallback": "A repeated LLVM OOM under the changed package setting ends this compiler approach. Reconstruct both exact published catalogs in a separately reviewed same-engine probe and compare with prior full typed catalogs before any use. A distinct ordinary confirmation stays bound to the enrolled product and proof; no automatic flags or retry."
   }
 }
