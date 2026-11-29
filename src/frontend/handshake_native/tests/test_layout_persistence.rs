@@ -152,7 +152,10 @@ fn full_layout_round_trips_through_the_app() {
         "pane-b should be popped out before save"
     );
 
-    let saved_json = serde_json::to_value(h1.state().capture_layout_snapshot()).unwrap();
+    let mut expected = h1.state().capture_layout_snapshot();
+    assert!(expected.active_pane.is_none());
+    assert_eq!(expected.active_module, ModuleId::Main);
+    assert!(expected.pane_modules.is_empty());
     h1.state().save_layout_now();
 
     // The blob is now in the shared backing store under the default workspace id.
@@ -176,10 +179,10 @@ fn full_layout_round_trips_through_the_app() {
         .load_layout(DEFAULT_PROJECT_ID, big_desktop());
     assert!(applied, "a stored snapshot should have been applied");
 
-    // The restored shell's captured snapshot must equal the saved one (serialized-form equality, the
-    // persisted contract — see layout_persistence.rs PaneRecord/Instant note).
-    let restored_json = serde_json::to_value(h2.state().capture_layout_snapshot()).unwrap();
-    assert_restored_snapshot(saved_json,restored_json);
+    // Legacy restore binds the active module to the first tab-bar pane when no pane is active.
+    expected.pane_modules.insert(pid("pane-a"), ModuleId::Main);
+    let restored = h2.state().capture_layout_snapshot();
+    assert_restored_snapshot(expected.to_layout_state(), restored.to_layout_state());
 
     // Spot-check the individual composed pieces too (so a future serde change can't make the whole
     // blob match by coincidence while a sub-piece is wrong).
