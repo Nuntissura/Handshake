@@ -1413,5 +1413,86 @@
       "runtime/job-retained-handles.jsonl": "5d9c92c8dd3b8a06c88e092718f530b1529a4cd3336cdb60c7f6ecb2753d7d5a"
     },
     "disposition": "Quiet runtime observation passed. The exact baseline is still open at 92/93. MT-218 remains open."
+  },
+  "s1_standalone_motion_source_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), GUI specialist and separate adversarial source readback",
+    "basis": [
+      "#/execution/start_precondition",
+      "#/execution/first_coding_slice",
+      "#/s1_asset_boundary_and_baseline_readback_20261128",
+      "#/pre_s1_measured_candidate_drain_20261129",
+      "#/pre_s1_quiet_reuse_runtime_result_20261129",
+      "MT-200.json#/motion_decision_20261126",
+      "MT-200.json#/motion_first_slice_readback_20261128"
+    ],
+    "source_admission": {
+      "state": "SOURCE_ONLY",
+      "picotask": "S1",
+      "primary_coder": "/root/mt218_s1_motion_coder",
+      "branch": "refs/heads/feat/WP-KERNEL-012",
+      "worktree": "wtc-WP-KERNEL-012",
+      "published_base": "6439be9d7b71f341049f00a10f341f45ede9924e",
+      "published_base_tree": "8f867032dae86d26cf77208859d0f284f632c957",
+      "paths": [
+        "src/frontend/handshake_app_state/Cargo.toml",
+        "src/frontend/handshake_app_state/Cargo.lock",
+        "src/frontend/handshake_app_state/motion/**"
+      ]
+    },
+    "pre_move_evidence": {
+      "measured_binary_base": "ba7b040e9ec9180fc86af27874aa287ac88d493e",
+      "measured_binary_tree": "6307c1d985c4cfb1bcc3c6d224237d8069c97f8d",
+      "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-215/eval-agent/mt218-pre-s1-ba7b-post-prime-measure",
+      "warm_rebuild_elapsed_ns": 246325301400,
+      "observed_amd64_test_binary_relinks": 5,
+      "compile_outer_exit": 125,
+      "compile_slot_reconciled": true,
+      "transition_result_sha256": "18660ad4c381cb6295ff8e5d9fd9df0a56f687dc181d675d410e5602366bf5f4",
+      "count_artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-215/eval-agent/mt218-pre-s1-ba7b-quiet-reuse-runtime",
+      "count_junit_sha256": "da6062437b4c406a7523dbebbe0a10ab705de4bc7d576e5708d1a6775337281c",
+      "counts": {
+        "selected": 93,
+        "passed": 92,
+        "failed": 1,
+        "errors": 0,
+        "skipped": 0
+      },
+      "remaining_existing_failure": {
+        "suite": "handshake-native::test_layout_persistence",
+        "case": "full_layout_round_trips_through_the_app",
+        "scope": "No fixture waiver or test edit is authorized."
+      }
+    },
+    "motion_contract": {
+      "duration_table": "MT-200.json#/motion_decision_20261126/decision/table",
+      "requirements": [
+        "Use an injected monotonic clock and integer-difference sampling.",
+        "Commit the destination immediately and retarget from the currently displayed value.",
+        "Keep the active timeline for a duplicate destination. Reduced motion settles immediately and requests no continuation.",
+        "Request no wake when idle. Keep pure tests for start, interruption, reversal, reduced motion and duplicate input."
+      ],
+      "ownership": "Handshake owns toolkit-free control timing and retarget policy. Kumihimo retains renderer progress and the presentation deadline."
+    },
+    "next_proof": {
+      "order": "Independent source review, then separate owned offline AMD64 builder admission.",
+      "existing_intended_target": "Handshake_Artifacts/WP-KERNEL-012/MT-214/gui-agent/target",
+      "builder_check": "cargo +1.97.1-x86_64-pc-windows-msvc check --offline --locked --tests --manifest-path src/frontend/handshake_app_state/Cargo.toml -j 1",
+      "execution_state": "PENDING_SEPARATE_ADMISSION"
+    },
+    "decision": "Admit only the new standalone S1 workspace root, lock and motion source. The first-proof requirement is to record the warm measurement, relinks and pre-move counts. The recorded evidence now supplies all three, including the existing layout failure. The earlier no-start assessment applied while only compilation evidence was available. The app.rs single-writer release applies only once a slice edits app.rs.",
+    "pending": [
+      "SA218-TESTS all-pass after the moved tests and comparison to the pre-move counts.",
+      "The existing layout-persistence failure and its separate ownership review.",
+      "Physical x64 execution."
+    ],
+    "scope_exclusions": [
+      "Host or app.rs edit or writer release",
+      "Layout fixture change or waiver",
+      "Asset adoption or renderer change",
+      "GPU or desktop launch",
+      "Studio change",
+      "Lifecycle or acceptance verdict change"
+    ]
   }
 }
