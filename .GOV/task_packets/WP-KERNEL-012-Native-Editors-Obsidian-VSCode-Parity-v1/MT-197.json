@@ -1226,5 +1226,41 @@
       "proof_links": 253
     },
     "proof_limit": "Design mapping and evidence links only. Three CKC contracts lack explicit current proof fields (MT-042/043/044); their exact retained evidence links remain. Eight differing literal lifecycle/source status statements preserved. WP012 historical rows and independent design verdict remain open."
+  },
+  "ac197_3_exact_handle_prototype_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and independent private-desktop evaluator",
+    "basis": "#/ac197_3_exact_handle_prototype_admission_20261129",
+    "result": "PRIVATE_OWNERSHIP_CONFIRMED_PROTOTYPE_ESCAPE_RED",
+    "run_ref": "WP-KERNEL-012/MT-197/handpick-focus-exact-handle-eval-20261129/run-01",
+    "digests": {
+      "private-receipt.json": "ea1ef2071874d7d703d3fcf563bcce016ee6d2a933c1b867412bcca0d171e600",
+      "browser-results.json": "acf0f22bcf30f2f8c9ffb4f71d4e91aaff5f6b8cf4aa74e724d32a8660819697",
+      "operator.jsonl": "f72b710f9c00fdefaf23a8f4ba0b79c593a913ebdb9f1e3263a8cc7b0fc75864",
+      "process-ownership.jsonl": "f11d4bb46fac572603cf5b1c3213b3f4237ce44724fffda4b1f73479a9fcd582"
+    },
+    "verified": {
+      "samples": 64,
+      "unresolved_owned_process_samples": 0,
+      "job_lifetime_total": 15,
+      "job_final_active": 0,
+      "job_final_pids": [],
+      "natural": true,
+      "operator_desktop_focus_clipboard_z_order_unchanged": true,
+      "case_records": 13,
+      "planned": 28,
+      "original_800_expected_failures": 2,
+      "successor_800_passed": 7,
+      "successor_800_failed": 1,
+      "browser_exit": 1
+    },
+    "failing_assertion": "shortcut-escape-restores-editor at width 800. Before Escape, the query was adapter, scope documents, editor context present. After Escape, the query was empty and focus stayed in the open dialog. The modal prevented the next click, so remaining cases did not execute.",
+    "diagnosis": "The exact HTML uses input type=search and only dialog cancel, Arrow and Enter handlers for query input. Its behavior is consistent with the browser consuming first Escape to clear the nonempty search input. Modeled composition ended before the failing keypress.",
+    "candidate": {
+      "artifact_ref": "WP-KERNEL-012/MT-197/handpick-escape-20261129/handpick-focus.html",
+      "sha256": "fa4f20933fc2555f96a28278a7c0f6b3f5e5ed5271423b2f1f16fa210a825303",
+      "change": "In the open picker, handle non-composing Escape before native default and close through the existing opener restoration. Keep composing Escape owned by the IME. Pointer dismissal and Tab flow remain covered by prior source and focused browser observations."
+    },
+    "disposition": "The exact process observer is accepted for this proof session. Handpick AC197-3 remains open pending an independent confirmation of the changed Escape path and missing case records. No browser retry was taken and no native behavior is credited."
   }
 }

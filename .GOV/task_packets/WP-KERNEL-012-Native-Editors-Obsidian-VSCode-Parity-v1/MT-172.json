@@ -16966,5 +16966,43 @@
       "reviewer": "/root/r172_lanecreate_codecheck"
     },
     "proof_order": "One same-branch source writer. After independent diff review, scope the changed schema proof and exact G02 navigation behavior first using the serialized Windows x64 build on ARM. Measured catalog pins and migration checks before wider validation. Physical x64 remains pending."
+  },
+  "r172_19_lanecreate_catalog_calibration_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and separate schema developer and independent source reviewer",
+    "basis": [
+      "#/r172_19_operator_approved_lanecreate_scope_20261129",
+      "#/r172_19_runcreate_catalog_calibration_admission_20261129"
+    ],
+    "candidate": "fd663fd7a18abe5b18a0bcb5a648b33ccbe39a8d",
+    "tree": "b682ee1cef8acdb9a5409590bbeeb61ff1594565",
+    "parent": "7ce0891ad40bada686763e2777c5cbfe10b211cf",
+    "evaluator": "/root/r172_lanecreate_pin_eval",
+    "source_readback": "Exactly four files. Three new purpose-specific functions and four LaneCreate-only table policy branches. Independently reconstructed both preceding SQL files by removing the exact inverse fragments/new declarations and verified generated LF source digest. Retained predicate, RunCreate and original parent Run read path. The exact G02 case does not establish existing-run enrollment.",
+    "test_entrypoint": {
+      "command": "python -I -B WPV-lanecreate-catalog-measure.py",
+      "config_files": [
+        "MT-172.json"
+      ]
+    },
+    "entrypoint_sha256": "0cb35465e0fb38cbf858876b81b5638d9f82c3a91b730f7687df631df18e9da7",
+    "runner": "MT-172/r172-19-navigation-20261128/g02-lanecreate-pin-calibration-01/run-pin-calibration.py",
+    "artifact_sha256": {
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-pin-calibration-01/run-pin-calibration.py": "747c0a400d164ea7af11e0f842291a7bbac85e6f13cf532e0e928b01bf1ad9b5",
+      "MT-172/r172-14-pin-measure-20261128/focused-02/run_stage_measure.py": "5270ee27ff264a7df8849c4a3f0a07fe91375bff71b77968c67588cd37f430fb",
+      "MT-172/pt-arraylen-20261127/run_focused.py": "e57d458f3e76c6a9574ce1c0ea2e3243326cefb65a7659037adc7f0fcd552261"
+    },
+    "case": "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+    "case_count": 1,
+    "slot": {
+      "retained_target": "MT-174/kb-phase02/target",
+      "owner": "r172-19-g02-lanecreate-pin-measure-01",
+      "wait_file": ".build-slot-wait-r172-19-g02-lanecreate-pin-measure-01",
+      "target_stop_bytes": 209000000000,
+      "free_stop_bytes": 15000000000
+    },
+    "windows": "x64 Windows MSVC Rust 1.97.1 on ARM64; offline locked one job; no product runtime G02 or physical host proof.",
+    "preflight": "Published candidate and direct GitHub SHA matched; product only `.gameplan-active`; named Cargo/rustc census empty; no slot or waiter; free bytes 81906651136. Bound plan declares only before_merge expensive action. The exploratory formal before_round query reported missing or stale confirmations on this new SHA; this one-case catalog measurement is not a WP validator round or merge and inherits the previously approved calibration proof path. Keep validator and integration preparation intact.",
+    "interpretation": "The existing INFO pins are intentionally unchanged until exact new engine measurement. Only both live BASE and FINAL catalog records followed by the expected stale-pin assertion may supply calibration values. BASE declaration count expected 37 and production 92 from static review. Do not change test assertions or infer new digests. Exact ordinary G02 on independently re-pinned candidate follows, with focused migration checks; no broad validation."
   }
 }
