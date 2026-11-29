@@ -23047,5 +23047,36 @@
       "DISK_PERIOD": 15,
       "LIVE_PERIOD": 1.5
     }
+  },
+  "r172_16_crash_safety_exact_owned_helper_retirement_scope_20261129": {
+    "status": "EXACT_OWNED_LINK_HELPER_RETIREMENT_ADMITTED",
+    "basis": "#/r172_16_crash_safety_link_admission_20261129",
+    "candidate": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "link_result_sha256": "f14c9f19f3b7c062db52e338e5220871d9c913e6f0674beba70839ad7bdb3857",
+    "drain_sha256": "f9afd60267d723e33022c763b2f77d6a4e30715d6e806a5a1f31e99df10c0c15",
+    "pid": 25148,
+    "creation_filetime": 134404644723621363,
+    "image_path": "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\vctip.exe",
+    "image_sha256": "be08fd6799ee1e8b70961a631408718350bc4261a87db9d26d9230ccd46a27bf",
+    "parent_pid_seen_live": 48688,
+    "live_argv_text_utf8_sha256": "f03aa3befbda9e000ada0313ef616243e132a512804a0c9330f6e4094baff2c9",
+    "owned_slot_marker": "mt172-r172-16-crash-safety-link-01 2026-11-29T21:54:46.423729+00:00 runner_pid=58564",
+    "proof": {
+      "path": "MT-172/r172-16-crash-safety-link-01/retained-vctip-observation.jsonl",
+      "sha256": "16432479f89ea2c5139f10559419ff33d289f82916d3a55d99a900e326c61b01"
+    },
+    "authority": "Operator statement granting and waiving session approvals, HSK global process ownership rule, CX-SAFE-001, CX-HOST-001 and the WP handoff's exact owned process boundary. Separate post-run recovery of our own sole toolchain descendant following successful compilation and bounded unsuccessful natural drain.",
+    "review": "Original link evaluator, Windows process specialist, independent adversarial reviewer and Orchestrator verified the original sole-member census, same live generation, Microsoft-signed MSVC uploader image, parent and start window, and a fresh absence of compiler children. The raw wrapper remains INCOMPLETE. The separate handler does not alter the root-only stop guard of that completed wrapper.",
+    "allowed_action": "If still live after the same-handle wait and host-required owned diagnostic dump and stack walk, the original named link executor may retire exactly this matched uploader by a freshly retained reverified process handle. One attempt. A natural terminal signal takes precedence.",
+    "preconditions": [
+      "Preserve the raw link result and drain, verified command and PE hashes, and exact slot marker.",
+      "Verify the same live PID, creation FILETIME, image path and digest, signed toolchain, and current ownership census immediately on the retained target handle. Leave any changed or unclassified process alone.",
+      "Record the host-required minimum local dump and stack walk of the exact uploader before a stop. Record their path and hash, keeping raw memory and stacks in the local artifact phase.",
+      "The compile and original runner must have exited. The unchanged slot still belongs to the original run. Freshly verify no compiler, waiter, or descendant of the exact uploader."
+    ],
+    "closure": "Verify a terminal signal and exit on the exact retained process object. Then recheck and release only the exact owned slot, preserve the original non-natural result and write a separate recovery receipt. The current PE remains ineligible for replay until that independent record is published."
   }
 }
