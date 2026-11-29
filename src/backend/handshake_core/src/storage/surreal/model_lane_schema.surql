@@ -2540,16 +2540,75 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_dependency_access($row: obje
                     AND fn::wp012_context_coordination_fence($source, 'lane', IF $wp012_original_purpose = 'consume' { $record.downstream_lane_id } ELSE { $record.inner.from_lane_id })));
     })) > 0;
 };
+DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_key($row: object, $kind: string, $identity: string) {
+    RETURN crypto::sha256(array::join(['handshake.model-lane.authority.v1', $kind, $identity,
+        $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
+        $row.access_space_id, $row.workspace_id], '\u0000'));
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_operation($row: object, $operation: object) {
+    IF !fn::mt109_live_session() OR $operation.purpose NOT IN ['crdt_update', 'crdt_snapshot']
+        OR $operation.subject_kind != 'rich_document' OR $operation.action != 'update'
+        OR !type::is_string($operation.subject_id) OR string::trim($operation.subject_id) = ''
+        OR !type::is_string($operation.capability) OR string::trim($operation.capability) = ''
+        OR $operation.workspace_id != $row.workspace_id OR $operation.session_id != record::id($auth.id)
+        OR $row.owner_account_id != record::id($auth.account_id) OR $row.actor_principal_id != record::id($auth.principal_id)
+        OR $row.authenticated_session_id != record::id($auth.id) OR $row.access_space_id != record::id($auth.access_space_id)
+        OR !type::is_string($operation.resource_id) OR !type::is_string($operation.grant_id) { RETURN false; };
+    LET $resource = type::record('protected_resources', $operation.resource_id);
+    LET $grant = type::record('resource_grants', $operation.grant_id);
+    RETURN fn::wp012_model_lane_resource_domain($resource, $row.workspace_id, 'rich_document', $operation.subject_id) != NONE
+        AND fn::wp012_model_lane_original_grant($resource, $grant, $operation.capability, $operation.action);
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_receipt($row: object, $write: bool, $operation: object) {
+    IF !fn::wp012_model_lane_crdt_document_operation($row, $operation)
+        OR $row.source_component != 'model_lane_crdt' OR $row.aggregate_type != 'knowledge_crdt_document'
+        OR $row.event_type NOT IN ['KNOWLEDGE_CRDT_UPDATE_RECORDED', 'KNOWLEDGE_CRDT_SNAPSHOT_RECORDED']
+        OR $row.payload.document_id != $operation.subject_id
+        OR !type::is_string($row.payload.crdt_document_id) OR string::trim($row.payload.crdt_document_id) = ''
+        OR $row.aggregate_id != $row.payload.crdt_document_id
+        OR $row.authority_session_id != $auth.id OR $row.wsids != [$row.workspace_id]
+        OR $row.event_version != 'kernel_event_v1' OR $row.event_id != record::id($row.id)
+        OR !type::is_string($row.idempotency_key) OR string::trim($row.idempotency_key) = ''
+        OR !type::is_string($row.kernel_task_run_id) OR string::trim($row.kernel_task_run_id) = ''
+        OR !type::is_string($row.session_run_id) OR string::trim($row.session_run_id) = ''
+        OR !type::is_string($row.actor_id) OR string::trim($row.actor_id) = ''
+        OR $row.actor_kind NOT IN ['operator', 'model_adapter', 'validation_runner', 'system']
+        OR crypto::sha256(encoding::json::encode($row.payload)) != $row.payload_hash { RETURN false; };
+    LET $digest = crypto::sha256(array::join(['crdt-event', $row.owner_account_id, $row.actor_principal_id,
+        $row.authenticated_session_id, $row.access_space_id, $row.workspace_id, $row.event_type, $row.idempotency_key], '\n'));
+    IF $row.event_id != 'crdt_evt_' + $digest { RETURN false; };
+    LET $snapshot = $row.event_type = 'KNOWLEDGE_CRDT_SNAPSHOT_RECORDED';
+    IF !$snapshot AND $row.payload.actor_id != $row.actor_id { RETURN false; };
+    LET $kind = IF $snapshot { 'crdt_snapshot' } ELSE { 'crdt_update' };
+    LET $identity = IF $snapshot { $row.payload.snapshot_id } ELSE { $row.payload.update_id };
+    IF !type::is_string($identity) OR string::trim($identity) = '' { RETURN false; };
+    LET $pending = $row.event_id = $operation.pending_event_id AND $operation.purpose = $kind
+        AND $row.authority_resource_id = type::record('protected_resources', $operation.resource_id)
+        AND $row.authority_grant_id = type::record('resource_grants', $operation.grant_id)
+        AND $row.authority_action = $operation.action AND $row.authority_capability_id = $operation.capability;
+    IF $write OR $pending { RETURN $pending; };
+    LET $key = fn::wp012_model_lane_crdt_document_key($row, $kind, $identity);
+    LET $table = IF $snapshot { 'kernel_crdt_snapshots' } ELSE { 'kernel_crdt_updates' };
+    LET $source = (SELECT * FROM ONLY type::record($table, $key));
+    RETURN $source != NONE AND $source.event_ledger_event_id = $row.id
+        AND fn::wp012_model_lane_crdt_document_identity($source, $snapshot);
+};
+
 -- Pure canonical row/receipt identity; operation authorization remains in the access gate.
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_identity($row: object, $snapshot: bool) {
     IF $row.storage_authority != 'embedded_surrealdb'
         OR !type::is_string($row.crdt_document_id) OR string::trim($row.crdt_document_id) = '' { RETURN false; };
     LET $kind = IF $snapshot { 'crdt_snapshot' } ELSE { 'crdt_update' };
     LET $identity = IF $snapshot { $row.snapshot_id } ELSE { $row.update_id };
-    LET $key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', $kind, $identity,
-        $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
-        $row.access_space_id, $row.workspace_id], '\u0000'));
+    IF !type::is_string($identity) OR string::trim($identity) = ''
+        OR $row.actor_kind NOT IN ['operator', 'local_model', 'cloud_model', 'validator', 'system']
+        OR !string::starts_with($row.actor_id, $row.actor_kind + ':') { RETURN false; };
+    LET $key = fn::wp012_model_lane_crdt_document_key($row, $kind, $identity);
     IF record::id($row.id) != $key { RETURN false; };
+    LET $ledger_actor_kind = IF $row.actor_kind IN ['local_model', 'cloud_model'] { 'model_adapter' }
+        ELSE IF $row.actor_kind = 'validator' { 'validation_runner' } ELSE { $row.actor_kind };
     LET $ledger = $row.event_ledger_event_id;
     RETURN $ledger != NONE AND $ledger.source_component = 'model_lane_crdt'
         AND $ledger.aggregate_type = 'knowledge_crdt_document' AND $ledger.aggregate_id = $row.crdt_document_id
@@ -2558,15 +2617,31 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_identity($row: obje
         AND $ledger.authenticated_session_id = $row.authenticated_session_id
         AND $ledger.access_space_id = $row.access_space_id AND $ledger.workspace_id = $row.workspace_id
         AND $ledger.payload.document_id = $row.document_id AND $ledger.actor_id = $row.actor_id
-        AND $ledger.actor_kind = $row.actor_kind
+        AND $ledger.actor_kind = $ledger_actor_kind
         AND $ledger.payload.crdt_document_id = $row.crdt_document_id
         AND $row.event_ledger_stream_id = string::concat('knowledge-crdt:', $row.crdt_document_id)
         AND (($snapshot AND $ledger.payload.snapshot_id = $row.snapshot_id
                 AND $ledger.payload.snapshot_sha256 = $row.snapshot_sha256
-                AND $ledger.payload.covered_update_seq = $row.covered_update_seq)
+                AND $ledger.payload.covered_update_seq = $row.covered_update_seq
+                AND $ledger.payload.state_vector = $row.state_vector)
             OR (!$snapshot AND $ledger.payload.update_id = $row.update_id
-                AND $ledger.payload.update_sha256 = $row.update_sha256 AND $ledger.payload.update_seq = $row.update_seq));
+                AND $ledger.payload.update_sha256 = $row.update_sha256 AND $ledger.payload.update_seq = $row.update_seq
+                AND $ledger.payload.actor_id = $row.actor_id
+                AND $ledger.payload.state_vector_before = $row.state_vector_before
+                AND $ledger.payload.state_vector_after = $row.state_vector_after));
 };
+DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_projection($row: object, $write: bool, $snapshot: bool, $operation: object) {
+    LET $schema = IF $snapshot { 'hsk.kernel.crdt_snapshot_record@1' } ELSE { 'hsk.kernel.crdt_update_record@1' };
+    IF $row.schema_id != $schema OR $row.document_id != $operation.subject_id
+        OR !fn::wp012_model_lane_crdt_document_operation($row, $operation)
+        OR !fn::wp012_model_lane_crdt_document_identity($row, $snapshot) { RETURN false; };
+    IF !$write { RETURN true; };
+    LET $kind = IF $snapshot { 'crdt_snapshot' } ELSE { 'crdt_update' };
+    IF $operation.purpose != $kind OR record::id($row.event_ledger_event_id) != $operation.pending_event_id { RETURN false; };
+    LET $ledger = (SELECT * FROM ONLY $row.event_ledger_event_id);
+    RETURN $ledger != NONE AND fn::wp012_model_lane_crdt_document_receipt($ledger, true, $operation);
+};
+
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_access($row: object, $write: bool, $snapshot: bool) {
     IF !$write AND $wp012_original_purpose = 'navigation_read' {
         RETURN fn::wp012_model_lane_navigation_crdt_dependency($row, IF $snapshot { 'snapshot' } ELSE { 'update' });
@@ -2582,12 +2657,20 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_access($row: object
     RETURN fn::wp012_model_lane_crdt_document_identity($row, $snapshot);
 };
 DEFINE TABLE OVERWRITE kernel_crdt_updates SCHEMAFULL
-    PERMISSIONS FOR select WHERE fn::mt120_document_access(document_id, workspace_id, 'read', 'fs.read') OR fn::wp012_model_lane_crdt_document_access($this, false, false)
-    FOR create WHERE (fn::mt120_document_access(document_id, workspace_id, 'update', 'fs.write') AND event_ledger_event_id.authority_session_id = $auth.id AND event_ledger_event_id.wsids = [workspace_id]) OR fn::wp012_model_lane_crdt_document_access($this, true, false)
+    PERMISSIONS FOR select WHERE IF $wp012_original_purpose IN ['crdt_update', 'crdt_snapshot'] {
+        fn::wp012_model_lane_crdt_document_projection($this, false, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant, pending_event_id: $event.event_id })
+    } ELSE { fn::mt120_document_access(document_id, workspace_id, 'read', 'fs.read') OR fn::wp012_model_lane_crdt_document_access($this, false, false) }
+    FOR create WHERE IF $wp012_original_purpose IN ['crdt_update', 'crdt_snapshot'] {
+        fn::wp012_model_lane_crdt_document_projection($this, true, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant, pending_event_id: $event.event_id })
+    } ELSE { (fn::mt120_document_access(document_id, workspace_id, 'update', 'fs.write') AND event_ledger_event_id.authority_session_id = $auth.id AND event_ledger_event_id.wsids = [workspace_id]) OR fn::wp012_model_lane_crdt_document_access($this, true, false) }
     FOR update NONE FOR delete WHERE fn::mt109_has_workspace_access(workspace_id, 'delete', 'fs.write') AND owner_account_id = NONE;
 DEFINE TABLE OVERWRITE kernel_crdt_snapshots SCHEMAFULL
-    PERMISSIONS FOR select WHERE fn::wp012_model_lane_crdt_document_access($this, false, true)
-    FOR create WHERE fn::wp012_model_lane_crdt_document_access($this, true, true)
+    PERMISSIONS FOR select WHERE IF $wp012_original_purpose IN ['crdt_update', 'crdt_snapshot'] {
+        fn::wp012_model_lane_crdt_document_projection($this, false, true, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant, pending_event_id: $event.event_id })
+    } ELSE { fn::wp012_model_lane_crdt_document_access($this, false, true) }
+    FOR create WHERE IF $wp012_original_purpose IN ['crdt_update', 'crdt_snapshot'] {
+        fn::wp012_model_lane_crdt_document_projection($this, true, true, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant, pending_event_id: $event.event_id })
+    } ELSE { fn::wp012_model_lane_crdt_document_access($this, true, true) }
     FOR update, delete NONE;
 
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_lease_subject($row: object) {

@@ -202,6 +202,10 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
     (
         KERNEL_LEDGER_TABLE_HEADER,
         Inverse::Fragments(&[
+            (r#"IF aggregate_type = 'knowledge_crdt_document' AND source_component = 'model_lane_crdt' AND event_type IN ['KNOWLEDGE_CRDT_UPDATE_RECORDED', 'KNOWLEDGE_CRDT_SNAPSHOT_RECORDED'] AND $wp012_original_purpose IN ['crdt_update', 'crdt_snapshot'] { fn::wp012_model_lane_crdt_document_receipt($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant, pending_event_id: $event.event_id }) } ELSE "#, r#""#),
+            (r#"aggregate_type = 'knowledge_crdt_document' AND source_component = 'model_lane_crdt' AND event_type IN ['KNOWLEDGE_CRDT_UPDATE_RECORDED', 'KNOWLEDGE_CRDT_SNAPSHOT_RECORDED'] AND $wp012_original_purpose IN ['crdt_update', 'crdt_snapshot'] {
+                    fn::wp012_model_lane_crdt_document_receipt($this, true, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant, pending_event_id: $event.event_id })
+                } ELSE IF "#, r#""#),
             (r#"IF aggregate_type = 'lane' AND source_component = 'model_lane' AND event_type = 'MODEL_LANE_AUTHORITY_RECORDED' AND $wp012_original_purpose = 'lane_create' { fn::wp012_model_lane_lane_create_receipt($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }) } ELSE "#, r#""#),
             (r#"= 'lane' AND source_component = 'model_lane' AND event_type = 'MODEL_LANE_AUTHORITY_RECORDED' AND $wp012_original_purpose = 'lane_create' {
                     fn::wp012_model_lane_lane_create_receipt($this, true, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant })
@@ -347,6 +351,53 @@ const USER_MANUAL_DECLARATIONS: &[(&str, Inverse)] = &[
 ];
 
 const MODEL_LANE_DECLARATIONS: &[(&str, Inverse)] = &[
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_key(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_operation(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_receipt(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_projection(", Inverse::Added),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_identity(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_identity($row: object, $snapshot: bool) {
+    IF $row.storage_authority != 'embedded_surrealdb'
+        OR !type::is_string($row.crdt_document_id) OR string::trim($row.crdt_document_id) = '' { RETURN false; };
+    LET $kind = IF $snapshot { 'crdt_snapshot' } ELSE { 'crdt_update' };
+    LET $identity = IF $snapshot { $row.snapshot_id } ELSE { $row.update_id };
+    LET $key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', $kind, $identity,
+        $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
+        $row.access_space_id, $row.workspace_id], '\u0000'));
+    IF record::id($row.id) != $key { RETURN false; };
+    LET $ledger = $row.event_ledger_event_id;
+    RETURN $ledger != NONE AND $ledger.source_component = 'model_lane_crdt'
+        AND $ledger.aggregate_type = 'knowledge_crdt_document' AND $ledger.aggregate_id = $row.crdt_document_id
+        AND $ledger.event_type = IF $snapshot { 'KNOWLEDGE_CRDT_SNAPSHOT_RECORDED' } ELSE { 'KNOWLEDGE_CRDT_UPDATE_RECORDED' }
+        AND $ledger.owner_account_id = $row.owner_account_id AND $ledger.actor_principal_id = $row.actor_principal_id
+        AND $ledger.authenticated_session_id = $row.authenticated_session_id
+        AND $ledger.access_space_id = $row.access_space_id AND $ledger.workspace_id = $row.workspace_id
+        AND $ledger.payload.document_id = $row.document_id AND $ledger.actor_id = $row.actor_id
+        AND $ledger.actor_kind = $row.actor_kind
+        AND $ledger.payload.crdt_document_id = $row.crdt_document_id
+        AND $row.event_ledger_stream_id = string::concat('knowledge-crdt:', $row.crdt_document_id)
+        AND (($snapshot AND $ledger.payload.snapshot_id = $row.snapshot_id
+                AND $ledger.payload.snapshot_sha256 = $row.snapshot_sha256
+                AND $ledger.payload.covered_update_seq = $row.covered_update_seq)
+            OR (!$snapshot AND $ledger.payload.update_id = $row.update_id
+                AND $ledger.payload.update_sha256 = $row.update_sha256 AND $ledger.payload.update_seq = $row.update_seq));
+};"#),
+    ),
+    (
+        "DEFINE TABLE OVERWRITE kernel_crdt_updates ",
+        Inverse::Previous(r#"DEFINE TABLE OVERWRITE kernel_crdt_updates SCHEMAFULL
+    PERMISSIONS FOR select WHERE fn::mt120_document_access(document_id, workspace_id, 'read', 'fs.read') OR fn::wp012_model_lane_crdt_document_access($this, false, false)
+    FOR create WHERE (fn::mt120_document_access(document_id, workspace_id, 'update', 'fs.write') AND event_ledger_event_id.authority_session_id = $auth.id AND event_ledger_event_id.wsids = [workspace_id]) OR fn::wp012_model_lane_crdt_document_access($this, true, false)
+    FOR update NONE FOR delete WHERE fn::mt109_has_workspace_access(workspace_id, 'delete', 'fs.write') AND owner_account_id = NONE;"#),
+    ),
+    (
+        "DEFINE TABLE OVERWRITE kernel_crdt_snapshots ",
+        Inverse::Previous(r#"DEFINE TABLE OVERWRITE kernel_crdt_snapshots SCHEMAFULL
+    PERMISSIONS FOR select WHERE fn::wp012_model_lane_crdt_document_access($this, false, true)
+    FOR create WHERE fn::wp012_model_lane_crdt_document_access($this, true, true)
+    FOR update, delete NONE;"#),
+    ),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_access(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_projection(", Inverse::Added),
