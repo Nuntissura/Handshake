@@ -3390,11 +3390,19 @@ fn canonical_upgrade_spans(source: &str, headers: &[&str]) -> BTreeMap<usize, us
 }
 
 fn pre_argus_current_upgrade_statements(production: bool) -> String {
+    const LEDGER_HEADER: &str = "DEFINE TABLE OVERWRITE kernel_event_ledger ";
     let required_argus = canonical_upgrade_spans(SCHEMA, &[
-        "DEFINE TABLE OVERWRITE kernel_event_ledger ",
+        LEDGER_HEADER,
         "DEFINE FUNCTION OVERWRITE fn::mt109_ledger_receipt(",
     ]);
     assert_eq!(required_argus.len(), 2, "Argus requires its exact two canonical identities");
+    let ledger_statement = required_argus
+        .iter()
+        .find_map(|(&start, &end)| {
+            let statement = &SCHEMA[start..end];
+            statement.starts_with(LEDGER_HEADER).then_some(statement)
+        })
+        .expect("Argus requires the complete canonical ledger declaration");
     let mut source_sets = vec![(SCHEMA, PRE_ARGUS_CURRENT_BASE_HEADERS)];
     if production {
         source_sets.push((include_str!("model_lane_schema.surql"), PRE_ARGUS_CURRENT_MODEL_LANE_HEADERS));
@@ -3410,8 +3418,22 @@ fn pre_argus_current_upgrade_statements(production: bool) -> String {
         for (start, end) in spans { result.push_str(&source[start..end]); result.push('\n'); count += 1; }
     }
     assert_eq!(count, if production { 236 } else { 89 });
-    result.push_str(&member_enrollment_upgrade_statements());
-    result.push_str(&revision166::upgrade_statements(production));
+    for continuation in [
+        member_enrollment_upgrade_statements(),
+        revision166::upgrade_statements(production),
+    ] {
+        let (before, after) = continuation
+            .split_once(ledger_statement)
+            .expect("Argus continuation repeats the canonical ledger declaration");
+        assert!(
+            (before.is_empty() || before.ends_with('\n'))
+                && after.starts_with('\n')
+                && !after.contains(ledger_statement),
+            "Argus continuation must contain one complete canonical ledger declaration",
+        );
+        result.push_str(before);
+        result.push_str(after);
+    }
     result
 }
 
