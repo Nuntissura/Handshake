@@ -2276,11 +2276,41 @@ mod tests {
 
     #[test]
     fn palmistry_supervisor_is_lifetime_scoped_and_never_retains_plaintext_http_body() {
-        let source = include_str!("internal_diagnostics.rs");
-        assert!(source.contains("pub async fn maintain_palmistry"));
-        assert!(source.contains("loop {"));
-        assert!(!source.contains("launch_palmistry_with_retry"));
-        assert!(!source.contains("let body = response.bytes().await"));
+        let source = include_str!("internal_diagnostics.rs").replace("\r\n", "\n");
+        let (production, tests) = source
+            .split_once("\n#[cfg(test)]\nmod tests {\n")
+            .expect("the diagnostics test module must have its own source boundary");
+        let (_, after_tests) = tests
+            .split_once("\n}")
+            .expect("the diagnostics test module must have a closing brace");
+        assert!(
+            after_tests.trim().is_empty(),
+            "the diagnostics test module must be terminal"
+        );
+
+        let method = |signature: &str| {
+            production
+                .split_once(signature)
+                .and_then(|(_, tail)| tail.split_once("\n    }\n"))
+                .map(|(body, _)| body)
+                .expect("the diagnostics method must have its own source boundary")
+        };
+        let supervisor = method("\n    pub async fn maintain_palmistry(");
+        assert!(supervisor.contains(
+            "loop {\n            if self.shared.stop_sampler.load(Ordering::Acquire) {\n                return;\n            }"
+        ));
+        assert!(supervisor.contains("self.launch_palmistry(backend_base_url).await"));
+        assert!(supervisor.contains("tokio::time::sleep(delay).await"));
+
+        let launch = method("\n    pub async fn launch_palmistry(");
+        assert!(launch.contains("let mut body = Zeroizing::new("));
+        assert!(launch.contains("response.chunk().await"));
+        assert!(launch.contains("body.len().saturating_add(chunk.len()) > MAX_LAUNCH_RESPONSE_BYTES"));
+        assert!(launch.contains(
+            "open_transport_signing_secret(\n            &receipt.argus_signing_secret_envelope,"
+        ));
+        assert!(!production.contains("launch_palmistry_with_retry"));
+        assert!(!production.contains("let body = response.bytes().await"));
     }
 
     #[test]

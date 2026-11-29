@@ -76,29 +76,37 @@ fn assert_no_local_artifact_dir() {
 #[test]
 fn main_launches_palmistry_before_run_native() {
     let main_code = code_only(MAIN_RS);
+    let (_, main_code) = main_code
+        .split_once("\nfn main()")
+        .expect("main.rs must define the native entry point");
+    let ring_create_idx = main_code
+        .find("let writer = handshake_diag_ring::ring::DiagRingWriterV2::create(")
+        .expect("AC-014-1 requires main to create the diagnostics ring");
+    let ring_install_idx = main_code
+        .find("diagnostics::recorder::install_v2(writer)")
+        .expect("AC-014-1 requires main to install the ring writer");
+    let session_handoff_idx = main_code
+        .find("diagnostics::set_preinstalled_diag_session(session.clone())")
+        .expect("AC-014-1 requires main to hand off the diagnostics session");
     let launch_idx = main_code
-        .find("launch_palmistry_or_degrade")
-        .expect("AC-014-1: main.rs must call the Palmistry launcher");
+        .find("diagnostics::palmistry_launch::launch_palmistry_signed_at(")
+        .expect("AC-014-1 requires the signed Palmistry launch");
     let run_idx = main_code
-        .find("eframe::run_native")
+        .find("eframe::run_native(")
         .expect("main.rs must call eframe::run_native");
     assert!(
-        launch_idx < run_idx,
-        "AC-014-1: the Palmistry launch MUST be wired BEFORE eframe::run_native (so the watcher is up \
-         before the app can freeze, and so the source-scan order proves the wiring)"
+        ring_create_idx < ring_install_idx
+            && ring_install_idx < session_handoff_idx
+            && session_handoff_idx < launch_idx
+            && launch_idx < run_idx,
+        "AC-014-1 requires ring creation, recorder install, session handoff and signed launch in that order before eframe::run_native"
     );
-    // The ring is created in main() (so the kittest suite that builds HandshakeApp::new never spawns a
-    // child) and reused by HandshakeApp::new via the preinstalled-session slot.
+    let watcher_handoff_idx = main_code
+        .find("if let Some(handle) = palmistry {\n                app.set_palmistry_handle(handle);")
+        .expect("AC-014-4 requires the running shell to own the Palmistry handle");
     assert!(
-        MAIN_RS.contains("create_and_install_diag_ring")
-            && MAIN_RS.contains("set_preinstalled_diag_session"),
-        "AC-014-1: main() must create+install the ring and hand it to HandshakeApp via the preinstalled \
-         slot (so new() does not create a second ring and the kittest suite never spawns palmistry)"
-    );
-    // The clean-shutdown path: HandshakeApp owns the handle (set_palmistry_handle) and sends Shutdown.
-    assert!(
-        MAIN_RS.contains("set_palmistry_handle"),
-        "AC-014-4: the running shell must own the PalmistryHandle so on_exit sends Shutdown"
+        run_idx < watcher_handoff_idx,
+        "AC-014-4 requires transferring the handle to the shell so on_exit sends Shutdown"
     );
 }
 

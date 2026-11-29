@@ -233,12 +233,15 @@ fn main_arms_the_crash_client_after_palmistry_launch() {
             .join("\n")
     };
     let main_code = code_only(main_src);
+    let (_, main_code) = main_code
+        .split_once("\nfn main()")
+        .expect("main.rs must define the native entry point");
     let launcher_code = code_only(launcher_src);
 
     // The launcher derives the crash socket and the handle exposes it.
     assert!(
         launcher_code.contains("crash_socket_path(control_socket)"),
-        "launch_palmistry_at must DERIVE the crash socket from the control socket (the launcher-side \
+        "the shared launcher must derive the crash socket from the control socket (the launcher-side \
          half of the §6.13.6 rendezvous)"
     );
     assert!(
@@ -248,17 +251,13 @@ fn main_arms_the_crash_client_after_palmistry_launch() {
 
     // main() arms the client AFTER the launch (late-connect: the crash server must exist first).
     let launch_idx = main_code
-        .find("launch_palmistry_or_degrade")
-        .expect("main.rs must call the Palmistry launcher");
-    // The CALL SITE, not the `fn arm_crash_client_late(...)` definition: main.rs legitimately defines
-    // the helper ABOVE `main()` (file order), so a naive `find` would match the definition and assert
-    // against source positions that say nothing about the runtime call order. Skip any occurrence whose
-    // preceding code token is `fn`.
+        .find("diagnostics::palmistry_launch::launch_palmistry_signed_at(")
+        .expect("main.rs must call the signed Palmistry launcher");
     let arm_idx = main_code
-        .match_indices("arm_crash_client_late(")
-        .map(|(i, _)| i)
-        .find(|&i| !main_code[..i].trim_end().ends_with("fn"))
-        .expect("main.rs must CALL arm_crash_client_late (the §6.13.6 late-connect step)");
+        .find(
+            "if let Some(handle) = &palmistry {\n        arm_crash_client_late(handle.crash_socket());",
+        )
+        .expect("main.rs must arm the crash client with the launched handle's crash socket");
     assert!(
         arm_idx > launch_idx,
         "the crash client must arm AFTER the Palmistry launch (the crash server binds the derived \
@@ -266,7 +265,7 @@ fn main_arms_the_crash_client_after_palmistry_launch() {
     );
     // And the arm happens BEFORE the event loop starts (a crash during the session is covered).
     let run_native_idx = main_code
-        .find("eframe::run_native")
+        .find("eframe::run_native(")
         .expect("main.rs must call eframe::run_native");
     assert!(
         arm_idx < run_native_idx,
