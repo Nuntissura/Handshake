@@ -1286,5 +1286,54 @@
       "slot-release-by-owner.json": "0675bca72489fcc0d22e0458352cfb43d1ce6a7d9684ba819e8e58907b41a0af"
     },
     "decision": "Keep the strict quiet requirement, original failed attempt and retained measured binary hashes. Retire the exact slot on the independently verified desktop-object and process absence. Next runtime attempt needs an exact current admission, stable prelaunch private/quiet readback and teardown attestation even on audit abort. Check the allowed proof-reuse inputs before reusing the measured executables if the live branch advances. MT-172 takes priority after Operator's exact scope approval."
+  },
+  "pre_s1_quiet_reuse_runtime_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), independent GUI and adversarial closure readback, and retired desktop review",
+    "basis": [
+      "#/pre_s1_private_audit_abort_and_retirement_20261129",
+      "#/pre_s1_recovered_metadata_and_runtime_admission_20261129"
+    ],
+    "compiled_source": {
+      "commit": "ba7b040e9ec9180fc86af27874aa287ac88d493e",
+      "tree": "6307c1d985c4cfb1bcc3c6d224237d8069c97f8d"
+    },
+    "current_live": {
+      "commit": "45e7375fd27466901bf78656ead208e49609dc26",
+      "tree": "d521d3dba3a85b152ee8203aa2211ac8c5b717af"
+    },
+    "live_changed_paths": [
+      "src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs"
+    ],
+    "dependency_readback": {
+      "reachable_crates": 629,
+      "unchanged_local_package_trees": 15,
+      "unchanged_additional_inputs": 7,
+      "dedicated_core_process_required_by_exact_cases": false,
+      "five_reused_amd64_PE_metadata": true,
+      "host_platform": "Windows ARM64",
+      "physical_x64": "NOT_RUN"
+    },
+    "runner": {
+      "path": "MT-218/private-runtime-quiet-reuse-prep-20261129/run-quiet-reuse-private-native.py",
+      "sha256": "857ea78f8b70552d33e85dd6313605c7436cf58230e0a1760d9bb295dbf794a3",
+      "live_admission_path": "MT-218/private-runtime-quiet-reuse-prep-20261129/live-45e7375fd.json",
+      "live_admission_sha256": "a34f3bd81e6a30fb3560326a08949ebe374b5ef5f8073e2db1dbb02051c932e1",
+      "metadata_recovery_sha256": "34ede008c0aaca1830590b512d2c9e648740d635c8253b943e086a1646c34ce2"
+    },
+    "actor": "/root/mt218_quiet_reuse_eval",
+    "phase": "MT-215/eval-agent/mt218-pre-s1-ba7b-quiet-reuse-runtime",
+    "unique_waiter": ".build-slot-wait-mt218-pre-s1-quiet-reuse-runtime-01",
+    "scope": "One new private no-build proof for the original release boundary, exactly 93 headless cases on the retained 5 AMD64 tests. Separately pin original frozen source and real live current publication, as all identified relevant source inputs agree. Keep strict global numeric quiet observations and owned-only window attribution. Require bounded passive stable prelauncher input and same baseline before private bootstrap resume. The independent managed-service desktop enumeration must show exact present and then absent after proven owned retirement. Missing or untrustworthy retirement receipt retains slot regardless of shell status. No Cargo, GPU, user input or use of physical x64.",
+    "preflight": {
+      "runtime_phase_absent": true,
+      "slot_absent": true,
+      "waiters_absent": true,
+      "cargo_rustc_empty": true,
+      "free_bytes": 78350356480
+    }
   }
 }
