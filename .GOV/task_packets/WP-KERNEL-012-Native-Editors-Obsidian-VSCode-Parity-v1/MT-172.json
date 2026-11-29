@@ -23078,5 +23078,104 @@
       "The compile and original runner must have exited. The unchanged slot still belongs to the original run. Freshly verify no compiler, waiter, or descendant of the exact uploader."
     ],
     "closure": "Verify a terminal signal and exit on the exact retained process object. Then recheck and release only the exact owned slot, preserve the original non-natural result and write a separate recovery receipt. The current PE remains ineligible for replay until that independent record is published."
+  },
+  "r172_16_crash_safety_link_verified_20261129": {
+    "status": "R172_16_CRASH_SAFETY_EXACT_X64_INTEGRATION_LINK_RECOVERED_AND_VERIFIED",
+    "basis": [
+      "#/r172_16_schema_core_final_replay_pass_20261129",
+      "#/r172_16_crash_safety_link_admission_20261129"
+    ],
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "eligible_for_exact_prebuilt_replay": true,
+    "binary": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\surreal_test_store_crash_safety_tests-67cbfacf76562ef4.exe",
+      "bytes": 153387520,
+      "sha256": "78bb2835afd3b62ad719b08b9bcb31a9ec84d8202094374eab8ee260db58047b",
+      "mtime_ns": 1795990870912335000,
+      "pe_machine": "0x8664",
+      "metadata": {
+        "binary-id": "handshake_core::surreal_test_store_crash_safety_tests",
+        "binary-name": "surreal_test_store_crash_safety_tests",
+        "kind": "test",
+        "build-platform": "target",
+        "package-id": "path+file:///C:/Projects/LLM%20Projects/handshake-desktop/wtc-WP-KERNEL-012/src/backend/handshake_core#0.1.0"
+      }
+    },
+    "build": {
+      "target": "Windows x64",
+      "host": "Windows ARM64",
+      "selected_target": "handshake_core::surreal_test_store_crash_safety_tests",
+      "nextest_exit": 0,
+      "runtime_cases": 0,
+      "elapsed_seconds": 2618.296
+    },
+    "historical_image": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-16-crash-safety-link-01\\surreal_test_store_crash_safety_tests-67cbfacf76562ef4.exe",
+      "bytes": 151550464,
+      "sha256": "e53b813bf4ac6efb44e82df72fdb10e174ed943802c4090c11dc45b4da15ab30",
+      "mtime_ns": 1795989288582473300,
+      "pe_machine": "0x8664"
+    },
+    "ownership": {
+      "outer_natural_drain": false,
+      "last_original_job": {
+        "total": 50,
+        "active": 1,
+        "terminated": 0
+      },
+      "later_retirement_mode": "exact_owned_helper_stop",
+      "slot_released": true,
+      "waiter_absent": true
+    },
+    "retirement_recovery": {
+      "path": "MT-172/r172-16-crash-safety-link-01/late-owned-drain.json",
+      "sha256": "9da0c68161e340c5b0fc0f105d2b7b3fa4d20a0b49ccbb04daa644ec2bafb8c1"
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-16-crash-safety-link-01/result.json",
+        "sha256": "f14c9f19f3b7c062db52e338e5220871d9c913e6f0674beba70839ad7bdb3857"
+      },
+      "before.json": {
+        "path": "MT-172/r172-16-crash-safety-link-01/before.json",
+        "sha256": "85ee00551525877724e908a326469d7e73605efe4ce5dc8371408427106d026a"
+      },
+      "after.json": {
+        "path": "MT-172/r172-16-crash-safety-link-01/after.json",
+        "sha256": "85ee00551525877724e908a326469d7e73605efe4ce5dc8371408427106d026a"
+      },
+      "compile-list.stdout": {
+        "path": "MT-172/r172-16-crash-safety-link-01/compile-list.stdout",
+        "sha256": "8a0033bb78c189660e4507f50c0d59bea45b81b41a3ec675a597096b59b273e4"
+      },
+      "compile-list.stderr": {
+        "path": "MT-172/r172-16-crash-safety-link-01/compile-list.stderr",
+        "sha256": "d99a5d170a68c41b97e793bbafae3a3e1f5ee22cf234b757117c41a7e1875303"
+      },
+      "compile-list-command.json": {
+        "path": "MT-172/r172-16-crash-safety-link-01/compile-list-command.json",
+        "sha256": "4a215abcdfb50082161be82649db76f14cfe57b26221f32d6a79c7e79b1037af"
+      },
+      "linked-image.json": {
+        "path": "MT-172/r172-16-crash-safety-link-01/linked-image.json",
+        "sha256": "3541a2206a746ba3eff1ae947de5811225ae8296ccc84801df37c50a8cb14cbd"
+      },
+      "prior-images.json": {
+        "path": "MT-172/r172-16-crash-safety-link-01/prior-images.json",
+        "sha256": "b80fb9f8a72090e71414bbd4bdef1d455f78df8df82a6a089940b7da5324250f"
+      },
+      "samples.jsonl": {
+        "path": "MT-172/r172-16-crash-safety-link-01/samples.jsonl",
+        "sha256": "a475bdba32717a911f776b91ec2886c3a347e6d55188bb77f32022f26e102e5d"
+      },
+      "drain.json": {
+        "path": "MT-172/r172-16-crash-safety-link-01/drain.json",
+        "sha256": "f9afd60267d723e33022c763b2f77d6a4e30715d6e806a5a1f31e99df10c0c15"
+      }
+    },
+    "next": "Replay only the twelve exact crash-safety fixture cases under the reviewed private Windows observer. Runtime proof is pending."
   }
 }
