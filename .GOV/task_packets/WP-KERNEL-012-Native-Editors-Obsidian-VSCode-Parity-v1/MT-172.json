@@ -18852,5 +18852,29 @@
       "run-g02.py"
     ],
     "disposition": "Keep corrected G02 and MT-172 runtime evidence open. Continue the independent mounted Notes remediation."
+  },
+  "r172_23_current_append_only_source_verified_20261129": {
+    "status": "R172_23_APPEND_ONLY_SOURCE_ACCEPTANCE_VERIFIED_RUNTIME_PENDING",
+    "basis": [
+      "#/r172_23_cleanup_implementation_decision_20261128",
+      "#/r172_23_followup_and_cleanup_cas_20261128",
+      "#/r172_25_named_source_x64_check_result_20261129"
+    ],
+    "recorded_by": "Orchestrator and independent code/dependency checker",
+    "source": {
+      "commit": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+      "tree": "74c487b7d11095c3823e81c4eec6e6e387bd1381",
+      "path": "src/backend/handshake_core/src/storage/surreal/cloud_model_lane.rs",
+      "git_blob": "564f22d8d002045c195119320496d0aaf1fb930e",
+      "sha256": "8a1b39e476fc0b733ff75ab086d60538589cf98d90c27a8b0394190876341162"
+    },
+    "finding": "The revocation and terminal calls use the existing immutable append. The existing authority record is read, a new ledger record and its linked authority record are created, and the exact immutable body and linked receipt are checked on readback. Production table callers read or append. The schema explicitly denies UPDATE and DELETE on this table. No production backend or lockfile change intervened after the named x64 check candidate.",
+    "compile_context": {
+      "candidate": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+      "verification_path": "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/result.json",
+      "sha256": "a42e3d4c43fa5e9f7b590e853c1b57de72b95a865a2817c289ebdf4d9237a4b3",
+      "runtime_cases": 0
+    },
+    "disposition": "R172-23 source acceptance verified. R172-24/25 live cancellation and R172-19 corrected navigation evidence remain open. Existing MT lifecycle and independent verdict remain unchanged."
   }
 }
