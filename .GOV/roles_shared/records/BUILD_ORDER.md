@@ -10,7 +10,7 @@ This file is a **derived snapshot** of Phase 1 sequencing inputs. It exists to p
 
 - Master Spec entrypoint: `.GOV/spec/SPEC_CURRENT.md` (`handshake.spec_current@1` JSON; resolves to the indexed spec manifest/modules)
 - Status tokens: `.GOV/roles_shared/records/TASK_BOARD.md`
-- Base->Active mapping: `.GOV/roles_shared/records/WP_TRACEABILITY_REGISTRY.md`
+- Base->Active mapping: `.GOV/roles_shared/records/wp_traceability_registry.json`
 - Per-WP ordering metadata: the Active Packet file (official packet or stub) `BUILD_ORDER_*` fields
 
 ## BUILD_ORDER_* rubric (fill after spec + tech review)
@@ -353,6 +353,7 @@ Scoring is deterministic from packet/stub metadata. To change priority, update t
 | WP-KERNEL-010-Tailor-Cloth-Garment-Engine | WP-KERNEL-010-Tailor-Cloth-Garment-Engine-v1.contract.json | .GOV/task_packets/stubs/WP-KERNEL-010-Tailor-Cloth-Garment-Engine-v1.contract.json | - | STUB | 75 | CROSS_BOUNDARY | NO | HIGH | HIGH | WP-KERNEL-001-Event-Ledger-Session-Broker, WP-KERNEL-002-CRDT-Workspace-Write-Box-Preuse-Hardening, WP-KERNEL-003-Sandbox-Validation-Promotion, WP-KERNEL-004-Local-Model-Boxing-Inference-Lab-Sandbox-Memory | - |
 | WP-KERNEL-011-Native-WorkSurface-Shell | WP-KERNEL-011-Native-WorkSurface-Shell-v1 | .GOV/task_packets/WP-KERNEL-011-Native-WorkSurface-Shell-v1/packet.json | - | DONE | 0 | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | - | - |
 | WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity | WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1 | .GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json | IN_PROGRESS | IN_PROGRESS | 0 | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | - | - |
+| WP-KERNEL-018-Legacy-Tauri-React-App-Retirement | WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1 | .GOV/task_packets/stubs/WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1.contract.json | STUB | STUB | 75 | CROSS_BOUNDARY | NO | HIGH | HIGH | WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity, WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity | NONE |
 | WP-KERNEL-STUDIO | WP-KERNEL-STUDIO.contract.json | .GOV/task_packets/stubs/WP-KERNEL-STUDIO.contract.json | - | STUB | 75 | CROSS_BOUNDARY | NO | HIGH | HIGH | WP-KERNEL-011-Native-WorkSurface-Shell, WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity | - |
 
 <!-- WP012-MT032-SPLIT-20260929: packet.json#mt032_execution_split_20260929; MT-032 aggregate BLOCKED/FAIL_V14; MT-160/161 PENDING; MT-162/163 BLOCKED (V19); MT-154 document owner; 4e7b14ba unaccepted; WP remains IN_PROGRESS -->

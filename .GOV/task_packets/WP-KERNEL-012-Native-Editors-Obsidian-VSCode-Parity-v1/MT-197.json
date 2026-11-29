@@ -1069,5 +1069,14 @@
       "findings": "Exact retained material pair shows genuinely different pane arrangements and touching boundaries. The old 800px DPR2 Designer screenshot clips its comparison, and the current top-level Designer HTML differs from the old run pin. Reuse only exact matched revision outputs."
     },
     "disposition": "AC197-2 and AC197-3 remain open. A further focused private run requires a concrete process attribution remedy and unchanged quiet checks. No host or asset source was changed."
+  },
+  "legacy_app_retirement_navigation_20261129": {
+    "recorded_on": "2026-11-29",
+    "approval_ref": "MT-221.json#/legacy_app_census_and_retirement_sequence_20261129/operator_decision",
+    "retained_wp012_ref": "MT-221.json",
+    "required_retirement_successor_ref": "../stubs/WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1.contract.json",
+    "current_navigation": {
+      "#/design_result/renderer_decision/order/4": "Vulkan parity and switch-over stay in WP-KERNEL-012. MT-220 owns the separate egui retirement. MT-221 owns the legacy app census and native ownership evidence in WP-KERNEL-012. The successor owns residual React/Tauri removal after WP-KERNEL-017's Notes-cleanup gate and integration."
+    }
   }
 }

@@ -1452,5 +1452,15 @@
     "status_changed": false,
     "record_ref": "packet.json#/operator_decisions_20261127_shell_gaps/decisions/1",
     "note": "MT-199 does not edit the file while released and stays the adopter of the egui side (thin re-export, switch-over; AC199-6 and AC199-9 parity). Status and claim unchanged."
+  },
+  "legacy_app_retirement_navigation_20261129": {
+    "recorded_on": "2026-11-29",
+    "approval_ref": "MT-221.json#/legacy_app_census_and_retirement_sequence_20261129/operator_decision",
+    "retained_wp012_ref": "MT-221.json",
+    "required_retirement_successor_ref": "../stubs/WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1.contract.json",
+    "current_navigation": {
+      "#/zero_egui_shell_migration_20261125/sequence/5": "MT-199 switch-over and MT-202 parity remain pre-merge native proofs. MT-220 owns egui retirement. MT-221 may start its legacy-app census early and gathers native ownership evidence before WP-KERNEL-012 integration. The successor owns residual React/Tauri removal.",
+      "#/toolkit_wording_disposition_20261125/rows/4/reading_on_the_vulkan_shell": "The React-shell label and ID clause applies to app/ while those constants remain there. MT-221 maps this legacy evidence. The successor owns any required proof for retiring the remaining app/ references."
+    }
   }
 }

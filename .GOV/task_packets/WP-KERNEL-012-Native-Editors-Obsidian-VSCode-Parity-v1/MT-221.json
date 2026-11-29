@@ -44,10 +44,10 @@
   "identity": {
     "mt_id": "MT-221",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
-    "title": "Retire the legacy Tauri and React app",
+    "title": "Legacy app census and Vulkan switch-over evidence",
     "group": "GUI-VULKAN",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "parent": {
     "wp_contract_revision": 1,
@@ -55,7 +55,7 @@
   },
   "gameplan_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/gameplan.yaml",
   "context_capsule": {
-    "purpose_for_a_reader_without_history": "The legacy app/ tree (Tauri shell and React UI) is retired after its remaining features have native owners and WP-KERNEL-017 has finished its notes-editor removal, with an Operator-approved list and an archive.",
+    "purpose_for_a_reader_without_history": "Verify the legacy Tauri and React app census, native workflow mappings and shipping Vulkan switch-over before WP-KERNEL-012 integrates. The remaining app stays available for the separately governed WP-KERNEL-017 Notes work. Final retirement and post-removal evidence are required under WP-KERNEL-018.",
     "specification_anchor_refs": [
       {
         "id": "Q2",
@@ -76,7 +76,7 @@
     "read_context": [
       "Product revision read: 71cc3b6d34ee47eb90a94fb4c45e998fc925360b on feat/WP-KERNEL-012 (src/frontend is unchanged since 3f8391efb). Re-read every line reference before editing.",
       "app/ at 71cc3b6d: 475 tracked files; Tauri shell in app/src-tauri; UI in app/src (142 component files, 121 lib files)",
-      "WP-KERNEL-017 MT-261..MT-264 (legacy TS/React notes editor removal behind a gate; the gate requires WP-012 parity and native perf evidence that is not green today)",
+      "WP-KERNEL-017 MT-261..MT-264 own the legacy Notes editor and keep the existing activation, scope, and GREEN gate. They follow WP-KERNEL-012 integration. The WP-KERNEL-018 retirement stub follows both MT-264 GREEN and WP-KERNEL-017 integration.",
       "src/backend/handshake_core/tests/work_packet_scope_binder_tests.rs:131 names app/src-tauri; .github/workflows/ci.yml lines 72-121 and 341-347 run app tooling; palette.rs header cites app/src/App.css",
       "Master Spec 02 and 01 modules: native Rust GUI supersedes the prior Tauri app and React front end"
     ],
@@ -86,11 +86,13 @@
     ],
     "runtime_lane_refs": [],
     "inspection_route_refs": [
-      "none (removal)"
+      "MT-199.json#/proof",
+      "MT-202.json#/proof"
     ],
     "account_bound_resource_refs": [],
     "consumed_capability_refs": [
-      "WP-KERNEL-017 legacy removal gate"
+      "Shipping Vulkan switch-over in MT-199 AC199-12",
+      "Independent native workflow parity in MT-202"
     ],
     "context_digest": null,
     "module_maintenance_refs": [
@@ -99,43 +101,34 @@
     ]
   },
   "closure_unit": {
-    "outcome": "The legacy app/ tree (Tauri shell and React UI) is retired after its remaining features have native owners and WP-KERNEL-017 has finished its notes-editor removal, with an Operator-approved list and an archive.",
+    "outcome": "Deliver the complete verified legacy app census and native mappings, with independent Vulkan parity and switch-over evidence on the WP-KERNEL-012 candidate. Keep the legacy app available to run WP-KERNEL-017's own scopes and checks.",
     "requirement_refs": [
       "packet.json#/operator_vulkan_gui_refactor_20261125",
-      "packet.json#/operator_professional_desktop_ui_20261024/requirements"
+      "packet.json#/operator_professional_desktop_ui_20261024/requirements",
+      "../stubs/WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1.contract.json#/carried_acceptance"
     ],
     "acceptance_refs": [
       "AC221-1",
       "AC221-2",
       "AC221-3",
-      "AC221-4",
-      "AC221-5",
-      "AC221-6"
+      "AC221-4"
     ],
     "materialized_acceptance": [
       {
         "id": "AC221-1",
-        "text": "Feature and test census: every screen, command, shortcut, setting, e2e and unit test in app/ (475 tracked files: 142 components, 121 lib, 15 harness, Tauri shell) maps to a native owner with proof, to the WP-KERNEL-017 removal it belongs to, or to an explicit Operator-approved drop. Nothing is dropped by default (Q8)."
+        "text": "Verify the census of all legacy app screens, commands, shortcuts, settings and e2e and unit tests, including dynamic references. Each row names its native owner and exact observed proof, its WP-KERNEL-017 removal owner, or its explicit Operator-approved drop. Resolve relevant open rows and use independent MT-202 parity evidence together with the MT-199 shipping Vulkan switch-over evidence on the WP-KERNEL-012 candidate. Preserve existing workflows and adapters."
       },
       {
         "id": "AC221-2",
-        "text": "Boundary with WP-KERNEL-017: the notes-editor removal (app/src/lib/editor, app/src/lib/tiptap, their dependencies and IPC) stays with WP-KERNEL-017 MT-261..MT-264 and their GREEN gate; this MT does not duplicate, precede or weaken it."
+        "text": "Map the Notes editor, app/src/lib/editor, app/src/lib/tiptap, dependencies and IPC to WP-KERNEL-017 MT-261..MT-264. Preserve the legacy app and checks they require. WP-KERNEL-012 does not perform that removal or require WP-KERNEL-017 to pass first."
       },
       {
         "id": "AC221-3",
-        "text": "External consumers are listed with a replacement: CI jobs (.github/workflows/ci.yml app lint, depcruise, test and audit), the Codex direct-fetch rule, the workspace scope-binder test naming app/src-tauri, justfile references and docs."
+        "text": "Inventory external consumers and record the replacement owner and proof for each, including app lint, depcruise, test and audit jobs, the direct-fetch guard, workspace scope-binder coverage, justfile references and docs. Verify available replacement behavior on the Vulkan candidate. Preserve live legacy CI and guards for WP-KERNEL-017. Changes needed for final removal remain required in WP-KERNEL-018."
       },
       {
         "id": "AC221-4",
-        "text": "Design tokens are preserved: the native palette comment states its values came from app/src/App.css; the values live in the native token source with the comment updated and no visual change."
-      },
-      {
-        "id": "AC221-5",
-        "text": "The retirement is reversible: last buildable commit and dependency lockfiles archived under the approved archive location; the removal list is approved by the Operator in chat."
-      },
-      {
-        "id": "AC221-6",
-        "text": "After removal the product builds, CI is green without app jobs, no product code or doc refers to a removed path except history, and the built-in manual no longer mentions it."
+        "text": "Verify the native palette retains the values ported from app/src/App.css and their provenance. Use the applicable MT-202 visual proof. Preserve values and rendering, and carry the provenance comment update to WP-KERNEL-018."
       }
     ],
     "spec_basis_refs": [
@@ -143,12 +136,13 @@
     ],
     "operator_decision_refs": [
       "packet.json#/operator_vulkan_gui_refactor_20261125/verbatim",
-      "packet.json#/operator_vulkan_gui_refactor_20261125/prior_operator_decisions"
+      "packet.json#/operator_vulkan_gui_refactor_20261125/prior_operator_decisions",
+      "MT-221.json#/legacy_app_census_and_retirement_sequence_20261129/operator_decision"
     ]
   },
   "model_routing": {
     "model_tier": "medium",
-    "tier_reason": "Census and removal, no runtime logic.",
+    "tier_reason": "Read-only census verification and evidence linkage.",
     "sized_for_declared_tier": true,
     "escalate_to_tier_on_blocker": "strong"
   },
@@ -174,30 +168,21 @@
     "product_worktree": "../wtc-WP-KERNEL-012",
     "product_branch": "feat/WP-KERNEL-012",
     "depends_on": [
+      "MT-199",
       "MT-202"
     ],
-    "start_precondition": "WP-KERNEL-017 MT-264 is done (its gate is GREEN), the native owners exist, and the Operator approved the exact list. The census may start earlier.",
-    "allowed_write_paths": [
-      "app/** (removal by approved list only)",
-      ".github/workflows/ci.yml (app jobs only)",
-      "src/frontend/handshake_native/src/theme/palette.rs (comment only)"
-    ],
+    "start_precondition": "S1 census may start before MT-199 and MT-202 pass. S2 closure requires current independent MT-202 parity and the MT-199 shipping Vulkan switch-over on the WP-KERNEL-012 candidate. WP-KERNEL-017 status is an ownership reference and is not a gate for MT-221.",
+    "allowed_write_paths": [],
     "forbidden_write_paths": [
-      ".GOV/**",
-      "src/frontend/handshake_native/vulkan-renderer/** (MT-203 GUI coding agent)",
-      "Canonical asset sources (Nuntissura/assets) from a host MT; asset gaps go to MT-198",
-      "src/backend/** unless listed in allowed_write_paths",
-      "Another lane's uncommitted files; shared files without a recorded single-writer hand-over",
-      "WP-KERNEL-017 scope (app/src/lib/editor, app/src/lib/tiptap and their dependencies)",
-      "Any native source except the comment",
+      ".GOV/** (the product execution role does not edit governance)",
+      "All product paths, including app/**, CI, native source, manuals and asset sources",
       "Deleting branches, tags or worktrees"
     ],
-    "shared_resource_locks": [
-      "ci.yml",
-      "the Operator-approved list"
-    ],
+    "shared_resource_locks": [],
     "inputs": [
-      "WP-KERNEL-017 verdicts",
+      "MT-221.json#/legacy_app_census_and_retirement_sequence_20261129/census",
+      "MT-199.json#/closure_unit",
+      "MT-202.json#/proof",
       "native owner list"
     ],
     "implementation_steps": [
@@ -207,32 +192,18 @@
       },
       {
         "n": 2,
-        "step": "S2: verify each row against running native behaviour or record the gap as an Operator decision."
-      },
-      {
-        "n": 3,
-        "step": "S3: propose the removal list and archive location; wait for approval."
-      },
-      {
-        "n": 4,
-        "step": "S4: remove, fix CI and comments, verify build and references."
-      },
-      {
-        "n": 5,
-        "step": "S5: update manuals and topology records."
+        "step": "S2: verify each row against observed native behavior or its explicit owner or Operator decision. Reconcile dynamic references and prove coverage, external replacement mappings and palette provenance against the candidate with independent MT-202 parity and MT-199 switch-over evidence."
       }
     ],
     "first_coding_slice": "S1 (first slice; no removal): write the census JSON (app feature or test -> native owner, WP-KERNEL-017 row, or open question) under the artifact root; list every external reference with its replacement.",
     "expected_outputs": [
-      "census JSON",
-      "approved list",
-      "archive reference",
-      "green CI run"
+      "Verified census JSON and row dispositions",
+      "Candidate-bound native coverage, switch-over, consumer and palette evidence"
     ],
     "stop_conditions": [
-      "The WP-KERNEL-017 gate is not GREEN: do not remove the notes editor or anything it depends on.",
-      "The Operator has not approved: do not remove anything.",
-      "A row has no native owner: stop and report."
+      "Leave every product source and legacy check in place.",
+      "An unmapped workflow, test or consumer keeps this MT open until its required coverage or original authorized decision is recorded.",
+      "Do not close on a static census, historical verdict, or same-candidate claim unsupported by Codex proof binding."
     ],
     "may_create_canonical_capability": false,
     "backend_mt_ref": null,
@@ -250,28 +221,30 @@
     },
     "implementer_compile": {
       "command": null,
-      "gap": "Removal of non-compiled web sources; CI is the check.",
-      "note": "Not run by the packet author. HANDSHAKE_BUILD_RULES implementer_check and test_entrypoint are still REPLACE_ME, so no repository-wide literal exists."
+      "gap": "This MT writes no product inputs. MT-199 and MT-202 own the shipping candidate's implementation and runtime tests.",
+      "note": "Reuse only eligible observed proof. Independently verify the census and current candidate binding."
     },
     "git_rules": [
-      "Commit and push per slice as soon as it compiles (CX-EXEC-007)",
       "No governance files on the product branch (CX-113A)",
       "No index or branch operations outside the assigned worktree"
     ],
-    "module_change_stage": "standalone_source",
+    "module_change_stage": "design",
     "module_maintenance": {
       "maintenance_id": "WP012-LEGACY-APP-RETIRE-MAINT-01",
-      "owner": "WP-KERNEL-012 GUI lane with WP-KERNEL-017 owner",
+      "owner": "WP-KERNEL-012 GUI lane",
       "canonical_repository": "https://github.com/Nuntissura/Handshake",
       "canonical_path": "app",
-      "purpose": "Retirement of the legacy app.",
+      "purpose": "Verified legacy app census and native switch-over evidence.",
       "public_contract": "none",
-      "test_entry": "CI run without app jobs",
+      "test_entry": "MT-199 switch-over and MT-202 parity evidence readback",
       "dependency_direction": "not applicable"
     }
   },
   "proof": {
-    "parent_proof_refs": [],
+    "parent_proof_refs": [
+      "MT-199.json#/proof",
+      "MT-202.json#/proof"
+    ],
     "checks": [
       {
         "check_id": "LA221-CENSUS",
@@ -281,36 +254,45 @@
           "AC221-2",
           "AC221-3"
         ],
-        "command_or_method": "Validator samples census rows, checks the WP-KERNEL-017 gate state and the reference list.",
-        "expected": "each row has an owner or a decision",
+        "command_or_method": "An independent validator verifies the current census digest, app inventory and representative exact proof links, checks that all remaining rows have evidence-backed owner dispositions, and checks the external reference list and unchanged WP-KERNEL-017 boundary.",
+        "expected": "Each census and consumer row has an evidence-backed disposition; no WP-KERNEL-017 source or gate is changed.",
         "timeout_seconds": 3600,
         "on_timeout": "record_timeout",
         "evidence_required": [
           "census hash",
-          "samples"
+          "inventory and all row dispositions",
+          "verified samples",
+          "external replacement map"
         ]
       },
       {
-        "check_id": "LA221-CI",
-        "kind": "test",
+        "check_id": "LA221-NATIVE",
+        "kind": "inspection",
         "claim_refs": [
-          "AC221-5",
-          "AC221-6"
+          "AC221-1",
+          "AC221-3",
+          "AC221-4"
         ],
-        "command_or_method": "Validator checks CI after removal and searches product and docs for dangling references.",
-        "expected": "green and no dangling reference",
+        "command_or_method": "An independent validator reads the MT-199 shipping switch-over commit and release rollback evidence and the MT-202 accepted native workflow, settings and visual evidence on the WP-KERNEL-012 candidate. Inspect the live candidate's consumer mappings and native token source and its recorded App.css provenance. Record the union of exact relevant input paths for each mapped, MT-199 and MT-202 proof used. Bind any reused verdict under CX-VAL-002 and CX-VAL-009.",
+        "expected": "Shipping Vulkan, retained workflow and test coverage, applicable replacement behavior and unchanged native palette values are proven.",
         "timeout_seconds": 3600,
         "on_timeout": "record_timeout",
         "evidence_required": [
-          "CI run",
-          "search output"
+          "candidate SHA",
+          "MT-199 switch-over candidate and receipt",
+          "MT-202 independent result",
+          "replacement evidence",
+          "palette source comparison"
         ]
       }
     ],
     "independent_review_required": true,
     "relevant_input_paths": [
       "app/**",
-      ".github/workflows/ci.yml"
+      ".github/workflows/ci.yml",
+      "src/frontend/handshake_native/src/theme/palette.rs",
+      "src/backend/handshake_core/tests/work_packet_scope_binder_tests.rs",
+      "justfile"
     ],
     "extra_build_proofs": []
   },
@@ -319,15 +301,13 @@
     "same_change_update_required": false,
     "manual_version_bump_required": false,
     "target_entries": [
-      "Remove legacy app references from the manual"
+      "Read back the shipping native workflow and launcher instructions proven under MT-199."
     ],
     "expected_evidence": [
-      "user_manual_diff",
-      "manual_self_consistency_test",
-      "no_context_operation_test"
+      "candidate-bound MT-199 shipping UserManual proof"
     ],
-    "location": "src/frontend/handshake_native/src/manual_content_editors.rs and src/backend/handshake_core/src/user_manual (shared files: one named writer)",
-    "reason": "One GUI only after retirement.",
+    "location": "src/frontend/handshake_native/src/manual_content_editors.rs and src/backend/handshake_core/src/user_manual (read-only in this MT; one named writer in any owning change)",
+    "reason": "This preparatory MT writes no manual. The follow-on carries original post-removal manual obligations.",
     "not_applicable_reason": null
   },
   "gui_obligation": {
@@ -357,73 +337,73 @@
     "remote_saas_mcp_sync_cases": [],
     "metadata_side_channel_cases": [],
     "expected_evidence": [],
-    "not_applicable_reason": "Removes source only."
+    "not_applicable_reason": "No live account or project resources are read or changed by the census."
   },
   "hbr_obligations": [
     {
       "rule_ref": "HBR-HOST-001",
       "disposition": "NOT_APPLICABLE",
-      "obligation_or_reason": "No surface, GPU work or runtime behaviour is created; removal of a legacy tree only.",
+      "obligation_or_reason": "This MT creates no surface, GPU work or runtime behavior. Existing native behavior remains subject to its owning MT proof.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
       "rule_ref": "HBR-HOST-002",
       "disposition": "NOT_APPLICABLE",
-      "obligation_or_reason": "No surface, GPU work or runtime behaviour is created; removal of a legacy tree only.",
+      "obligation_or_reason": "This MT creates no surface, GPU work or runtime behavior. Existing native behavior remains subject to its owning MT proof.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
       "rule_ref": "HBR-HOST-003",
       "disposition": "NOT_APPLICABLE",
-      "obligation_or_reason": "No surface, GPU work or runtime behaviour is created; removal of a legacy tree only.",
+      "obligation_or_reason": "This MT creates no surface, GPU work or runtime behavior. Existing native behavior remains subject to its owning MT proof.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
       "rule_ref": "HBR-HOST-004",
       "disposition": "NOT_APPLICABLE",
-      "obligation_or_reason": "No surface, GPU work or runtime behaviour is created; removal of a legacy tree only.",
+      "obligation_or_reason": "This MT creates no surface, GPU work or runtime behavior. Existing native behavior remains subject to its owning MT proof.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
       "rule_ref": "HBR-HOST-005",
       "disposition": "NOT_APPLICABLE",
-      "obligation_or_reason": "No surface, GPU work or runtime behaviour is created; removal of a legacy tree only.",
+      "obligation_or_reason": "This MT creates no surface, GPU work or runtime behavior. Existing native behavior remains subject to its owning MT proof.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
       "rule_ref": "HBR-HOST-006",
       "disposition": "NOT_APPLICABLE",
-      "obligation_or_reason": "No surface, GPU work or runtime behaviour is created; removal of a legacy tree only.",
+      "obligation_or_reason": "This MT creates no surface, GPU work or runtime behavior. Existing native behavior remains subject to its owning MT proof.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
       "rule_ref": "HBR-HOST-007",
       "disposition": "NOT_APPLICABLE",
-      "obligation_or_reason": "No surface, GPU work or runtime behaviour is created; removal of a legacy tree only.",
+      "obligation_or_reason": "This MT creates no surface, GPU work or runtime behavior. Existing native behavior remains subject to its owning MT proof.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
       "rule_ref": "HBR-HOST-008",
       "disposition": "NOT_APPLICABLE",
-      "obligation_or_reason": "No surface, GPU work or runtime behaviour is created; removal of a legacy tree only.",
+      "obligation_or_reason": "This MT creates no surface, GPU work or runtime behavior. Existing native behavior remains subject to its owning MT proof.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
       "rule_ref": "HBR-VIS-001",
       "disposition": "NOT_APPLICABLE",
-      "obligation_or_reason": "No surface, GPU work or runtime behaviour is created; removal of a legacy tree only.",
+      "obligation_or_reason": "This MT creates no surface, GPU work or runtime behavior. Existing native behavior remains subject to its owning MT proof.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
       "rule_ref": "HBR-VIS-002",
       "disposition": "NOT_APPLICABLE",
-      "obligation_or_reason": "No surface, GPU work or runtime behaviour is created; removal of a legacy tree only.",
+      "obligation_or_reason": "This MT creates no surface, GPU work or runtime behavior. Existing native behavior remains subject to its owning MT proof.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
       "rule_ref": "HBR-VIS-003",
       "disposition": "NOT_APPLICABLE",
-      "obligation_or_reason": "No surface, GPU work or runtime behaviour is created; removal of a legacy tree only.",
+      "obligation_or_reason": "This MT creates no surface, GPU work or runtime behavior. Existing native behavior remains subject to its owning MT proof.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
@@ -435,7 +415,7 @@
     {
       "rule_ref": "HBR-VIS-005",
       "disposition": "NOT_APPLICABLE",
-      "obligation_or_reason": "No surface, GPU work or runtime behaviour is created; removal of a legacy tree only.",
+      "obligation_or_reason": "This MT creates no surface, GPU work or runtime behavior. Existing native behavior remains subject to its owning MT proof.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
@@ -477,19 +457,19 @@
     {
       "rule_ref": "HBR-COMPART-002",
       "disposition": "APPLICABLE",
-      "obligation_or_reason": "Warm rebuild time and relinked test binaries recorded for the candidate.",
+      "obligation_or_reason": "Read the applicable candidate build measurement from the owning integration work. This read-only MT launches no build.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
       "rule_ref": "HBR-COMPONENT-001",
       "disposition": "NOT_APPLICABLE",
-      "obligation_or_reason": "No surface, GPU work or runtime behaviour is created; removal of a legacy tree only.",
+      "obligation_or_reason": "This MT creates no surface, GPU work or runtime behavior. Existing native behavior remains subject to its owning MT proof.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
       "rule_ref": "HBR-COMPONENT-002",
       "disposition": "NOT_APPLICABLE",
-      "obligation_or_reason": "No surface, GPU work or runtime behaviour is created; removal of a legacy tree only.",
+      "obligation_or_reason": "This MT creates no surface, GPU work or runtime behavior. Existing native behavior remains subject to its owning MT proof.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
@@ -507,7 +487,7 @@
     {
       "rule_ref": "HBR-MODULE-LIFECYCLE-007",
       "disposition": "NOT_APPLICABLE",
-      "obligation_or_reason": "No surface, GPU work or runtime behaviour is created; removal of a legacy tree only.",
+      "obligation_or_reason": "This MT creates no surface, GPU work or runtime behavior. Existing native behavior remains subject to its owning MT proof.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
@@ -531,13 +511,13 @@
     {
       "rule_ref": "HBR-PRIV-003",
       "disposition": "NOT_APPLICABLE",
-      "obligation_or_reason": "No surface, GPU work or runtime behaviour is created; removal of a legacy tree only.",
+      "obligation_or_reason": "This MT creates no surface, GPU work or runtime behavior. Existing native behavior remains subject to its owning MT proof.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
       "rule_ref": "HBR-PRIV-006",
       "disposition": "NOT_APPLICABLE",
-      "obligation_or_reason": "No surface, GPU work or runtime behaviour is created; removal of a legacy tree only.",
+      "obligation_or_reason": "This MT creates no surface, GPU work or runtime behavior. Existing native behavior remains subject to its owning MT proof.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
@@ -561,7 +541,7 @@
     {
       "rule_ref": "HBR-MAN-001",
       "disposition": "APPLICABLE",
-      "obligation_or_reason": "UserManual updated in the same change; MANUAL_VERSION bumped where declared.",
+      "obligation_or_reason": "Read the same-change UserManual update and required version evidence from the shipping switch-over owner. The separately carried retirement manual proof remains required.",
       "proof_ref": "MT-221.json#/proof/checks"
     },
     {
@@ -612,7 +592,7 @@
     "spec_refs": [
       "GUI-DESKTOP-043"
     ],
-    "refactor_exposure": "low: no live product path should depend on it",
+    "refactor_exposure": "Census and current evidence review only. Native switch-over, settings and diagnostics remain proven by owning MTs, with no new product surface by MT-221.",
     "recorded_at": "2026-11-25T19:06:54Z"
   },
   "red_team": {
@@ -625,10 +605,10 @@
       "Removal collides with WP-KERNEL-017."
     ],
     "minimum_controls": [
-      "AC221-1 census with open questions.",
-      "AC221-3 explicit replacement for every CI job.",
-      "AC221-4 token values kept in native source.",
-      "AC221-2 boundary and the gate."
+      "AC221-1 resolved census and exact native proof.",
+      "AC221-3 explicit owner and replacement evidence for every legacy consumer.",
+      "AC221-4 unchanged native token values and visual proof.",
+      "AC221-2 preserves WP-KERNEL-017 ownership, legacy inputs and GREEN gate."
     ]
   },
   "ownership_check_20261125": {
@@ -679,12 +659,12 @@
   "verdicts": [],
   "blockers": [],
   "handoff": {
-    "next_actor": "GUI coding agent for S1; WP-KERNEL-017 owner for the gate; Operator for approval",
+    "next_actor": "GUI lane closes S2 with the independent WP-KERNEL-012 evaluator once MT-199 and MT-202 evidence is available.",
     "coder_session": null,
     "wp_validator_session": null,
     "claimed_by": null,
     "worker_final_status": "AUTHORED_UNCLAIMED",
-    "operator_approval_required": "exact removal list, reply approved or proceed"
+    "operator_approval_required": "Sequencing approved. Any proposed workflow drop needs separate exact approval; final removal approval belongs to WP-KERNEL-018."
   },
   "authority_files": {
     "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-221.json",

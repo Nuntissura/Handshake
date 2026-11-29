@@ -1,0 +1,178 @@
+{
+  "schema_id": "hsk.work_packet_stub_contract@1",
+  "schema_version": "work_packet_stub_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE_STUB",
+  "artifact_policy": {
+    "authority_surface": "MACHINE_CONTRACT",
+    "legacy_markdown_policy": "SAFETY_NET_ONLY_DO_NOT_COPY_FORWARD",
+    "projection_creation": "ON_DEMAND_OR_CONTRACT_BOUND",
+    "operator_facing_authority": false,
+    "model_created_markdown_authority_allowed": false,
+    "allowed_markdown_exceptions": [
+      "operator_created_notes",
+      "operator_created_research",
+      "operator_created_audits",
+      "explicit_on_demand_projection",
+      "explicit_report_projection_contract",
+      "frozen_legacy_migration_reference"
+    ]
+  },
+  "execution_authority": "NON_EXECUTION_STUB",
+  "lifecycle": {
+    "status": "STUB (NOT READY FOR DEV)",
+    "format_version": "",
+    "activation_required": true,
+    "user_signature_required": true,
+    "refinement_required_before_execution": true
+  },
+  "wp_id": "WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1",
+  "base_wp_id": "WP-KERNEL-018-Legacy-Tauri-React-App-Retirement",
+  "created_at_utc": "2026-11-29T08:32:38Z",
+  "source_files": {
+    "stub_contract": ".GOV/task_packets/stubs/WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1.contract.json",
+    "markdown_projection": null
+  },
+  "markdown_projection": {
+    "path": ".GOV/task_packets/stubs/WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1.md",
+    "status": "NOT_GENERATED_ON_DEMAND_ONLY",
+    "projection_sha256": "",
+    "generated_by": ""
+  },
+  "build_order": {
+    "domain": "CROSS_BOUNDARY",
+    "tech_blocker": "NO",
+    "value_tier": "HIGH",
+    "risk_tier": "HIGH",
+    "depends_on": [
+      "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity",
+      "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity"
+    ],
+    "blocks": [
+      "NONE"
+    ]
+  },
+  "spec_trace": {
+    "spec_target": ".GOV/spec/SPEC_CURRENT.md",
+    "roadmap_pointer": ".GOV/spec/master-spec-v02.229/spec-modules/15-native-desktop-gui-vulkan-gpu-ownership.md (GUI-DESKTOP-043 and GUI-DESKTOP-044)",
+    "roadmap_add_coverage": ""
+  },
+  "session_policy": {
+    "session_start_authority": "",
+    "session_host_preference": "",
+    "session_launch_policy": "",
+    "role_model_profile_policy": "",
+    "planned_execution_owner_range": ""
+  },
+  "draft_scope": {
+    "intent": "Required follow-on for remaining legacy Tauri and React app retirement. WP-KERNEL-012 first proves the complete census, native mappings and Vulkan switch-over. WP-KERNEL-017 then completes its own Notes removal and legacy-shell checks. A separate post-integration candidate keeps the legacy inputs available to WP-KERNEL-017 until its independent verdict and main containment.",
+    "scope_sketch": "After activation and exact approvals, retire the remaining app tree and only the previously scoped retirement consumers. Ground cleanup of app CI, docs, topology and the built-in UserManual and the palette provenance comment in the original MT-221 boundary. Keep the native palette values and workflow behavior. Any source outside the pinned path scope requires the ordinary exact authorization. Keep WP-KERNEL-017's Notes work and checks under its own contract.",
+    "acceptance_criteria": "Carry all AC221-1..AC221-6 obligations below through an independently validated result, with fresh affected native, build, CI and reference checks after approved deletion. The census, switch-over and existing native proofs are eligible for reuse only when CX-VAL-002 and CX-VAL-009 apply.",
+    "risks_unknowns": "Legacy app deletion would invalidate WP-KERNEL-017 MT-264's build and test inputs if done on its candidate. Retirement may orphan a workflow or consumer, change the native palette, or remove a CI check without its replacement. Resolve open mappings and affected proof before deletion. Preserve the old buildable commit, dependencies, approved archive, and verified recovery steps.",
+    "governance_artifact_stance": "This machine stub records required scope without granting execution.",
+    "scope_split_note": "WP-KERNEL-012 retains native parity, switch-over and census; WP-KERNEL-017 retains MT-261..MT-264; this follow-on takes only remaining legacy removal and post-removal checks. The Operator sequencing approval grants no deletion."
+  },
+  "activation_contract": {
+    "may_start_coder": false,
+    "may_start_validator": false,
+    "required_activation_steps": [
+      "Verify the independent WP-KERNEL-012 PASS, main containment, MT-221 census and candidate-bound MT-199 and MT-202 proofs.",
+      "Verify WP-KERNEL-017 MT-264 independently passed its own Notes removal and legacy-shell requirements with the Notes gate GREEN; verify independent WP-KERNEL-017 integration and pin the actual stable main containing both predecessors.",
+      "Create the scoped refinement, assign the single writers and independent validator, obtain the activation signature, author the official packet and update the Task Board through the governing activation workflow.",
+      "Before deletion, obtain the Operator's approval of the exact removal list and archive location and verify the last buildable legacy commit, lockfiles and rollback archive. Scope approval for this stub is not removal approval."
+    ]
+  },
+  "red_team": {
+    "required": true,
+    "profile": "RETIREMENT",
+    "assumptions_to_attack": [
+      "WP-KERNEL-017's old app proofs remain valid if its candidate already deletes the app.",
+      "A static census proves all surviving native routes or covers every dynamic consumer.",
+      "The sequencing approval substitutes for the exact removal list or rollback archive approval.",
+      "Legacy CI jobs can be removed without proof of coverage replacement."
+    ],
+    "minimum_controls": [
+      "Keep NON_EXECUTION_STUB until the normal signed activation.",
+      "Bind both predecessor verdicts, their distinct candidate proofs, and stable main containment.",
+      "Keep all six original acceptance obligations, exact deletion scope, rollback evidence and independent final CI.",
+      "Rerun affected proof after source changes and bind each retained proof to the exact relevant inputs."
+    ]
+  },
+  "scope_lineage": {
+    "operator_approval_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-221.json#/legacy_app_census_and_retirement_sequence_20261129/operator_decision",
+    "approval_effect": "Approved sequencing only",
+    "original_contract": {
+      "commit": "863dee74bed9ade2a8d4a63bd9b5afe7f2275015",
+      "path": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-221.json",
+      "sha256": "ff79866d51bca59140e54d884b3fd24ba2b1908f593e51faa5be672f41998804"
+    },
+    "wp012_evidence_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-221.json#/closure_unit",
+    "wp017_notes_proof_ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-264.json",
+    "wp017_notes_dependencies_ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-264.json#/lifecycle/depends_on",
+    "preserved_original_fields": [
+      "#/closure_unit/materialized_acceptance",
+      "#/execution/allowed_write_paths",
+      "#/execution/forbidden_write_paths",
+      "#/execution/implementation_steps",
+      "#/proof",
+      "#/user_manual_obligation",
+      "#/hbr_obligations",
+      "#/hbr_int_009_tier_obligations"
+    ]
+  },
+  "carried_acceptance": [
+    {
+      "id": "AC221-1",
+      "original_contract_pointer": "#/closure_unit/materialized_acceptance/0",
+      "original_text": "Feature and test census: every screen, command, shortcut, setting, e2e and unit test in app/ (475 tracked files: 142 components, 121 lib, 15 harness, Tauri shell) maps to a native owner with proof, to the WP-KERNEL-017 removal it belongs to, or to an explicit Operator-approved drop. Nothing is dropped by default (Q8).",
+      "disposition": "Consume independent WP-KERNEL-012 census and parity evidence with unchanged relevant inputs. Reconcile remaining app rows and continue to require owner, proof or explicit authorized decision for every workflow."
+    },
+    {
+      "id": "AC221-2",
+      "original_contract_pointer": "#/closure_unit/materialized_acceptance/1",
+      "original_text": "Boundary with WP-KERNEL-017: the notes-editor removal (app/src/lib/editor, app/src/lib/tiptap, their dependencies and IPC) stays with WP-KERNEL-017 MT-261..MT-264 and their GREEN gate; this MT does not duplicate, precede or weaken it.",
+      "disposition": "Require WP-KERNEL-017 MT-264 independently passed with the Notes gate GREEN and WP-KERNEL-017 already integrated into stable main. Preserve earlier WP-KERNEL-017 test inputs and do not duplicate its removal."
+    },
+    {
+      "id": "AC221-3",
+      "original_contract_pointer": "#/closure_unit/materialized_acceptance/2",
+      "original_text": "External consumers are listed with a replacement: CI jobs (.github/workflows/ci.yml app lint, depcruise, test and audit), the Codex direct-fetch rule, the workspace scope-binder test naming app/src-tauri, justfile references and docs.",
+      "disposition": "Finish verified replacement and removal of affected external consumers, including CI jobs and guards, the workspace scope-binder check and docs, within the pinned scope and exact approval. Repeat affected coverage."
+    },
+    {
+      "id": "AC221-4",
+      "original_contract_pointer": "#/closure_unit/materialized_acceptance/3",
+      "original_text": "Design tokens are preserved: the native palette comment states its values came from app/src/App.css; the values live in the native token source with the comment updated and no visual change.",
+      "disposition": "Keep native palette values and appearance. Update the provenance comment after removal, preserving its source reference as history."
+    },
+    {
+      "id": "AC221-5",
+      "original_contract_pointer": "#/closure_unit/materialized_acceptance/4",
+      "original_text": "The retirement is reversible: last buildable commit and dependency lockfiles archived under the approved archive location; the removal list is approved by the Operator in chat.",
+      "disposition": "Archive the last buildable legacy commit and lockfiles at the approved location. Verify recovery and obtain the Operator's approval of the exact list before deletion."
+    },
+    {
+      "id": "AC221-6",
+      "original_contract_pointer": "#/closure_unit/materialized_acceptance/5",
+      "original_text": "After removal the product builds, CI is green without app jobs, no product code or doc refers to a removed path except history, and the built-in manual no longer mentions it.",
+      "disposition": "Require an independent post-removal result with green product build and final CI, no dangling product or docs references beyond history, and updated built-in UserManual and topology with the original documented proof."
+    }
+  ],
+  "source_scope": {
+    "original_allowed_write_paths": [
+      "app/** (removal by approved list only)",
+      ".github/workflows/ci.yml (app jobs only)",
+      "src/frontend/handshake_native/src/theme/palette.rs (comment only)"
+    ],
+    "original_forbidden_write_paths": [
+      ".GOV/**",
+      "src/frontend/handshake_native/vulkan-renderer/** (MT-203 GUI coding agent)",
+      "Canonical asset sources (Nuntissura/assets) from a host MT; asset gaps go to MT-198",
+      "src/backend/** unless listed in allowed_write_paths",
+      "Another lane's uncommitted files; shared files without a recorded single-writer hand-over",
+      "WP-KERNEL-017 scope (app/src/lib/editor, app/src/lib/tiptap and their dependencies)",
+      "Any native source except the comment",
+      "Deleting branches, tags or worktrees"
+    ],
+    "authorization": "The stub grants no writes. Activation resolves the original exact boundary and names one writer for each governed shared file. Original manual/topology checks are required. Any path outside the pinned original write scope requires exact authorization."
+  }
+}

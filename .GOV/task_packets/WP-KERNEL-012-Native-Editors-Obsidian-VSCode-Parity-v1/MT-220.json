@@ -776,5 +776,14 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": null
+  "updated_at_utc": null,
+  "legacy_app_retirement_navigation_20261129": {
+    "recorded_on": "2026-11-29",
+    "approval_ref": "MT-221.json#/legacy_app_census_and_retirement_sequence_20261129/operator_decision",
+    "retained_wp012_ref": "MT-221.json",
+    "required_retirement_successor_ref": "../stubs/WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1.contract.json",
+    "current_navigation": {
+      "#/ownership_check_20261125/boundary": "MT-220 owns only egui host and toolkit retirement, with its own removal approval and rollback conditions. MT-221 owns the legacy-app census and native ownership evidence. The successor owns residual React/Tauri removal. Asset-side crates stay with their asset owners."
+    }
+  }
 }

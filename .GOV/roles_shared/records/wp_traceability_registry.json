@@ -991,6 +991,12 @@
       "notes": ""
     },
     {
+      "base_wp_id": "WP-KERNEL-018-Legacy-Tauri-React-App-Retirement",
+      "active_packet_path": ".GOV/task_packets/stubs/WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1.contract.json",
+      "task_board_projection": "Stub Backlog (Not Activated): WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1",
+      "notes": "Required after WP-KERNEL-017 MT-264 passes with GREEN and WP-KERNEL-017 is integrated into stable main. Projection debt for this entry: WP_TRACEABILITY_REGISTRY.md cannot be regenerated with the removed wp-traceability-set.mjs projector (e89fb8864); the typed registry is current."
+    },
+    {
       "base_wp_id": "WP-KERNEL-STUDIO",
       "active_packet_path": ".GOV/task_packets/stubs/WP-KERNEL-STUDIO.contract.json",
       "task_board_projection": "TBD",

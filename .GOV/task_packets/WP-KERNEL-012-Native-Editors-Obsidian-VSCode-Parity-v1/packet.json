@@ -14688,12 +14688,15 @@
       {
         "mt_id": "MT-221",
         "contract_ref": "MT-221.json",
-        "purpose": "Retire the legacy Tauri and React app",
+        "purpose": "Verify the legacy app census and native workflow mapping against the shipping Vulkan switch-over",
         "owning_module": "app",
         "depends_on": [
+          "MT-199",
           "MT-202"
         ],
-        "first_coding_slice": "S1 census, no removal"
+        "first_coding_slice": "S1 census and external references; available before MT-199/202",
+        "required_before_wp012_merge": true,
+        "retirement_successor_ref": "../stubs/WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1.contract.json"
       }
     ],
     "amended_contracts": [
@@ -14731,7 +14734,7 @@
       "2. MT-213 on an x64 PC; PASS opens docking and migration",
       "3. MT-199, MT-200, MT-201, MT-212 new-shell work; MT-216, MT-217, MT-218 in parallel with recorded file releases",
       "4. MT-202 on the candidate; MT-199 switch-over",
-      "5. MT-220 and MT-221 with Operator-approved removal lists"
+      "5. MT-220 follows its exact Operator-approved removal list. MT-221 verifies the complete legacy census and MT-199/202 shipping Vulkan evidence before WP-KERNEL-012 merge. No app/ retirement occurs in MT-221. The required WP-KERNEL-018 follow-on starts after WP-KERNEL-017 MT-264 GREEN and WP-KERNEL-017 integration into stable main."
     ],
     "ownership_check": [
       {
@@ -14760,9 +14763,9 @@
         "result": "MT-219 (new, publication only, coordinates with both)"
       },
       {
-        "piece": "Egui host and legacy app/ retirement",
+        "piece": "Egui host retirement and legacy app census/retirement ownership",
         "owner_found": "WP-KERNEL-017 MT-261..MT-264 own the notes-editor part of app/",
-        "result": "MT-220 and MT-221 (new); MT-221 excludes WP-KERNEL-017 scope"
+        "result": "MT-220 owns egui retirement, MT-221 owns pre-merge census and proof readback, WP-KERNEL-017 MT-261..MT-264 own Notes removal, and WP-KERNEL-018 owns residual app retirement."
       }
     ],
     "architecture_binding": {
@@ -14777,7 +14780,7 @@
       "touched_modules": [
         "src/frontend/handshake_native (by recorded single-writer release)",
         "assets/capability_registry.json (governed workflow only)",
-        "app (later removal)"
+        "app (read-only legacy census; residual retirement belongs to WP-KERNEL-018)"
       ],
       "boundary_change": "New small crates beside the native crate; the native crate keeps only its frozen egui presentation. Shared code moves into crates both hosts consume.",
       "dependency_direction": "Views and hosts depend on state, port and shell crates; those depend on MT-203, AccessKit core, data crates and published assets; no reverse edges; no cross-crate toolkit type.",
@@ -14822,9 +14825,10 @@
         "id": "CF-5",
         "between": [
           "WP-KERNEL-017 MT-261..MT-264",
-          "MT-221"
+          "MT-221",
+          "WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1"
         ],
-        "text": "Notes-editor removal stays with WP-KERNEL-017 and its gate."
+        "text": "WP-KERNEL-017 keeps the Notes scope, GREEN gate and legacy build/test inputs. MT-221 verifies mappings and Vulkan proof before WP-KERNEL-012 integration. Final residual app retirement follows the accepted and integrated WP-KERNEL-017 candidate."
       },
       {
         "id": "CF-6",
@@ -14866,7 +14870,7 @@
       },
       {
         "id": "OD-6",
-        "text": "Approve the exact removal lists of MT-220 and MT-221 when they exist."
+        "text": "Approve the exact removal lists for MT-220 and the WP-KERNEL-018 follow-on when they exist. Sequencing approval grants neither."
       },
       {
         "id": "OD-7",
@@ -14894,7 +14898,17 @@
         ".GOV/spec/master-spec-v02.229/spec-modules/14-studio-creative-suite.md (STU-ARC-023, STU-ARC-024, STU-ARC-025)"
       ]
     },
-    "limits": "No status, verdict, acceptance wording, pin, claim, allocation or history changed. Amendments add keys, acceptance rows and dependencies only."
+    "limits": "No status, verdict, acceptance wording, pin, claim, allocation or history changed. Amendments add keys, acceptance rows and dependencies only.",
+    "retirement_sequencing_20261129": {
+      "authority_ref": "MT-221.json#/legacy_app_census_and_retirement_sequence_20261129/operator_decision",
+      "required_in_this_packet": "MT-221.json#/closure_unit",
+      "required_follow_on_stub": "../stubs/WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1.contract.json",
+      "source_contract_pin": {
+        "commit": "863dee74bed9ade2a8d4a63bd9b5afe7f2275015",
+        "path": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-221.json"
+      },
+      "scope_limit": "Sequencing only. No removal, activation, source grant, verdict or merge is approved by this amendment."
+    }
   },
   "operator_direction_20261125": {
     "record_ref": "packet.json#/operator_vulkan_gui_refactor_20261125",
