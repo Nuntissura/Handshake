@@ -17775,5 +17775,59 @@
       "prior_delta_check_ref": "#/r172_16_imported_base_catalog_confirmation_20261128"
     },
     "lifecycle_effect": "Permission to enroll three exact source literals and prove them. Current formal MT lifecycle remains open."
+  },
+  "r172_19_lanecreate_ordinary_g02_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with independent scope and ordinary runner review",
+    "scope": "ordinary_lanecreate_g02_live",
+    "executor": "independent_evaluator",
+    "status": "ONE_ORDINARY_PRODUCT_CASE_ADMISSION",
+    "basis": [
+      "#/r172_19_lanecreate_catalog_values_qualified_20261129",
+      "#/r172_19_runcreate_g02_live_admission_20261129",
+      "#/r172_19_runcreate_g02_result_20261129",
+      "CX-VAL-007"
+    ],
+    "candidate": "298eb895018e2d2a30b8ce62df3edd22f9316b0c",
+    "tree": "8c3e1d16456a17d1ac50ddd075377efd61c10570",
+    "parent": "fd663fd7a18abe5b18a0bcb5a648b33ccbe39a8d",
+    "publication": {
+      "branch": "refs/heads/feat/WP-KERNEL-012",
+      "verified_direct_and_tracking": true,
+      "schema_blob": "d9241020e89aee9fba33a71df88bdfd32d286f14",
+      "normalized_schema_sha256": "a2948f491a30b9d67d1194be99a7631e19f198ce929e273f30cf3b4cfd52e5ea",
+      "raw_schema_sha256": "a66a934dc92f12fa1340e03264ae05af65f58e62f10e0e21250859872c4112b5",
+      "observed": "Exactly three literals in schema.rs, verified by byte-identical inverse to parent. BASE and FINAL INFO pins enrolled. Production source delta count expectation 92, BASE 37, FINAL 4596 fields and 937 indexes."
+    },
+    "test_entrypoint": {
+      "command": "python -I -B WPV-lanecreate-catalog-measure.py --lanecreate-g02-live",
+      "config_files": [
+        "MT-172.json",
+        "WPV-nextest-core.toml"
+      ]
+    },
+    "entrypoint_sha256": "c79729cd8063ee9ad54af46411828dfcb18da1076f7e7a87c05eb0203c8cc9ba",
+    "nextest_config_sha256": "522fb158b73b5501edd4e8ac5c4a8a38fedfbaedadf1c1cb7a0518fbb95fc262",
+    "runner": "MT-172/r172-19-navigation-20261128/g02-lanecreate-confirm-01/run-g02.py",
+    "suite": "model_lane_navigation_surreal_tests",
+    "case": "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+    "case_count": 1,
+    "artifact_sha256": {
+      "MT-172/r172-19-navigation-20261128/g02-lanecreate-confirm-01/run-g02.py": "1ff9adb89e250d574faf8fb156c51125d72d3040fb0bcb6f687e312dd2dd1b76",
+      "MT-172/r172-19-navigation-20261128/g02-runcreate-confirm-01/run-g02.py": "ce9e0d745cf9a5597bd24683ecdf3bdc5b4498500be43af6dd6f0710cc35c3c0",
+      "MT-172/r172-19-navigation-20261128/g02-runcreate-pin-calibration-01/run-pin-calibration.py": "80376956ea5f479318d059af7326dde5a1739d11b804c720cf36e2c12c3563de",
+      "MT-172/r172-19-navigation-20261128/g02-run-input-01/run_focused.py": "3bcfb947880bcbb55d45bad84bae852e8b33f8e604621262c1a30b1efe16fa6d",
+      "MT-172/r172-14-pin-measure-20261128/focused-02/run_stage_measure.py": "5270ee27ff264a7df8849c4a3f0a07fe91375bff71b77968c67588cd37f430fb",
+      "MT-174/kb-phase02/primary-durable-capture-20261021-01/schema166-b-stack32m-host-profile-01.json": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e"
+    },
+    "slot": {
+      "owner": "r172-19-g02-lanecreate-confirm-01",
+      "wait_file": ".build-slot-wait-r172-19-g02-lanecreate-confirm-01",
+      "retained_target": "MT-174/kb-phase02/target",
+      "target_guard_bytes": 209000000000,
+      "free_guard_bytes": 15000000000
+    },
+    "execution": "Windows x64 Rust 1.97.1 on ARM64 host. Preserve the locked, offline, single-job integration runner and existing ordinary line-table build settings. The evaluator dispatch and owner receipt establish attribution. The retained inner running receipt has an inherited CODER string.",
+    "disposition": "Confirm the previously failing ordinary G02 case first. Require exact JUnit and actual exit with untouched product inputs. Remaining G02, writer, migration, reopen, MT acceptance and physical x64 prove separately."
   }
 }

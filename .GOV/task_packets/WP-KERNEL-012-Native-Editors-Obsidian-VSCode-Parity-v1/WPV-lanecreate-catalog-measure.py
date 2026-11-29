@@ -13,6 +13,8 @@ ARTIFACTS = Path(os.environ.get("HANDSHAKE_ARTIFACTS_ROOT", KERNEL.parent / "Han
 WP = (ARTIFACTS / "WP-KERNEL-012").resolve(strict=True)
 REF = "refs/heads/gov_kernel"
 CONFIG = PACKET / "MT-172.json"
+NEXT_CONFIG = PACKET / "WPV-nextest-core.toml"
+NEXT_CONFIG_SHA = "522fb158b73b5501edd4e8ac5c4a8a38fedfbaedadf1c1cb7a0518fbb95fc262"
 KEY = "r172_19_lanecreate_catalog_calibration_admission_20261129"
 RETRY_KEY = "r172_19_lanecreate_catalog_calibration_less_debug_admission_20261129"
 RETRY = "--retry-no-handshake-core-debuginfo"
@@ -22,13 +24,16 @@ CACHED_LONG_KEY = "r172_19_lanecreate_cached_engine_long_path_admission_20261129
 CACHED_LONG = "--cached-engine-diagnostic-long-paths"
 CACHED_PROBE_RESULT_KEY = "r172_19_lanecreate_cached_engine_probe_result_admission_20261129"
 CACHED_PROBE_RESULT = "--cached-engine-diagnostic-probe-result"
+LIVE_G02_KEY = "r172_19_lanecreate_ordinary_g02_admission_20261129"
+LIVE_G02 = "--lanecreate-g02-live"
 READBACK = "--readback-only"
 SELECTORS = {
     "": (KEY, "7541f2d49ab16e539d9b54b16829e418f3929e06"),
     RETRY: (RETRY_KEY, "c2a6ccd59354ff94d6f4315695e64e010824b1f1"),
     CACHED: (CACHED_KEY, "50eafcaf9a886dfd3fad5a0ad2aab713d012a42e"),
     CACHED_LONG: (CACHED_LONG_KEY, "f1e96c625966b2efec31f5b30c1f994b794b8684"),
-    CACHED_PROBE_RESULT: (CACHED_PROBE_RESULT_KEY, None),
+    CACHED_PROBE_RESULT: (CACHED_PROBE_RESULT_KEY, "3fc6b30147fa2b02df122968086b00fb7a25c05a"),
+    LIVE_G02: (LIVE_G02_KEY, None),
 }
 
 
@@ -52,7 +57,8 @@ def main():
     need(git("symbolic-ref", "HEAD").decode().strip() == REF
          and git("ls-remote", "--exit-code", "origin", REF).decode().split() == [tip, REF],
          "The governance kernel differs from its published tip")
-    for path in (CONFIG, ENTRYPOINT):
+    consumed_configs = (CONFIG, NEXT_CONFIG) if selector == LIVE_G02 else (CONFIG,)
+    for path in (*consumed_configs, ENTRYPOINT):
         local = path.read_bytes().replace(b"\r\n", b"\n")
         need(local == git("show", f"{tip}:{path.relative_to(KERNEL).as_posix()}"),
              f"Unpublished catalog measurement input: {path.name}")
@@ -65,12 +71,18 @@ def main():
     if selector:
         command += f" {selector}"
     need(record["test_entrypoint"] == {
-        "command": command, "config_files": [CONFIG.name]
+        "command": command, "config_files": [path.name for path in consumed_configs]
     } and record["entrypoint_sha256"] == script_sha,
          "The typed calibration admission differs")
     if selector in (CACHED, CACHED_LONG, CACHED_PROBE_RESULT):
         need(record["scope"] == "cached_engine_diagnostic_only"
              and record["executor"] == "independent_evaluator", "The cached engine admission scope differs")
+    if selector == LIVE_G02:
+        need(record["scope"] == "ordinary_lanecreate_g02_live"
+             and record["executor"] == "independent_evaluator"
+             and record["nextest_config_sha256"] == NEXT_CONFIG_SHA
+             and hashlib.sha256(NEXT_CONFIG.read_bytes()).hexdigest() == NEXT_CONFIG_SHA,
+             "The ordinary G02 admission scope or nextest configuration differs")
     for relative, expected in record["artifact_sha256"].items():
         path = (WP / relative).resolve(strict=True)
         need(path.is_file() and path.is_relative_to(WP) and hashlib.sha256(path.read_bytes()).hexdigest() == expected,
