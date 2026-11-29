@@ -878,5 +878,156 @@
       "MT-202 real product diagnostics and independent watcher correlation"
     ],
     "disposition": "Retain the five legacy assertions. Scoped partial migration evidence only, with no MT verdict or product removal."
+  },
+  "s2_posekit_and_swarm_test_migration_map_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and independent source and proof-routing reviewer",
+    "basis": [
+      "#/execution/implementation_steps/1",
+      "#/s1_egui_source_census_20261129",
+      "AC220-2",
+      "AC220-4",
+      "MT-197.json#/ac197_1_effective_coverage_314_20261129",
+      "MT-202.json AC202-2, AC202-8, AC202-10 and AC202-15",
+      "MT-215.json AC215-2 through AC215-5 and AC215-7"
+    ],
+    "outcome": "S2_POSEKIT_AND_SWARM_ROUTES_RECONCILED_VULKAN_PROOFS_OPEN",
+    "product": {
+      "candidate": "c3a75c0fb2c8761bc9b0a1baa42c4b51b8fad181",
+      "tree": "012bcfa90486acddbb640d1ae7b6d7bbcca5821a",
+      "egui_census_baseline": "71cc3b6d34ee47eb90a94fb4c45e998fc925360b"
+    },
+    "census_ref": {
+      "artifact_ref": "MT-220/egui-census/egui-host-census.json",
+      "sha256": "8cd7751b46878779bf116e54fbe13d7a70bbff736ff0954b87859cefe3aec3d9",
+      "counts_effect": "No change to the census or the original 171-file AC220-4 denominator. The two rows record separate proof dispositions."
+    },
+    "rows": [
+      {
+        "id": "AC220-POSEKIT-SPLIT-VIEW",
+        "source_mt": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-014.json",
+        "acceptance_ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-014.json#/scope/acceptance_criteria",
+        "historical_verdict_ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-014.json#/validation_v1",
+        "historical_verdict_boundary": "PASS_V1 is retained. Its record specifies committed-source validation and an environment-blocked runtime re-execution.",
+        "census_refs": [
+          "#/native_source_file_routes/10"
+        ],
+        "census_disposition": "Historical CKC carry-in under AC220-2. The original host test file is absent from the WP-KERNEL-012 test census baseline and the current product candidate, so it is outside the 171-file AC220-4 count.",
+        "current_legacy_source": {
+          "path": "src/frontend/handshake_native/src/atelier_panel.rs",
+          "blob": "b668b831b732987fc96d0c90fd2a45bbc2a524f3",
+          "symbol": "show_posekit",
+          "line": 15795
+        },
+        "historical_egui_source": {
+          "commit": "ac6418276e4112bdbf6559242dc83b33083da197",
+          "path": "src/frontend/handshake_native/tests/test_atelier_panel.rs",
+          "blob": "35260c1f9f169bc3a5cf8ab2b1705b93710d43ea",
+          "source_selectors": [
+            {
+              "selector": "posekit_split_view_rotation_export_is_argus_inspectable",
+              "line": 4743
+            },
+            {
+              "selector": "posekit_source_viewport_displays_real_decoded_image",
+              "line": 5015
+            },
+            {
+              "selector": "posekit_backend_export_reaches_argus_artifact_refs",
+              "line": 5090
+            }
+          ],
+          "command_contract_ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-065.json#/scope/proof_commands/1",
+          "verbatim_existing_command": "cargo test -p handshake_native --test test_atelier_panel (subset)",
+          "observed_coverage": "The split-view case checks both Argus viewports, rotation-dependent rendered keypoints and honest offline preview labeling. Separate cases check decoded source pixels and backend artifact refs."
+        },
+        "owner_refs": [
+          "MT-212.json#/picotask_plan/items/13",
+          "MT-212.json#/vulkan_direct_routing_20261125/rows/13",
+          "MT-212.json#/picotask_plan/items/14",
+          "MT-212.json#/picotask_plan/items/23",
+          "MT-213.json#/execution/start_precondition",
+          "MT-199.json#/toolkit_wording_disposition_20261125"
+        ],
+        "vulkan_status": "OPEN",
+        "vulkan_acceptance_required": "Mount Posekit beside CKC and Ingest on the actual Vulkan shell. Check both nonblank viewports and stable Argus and AccessKit controls, read back changed keypoints or pose state after rotation, and match the authenticated ComfyUI-ready artifact bytes and identity to its recorded export metadata. Preserve typed scope, denial and error states, renderer ownership, and distinction between preview and durable artifact.",
+        "vulkan_test_target": null
+      },
+      {
+        "id": "AC220-WP1-SWARM-DIAGNOSTICS",
+        "source_mt": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-008.json",
+        "acceptance_refs": [
+          ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-008.json#/scope/acceptance_criteria/0",
+          ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-008.json#/scope/acceptance_criteria/1",
+          ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-008.json#/scope/acceptance_criteria/2",
+          ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-008.json#/scope/acceptance_criteria/3",
+          ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-008.json#/scope/acceptance_criteria/4",
+          ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-008.json#/scope/acceptance_criteria/7",
+          ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-008.json#/scope/acceptance_criteria/8",
+          ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-008.json#/scope/acceptance_criteria/9",
+          ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-008.json#/scope/acceptance_criteria/10"
+        ],
+        "census_refs": [
+          "#/native_source_file_routes/225",
+          "#/test_file_inventory/194",
+          "#/test_file_inventory/220"
+        ],
+        "census_disposition": "The old native target is a three-comment retirement sentinel and supplies zero tests. The composition target is the retained egui coverage already in the 171-file census. The Vulkan replacement remains open.",
+        "retired_native_target": {
+          "path": "src/frontend/handshake_native/tests/test_swarm_lane_diagnostics_argus.rs",
+          "blob": "a05563709d417595e423883dff0edc3f03ece0bd",
+          "tests": 0
+        },
+        "retained_egui_target": {
+          "package": "handshake_native_composition_tests",
+          "path": "src/frontend/handshake_native_composition_tests/tests/test_swarm_lane_diagnostics_argus.rs",
+          "blob": "1c6edd03de39fd539f66341f6b4c0de1c0971e74",
+          "scoped_source_selectors": [
+            {
+              "selector": "swarm_lane_diagnostics_argus_lists_filters_and_drills_down",
+              "line": 34
+            },
+            {
+              "selector": "swarm_lane_diagnostics_argus_rejects_missing_author_id_and_count_mismatch",
+              "line": 958
+            },
+            {
+              "selector": "native_consumes_backend_generated_schema_v3_projection_artifact",
+              "line": 603
+            }
+          ],
+          "command_mapping": [
+            {
+              "original_ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-008.json#/proof_contract_repair_2026_08_02/repaired_proof_targets/1",
+              "historical_original": "cargo test --locked -j 1 --manifest-path src/frontend/handshake_native/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_lists_filters_and_drills_down -- --exact",
+              "existing_composition_target": "cargo test --locked -j 1 --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_lists_filters_and_drills_down -- --exact"
+            },
+            {
+              "original_ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-008.json#/proof_contract_repair_2026_08_02/repaired_proof_targets/2",
+              "historical_original": "cargo test --locked -j 1 --manifest-path src/frontend/handshake_native/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_rejects_missing_author_id_and_count_mismatch -- --exact",
+              "existing_composition_target": "cargo test --locked -j 1 --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_rejects_missing_author_id_and_count_mismatch -- --exact"
+            },
+            {
+              "original_ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-008.json#/proof_contract_repair_2026_08_02/repaired_proof_targets/3",
+              "historical_original": "cargo test --locked -j 1 --manifest-path src/frontend/handshake_native/Cargo.toml --test test_swarm_lane_diagnostics_argus native_consumes_backend_generated_schema_v3_projection_artifact -- --exact   # consumer half of the producer chain; SAME HANDSHAKE_MT017_DIAGNOSTICS_PROOF_NONCE value as the producer, and must run within the 30-MINUTE staleness window the consumer asserts",
+              "existing_composition_target": "cargo test --locked -j 1 --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_swarm_lane_diagnostics_argus native_consumes_backend_generated_schema_v3_projection_artifact -- --exact   # consumer half of the producer chain; SAME HANDSHAKE_MT017_DIAGNOSTICS_PROOF_NONCE value as the producer, and must run within the 30-MINUTE staleness window the consumer asserts"
+            }
+          ],
+          "zero_match_rule": "Old retirement target has no acceptance value; zero matched tests never establish proof."
+        },
+        "owner_refs": [
+          "MT-212.json#/picotask_plan/items/4",
+          "MT-212.json#/vulkan_direct_routing_20261125/rows/4",
+          "MT-212.json#/picotask_plan/items/3",
+          "MT-175.json#/phase2_native_composition_graph_cut_20261018/command_mapping",
+          "MT-199.json#/toolkit_wording_disposition_20261125",
+          "MT-213.json#/execution/start_precondition"
+        ],
+        "vulkan_status": "OPEN",
+        "vulkan_acceptance_required": "Open the mounted Vulkan diagnostics pane through Argus. Preserve stable IDs, run, lane and message filters, payload and promotion drilldowns, typed privacy and diagnostics tier posture, and failure on missing anchors or count mismatches. Compare displayed counts and references with canonical scoped backend state, including rows outside the current filter or page. Observe the live AccessKit tree and exact Vulkan frame. Preserve the original MT-017 scoped producer-consumer nonce, provenance and freshness proof separately.",
+        "vulkan_test_target": null
+      }
+    ],
+    "disposition": "Static source and proof routing only. No exact mounted replacement test identified in the inspected shell and gate sources. Original proof history, pins, ownership, acceptance, census counts and lifecycle verdicts remain unchanged. No removal authorization."
   }
 }
