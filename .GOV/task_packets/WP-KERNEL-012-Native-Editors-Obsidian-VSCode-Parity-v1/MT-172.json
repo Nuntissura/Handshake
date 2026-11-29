@@ -20163,5 +20163,117 @@
       }
     },
     "disposition": "The original structural test validates the full declared BASE and FINAL delta and exactly one occurrence of each current identity through the Argus composition, including kernel_event_ledger. Run the separately admitted revision-164 real on-disk upgrade and restart case using this same Windows x64 binary. R172-16 and MT-172 remain open."
+  },
+  "r172_16_argus_ledger_migration_replay_admission_20261129": {
+    "status": "R172_16_ARGUS_REPAIR_EXACT_MIGRATION_PREBUILT_REPLAY_ADMITTED",
+    "basis": "#/r172_16_argus_ledger_libtest_link_verified_20261129",
+    "linked_result": {
+      "path": "MT-172/argus-ledger-libtest-link-01/result.json",
+      "sha256": "92b3b1cd7aaad659224f4b6cfdd3ff0d148fb32afa66e70c9ffeb4c1ecceaed7"
+    },
+    "structural_pass": {
+      "key": "r172_16_argus_ledger_structural_replay_pass_20261129",
+      "path": "MT-172/argus-ledger-structural-replay-01/result.json",
+      "sha256": "63aa8c9001ff9bbe56c8f36129276209d2330b0efbddab4f14285a66edbf046e"
+    },
+    "linked_outer_status": "BINARY_RECORDED_DRAIN_INCONCLUSIVE",
+    "linked_outer_natural_drain": false,
+    "launcher": "MT-172/argus-ledger-migration-replay-01/replay-argus-migration.py",
+    "launcher_sha256": "0c367eed7d4c6d537a288b9b5f4c5cfb9176b8c6d837520ef4530ff97db82e43",
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "link_candidate_readback": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc",
+      "parent": "b1c4a6ca6854aa4131e9b886794e4a69d3f21236",
+      "parent_tree": "637dc3cd6e1763c998e3ea4f902971d9f62f3df2",
+      "local_origin": "b93d261745d381514acf07979145aa363c99a10a",
+      "status": [
+        "?? .gameplan-active"
+      ],
+      "changes": [
+        "M\tsrc/backend/handshake_core/src/storage/surreal/schema.rs"
+      ],
+      "index_sha256": "05677b44bcdc607be30ee4be279e395af182d9d1d1f5cf04dfb941e121c6d92d",
+      "tracked_inputs": {
+        "src/backend/handshake_core/src/storage/surreal/schema.rs": "fde7662a8d6b10bd970cf4183e89a25e4995f0decfd3c18aae9b12ed3b52e9be",
+        "rust-toolchain.toml": "c21bf5332cb4de77dd5fee388926a4122801016da78b3594747eee6f7cf259de",
+        "src/backend/handshake_core/Cargo.toml": "8753d89e73aa817752d21c5dec2f6ee395cd616af14970ba8dca79e507776138",
+        "src/backend/handshake_core/Cargo.lock": "3f0943e207d51cb3ad585b840f0fce9169d29bc39e33148e8ef02d80c96cd4f6",
+        "src/backend/handshake_core/build.rs": "7f7976b5a003c0ba4084644e59d61f9591c17f81fcfca6892b17f29dfaa533e4"
+      },
+      "cargo_config_candidates": {
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config.toml": "198cab865667ecea51e405d2f86f56366529cd907c4839144dff166f4ca29faf",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config.toml": null,
+        "C:\\Projects\\.cargo\\config": null,
+        "C:\\Projects\\.cargo\\config.toml": null,
+        "C:\\.cargo\\config": null,
+        "C:\\.cargo\\config.toml": null,
+        "C:\\hsk-wp012-cargo\\config": null,
+        "C:\\hsk-wp012-cargo\\config.toml": null
+      }
+    },
+    "host": "Windows ARM64",
+    "image": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\handshake_core-6548016359010512.exe",
+      "bytes": 455919616,
+      "sha256": "26528eed174f2a63251ddd2146979406f10049a6952ddba381d2024d2c3351be",
+      "mtime_ns": 1795984911556888000,
+      "pe_machine": "0x8664",
+      "case_names_found": [
+        "storage::surreal::schema::tests::schema_delta_upgrade_statements_re_emit_every_mt154_delta",
+        "storage::surreal::schema::tests::argus_revision_164_upgrade_preserves_data_and_restarts_current"
+      ]
+    },
+    "phase": "MT-172/argus-ledger-migration-replay-01",
+    "case": "storage::surreal::schema::tests::argus_revision_164_upgrade_preserves_data_and_restarts_current",
+    "argv": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\handshake_core-6548016359010512.exe",
+      "storage::surreal::schema::tests::argus_revision_164_upgrade_preserves_data_and_restarts_current",
+      "--exact",
+      "--test-threads=1",
+      "--color",
+      "never"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\backend\\handshake_core",
+    "scope": {
+      "attempts": 1,
+      "selected": 1,
+      "cargo_builds": 0,
+      "quiet": "headless hidden",
+      "test_timeout_seconds": 300,
+      "additional_owned_job_role": "pinned live System32 console host only"
+    },
+    "environment": {
+      "PATH": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps;C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug;C:\\Windows\\System32;C:\\Windows",
+      "RUST_MIN_STACK": "33554432",
+      "HANDSHAKE_ARTIFACTS_ROOT": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts",
+      "HANDSHAKE_SURREAL_TEST_STORE_ROOT": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\argus-ledger-migration-replay-01\\t",
+      "TEMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\argus-ledger-migration-replay-01\\t",
+      "TMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\argus-ledger-migration-replay-01\\t",
+      "TMPDIR": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\argus-ledger-migration-replay-01\\t",
+      "USERPROFILE": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\argus-ledger-migration-replay-01\\profile",
+      "LOCALAPPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\argus-ledger-migration-replay-01\\profile\\local",
+      "APPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\argus-ledger-migration-replay-01\\profile\\roaming"
+    },
+    "console": {
+      "path": "C:\\Windows\\System32\\conhost.exe",
+      "sha256": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239"
+    },
+    "slot_owner_prefix": "mt172-argus-ledger-migration-replay-01",
+    "unique_wait_file": ".build-slot-wait-mt172-argus-ledger-migration-replay-01",
+    "pins": {
+      "MT-172/r172-16-r171-reopen-03/replay-reopen.py": "83be9f06905cbdc259a975d02e6cd684571edcdc2f8caf39dada2819ea9a8315",
+      "MT-172/argus-ledger-libtest-link-01/link-core.py": "37a517e42a8fe4d1dfddfb626ecb970486f3f18e935e2c65885b88824bcb949c",
+      "MT-172/argus-ledger-named-check-01/run_check.py": "eb71495059804fb45a57db8aeeb2816d4b72d9a009647031807663834a50651b",
+      "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
+      "MT-172/argus-ledger-libtest-link-01/admission-record.json": "9cfefe4a4252d4df83ce94a3fe2f7f3c2eab92ce1b9fd251bb51e87009e69ebf"
+    }
   }
 }
