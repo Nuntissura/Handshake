@@ -845,5 +845,38 @@
       "MT-202 independently live keyboard and foreground attribution during real mounted actions"
     ],
     "disposition": "Keep both old focus-audit test files retained. Scoped mapping records proof coverage and gaps for S2. No MT verdict or removal authorization."
+  },
+  "s2_internal_diagnostics_migration_map_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator and GUI evidence specialist; independent source, published-blob, proof input and raw artifact checks",
+    "basis": [
+      "#/execution/implementation_steps/1",
+      "AC220-4",
+      "MT-082.json AC-002-1 through AC-002-5",
+      "MT-202.json AC202-7",
+      "MT-214.json S7 P8",
+      "MT-215.json AC215-10/11"
+    ],
+    "outcome": "S2_DIAGNOSTICS_MAPPING_VERIFIED_NATIVE_STARTUP_AND_RECORDER_OPEN",
+    "candidate": "fd663fd7a18abe5b18a0bcb5a648b33ccbe39a8d",
+    "tree": "b682ee1cef8acdb9a5409590bbeeb61ff1594565",
+    "artifact_ref": "MT-220/egui-census/internal-diagnostics-mapping-20261129/test-internal-diagnostics-migration.json",
+    "artifact_sha256": "757de3f8b70dcca1386f8c629986e11804fecb9e51508803f3d9e35a42d62c0c",
+    "counts": {
+      "legacy_files": 1,
+      "legacy_cases": 5,
+      "mapped_exact": 0,
+      "partial": 3,
+      "open": 2
+    },
+    "verified": "Verified all five legacy functions and cited replacement source anchors, raw scoped proof digests, and one exact passing signed watcher JUnit case from the retained harness. PT-4 has 255 unchanged pinned inputs. The specified eight port input paths are unchanged from the port proof. Historical S7 shell inputs changed, so the prior refusal and fixture cases remain historical.",
+    "current_product_observation": "The Vulkan shell uses the heartbeat port and emits typed V2 lifecycle markers directly through DiagRingWriterV2. The old HandshakeApp produces its PaneMounted event through the older process recorder. The ordinary Vulkan path still refuses before startup without device authority. No new runtime case was run.",
+    "open_proof": [
+      "MT-082 concurrency, drop and torn-read accounting on the adopted recorder plus actual shared in-process snapshot readback",
+      "MT-215 open-recorder and native producer integration through the content-free schema",
+      "MT-214 real Vulkan startup with MT-219 capability and MT-222 issuer, then physical-x64 P8 as deferred",
+      "MT-202 real product diagnostics and independent watcher correlation"
+    ],
+    "disposition": "Retain the five legacy assertions. Scoped partial migration evidence only, with no MT verdict or product removal."
   }
 }
