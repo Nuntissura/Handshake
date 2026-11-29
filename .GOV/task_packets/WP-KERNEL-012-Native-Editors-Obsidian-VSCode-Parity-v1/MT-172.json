@@ -16582,5 +16582,74 @@
     "sole_write_path": "src/backend/handshake_core/src/storage/surreal/model_lane.rs",
     "owner_ref": "MT-173.json#/operator_claim_transfer_20261128",
     "proof": "One existing G02 denial-navigation case with the established exact candidate, authorized producer and controlled trace. Treat ordinary top-level policy expression results as corroboration only; pinned SurrealDB disables recursion when evaluating the table CREATE predicate itself. Prove typed guard and categorical trace first, then decide the functional cause with specialist and adversarial evidence."
+  },
+  "r172_19_run_create_input_observation_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), independent receipt readback",
+    "basis": [
+      "#/r172_19_exact_run_create_materialization_probe_20261129",
+      "#/r172_19_record_run_observer_result_20261129",
+      "MT-173.json#/operator_claim_transfer_20261128"
+    ],
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r172-19-navigation-20261128/g02-run-input-01",
+    "proof": {
+      "run_create_input_observation": {
+        "original_scope": true,
+        "original_authority": true,
+        "event_envelope": true,
+        "payload_envelope": true,
+        "payload_digest": true,
+        "stream": true,
+        "normal_context_original_operation": false,
+        "normal_context_receipt": false
+      },
+      "observer": {
+        "observer_control_ok": true,
+        "exact_failing_ledger_put_attempt_seen": false,
+        "expected_pointer_error": false
+      },
+      "candidate": "166e79af2efeed2e5f7d4a2ed9dca9d43ad01e63",
+      "tree": "e55e370027fc3cc1392510d3808bc27d2f7909ef",
+      "exact": true,
+      "counts": {
+        "failure": 1
+      },
+      "cases": [
+        [
+          "handshake_core::model_lane_navigation_surreal_tests",
+          "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+          "failure"
+        ]
+      ],
+      "digests": {
+        "run.log": "acd11ca5fd400ae7b94385125745312d88270116a2b14e54dece811bd3f06690",
+        "nextest/default/junit.xml": "387b734608d493cce79e91f3a03502282118071df7e993c4de3b9a12ead13750",
+        "result.json": "449aa4d1de9f16d1d86eb3fe8ff97e4e601440d05f44d093bc63b034724e5aa3",
+        "case-receipts.json": "592dee2fcaa1b8a24cf111fe0a637fbba1c8af94d732cd97aecab2a5c0399457",
+        "focused-wrapper-result.json": "00f0df55f3a20d26916a7b3e932864220167180008a463903bb4e9a77dc12ab3",
+        "stage-inputs-before.json": "ef447d3c69d3db0ca1cf2a42f613d18270b452eb15a191182713ae8fa5711c79",
+        "stage-inputs-after.json": "ef447d3c69d3db0ca1cf2a42f613d18270b452eb15a191182713ae8fa5711c79",
+        "slot-acquired.json": "db4b3ae04c26dcea0fd1f793a6370c69a44ed03c4dc981550f059a3b00df1407",
+        "slot-released.json": "a04149d782c32e8fb9466b5eef9af888139a99d242b3b33d352cb21c2780daf8",
+        "confirmation-scope.json": "c9a4044bb5bb8736d39c48eb17a1c7f5f8bbdd194fb95abba4d2b273ecafc541",
+        "samples.jsonl": "e39bab175470c26b76ee5729d42e5b6c7c923556ad83218e618ed4c7cb8e43ba",
+        "run_focused.py": "3bcfb947880bcbb55d45bad84bae852e8b33f8e604621262c1a30b1efe16fa6d",
+        "run_r172_record_run_input.py": "69739730eb116ffb0605486466b9527314c33d0f36b7d3cb4aa49f46eaac028a"
+      },
+      "exit_code": 100,
+      "launcher_exit_code": 0,
+      "nextest_exit_code": 100,
+      "stopped_by_limit": null,
+      "compile_pid": "r172-19-g02-run-create-input-01 2026-11-29T02:21:24.719098+00:00 pid=42916",
+      "started_at": "2026-11-29T02:21:27.373594+00:00",
+      "completed_at": "2026-11-29T02:51:02.451912+00:00",
+      "released_at": "2026-11-29T02:51:06.492664+00:00",
+      "target_peak_bytes": 192899995135,
+      "minimum_sample_free": 82841305088,
+      "raw_digest": "a5e31d1ba29b66fbb1c0b4803f237f9726664ec20a6f5ed74ff2d5f5abfde597",
+      "index_digest": "79183bce345db8387b951f886ca4aa5363f9d814aff72ece4e8969ef25ea7636"
+    },
+    "interpretation": "On the authorized exact G02 case, all six live bound-input groups matched. The unchanged ledger CREATE returned no accepted exact row; the exact RocksDB ledger put was not observed despite positive document control. The earlier guard intercepted the previous pointer assertion and rolled the transaction back. Both calls returned false from an ordinary query context, which does not identify the failed leaf or report the table CREATE permission context. The prior 16 durable matches remain a separate persisted-state result.",
+    "decision": "Record the one-case diagnostic as RED and leave formal G02 acceptance open. Inspect the exact function dependency chain and call context with one specialist and an independent adversarial pass before selecting any next edit or run. No unchanged rerun, route suite, authorization expansion, scope change, or inferred cause."
   }
 }
