@@ -430,5 +430,23 @@
     ],
     "vulkan_followthrough": "Native Vulkan Notes retains MT-219/MT-222 device startup, MT-213 and MT-199 host gate/adoption, MT-217 rich-editor state and input with exact legacy file/Primary release, and MT-198 published pane and composition assets. Physical x64 proof remains pending.",
     "lifecycle_effect": "Prior PASS_V1 is retained as historical evidence. The current managed mounted SurrealDB case and native adoption remain open until their own proofs."
+  },
+  "mounted_notes_surreal_prospective_case_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "Orchestrator with GUI proof author and independent test-isolation review",
+    "basis": "#/mounted_notes_surreal_exact_proof_routing_20261129",
+    "status": "PROSPECTIVE_TEST_PATCH_VERIFIED_UNAPPLIED",
+    "release_context": "Product G02 retains the active workspace input freeze.",
+    "artifact_ref": "MT-099/mounted-notes-surreal-20261129/managed-mounted-notes.patch",
+    "artifact_sha256": "d56e82ef5801531bdbfc31b0c947a70247f2a543536a6d1697cd19ad46468361",
+    "source_file": "src/frontend/handshake_native/tests/test_notes_end_to_end.rs",
+    "case": "managed_surrealdb_mounted_notes_edit_save_reopen",
+    "author_basis": "298eb895018e2d2a30b8ce62df3edd22f9316b0c",
+    "root_static_apply_check_candidate": "c15951df41da4b51a79e6b61162dfc92dca4e07a",
+    "root_static_apply_check_tree": "75966272d1e6d3a94f7809b9fc0a550a5e6f4296",
+    "proof_design": "Use the existing private RealNativeMcpBinding before starting the owned backend. Hold that guard through owned cleanup. The test checks same-candidate backend binding and embedded store, effect of Ctrl+S on the active mounted SaveManager, a new durable event matching the fresh persisted content and server-derived principal, and the loading-to-editable transition on true reopen.",
+    "verification": "Patch SHA, one file, real private binding guard position, zero-whitespace-error apply-check on the current frozen candidate, and unchanged tracked worktree were independently read.",
+    "pending": "After the workspace freeze and priority backend pico, admit and compile the exact test candidate with an independently bound same-candidate x64 backend. Run the scoped headless integration proof. Native Vulkan adoption and deferred physical x64 remain open.",
+    "lifecycle_effect": "Prospective source candidate only, retain the historical validator evidence."
   }
 }
