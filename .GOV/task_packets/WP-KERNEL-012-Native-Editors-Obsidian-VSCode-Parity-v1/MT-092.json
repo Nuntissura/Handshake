@@ -480,5 +480,82 @@
     "this_mt_role": "revalidation blocked by failing test_crash_client_install",
     "owner_note": "main.rs is in this MT scope; the failing assertion checks crash-client arming after the removed palmistry launch",
     "repair_vehicle_decision": "NOT_DECIDED"
+  },
+  "retained_headless_client_proof_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), fresh Integration Validator and independent adversarial readback",
+    "basis": [
+      "packet.json#WP012-OPERATOR-TARGETED-FIRST-CADENCE-20261001",
+      "#/scope/proof_targets",
+      "MT-175.json#/bounded_diag_compile_and_reconciled_slot_20261129",
+      "MT-175.json#/bounded_diag_three_case_proof_20261129"
+    ],
+    "candidate": "7ce0891ad40bada686763e2777c5cbfe10b211cf",
+    "tree": "e2f54a566767c0cc1cf2c8672c78dc47fb37cc25",
+    "source_pe_commit": "6439be9d7b71f341049f00a10f341f45ede9924e",
+    "actor": "/root/mt092_scoped_iv",
+    "entrypoint_sha256": "77f48f423f0db26dc19db062a4ada473aaea81bf0e98e328a9fc282ffe341070",
+    "test_entrypoint": {
+      "command": "python -I -B WPV-retained-native-proof.py",
+      "config_files": [
+        "MT-092.json",
+        "WPV-nextest-native.toml"
+      ]
+    },
+    "assignment": {
+      "role": "INTEGRATION_VALIDATOR",
+      "authority": "Fresh assignment within the folded batch.",
+      "evidence_scope": "Supplemental PT-012-C only."
+    },
+    "retained_input": {
+      "source_pe_tree": "8f867032dae86d26cf77208859d0f284f632c957",
+      "archive_manifest_sha256": "be82626578512957accdee920fa7c1b8f9052ab3f5336453f5eaf331f7ed0156",
+      "archive_files": 7879,
+      "candidate_delta_additions": [
+        "src/frontend/handshake_app_state/Cargo.toml",
+        "src/frontend/handshake_app_state/Cargo.lock",
+        "src/frontend/handshake_app_state/motion/Cargo.toml",
+        "src/frontend/handshake_app_state/motion/src/lib.rs"
+      ],
+      "dependency_readback": "The four standalone handshake_app_state additions have an independent Cargo graph. The native inputs remain the same as the PE source.",
+      "target_artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-215/eval-agent/target",
+      "host": "Windows ARM64",
+      "pe_format": "PE32+ AMD64",
+      "sha256_relative_to_target": {
+        "debug/deps/test_crash_client_install-bd73be43094c7644.exe": "94035d2d4a8713764a526efc8f7f7e152cfc916b51f3ffebada48e5ec9690793",
+        "debug/handshake-native.exe": "a7324d5970cf5ab5b8644e59110670f12f534660ca935c4f106ba3a431980665"
+      },
+      "embedded_exact_child_path_verified": true,
+      "child_argument": "--crash-client-selftest",
+      "recovered_metadata_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-175/diag-three-metadata-recovery-20261129",
+      "recovered_metadata_result_sha256": "550b3b2f411b7b8d3a729d5208a474da7980b670465a6346b5c032dccdef0030",
+      "recovered_metadata_slot_release_sha256": "63e1ce65894f4d31b3d32c4c6670c8fd43f7668c0a01e8d790899c456ba430f2",
+      "nextest_binary_metadata_sha256": "f9c0dc22407bc4949c5a31e2b06e9c010e49a91418478137d35584f0323707ff",
+      "cargo_metadata_sha256": "39baafaf7fe311d0487ea1b2f84ca90aa27fd14faf4a655857981de1f392815c",
+      "nextest_sha256": "124cf1963c7c4c43cfc698e17daf441eb8ab8e160c053d83ebe2d40e82834f4c",
+      "native_config_sha256": "790f1077eaba5580d2ba8732e0d2ffed8ea1b5dd4badefc2b8da07c6fb0da91f",
+      "original_compile_launcher_exit": 125,
+      "original_compile_natural_drain_passed": false
+    },
+    "exact_test": {
+      "proof_target": "PT-012-C",
+      "nextest_filter": "binary_id(=handshake-native::test_crash_client_install) & test(=crash_client_install_signals_minidumper_and_dumps_out_of_process)",
+      "expected_selected": 1,
+      "child_watchdog_seconds": 30
+    },
+    "run": {
+      "phase": "MT-092/pt012c-client-selftest-20261129",
+      "waiter": ".build-slot-wait-MT092-scoped-iv-20261129-d",
+      "working_directory": "Packet directory.",
+      "private_runtime": "Fresh owned Windows job on a non-input service desktop with passive numeric audit. Bind the helper digests and fixed Nextest metadata. Isolate test working directory and temporary files inside the new phase.",
+      "build": false,
+      "cargo": false,
+      "gpu": false,
+      "normal_gui": false,
+      "real_watcher": false
+    },
+    "preconditions": "Finish root and independent review of the exact entrypoint. Publish it together with this admission, then verify the canonical governance commit and all retained input pins before dispatch.",
+    "decision": "Use one retained headless native client self-test before any wider union. The simulated exception and real minidumper server thread inside the headless native child can establish the named PT-012-C client proof. The production external Palmistry writer and reader require separate evidence.",
+    "disposition": "No process or test has run under this admission. Physical x64, external Palmistry production proof, the union run and the whole MT verdict remain pending. Existing MT lifecycle, PASS_V1 history and union configuration remain unchanged."
   }
 }
