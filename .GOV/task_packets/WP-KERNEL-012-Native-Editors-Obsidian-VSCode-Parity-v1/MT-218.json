@@ -1149,5 +1149,43 @@
       "slot_released_on_independent_reconciliation": true
     },
     "decision": "Credit the independently verified timed and relink observations as the before-first-slice measurement, preserving its separate launcher failure and post-cleanup retirement. HBR-COMPART-002 and AC218-9 require the actual warm duration and relinks before S1 and after the last slice. No after-last-slice result exists yet. Recover only the missing binding using the already authorized exact offline locked Cargo metadata command under a fresh slot with identical full current export, config, binary path/mtime/hash and no build. Pin the failed original transition and its eventual drain release. A new metadata receipt and new private runtime evaluator are required. Repeating the compile would add no proof of the committed transition. Runtime and physical x64 proof remain pending."
+  },
+  "pre_s1_metadata_recovery_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), independent metadata code and dependency check",
+    "basis": [
+      "#/pre_s1_measured_candidate_drain_20261129"
+    ],
+    "candidate": "ba7b040e9ec9180fc86af27874aa287ac88d493e",
+    "candidate_tree": "6307c1d985c4cfb1bcc3c6d224237d8069c97f8d",
+    "original_transition_sha256": "18660ad4c381cb6295ff8e5d9fd9df0a56f687dc181d675d410e5602366bf5f4",
+    "original_slot_release_sha256": "94d9d8649997b86ca057c475a3b0d22dba3b35c89c032d4eadb00890d12dc008",
+    "launcher": {
+      "path": "MT-218/gui-baseline-metadata-recovery-prep-20261129/recover-metadata.py",
+      "sha256": "b088dcda2244f48acc482ac2ef64a2480af1b55caff54fb45d11b357f3ca2f29"
+    },
+    "owner_actor": "/root/mt218_metadata_recovery_eval",
+    "waiter": ".build-slot-wait-mt218-pre-s1-metadata-recovery-eval-01",
+    "phase": "MT-215/eval-agent/mt218-pre-s1-ba7b-metadata-recovery",
+    "command": [
+      "cargo",
+      "metadata",
+      "--format-version",
+      "1",
+      "--offline",
+      "--locked",
+      "--manifest-path",
+      "<absolute frozen native Cargo.toml>"
+    ],
+    "scope": "Exactly one metadata-only invocation under a fresh slot and proven natural retirement of that new command. Before and after, rehash original failed transition and reconciled release, archive identity and all 7,879 blobs, effective Cargo configuration, and the five AMD64 PE paths, sizes, relink times and hashes. Reconcile actual metadata to the five binaries and issue a new runtime binding with original disposition preserved. Zero builds or runtime cases. An incomplete receipt or uncertain retirement retains the slot. The focused evaluator action has no applicable shared gameplan gate.",
+    "state_at_admission": {
+      "slot_absent": true,
+      "named_build_census": [],
+      "phase_absent": true,
+      "product_only_untracked_gameplan_active": true,
+      "archive_manifest_sha256": "fc0d9af413da9d42c540e8a79f034bfa916874ae519aad93507d329434ac24a3",
+      "test_PE_count": 5,
+      "fresh_inert_readback_exit": 0
+    }
   }
 }
