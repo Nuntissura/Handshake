@@ -814,5 +814,171 @@
       "pe_machine": "0x8664"
     },
     "runtime_config_sha256": "4589360d937212e99ffb3b67b59fc2d34d01f536f1194f3ae125a5692c12e11f"
+  },
+  "typed_recorder_metadata_recovery_result_20261129": {
+    "recorded_on": "2026-11-29",
+    "status": "EXACT_RETENTION_METADATA_RECOVERED_WITHOUT_REBUILD",
+    "basis": "#/typed_recorder_metadata_recovery_admission_20261129",
+    "candidate": "28507ac156f3e7adcd4baf12e8d59d445aa2f537",
+    "tree": "ac6b53c1e6da74f7227db3a4612d6c7f372b64ab",
+    "recompiled": false,
+    "runtime_cases": 0,
+    "natural_metadata_drain": true,
+    "original_p01_wrapper_exit": 1,
+    "metadata_result": {
+      "path": "MT-082/p02/metadata-recovery-result.json",
+      "sha256": "1c0f2dfadafb67ddcbf46c07cb1889d4955f99c08f4b105c88498b1df648bdf5"
+    },
+    "metadata_command": {
+      "path": "MT-082/p02/cargo-metadata-command.json",
+      "sha256": "09a709360b91b128d450aa28d0164de1004b89bc1d883313511d23f3a7519ef4"
+    },
+    "slot_release": {
+      "path": "MT-082/p02/slot-release-by-owner.json",
+      "sha256": "ed35c2f843cd4f83c0c3f86e8d403e5d8e947eb869beeeee213b071a4813a92d"
+    },
+    "test_binary": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\target\\debug\\deps\\test_internal_diagnostics-31db222874b80764.exe",
+      "bytes": 103095808,
+      "mtime_ns": 1795973561565282200,
+      "sha256": "615188811c0d3de5d12e20d2058b80e9a831536d41760fad8d24e26de86e7df8",
+      "pe_machine": "0x8664"
+    },
+    "metadata": {
+      "path": "MT-082/p02/cargo-metadata.json",
+      "sha256": "1e6dac99fb50304a302d3f95a5612f0937510e98efd22526730029988bb386a1"
+    },
+    "binary_metadata": {
+      "path": "MT-082/p02/native-binaries.json",
+      "sha256": "18a85b462510e39b95ee8c220a8d82942e4aa2c74d9fec02f9df6669d3ff4d3b"
+    }
+  },
+  "typed_recorder_metadata_recovery_private_runtime_admission_20261129": {
+    "launcher": "MT-082/launch-private-typed-recorder-recovered.py",
+    "launcher_sha256": "a1aaa14437bf5351dfdac4aec2899a807955e59bea3ab361bf7ff760c169a7f2",
+    "private_helpers_sha256": "9d08b97c6ba3cd1ed0fd6a7876b77e79b5be7ee34dc10b912235949977f26082",
+    "phase": "MT-082/p02",
+    "cases": [
+      "record_writes_ring_and_buffer",
+      "record_is_nonblocking_panic_free_under_stress",
+      "record_degrades_gracefully_with_no_writer",
+      "live_startup_marker_is_recorded",
+      "public_api_has_no_free_text_surface"
+    ],
+    "case_count": 5,
+    "slot_owner_prefix": "mt082-typed-recorder-28507ac-live-02",
+    "unique_wait_file": ".build-slot-wait-mt082-typed-recorder-28507ac-live-02",
+    "metadata_recovery_result_sha256": "1c0f2dfadafb67ddcbf46c07cb1889d4955f99c08f4b105c88498b1df648bdf5",
+    "binary_slot_release_sha256": "ed35c2f843cd4f83c0c3f86e8d403e5d8e947eb869beeeee213b071a4813a92d",
+    "runtime_binding": {
+      "commit": "28507ac156f3e7adcd4baf12e8d59d445aa2f537",
+      "tree": "ac6b53c1e6da74f7227db3a4612d6c7f372b64ab",
+      "export_identity_sha256": "cd605d79610e17dae21a80d59a607cd9650f000323816a19b9eab45da1c8780f",
+      "cargo_config_sha256": {
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\src\\frontend\\handshake_native\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\src\\frontend\\handshake_native\\.cargo\\config.toml": "4a5428098fa49565fa02802ed8d2b79947714253fbccd11790df4fa351552e1b",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\src\\frontend\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\src\\frontend\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\src\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\src\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\export-current\\.cargo\\config.toml": "7177c25de33a73760fd6459f798e1d19ff1f87c3d2b55cf707d8240f1a7d851b",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config.toml": null,
+        "C:\\Projects\\.cargo\\config": null,
+        "C:\\Projects\\.cargo\\config.toml": null,
+        "C:\\.cargo\\config": null,
+        "C:\\.cargo\\config.toml": null,
+        "C:\\hsk-wp012-cargo\\config": null,
+        "C:\\hsk-wp012-cargo\\config.toml": null
+      },
+      "protected_artifacts": {
+        "MT-174/kb-phase02/target/debug/handshake_core.exe": {
+          "sha256": "094aafd6b4f34acc3040e74cea8f7a2967d6305f3a72f2f13cc88259abb16255",
+          "bytes": 396516864,
+          "mtime_ns": 1795969012266616600
+        },
+        "MT-099/core-bin-x64-3cd537cc-01/retained-core-x64-c3a75c0f.exe": {
+          "sha256": "3f629099ac1bae2cb3279c950b58797599969afb1cbb24b4569a9f3e8bd3adbf",
+          "bytes": 396233728,
+          "mtime_ns": 1795960381124573500
+        },
+        "MT-174/kb-phase02/target/debug/deps/model_lane_navigation_surreal_tests-035dd882bfaf04b4.exe": {
+          "sha256": "d696ee5dd2b9438226c60f2c096649b02580527b660b6ba28a92a78e37f831bf",
+          "bytes": 219993088,
+          "mtime_ns": 1795959836233282800
+        },
+        "MT-172/r172-19-navigation-20261128/g02-crdt-stack-probe-01/t/surreal-test-store-01a227b2c2ec757396b626f7718f0670-fbf4cabf0d4345e5a5fe2b4b0b2a3676/embedded/000004.log": {
+          "sha256": "674dc6b0ad4caf962479aab0d8d1e25e362a76c3b1f970e67830a6afc780737c",
+          "bytes": 7305370,
+          "mtime_ns": 1795962397527751700
+        },
+        "MT-172/r172-19-navigation-20261128/g02-crdt-stack-probe-01/run.log": {
+          "sha256": "bc3a3c5eac346806d46f274aac0c79472920ecfc3a4012e2b05ff83ec0374efa",
+          "bytes": 1017,
+          "mtime_ns": 1795962397626428200
+        },
+        "MT-172/r172-19-navigation-20261128/g02-crdt-stack-probe-01/result.json": {
+          "sha256": "590ddc4c60157299b525efd8e0db778ed5dfe08c8c839dffb6c6c9046cd5b9f1",
+          "bytes": 679,
+          "mtime_ns": 1795962399923960400
+        },
+        "MT-215/eval-agent/target/debug/deps/test_notes_end_to_end-abf6fd411e3a7c00.exe": {
+          "sha256": "407a7982b2f1f2cf414832e4874b7519acd1c5253d96a7f9f9d47e933a9fe984",
+          "bytes": 87226880,
+          "mtime_ns": 1795972469640876900
+        },
+        "MT-099/p02/owned-runtime-release.json": {
+          "sha256": "6ee860cf9f054037dd0b596143f2a10b46ba26a429fcc8117f8cb7bc6c937971",
+          "bytes": 920,
+          "mtime_ns": 1795972719560994800
+        },
+        "MT-099/p02/runtime/runtime-result.json": {
+          "sha256": "57aacb7b5359affd4c9716cf81c9adaf7cd281ee4db1693471fefdc34bd1f3f4",
+          "bytes": 6532,
+          "mtime_ns": 1795972719302819000
+        },
+        "MT-099/p02/runtime/desktop-retirement.json": {
+          "sha256": "fdc136426912f97794020e6ec9b66419dbe90b97914c95ac979d8a0185d8f262",
+          "bytes": 362,
+          "mtime_ns": 1795972719303795400
+        },
+        "MT-099/p02/runtime/nextest.stderr": {
+          "sha256": "f07f309c281de5aaf83cc87b908f3b7fcaca8c4819dabccc48e339365f837d11",
+          "bytes": 175,
+          "mtime_ns": 1795972656502646200
+        },
+        "MT-099/p02/native-binaries.json": {
+          "sha256": "3d566f70cd2c206764c3734421bbd28f356f1e26d74f9116d7ac1c523b4ea44b",
+          "bytes": 3049,
+          "mtime_ns": 1795972481186331400
+        },
+        "MT-099/p02/cargo-metadata.json": {
+          "sha256": "27be6cc77e0a2d9624825d9a660bb33c30b1fb8a6c02d153c62240fefdd17f33",
+          "bytes": 3229318,
+          "mtime_ns": 1795972481187332300
+        },
+        "MT-099/p01/retained-notes-x64-3cd537cc.exe": {
+          "sha256": "8d80c377726076a20504ac94362cf97ec9d6d31c58252ccfa02ebb85462f46e8",
+          "bytes": 87221760,
+          "mtime_ns": 1795972091983305800
+        }
+      },
+      "test_path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\eval-agent\\target\\debug\\deps\\test_internal_diagnostics-31db222874b80764.exe",
+      "test_sha256": "615188811c0d3de5d12e20d2058b80e9a831536d41760fad8d24e26de86e7df8",
+      "config_sha256": "4589360d937212e99ffb3b67b59fc2d34d01f536f1194f3ae125a5692c12e11f",
+      "binaries_sha256": "18a85b462510e39b95ee8c220a8d82942e4aa2c74d9fec02f9df6669d3ff4d3b",
+      "cargo_metadata_sha256": "1e6dac99fb50304a302d3f95a5612f0937510e98efd22526730029988bb386a1"
+    }
   }
 }
