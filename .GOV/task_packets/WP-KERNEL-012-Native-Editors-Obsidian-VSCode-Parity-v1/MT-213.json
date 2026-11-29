@@ -1205,5 +1205,83 @@
     "diagnosis": "The S2-only addition required the entire HWND_MESSAGE list of the operator desktop to equal its first sample. The additional background message-only window appeared once and its PID was absent from the sampled owned job. The seven required input-desktop, foreground/focus, clipboard and top-level Z-order comparisons did not change. The PID was gone on later readback and its identity and origin remain undetermined.",
     "decision": "Remove only S2's added equality of the entire attributed background message-only window list, both in its private launcher and independent analyzer. Retain raw samples and the pinned MT-218 absolute veto for any owned-job window on the operator desktop, including message-only windows and all historical PIDs in the sampled union. Independently reject an unattributed window, any owned-job window, any required operator-state change, any unresolved active process, missing private attestation, failed power/Vulkan gate or unproven drain. This restores the evidence boundary of HBR-QUIET and the packet; it does not publish a runtime verdict from the aborted attempt. Reuse exact prior binaries and dependency case, no Cargo, real x64 desktop deferred.",
     "primary_source": "https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features#message-only-windows"
+  },
+  "s2_gpu_owner_lifecycle_proof_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), fresh independent hardware evaluator, source and fingerprint readback",
+    "basis": [
+      "#/s2_gpu_owner_slice_admission_20261129",
+      "#/s2_private_attribution_triage_20261129",
+      "#/s2_private_process_exit_triage_20261129",
+      "#/s2_private_quiet_contract_triage_20261129"
+    ],
+    "status": "PASS_S2_ONLY",
+    "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-213/s2-private-eval-quiet-20261129",
+    "result": {
+      "candidate": "e0830594e0a639f1c912512adbc7d96f5207de1c",
+      "tree": "9cf4c5dd5d1ca58e619acec0562775ad1134aad4",
+      "index": "e17b2b7a4545369c225e4f63293009b499fe3ad4bc18feb3310bb24d29d8758a",
+      "raw": "fa67a054e287578cd483c172837ce2472cc3672f4d6197df1f249b4e1ad25b80",
+      "entries": 7879,
+      "gpu_binary_sha256": "bc2577cf00acbe0612ee4f2fb8ee8dac083be513f1fbfdeb7d1e18dbdb129d30",
+      "private_exit": 0,
+      "runtime_cases": {
+        "selected": 1,
+        "passed": 1
+      },
+      "dependency_cases": {
+        "reused_prior_selected": 1,
+        "passed": 1
+      },
+      "audit_samples": 64,
+      "ownership_adjustments": 1,
+      "owned_drain_count": 0,
+      "proof": {
+        "claim": {
+          "id": 1,
+          "operation": "render",
+          "reserved_bytes": 1
+        },
+        "device": {
+          "api_version": [
+            1,
+            4,
+            295
+          ],
+          "class": "integrated_gpu",
+          "device_id": 893797936,
+          "driver_id": 8,
+          "driver_version": 2151084032,
+          "generation": 1,
+          "queue_family": 0,
+          "vendor_id": 20803
+        },
+        "duplicate_owner": "OwnerAlreadyOpen",
+        "released_bytes": 1,
+        "settlement": "NoEffect",
+        "shutdown": "Destroyed"
+      },
+      "native_machine": "0xaa64",
+      "test_machine": "0x8664",
+      "digests": {
+        "runtime/runtime-result.json": "636d09b5e947eff3348a5f2e303d89332c81e84bb034f45e7bebaa2d91411e4e",
+        "runtime/s2.stdout": "fd22b7486a00ca80de3768a24878769838415b313dbce22bb2770a978e7e40be",
+        "runtime/operator-samples.jsonl": "f9a5ebae19bfa51255e81e0ae334df4021f150347051f21188be6c12ef187ac0",
+        "runtime/job-attribution.jsonl": "a5f2e4a8bb1ec058eec40f74fe32f47ff5fd7c6d1a09d57ff7ea0f4144a14f24",
+        "runtime/vulkaninfo.stdout": "e334e0d6f7367463877f044d667ed062d6364eea587d04ca89b57206e722a180",
+        "runtime/power-before-vulkan.stdout": "9e031c2c7aac9be44965e054afd6e7a2a1740612a72e5c08ac2493f9bac3f658",
+        "runtime/power-before-test.stdout": "9e031c2c7aac9be44965e054afd6e7a2a1740612a72e5c08ac2493f9bac3f658",
+        "slot-released.json": "6230ebe03eb27d02850fa39c525f2a68aa9f57b75290490a0d18c724b9cf6630",
+        "private.json": "b5399c1bdab9c221a434dd2a19847ae6c45c0a41804131118cf73a9daff58f30",
+        "inputs-before.json": "617b1822ed23ea8aab24936ec63e5a98436fa62b10f2c5a655ce54fd91a2c57c",
+        "quiet.py": "4edb008422b4add04254aea176966e68725ba80daff4009c7a8909639585a563"
+      }
+    },
+    "offline_verifier": {
+      "receipt": "offline-verification.json",
+      "sha256": "214e47ff98526f46e80cc2c3025f0334a4c44f434a45adb83d911aeaa3990d45",
+      "reason": "The outer proof reader assumed an integer Vulkan API version. The published renderer DeviceIdentity uses [u32; 3] (device.rs:27), serialized by the test. Independent offline readback verified the actual triplet and original receipts, current complete sources, direct remote, binary, exact scoped GPU test, native ARM64 host and unchanged quiet audit; no runtime or build replay."
+    },
+    "boundary": "AMD64 test binary ran on ARM64 Windows. Actual x64 desktop acceptance and MT-213's integrated eleven checks stay pending."
   }
 }
