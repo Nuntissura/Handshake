@@ -14525,5 +14525,112 @@
     "decision": "Admit one locked offline Cargo metadata command for the three verified AMD64 builds. The original launcher finished the inner build and failed its owned drain before metadata ran. Independent source and executable readback plus the reconciled owner release support recovering the missing binding without repeating the build.",
     "scope": "Acquire a fresh build slot and require this metadata job to drain naturally with an empty final job and compiler census. Verify the published commit and tree, all 7,879 archive files, effective Cargo configuration, original result and owner release, and the three PE identities, timestamps and hashes before and after the command. Preserve original outer exit 125, failed natural drain and reconciled release. No compiler, app, GPU, watcher or runtime test launches. A fresh evaluator may run only the three previously named cases once on the private desktop after canonical review verifies the metadata binding.",
     "disposition": "Metadata and runtime results, physical x64 execution and the MT verdict are pending."
+  },
+  "bounded_diag_three_case_proof_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), metadata recovery specialist and independent private runtime evaluator",
+    "basis": [
+      "#/bounded_diag_focused_proof_route_20261128",
+      "#/bounded_diag_compile_and_reconciled_slot_20261129",
+      "#/bounded_diag_metadata_only_admission_20261129"
+    ],
+    "published_admission_commit": "5950f28052ee6c594e052fab7c7817039a118d14",
+    "published_candidate": "6439be9d7b71f341049f00a10f341f45ede9924e",
+    "candidate_tree": "8f867032dae86d26cf77208859d0f284f632c957",
+    "metadata_recovery": {
+      "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-175/diag-three-metadata-recovery-20261129",
+      "exit_code": 0,
+      "elapsed_ns": 3791136000,
+      "naturally_drained": true,
+      "final_owned_job_active": 0,
+      "final_owned_job_pids": [],
+      "final_build_census": [],
+      "new_compiles": 0,
+      "tests_executed": 0,
+      "released_utc": "2026-11-29T07:00:43.296293+00:00",
+      "digests": {
+        "metadata-recovery-result.json": "550b3b2f411b7b8d3a729d5208a474da7980b670465a6346b5c032dccdef0030",
+        "cargo-metadata-command.json": "5048bda4b0b5ec12d4c0e4b3699d6ca18ef8d29fadf1d1b1ddb4d4072dc637d9",
+        "cargo-metadata.stdout": "39baafaf7fe311d0487ea1b2f84ca90aa27fd14faf4a655857981de1f392815c",
+        "cargo-metadata.json": "39baafaf7fe311d0487ea1b2f84ca90aa27fd14faf4a655857981de1f392815c",
+        "slot-release-by-owner.json": "63e1ce65894f4d31b3d32c4c6670c8fd43f7668c0a01e8d790899c456ba430f2"
+      }
+    },
+    "runtime": {
+      "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-175/diag-three-runtime-20261129",
+      "nextest_run_id": "9efe4d6b-3efd-4533-bdcf-8c2e47538239",
+      "exit_code": 0,
+      "elapsed_ms": 170,
+      "selected": 3,
+      "passed": 3,
+      "failures": 0,
+      "errors": 0,
+      "selected_skipped": 0,
+      "filtered_out": 2023,
+      "cases": [
+        {
+          "binary": "handshake-native",
+          "test": "internal_diagnostics::tests::palmistry_supervisor_is_lifetime_scoped_and_never_retains_plaintext_http_body",
+          "result": "PASS"
+        },
+        {
+          "binary": "handshake-native::test_crash_client_install",
+          "test": "main_arms_the_crash_client_after_palmistry_launch",
+          "result": "PASS"
+        },
+        {
+          "binary": "handshake-native::test_palmistry_launch",
+          "test": "main_launches_palmistry_before_run_native",
+          "result": "PASS"
+        }
+      ],
+      "host": "Windows ARM64",
+      "test_binaries": "Windows PE32+ AMD64",
+      "build": false,
+      "gpu": false,
+      "normal_gui_launch": false,
+      "real_watcher_launch": false,
+      "private_desktop": {
+        "present_before_bootstrap": true,
+        "absent_after_drain": true,
+        "observation_handle_closed": true
+      },
+      "operator_audit": {
+        "observed_desktop_clipboard_focus_and_order": "UNCHANGED",
+        "valid_focus_samples": {
+          "before": 12,
+          "runtime": 13,
+          "after": 1
+        }
+      },
+      "owned_job": {
+        "active": 0,
+        "total": 15,
+        "terminated": 0
+      },
+      "final_build_census": [],
+      "released_utc": "2026-11-29T07:02:06.013255+00:00",
+      "digests": {
+        "runtime-verdict.json": "105f42a98b7cddb4e41c47511dfa2a63d254a1aa1c9b3c076d1a128ac22a62f3",
+        "nextest/default/junit.xml": "30c6fd19a8b1a5bb4c52865b251aa7dee9f64d11b3e685f653e8f3680abc4985",
+        "runtime/nextest.stderr": "3676741f846a54b5b8e833823b8ba9b0d03e48095dbeb5b12f1e8f3acae546da",
+        "runtime/runtime-result.json": "24f586e84af04a456004c547415f1de585fcfc4eeeab3ca1dbb7c92108a04e38",
+        "runtime/desktop-retirement.json": "f1d461ce7a830d62fc5511050dcfbcf84f428501b50279a7ad497c6e63735347",
+        "slot-release-by-owner.json": "18dad931f5f57d2488818891dfdc21cbb38dd5f0b00efad4ed24ca5780ba959a"
+      }
+    },
+    "original_compile_disposition": {
+      "launcher_exit": 125,
+      "natural_drain_passed": false,
+      "compile_result_sha256": {
+        "compile-result.json": "2ab88c954329c3593b002986623310c292ca58d789b714965cfed8f087012a67",
+        "compile-list-command.json": "6a196620d522fdf5a14f9b6c6b703ee96ddbec6023061d0feae7ae7e1a5d32f4",
+        "compile-list.stdout": "f9c0dc22407bc4949c5a31e2b06e9c010e49a91418478137d35584f0323707ff",
+        "compile-list.stderr": "239a7281de918ae6ffa38c5754bad7843477c6eae36e8c2ce16c4777d431dec7"
+      },
+      "reconciled_slot_release_sha256": "376d56c89bc1ac2f6a22eb09a8a3885f90b856e2052d39a73b38692d6d021388"
+    },
+    "decision": "Close the bounded three-test repair on the published candidate. The metadata-only recovery bound the three original AMD64 executables without recompiling. The private Nextest run passed exactly the three named cases. The original launcher exit 125 and owner reconciliation remain part of the proof trail.",
+    "disposition": "The bounded repair and its proof are complete. Full MT lifecycle and acceptance status remain unchanged. Physical x64 execution remains pending."
   }
 }
