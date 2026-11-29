@@ -22195,5 +22195,77 @@
       "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
       "MT-172/argus-ledger-libtest-link-01/admission-record.json": "9cfefe4a4252d4df83ce94a3fe2f7f3c2eab92ce1b9fd251bb51e87009e69ebf"
     }
+  },
+  "r172_16_current_restart_and_tuple_replay_pass_20261129": {
+    "status": "R172_16_CURRENT_CONCURRENT_RESTART_AND_MIXED_HISTORICAL_TUPLE_PASS",
+    "basis": "#/r172_16_current_restart_and_tuple_replay_admission_20261129",
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "validation": {
+      "cases": [
+        "storage::surreal::schema::tests::bootstrap_is_concurrent_restart_safe_and_receipt_is_live",
+        "storage::surreal::schema::tests::revision166_upgrade::revision_166_first_pin_mixed_source_tuple_is_rejected_without_mutation"
+      ],
+      "outer_exit": 0,
+      "libtest_exit": 0,
+      "elapsed_seconds": 48.48,
+      "selected": 2,
+      "passed": 2,
+      "failed": 0,
+      "filtered": 2605,
+      "cargo_builds": 0,
+      "target": "Windows x64",
+      "host": "Windows ARM64",
+      "sha256": "26528eed174f2a63251ddd2146979406f10049a6952ddba381d2024d2c3351be",
+      "inputs_unchanged": true
+    },
+    "ownership": {
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "closed_handles": 2,
+      "termination_attempts": 0,
+      "slot_released": true,
+      "waiter_absent": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-16-current-restart-and-tuple-01/result.json",
+        "sha256": "339be641493bafcab7e5284e03aebd492710fb845a668961311572ba933e727c"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-16-current-restart-and-tuple-01/preflight.json",
+        "sha256": "0082ce5902f9fda7ef7feeb494636827e9b8b1a88ba4fb1f240f503d8ba03bb2"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-16-current-restart-and-tuple-01/launch.json",
+        "sha256": "b5fdf64e14bb79d912a5f63ded0f1fd892435bfc350b6994a66cc2a50b0d973e"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-16-current-restart-and-tuple-01/slot-released.json",
+        "sha256": "7dd850ad1e37e9f1905d8a371687f9e6a5a6cc2fa72f28f8f364793601a82e47"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-16-current-restart-and-tuple-01/libtest.stdout",
+        "sha256": "bb94592ba4d5fb23a102cbff6d5bf093643340dee01572a03263eeab128ea4f1"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-16-current-restart-and-tuple-01/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-16-current-restart-and-tuple-01/owned-job-samples.jsonl",
+        "sha256": "139d294750958d07b6bf0561e76b5d6fe98d1ac6bdb96572e5f69129518d2259"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-16-current-restart-and-tuple-01/job-retained-handles.jsonl",
+        "sha256": "71e78ec2a17b23377b55d5b8879d8e5c95518216651f2a31f95a40e4e540d63d"
+      }
+    },
+    "disposition": "The existing Windows x64 libtest on the ARM64 host passed concurrent bootstrap with a stable live receipt on reopen, and rejection of a mismatched historical source tuple with its native rows and catalog preserved."
   }
 }
