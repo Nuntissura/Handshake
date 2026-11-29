@@ -20275,5 +20275,77 @@
       "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
       "MT-172/argus-ledger-libtest-link-01/admission-record.json": "9cfefe4a4252d4df83ce94a3fe2f7f3c2eab92ce1b9fd251bb51e87009e69ebf"
     }
+  },
+  "r172_16_argus_ledger_migration_replay_pass_20261129": {
+    "status": "ARGUS_LEDGER_CORRECTION_EXACT_FILE_BACKED_UPGRADE_AND_RESTART_PASS",
+    "basis": [
+      "#/r172_16_argus_ledger_migration_replay_admission_20261129",
+      "#/r172_16_argus_ledger_structural_replay_pass_20261129"
+    ],
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "validation": {
+      "case": "storage::surreal::schema::tests::argus_revision_164_upgrade_preserves_data_and_restarts_current",
+      "outer_exit": 0,
+      "libtest_exit": 0,
+      "elapsed_seconds": 65.46,
+      "selected": 1,
+      "passed": 1,
+      "failed": 0,
+      "filtered": 2606,
+      "cargo_builds": 0,
+      "target": "Windows x64",
+      "host": "Windows ARM64",
+      "sha256": "26528eed174f2a63251ddd2146979406f10049a6952ddba381d2024d2c3351be",
+      "inputs_unchanged": true
+    },
+    "ownership": {
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "closed_handles": 2,
+      "termination_attempts": 0,
+      "slot_released": true,
+      "waiter_absent": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/argus-ledger-migration-replay-01/result.json",
+        "sha256": "936be5f55df6fdd92a33122f947227272e1ba88baa19ce8d5f0d724b8a57a38e"
+      },
+      "preflight.json": {
+        "path": "MT-172/argus-ledger-migration-replay-01/preflight.json",
+        "sha256": "e1c12e77f851bc1d8dd847ed4407d612a4d1819cbbb3ae3db1ba5d7cb04603b8"
+      },
+      "launch.json": {
+        "path": "MT-172/argus-ledger-migration-replay-01/launch.json",
+        "sha256": "552837908ec172aead3f9da627c4c7d5b176d6cb21008e34883a842186475a87"
+      },
+      "slot-released.json": {
+        "path": "MT-172/argus-ledger-migration-replay-01/slot-released.json",
+        "sha256": "384d31d80cd7a89f1fc390db621c50c8503cf5f46475c0683519e22e290ec506"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/argus-ledger-migration-replay-01/libtest.stdout",
+        "sha256": "289bddd941f032fbab4fb2c1562a5c1f43ba81a0477385c6be79576fc806a1f6"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/argus-ledger-migration-replay-01/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/argus-ledger-migration-replay-01/owned-job-samples.jsonl",
+        "sha256": "99c404905a0eb086444c0a4e21b196051af90d2c9b106a4f387bde485fc3dec0"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/argus-ledger-migration-replay-01/job-retained-handles.jsonl",
+        "sha256": "d47f6da07bd8298e2d081c01d76b26a788bb9dc91298ad4b67bf4d6fd766d5cd"
+      }
+    },
+    "disposition": "The exact Argus revision-164 BASE and FINAL file-backed migration preserves the expected data and current catalog through restart. Together with the structural regression pass, this closes the original duplicate-declaration failure for the published one-function fix. Remaining R172-16 cases and overall MT-172 acceptance remain open."
   }
 }
