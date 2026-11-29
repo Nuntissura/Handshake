@@ -16733,5 +16733,38 @@
       "independent_adversarial_review": "/root/r172_g02_adversarial"
     },
     "proof_order": "One active coder and one picotask. Perform design review while the retired evaluators release. After independent diff review, admit the single named G02 behavior first on the pinned Windows x64 toolchain and serialized backend build slot. Use only affected pin or migration checks next once the named case succeeds. Keep broad routes behind the existing focused predecessor. No new action touching any other product file or target."
+  },
+  "r172_19_runcreate_catalog_calibration_admission_20261129": {
+    "recorded_on": "2026-11-29",
+    "recorded_by": "ORCHESTRATOR (Codex), independent schema checker and adversarial review",
+    "basis": [
+      "#/r172_19_operator_approved_runcreate_sql_scope_20261129",
+      "#/r172_19_create_context_diagnosis_20261129"
+    ],
+    "published_candidate": "2d8fde74def35e67f4f461a4c3b7904842aa13dd",
+    "published_tree": "7901a067b82dcf84e89da98aa6ecb83a712fb7f6",
+    "direct_parent": "ba7b040e9ec9180fc86af27874aa287ac88d493e",
+    "branch": "feat/WP-KERNEL-012",
+    "sql_lf_sha256": {
+      "schema.surql": "06aa6b58c0e09171f9a49ac7cda7df9ab6df104cb44b018fac107b1b9daef352",
+      "model_lane_schema.surql": "1e827d9a22ec7822225ae03eae10068f1bd1b6a00afe5e2fccdbac6ffa9a7d4e"
+    },
+    "readback": "Four exact authorized files. Independent mechanical removal of the four new inverse fragments and three added helpers restores both previous SQL files byte-for-byte. Actual LF source SHA matches the generated base constant. Latest predicates gate only the initial RunCreate event and leave replacement reads with the prior dispatcher. Generic projection identity helpers retain their previous bytes. Historical pins retained. No actual engine catalog observations or G02 result yet.",
+    "first_proof": {
+      "reason": "The existing BASE and production FINAL INFO pins fail closed before the authenticated G02 producer is reached. Observe both candidate catalogs and compare their actual internal counts/hashes in the existing in-memory test first; classify a stale-pin assertion as a measurement exit only when the full observations precede the specific assertion.",
+      "case": "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+      "filter": "kind(lib) & test(=storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog)",
+      "evaluator": "/root/r172_runcreate_pin_evaluator",
+      "runner": "MT-172/r172-19-navigation-20261128/g02-runcreate-pin-calibration-01/run-pin-calibration.py",
+      "runner_sha256": "80376956ea5f479318d059af7326dde5a1739d11b804c720cf36e2c12c3563de",
+      "waiter": ".build-slot-wait-r172-19-g02-runcreate-pin-measure-01",
+      "backend_target": "MT-174/kb-phase02/target",
+      "target_stop_bytes": 209000000000,
+      "free_stop_bytes": 15000000000,
+      "toolchain": "1.97.1-x86_64-pc-windows-msvc",
+      "launch": "offline, locked, one job on Windows ARM64 with AMD64 product proof",
+      "preflight": "Fresh slot absent, waiters absent, Cargo/rustc tasklists empty and clean product with sole .gameplan-active marker. Shared before_merge-only gameplan has no applicable stage for this named focused evaluator proof."
+    },
+    "following_proof": "Enroll observed current BASE/FINAL INFO only after independent verification. Run exact existing single G02 against new published candidate, then only affected revision-171 and staged catalog checks. No broad navigation sweep now."
   }
 }
