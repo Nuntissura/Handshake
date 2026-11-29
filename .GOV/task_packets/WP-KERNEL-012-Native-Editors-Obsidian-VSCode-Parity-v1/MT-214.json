@@ -4882,5 +4882,57 @@
       "Record the on-host required minimum dump and offline stack walk in the same phase before any stop. Preserve raw contents locally and report only receipt hashes and aggregate counts."
     ],
     "closure": "Require the same handle to signal and record its exit. Root independently rechecks and releases only the exact old slot. Preserve the original INCOMPLETE result and publish separate verified recovery before treating either PE as eligible for live P8b."
+  },
+  "s7_p8b_same_commit_x64_compiled_pair_20261129": {
+    "status": "P8B_EXACT_X64_PAIR_REPORTED_WITH_VERIFIED_LATE_RETIREMENT",
+    "basis": [
+      "#/s7_p8b_exact_source_candidate_20261129",
+      "#/s7_p8b_x64_pair_link_admission_20261129",
+      "#/s7_p8b_exact_owned_helper_retirement_scope_20261129"
+    ],
+    "candidate": "f4a8ac5c1a3094581d5c5bb9cd383371f9b8f09f",
+    "tree": "1351b5e74b893eb30cb055d8b87e1ea862c8d4f8",
+    "parent": "b93d261745d381514acf07979145aa363c99a10a",
+    "target": "x86_64-pc-windows-msvc",
+    "host": "Windows ARM64",
+    "runtime_cases": 0,
+    "watcher": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\eval-agent\\p8b-linked-watcher-01\\palmistry.exe",
+      "bytes": 10318336,
+      "sha256": "760224222060c305c0b24f5e2d075fd6111d4124f1b7f5500d5d50feb6790c2c",
+      "pe_machine": "0x8664",
+      "cargo_fresh": false,
+      "package_id": "path+file:///C:/Projects/LLM%20Projects/handshake-desktop/wtc-WP-KERNEL-012/src/frontend/palmistry#0.1.0",
+      "compiler_artifact_stdout_sha256": "199fecc8cc4048abab3b95a865aa4c71199c5c2c2acd82426e44a91222000536",
+      "link_receipt": {
+        "path": "MT-214/gui-agent/p8b-x64-pair-link-01/watcher.linked-pe-held.json",
+        "sha256": "e64daf4359bf250040225ff2fe3d3e668ef1429fc846c359b19e1e38f3a29675"
+      },
+      "elapsed_seconds": 108.248,
+      "cargo_output_path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\palmistry.exe"
+    },
+    "shell": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\deps\\shell_program-c7e5d048d4a38dc8.exe",
+      "bytes": 7067648,
+      "sha256": "a7b046beed168dd025610d7d7dd196f4f1e87d16267096ae9c6fa3318ad09a11",
+      "pe_machine": "0x8664",
+      "cargo_fresh": false,
+      "package_id": "path+file:///C:/Projects/LLM%20Projects/handshake-desktop/wtc-WP-KERNEL-012/src/frontend/handshake_shell/shell#handshake_shell@0.1.0",
+      "compiler_artifact_stdout_sha256": "44e62f458d1aa861ffa1c3628974198487f21a2ca48969a60065826d065bda06",
+      "link_receipt": {
+        "path": "MT-214/gui-agent/p8b-x64-pair-link-01/shell.linked-pe-held.json",
+        "sha256": "c3a0181d3e4ad9c32c47f50057f4e6b145cd4f042360917d153f64436c82e019"
+      },
+      "elapsed_seconds": 3.27
+    },
+    "original_link_result": {
+      "path": "MT-214/gui-agent/p8b-x64-pair-link-01/pair-link-result.json",
+      "sha256": "a0d4b99dee99f34c39bf0a2e5887deca12c46d339f15d787cee6526cad1d015c"
+    },
+    "retirement_recovery": {
+      "path": "MT-214/gui-agent/p8b-x64-pair-link-01/p8b-late-owned-drain.json",
+      "sha256": "4d894bebf2e263cbb515c2812af470598000c660895c66f8c83f2c318f129350"
+    },
+    "proof_limit": "Both build commands exited 0 and produced the verified same-candidate x64 pair. Original wrapper remains INCOMPLETE, with exact separate helper retirement and slot release. Standalone live P8b and physical Windows x64 remain pending."
   }
 }
