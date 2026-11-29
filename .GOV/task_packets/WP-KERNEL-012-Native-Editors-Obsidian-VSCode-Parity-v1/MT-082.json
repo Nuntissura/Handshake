@@ -980,5 +980,59 @@
       "binaries_sha256": "18a85b462510e39b95ee8c220a8d82942e4aa2c74d9fec02f9df6669d3ff4d3b",
       "cargo_metadata_sha256": "1e6dac99fb50304a302d3f95a5612f0937510e98efd22526730029988bb386a1"
     }
+  },
+  "typed_recorder_producer_five_private_cases_pass_20261129": {
+    "recorded_on": "2026-11-29",
+    "status": "TYPED_RECORDER_PRODUCER_X64_FIVE_SCOPED_RUNTIME_CASES_PASS",
+    "basis": "#/typed_recorder_metadata_recovery_private_runtime_admission_20261129",
+    "candidate": "28507ac156f3e7adcd4baf12e8d59d445aa2f537",
+    "tree": "ac6b53c1e6da74f7227db3a4612d6c7f372b64ab",
+    "evaluator": "mt082_typed_recorder_private_evaluator",
+    "target": "x86_64-pc-windows-msvc",
+    "host": "ARM64 Windows",
+    "verified_test_sha256": "615188811c0d3de5d12e20d2058b80e9a831536d41760fad8d24e26de86e7df8",
+    "counts": {
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0
+    },
+    "cases": {
+      "live_startup_marker_is_recorded": "PASS",
+      "public_api_has_no_free_text_surface": "PASS",
+      "record_degrades_gracefully_with_no_writer": "PASS",
+      "record_is_nonblocking_panic_free_under_stress": "PASS",
+      "record_writes_ring_and_buffer": "PASS"
+    },
+    "nextest_exit": 0,
+    "reported_wall_seconds": 0.947,
+    "behavior": "Real typed ring write and independent readback, concurrent producer/drop integrity, buffer-only fallback, real native startup marker and typed API surface all passed.",
+    "custody": "Recovered exact x64 producer executable and metadata. The original build-wrapper drain failure is preserved. The private runtime retired naturally, zero active/terminated, desktop retired, slot and waiter absent.",
+    "proofs": {
+      "typed_proof": {
+        "path": "MT-082/p02/typed-recorder-proof.json",
+        "sha256": "ce4d45599b12ac2b2818e962a7b72cb64fd23435ba8ad40ce4666d36e7516623"
+      },
+      "junit": {
+        "path": "MT-082/p02/nextest/default/junit.xml",
+        "sha256": "02a7864f63d8c640929f562269e3d24eb2bdbcaa497f495047b4b011369c6d81"
+      },
+      "runtime": {
+        "path": "MT-082/p02/runtime/runtime-result.json",
+        "sha256": "a048a96f3fb7788e5fff201c584ec73e835ef7b8b425b64f6e42a01ce5e8d70e"
+      },
+      "desktop": {
+        "path": "MT-082/p02/runtime/desktop-retirement.json",
+        "sha256": "82914b31f39035ba22adebac55487cac479c3f2976a0d12d05104d7f4fc0c422"
+      },
+      "slot_release": {
+        "path": "MT-082/p02/owned-runtime-release.json",
+        "sha256": "a8d40bba533f211086d8b676fbea58d4c5baed4c8c7dd0fd1ca5e9808ea015d7"
+      },
+      "nextest_log": {
+        "path": "MT-082/p02/runtime/nextest.stderr",
+        "sha256": "90dc726e6ca98244dd75e6e8aa77217dbdeff876a003089280d8a38870d9249b"
+      }
+    },
+    "lifecycle_effect": "Scoped typed recorder producer follow-on proof complete. The MT-214 S7 adopter is now eligible for its separately scoped source application. Signed live watcher, formal final acceptance and physical Windows x64 proof remain separate."
   }
 }
