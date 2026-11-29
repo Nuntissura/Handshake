@@ -20642,5 +20642,74 @@
       "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
       "MT-172/argus-ledger-libtest-link-01/admission-record.json": "9cfefe4a4252d4df83ce94a3fe2f7f3c2eab92ce1b9fd251bb51e87009e69ebf"
     }
+  },
+  "r172_16_revision166_first_pin_replay_pass_20261129": {
+    "status": "R172_16_EXACT_REVISION166_FIRST_PIN_AND_DECLARATION_DELTA_PASS",
+    "basis": "#/r172_16_revision166_first_pin_replay_admission_20261129",
+    "product": {
+      "commit": "b93d261745d381514acf07979145aa363c99a10a",
+      "tree": "8d9c81463d617e8dd0bf69fb9784cef9d76d04dc"
+    },
+    "validation": {
+      "case": "storage::surreal::schema::tests::revision166_upgrade::exact_first_pin_tuple_and_complete_declaration_delta_are_preserved",
+      "outer_exit": 0,
+      "libtest_exit": 0,
+      "elapsed_seconds": 1.56,
+      "selected": 1,
+      "passed": 1,
+      "failed": 0,
+      "filtered": 2606,
+      "cargo_builds": 0,
+      "target": "Windows x64",
+      "host": "Windows ARM64",
+      "sha256": "26528eed174f2a63251ddd2146979406f10049a6952ddba381d2024d2c3351be",
+      "inputs_unchanged": true
+    },
+    "ownership": {
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "closed_handles": 2,
+      "termination_attempts": 0,
+      "slot_released": true,
+      "waiter_absent": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-16-r166-first-pin-01/result.json",
+        "sha256": "03c94e05f2488e026b216d10d7758e5006efcaebcde613e6cdb69a11da5fcc15"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-16-r166-first-pin-01/preflight.json",
+        "sha256": "44de90dd1a44b38f31d372bc37e76dafc46351ee83148a0d9c6e09d11fcfce61"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-16-r166-first-pin-01/launch.json",
+        "sha256": "d5c6d8507ffe645db1c5931606061c47920d42cc710e32fbd62d7057694bcd39"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-16-r166-first-pin-01/slot-released.json",
+        "sha256": "1787d9b20aa8b4129be243d72bf325e4bf28b48776024db83a347360c3b0a4a7"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-16-r166-first-pin-01/libtest.stdout",
+        "sha256": "652037cc7c9448d711004ab23877f00a26e4cdcea2d8d14d3d28619d9a8c8fdd"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-16-r166-first-pin-01/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-16-r166-first-pin-01/owned-job-samples.jsonl",
+        "sha256": "c8a38e33d1a3797e5f28458a3f58a1f6e7f31765709e2deb57c9eace563f96b6"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-16-r166-first-pin-01/job-retained-handles.jsonl",
+        "sha256": "a54b55fcdcdde168336dbf566d6c9f93c9e9e54ba9512b33f48616df008a40bd"
+      }
+    },
+    "disposition": "The exact first-pin tuple and complete current BASE and FINAL declaration delta case passes. The file-backed first-pin successor and the affected current schema assertions remain separate. R172-16 and MT-172 remain open."
   }
 }
