@@ -16555,5 +16555,32 @@
       "run_r172_record_run_observer.py": "d1600e9c3799178f719b5d547bd9938912524eb31ef26cefa3222003b0e1d85d"
     },
     "disposition": "Diagnostic ran as scoped, expected case RED, no G02/navigation or MT/WP verdict. Preserve authority and transaction invariants. Investigate the exact authenticated RunCreate gate with a specialist and separate adversarial readback. Keep the wider R172-19 route proof gated."
+  },
+  "r172_19_exact_run_create_materialization_probe_20261129": {
+    "recorded_by": "ORCHESTRATOR (Codex), storage specialist and separate adversarial source review",
+    "recorded_on": "2026-11-29",
+    "basis": [
+      "#/r172_19_record_run_observer_result_20261129",
+      "MT-173.json#/operator_claim_transfer_20261128",
+      "R172-19 new-triage boundary"
+    ],
+    "durable_fixture_readback": {
+      "artifact_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r172-19-navigation-20261128/g02-observer-01/offline-gate-readback",
+      "decoder_sha256": "d445a60918f060de377e4049c5d001b0b0d49d25a82132811044190b1fd73e95",
+      "report_sha256": "f755bd1b8646e8f69a296e53e10d9069267a0d0dff57e4d2c0a9d913deceee96",
+      "input_sha256": {
+        "nextest/default/junit.xml": "523b6132fd8913ad1b56c83c405e424579446d77fe8c80fdb212a9a06b4242b2",
+        "result.json": "7a0fd66fc2ce1b0c1851f6ad60f2e91f67dc1eeb849fd64b6a9f74c6768349ae",
+        "unique retained numeric WAL under t/": "4c81acde19af52e97300705228dfb4e2514bf29816871cbca36fe051bffc5cd8"
+      },
+      "matching_predicates": 16,
+      "all_predicates_true": true,
+      "scope": "Durable fixture state only. No measurement of live SQL bindings or predicate evaluation."
+    },
+    "source_readback": "The pinned engine checks ledger fields and CREATE permissions before the store call, and silently ignores a rejected CREATE predicate. The next authority pointer assertion was reached on the expected run with no exact ledger put observed. The 16 independently rerun durable checks passed. They do not measure actual SQL bindings or determine the denying gate.",
+    "decision": "One MT-173-owned model_lane.rs change under the preserved named claimant. In the existing Run/Create transaction, share the exact immutable ledger input with its unchanged CREATE. Validate a typed one-row exact-id result and positive sequence before linking only for Run/Create; keep current success/idempotent paths, statement result index, authority conditions and rollback. With a separate test-utils opt-in gated to this one case, on invalid/empty CREATE output report static grouped booleans for live bound context, candidate input envelope, event identity/digest/stream and optional separately identified top-level policy corroboration. Never include raw values or use alternate authority. The test-enabled Rust writer accepts only the static new marker and bounded boolean grammar from the failed response and reports those booleans before propagating the failure. The prior pointer-error observer should report false after the earlier guard; require the new marker and the document control instead. No product-interface expansion or change to row 4.",
+    "sole_write_path": "src/backend/handshake_core/src/storage/surreal/model_lane.rs",
+    "owner_ref": "MT-173.json#/operator_claim_transfer_20261128",
+    "proof": "One existing G02 denial-navigation case with the established exact candidate, authorized producer and controlled trace. Treat ordinary top-level policy expression results as corroboration only; pinned SurrealDB disables recursion when evaluating the table CREATE predicate itself. Prove typed guard and categorical trace first, then decide the functional cause with specialist and adversarial evidence."
   }
 }
