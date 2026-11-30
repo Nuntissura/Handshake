@@ -27337,5 +27337,57 @@
     ],
     "review": "Independent source-bound review matched the metadata-only observed file forms and exact fresh-store ownership. No fixture contents, host vault identities, or secrets recorded.",
     "runtime_verdict": "INCOMPLETE"
+  },
+  "r172_21_row8_pending_runtime_custody_finalizer_source_disposition": {
+    "status": "ROW8_FINALIZER_LIVENESS_GAP_SOURCE_VERIFIED_LIVE_CAUSE_UNOBSERVED",
+    "basis": [
+      "#/r172_21_row8_private_runtime_bound_expired_owned_custody_20261130",
+      "#/r172_21_row8_pending_runtime_verified_stage_boundary_20261130"
+    ],
+    "candidate": {
+      "commit": "01cac864a82c2f71f9774e4d124da716032072a1",
+      "tree": "3e1246b00585542b84dfd563097bf33047f6867b"
+    },
+    "source_findings": [
+      {
+        "id": "ROW8-LIVENESS-001",
+        "condition": "An original invitation worker joins with a terminal Stopped outcome and no recovered descriptor.",
+        "effect": "Ticket drain projects the retained terminal worker as Unknown. Lifecycle cleanup never settles that report, and the fixture finalizer can retry indefinitely before libtest returns.",
+        "refs": [
+          "src/backend/handshake_core/src/model_runtime/cloud/member_enrollment/original_invitation_writer.rs:196",
+          "src/backend/handshake_core/src/model_runtime/cloud/member_enrollment/retained_invitation_service.rs:369",
+          "src/backend/handshake_core/src/storage/surreal/resource_authority/producer_authority_tests.rs:811"
+        ]
+      },
+      {
+        "id": "ROW8-LIVENESS-002",
+        "condition": "An acknowledged recovered invitation completed after the original deadline.",
+        "effect": "Lifecycle cleanup still rejects settlement using the immutable finish time. Each retry sees the same failed comparison.",
+        "refs": [
+          "src/backend/handshake_core/src/model_runtime/cloud/member_enrollment/retained_invitation_service.rs:563",
+          "src/backend/handshake_core/src/storage/surreal/resource_authority/producer_authority_tests.rs:165"
+        ]
+      },
+      {
+        "id": "ROW8-LIVENESS-003",
+        "condition": "The original delivery task stays pending after the request deadline.",
+        "effect": "The test finalizer awaits the unbounded retained delivery join.",
+        "refs": [
+          "src/backend/handshake_core/src/storage/surreal/resource_authority.rs:11794"
+        ]
+      }
+    ],
+    "live_observation": {
+      "bounded_result_sha256": "e403b9601dc154ab562d571584b73f1b6519eeb844be62af949f2b4cfed3948a",
+      "original_job_observer_active": true,
+      "late_retirement_receipt_present": false,
+      "terminal_invitation_and_delivery_outcomes": "UNOBSERVED"
+    },
+    "disposition": "Maintain current native custody and the INCOMPLETE result. An increased wait or unchanged replay cannot distinguish the source paths. Existing late custody output contains retirement and handle state only. Any further phase proof needs separate scope and should distinguish joined terminal failure, late recovered outcome and a live owner with uncertain durable state before permitting cleanup.",
+    "reviews": [
+      "Independent coder source trace",
+      "Independent evaluator source and custody reconciliation",
+      "Orchestrator exact source read"
+    ]
   }
 }
