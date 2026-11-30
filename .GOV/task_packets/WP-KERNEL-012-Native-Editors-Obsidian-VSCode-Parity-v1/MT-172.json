@@ -25512,5 +25512,36 @@
       }
     },
     "disposition": "Preserve original failure, archive copies, active slot and exact owned process. Correct and independently prove the launcher bug offline. Any retirement requires its own exact scope and process evidence. A new link requires independently verified retirement, exact marker release and a new admission."
+  },
+  "r172_21_row2_suspended_owned_nextest_retirement_scope_20261130": {
+    "status": "ROW2_EXACT_SAME_SESSION_PRE_RESUME_NEXTTEST_RETIREMENT_ADMITTED",
+    "basis": [
+      "#/r172_21_row2_x64_link_incomplete_before_resume_20261130",
+      "CX-SAFE-001",
+      "CX-HOST-001",
+      "GLOBAL-INSPECT-014"
+    ],
+    "outcome_preservation": "The link wrapper remains INCOMPLETE. The authorized recovery retires only its never-resumed Nextest root. A later recovery result cannot be counted as a compile, runtime or natural drain.",
+    "owner": "The same backend coder session that originally started this exact process. Authority is limited to this originally started generation. The orchestrator only verifies and records.",
+    "process": {
+      "pid": 53368,
+      "creation_filetime": 134405252781521593,
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\gov-runtime\\tools\\cargo-nextest\\0.9.146\\cargo-nextest.exe",
+      "sha256": "124cf1963c7c4c43cfc698e17daf441eb8ab8e160c053d83ebe2d40e82834f4c",
+      "command_line_sha256_utf8": "4e707031696fdf730a563eddec77a13bec4d0d94e05aa4c74359682237f7e54f"
+    },
+    "original_result_sha256": "8880d72451c74891f0bb638a4d61379a9a8e489e4c86fcf19792668248f2cac5",
+    "slot": {
+      "owner": "mt172-r172-21-row2-job-admission-x64-link-01 2026-11-30T15:14:30.779924+00:00 runner_pid=59064",
+      "owner_file_sha256": "b6e137ebdaca139440050f2889ddd5bf56b314fdcfc9e91257e894f2832c22db"
+    },
+    "scope_reason": "The original launch receipts and inspected source prove an exception before Job assignment and before ResumeThread. This is a pre-resume startup rollback. The host hang dump and stack-walk procedure applies to a running process that has stalled; this Nextest root never started executing.",
+    "preconditions": [
+      "Verify the direct published scope and current candidate, original result hash, and the exact retained slot marker.",
+      "Independently recheck current PID, native creation FILETIME, executable path and hash, command digest, original ownership, absent original launcher, zero descendants, no Cargo or rustc, no waiters, and no accessible unrelated target.",
+      "Open and retain the exact process handle through recheck, any action, and final wait and exit readback. If already signaled, preserve the natural observation. If any field, scope or census differs, do not act."
+    ],
+    "allowed_action": "Original backend coder only. Perform at most one exact stop on the still-suspended matching Nextest process through the same handle; never resume, launch anything else, affect a Job or process tree, or act on a new PID/generation. The stop ends only the suspended Nextest root that never invoked Cargo.",
+    "closure": "Record the same-handle terminal signal and exit code, then independently recheck exact-process and compiler absence. Release only the verified original owner marker and empty slot after independent proof. Keep all evidence, historical-image archives and candidate. No retry link issued."
   }
 }
