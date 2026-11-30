@@ -1642,5 +1642,22 @@
     },
     "observation": "The asset owner acknowledged the request and the host/asset boundary. No published exact API, tree or passing proof for KG-01 through KG-05 was supplied. The checked canonical commit does not contain published Kumihimo UI/text/host-image-pass package manifests for these rows. Its WP-KUM-023 state describes the shared-clipping proof. The asset owner reports an existing stop on new tests, proof and publication work, and Studio remains paused.",
     "decision": "S4 start prerequisite remains unsatisfied. Use the first independently admissible WP proof while awaiting the exact canonical asset publication. Preserve the existing asset adapters, host/asset boundary, and Studio pause. No host copy, dependency adoption, asset repository change or lifecycle verdict for the paused owner."
+  },
+  "s4_canonical_asset_prerequisite_refresh_20261130": {
+    "status": "S4_CANONICAL_ASSET_PREREQUISITE_OPEN",
+    "basis": [
+      "#/s4_canonical_asset_prerequisite_readback_20261129",
+      "MT-198.json#/standalone_source_gaps_20261125"
+    ],
+    "canonical_ref": "refs/heads/codex/handpick",
+    "previous": "8eadc5b57dc20d96bf29340f835505ad8ff7cbc8",
+    "observed": "388f29fb7a152a0131f87fdae44ea7b558aac776",
+    "observations": [
+      "git ls-remote --symref independently returned the current asset origin HEAD.",
+      "GitHub compare returned one intervening commit with changes confined to assets/prompt-document and the two catalog files.",
+      "The asset-owner chat still ends with the same request acknowledgement and paused publication activity."
+    ],
+    "origin_compare": "https://github.com/Nuntissura/assets/compare/8eadc5b57dc20d96bf29340f835505ad8ff7cbc8...388f29fb7a152a0131f87fdae44ea7b558aac776",
+    "decision": "MT-213 S4 onward still requires the named KG-01 through KG-05 canonical asset package and proof. Preserve the existing asset adapters, independent host evidence and Studio pause. Continue already authorized Handshake proof with no dependency on those packages."
   }
 }

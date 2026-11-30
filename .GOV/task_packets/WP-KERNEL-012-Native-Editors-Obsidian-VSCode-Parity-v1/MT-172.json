@@ -25170,5 +25170,31 @@
     "basis": "#/r172_20_mounted_workspace_crdt_stack_overflow_20261130",
     "decision": "The specialized review task for a possible altered-stack diagnostic was rejected by automated review for possible cybersecurity risk before any diagnostic ran. The original exact fixture evidence and scope remain open. Source review verified the stored-update observation precedes a confirmable HTTP response, typed readbacks, and DELETE admission. Existing storage work already enters an owned asynchronous worker with a boxed inner operation. No production change is supported by the available stage evidence.",
     "scope": "No altered-stack run, reroute of the rejected diagnostic, test rerun, or production fault claim. Continue independently admitted R172-21 and MT-214 work. R172-20 still requires its mounted deletion and remaining runtime evidence."
+  },
+  "r172_18_current_input_qualification_20261130": {
+    "status": "HISTORICAL_7_OF_7_VERIFIED_CURRENT_COMPOSED_BOOTSTRAP_REPLAY_REQUIRED",
+    "basis": [
+      "#/r172_18_manual_identity_confirmation_20261128",
+      "#/r172_16_current_exact_confirmation_20261129"
+    ],
+    "proof_candidate": "c993662d0ae181e2d362d488cc74abe748f26ff0",
+    "inspected_candidate": "ed1dabb89df9223bdd734787d026021adfc6b8be",
+    "historical_junit": {
+      "path": "MT-172/r172-18-user-manual-identity-20261128/final-02/nextest/default/junit.xml",
+      "sha256": "e72afa906638da13baefe22db9f2429edb67ec38f38988b0857b47ba9d17ac4a",
+      "selected": 7,
+      "passed": 7
+    },
+    "unchanged": [
+      "src/backend/handshake_core/tests/user_manual_knowledge_surreal_tests.rs",
+      "src/backend/handshake_core/src/storage/surreal/user_manual_knowledge.rs"
+    ],
+    "changed_proof_inputs": [
+      "src/backend/handshake_core/src/storage/surreal/schema.rs",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs"
+    ],
+    "reason": "The unchanged test fixture calls bootstrap_production_schemas. Its shared schema inputs changed after the seven historical exact passes. R172-16 confirms its own checks, while this writer suite still needs its current exact executions.",
+    "next": "Use the historical seven-name selector at an independently admitted current candidate. Reuse unchanged writer and source evidence. No broad suite or run admission issued."
   }
 }
