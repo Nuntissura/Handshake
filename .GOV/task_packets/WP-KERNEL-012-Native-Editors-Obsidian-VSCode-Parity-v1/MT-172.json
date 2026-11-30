@@ -23663,5 +23663,119 @@
       "Use no uploader argument, publication, background compiler, broad cleanup, or process outside this exact held object. Fresh absence of the original runner, compiler and a waiter is required."
     ],
     "closure": "Independently prove the terminal signal/exit code on the same retained object and no remaining owned compiler/waiter, then release only the matching marker and the empty owned slot. Publish separate recovery evidence before exact G03 runtime. Neither the original incomplete wrapper nor this scope admits runtime."
+  },
+  "r172_17_vm_registry_link_verified_20261129": {
+    "status": "R172_17_CURRENT_X64_VM_INTEGRATION_LINK_VERIFIED_AFTER_EXACT_LATE_DRAIN",
+    "basis": [
+      "#/r172_17_vm_registry_link_admission_20261129",
+      "#/r172_17_vm_registry_exact_owned_helper_retirement_scope_20261130"
+    ],
+    "product": {
+      "commit": "f4a8ac5c1a3094581d5c5bb9cd383371f9b8f09f",
+      "tree": "1351b5e74b893eb30cb055d8b87e1ea862c8d4f8"
+    },
+    "binary": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\worktree_vm_registry_surreal_tests-dd7df18b07872d7a.exe",
+      "bytes": 155782656,
+      "sha256": "fe37d05a1e1abedf03408bab037cf6d25fd400d1f289cd50e70f83321ac212aa",
+      "mtime_ns": 1795996782638486700,
+      "pe_machine": "0x8664",
+      "metadata": {
+        "binary-id": "handshake_core::worktree_vm_registry_surreal_tests",
+        "binary-name": "worktree_vm_registry_surreal_tests",
+        "kind": "test",
+        "build-platform": "target",
+        "package-id": "path+file:///C:/Projects/LLM%20Projects/handshake-desktop/wtc-WP-KERNEL-012/src/backend/handshake_core#0.1.0"
+      }
+    },
+    "eligible_for_exact_prebuilt_replay": true,
+    "scope": {
+      "target": "worktree_vm_registry_surreal_tests",
+      "host": "Windows ARM64",
+      "test_machine": "Windows x64",
+      "links": 1,
+      "runtime_cases": 0,
+      "exit_code": 0,
+      "elapsed_seconds": 2576.417,
+      "physical_x64_pending": true
+    },
+    "original_wrapper": {
+      "status": "INCOMPLETE",
+      "natural_drain": false,
+      "job": {
+        "total": 57,
+        "active": 1,
+        "terminated": 0
+      },
+      "preserved": true
+    },
+    "recovery": {
+      "mode": "exact_owned_helper_stop",
+      "initial_wait_seconds": 90.5,
+      "later_read_only_wait_seconds": 180.0,
+      "scope_key": "r172_17_vm_registry_exact_owned_helper_retirement_scope_20261130",
+      "terminal": {
+        "pid": 45356,
+        "creation_filetime": 134404703846501254,
+        "path": "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\vctip.exe",
+        "sha256": "be08fd6799ee1e8b70961a631408718350bc4261a87db9d26d9230ccd46a27bf",
+        "wait_result": "WAIT_OBJECT_0",
+        "terminal_utc": "2026-11-30T00:26:10.208754+00:00",
+        "exit_code": 125
+      },
+      "independently_verified_slot_release": {
+        "owner": "mt172-r172-17-vm-registry-link-01 2026-11-29T23:33:46.164890+00:00 runner_pid=30636",
+        "observed_utc": "2026-11-30T00:26:52.478349+00:00",
+        "slot_absent": true,
+        "compilers": [],
+        "remaining_owned_pids": [],
+        "waiters": []
+      },
+      "host_diagnostic_threads": 13,
+      "host_diagnostic_frames": 171
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-17-vm-registry-link-01/result.json",
+        "sha256": "75beba943381f6ec6a3b2bb6d0e90bbe81514e162fca3158a5894d890fbcbfea"
+      },
+      "compile-list.stdout": {
+        "path": "MT-172/r172-17-vm-registry-link-01/compile-list.stdout",
+        "sha256": "2ee00444067d8fc901703c7ff119abd063c92fb897e3c24df178395d608d6ac3"
+      },
+      "compile-list.stderr": {
+        "path": "MT-172/r172-17-vm-registry-link-01/compile-list.stderr",
+        "sha256": "966544f9a7d85fe94c2daf59b7de9cbea03f49debeed1d3f17c7ca900b9b5719"
+      },
+      "compile-list-command.json": {
+        "path": "MT-172/r172-17-vm-registry-link-01/compile-list-command.json",
+        "sha256": "969b763886a77df0a8623c52c00cc304969be25ecd872012a0a36170f0ac61e0"
+      },
+      "late-owned-drain.json": {
+        "path": "MT-172/r172-17-vm-registry-link-01/late-owned-drain.json",
+        "sha256": "a25ae175809f68215aa81c0605915772aa85774aea401c01eab1f29fe6c9cee9"
+      },
+      "drain.json": {
+        "path": "MT-172/r172-17-vm-registry-link-01/drain.json",
+        "sha256": "20cc794b9b5381e43a5d265c2232df0999a94c24c2779fd8bd81c9fa0e77c57c"
+      },
+      "owned-vctip-diagnostics.json": {
+        "path": "MT-172/r172-17-vm-registry-link-01/owned-vctip-diagnostics.json",
+        "sha256": "d80f4eeff4864a60aeb99a94241f469303239d223c851b8622cf1705064d1051"
+      },
+      "owned-vctip-stop-evidence.json": {
+        "path": "MT-172/r172-17-vm-registry-link-01/owned-vctip-stop-evidence.json",
+        "sha256": "5f5e23b70439ba654184eccbf06af1205c93115ae77b4f373f6d0180da5a3495"
+      },
+      "owned-vctip-terminal.jsonl": {
+        "path": "MT-172/r172-17-vm-registry-link-01/owned-vctip-terminal.jsonl",
+        "sha256": "4bd7aa875e89d13f0d47760729bd34c7456498357ae51fec506b1e8942759f8a"
+      },
+      "retained-vctip-observation.jsonl": {
+        "path": "MT-172/r172-17-vm-registry-link-01/retained-vctip-observation.jsonl",
+        "sha256": "2c1c852d9ccb33dbdd27441db824084aa8406719f797ce93ea57da662a2b30e3"
+      }
+    },
+    "decision": "Use the exact independently recovered x64 PE for the three scoped G03 cases with no Cargo. The old natural-drain-only launcher cannot accept this phase. Admit only the separately reviewed exact recovery adapter after its full published evidence readback."
   }
 }
