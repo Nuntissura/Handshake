@@ -27308,5 +27308,34 @@
       "One exact case selected; no pass/fail, credential retirement, or store cleanup verdict. At the bound, raw child output was not persisted and the original owned endpoints remained available.",
       "The slot in this record is the new runtime-owned slot. This does not invalidate the earlier independently released compile slot. No relaunch or forced stop is authorized."
     ]
+  },
+  "r172_21_row8_pending_runtime_verified_stage_boundary_20261130": {
+    "status": "ROW8_EXACT_RUNTIME_INVITATION_WRITER_START_OBSERVED_TERMINAL_PENDING",
+    "basis": "#/r172_21_row8_private_runtime_bound_expired_owned_custody_20261130",
+    "candidate": "01cac864a82c2f71f9774e4d124da716032072a1",
+    "observed": {
+      "owned_store_count": 1,
+      "native_binding_file_present": true,
+      "recipient_coordination_file_count": 1,
+      "invitation_writer_coordination_file_count": 1,
+      "live_admitted_processes": 3,
+      "late_retirement_receipt_present": false,
+      "file_contents_read": false,
+      "utc": "2026-11-30T21:10:01.5107563+00:00"
+    },
+    "reached": [
+      "Composed embedded store and migrations returned. Initial Owner setup, workspace and authenticated administrator confirmation/readback returned.",
+      "Per-store recipient provisioning returned its credential. Typed invitation admission reached the blocking original invitation writer file creation."
+    ],
+    "earliest_unobserved_boundary": "Original invitation writer exclusive coordination lock and its first Account-state observation. File creation precedes both. Later issuance, delivery, permit write, readback and test teardown are unverified.",
+    "source_refs": [
+      "src/backend/handshake_core/src/storage/surreal/resource_authority/producer_authority_tests.rs:1301",
+      "src/backend/handshake_core/src/model_runtime/cloud/secrets_vault.rs:819",
+      "src/backend/handshake_core/src/storage/surreal/resource_authority.rs:9244",
+      "src/backend/handshake_core/src/model_runtime/cloud/member_enrollment/original_invitation_writer.rs:323",
+      "src/backend/handshake_core/src/model_runtime/cloud/member_enrollment/original_invitation_writer.rs:368"
+    ],
+    "review": "Independent source-bound review matched the metadata-only observed file forms and exact fresh-store ownership. No fixture contents, host vault identities, or secrets recorded.",
+    "runtime_verdict": "INCOMPLETE"
   }
 }
