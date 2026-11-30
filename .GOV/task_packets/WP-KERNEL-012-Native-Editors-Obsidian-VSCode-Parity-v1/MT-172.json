@@ -25164,5 +25164,11 @@
         "sha256": "b900dad049f7cf5d78fea1b0c03cc77277a478500599c98402d9c7d1ef98dea7"
       }
     }
+  },
+  "r172_20_stack_diagnostic_review_and_source_disposition_20261130": {
+    "status": "R172_20_STACK_DIAGNOSTIC_UNEXECUTED_AND_PRODUCTION_CAUSE_UNVERIFIED",
+    "basis": "#/r172_20_mounted_workspace_crdt_stack_overflow_20261130",
+    "decision": "The specialized review task for a possible altered-stack diagnostic was rejected by automated review for possible cybersecurity risk before any diagnostic ran. The original exact fixture evidence and scope remain open. Source review verified the stored-update observation precedes a confirmable HTTP response, typed readbacks, and DELETE admission. Existing storage work already enters an owned asynchronous worker with a boxed inner operation. No production change is supported by the available stage evidence.",
+    "scope": "No altered-stack run, reroute of the rejected diagnostic, test rerun, or production fault claim. Continue independently admitted R172-21 and MT-214 work. R172-20 still requires its mounted deletion and remaining runtime evidence."
   }
 }
