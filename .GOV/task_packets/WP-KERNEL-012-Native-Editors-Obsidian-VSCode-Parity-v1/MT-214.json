@@ -6025,5 +6025,114 @@
     },
     "settled_source_observation": "CrashDetection uses an internally tagged detection field. Runtime detection and durable crash_detection each contain the same nested detection line required by the exact test. The observed serialization shape calls for no source change.",
     "disposition": "Preserve both held PEs and the partial draft. P8c remains open. No reroute or runtime. The P8a case owns its completed proof; release the exact GUI candidate hold for the already independently admitted MT-172 row 2 single test-source patch."
+  },
+  "pt6_three_exact_accessibility_observations_reuse_20261130": {
+    "status": "MT214_PT6_THREE_EXACT_ACCESSIBILITY_OBSERVATIONS_REUSABLE",
+    "basis": [
+      "#/e9_pt6_ui_automation_candidate_20261128",
+      "#/e9_pt4_repetitions_and_pt6_proof_20261128",
+      "CX-VERIFY-002"
+    ],
+    "previous_candidate": "4cb6eefc6d7c71ea390c95e34e9661f16443b10b",
+    "current_candidate": {
+      "commit": "01cac864a82c2f71f9774e4d124da716032072a1",
+      "tree": "3e1246b00585542b84dfd563097bf33047f6867b"
+    },
+    "closure": {
+      "archived_inputs": {
+        "path": "MT-214/eval-agent/gpu-pt4-repeat-pt6-current-20261128/run-4cb6eefc6d/inputs.json",
+        "sha256": "a287c75c45df91c2b28de5c256bb7dbd0972d242cd9448f932fd3e4c7a6d7c79"
+      },
+      "exact_path_blob_and_archived_content_matches": 81,
+      "full_reachable_cargo_lock_records_identical": 161,
+      "local_cargo_packages": [
+        "handshake_shell_accessibility",
+        "handshake_shell_input",
+        "handshake_shell_window"
+      ],
+      "uia_representation": "Verified exact published LF blob reproduces original pinned CRLF scratch."
+    },
+    "cases": {
+      "pt6-static-no-activation": {
+        "exact_test": "nothing_activates_orders_or_focuses_a_window_or_injects_input",
+        "pass": 1,
+        "job_active": 0,
+        "proof": [
+          {
+            "path": "MT-214/eval-agent/gpu-pt4-repeat-pt6-current-20261128/run-4cb6eefc6d/eval-run-4cb6eefc6d-pt6-static-no-activation.log",
+            "sha256": "8bb3e733f030465a01d96c7a9db1dd6fd3eab0bfea96f3044f3ac04956111869"
+          },
+          {
+            "path": "MT-214/eval-agent/gpu-pt4-repeat-pt6-current-20261128/run-4cb6eefc6d/eval-result-4cb6eefc6d-pt6-static-no-activation.json",
+            "sha256": "1babda7fc78441293b139199bf29447b6b62c3e010f08ed9ad9a1119fc8ba8b3"
+          },
+          {
+            "path": "MT-214/eval-agent/gpu-pt4-repeat-pt6-current-20261128/run-4cb6eefc6d/foreground-samples-4cb6eefc6d-pt6-static-no-activation.jsonl",
+            "sha256": "c3820eaecbc4c10649f60ff51ee863a6d02ebf2a715df13d90b62d513a59f186"
+          },
+          {
+            "path": "MT-214/eval-agent/gpu-pt4-repeat-pt6-current-20261128/run-4cb6eefc6d/pt6-static-no-activation-verified.json",
+            "sha256": "4a511ccac2d54a640cc05dca6741b7118e53e0ff77a88a50f486ac944891be9f"
+          }
+        ]
+      },
+      "pt6-static-private-desktop": {
+        "exact_test": "every_loop_and_client_of_a_test_runs_on_a_private_desktop",
+        "pass": 1,
+        "job_active": 0,
+        "proof": [
+          {
+            "path": "MT-214/eval-agent/gpu-pt4-repeat-pt6-current-20261128/run-4cb6eefc6d/eval-run-4cb6eefc6d-pt6-static-private-desktop.log",
+            "sha256": "15bf02e945996281133257521ecd4fa91ada47aac328f4242f5209643321dce7"
+          },
+          {
+            "path": "MT-214/eval-agent/gpu-pt4-repeat-pt6-current-20261128/run-4cb6eefc6d/eval-result-4cb6eefc6d-pt6-static-private-desktop.json",
+            "sha256": "d89db2d799f6b82c2e0ec3451490b0a2ce75981036f97fd3756bf125918fd4bf"
+          },
+          {
+            "path": "MT-214/eval-agent/gpu-pt4-repeat-pt6-current-20261128/run-4cb6eefc6d/foreground-samples-4cb6eefc6d-pt6-static-private-desktop.jsonl",
+            "sha256": "5e6686729b50d4545091ecb6827091dfc815b0df3f0ea36bdfa582f7bcb053fd"
+          },
+          {
+            "path": "MT-214/eval-agent/gpu-pt4-repeat-pt6-current-20261128/run-4cb6eefc6d/pt6-static-private-desktop-verified.json",
+            "sha256": "7a201e7f2468dcd62865917702e554710c09449765ace10d461175f5b9d0d2b3"
+          }
+        ]
+      },
+      "pt6-uia-confirm": {
+        "exact_test": "a_ui_automation_client_reads_each_windows_tree_and_acts_without_activating_it",
+        "pass": 1,
+        "job_active": 0,
+        "proof": [
+          {
+            "path": "MT-214/eval-agent/gpu-pt4-repeat-pt6-current-20261128/run-4cb6eefc6d/eval-run-4cb6eefc6d-pt6-uia-confirm.log",
+            "sha256": "24bf47209c4b21a8c3a198a34db22cdf3767e5d7779a6a62c1118afd81e88a5a"
+          },
+          {
+            "path": "MT-214/eval-agent/gpu-pt4-repeat-pt6-current-20261128/run-4cb6eefc6d/eval-result-4cb6eefc6d-pt6-uia-confirm.json",
+            "sha256": "1dcb2fffe443a4c49987c7cd8b2e1223b42f42c4e042993c2e219844f1702655"
+          },
+          {
+            "path": "MT-214/eval-agent/gpu-pt4-repeat-pt6-current-20261128/run-4cb6eefc6d/foreground-samples-4cb6eefc6d-pt6-uia-confirm.jsonl",
+            "sha256": "c8873cea9ab284f33dc8e4ae00c48dc47c4a66ea080f5cf73dce84a0d702015b"
+          },
+          {
+            "path": "MT-214/eval-agent/gpu-pt4-repeat-pt6-current-20261128/run-4cb6eefc6d/pt6-uia-confirm-verified.json",
+            "sha256": "57bbbfc6dd79180bdeacc808f515a00f35db328302ed6c4191e7a984b5b60dff"
+          }
+        ]
+      }
+    },
+    "operator_root_source_scan": {
+      "status": "HISTORICAL_ONLY",
+      "proof_candidate": "4cb6eefc6d7c71ea390c95e34e9661f16443b10b",
+      "changed_input": "src/frontend/handshake_shell/shell/src/program.rs and consumed shell test source set"
+    },
+    "new_execution": false,
+    "review": {
+      "independent_gui_reviewer": "gui_release_check",
+      "orchestrator_independent_reconciliation": true
+    },
+    "scope": "Proof reuse covers these three PT-6 accessibility observations only."
   }
 }
