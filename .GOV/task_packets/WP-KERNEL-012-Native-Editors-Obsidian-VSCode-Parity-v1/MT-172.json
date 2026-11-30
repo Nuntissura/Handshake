@@ -24931,5 +24931,163 @@
       }
     },
     "decision": "Use the exact independently recovered Windows x64 executable for the single mounted same-workspace CRDT fixture, with zero Cargo. The original natural-drain-only runner cannot accept this link. Admit the separate reviewed exact recovered runner after its published proof readback."
+  },
+  "r172_20_mounted_workspace_crdt_recovered_prebuilt_replay_admission_20261130": {
+    "status": "R172_20_EXACT_MOUNTED_WORKSPACE_CRDT_RECOVERED_PREBUILT_REPLAY_ADMITTED",
+    "basis": "#/r172_20_mounted_workspace_crdt_x64_link_verified_20261130",
+    "linked_result": {
+      "path": "MT-172/r172-20-mounted-workspace-link-01/result.json",
+      "sha256": "4b1d38c9eedde4e2bf48ac3008c9be87ce868ceed3e5c595f25338225e75cbf0"
+    },
+    "link_metadata": {
+      "path": "MT-172/r172-20-mounted-workspace-link-01/compile-list.stdout",
+      "sha256": "fac649e16806a34a96152e2735acf04e0a567fd3024c9441035ed93047613801"
+    },
+    "linked_retirement_recovery": {
+      "path": "MT-172/r172-20-mounted-workspace-link-01/late-owned-drain.json",
+      "sha256": "479772948a95ea81a57dd7062b58fef1a02f84c67fd79ebabbd3648b2a069314"
+    },
+    "launcher": "MT-172/r172-20-mounted-workspace-recovered-replay-01/replay-mounted-workspace-crdt-recovered.py",
+    "launcher_sha256": "39f0b68671db9b2043d709d67623abdb9f15e650b2e85bb2c3df27fb669253e6",
+    "product": {
+      "commit": "630772937674dff0e5c29e2f4df454ea277f002c",
+      "tree": "a16c7e85fe3d3bc9a92d6efa6449b496179db26a"
+    },
+    "link_candidate_readback": {
+      "commit": "630772937674dff0e5c29e2f4df454ea277f002c",
+      "tree": "a16c7e85fe3d3bc9a92d6efa6449b496179db26a",
+      "parent": "b9c1d26d1700e8eb364267f4c08dde04fe372686",
+      "parent_tree": "08875967fc2d2b446a63f39b12a4c38c6d60e552",
+      "local_origin": "630772937674dff0e5c29e2f4df454ea277f002c",
+      "status": [
+        "?? .gameplan-active"
+      ],
+      "changes": [
+        "M\tsrc/backend/handshake_core/tests/knowledge_crdt_lease_recovery_tests.rs"
+      ],
+      "index_sha256": "4fa4bc1a0e11a1cf79a6ba342140ea652020242ae5ff8a6d9d5ce85529222290",
+      "index_flags_sha256": "0dd3a96904acdaabab369fefe88b6e883b7a72cde33bf17df231137815147f8f",
+      "tracked_inputs": {
+        "src/backend/handshake_core/tests/knowledge_crdt_lease_recovery_tests.rs": "c1ccc44c8eef30124849bca44f130118e7cc9e660a3ff213d6604983de10aa67",
+        "src/backend/handshake_core/Cargo.toml": "8753d89e73aa817752d21c5dec2f6ee395cd616af14970ba8dca79e507776138",
+        "src/backend/handshake_core/Cargo.lock": "3f0943e207d51cb3ad585b840f0fce9169d29bc39e33148e8ef02d80c96cd4f6",
+        "src/backend/handshake_core/build.rs": "7f7976b5a003c0ba4084644e59d61f9591c17f81fcfca6892b17f29dfaa533e4",
+        "rust-toolchain.toml": "c21bf5332cb4de77dd5fee388926a4122801016da78b3594747eee6f7cf259de",
+        ".gameplan-active": "b2ad665e8afa5cd1c44145c4082ae6afeaba2738106169f033270cbaeae5c8be",
+        "src/backend/handshake_core/src/storage/surreal/schema.rs": "fde7662a8d6b10bd970cf4183e89a25e4995f0decfd3c18aae9b12ed3b52e9be",
+        "src/backend/handshake_core/src/storage/surreal/schema.surql": "326c1f838869d8bcc635caf1c333d2266324e66f5912b070412e6859d0751c53",
+        "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs": "6aee2646b9e6a5bb2698c14792f3e8cdfba1ca64fbbb17fcbccb43c3098e2b5a"
+      },
+      "cargo_config_candidates": {
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config.toml": "198cab865667ecea51e405d2f86f56366529cd907c4839144dff166f4ca29faf",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config.toml": null,
+        "C:\\Projects\\.cargo\\config": null,
+        "C:\\Projects\\.cargo\\config.toml": null,
+        "C:\\.cargo\\config": null,
+        "C:\\.cargo\\config.toml": null,
+        "C:\\hsk-wp012-cargo\\config": null,
+        "C:\\hsk-wp012-cargo\\config.toml": null
+      }
+    },
+    "host": "Windows ARM64",
+    "image": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\knowledge_crdt_lease_recovery_tests-e5269f3d3e3a9fde.exe",
+      "bytes": 204827648,
+      "sha256": "e3ec55533873b9a8ef4b930b4f7e2296b8aee053b2a449c88692c890a4870ff3",
+      "mtime_ns": 1796001867538344600,
+      "pe_machine": "0x8664",
+      "metadata": {
+        "binary-id": "handshake_core::knowledge_crdt_lease_recovery_tests",
+        "binary-name": "knowledge_crdt_lease_recovery_tests",
+        "kind": "test",
+        "build-platform": "target",
+        "package-id": "path+file:///C:/Projects/LLM%20Projects/handshake-desktop/wtc-WP-KERNEL-012/src/backend/handshake_core#0.1.0"
+      }
+    },
+    "phase": "MT-172/r172-20-mounted-workspace-recovered-replay-01",
+    "cases": [
+      "mounted_crdt_push_is_removed_when_owner_deletes_workspace"
+    ],
+    "embedded_case_byte_offsets": {
+      "mounted_crdt_push_is_removed_when_owner_deletes_workspace": 142746512
+    },
+    "argv": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\knowledge_crdt_lease_recovery_tests-e5269f3d3e3a9fde.exe",
+      "mounted_crdt_push_is_removed_when_owner_deletes_workspace",
+      "--exact",
+      "--test-threads=1",
+      "--color",
+      "never"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\backend\\handshake_core",
+    "fixture_inputs": {
+      "src/backend/handshake_core/tests/knowledge_crdt_lease_recovery_tests.rs": "c1ccc44c8eef30124849bca44f130118e7cc9e660a3ff213d6604983de10aa67",
+      "src/backend/handshake_core/tests/account_session_support/mod.rs": "b9523212d1445609d97cc45107aa4d070875fcc233e4ae116c9cdd6389b20737",
+      "src/backend/handshake_core/tests/user_manual_support/mod.rs": "55b3eb3664c6234ac96ad9a96d9fb7281ee549e1f45268ae1b2823bde9c0b4a1",
+      "src/backend/handshake_core/Cargo.toml": "8753d89e73aa817752d21c5dec2f6ee395cd616af14970ba8dca79e507776138"
+    },
+    "link_origin_at_compile": "b9c1d26d1700e8eb364267f4c08dde04fe372686",
+    "scope": {
+      "attempts": 1,
+      "selected": 1,
+      "filtered": 5,
+      "cargo_builds": 0,
+      "database": "phase-local embedded fixture",
+      "network": "fixture-owned loopback only",
+      "quiet": "headless, fresh non-input WinSta0 desktop",
+      "test_timeout_seconds": 300,
+      "poll_seconds": 0.002,
+      "expected_owned_children": 0,
+      "maximum_pinned_console_helpers": 1
+    },
+    "environment": {
+      "PATH": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps;C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug;C:\\Windows\\System32;C:\\Windows",
+      "RUST_MIN_STACK": "33554432",
+      "HANDSHAKE_ARTIFACTS_ROOT": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts",
+      "HANDSHAKE_SURREAL_TEST_STORE_ROOT": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-20-mounted-workspace-recovered-replay-01\\t",
+      "TEMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-20-mounted-workspace-recovered-replay-01\\t",
+      "TMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-20-mounted-workspace-recovered-replay-01\\t",
+      "TMPDIR": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-20-mounted-workspace-recovered-replay-01\\t",
+      "USERPROFILE": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-20-mounted-workspace-recovered-replay-01\\profile",
+      "LOCALAPPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-20-mounted-workspace-recovered-replay-01\\profile\\local",
+      "APPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-20-mounted-workspace-recovered-replay-01\\profile\\roaming"
+    },
+    "system_images": {
+      "C:\\Windows\\System32\\conhost.exe": {
+        "role": "system32_console",
+        "sha256": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239"
+      }
+    },
+    "slot_owner_prefix": "mt172-r172-20-mounted-workspace-recovered-replay-01",
+    "unique_wait_file": ".build-slot-wait-mt172-r172-20-mounted-workspace-recovered-replay-01",
+    "pins": {
+      "MT-172/r172-16-crash-safety-replay-01/replay-crash-safety.py": "9c7e0694aeaf3a0166c6811faed57c8072560e346c4bfd593e917054367bb67f",
+      "MT-172/r172-16-r171-reopen-02/replay-reopen.py": "6e8642ffd414e4196387692c0a3c1bd3580fe5432779bd00f66168193efe6703",
+      "MT-213/s3-winsta-private-eval-20261129/run-s3-winsta-private.py": "73a7c9e58043821f9ccdd821a131ec90c7b64391cb5bf83c657d0e26cb4f422e",
+      "MT-172/argus-ledger-named-check-01/run_check.py": "eb71495059804fb45a57db8aeeb2816d4b72d9a009647031807663834a50651b",
+      "MT-213/s3-winsta-retained-job-eval-20261129/run-s3-winsta-retained-job.py": "42b9fb29c1351901aa4f72c15becedb87e595ff1043aa30c52169b6f98675802",
+      "MT-218/private-runtime-adapter-prep-20261129/run-private-native-nextest.py": "adf007794801a2e43323bdb7dfda7466dd6ac52d1c6cb80c453bde1afc7d19c4",
+      "MT-172/r172-17-vm-registry-g03-replay-01/replay-vm-registry-g03.py": "5db6250979ba67c0454eb2b1bdfb3758b5e2a3391c67949b770b75463a1d4e19",
+      "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
+      "MT-172/r172-20-mounted-workspace-link-01/link-mounted-workspace-crdt.py": "4962713cd8138f44f4bf4bf8f9a9fbf0115a594523269f5bd0a4dc543f3ac8cc",
+      "MT-172/r172-20-mounted-workspace-link-01/admission-record.json": "fdc723c821b31bb07b553be714639beb2b5c9fe22efa0385114762b30b396400",
+      "MT-172/r172-20-mounted-workspace-fixture-draft-01/orchestrator-source-decision.json": "5e4a4025e3d076e8ba11a66fe1d05dc8a1346a405fd160ad9dc86b4342ab68a0",
+      "MT-172/r172-20-mounted-workspace-fixture-draft-01/r172-20-mounted-workspace-fixture.patch": "e26b76bdae91daaafe4081be8337f8ea90a000dc4201b29e4af048ed89b3416d",
+      "MT-172/r172-20-mounted-workspace-replay-01/replay-mounted-workspace-crdt.py": "63cac5958dc8c83661268c130cd3d6952c7b079fadb0a88ad88718e6df2498e5",
+      "MT-172/r172-17-vm-registry-g03-recovered-replay-01/replay-vm-registry-g03-recovered.py": "d984bb9c9c9be4ae973b12326abb7b74113069518b3b126170bbe6001e5ff388",
+      "MT-172/r172-20-mounted-workspace-link-01/late-owned-drain.json": "479772948a95ea81a57dd7062b58fef1a02f84c67fd79ebabbd3648b2a069314",
+      "MT-172/r172-20-mounted-workspace-link-01/result.json": "4b1d38c9eedde4e2bf48ac3008c9be87ce868ceed3e5c595f25338225e75cbf0",
+      "MT-172/r172-20-mounted-workspace-link-01/drain.json": "a1aacbc7ecd88b5430df88527f91886dde9699e5e8414bdaf4b60992d043c983",
+      "MT-172/r172-20-mounted-workspace-link-01/slot-acquired.json": "ecb763d11890a7a377e3c435709d4cc972cf20425e98b0e9367b489cb741d005",
+      "MT-172/r172-20-mounted-workspace-link-01/owned-vctip-terminal.jsonl": "2d94af51830d26913fccd4c3adb4f1216333cfe5cc423b375c77b98aaba36501",
+      "MT-172/r172-20-mounted-workspace-link-01/retained-vctip-observation.jsonl": "76b8aea5238afdbfc7aca376f077f6dcc5ad6025bef14b3e3da0100ac8ede92e",
+      "MT-172/r172-20-mounted-workspace-link-01/exact-owned-helper-retirement-scope.json": "33281774b6c586bd4d398cc45390290b5ff204fed3802d5fd00e845e2aa80fcd",
+      "MT-172/r172-20-mounted-workspace-link-01/owned-vctip-stop-evidence.json": "d1915db516ffa691722ee589ed9739cfb91d2a9d7becf84bb5f1a98e0a2dd8a4",
+      "MT-172/r172-20-mounted-workspace-link-01/owned-vctip-diagnostics.json": "8bf6d1c5c921f8757ec357724d4be41675faaad9ea4afff736b764994e66ed84"
+    }
   }
 }
