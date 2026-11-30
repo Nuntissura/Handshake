@@ -7,6 +7,12 @@
 //! Expiry is enforced on the embedded database clock; the expiry tests claim
 //! 1-second leases and wait them out against the real store.
 
+#[cfg(feature = "runtime-full")]
+mod account_session_support;
+#[cfg(feature = "runtime-full")]
+#[allow(dead_code)]
+mod user_manual_support;
+
 use handshake_core::kernel::crdt::actor_site::{KnowledgeActorIdV1, KnowledgeActorKind};
 use handshake_core::kernel::crdt::agent_lease::{
     claim_lease, expire_due_leases, guard_lease_for_write, new_ulid, release_lease, renew_lease,
@@ -1014,4 +1020,150 @@ mod mt_079_recovery_receipt {
             .await
             .expect("close and remove the embedded store");
     }
+}
+
+#[cfg(feature = "runtime-full")]
+#[tokio::test]
+async fn mounted_crdt_push_is_removed_when_owner_deletes_workspace() {
+    use base64::Engine;
+    use handshake_core::api::{knowledge_crdt, knowledge_documents, workspaces};
+    use handshake_core::kernel::crdt::actor_site::derive_knowledge_site_id;
+    use handshake_core::kernel::crdt::persistence::sha256_hex;
+    use handshake_core::kernel::crdt::state_vector::KnowledgeStateVectorV1;
+    use handshake_core::kernel::crdt::yjs_bridge::{
+        YjsUpdateEnvelopeV1, YJS_UPDATE_ENCODING_V1, YJS_UPDATE_ENVELOPE_SCHEMA_ID,
+    };
+    use reqwest::StatusCode;
+    use serde_json::{json, Value};
+    use yrs::{Doc, ReadTxn, Text, Transact};
+
+    let backend = embedded_backend_or_blocked().await;
+    let database = SurrealDatabase::new(backend.storage.clone());
+    let account = account_session_support::AccountFixture::install(&backend.storage).await;
+    let client = account.client();
+    let state = user_manual_support::app_state_for(&database).await;
+    let workspace_id = account.create_workspace(&state).await;
+    let app = knowledge_crdt::routes(state.clone())
+        .merge(knowledge_documents::routes(state.clone()))
+        .merge(workspaces::routes(state));
+    let (base_url, server) = user_manual_support::start_server(app).await;
+
+    let response = client
+        .post(format!("{base_url}/knowledge/documents"))
+        .header("x-hsk-actor-id", "crdt-r172-20")
+        .header("x-hsk-kernel-task-run-id", "KTR-CRDT-r172-20")
+        .header("x-hsk-session-run-id", "SR-CRDT-r172-20")
+        .header("x-hsk-actor-kind", "operator")
+        .json(&json!({
+            "workspace_id": workspace_id,
+            "title": "R172-20 workspace deletion fixture",
+            "content_json": {
+                "type": "doc",
+                "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "body" }] }]
+            }
+        }))
+        .send()
+        .await
+        .expect("create owned RichDocument");
+    let status = response.status();
+    let body: Value = response.json().await.expect("document create response");
+    assert_eq!(status, StatusCode::OK, "document create: {body}");
+    let document_id = body["document"]["rich_document_id"]
+        .as_str()
+        .expect("created RichDocument ID");
+
+    let crdt_document_id = "r172-20-crdt-document";
+    let update_id = "r172-20-update";
+    let actor = KnowledgeActorIdV1::new(KnowledgeActorKind::Operator, "crdt-r172-20")
+        .expect("valid operator actor");
+    let site = derive_knowledge_site_id(&workspace_id, crdt_document_id, &actor);
+    let update = {
+        let document = Doc::with_client_id(u64::from(site.yjs_client_id));
+        let body = document.get_or_insert_text("body");
+        let before = document.transact().state_vector();
+        body.push(&mut document.transact_mut(), "workspace draft");
+        let snapshot = document.transact();
+        snapshot.encode_diff_v1(&before)
+    };
+    let before = KnowledgeStateVectorV1::new();
+    let mut after = before.clone();
+    after.increment(&site.site_id);
+    let envelope = YjsUpdateEnvelopeV1 {
+        schema_id: YJS_UPDATE_ENVELOPE_SCHEMA_ID.to_owned(),
+        workspace_id: workspace_id.clone(),
+        document_id: document_id.to_owned(),
+        crdt_document_id: crdt_document_id.to_owned(),
+        update_id: update_id.to_owned(),
+        actor_id: actor.canonical(),
+        site_id: site.site_id,
+        session_id: "SR-CRDT-r172-20".to_owned(),
+        trace_id: "trace-r172-20-update".to_owned(),
+        document_schema_id: "hsk.doc.rich_document@1".to_owned(),
+        update_b64: base64::engine::general_purpose::STANDARD.encode(&update),
+        update_sha256: sha256_hex(&update),
+        state_vector_before: before.encode(),
+        state_vector_after: after.encode(),
+        encoding: YJS_UPDATE_ENCODING_V1.to_owned(),
+    };
+    let response = client
+        .post(format!("{base_url}/knowledge/crdt/updates/push"))
+        .json(&json!({ "envelope": envelope }))
+        .send()
+        .await
+        .expect("push workspace CRDT update");
+    let status = response.status();
+    let body: Value = response.json().await.expect("CRDT push response");
+    assert_eq!(status, StatusCode::OK, "CRDT push: {body}");
+    assert_eq!(body["result"]["outcome"], "stored", "CRDT push: {body}");
+    assert_eq!(body["result"]["update_id"], update_id);
+    let updates = database
+        .list_kernel_crdt_updates(&workspace_id, document_id, crdt_document_id)
+        .await
+        .expect("read stored CRDT update");
+    let [stored] = updates.as_slice() else {
+        panic!("expected exactly one stored CRDT update, got {}", updates.len());
+    };
+    assert_eq!(stored.update_id, update_id);
+    assert_eq!(stored.update_sha256, sha256_hex(&update));
+    assert!(database
+        .get_workspace(&workspace_id)
+        .await
+        .expect("read workspace before delete")
+        .is_some());
+
+    let response = client
+        .delete(format!("{base_url}/workspaces/{workspace_id}"))
+        .send()
+        .await
+        .expect("delete same owned workspace");
+    assert_eq!(
+        response.status(),
+        StatusCode::NO_CONTENT,
+        "workspace delete: {}",
+        response.text().await.expect("workspace delete error response")
+    );
+    assert!(database
+        .get_workspace(&workspace_id)
+        .await
+        .expect("read workspace after delete")
+        .is_none());
+    let updates = database
+        .list_kernel_crdt_updates(&workspace_id, document_id, crdt_document_id)
+        .await
+        .expect("read original CRDT update scope after delete");
+    assert!(updates.is_empty(), "workspace deletion left CRDT updates");
+
+    server.abort();
+    let server_result = server.await;
+    drop(account);
+    drop(database);
+    backend
+        .close_and_remove()
+        .await
+        .expect("close and remove the embedded store");
+    let server_error = server_result.expect_err("fixture server ended before cancellation");
+    assert!(
+        server_error.is_cancelled(),
+        "fixture server failed before cancellation: {server_error}"
+    );
 }
