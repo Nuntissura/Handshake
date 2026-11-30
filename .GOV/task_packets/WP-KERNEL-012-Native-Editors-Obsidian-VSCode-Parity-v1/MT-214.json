@@ -5894,5 +5894,118 @@
     "runtime_process_budget_seconds": 35,
     "late_drain_seconds": 5,
     "unresolved_process_policy": "Retain slot and exact owned identities. No forced retirement in this scope."
+  },
+  "s7_p8a_signed_adapter_private_runtime_pass_20261130": {
+    "status": "S7_P8A_EXACT_SIGNED_ADAPTER_PRIVATE_RUNTIME_PASS",
+    "basis": [
+      "#/s7_p8a_prebuilt_private_runtime_admission_20261130",
+      "#/s7_p8ac_x64_palmistry_live_link_verified_20261130"
+    ],
+    "product": {
+      "commit": "ed1dabb89df9223bdd734787d026021adfc6b8be",
+      "tree": "e8467633143d0115cf4aaee057648652904e0e5a",
+      "test_sha256": "65d7fc488ef7aa3c349cd735da59facdc183e2264ac2ff94151f63895b9a5c1f",
+      "watcher_sha256": "926ae3e445195d55c5ac32c7a0242a9def6e487a756cb4a4b4ab9ad94d09cf36"
+    },
+    "admission_commit": "81b525f36140835214a4db2e4c73893dfd293dfc",
+    "host": "Windows ARM64 with Windows x64 binaries",
+    "physical_x64_pending": true,
+    "runtime": {
+      "case": "signed_adapter_acknowledges_and_reaps_on_explicit_shutdown",
+      "counts": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 1
+      },
+      "libtest_seconds": 0.71,
+      "libtest_exit": 0,
+      "launcher_exit": 0,
+      "cargo_builds": 0,
+      "vulkan_use": false
+    },
+    "witness": {
+      "session": "01a22cf7-e281-7412-b2dd-6a366c388fb1",
+      "test_pid": 50576,
+      "test_creation_100ns": 134405243725543890,
+      "watcher_pid": 49116,
+      "watcher_creation_100ns": 134405243726347578,
+      "signed_clean_ack_confirmed": true,
+      "test_and_watcher_natural_same_handle_exit": 0,
+      "ring_v2_events": [
+        [
+          9,
+          0,
+          0,
+          50576
+        ]
+      ],
+      "program_shutdown_events": 0,
+      "matching_clean_lifecycle": true,
+      "crash_dump_or_standalone_p8b_receipt_observed": false
+    },
+    "quiet": {
+      "observed_job": {
+        "total": 4,
+        "active": 0,
+        "terminated": 0
+      },
+      "exact_conhost_processes": 2,
+      "input_desktop": "Default",
+      "samples": 7,
+      "no_observed_foreground_focus_z_order_clipboard_or_input_change": true,
+      "desktop_retired": true,
+      "slot_and_waiter_absent": true,
+      "termination_requests": []
+    },
+    "proof": {
+      "result": {
+        "path": "MT-214/eval-agent/p8a-private-01/result.json",
+        "sha256": "342eac96e694d0901634acb5a012d62b91caf86c5ebe6a495a61d27123588fb4"
+      },
+      "admission": {
+        "path": "MT-214/eval-agent/p8a-private-01/admission-record.json",
+        "sha256": "3d2c20e354a6d420069ce34587b271ca5928392f60b815014b9f8faade4bda60"
+      },
+      "p8a-owned-evidence.json": {
+        "path": "MT-214/eval-agent/p8a-private-01/runtime/p8a-owned-evidence.json",
+        "sha256": "d14310b3f21c7ded434e5bec51c84c5eff2a8475ea079f61e29ed055d9a7e359"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-214/eval-agent/p8a-private-01/runtime/job-retained-handles.jsonl",
+        "sha256": "6e555ed09d68ad80c3a8558c8582fd0cf8f1d8c38cb09cb0617f5c0064820cbe"
+      },
+      "operator-samples.jsonl": {
+        "path": "MT-214/eval-agent/p8a-private-01/runtime/operator-samples.jsonl",
+        "sha256": "f1f7fe5765a641dac9e1e3f39310a6dc9e207f6e8357e9ecf8587cad0a0a5c41"
+      },
+      "operator-z-order-changes.jsonl": {
+        "path": "MT-214/eval-agent/p8a-private-01/runtime/operator-z-order-changes.jsonl",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "p8a-startup-desktop-retirement.json": {
+        "path": "MT-214/eval-agent/p8a-private-01/runtime/p8a-startup-desktop-retirement.json",
+        "sha256": "8e24c076ec24574ab1d3333cdc6ee549300962eac10f1f0f041a83e8b707311e"
+      },
+      "libtest.stdout": {
+        "path": "MT-214/eval-agent/p8a-private-01/runtime/libtest.stdout",
+        "sha256": "8878604e9d4839e528dacbca91ccb8c1aae036deaae4f67105a80c5d0459c81d"
+      },
+      "libtest.stderr": {
+        "path": "MT-214/eval-agent/p8a-private-01/runtime/libtest.stderr",
+        "sha256": "01b5c53e59d93254d959880105ceb97365783b2b4daa774bdc3e2193f5c66c17"
+      },
+      "ring": {
+        "path": "MT-214/eval-agent/p8a-private-01/runtime/proof/p8a/watcher.ring",
+        "sha256": "e3289e15683a3beeafb25ff44744ad09fac7a26c48bb8e18ce893504f80fdd06"
+      },
+      "lifecycle": {
+        "path": "MT-214/eval-agent/p8a-private-01/runtime/proof/p8a/palmistry-survivor-01a22cf7-e281-7412-b2dd-6a366c388fb1.json",
+        "sha256": "b1c88d371801f6e6f3bec3beb3dc8a79e7df013d149b77dd6e752aa28944f379"
+      }
+    },
+    "review": "Independent evaluator execution and raw evidence readback, reconciled against the exact source, retained OS handle records, typed ring and fresh host process census by the orchestrator.",
+    "disposition": "P8a scoped proof passes. Continue P8c separately. The historical linker helper terminal signal and original natural drain remain unobserved. No MT lifecycle or validator verdict change."
   }
 }
