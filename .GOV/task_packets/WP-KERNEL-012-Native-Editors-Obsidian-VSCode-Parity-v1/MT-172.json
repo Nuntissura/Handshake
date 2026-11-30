@@ -27389,5 +27389,37 @@
       "Independent evaluator source and custody reconciliation",
       "Orchestrator exact source read"
     ]
+  },
+  "r172_21_row8_operator_waiver_exact_owned_runtime_recovery": {
+    "status": "ROW8_EXACT_OWNED_RUNTIME_RECOVERY_ADMITTED",
+    "basis": [
+      "#/r172_21_row8_private_runtime_bound_expired_owned_custody_20261130",
+      "#/r172_21_row8_pending_runtime_verified_stage_boundary_20261130",
+      "#/r172_21_row8_pending_runtime_custody_finalizer_source_disposition"
+    ],
+    "operator_direction": "Live explicit direction to unblock and continue, then grant of all waivers to keep working and finish each MT",
+    "authorization": "The original launching evaluator may stop exactly its own matching Row 8 libtest process if still live after revalidation. This is a separate recovery action after expiration of the admitted no-force replay bound.",
+    "candidate": "01cac864a82c2f71f9774e4d124da716032072a1",
+    "root": {
+      "pid": 48048,
+      "creation_filetime": 134405458827646638,
+      "image_sha256": "b6a575ec2648e63ad5d563e096270dfc68f0444918e80e33ead2d391afe4215d",
+      "recovery_exit_code": 125
+    },
+    "protected_related_processes": {
+      "original_supervisor_pid": 46476,
+      "console_helper_pid": 42980
+    },
+    "slot_owner_sha256": "07ba30e09007b8cf40038454818cfba1aa6462f50196615dea358b60a619fd4b",
+    "original_result_sha256": "e403b9601dc154ab562d571584b73f1b6519eeb844be62af949f2b4cfed3948a",
+    "failure_basis": "Originally admitted 300-second bound expired. Root and console remained live. Exact private launcher exposes no cooperative shutdown channel; original supervisor still retains the handles and awaits natural signals.",
+    "controls": [
+      "Match current process handle PID, native creation time, executable path and digest against the exact admitted process. Recheck original owned marker and no competing waiters.",
+      "Allow at most one exact root termination request. Preserve the supervisor and console for independent observed drain. No job-wide or process-tree stop and no action on unowned processes.",
+      "Observe the stopped root on an exact retained handle, reconcile the original supervisor and console retirement, and verify a fresh empty census before separately releasing the exact runtime slot.",
+      "Preserve the isolated store, profile and fixture-created credential entries for later read-only ownership reconciliation. No store removal, vault operation, debugger or new runtime.",
+      "Retain the original INCOMPLETE result. An operator-authorized stop or later handle retirement supplies no natural exit, row 8 verdict or cleanup proof."
+    ],
+    "failure_action": "Remain in custody on any identity mismatch, access failure, or unconfirmed owned survivor; no alternate stop path after a policy rejection."
   }
 }
