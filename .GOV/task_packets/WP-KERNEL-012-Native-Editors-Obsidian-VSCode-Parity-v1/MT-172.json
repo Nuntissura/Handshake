@@ -27003,5 +27003,39 @@
     },
     "observed_utc": "2026-11-30T18:14:01.1113926+00:00",
     "runtime_cases": 0
+  },
+  "r172_21_row8_phase02_slot_released_after_operator_direction_20261130": {
+    "status": "ROW8_PHASE02_EXACT_OWNED_SLOT_RELEASED",
+    "basis": [
+      "#/r172_21_row8_phase02_exact_compile_witness_20261130",
+      "#/r172_21_row8_phase02_owned_helper_retired_slot_held_20261130"
+    ],
+    "candidate": {
+      "commit": "01cac864a82c2f71f9774e4d124da716032072a1",
+      "tree": "3e1246b00585542b84dfd563097bf33047f6867b"
+    },
+    "operator_direction": "Explicit live instruction to unblock the exact reported row 8 stale slot",
+    "removed": {
+      "owner_sha256": "0bfbd8b3c3b46bba0fb86fcd21e590f88082bca717bf5d83340e8ed6379504ae",
+      "owner": "mt172-r172-21-row8-member-permit-x64-lib-link-02 2026-11-30T17:36:04.084935+00:00 runner_pid=53768",
+      "empty_slot_only": true
+    },
+    "observed": {
+      "current_slot_absent": true,
+      "current_marker_absent": true,
+      "fresh_matching_processes": 0,
+      "fresh_waiters": 0,
+      "utc": "2026-11-30T20:37:48.0877438+00:00"
+    },
+    "original_wrapper_status": "INCOMPLETE",
+    "original_natural_job_drain": false,
+    "original_helper_late_exit": 0,
+    "original_helper_observer": {
+      "path": "MT-172/r172-21-row8-member-permit-x64-lib-link-02/late-readonly-vctip-custody.jsonl",
+      "sha256": "bdeb3578beb6733b618f4199d422fd8d7fbfffc033ec1351a19a4130d50b8aa5"
+    },
+    "process_termination_attempts": 0,
+    "runtime_cases": 0,
+    "next_gate": "Separate exact prebuilt private runtime admission"
   }
 }
