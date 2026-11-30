@@ -24596,5 +24596,38 @@
       }
     },
     "disposition": "R172-17 closure is verified for the scoped cases on the exact linked Windows x64 image and the source DDL check. The three excluded cases retain their named TRQ-06 and G13 routes. MT-172 needs its remaining picotasks and independent validator verdict."
+  },
+  "r172_20_mounted_same_workspace_crdt_delete_fixture_source_20261130": {
+    "status": "R172_20_EXACT_ROW6_MOUNTED_WORKSPACE_DELETE_TEST_SOURCE_ADMITTED",
+    "basis": [
+      "#/rev172_plan_20261127",
+      "#/r172_17_current_exact_confirmation_20261130",
+      "packet.json#/operator_decisions_20261127_mt172_unblock/decisions/0"
+    ],
+    "covers": [
+      "MT-172",
+      "MT-173"
+    ],
+    "product": {
+      "commit": "b9c1d26d1700e8eb364267f4c08dde04fe372686",
+      "tree": "08875967fc2d2b446a63f39b12a4c38c6d60e552"
+    },
+    "patch": {
+      "path": "MT-172/r172-20-mounted-workspace-fixture-draft-01/r172-20-mounted-workspace-fixture.patch",
+      "sha256": "e26b76bdae91daaafe4081be8337f8ea90a000dc4201b29e4af048ed89b3416d",
+      "write_path": "src/backend/handshake_core/tests/knowledge_crdt_lease_recovery_tests.rs",
+      "base_blob": "df013adffafc53ebd14df649deb66d5145ea5e64",
+      "result_blob": "cfb14eb52c25f2db263f0d14e7660d671feb8d9e",
+      "result_raw_sha256": "c1ccc44c8eef30124849bca44f130118e7cc9e660a3ff213d6604983de10aa67",
+      "strict_source_readback": true
+    },
+    "execution": {
+      "target": "knowledge_crdt_lease_recovery_tests",
+      "case": "mounted_crdt_push_is_removed_when_owner_deletes_workspace",
+      "compile_and_runtime_pending": true,
+      "physical_x64_pending": true
+    },
+    "decision": "Author the approved row-6 mounted push and same-workspace deletion test in the explicitly writable lease-recovery test file before the focused link. The existing Bridge round trip covers stored push and pull, without workspace deletion. The new fixture exercises the same owner and embedded migrated database through mounted production routes, proves the exact update is present, then verifies deletion against the same typed store reads. Runtime-full guards preserve the existing lease-only target.",
+    "open": "The row 4 and row 6 visibility negatives and the scoped regression still require separate proof. No G02 action in this admission."
   }
 }
