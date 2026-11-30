@@ -1,5 +1,10 @@
 //! WP-1 MT-012 operator chat: fail-closed launch, stream JSON, and real embedded-Surreal CLI cwd proof.
 
+#[cfg(all(feature = "runtime-full", feature = "surreal-test-support"))]
+mod account_session_support;
+#[cfg(all(feature = "runtime-full", feature = "surreal-test-support"))]
+mod user_manual_support;
+
 mod process_ledger_surreal_support;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -203,6 +208,136 @@ fn cli_selection(working_dir: &str, prompt: &str, owner: &str) -> OperatorChatSe
         work_packet_id: Some("WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1".into()),
         micro_task_id: Some("MT-012".into()),
     }
+}
+
+#[cfg(all(feature = "runtime-full", feature = "surreal-test-support"))]
+#[tokio::test]
+async fn r172_21_row_2_job_admission_persists_canonical_creation_basis() {
+    use handshake_core::api::{jobs::CreateJobRequest, operator_chat::prepare_operator_chat_first};
+    use handshake_core::storage::{surreal::SurrealDatabase, tests::embedded_test_backend};
+    use handshake_core::swarm_orchestration::operator_chat::OperatorChatSubmission;
+    use handshake_job_admission::CheckedJobCreation;
+    use sha2::{Digest, Sha256};
+    use tokio::time::Instant;
+
+    let backend = embedded_test_backend()
+        .await
+        .expect("open the composed SurrealDB schema");
+    let account = account_session_support::AccountFixture::install(&backend.storage).await;
+    let database = SurrealDatabase::new(backend.storage.clone());
+    let state = Arc::new(user_manual_support::app_state_for(&database).await);
+    let workspace_id = account.create_workspace(&state).await;
+    let job_inputs = json!({
+        "backend": "local",
+        "model_id": "r172-21-row-2-unstarted",
+        "session_id": Uuid::now_v7(),
+    });
+    let mut prepared = prepare_operator_chat_first(
+        state,
+        account.headers(),
+        CreateJobRequest {
+            job_kind: "model_run".to_owned(),
+            protocol_id: "protocol-default".to_owned(),
+            doc_id: None,
+            job_inputs: Some(job_inputs.clone()),
+            workspace_id: Some(workspace_id.clone()),
+        },
+        Instant::now() + Duration::from_secs(30),
+    );
+    prepared.prepare().await;
+    let mut operation = match prepared.into_operation() {
+        Ok(operation) => operation,
+        Err(prepared) => match prepared.preparation() {
+            handshake_core::api::operator_chat::OperatorChatPreparationState::ReturnedError(
+                error,
+            ) => {
+                panic!("prepare authenticated JobAdmission: {error}")
+            }
+            _ => panic!("authenticated JobAdmission preparation did not resolve"),
+        },
+    };
+    let job_id = operation.first_job_id();
+    operation
+        .submit_first_prepared()
+        .await
+        .expect("reserve and submit one JobAdmission");
+    assert!(matches!(
+        operation.first_submission(),
+        OperatorChatSubmission::WriterInstalled
+    ));
+    // Drain the submitted writer and cancel its queued job without starting model work.
+    let drain = operation.drain().await;
+    drop(operation);
+
+    let inspector = backend.storage.test_inspector();
+    let jobs = inspector
+        .table_selector("ai_jobs")
+        .await
+        .expect("composed ai_jobs");
+    let json_field = jobs.field("creation_basis_json").expect("basis JSON field");
+    let sha256_field = jobs
+        .field("creation_basis_sha256")
+        .expect("basis SHA-256 field");
+    let job_key = job_id.to_string();
+    let rows = inspector
+        .project(
+            &jobs,
+            &[json_field, sha256_field],
+            RowFilter::IdEquals(job_key.clone()),
+        )
+        .await
+        .expect("read the committed job from the composed store");
+    let [row] = rows.as_slice() else {
+        panic!(
+            "expected one admitted job {job_id}, found {}; drain: {drain:?}",
+            rows.len()
+        );
+    };
+    assert_eq!(row.record_id.table, "ai_jobs");
+    assert_eq!(row.record_id.key_string(), Some(job_key.as_str()));
+    let basis_json = row.values["creation_basis_json"]
+        .as_str()
+        .expect("stored basis JSON");
+    let stored_sha256 = row.values["creation_basis_sha256"]
+        .as_str()
+        .expect("stored basis SHA-256");
+    assert_eq!(
+        stored_sha256,
+        hex::encode(Sha256::digest(basis_json.as_bytes()))
+    );
+    let basis = CheckedJobCreation::decode_persisted(basis_json, stored_sha256)
+        .expect("persisted creation basis is canonical");
+    assert_eq!(basis.identity().job_id(), job_id);
+    assert_eq!(basis.scope().workspace_id.as_str(), workspace_id);
+    assert_eq!(
+        basis.scope().owner_account_id.as_uuid().to_string(),
+        account.account_id
+    );
+    assert_eq!(
+        basis.scope().actor_principal_id.as_uuid().to_string(),
+        account.principal_id
+    );
+    assert_eq!(
+        basis.scope().authenticated_session_id.as_uuid().to_string(),
+        account.session_id
+    );
+    assert_eq!(
+        basis.scope().access_space_id.as_uuid().to_string(),
+        account.access_space_id
+    );
+    assert_eq!(basis.descriptor().job_kind, "model_run");
+    assert_eq!(basis.descriptor().protocol_id, "protocol-default");
+    assert_eq!(basis.descriptor().job_inputs.as_ref(), Some(&job_inputs));
+    drain.expect("settle the writer and retire the owned queued job");
+
+    drop(inspector);
+    drop(database);
+    drop(account);
+    backend
+        .close_and_remove()
+        .await
+        .expect("retire the isolated composed store");
+    eprintln!("R172-21 row 2 ai_jobs:{job_id} creation_basis_sha256={stored_sha256}");
 }
 
 /// Negative: a launch whose coordinator has NO ModelLaneStore fails closed and
