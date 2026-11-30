@@ -1077,5 +1077,78 @@
       "scope": "No Native adoption or Native/composition lock application."
     },
     "candidate_gate": "This proposed file grants no launch. The exact record must appear in the direct published MT-216 execution key and local execution-admission.json before V3 proceeds."
+  },
+  "s1_document_state_standalone_checked_and_published": {
+    "status": "MT216_S1_STANDALONE_CHECKED_AND_CANONICALLY_PUBLISHED",
+    "basis": [
+      "#/s1_document_state_standalone_source_proof_admission_v3",
+      "#/s1_document_state_standalone_exact_source_admission"
+    ],
+    "source": {
+      "commit": "174e39fa8774b1c4304e49cd9f30ea34ee9ffc68",
+      "tree": "8e400f8d67bb7464fc680125a8d7ac7fe79d0382",
+      "parent": "4c6d120c95a17dfea35482518bc80637237e8f7a",
+      "ref": "refs/heads/feat/WP-KERNEL-012"
+    },
+    "files": [
+      {
+        "path": "src/frontend/handshake_code_editor/Cargo.toml",
+        "git_blob": "3f40d25e62dfbf9efabf57578b3703b50632c2d6"
+      },
+      {
+        "path": "src/frontend/handshake_code_editor/Cargo.lock",
+        "git_blob": "e0ac09fc6d3d6160b8cbb5c35599e1e2b0ef745c",
+        "sha256": "fc5c33e81b865de99c54968870f273d8b731cd460156b52dba07d1da74cdccb7"
+      },
+      {
+        "path": "src/frontend/handshake_code_editor/document_state/Cargo.toml",
+        "git_blob": "9e159d00a8ad8bfdf025343a7b18b9e6af2d16ea"
+      },
+      {
+        "path": "src/frontend/handshake_code_editor/document_state/src/lib.rs",
+        "git_blob": "1a16fc4a4894bb34d563d6d0580f3b532f15f544"
+      }
+    ],
+    "proof": [
+      {
+        "path": "MT-216/gui-release-check/standalone-source-proof-03/result.json",
+        "sha256": "79121535cd9ce79f18e9758243ea4ff00080d5056c38ece5cfa6e3c1fc5c2eac"
+      },
+      {
+        "path": "MT-216/gui-release-check/standalone-source-proof-03/final-job-drain.json",
+        "sha256": "239f799e3e1f24875c171a2c4e112cfb4b46ac447a02645a7d292221080dcff1"
+      },
+      {
+        "path": "MT-216/gui-release-check/standalone-source-proof-03/check-compiler-artifact.json",
+        "sha256": "7c2579df9b165e72c471e5f55f51ee55d8f2955eff032b21a86c69251cab29d4"
+      },
+      {
+        "path": "MT-216/gui-release-check/standalone-source-proof-03/static-tree.json",
+        "sha256": "e3bc97d355dc5c831bd50aa3da44f68f7a91d260a7c63b45b0d59940f2dbff2b"
+      }
+    ],
+    "check": {
+      "host": "Windows ARM64",
+      "target": "Windows x64",
+      "package": "document_state 0.1.0",
+      "normal_dependencies": 0,
+      "fresh_test_profile_library_metadata": true,
+      "executable": false,
+      "runtime_cases": 0
+    },
+    "custody": {
+      "natural_command_exits": [
+        0,
+        0,
+        0
+      ],
+      "owned_job_total": 7,
+      "active": 0,
+      "terminated": 0,
+      "slot_released": true,
+      "waiters_absent": true
+    },
+    "independent": "gui_s1_compile_evaluator validated raw exact command/receipts, file pins, custody and publication readiness. Orchestrator fetched and re-read exact remote commit/tree, four scoped additions and lock identity.",
+    "limit": "Standalone compilation and static graph only. Focused component replay, distinct Native adoption and full MT-216 parity/runtime are open."
   }
 }
