@@ -5354,5 +5354,60 @@
     },
     "slot_owner": "mt214-p8b-native-rename-x64-link-01",
     "unique_wait_file": ".build-slot-wait-mt214-p8b-native-rename-x64-link-01"
+  },
+  "s7_p8b_native_rename_x64_compiled_pair_20261130": {
+    "status": "P8B_NATIVE_RENAME_EXACT_X64_WATCHER_LINKED_WITH_VERIFIED_WARM_SHELL",
+    "basis": [
+      "#/s7_p8b_native_rename_probe_and_one_file_fix_20261130",
+      "#/s7_p8b_native_rename_x64_link_admission_20261130"
+    ],
+    "candidate": "b9c1d26d1700e8eb364267f4c08dde04fe372686",
+    "tree": "08875967fc2d2b446a63f39b12a4c38c6d60e552",
+    "parent": "f4a8ac5c1a3094581d5c5bb9cd383371f9b8f09f",
+    "target": "x86_64-pc-windows-msvc",
+    "host": "Windows ARM64",
+    "runtime_cases": 0,
+    "watcher": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\eval-agent\\p8b-linked-native-rename-watcher-01\\palmistry.exe",
+      "bytes": 10318336,
+      "sha256": "926ae3e445195d55c5ac32c7a0242a9def6e487a756cb4a4b4ab9ad94d09cf36",
+      "pe_machine": "0x8664",
+      "cargo_fresh": false,
+      "package_id": "path+file:///C:/Projects/LLM%20Projects/handshake-desktop/wtc-WP-KERNEL-012/src/frontend/palmistry#0.1.0",
+      "compiler_artifact_stdout_sha256": "b542399a67b90344ccdca8e9f8ad77bdd48c97a018e43a5be293dc50bf52fc5b",
+      "link_receipt": {
+        "path": "MT-214/gui-agent/p8b-native-rename-x64-link-01/watcher.linked-pe-held.json",
+        "sha256": "0940c20fe6b1d0bbf4e096975929482315188a97b9e7c5548c310b262d3519e6"
+      },
+      "elapsed_seconds": 5.431,
+      "cargo_output_path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\palmistry.exe"
+    },
+    "shell": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\deps\\shell_program-c7e5d048d4a38dc8.exe",
+      "bytes": 7067648,
+      "sha256": "a7b046beed168dd025610d7d7dd196f4f1e87d16267096ae9c6fa3318ad09a11",
+      "pe_machine": "0x8664",
+      "cargo_fresh": true,
+      "package_id": "path+file:///C:/Projects/LLM%20Projects/handshake-desktop/wtc-WP-KERNEL-012/src/frontend/handshake_shell/shell#handshake_shell@0.1.0",
+      "compiler_artifact_stdout_sha256": "2b49e6363ec55794cfb43f7465a485777ef5582c414ac8f9ece94591ba28038d",
+      "link_receipt": {
+        "path": "MT-214/gui-agent/p8b-native-rename-x64-link-01/shell.linked-pe-held.json",
+        "sha256": "4b816f679ac83b1a5c8a31756dae6080fced9f6e42cb5413929ef8135f3c7cd8"
+      },
+      "elapsed_seconds": 1.54
+    },
+    "original_link_result": {
+      "path": "MT-214/gui-agent/p8b-native-rename-x64-link-01/pair-link-result.json",
+      "sha256": "49eee7cf434762dadfec80cc7aa8d900990fd9bbea478890018e79131f495134"
+    },
+    "natural_drain": {
+      "path": "MT-214/gui-agent/p8b-native-rename-x64-link-01/final-job-drain.json",
+      "sha256": "fd8645ab4e18560815023c43a6213feff351a92299843d058c3472af267b2682"
+    },
+    "slot_release": {
+      "path": "MT-214/gui-agent/p8b-native-rename-x64-link-01/slot-released.json",
+      "sha256": "e8e85aa7c2719a4007ef9ccf6de9bf0c53001504126f74a96d7edf38b9a7b40d"
+    },
+    "proof_limit": "The changed Windows x64 watcher linked and the prior shell image was verified fresh and byte-identical. Both commands exited zero. The independently staged watcher and shell are bound for one named private-desktop runtime admission. Live P8b and physical Windows x64 remain pending."
   }
 }
