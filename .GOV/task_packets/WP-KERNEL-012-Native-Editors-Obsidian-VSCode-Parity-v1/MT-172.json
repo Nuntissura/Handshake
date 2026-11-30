@@ -27229,5 +27229,84 @@
       "MT-172/r172-21-row8-member-permit-x64-lib-link-02/slot-acquired.json": "a4ea64f7964d2a65a94695c81ac94bb4f032a661eed9c9ee79bf65e7d96faae7",
       "MT-172/r172-21-row8-member-permit-x64-lib-link-02/orchestrator-row8-verified-slot-release.json": "c915dc3cdb3b07a0f8d999c23b1778ba71e2071b6697525d052256b9cee1a5c3"
     }
+  },
+  "r172_21_row8_private_runtime_bound_expired_owned_custody_20261130": {
+    "status": "ROW8_EXACT_PRIVATE_RUNTIME_BOUND_EXPIRED_ORIGINAL_CUSTODY_RETAINED",
+    "basis": [
+      "#/r172_21_row8_member_permit_private_replay_admission_20261130",
+      "#/r172_21_row8_phase02_slot_released_after_operator_direction_20261130"
+    ],
+    "candidate": {
+      "commit": "01cac864a82c2f71f9774e4d124da716032072a1",
+      "tree": "3e1246b00585542b84dfd563097bf33047f6867b"
+    },
+    "admission_commit": "e2cf43d68eb6fc94e7facb55e3ed775bd0aad9f3",
+    "observed": {
+      "attempts": 1,
+      "selected": 1,
+      "test_verdict_observed": false,
+      "root_same_handle_terminal": false,
+      "cargo_invocations": 0,
+      "forced_stops": 0,
+      "test_bound_seconds": 300,
+      "job": {
+        "total": 2,
+        "active": 2,
+        "terminated": 0
+      },
+      "quiet_unchanged": true,
+      "token_attestation_all_true": true,
+      "fixture_store_count": 1,
+      "owned_native_binding_file_present": true,
+      "binding_contents_read": false
+    },
+    "retained": {
+      "exact_libtest_pid": 48048,
+      "exact_libtest_birth": 134405458827646638,
+      "pinned_console_pid": 42980,
+      "original_supervisor_pid": 46476,
+      "held_marker_sha256": "07ba30e09007b8cf40038454818cfba1aa6462f50196615dea358b60a619fd4b",
+      "output_custody_held": true,
+      "late_retirement_observed": false,
+      "observed_utc": "2026-11-30T21:04:57.3691079+00:00"
+    },
+    "proof": {
+      "admission-record.json": {
+        "path": "MT-172/r172-21-row8-member-permit-private-replay-01/admission-record.json",
+        "sha256": "710acb1c0d4fe4e6def55c5de210d4fac33e8d7f5c0fe0a7c25bf8161996926f"
+      },
+      "result.json": {
+        "path": "MT-172/r172-21-row8-member-permit-private-replay-01/result.json",
+        "sha256": "e403b9601dc154ab562d571584b73f1b6519eeb844be62af949f2b4cfed3948a"
+      },
+      "libtest-verdict.json": {
+        "path": "MT-172/r172-21-row8-member-permit-private-replay-01/libtest-verdict.json",
+        "sha256": "fef67207081bc6c6823ebe086b9600034187d195ce5a58881e3d4647599d339c"
+      },
+      "token-attestation.json": {
+        "path": "MT-172/r172-21-row8-member-permit-private-replay-01/token-attestation.json",
+        "sha256": "4f497f280825244236ed8dd5aaad6c9f5dbc6b3f4f51f8812e419e6747cad4e3"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-21-row8-member-permit-private-replay-01/launch.json",
+        "sha256": "62471efe17bd4aaf7e3479747425604eb7c93cd4e3e8320af5185e85327299a4"
+      },
+      "root-pre-assignment.json": {
+        "path": "MT-172/r172-21-row8-member-permit-private-replay-01/root-pre-assignment.json",
+        "sha256": "ae0a73ed355030d0acc7e2e296875f34bba20a735fabc693ea4c710e98cc5f4d"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-21-row8-member-permit-private-replay-01/job-retained-handles.jsonl",
+        "sha256": "f75e9a343a2247bae8e3bdbb7df916b21ce9cd4e7778dd76a384a6c84b457e20"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-21-row8-member-permit-private-replay-01/owned-job-samples.jsonl",
+        "sha256": "54f78db4b50315e42f0314c064d0b9a244272ee86136a1b1cc6b26bd20d06721"
+      }
+    },
+    "limits": [
+      "One exact case selected; no pass/fail, credential retirement, or store cleanup verdict. At the bound, raw child output was not persisted and the original owned endpoints remained available.",
+      "The slot in this record is the new runtime-owned slot. This does not invalidate the earlier independently released compile slot. No relaunch or forced stop is authorized."
+    ]
   }
 }
