@@ -26239,5 +26239,49 @@
       "The original compile wrapper and its original drain remain INCOMPLETE. The later compile witness and helper retirement are separately published.",
       "This result closes R172-21 row 2 only. Physical Windows x64 proof remains deferred."
     ]
+  },
+  "r172_21_row8_authenticated_installer_and_test_custody_scope_20261130": {
+    "status": "R172_21_ROW8_EXACT_DRAFT_SCOPE_CORRECTED",
+    "slice": "R172-21 row 8 only",
+    "candidate": {
+      "commit": "227a1c3b8c4f55d18332a4544adc1bf03545b22e",
+      "tree": "2f7a03473f5d12b0ad5373c1a2ae8fe56ba1408d"
+    },
+    "basis": [
+      "#/rev172_plan_20261127",
+      "#/r172_16_current_exact_confirmation_20261129",
+      "#/execution/allowed_write_paths"
+    ],
+    "plan": {
+      "path": "MT-172/rev172-plan-20261127/plan.json",
+      "sha256": "b66220fe5942d05a282acd63f807381d10b70d44e3e6eda2929a6bf8ae557d2d",
+      "row8_anchor": "R172-21 lines 1134-1174"
+    },
+    "decision": "The positive nested-object CREATE must exercise the real authenticated Member Enrollment recipient installer. The composed schema CREATE event requires the installer record access and canonical staged snapshots. Replace the archived root CREATE shorthand for row 8 with this production path.",
+    "allowed_draft_paths": {
+      "src/backend/handshake_core/src/storage/surreal/resource_authority/producer_authority_tests.rs": "One fresh composed-store positive case. Use the existing authenticated typed invitation issuance and delivery and real permit installer. Independently reread the exact durable prepared permit and match the four typed nested snapshots to the canonical pre-write rows.",
+      "src/backend/handshake_core/src/model_runtime/cloud/secrets_vault.rs": "OS-keychain unit-test gated custody and retirement for the exact fresh test-owned recipient credential only. Reuse the owning module's private vault and verifier and its purpose lock."
+    },
+    "owning_module": "src/backend/handshake_core",
+    "scope_basis": "Both paths are already direct MT-172 allowed writes. The second path is needed for verified cleanup because the recipient credential identity is private to its owner, and generic session-vault cleanup is best effort.",
+    "proof_requirements": [
+      "Keep production source behavior, APIs, schemas and access policies equivalent. All new vault support is compiled only for unit tests with os-keychain.",
+      "Prove per-store credential absence before first writes and bind teardown to that owned fresh store.",
+      "Drain all test-owned issuance/delivery work even on error and panic. Retire only exact matching test-created vault entries and verify absence before deleting the owned store.",
+      "Recipient teardown reacquires the exact purpose lock and compares the zeroizing readback with the matching canonical verifier before deletion. On mismatch, unknown or live ownership, preserve the exact resources and report a bounded failure.",
+      "Keep secret material, host keychain identities and raw sensitive errors out of proof output.",
+      "Use one exact Core lib case. Require separately reviewed frozen source and independently published x64 warm link and prebuilt runtime admissions."
+    ],
+    "review": {
+      "dependency_checker": "Confirmed exact MT scope, current guard, real installer, missing owned retirement API and narrow test-only existing primitive reuse.",
+      "adversarial": "Independently verified the positive installer boundary, all four canonical snapshots, exact single-case scope, and credential retirement dependency.",
+      "orchestrator": "Reconciled current sources, affected paths, published predecessor and the plan's SHA."
+    },
+    "admission": {
+      "artifact_draft": true,
+      "product_edit": false,
+      "cargo": false,
+      "runtime": false
+    }
   }
 }
