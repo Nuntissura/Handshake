@@ -25089,5 +25089,80 @@
       "MT-172/r172-20-mounted-workspace-link-01/owned-vctip-stop-evidence.json": "d1915db516ffa691722ee589ed9739cfb91d2a9d7becf84bb5f1a98e0a2dd8a4",
       "MT-172/r172-20-mounted-workspace-link-01/owned-vctip-diagnostics.json": "8bf6d1c5c921f8757ec357724d4be41675faaad9ea4afff736b764994e66ed84"
     }
+  },
+  "r172_20_mounted_workspace_crdt_stack_overflow_20261130": {
+    "status": "R172_20_EXACT_MOUNTED_WORKSPACE_RUNTIME_INCONCLUSIVE_STACK_OVERFLOW",
+    "basis": "#/r172_20_mounted_workspace_crdt_recovered_prebuilt_replay_admission_20261130",
+    "product": {
+      "commit": "630772937674dff0e5c29e2f4df454ea277f002c",
+      "tree": "a16c7e85fe3d3bc9a92d6efa6449b496179db26a"
+    },
+    "case": "mounted_crdt_push_is_removed_when_owner_deletes_workspace",
+    "binary": "e3ec55533873b9a8ef4b930b4f7e2296b8aee053b2a449c88692c890a4870ff3",
+    "execution": {
+      "native_host": "ARM64",
+      "pe_machine": "0x8664",
+      "stack_bytes": 33554432,
+      "libtest_exit": 3221225725,
+      "windows_status": "0xC00000FD",
+      "completed_cases": 0,
+      "cargo_builds": 0,
+      "private_desktop_retired": true,
+      "slot_and_waiter_released": true,
+      "natural_job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      }
+    },
+    "write_log_evidence": {
+      "path": "MT-172/r172-20-mounted-workspace-recovered-replay-01/t/store-01a22a24d46f7110a4cb290d8c89b016/handshake-surreal/000004.log",
+      "sha256": "0321f6d6e141de904050f602ae569c443c57f48c208a69e24e0d210f16382709",
+      "bytes": 7248507,
+      "test_update_id_near_kernel_crdt_updates_offsets": [
+        7243126,
+        7243185,
+        7243545,
+        7244095,
+        7245160,
+        7245683
+      ],
+      "limit": "Raw log shows entry to the mounted update write path. HTTP response, typed readback and workspace deletion remain unverified."
+    },
+    "disposition": "The named libtest thread overflowed before emitting a verdict. Keep the R172-20 gate open and preserve exact fixture, executable and initial evidence.",
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-20-mounted-workspace-recovered-replay-01/result.json",
+        "sha256": "4ab867f34ef89e608834965e218fec66cf24eb531bfb830d2c6aabb6ad5dfb19"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-20-mounted-workspace-recovered-replay-01/preflight.json",
+        "sha256": "39df738f4cec1c3979509a356beaab3c6a160be1e128185a2347b2d9214249e7"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-20-mounted-workspace-recovered-replay-01/launch.json",
+        "sha256": "e19bc5c874f5e018691a04e8533cf063369e79aec85af9024c0415e8fe047dff"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-20-mounted-workspace-recovered-replay-01/slot-released.json",
+        "sha256": "b4ad868eab67e17158bb44f5125366023c55425889b5c4cdc04f47e1da12eef2"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-20-mounted-workspace-recovered-replay-01/libtest.stdout",
+        "sha256": "5d2e59cd150289e55a2aec2992d364a0bf0a6cece25662c6b886880c322d9489"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-20-mounted-workspace-recovered-replay-01/libtest.stderr",
+        "sha256": "900f23fa90a5421cdd99bd4255ef4cae17f639931224f17cfedea4cd86686737"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-20-mounted-workspace-recovered-replay-01/owned-job-samples.jsonl",
+        "sha256": "8914bed2169ee76f9944fbf0e758b94439011e0d7e0efdf1ade316cb89342919"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-20-mounted-workspace-recovered-replay-01/job-retained-handles.jsonl",
+        "sha256": "b900dad049f7cf5d78fea1b0c03cc77277a478500599c98402d9c7d1ef98dea7"
+      }
+    }
   }
 }
