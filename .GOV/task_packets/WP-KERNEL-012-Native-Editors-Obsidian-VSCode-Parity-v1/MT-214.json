@@ -5409,5 +5409,51 @@
       "sha256": "e8e85aa7c2719a4007ef9ccf6de9bf0c53001504126f74a96d7edf38b9a7b40d"
     },
     "proof_limit": "The changed Windows x64 watcher linked and the prior shell image was verified fresh and byte-identical. Both commands exited zero. The independently staged watcher and shell are bound for one named private-desktop runtime admission. Live P8b and physical Windows x64 remain pending."
+  },
+  "s7_p8b_native_rename_private_runtime_admission_20261130": {
+    "status": "P8B_EXACT_PREBUILT_PRIVATE_RUNTIME_ADMITTED",
+    "phase": "MT-214/eval-agent/p8b-private-receipt-03",
+    "launcher": "MT-214/eval-agent/p8b-private-receipt-03/run_p8b_private_receipt.py",
+    "launcher_sha256": "3519d17191614554288086f91185dcd1611ce978d0643eaececc09668aae5dce",
+    "slot_owner_prefix": "mt214-p8b-private-receipt-03",
+    "unique_wait_file": ".build-slot-wait-mt214-p8b-private-receipt-03",
+    "native_host_machine": "0xaa64",
+    "gpu_uuid": "43510000-0700-0000-00d6-70000a0300d6",
+    "gpu_env": {
+      "HANDSHAKE_REQUIRE_VULKAN_GPU": "1",
+      "HANDSHAKE_GPU_SCREENSHOT": "0",
+      "VK_LOADER_DRIVERS_DISABLE": "dzn_icd*"
+    },
+    "helper_pins": {
+      "MT-214/gui-agent/p8b-direct-phase-draft-02/p8b_direct_phase.py": "01f43fdb6976442421d3327aaad142d5ace6624ba8639c994992e80cb4c7d703",
+      "MT-099/mounted-notes-surreal-20261129/run-mounted-notes-private.py": "9d08b97c6ba3cd1ed0fd6a7876b77e79b5be7ee34dc10b912235949977f26082",
+      "MT-099/mounted-notes-surreal-20261129/launch-owned-mounted-notes-p02.py": "67eb2c1509585adb428991a761280a92d5eb270cbe18f9ee2d7bc9c2af6fa7d7",
+      "MT-214/gui-agent/s7-shell-program-private-01/replay_shell_program.py": "c8bc1220effadad9018d6e0dd87470d3b88d24d35beb8a23c96e5e791ac38d78",
+      "MT-214/gui-agent/s7-shell-program-private-02/replay_shell_program.py": "f50682c8a21bb8c7e0774d765fe54a7bc270746f340ab48605a714d2de731ddb",
+      "MT-214/gui-agent/p8b-receipt-consumer-draft-02/evaluator/p8b_receipt.py": "36f2276128f53bfbc0a6c585cd052b2480f776817150931fb2e500e2a8b6db52"
+    },
+    "compiled_pair_ref": "s7_p8b_native_rename_x64_compiled_pair_20261130",
+    "runtime_binding": {
+      "commit": "b9c1d26d1700e8eb364267f4c08dde04fe372686",
+      "tree": "08875967fc2d2b446a63f39b12a4c38c6d60e552",
+      "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target",
+      "test_deps": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\deps",
+      "test_path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\deps\\shell_program-c7e5d048d4a38dc8.exe",
+      "test_sha256": "a7b046beed168dd025610d7d7dd196f4f1e87d16267096ae9c6fa3318ad09a11",
+      "watcher_path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\eval-agent\\p8b-linked-native-rename-watcher-01\\palmistry.exe",
+      "watcher_sha256": "926ae3e445195d55c5ac32c7a0242a9def6e487a756cb4a4b4ab9ad94d09cf36",
+      "host_scope_id": "hsk-mt214-p8b",
+      "physical_x64_pending": true,
+      "cases": [
+        "the_private_desktop_program_marks_the_ring_and_waits_for_a_real_watcher"
+      ],
+      "console": {
+        "path": "C:\\Windows\\System32\\conhost.exe",
+        "sha256": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239"
+      }
+    },
+    "scope": "One exact already-linked ignored P8b case, with a genuine signed standalone watcher, in a fresh non-input Windows desktop. The named launcher reads the GPU state and vulkaninfo before process creation. No Cargo or physical Windows x64 proof.",
+    "prior_runtime_admission_ref": "s7_p8b_private_receipt_runtime_admission_retry_20261130",
+    "source_decision_ref": "s7_p8b_native_rename_probe_and_one_file_fix_20261130"
   }
 }
