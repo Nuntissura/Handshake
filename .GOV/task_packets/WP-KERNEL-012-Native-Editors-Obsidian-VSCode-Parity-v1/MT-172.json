@@ -23627,5 +23627,41 @@
     "unique_wait_file": ".build-slot-wait-mt172-r172-17-vm-registry-link-01",
     "drain_grace_seconds": 90,
     "resource_stop_scope": "record limit and retain unresolved custody for separate host procedure"
+  },
+  "r172_17_vm_registry_exact_owned_helper_retirement_scope_20261130": {
+    "status": "EXACT_OWNED_LINK_HELPER_RETIREMENT_ADMITTED",
+    "basis": "#/r172_17_vm_registry_link_admission_20261129",
+    "candidate": {
+      "commit": "f4a8ac5c1a3094581d5c5bb9cd383371f9b8f09f",
+      "tree": "1351b5e74b893eb30cb055d8b87e1ea862c8d4f8"
+    },
+    "link_result_sha256": "75beba943381f6ec6a3b2bb6d0e90bbe81514e162fca3158a5894d890fbcbfea",
+    "drain_sha256": "20cc794b9b5381e43a5d265c2232df0999a94c24c2779fd8bd81c9fa0e77c57c",
+    "linked_image_sha256": "fe37d05a1e1abedf03408bab037cf6d25fd400d1f289cd50e70f83321ac212aa",
+    "pid": 45356,
+    "creation_filetime": 134404703846501254,
+    "image_path": "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\vctip.exe",
+    "image_sha256": "be08fd6799ee1e8b70961a631408718350bc4261a87db9d26d9230ccd46a27bf",
+    "live_observation": {
+      "path": "MT-172/r172-17-vm-registry-link-01/live-vctip-readonly-observation.json",
+      "sha256": "005ced0af1beac1f00035ba7ddb040e78894f859ee3c00f6b83eec4ec6f1d7bf",
+      "parent_pid_recorded": 38632,
+      "signer_thumbprint": "B835FC295FFB94EA2FCA23B0E9C1EDA3FBA4E07D"
+    },
+    "owned_slot_marker": "mt172-r172-17-vm-registry-link-01 2026-11-29T23:33:46.164890+00:00 runner_pid=30636",
+    "owned_slot_marker_sha256": "3f1c07de775aa9c2c7dc427f237da66dfdb72f3800416c4cc0bd312b82519bdf",
+    "proof": {
+      "path": "MT-172/r172-17-vm-registry-link-01/retained-vctip-observation.jsonl",
+      "sha256": "2c1c852d9ccb33dbdd27441db824084aa8406719f797ce93ea57da662a2b30e3"
+    },
+    "authority": "Operator standing same-session authorization, GLOBAL-INSPECT-014 own-process boundary, CX-SAFE-001, CX-HOST-001 and exact WP build-slot process ownership. The prior R172-16 decision is procedural precedent only.",
+    "review": "Original link evaluator, Windows specialist, independent adversarial reviewer and Orchestrator verified the exact bracketed sole member, fresh same generation, signed pinned toolchain, bounded natural waits and absence of compiler/Nextest/runner/descendant processes or a competing waiter.",
+    "allowed_action": "The original evaluator may perform the host-profile minimum local dump and readable stack walk only on this exact still-live helper. After root independently verifies the diagnostic receipt, at most one stop of that same generation may run under this scope. Prefer a same-handle natural terminal signal at every point. Preserve the original INCOMPLETE receipt.",
+    "preconditions": [
+      "Reverify exact PID, creation FILETIME, pinned image path and SHA-256, signer, no additional owned/unknown child, and unchanged canonical slot. Matching handle must stay retained through any terminal action and its result.",
+      "Perform CX-HOST-001 minimum local dump and pinned offline stack walk before any stop. Record local hashes and observed nonzero thread/frame counts. Root reads the exact artifacts before authorizing the evaluator to proceed under this published scope.",
+      "Use no uploader argument, publication, background compiler, broad cleanup, or process outside this exact held object. Fresh absence of the original runner, compiler and a waiter is required."
+    ],
+    "closure": "Independently prove the terminal signal/exit code on the same retained object and no remaining owned compiler/waiter, then release only the matching marker and the empty owned slot. Publish separate recovery evidence before exact G03 runtime. Neither the original incomplete wrapper nor this scope admits runtime."
   }
 }
