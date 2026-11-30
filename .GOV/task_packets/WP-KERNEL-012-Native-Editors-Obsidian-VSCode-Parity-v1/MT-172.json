@@ -25439,5 +25439,78 @@
     "unique_wait_file": ".build-slot-wait-mt172-r172-21-row2-job-admission-x64-link-01",
     "drain_grace_seconds": 90,
     "resource_stop_scope": "Record limit or survivor and retain custody for separate host procedure"
+  },
+  "r172_21_row2_x64_link_incomplete_before_resume_20261130": {
+    "status": "ROW2_X64_LINK_INCOMPLETE_CARGO_NOT_STARTED_EXACT_SUSPENDED_ROOT_RETAINED",
+    "basis": [
+      "#/r172_21_row2_job_admission_x64_link_admission_20261130"
+    ],
+    "candidate": {
+      "commit": "227a1c3b8c4f55d18332a4544adc1bf03545b22e",
+      "tree": "2f7a03473f5d12b0ad5373c1a2ae8fe56ba1408d"
+    },
+    "admission_commit": "187f82f6cf90cce410151bfc9629e3e64a59916f",
+    "wrapper_exit": 1,
+    "nextest_exit": null,
+    "cargo_invocations": 0,
+    "runtime_cases": 0,
+    "error": "TypeError: 'bool' object is not subscriptable",
+    "diagnosis": {
+      "cause": "The handle-inheritance finally loop reuses original for a Boolean, clobbering the preassignment identity before validation.",
+      "launcher": "MT-172/r172-21-row2-job-admission-x64-link-01/link-row2-job-admission.py:467",
+      "phase": "After CreateProcess(CREATE_SUSPENDED), before Job assignment and ResumeThread."
+    },
+    "owned_root": {
+      "pid": 53368,
+      "creation_filetime": 134405252781521593,
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\gov-runtime\\tools\\cargo-nextest\\0.9.146\\cargo-nextest.exe",
+      "sha256": "124cf1963c7c4c43cfc698e17daf441eb8ab8e160c053d83ebe2d40e82834f4c",
+      "command_line_sha256_utf8": "4e707031696fdf730a563eddec77a13bec4d0d94e05aa4c74359682237f7e54f"
+    },
+    "census": {
+      "fresh_same_generation_wait_state": "WAIT_TIMEOUT",
+      "owned_children": 0,
+      "original_runner_present": false,
+      "job": {
+        "total": 0,
+        "active": 0,
+        "terminated": 0
+      },
+      "forced_action_observed": false,
+      "slot_released": false,
+      "waiter_absent": true,
+      "original_marker": "mt172-r172-21-row2-job-admission-x64-link-01 2026-11-30T15:14:30.779924+00:00 runner_pid=59064"
+    },
+    "proof": {
+      "result.json": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-01/result.json",
+        "sha256": "8880d72451c74891f0bb638a4d61379a9a8e489e4c86fcf19792668248f2cac5"
+      },
+      "drain.json": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-01/drain.json",
+        "sha256": "dac1ed52aacfb913a5097fb5ba8130db36f98974fde3c9039adb6935b5500f75"
+      },
+      "root-pre-assignment.json": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-01/root-pre-assignment.json",
+        "sha256": "5c34a4695a6824627bf534f19b47af0dd92db154322a7bab12550ab2ea11d0f7"
+      },
+      "prior-images.json": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-01/prior-images.json",
+        "sha256": "b8ee13af558f6f87beb38affc2082cf22368dcddd37ae946d969cbf5284fd29a"
+      },
+      "compile-list.stdout": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-01/compile-list.stdout",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "compile-list.stderr": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-01/compile-list.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "slot-acquired.json": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-01/slot-acquired.json",
+        "sha256": "3218a27484ca6d12dfb7ad80b0c5b5096f71d88c13b071a8214139e9c26abf8a"
+      }
+    },
+    "disposition": "Preserve original failure, archive copies, active slot and exact owned process. Correct and independently prove the launcher bug offline. Any retirement requires its own exact scope and process evidence. A new link requires independently verified retirement, exact marker release and a new admission."
   }
 }
