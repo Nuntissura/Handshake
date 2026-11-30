@@ -797,5 +797,56 @@
     "path": "src/frontend/handshake_native/src/code_editor/panel.rs",
     "dispatch": "One MT-216 GUI coder. Read-only S1 inventory is allowed. Product source work follows the single-writer bind and fresh released-slot/product-snapshot check.",
     "acceptance": "Existing MT-216 S1 contract and proof. This record supplies file ownership only."
+  },
+  "s1_exact_panel_field_inventory_and_host_dependency_inputs": {
+    "status": "MT216_S1_EXACT_FIELD_INVENTORY_VERIFIED_SOURCE_CANDIDATE_PENDING",
+    "basis": [
+      "#/operator_panel_only_s1_release",
+      "#/execution/implementation_steps/0"
+    ],
+    "source": {
+      "commit": "01cac864a82c2f71f9774e4d124da716032072a1",
+      "tree": "3e1246b00585542b84dfd563097bf33047f6867b",
+      "panel_git_blob": "3448574fb2e297d9eef8db239b32dc499a704da8"
+    },
+    "artifact": {
+      "path": "MT-216/gui-release-check/s1-panel-field-inventory.json",
+      "sha256": "22f56681b73de80c97659dbcde27029da513d80c628ae4055a059205c554a238"
+    },
+    "independent_readback": {
+      "field_declarations": 166,
+      "direct_access_anchors": 719,
+      "existing_regression_anchors": 7
+    },
+    "extraction_fields": [
+      "buffer",
+      "buffer_version",
+      "saved_buffer_version"
+    ],
+    "asset": {
+      "name": "handshake_text_mechanics",
+      "pinned_rev": "9339227c05a813600db1fa4cdb71b9b9988d5992",
+      "verified_buffer_git_blob": "6727e8ededadc7854e8110c002b7c1ad573d6bfe"
+    },
+    "additional_shared_inputs": [
+      {
+        "path": "src/frontend/handshake_native/Cargo.toml",
+        "git_blob": "364ce00a9b7aae661e4357cb5cef5919df1c3605",
+        "physical_sha256": "cafa3e85e7d26b2866906c8393444cfb2880dcf556c6c36f1f36e6f87edd5667"
+      },
+      {
+        "path": "src/frontend/handshake_native/Cargo.lock",
+        "git_blob": "dbc19e52e687508991ea77cd1de8a7c6f99127cc",
+        "physical_sha256": "581a3b1114ca7c147d23059ffe73ced91c3321f3fe8a36cdf67758363a0faa19"
+      },
+      {
+        "path": "src/frontend/handshake_native_composition_tests/Cargo.lock",
+        "git_blob": "70743b413d8ff8676c465cd25e62d3d22403e689",
+        "physical_sha256": "22019a1e2ed7d2a7958e90c8bb7535a76d681ce9edead3fd3ffceefe228accf4"
+      }
+    ],
+    "owner_boundary": "The MT-215 manifest release applied to the published S8 Phase B Palmistry edge only. The Native manifest and lock need a fresh MT-216 one-writer bind. The composition lock is currently outside the MT-216 write list and needs exact owner application or an approved path addition.",
+    "next_action": "Draft the existing S1 standalone document_state package with thin Native adaptation and kept regression surfaces in a dedicated artifact. Reconcile one-writer and exact lock admissions before product application.",
+    "proof_limit": "No product edit, compiler, host behavior or S1 acceptance in this record."
   }
 }
