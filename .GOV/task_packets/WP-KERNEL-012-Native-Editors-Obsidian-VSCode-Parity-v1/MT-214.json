@@ -5736,5 +5736,107 @@
     },
     "slot_owner": "mt214-p8ac-x64-link-01",
     "unique_wait_file": ".build-slot-wait-mt214-p8ac-x64-link-01"
+  },
+  "s7_p8ac_x64_palmistry_live_link_verified_20261130": {
+    "status": "P8AC_EXACT_WINDOWS_X64_INTEGRATION_LINK_COMPILE_ONLY_VERIFIED",
+    "basis": [
+      "#/s7_p8ac_one_path_natural_custody_source_20261130",
+      "#/s7_p8ac_one_warm_x64_palmistry_live_link_admission_20261130"
+    ],
+    "candidate": "ed1dabb89df9223bdd734787d026021adfc6b8be",
+    "tree": "e8467633143d0115cf4aaee057648652904e0e5a",
+    "parent": "630772937674dff0e5c29e2f4df454ea277f002c",
+    "target": "x86_64-pc-windows-msvc",
+    "host": "Windows ARM64",
+    "runtime_cases": 0,
+    "shell": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\deps\\palmistry_live-d9a5dccbb55bbf7c.exe",
+      "bytes": 2711552,
+      "sha256": "65d7fc488ef7aa3c349cd735da59facdc183e2264ac2ff94151f63895b9a5c1f",
+      "pe_machine": "0x8664",
+      "cargo_fresh": false,
+      "package_id": "path+file:///C:/Projects/LLM%20Projects/handshake-desktop/wtc-WP-KERNEL-012/src/frontend/handshake_shell/shell#handshake_shell@0.1.0",
+      "compiler_artifact_stdout_sha256": "f7da7cf3309eb5a825d40a6a69325d2cd0e847e35a80239aa9a353ea315e46be",
+      "link_receipt": {
+        "path": "MT-214/gui-agent/p8ac-x64-link-01/shell.linked-pe-held.json",
+        "sha256": "3ad2571e2162c414cf313bd6fa00a6f77b414175ffd997e5214e4ec8490b9d23"
+      },
+      "elapsed_seconds": 4.004
+    },
+    "watcher": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\eval-agent\\p8b-linked-native-rename-watcher-01\\palmistry.exe",
+      "bytes": 10318336,
+      "sha256": "926ae3e445195d55c5ac32c7a0242a9def6e487a756cb4a4b4ab9ad94d09cf36",
+      "pe_machine": "0x8664",
+      "cargo_fresh": false,
+      "package_id": "path+file:///C:/Projects/LLM%20Projects/handshake-desktop/wtc-WP-KERNEL-012/src/frontend/palmistry#0.1.0",
+      "compiler_artifact_stdout_sha256": "b542399a67b90344ccdca8e9f8ad77bdd48c97a018e43a5be293dc50bf52fc5b",
+      "link_receipt": {
+        "path": "MT-214/gui-agent/p8b-native-rename-x64-link-01/watcher.linked-pe-held.json",
+        "sha256": "0940c20fe6b1d0bbf4e096975929482315188a97b9e7c5548c310b262d3519e6"
+      },
+      "elapsed_seconds": 5.431,
+      "cargo_output_path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\palmistry.exe"
+    },
+    "staged_watcher_reuse": {
+      "scope": "exact staged watcher bytes; unchanged product watcher inputs",
+      "origin_candidate": "b9c1d26d1700e8eb364267f4c08dde04fe372686",
+      "origin_tree": "08875967fc2d2b446a63f39b12a4c38c6d60e552",
+      "compiled_pair_ref": "#/s7_p8b_native_rename_x64_compiled_pair_20261130",
+      "image": {
+        "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\eval-agent\\p8b-linked-native-rename-watcher-01\\palmistry.exe",
+        "bytes": 10318336,
+        "sha256": "926ae3e445195d55c5ac32c7a0242a9def6e487a756cb4a4b4ab9ad94d09cf36",
+        "pe_machine": "0x8664",
+        "cargo_fresh": false,
+        "package_id": "path+file:///C:/Projects/LLM%20Projects/handshake-desktop/wtc-WP-KERNEL-012/src/frontend/palmistry#0.1.0",
+        "compiler_artifact_stdout_sha256": "b542399a67b90344ccdca8e9f8ad77bdd48c97a018e43a5be293dc50bf52fc5b",
+        "link_receipt": {
+          "path": "MT-214/gui-agent/p8b-native-rename-x64-link-01/watcher.linked-pe-held.json",
+          "sha256": "0940c20fe6b1d0bbf4e096975929482315188a97b9e7c5548c310b262d3519e6"
+        },
+        "elapsed_seconds": 5.431,
+        "cargo_output_path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\palmistry.exe"
+      },
+      "original_link_result": {
+        "path": "MT-214/gui-agent/p8b-native-rename-x64-link-01/pair-link-result.json",
+        "sha256": "49eee7cf434762dadfec80cc7aa8d900990fd9bbea478890018e79131f495134"
+      },
+      "slot_release": {
+        "path": "MT-214/gui-agent/p8b-native-rename-x64-link-01/slot-released.json",
+        "sha256": "e8e85aa7c2719a4007ef9ccf6de9bf0c53001504126f74a96d7edf38b9a7b40d"
+      },
+      "candidate_deltas": [
+        "A\tsrc/frontend/handshake_shell/shell/tests/palmistry_live.rs",
+        "M\tsrc/backend/handshake_core/tests/knowledge_crdt_lease_recovery_tests.rs"
+      ]
+    },
+    "later_slot_reconciled": true,
+    "original_wrapper_status": "INCOMPLETE",
+    "original_helper_terminal_observed": false,
+    "physical_x64_pending": true,
+    "proofs": {
+      "link_result": {
+        "path": "MT-214/gui-agent/p8ac-x64-link-01/p8ac-link-result.json",
+        "sha256": "34365342e05336e3c7eaed5595ff9d5f99a587c754f3f0c574b1a8b09a39fd00"
+      },
+      "original_job_drain": {
+        "path": "MT-214/gui-agent/p8ac-x64-link-01/final-job-drain.json",
+        "sha256": "0cb2058106139572cee2cddcccac19ab7cd179700a0ecc514aa217c472038558"
+      },
+      "stale_slot_release": {
+        "path": "MT-214/gui-agent/p8ac-x64-link-01/stale-slot-reconciliation.json",
+        "sha256": "1028fcc88524aa04414979380ba3c967b86ef5f4a6a10c1da33044b4248fd3b4"
+      },
+      "admission": {
+        "path": "MT-214/gui-agent/p8ac-x64-link-01/admission-record.json",
+        "sha256": "6ac2afc6d115ef03741c9ba50fd9f86aefbc2cfe4aed60385733ab2a7ae04b65"
+      },
+      "cargo_command": {
+        "path": "MT-214/gui-agent/p8ac-x64-link-01/shell.command.json",
+        "sha256": "fe3c2d72494fb2e6483a7497cd8797b96437757d08f85e9e3eaf41136abfb321"
+      }
+    },
+    "decision": "The fresh x64 integration PE is verified at the published one-test-file candidate. Preserve the original INCOMPLETE drain. Exact marker release after later process absence supplies no original natural-drain verdict. Admit and verify each scoped runtime case separately on its own private desktop with unchanged staged watcher."
   }
 }
