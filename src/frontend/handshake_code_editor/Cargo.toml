@@ -1,0 +1,3 @@
+[workspace]
+members = ["document_state"]
+resolver = "2"
