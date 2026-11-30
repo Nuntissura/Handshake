@@ -26119,5 +26119,125 @@
       "MT-172/r172-21-row2-job-admission-x64-link-02/slot-acquired.json": "105185d20645215e11a0d833a3cdff3becc945b0a048722c9ef78d11d455b2b5",
       "MT-172/r172-21-row2-job-admission-x64-link-02/orchestrator-exact-helper-slot-release.json": "d1919e3b5d8598a35d3a704c7b35ab5babe8b0536ca0ba68de5b443918889b6c"
     }
+  },
+  "r172_21_row2_job_admission_private_replay_pass_20261130": {
+    "status": "R172_21_ROW2_EXACT_PRIVATE_PREBUILT_REPLAY_PASS",
+    "scope": "R172-21 row 2 only",
+    "basis": [
+      "#/r172_21_row2_job_admission_private_replay_admission_20261130",
+      "#/r172_21_row2_phase02_exact_compile_witness_20261130",
+      "#/r172_21_row2_phase02_owned_helper_retired_slot_released_20261130"
+    ],
+    "candidate": {
+      "commit": "227a1c3b8c4f55d18332a4544adc1bf03545b22e",
+      "tree": "2f7a03473f5d12b0ad5373c1a2ae8fe56ba1408d"
+    },
+    "runtime_admission_commit": "e010518ca98a5ecfc943d759f5f75bda7ccf5731",
+    "case": "r172_21_row_2_job_admission_persists_canonical_creation_basis",
+    "platform": {
+      "host": "Windows ARM64",
+      "binary": "Windows x64 PE32+",
+      "physical_x64": "DEFERRED"
+    },
+    "execution": {
+      "attempts": 1,
+      "wrapper_exit": 0,
+      "libtest_exit": 0,
+      "counts": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 4
+      },
+      "libtest_seconds": 26.01,
+      "cargo_invocations": 0,
+      "forced_stops": 0,
+      "stderr_bytes": 0,
+      "crash_artifacts_in_scope": 0
+    },
+    "canonical_storage_readback": {
+      "store": "fresh embedded Rocks-backed SurrealDB",
+      "table": "ai_jobs",
+      "job_id": "01a22d5b-beb8-7e73-84e8-e132fd5ac3f8",
+      "creation_basis_sha256": "48183907d68f4edd695bb9a4b0f9143149b5d6e94315b72a49cdfe825ea122c7",
+      "basis_sha256_recomputed_from_persisted_json": true,
+      "basis_decoded_and_compared_to_expected_identity_scope_and_inputs": true,
+      "temp_store_empty_after_run": true
+    },
+    "retirement": {
+      "test_pid": 50956,
+      "test_creation_filetime": 134405308960627432,
+      "test_terminal_filetime": 134405309221937949,
+      "test_same_handle_exit": 0,
+      "pinned_console_helper_pid": 50708,
+      "console_same_handle_terminal": true,
+      "console_exit_code": "UNOBSERVED",
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "final_member_count": 0,
+      "retained_handles_closed": 2,
+      "input_desktop_unchanged": true,
+      "private_desktop_retired": true,
+      "slot_absent": true,
+      "waiter_absent": true,
+      "fresh_matching_process_count": 0
+    },
+    "verification": {
+      "observed_utc": "2026-11-30T16:50:11.080841+00:00",
+      "published_and_local_source_matched": true,
+      "reconciled_raw_evidence_hashes": 12,
+      "independent_evaluator": "row2_evaluator",
+      "independent_orchestrator_reconciliation": true
+    },
+    "proof": {
+      "admission-record.json": {
+        "path": "MT-172/r172-21-row2-job-admission-private-replay-01/admission-record.json",
+        "sha256": "92084f375f22dfb8ecd32beb04bd439f6f6b9efe28a657f35b98dbd067aac5e2"
+      },
+      "replay-row2-job-admission.py": {
+        "path": "MT-172/r172-21-row2-job-admission-private-replay-01/replay-row2-job-admission.py",
+        "sha256": "c403dc01c38cc63acb959f7929b15e119a74e54d689e5a0ed20aca9f11c01e43"
+      },
+      "result.json": {
+        "path": "MT-172/r172-21-row2-job-admission-private-replay-01/result.json",
+        "sha256": "90f647753466106239a6ed01a9ec267234550edf9503cf57b322307f6f783eea"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-21-row2-job-admission-private-replay-01/libtest.stdout",
+        "sha256": "068e07f76c5d0ec28b1a6932a5428382a4743a08c33f1081b4ea12323caa039c"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-21-row2-job-admission-private-replay-01/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-21-row2-job-admission-private-replay-01/job-retained-handles.jsonl",
+        "sha256": "cd111c08269210da019ac0d8b44cd633c29f6ad38f4b5393acbeb072e3d93302"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-21-row2-job-admission-private-replay-01/owned-job-samples.jsonl",
+        "sha256": "f443d4f5321f94a5012d70625ea75617284abd0bf0ee3aa53b28229c3363340b"
+      },
+      "root-pre-assignment.json": {
+        "path": "MT-172/r172-21-row2-job-admission-private-replay-01/root-pre-assignment.json",
+        "sha256": "08b7cc4e5e5fc9388ff0c989a6045d888a0ac2a84f2f56a787b43bec8df5c55a"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-21-row2-job-admission-private-replay-01/launch.json",
+        "sha256": "b7af7a2cd6ffae02a907f8922b20d32401ed28a8d4114b002609fa4af2c870f5"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-21-row2-job-admission-private-replay-01/slot-released.json",
+        "sha256": "cc7ed8c7fa3b455c8801c31d759eb00c56e4b990d92f5971ff01428fbf29200b"
+      }
+    },
+    "limitations": [
+      "The original compile wrapper and its original drain remain INCOMPLETE. The later compile witness and helper retirement are separately published.",
+      "This result closes R172-21 row 2 only. Physical Windows x64 proof remains deferred."
+    ]
   }
 }
