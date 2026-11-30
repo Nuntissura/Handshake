@@ -790,5 +790,12 @@
       "mt_ref": "MT-212.json",
       "when": "every edit under src/frontend/handshake_native needs the holder's release"
     }
-  ]
+  ],
+  "operator_panel_only_s1_release": {
+    "status": "EXACT_PANEL_RELEASE_PRESENT",
+    "release_ref": "MT-212.json#/operator_panel_only_s1_release",
+    "path": "src/frontend/handshake_native/src/code_editor/panel.rs",
+    "dispatch": "One MT-216 GUI coder. Read-only S1 inventory is allowed. Product source work follows the single-writer bind and fresh released-slot/product-snapshot check.",
+    "acceptance": "Existing MT-216 S1 contract and proof. This record supplies file ownership only."
+  }
 }

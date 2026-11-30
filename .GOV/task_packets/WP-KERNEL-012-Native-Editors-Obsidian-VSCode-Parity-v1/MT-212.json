@@ -38619,5 +38619,28 @@
     "current_readback": "All 22 current authority pointers reach the intended contract values and equal their pre-a70adf386 values. Every referenced pico has its current direct Vulkan route. Existing WP012, CKC and WP1 packet links resolve.",
     "historical_proof": "Dependency reviewer checked the available committed history of each exact path and plain LF, CRLF and UTF-8 BOM variants. The four previously recorded digest differences remain unresolved. Current-path equality does not certify the original pinned bytes.",
     "decision": "Use the verified current routing and preserve historical pins. Retain any separately required original-proof reconciliation under existing acceptance authority."
+  },
+  "operator_panel_only_s1_release": {
+    "decision_id": "WP012-MT216-PANEL-S1-OPERATOR-RELEASE",
+    "status": "EXACT_FILE_RELEASED_FOR_MT216_INVENTORY_AND_S1",
+    "authority": "Operator explicitly granted all waivers to keep working and finish each MT after the live blocking handbacks had been named. Orchestrator issues only the exact Panel S1 handback.",
+    "precedent": "packet.json#/operator_decisions_20261127_s8_phase_b/decisions/1",
+    "released_from": {
+      "mt": "MT-212",
+      "recorded_holder": "01a1738d-2b8e-7151-9e9e-3972429af70c",
+      "holder_acknowledgement": "UNOBSERVED"
+    },
+    "released_to": "MT-216",
+    "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+    "verified_preimage": {
+      "commit": "01cac864a82c2f71f9774e4d124da716032072a1",
+      "tree": "3e1246b00585542b84dfd563097bf33047f6867b",
+      "git_blob": "3448574fb2e297d9eef8db239b32dc499a704da8",
+      "physical_sha256": "aa892532691936ef650059907bd111eec26ea1332ca490675ebefb842b9922ec"
+    },
+    "scope": "Inventory owner, reader and toolkit type for the current panel. S1 may extract the existing toolkit-free TextBuffer binding and revision/durable-dirty semantics into the already named document_state unit while preserving existing egui caller behavior and tests.",
+    "application": "Bind one MT-216 writer and recheck exact preimage after the separate runtime recovery releases the product snapshot. Existing compile and runtime gates apply. Every additional shared file requires its own applicable ownership bind.",
+    "preserved": "MT-212 claim, status, other source ownership and historical manifest release. MT-216 verdict and later slice gates.",
+    "evidence": "Direct product ref, Git blob and physical bytes match; scope review found no exact panel candidate in MT-212 source_candidates."
   }
 }
