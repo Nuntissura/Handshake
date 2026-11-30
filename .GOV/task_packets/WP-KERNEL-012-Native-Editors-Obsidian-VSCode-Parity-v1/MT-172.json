@@ -25834,5 +25834,97 @@
       "minimum_entry_commit_free_bytes": 34000000000
     },
     "condition_to_resume": "Recheck read-only capacity. Execute the same still-published phase only after entry commit headroom reaches the unchanged 34,000,000,000-byte requirement, all other pins and resources still match, and the exact preflight passes. No test, weaker proof or host mutation admitted."
+  },
+  "r172_21_row2_phase02_exact_compile_witness_20261130": {
+    "status": "ROW2_EXACT_X64_COMPILER_WITNESS_VERIFIED_ORIGINAL_WRAPPER_INCOMPLETE",
+    "basis": [
+      "#/r172_21_row2_job_admission_x64_link_phase02_admission_20261130",
+      "#/r172_21_row2_owned_nextest_retired_slot_released_20261130"
+    ],
+    "product": {
+      "commit": "227a1c3b8c4f55d18332a4544adc1bf03545b22e",
+      "tree": "2f7a03473f5d12b0ad5373c1a2ae8fe56ba1408d",
+      "original_parent": "ed1dabb89df9223bdd734787d026021adfc6b8be"
+    },
+    "case": "r172_21_row_2_job_admission_persists_canonical_creation_basis",
+    "image": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\operator_chat_capture_tests-614244233cffbbf7.exe",
+      "sha256": "19910a5b6c071670ea746e06d4900ad1e70088142acc7542d7cbf5055985f1a9",
+      "bytes": 237515776,
+      "mtime_ns": 1796055011262739700,
+      "pe_machine": "0x8664",
+      "case": "r172_21_row_2_job_admission_persists_canonical_creation_basis",
+      "case_name_ascii_byte_offset": 169436112
+    },
+    "execution": {
+      "cargo_invocations": 1,
+      "nextest_list_targets": 1,
+      "runtime_cases": 0,
+      "actual_nextest_exit": 0,
+      "actual_cargo_exit": 0,
+      "same_observed_native_nextest_generation": {
+        "pid": 27912,
+        "birth": 134405268219309697,
+        "terminal_filetime": 134405293577122106,
+        "wait": 0
+      },
+      "effective_compiler_priority_observed": {
+        "cpu_class": 32,
+        "memory": 5,
+        "io": 2
+      },
+      "compile_profile": "Windows x64 test profile on Windows ARM64",
+      "source_and_tool_pins_reconciled": true
+    },
+    "original_wrapper": {
+      "status": "INCOMPLETE",
+      "cause": "The scheduling observer declares OpenProcess with two parameter types and calls it with three arguments. The launch and Cargo continued to actual terminal success after its observer failed.",
+      "initial_job_census": {
+        "total": 20,
+        "active": 4,
+        "terminated": 0
+      },
+      "slot_release_at_this_witness": "Pending independent observed helper retirement and marker check."
+    },
+    "limitations": "The original scheduler and continuous resource observations are incomplete. The late custody independently observed both exact root exits and normal Cargo and rustc scheduling. Missed short-lived processes and sampled resource gaps remain in the late receipts.",
+    "proof": {
+      "admission-record.json": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-02/admission-record.json",
+        "sha256": "a2078b0db84d18d06752f4e6b79d149cb5c2691ef234d4898bbfd3c04eb92bc1"
+      },
+      "before.json": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-02/before.json",
+        "sha256": "7341a10424b51fe02e231bfb79ddb76772456a517ea593b38591e0bec81b6212"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-02/launch.json",
+        "sha256": "577382dd3d3bd41aa727389df7d32b5fe031c316916e4cb554a9b2bbc87677c3"
+      },
+      "result.json": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-02/result.json",
+        "sha256": "72ff26af9b1e415a9537de2a5774f55b61428949ee1bc30b22f365c0fcb1f1ff"
+      },
+      "drain.json": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-02/drain.json",
+        "sha256": "701ba0cc4939c97c420f2740b9ab51f4ece899a305e941162c1996d119298259"
+      },
+      "compile-list.stdout": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-02/compile-list.stdout",
+        "sha256": "d5afa6074e1cbc40813662910f347b28d36937897b1898f4ecd05851cc6010c0"
+      },
+      "compile-list.stderr": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-02/compile-list.stderr",
+        "sha256": "b3345bb0cd8197d0ee64e61c2555e849fc99f4e15f320c67bf4baa2214e400ec"
+      },
+      "prior-images.json": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-02/prior-images.json",
+        "sha256": "b96c280e77d1917ea392ee064fb947450e471992b7ecd7e7c23644a8fcb84df2"
+      },
+      "late-readonly-linked-image-verification.json": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-02/late-readonly-linked-image-verification.json",
+        "sha256": "79813f409d3399c6d153846ad819f20849cf1f0b837b117113a59343fe00be4b"
+      }
+    },
+    "disposition": "Root and the fresh evaluator independently qualify this exact image and compile-only witness for the existing CX-EXEC-007 fast-forward source checkpoint. Keep the exact slot and original incomplete record. A separate published runtime admission and independent same-generation custody are still required."
   }
 }
