@@ -24160,5 +24160,83 @@
       "MT-172/r172-17-vm-registry-g03-recovered-replay-01/replay-vm-registry-g03-recovered.py": "d984bb9c9c9be4ae973b12326abb7b74113069518b3b126170bbe6001e5ff388",
       "MT-172/r172-17-vm-registry-remainder-a-01/replay-vm-registry-remainder.py": "9132792608f027b913c34f86d40d40408982834baa5721e4990a8b7f7fcc4375"
     }
+  },
+  "r172_17_vm_registry_remainder_a_recovered_replay_verified_20261130": {
+    "status": "R172_17_GROUP_A_EXACT_PREBUILT_RUNTIME_PASSED",
+    "basis": [
+      "#/r172_17_vm_registry_remainder_a_recovered_replay_admission_20261130",
+      "#/r172_17_vm_registry_g03_replay_verified_20261129"
+    ],
+    "product": {
+      "commit": "f4a8ac5c1a3094581d5c5bb9cd383371f9b8f09f",
+      "tree": "1351b5e74b893eb30cb055d8b87e1ea862c8d4f8"
+    },
+    "binary": {
+      "sha256": "fe37d05a1e1abedf03408bab037cf6d25fd400d1f289cd50e70f83321ac212aa",
+      "pe_machine": "0x8664",
+      "bytes": 155782656
+    },
+    "execution": {
+      "cases": [
+        "duplicate_receipt_identity_is_rejected_without_linkage_mutation",
+        "durable_raw_snapshot_restore_fails_before_adapter_restore",
+        "failed_spawn_compensation_is_receipted_and_retry_advances_generation",
+        "incomplete_scope_fails_before_storage_or_spawn",
+        "mt023_owned_sources_have_no_forbidden_database_backend_tokens",
+        "snapshot_and_teardown_are_generation_fenced"
+      ],
+      "counts": {
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 12
+      },
+      "seconds": 69.86,
+      "exit_code": 0,
+      "cargo_builds": 0,
+      "private_desktop_retired": true,
+      "slot_released": true,
+      "natural_job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "physical_x64_pending": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-17-vm-registry-remainder-a-recovered-01/result.json",
+        "sha256": "3c3b00a621ffd9f347eb64d444d7064d89d9bbb1bfa5c52fb25e419f89bea90a"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-17-vm-registry-remainder-a-recovered-01/preflight.json",
+        "sha256": "eec803b96eed45d9564242ece51b83e394a4c70513e59843b53b05aa46a87822"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-17-vm-registry-remainder-a-recovered-01/launch.json",
+        "sha256": "204008bc64ad4cc7dc653a08c2d8ebcb50bf0af2242afdf0ac72a38fa3ce0ac6"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-17-vm-registry-remainder-a-recovered-01/slot-released.json",
+        "sha256": "7532713016610e4024307fc8d71693075e871f6c4e55d5398471576fcf2a9106"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-17-vm-registry-remainder-a-recovered-01/libtest.stdout",
+        "sha256": "1946324f22630bcfc4bd58dc4b723c0a1728e72cb4226ccbb829620deaa2e235"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-17-vm-registry-remainder-a-recovered-01/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-17-vm-registry-remainder-a-recovered-01/owned-job-samples.jsonl",
+        "sha256": "cc8753a9abf6525af3535a9276064eacc6a0ae79f358336ad85f5bba2a92ccbd"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-17-vm-registry-remainder-a-recovered-01/job-retained-handles.jsonl",
+        "sha256": "78446beb4b3cf42073e6a34cd833914245f4074e7fc6148990f4e17d8b66c3fb"
+      }
+    }
   }
 }
