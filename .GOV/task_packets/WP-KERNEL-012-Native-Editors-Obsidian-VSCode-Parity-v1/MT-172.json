@@ -28260,5 +28260,45 @@
       "runtime_admitted": false,
       "additional_paths_admitted": false
     }
+  },
+  "r172_21_row8_durable_original_reservation_exact_source_admission": {
+    "status": "ROW8_DURABLE_ORIGINAL_RESERVATION_ONE_FILE_EXACT_SOURCE_ADMITTED",
+    "basis": [
+      "#/r172_21_row8_durable_original_reservation_one_file_waiver",
+      "#/r172_21_row8_correction_private_replay_exact_test_failure",
+      "MT-216.json#/s1_document_state_standalone_checked_and_published"
+    ],
+    "candidate": {
+      "commit": "174e39fa8774b1c4304e49cd9f30ea34ee9ffc68",
+      "tree": "8e400f8d67bb7464fc680125a8d7ac7fe79d0382"
+    },
+    "patch": {
+      "path": "MT-172/r172-21-row8-invitation-durable-reservation-source-draft-01/reserve-original-invitation.patch",
+      "sha256": "e4a735e43c29e7197b0ab1dcd3c7f8a721758a5bb3f1a3b4f95ac484fd363b28",
+      "bytes": 1499
+    },
+    "postimages": [
+      {
+        "path": "src/backend/handshake_core/src/model_runtime/cloud/member_enrollment/original_invitation_writer.rs",
+        "preimage_blob": "a48ec3aa7a3a5e8e0215e899d71276f0d6218f23",
+        "postimage_blob": "289a7a14351290a583de1c75c01a39e9ee8dedea",
+        "postimage_sha256": "0b15a89a1e4e7efe26e2a730bd5f9f86f9fb9c1075555d254dd1f38566c3ca51"
+      }
+    ],
+    "selector": "kind(lib) & test(=storage::surreal::resource_authority::producer_authority_tests::member_redemption_permit_preserves_four_nested_objects)",
+    "review": {
+      "coder": "Exact one-file draft and strict apply check.",
+      "adversarial": "Verified effect placement, current typed contract and preserved replay boundaries. Exact failed runtime cause remains unobserved.",
+      "orchestrator": "Independently read back new direct product branch, exact unchanged writer preimage, scoped patch and clean product status. Prior compile and both runtime dispositions are preserved."
+    },
+    "action": {
+      "single_backend_coder": true,
+      "strict_exact_apply_only": true,
+      "local_source_checkpoint_allowed": true,
+      "remote_push_allowed_before_compile": false,
+      "compiler_launch_admitted": false,
+      "runtime_admitted": false,
+      "host_vault_access_admitted": false
+    }
   }
 }
