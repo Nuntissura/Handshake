@@ -1822,5 +1822,53 @@
     ],
     "first_adopter": "In MT-214 route the existing settled shutdown event after heartbeat returns the sole writer. Require this exact event in the local snapshot and matching nonce-bound V2 reader. Preserve ring_marked false on absence or rejection and watcher-ack behavior. Standalone Palmistry already reads the matching signed V2 path/nonce. Native startup, Settings (MT-087) and physical x64 P8 retain their own proof requirements.",
     "status_effect": "Design routing. Preserve current writer, claim, allowed paths, source and verdict."
+  },
+  "ac215_7_current_literal_author_id_survey_20261130": {
+    "status": "AC215_7_LITERAL_ID_SURVEY_REPRODUCED_KG_04_OPEN",
+    "basis": [
+      "#/closure_unit/materialized_acceptance/6",
+      "MT-198.json#/standalone_source_gaps_20261125/rows/3"
+    ],
+    "product": {
+      "observed_commit": "227a1c3b8c4f55d18332a4544adc1bf03545b22e",
+      "tree": "2f7a03473f5d12b0ad5373c1a2ae8fe56ba1408d",
+      "source_comparison_commit": "71cc3b6d34ee47eb90a94fb4c45e998fc925360b",
+      "prefix": "src/frontend/handshake_native/src"
+    },
+    "rules": {
+      "repository": "https://github.com/Nuntissura/assets",
+      "published_ref": "refs/heads/codex/handshake-studio-assets",
+      "commit": "d32d0574a827b9bc71eb38e0149b84b1ced36a7a",
+      "path": "handshake-studio-assets/crates/kumihimo-ui/src/semantic.rs",
+      "blob": "bec9645c7b999b4df0701416fb48b156216702de",
+      "function": "valid_author_id"
+    },
+    "survey": {
+      "rust_files": 237,
+      "author_named_constant_declarations": 887,
+      "plain_str_literals": 850,
+      "accepted": 271,
+      "rejected": 579,
+      "other_declarations": 37,
+      "ordered_rows_sha256": "c304c0542d1b3fd603ef01356d921e54e3d44c588d7683fe232158a7941eb07a"
+    },
+    "method": {
+      "declaration_regex": "\\bconst\\s+([A-Z_][A-Z0-9_]*AUTHOR[A-Z0-9_]*|AUTHOR[A-Z0-9_]*)\\s*:",
+      "literal_suffix": "\\s*&(?:\\x27static\\s+)?str\\s*=\\s*\"([^\"\\\\\\r\\n]*)\"\\s*;",
+      "scope": "Rust source text, direct plain quoted &str assignments including prefix constants and repeated declarations. Generated IDs are outside the literal census.",
+      "row_serialization": "Git ls-tree recursive enumeration order followed by source byte-match order. Compact ASCII JSON of tuples [Git path, one-based source line, declaration name, literal]. Both commits yielded identical bytes."
+    },
+    "mapping_observation": {
+      "stable_id": "hs-command-palette-search",
+      "candidate_literals": [
+        "command-palette-search",
+        "command-palette.search"
+      ],
+      "accepted_literals": [
+        "command-palette.search"
+      ],
+      "meaning": "Static flattening overlap. Mounted composed-tree behavior remains open."
+    },
+    "disposition": "Reuse this static baseline for AC215-7 without another census until input changes. The host policy adoption, composed-tree duplicate handling and AccessKit identity require the published KG-04 asset contract and independent host proof."
   }
 }
