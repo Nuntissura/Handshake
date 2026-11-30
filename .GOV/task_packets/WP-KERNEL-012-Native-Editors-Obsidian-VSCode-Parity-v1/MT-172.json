@@ -25951,5 +25951,173 @@
       "sha256": "d1919e3b5d8598a35d3a704c7b35ab5babe8b0536ca0ba68de5b443918889b6c"
     },
     "disposition": "The retained late query/synchronize handle observed the exact helper exit naturally. Root independently verified the terminal receipt and fresh absence, then released only the exact original marker and empty slot. The original wrapper and original drain remain incomplete. The separate runtime case remains unexecuted and requires its own admission."
+  },
+  "r172_21_row2_job_admission_private_replay_admission_20261130": {
+    "status": "R172_21_ROW2_EXACT_PRIVATE_PREBUILT_REPLAY_ADMITTED",
+    "basis": [
+      "#/r172_21_row2_phase02_exact_compile_witness_20261130",
+      "#/r172_21_row2_phase02_owned_helper_retired_slot_released_20261130"
+    ],
+    "phase02_release_proof": {
+      "path": "MT-172/r172-21-row2-job-admission-x64-link-02/orchestrator-exact-helper-slot-release.json",
+      "sha256": "d1919e3b5d8598a35d3a704c7b35ab5babe8b0536ca0ba68de5b443918889b6c"
+    },
+    "launcher": "MT-172/r172-21-row2-job-admission-private-replay-01/replay-row2-job-admission.py",
+    "launcher_sha256": "c403dc01c38cc63acb959f7929b15e119a74e54d689e5a0ed20aca9f11c01e43",
+    "product": {
+      "commit": "227a1c3b8c4f55d18332a4544adc1bf03545b22e",
+      "tree": "2f7a03473f5d12b0ad5373c1a2ae8fe56ba1408d"
+    },
+    "source_snapshot": {
+      "commit": "227a1c3b8c4f55d18332a4544adc1bf03545b22e",
+      "tree": "2f7a03473f5d12b0ad5373c1a2ae8fe56ba1408d",
+      "origin": "227a1c3b8c4f55d18332a4544adc1bf03545b22e",
+      "status": [
+        "?? .gameplan-active"
+      ],
+      "changes": [
+        "M\tsrc/backend/handshake_core/tests/operator_chat_capture_tests.rs"
+      ],
+      "index_sha256": "50dd1b6d87e5cb58e9bbd029d4d9c2254e0b304acad13c285cc39fa706208426",
+      "index_flags_sha256": "ecfd44f026660a4938b460fa205107c98cbd62d16825ee2a9c8d3080e66a944a",
+      "tracked_inputs": {
+        "src/backend/handshake_core/tests/operator_chat_capture_tests.rs": "3c27b60678915c90a5e892fcafd78604d3ce24e0207034d470d2836f26ba09c3",
+        "src/backend/handshake_core/Cargo.toml": "8753d89e73aa817752d21c5dec2f6ee395cd616af14970ba8dca79e507776138",
+        "src/backend/handshake_core/Cargo.lock": "3f0943e207d51cb3ad585b840f0fce9169d29bc39e33148e8ef02d80c96cd4f6",
+        "src/backend/handshake_core/build.rs": "7f7976b5a003c0ba4084644e59d61f9591c17f81fcfca6892b17f29dfaa533e4",
+        "rust-toolchain.toml": "c21bf5332cb4de77dd5fee388926a4122801016da78b3594747eee6f7cf259de",
+        ".gameplan-active": "b2ad665e8afa5cd1c44145c4082ae6afeaba2738106169f033270cbaeae5c8be",
+        "src/backend/handshake_core/src/storage/surreal/schema.rs": "fde7662a8d6b10bd970cf4183e89a25e4995f0decfd3c18aae9b12ed3b52e9be",
+        "src/backend/handshake_core/src/storage/surreal/schema.surql": "326c1f838869d8bcc635caf1c333d2266324e66f5912b070412e6859d0751c53",
+        "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs": "6aee2646b9e6a5bb2698c14792f3e8cdfba1ca64fbbb17fcbccb43c3098e2b5a",
+        "src/backend/handshake_core/tests/account_session_support/mod.rs": "b9523212d1445609d97cc45107aa4d070875fcc233e4ae116c9cdd6389b20737",
+        "src/backend/handshake_core/tests/process_ledger_surreal_support/mod.rs": "7fd7dd59efe974c59d86fdb81302a9e35096f8f3058ea29f49312f077081a082",
+        "src/backend/handshake_core/tests/user_manual_support/mod.rs": "55b3eb3664c6234ac96ad9a96d9fb7281ee549e1f45268ae1b2823bde9c0b4a1"
+      },
+      "cargo_config_candidates": {
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config.toml": "198cab865667ecea51e405d2f86f56366529cd907c4839144dff166f4ca29faf",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config.toml": null,
+        "C:\\Projects\\.cargo\\config": null,
+        "C:\\Projects\\.cargo\\config.toml": null,
+        "C:\\.cargo\\config": null,
+        "C:\\.cargo\\config.toml": null,
+        "C:\\hsk-wp012-cargo\\config": null,
+        "C:\\hsk-wp012-cargo\\config.toml": null
+      },
+      "worktree_inventory": [
+        "worktree C:/Projects/LLM Projects/handshake-desktop/handshake-desktop-main",
+        "branch refs/heads/main",
+        "worktree C:/Projects/LLM Projects/handshake-desktop/handshake-desktop-backup-WP-KERNEL-004-wtc-dirt-20260530",
+        "branch refs/heads/backup/WP-KERNEL-004-wtc-dirt-20260530",
+        "worktree C:/Projects/LLM Projects/handshake-desktop/wt-gov-kernel",
+        "branch refs/heads/gov_kernel",
+        "worktree C:/Projects/LLM Projects/handshake-desktop/wt-ilja",
+        "branch refs/heads/user_ilja",
+        "worktree C:/Projects/LLM Projects/handshake-desktop/wtc-WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+        "branch refs/heads/feat/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+        "worktree C:/Projects/LLM Projects/handshake-desktop/wtc-WP-CKC-posekit-overhaul",
+        "branch refs/heads/feat/WP-CKC-posekit-overhaul",
+        "worktree C:/Projects/LLM Projects/handshake-desktop/wtc-WP-CKC-posekit-overhaul-surreal",
+        "branch refs/heads/feat/WP-CKC-posekit-overhaul-surreal",
+        "worktree C:/Projects/LLM Projects/handshake-desktop/wtc-WP-KERNEL-009-MT245",
+        "branch refs/heads/feat/WP-KERNEL-009-MT245",
+        "worktree C:/Projects/LLM Projects/handshake-desktop/wtc-WP-KERNEL-012",
+        "branch refs/heads/feat/WP-KERNEL-012"
+      ],
+      "local_branch_names": [
+        "refs/heads/backup/WP-KERNEL-004-wtc-dirt-20260530",
+        "refs/heads/feat/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+        "refs/heads/feat/WP-CKC-posekit-overhaul",
+        "refs/heads/feat/WP-CKC-posekit-overhaul-surreal",
+        "refs/heads/feat/WP-KERNEL-009-MT245",
+        "refs/heads/feat/WP-KERNEL-012",
+        "refs/heads/gov_kernel",
+        "refs/heads/main",
+        "refs/heads/user_ilja"
+      ]
+    },
+    "image": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\operator_chat_capture_tests-614244233cffbbf7.exe",
+      "sha256": "19910a5b6c071670ea746e06d4900ad1e70088142acc7542d7cbf5055985f1a9",
+      "bytes": 237515776,
+      "mtime_ns": 1796055011262739700,
+      "pe_machine": "0x8664",
+      "case": "r172_21_row_2_job_admission_persists_canonical_creation_basis",
+      "case_name_ascii_byte_offset": 169436112
+    },
+    "phase": "MT-172/r172-21-row2-job-admission-private-replay-01",
+    "host": "Windows ARM64",
+    "physical_windows_x64_pending": true,
+    "cases": [
+      "r172_21_row_2_job_admission_persists_canonical_creation_basis"
+    ],
+    "argv": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\operator_chat_capture_tests-614244233cffbbf7.exe",
+      "r172_21_row_2_job_admission_persists_canonical_creation_basis",
+      "--exact",
+      "--show-output",
+      "--test-threads=1",
+      "--color",
+      "never"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\backend\\handshake_core",
+    "scope": {
+      "attempts": 1,
+      "selected": 1,
+      "filtered": 4,
+      "cargo_builds": 0,
+      "gpu": false,
+      "owned_children": 0,
+      "maximum_pinned_console_helpers": 1,
+      "test_timeout_seconds": 300,
+      "poll_seconds": 0.002,
+      "quiet": "fresh non-input WinSta0 desktop, no forced stops",
+      "store": "fresh embedded SurrealDB, default sync, ephemeral local workspace loopback"
+    },
+    "environment": {
+      "COMSPEC": "C:\\Windows\\system32\\cmd.exe",
+      "NUMBER_OF_PROCESSORS": "12",
+      "PATHEXT": ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC;.CPL",
+      "PROCESSOR_ARCHITECTURE": "ARM64",
+      "PROCESSOR_IDENTIFIER": "ARMv8 (64-bit) Family 8 Model 2 Revision 201, Qualcomm Technologies Inc",
+      "SYSTEMDRIVE": "C:",
+      "SYSTEMROOT": "C:\\Windows",
+      "WINDIR": "C:\\Windows",
+      "PATH": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps;C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug;C:\\Windows\\System32;C:\\Windows",
+      "RUST_MIN_STACK": "33554432",
+      "HANDSHAKE_ARTIFACTS_ROOT": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts",
+      "HANDSHAKE_SURREAL_TEST_STORE_ROOT": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-21-row2-job-admission-private-replay-01\\t",
+      "TEMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-21-row2-job-admission-private-replay-01\\t",
+      "TMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-21-row2-job-admission-private-replay-01\\t",
+      "TMPDIR": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-21-row2-job-admission-private-replay-01\\t",
+      "USERPROFILE": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-21-row2-job-admission-private-replay-01\\profile",
+      "LOCALAPPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-21-row2-job-admission-private-replay-01\\profile\\local",
+      "APPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-21-row2-job-admission-private-replay-01\\profile\\roaming"
+    },
+    "system_images": {
+      "C:\\Windows\\System32\\conhost.exe": {
+        "role": "system32_console",
+        "sha256": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239"
+      }
+    },
+    "slot_owner_prefix": "mt172-r172-21-row2-job-admission-private-replay-01",
+    "unique_wait_file": ".build-slot-wait-mt172-r172-21-row2-job-admission-private-replay-01",
+    "pins": {
+      "MT-172/r172-17-vm-registry-g03-recovered-replay-01/replay-vm-registry-g03-recovered.py": "d984bb9c9c9be4ae973b12326abb7b74113069518b3b126170bbe6001e5ff388",
+      "MT-172/r172-16-crash-safety-replay-01/replay-crash-safety.py": "9c7e0694aeaf3a0166c6811faed57c8072560e346c4bfd593e917054367bb67f",
+      "MT-172/r172-16-r171-reopen-02/replay-reopen.py": "6e8642ffd414e4196387692c0a3c1bd3580fe5432779bd00f66168193efe6703",
+      "MT-213/s3-winsta-private-eval-20261129/run-s3-winsta-private.py": "73a7c9e58043821f9ccdd821a131ec90c7b64391cb5bf83c657d0e26cb4f422e",
+      "MT-213/s3-winsta-retained-job-eval-20261129/run-s3-winsta-retained-job.py": "42b9fb29c1351901aa4f72c15becedb87e595ff1043aa30c52169b6f98675802",
+      "MT-218/private-runtime-adapter-prep-20261129/run-private-native-nextest.py": "adf007794801a2e43323bdb7dfda7466dd6ac52d1c6cb80c453bde1afc7d19c4",
+      "MT-172/argus-ledger-named-check-01/run_check.py": "eb71495059804fb45a57db8aeeb2816d4b72d9a009647031807663834a50651b",
+      "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f",
+      "MT-172/r172-21-row2-job-admission-x64-link-02/orchestrator-exact-compile-witness.json": "3170eaa7df70b936f781f9ffb7a1fd1e91dd11ff8e3f136156e87c90b97900cb",
+      "MT-172/r172-21-row2-job-admission-x64-link-02/slot-acquired.json": "105185d20645215e11a0d833a3cdff3becc945b0a048722c9ef78d11d455b2b5",
+      "MT-172/r172-21-row2-job-admission-x64-link-02/orchestrator-exact-helper-slot-release.json": "d1919e3b5d8598a35d3a704c7b35ab5babe8b0536ca0ba68de5b443918889b6c"
+    }
   }
 }
