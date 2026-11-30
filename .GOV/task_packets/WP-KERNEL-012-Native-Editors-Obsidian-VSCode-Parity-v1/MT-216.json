@@ -848,5 +848,60 @@
     "owner_boundary": "The MT-215 manifest release applied to the published S8 Phase B Palmistry edge only. The Native manifest and lock need a fresh MT-216 one-writer bind. The composition lock is currently outside the MT-216 write list and needs exact owner application or an approved path addition.",
     "next_action": "Draft the existing S1 standalone document_state package with thin Native adaptation and kept regression surfaces in a dedicated artifact. Reconcile one-writer and exact lock admissions before product application.",
     "proof_limit": "No product edit, compiler, host behavior or S1 acceptance in this record."
+  },
+  "s1_document_state_standalone_exact_source_admission": {
+    "status": "MT216_S1_STANDALONE_THREE_FILE_EXACT_SOURCE_ADMITTED",
+    "basis": [
+      "#/s1_exact_panel_field_inventory_and_host_dependency_inputs",
+      "CX-MODULE-LIFECYCLE-002",
+      "HBR-MODULE-LIFECYCLE-007"
+    ],
+    "product": {
+      "commit": "4c6d120c95a17dfea35482518bc80637237e8f7a",
+      "tree": "dbdf6c7e166fad0e7153c73abb5bc0a0dfafa2bd",
+      "worktree": "../wtc-WP-KERNEL-012",
+      "branch": "feat/WP-KERNEL-012"
+    },
+    "source_patch": {
+      "path": "MT-216/gui-release-check/s1-document-state.standalone-source.patch",
+      "sha256": "0bc86978c3e34676a2a75d255cc61e08a44b404b26dc8cc00c15191039c579bf",
+      "bytes": 3732
+    },
+    "stage_binding": {
+      "path": "MT-216/gui-release-check/s1-document-state.stage-binding.json",
+      "sha256": "d987906187e6b41e39c92a37d26076a2532ec8fb48fffe765de42682823fd1dc"
+    },
+    "source_files": [
+      {
+        "path": "src/frontend/handshake_code_editor/Cargo.toml",
+        "git_blob": "3f40d25e62dfbf9efabf57578b3703b50632c2d6"
+      },
+      {
+        "path": "src/frontend/handshake_code_editor/document_state/Cargo.toml",
+        "git_blob": "9e159d00a8ad8bfdf025343a7b18b9e6af2d16ea"
+      },
+      {
+        "path": "src/frontend/handshake_code_editor/document_state/src/lib.rs",
+        "git_blob": "1a16fc4a4894bb34d563d6d0580f3b532f15f544"
+      }
+    ],
+    "writer": "One assigned MT-216 GUI coder, gui_release_check.",
+    "review": {
+      "source": "Independent exact preimage/postimage, lock lifetime, atomic ordering, dirty/save behavior and tests review.",
+      "orchestrator": "Strict standalone patch check at exact current published branch, scope and SHA. Row 8 private replay ended naturally and fresh slot/process census is empty."
+    },
+    "action": {
+      "strict_three_file_apply": true,
+      "source_staging_admitted": false,
+      "build_admitted": false,
+      "runtime_admitted": false,
+      "host_adoption_admitted": false
+    },
+    "build_draft": {
+      "path": "MT-216/gui-release-check/standalone-proof-prep-03/run_s1_standalone.py",
+      "sha256": "e6bf70fc03040419d0a2e6befc7ba8fff976e4bf3f3af990f57327d27c5555f4",
+      "windows_execution": "UNVERIFIED"
+    },
+    "scope": "Source only. Leave the three resulting files untracked for the subsequent exact source-only compile binding. Generated lock requires separate Cargo admission. Publish and independently read back standalone proof before the separate Native adoption. The current composition lock Palmistry baseline requires separate owner reconciliation."
   }
 }
