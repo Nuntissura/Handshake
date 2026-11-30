@@ -25926,5 +25926,30 @@
       }
     },
     "disposition": "Root and the fresh evaluator independently qualify this exact image and compile-only witness for the existing CX-EXEC-007 fast-forward source checkpoint. Keep the exact slot and original incomplete record. A separate published runtime admission and independent same-generation custody are still required."
+  },
+  "r172_21_row2_phase02_owned_helper_retired_slot_released_20261130": {
+    "status": "ROW2_PHASE02_EXACT_OWNED_HELPER_RETIRED_SLOT_RELEASED",
+    "basis": [
+      "#/r172_21_row2_phase02_exact_compile_witness_20261130"
+    ],
+    "candidate": {
+      "commit": "227a1c3b8c4f55d18332a4544adc1bf03545b22e",
+      "tree": "2f7a03473f5d12b0ad5373c1a2ae8fe56ba1408d"
+    },
+    "original_wrapper_status": "INCOMPLETE",
+    "observation": {
+      "slot_absent": true,
+      "waiter_absent": true,
+      "fresh_matching_process_count": 0,
+      "helper_pid": 21172,
+      "helper_creation_filetime": 134405286130938203,
+      "helper_exit_filetime": 134405302568887621,
+      "late_same_handle_exit": 0
+    },
+    "release_proof": {
+      "path": "MT-172/r172-21-row2-job-admission-x64-link-02/orchestrator-exact-helper-slot-release.json",
+      "sha256": "d1919e3b5d8598a35d3a704c7b35ab5babe8b0536ca0ba68de5b443918889b6c"
+    },
+    "disposition": "The retained late query/synchronize handle observed the exact helper exit naturally. Root independently verified the terminal receipt and fresh absence, then released only the exact original marker and empty slot. The original wrapper and original drain remain incomplete. The separate runtime case remains unexecuted and requires its own admission."
   }
 }
