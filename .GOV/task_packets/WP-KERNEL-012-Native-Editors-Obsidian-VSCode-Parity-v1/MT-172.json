@@ -27763,5 +27763,146 @@
     "unique_wait_file": ".build-slot-wait-mt172-r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03",
     "drain_grace_seconds": 90,
     "resource_stop_scope": "Record limit or survivor and retain custody for separate host procedure"
+  },
+  "r172_21_row8_phase03_exact_compile_witness_20261130": {
+    "status": "ROW8_EXACT_X64_CORE_LIB_COMPILER_WITNESS_VERIFIED_ORIGINAL_WRAPPER_INCOMPLETE",
+    "basis": [
+      "#/r172_21_row8_invitation_terminal_cleanup_x64_lib_link_phase03_admission_20261130",
+      "#/r172_21_row8_terminal_invitation_fixture_correction_source_admission"
+    ],
+    "candidate": {
+      "commit": "4c6d120c95a17dfea35482518bc80637237e8f7a",
+      "tree": "dbdf6c7e166fad0e7153c73abb5bc0a0dfafa2bd",
+      "parent": "01cac864a82c2f71f9774e4d124da716032072a1",
+      "parent_tree": "3e1246b00585542b84dfd563097bf33047f6867b"
+    },
+    "governance_admission_commit": "475d084d37619beb44a7c36bb1b8f1f35fa34ccf",
+    "case": "storage::surreal::resource_authority::producer_authority_tests::member_redemption_permit_preserves_four_nested_objects",
+    "image": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\handshake_core-6548016359010512.exe",
+      "bytes": 455493120,
+      "sha256": "c107c60e7b8afd28d26136d9081de33cee38e4bcb7271ee9f291813a4499ae99",
+      "mtime_ns": 1796078593544539400,
+      "machine": "0x8664",
+      "optional_header_magic": "0x20b",
+      "exact_case_offset": 323220312
+    },
+    "execution": {
+      "build_commands": 1,
+      "nextest_targets": 1,
+      "nextest_same_handle_exit": 0,
+      "cargo_profile_finished_elapsed": "20m 40s",
+      "separately_retained_cargo_exit": "UNOBSERVED",
+      "runtime_cases": 0,
+      "pre_and_post_inputs_match": true,
+      "historical_archives": 4,
+      "scheduling": {
+        "cpu_class": 32,
+        "memory_priority": 5,
+        "effective_io_priority": 2
+      }
+    },
+    "original_custody": {
+      "wrapper_status": "INCOMPLETE",
+      "observed_wrapper_exit": 1,
+      "nextest_pid": 54428,
+      "nextest_creation_filetime": 134405509449176249,
+      "assigned_before_resume": true,
+      "drain_grace_elapsed_seconds": 90.35899999993853,
+      "job": {
+        "total": 22,
+        "active": 1,
+        "terminated": 0
+      },
+      "natural_drain": false,
+      "slot_released": false,
+      "survivor": {
+        "pid": 42100,
+        "creation_filetime": 134405521940133874,
+        "image_name": "vctip.exe",
+        "image_sha256": "be08fd6799ee1e8b70961a631408718350bc4261a87db9d26d9230ccd46a27bf",
+        "last_wait": "WAIT_TIMEOUT",
+        "exact_job_member": true
+      }
+    },
+    "independent_disposition": {
+      "evaluator": "row8_phase03_evaluator",
+      "source_checkpoint": "ACCEPT_FOR_COMPILE_ONLY_SOURCE_CHECKPOINT",
+      "runtime_and_slot": "PENDING_AT_ORIGINAL_BOUNDARY"
+    },
+    "proof": {
+      "admission-record.json": {
+        "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/admission-record.json",
+        "sha256": "bdf84d1b72ce0794a0dfab8a50994e468547241703141f184929960546c14156"
+      },
+      "result.json": {
+        "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/result.json",
+        "sha256": "f411a8f4fb4c64cc7bcb35a6994013ebc442cd523c22cb2fe01506a45a9ac48a"
+      },
+      "slot-acquired.json": {
+        "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/slot-acquired.json",
+        "sha256": "bdaae614c6fa43d7dcfd37faa9eea511736dc961f256fb14bf3108bdaa4b5b64"
+      },
+      "before.json": {
+        "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/before.json",
+        "sha256": "4f5758e4bfd790389a44e2523344f6031cfab1b1be52bbc6208724797fd65951"
+      },
+      "after.json": {
+        "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/after.json",
+        "sha256": "4f5758e4bfd790389a44e2523344f6031cfab1b1be52bbc6208724797fd65951"
+      },
+      "running.json": {
+        "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/running.json",
+        "sha256": "012f49be59c742ac57fd6264451cc342087aac315a21ea9965bcfa6d7be6a49a"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/launch.json",
+        "sha256": "e8e7e6dc3cf4559976def10f1146b82045e0baf8d4bb9970aebdb340b804bdff"
+      },
+      "prior-images.json": {
+        "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/prior-images.json",
+        "sha256": "760649c48b439b0ef3e973c05b704b89781883c7f677357b33691e738ae9e073"
+      },
+      "root-pre-assignment.json": {
+        "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/root-pre-assignment.json",
+        "sha256": "3067ac985c962f68b9b08642fabc67456ce98a6a3ccc0af68f6389921c60e2b8"
+      },
+      "root-post-assignment.json": {
+        "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/root-post-assignment.json",
+        "sha256": "878832f9d59277e65c8880ff2831be255d9a005b12a4901a44221d20dfe7d47d"
+      },
+      "compile-list.stdout": {
+        "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/compile-list.stdout",
+        "sha256": "9d82ed4213af6b89b62b8c94db28f112a1fe446b1a9a552f11e913fc4503df8e"
+      },
+      "compile-list.stderr": {
+        "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/compile-list.stderr",
+        "sha256": "0619c8a949c27d6d30a556cf59f71ee1b1dc9cd1a676cc2bd297e30452d52acd"
+      },
+      "compile-list-command.json": {
+        "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/compile-list-command.json",
+        "sha256": "c1d68eed2b3931d420bc9ba3fddbc3aff26f371b0f35de4ff03a23b9d04a1c17"
+      },
+      "linked-image.json": {
+        "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/linked-image.json",
+        "sha256": "2f68a4efd35283ae6bf7a5cc30c902a74d91d6e93e24e183ec5a59a0f6fe1a3b"
+      },
+      "samples.jsonl": {
+        "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/samples.jsonl",
+        "sha256": "2b0ff58213735f5a92c3dbe47016db8625c72f9bd9ef390964916e6784c4665a"
+      },
+      "compile-scheduling.jsonl": {
+        "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/compile-scheduling.jsonl",
+        "sha256": "b7434d5ec0fc44c5184f651c77e5f6820ed174ea6de587f2103e4ac501e20797"
+      },
+      "drain.json": {
+        "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/drain.json",
+        "sha256": "8cbaad25bed35454a7a634dbcc886476f2ed8fc7d23b0f3a84f74f900a3e0f4e"
+      }
+    },
+    "limits": [
+      "Source compilation evidence only. Original wrapper status and Job drain evidence are preserved.",
+      "No runtime, host-keychain proof, slot release or physical Windows x64 proof in this receipt."
+    ]
   }
 }
