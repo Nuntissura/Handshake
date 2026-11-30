@@ -26283,5 +26283,62 @@
       "cargo": false,
       "runtime": false
     }
+  },
+  "r172_21_row8_member_permit_exact_source_admission_20261130": {
+    "status": "R172_21_ROW8_MEMBER_PERMIT_EXACT_SOURCE_ADMITTED",
+    "basis": [
+      "#/r172_21_row8_authenticated_installer_and_test_custody_scope_20261130",
+      "#/r172_16_current_exact_confirmation_20261129"
+    ],
+    "candidate": {
+      "commit": "227a1c3b8c4f55d18332a4544adc1bf03545b22e",
+      "tree": "2f7a03473f5d12b0ad5373c1a2ae8fe56ba1408d"
+    },
+    "patch": {
+      "path": "MT-172/r172-21-row8-member-permit-source-draft-03/member-redemption-permit.patch",
+      "sha256": "be0fbcb76cc7f7302e18197860a91881858bba024031843c8257834f3ece54ab",
+      "bytes": 30601
+    },
+    "static_proof": {
+      "path": "MT-172/r172-21-row8-member-permit-source-draft-03/draft-static-verification.json",
+      "sha256": "2cda3050f205ae8328545ffb3097350481ac46451979eab482724289be1cf25a"
+    },
+    "postimages": [
+      {
+        "path": "src/backend/handshake_core/src/model_runtime/cloud/secrets_vault.rs",
+        "preimage_blob": "3c4e856b133c982e82880bbc4c712c8b6bc19c2a",
+        "postimage_blob": "dd70d671cbe09bd1c1bbb6654f6bddc3377ccde6",
+        "preimage_sha256": "a3306c8768cd2a5647a91f2a31e49911d1cf94b4e90f1258170743517ea96f15",
+        "postimage_sha256": "073b2fc5c2e3668a09936d1b74f75a3b97980eb61a1ef22d12862440e54d825b"
+      },
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/resource_authority/producer_authority_tests.rs",
+        "preimage_blob": "7ea0c91697b12be5caa19c9745af85b34679dbe7",
+        "postimage_blob": "11b0be307c8b487d1032a7263371a6a39d8f68ff",
+        "preimage_sha256": "2467487314d36209a722529ad978a5068962044d3c6fd8c5a23813d05b9838fb",
+        "postimage_sha256": "baa4e1c76e2ec3c62fb50aa218c5b06710d1988eb2dcd696d6d3d99b54473d90"
+      }
+    ],
+    "selector": "kind(lib) & test(=storage::surreal::resource_authority::producer_authority_tests::member_redemption_permit_preserves_four_nested_objects)",
+    "tests": "One positive exact Core lib case against the composed SurrealDB and existing authenticated Member Enrollment writer",
+    "review": {
+      "dependency_checker": "ACCEPT_FOR_SOURCE_ADMISSION",
+      "adversarial_evaluator": "ACCEPT_FOR_SOURCE_APPLICATION",
+      "orchestrator": "Direct inspected hash, strict apply check, exact two-path scope and retained original failure semantics reconciled"
+    },
+    "action": {
+      "single_backend_coder": true,
+      "strict_exact_apply_only": true,
+      "local_source_checkpoint_allowed": true,
+      "remote_push_allowed_before_compile": false,
+      "compiler_launch_admitted": false,
+      "runtime_admitted": false,
+      "host_vault_access_admitted": false
+    },
+    "limits": [
+      "Apply only exact admitted patch to the existing named WP product worktree and report checked preimages, postimages, commit and tree.",
+      "No Cargo invocation or product publication until separately admitted compile proof.",
+      "A later Windows private runtime admission must separately bind the actual executing credential manager identity, fresh exact owned keys, retained failure behavior and absence checks."
+    ]
   }
 }
