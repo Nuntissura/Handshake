@@ -23922,5 +23922,81 @@
       "MT-172/r172-17-vm-registry-g03-replay-01/replay-vm-registry-g03.py": "5db6250979ba67c0454eb2b1bdfb3758b5e2a3391c67949b770b75463a1d4e19",
       "MT-172/r172-25-source-check-3cd537cc-01/attempt-02/run-r25-check.py": "60f90c985b0a411e188f414f79c351bee83f3033c2ec8b5bcdf0c036871c4a5f"
     }
+  },
+  "r172_17_vm_registry_g03_replay_verified_20261129": {
+    "status": "R172_17_G03_EXACT_PREBUILT_RUNTIME_PASSED",
+    "basis": [
+      "#/r172_17_vm_registry_link_verified_20261129",
+      "#/r172_17_vm_registry_g03_recovered_replay_admission_20261130"
+    ],
+    "product": {
+      "commit": "f4a8ac5c1a3094581d5c5bb9cd383371f9b8f09f",
+      "tree": "1351b5e74b893eb30cb055d8b87e1ea862c8d4f8"
+    },
+    "binary": {
+      "sha256": "fe37d05a1e1abedf03408bab037cf6d25fd400d1f289cd50e70f83321ac212aa",
+      "pe_machine": "0x8664",
+      "bytes": 155782656
+    },
+    "execution": {
+      "cases": [
+        "durable_binding_survives_registry_restart_and_terminalizes",
+        "snapshot_restore_receipts_are_atomic_and_restart_stable",
+        "tampered_or_wrong_receipt_linkage_fails_closed_after_restart"
+      ],
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 15
+      },
+      "seconds": 62.54,
+      "exit_code": 0,
+      "cargo_builds": 0,
+      "private_desktop_retired": true,
+      "slot_released": true,
+      "natural_job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "physical_x64_pending": true
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-17-vm-registry-g03-recovered-replay-01/result.json",
+        "sha256": "54b3191be585df8e88afd39ed706797b6c7e0ecef4b8b6d2c2ef0a5fa02023b4"
+      },
+      "preflight.json": {
+        "path": "MT-172/r172-17-vm-registry-g03-recovered-replay-01/preflight.json",
+        "sha256": "fbcf874d6f03676351015daca64ec5f4fd8ba57e2a82a48ada5e7545c1e8848c"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-17-vm-registry-g03-recovered-replay-01/launch.json",
+        "sha256": "3aa23594ce793b67097787a0215149c341cb55f60e6877a79bcb7c0e3753d351"
+      },
+      "slot-released.json": {
+        "path": "MT-172/r172-17-vm-registry-g03-recovered-replay-01/slot-released.json",
+        "sha256": "050c5caed484f2e1738a78517db949e17888c6659bad247b05e7929887dac0c1"
+      },
+      "libtest.stdout": {
+        "path": "MT-172/r172-17-vm-registry-g03-recovered-replay-01/libtest.stdout",
+        "sha256": "ec9d7434c6bb7660abf8a68c7245f52c4511cc92e4b97721e2c3120f41b9f1ec"
+      },
+      "libtest.stderr": {
+        "path": "MT-172/r172-17-vm-registry-g03-recovered-replay-01/libtest.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "owned-job-samples.jsonl": {
+        "path": "MT-172/r172-17-vm-registry-g03-recovered-replay-01/owned-job-samples.jsonl",
+        "sha256": "fe9ca64d084aedf5765c288e80fb34b3de43a76a18bbf017ebdd20b5d54ebb7f"
+      },
+      "job-retained-handles.jsonl": {
+        "path": "MT-172/r172-17-vm-registry-g03-recovered-replay-01/job-retained-handles.jsonl",
+        "sha256": "d6b08b4c0f19a42137903127a58986efd9b5d15cad84acc830dca599420af29f"
+      }
+    },
+    "decision": "G03 is verified for this exact product and PE. R172-17 remains open for its two scoped groups of prior green cases."
   }
 }
