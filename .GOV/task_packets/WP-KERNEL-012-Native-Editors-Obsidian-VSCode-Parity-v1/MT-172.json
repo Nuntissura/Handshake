@@ -26842,5 +26842,132 @@
     "unique_wait_file": ".build-slot-wait-mt172-r172-21-row8-member-permit-x64-lib-link-02",
     "drain_grace_seconds": 90,
     "resource_stop_scope": "Record limit or survivor and retain custody for separate host procedure"
+  },
+  "r172_21_row8_phase02_exact_compile_witness_20261130": {
+    "status": "ROW8_EXACT_X64_CORE_LIB_COMPILER_WITNESS_VERIFIED_ORIGINAL_WRAPPER_INCOMPLETE",
+    "basis": [
+      "#/r172_21_row8_member_permit_x64_lib_link_phase02_admission_20261130",
+      "#/r172_21_row8_member_permit_exact_source_admission_20261130"
+    ],
+    "candidate": {
+      "commit": "01cac864a82c2f71f9774e4d124da716032072a1",
+      "tree": "3e1246b00585542b84dfd563097bf33047f6867b",
+      "parent": "227a1c3b8c4f55d18332a4544adc1bf03545b22e",
+      "parent_tree": "2f7a03473f5d12b0ad5373c1a2ae8fe56ba1408d"
+    },
+    "governance_admission_commit": "5106a0230a141893ad623b87fbbfc8fc46727570",
+    "case": "storage::surreal::resource_authority::producer_authority_tests::member_redemption_permit_preserves_four_nested_objects",
+    "image": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\handshake_core-6548016359010512.exe",
+      "bytes": 455501824,
+      "sha256": "b6a575ec2648e63ad5d563e096270dfc68f0444918e80e33ead2d391afe4215d",
+      "mtime_ns": 1796061442335896400,
+      "machine": "0x8664",
+      "exact_case_offset": 341985368
+    },
+    "execution": {
+      "build_commands": 1,
+      "nextest_targets": 1,
+      "nextest_same_handle_exit": 0,
+      "cargo_profile_finished_elapsed": "20m 56s",
+      "separately_retained_cargo_exit": "UNOBSERVED",
+      "runtime_cases": 0,
+      "pre_and_post_inputs_match": true,
+      "historical_archives": 4,
+      "scheduling": {
+        "cpu_class": 32,
+        "memory_priority": 5,
+        "effective_io_priority": 2
+      }
+    },
+    "original_custody": {
+      "wrapper_status": "INCOMPLETE",
+      "nextest_pid": 58712,
+      "nextest_creation_filetime": 134405337838246631,
+      "assigned_before_resume": true,
+      "drain_grace_elapsed_seconds": 90.375,
+      "job": {
+        "total": 22,
+        "active": 1,
+        "terminated": 0
+      },
+      "natural_drain": false,
+      "slot_released": false,
+      "survivor": {
+        "pid": 39040,
+        "creation_filetime": 134405350470154260,
+        "image_name": "vctip.exe",
+        "image_sha256": "be08fd6799ee1e8b70961a631408718350bc4261a87db9d26d9230ccd46a27bf",
+        "last_wait": "WAIT_TIMEOUT",
+        "exact_job_member": true
+      }
+    },
+    "independent_disposition": {
+      "evaluator": "row8_link_evaluator",
+      "source_checkpoint": "ACCEPT_FOR_COMPILE_ONLY_SOURCE_CHECKPOINT",
+      "runtime_and_slot": "PENDING"
+    },
+    "proof": {
+      "admission-record.json": {
+        "path": "MT-172/r172-21-row8-member-permit-x64-lib-link-02/admission-record.json",
+        "sha256": "15a68715cf5fb595851b2bf0d593c6f664b61568249d31ece1d0ea2774b71e00"
+      },
+      "result.json": {
+        "path": "MT-172/r172-21-row8-member-permit-x64-lib-link-02/result.json",
+        "sha256": "42c41919b4f8dd5372b4f33fb0fdcd394982490bb3b5bc7bd54b554617c34c5a"
+      },
+      "drain.json": {
+        "path": "MT-172/r172-21-row8-member-permit-x64-lib-link-02/drain.json",
+        "sha256": "d20097d4f8bba1bf3403eee81ca8afcd63f61153a33c099ef587cab1dde6c38f"
+      },
+      "linked-image.json": {
+        "path": "MT-172/r172-21-row8-member-permit-x64-lib-link-02/linked-image.json",
+        "sha256": "6916571aef93fb15ff8ed20eb94a3eec24d7e57cc42dd85fe1ce77e832d1f68c"
+      },
+      "compile-list-command.json": {
+        "path": "MT-172/r172-21-row8-member-permit-x64-lib-link-02/compile-list-command.json",
+        "sha256": "73d6fdf35e525854414f9d2c1c854b919c975837f1e46169d592728c777db813"
+      },
+      "compile-list.stdout": {
+        "path": "MT-172/r172-21-row8-member-permit-x64-lib-link-02/compile-list.stdout",
+        "sha256": "9d82ed4213af6b89b62b8c94db28f112a1fe446b1a9a552f11e913fc4503df8e"
+      },
+      "compile-list.stderr": {
+        "path": "MT-172/r172-21-row8-member-permit-x64-lib-link-02/compile-list.stderr",
+        "sha256": "66c4bc072184434b943031a7c909340a41a59bdd77bcbff79f10876d0c231eb8"
+      },
+      "compile-scheduling.jsonl": {
+        "path": "MT-172/r172-21-row8-member-permit-x64-lib-link-02/compile-scheduling.jsonl",
+        "sha256": "5be1a5bf6d5c88372edf38610808ce7a77ca7382ce71006f070b0e2fe8414023"
+      },
+      "before.json": {
+        "path": "MT-172/r172-21-row8-member-permit-x64-lib-link-02/before.json",
+        "sha256": "561a42374a9d9f9bf99bf75be9b4798f6bb68defdb4605adb784ac9c9d9a7372"
+      },
+      "after.json": {
+        "path": "MT-172/r172-21-row8-member-permit-x64-lib-link-02/after.json",
+        "sha256": "561a42374a9d9f9bf99bf75be9b4798f6bb68defdb4605adb784ac9c9d9a7372"
+      },
+      "prior-images.json": {
+        "path": "MT-172/r172-21-row8-member-permit-x64-lib-link-02/prior-images.json",
+        "sha256": "f1bc6146170b14f0737fce5bc1fec2117d55a024a44baa9839ae51cb48181bed"
+      },
+      "root-pre-assignment.json": {
+        "path": "MT-172/r172-21-row8-member-permit-x64-lib-link-02/root-pre-assignment.json",
+        "sha256": "b079213337b97fcfd1baf5ec729d256472c918111800cbf1d4ab561cbe898d46"
+      },
+      "root-post-assignment.json": {
+        "path": "MT-172/r172-21-row8-member-permit-x64-lib-link-02/root-post-assignment.json",
+        "sha256": "c62d7cf6c62897b043fc6c6cc779c804c0f7da7b2ec5eef7ad42558da920acee"
+      },
+      "slot-acquired.json": {
+        "path": "MT-172/r172-21-row8-member-permit-x64-lib-link-02/slot-acquired.json",
+        "sha256": "a4ea64f7964d2a65a94695c81ac94bb4f032a661eed9c9ee79bf65e7d96faae7"
+      }
+    },
+    "limits": [
+      "Source compilation evidence only. Original wrapper remains INCOMPLETE and original natural Job drain remains unproven.",
+      "No runtime, host keychain proof, slot release or physical Windows x64 proof."
+    ]
   }
 }
