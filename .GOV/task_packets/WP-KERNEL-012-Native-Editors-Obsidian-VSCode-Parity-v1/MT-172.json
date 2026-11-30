@@ -27904,5 +27904,56 @@
       "Source compilation evidence only. Original wrapper status and Job drain evidence are preserved.",
       "No runtime, host-keychain proof, slot release or physical Windows x64 proof in this receipt."
     ]
+  },
+  "r172_21_row8_phase03_late_compile_helper_reconciled_and_slot_released": {
+    "status": "ROW8_PHASE03_LATE_NATURAL_HELPER_RECONCILED_AND_SLOT_RELEASED",
+    "basis": [
+      "#/r172_21_row8_phase03_exact_compile_witness_20261130",
+      "#/r172_21_row8_invitation_terminal_cleanup_x64_lib_link_phase03_admission_20261130"
+    ],
+    "candidate": {
+      "commit": "4c6d120c95a17dfea35482518bc80637237e8f7a",
+      "tree": "dbdf6c7e166fad0e7153c73abb5bc0a0dfafa2bd"
+    },
+    "original_result": {
+      "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/result.json",
+      "sha256": "f411a8f4fb4c64cc7bcb35a6994013ebc442cd523c22cb2fe01506a45a9ac48a"
+    },
+    "original_wrapper_status": "INCOMPLETE",
+    "original_wrapper_exit": 1,
+    "original_natural_job_drain": false,
+    "original_slot_released": false,
+    "slot_owner": "mt172-r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03 2026-11-30T22:22:05.241624+00:00 runner_pid=39452",
+    "original_marker_sha256": "a8b7522cacb16bb0bf11a024241955db499bf346751064f2be399316f96c7460",
+    "natural_exact_owned_retirement": true,
+    "terminal_receipt": {
+      "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/phase03-independent-vctip-passive-observation.jsonl",
+      "sha256": "afc8d37b988b1d16074679055902b1535d9aa61f122e87407993926b5625f005"
+    },
+    "helper": {
+      "pid": 42100,
+      "creation_filetime": 134405521940133874,
+      "exit_filetime": 134405530950847219,
+      "same_observer_handle_exit": 0
+    },
+    "process_termination_attempts": 0,
+    "runtime_cases": 0,
+    "observed": {
+      "current_slot_absent": true,
+      "current_marker_absent": true,
+      "fresh_matching_processes": 0,
+      "fresh_waiters": 0,
+      "independent_census_utc": "2026-11-30T22:58:34.2885066Z",
+      "orchestrator_pre_release": {
+        "utc": "2026-11-30T22:59:22.2179467Z",
+        "processes": 0,
+        "waiters": 0
+      },
+      "orchestrator_post_release": {
+        "utc": "2026-11-30T22:59:22.2745000Z",
+        "processes": 0,
+        "waiters": 0
+      }
+    }
   }
 }
