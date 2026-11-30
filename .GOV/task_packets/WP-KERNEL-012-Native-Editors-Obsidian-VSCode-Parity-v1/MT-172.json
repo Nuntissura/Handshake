@@ -27466,5 +27466,55 @@
     },
     "observation_utc": "2026-11-30T22:07:17.5224443+00:00",
     "test_verdict": "UNOBSERVED"
+  },
+  "r172_21_row8_terminal_invitation_fixture_correction_source_admission": {
+    "status": "ROW8_TERMINAL_INVITATION_FIXTURE_CORRECTION_EXACT_SOURCE_ADMITTED",
+    "basis": [
+      "#/r172_16_current_exact_confirmation_20261129",
+      "#/r172_21_row8_pending_runtime_custody_finalizer_source_disposition",
+      "#/r172_21_row8_operator_waiver_runtime_retired_and_slot_released"
+    ],
+    "candidate": {
+      "commit": "01cac864a82c2f71f9774e4d124da716032072a1",
+      "tree": "3e1246b00585542b84dfd563097bf33047f6867b"
+    },
+    "patch": {
+      "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-source-draft-01/row8-terminal-invitation-cleanup.patch",
+      "sha256": "535e9f8d0acfc85e39f4e94e0b7cdd1586a97e46eab8a6e3bdaf424b2c194737",
+      "bytes": 2772
+    },
+    "static_proof": {
+      "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-source-draft-01/draft-static-verification.json",
+      "sha256": "16e91ca7c42a492486f2f8cbfafc8ac5b25b882a07eeaca819ec5ce9e0be53bd"
+    },
+    "postimages": [
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/resource_authority/producer_authority_tests.rs",
+        "preimage_blob": "11b0be307c8b487d1032a7263371a6a39d8f68ff",
+        "postimage_blob": "b65eaa37296fa44eb06976f7b869cd51584c24ec",
+        "postimage_sha256": "80da999f323524e5f7fb03ad4ce86fadf280a1955816436f95535c8dc44f5f28"
+      }
+    ],
+    "selector": "kind(lib) & test(=storage::surreal::resource_authority::producer_authority_tests::member_redemption_permit_preserves_four_nested_objects)",
+    "decision": "Permit only the existing test fixture cleanup to return a failed verdict with store and credential custody preserved for a joined invitation writer with no recovered original or a completed writer past the immutable original deadline, after both login and exchange drains, absent started delivery or installer, and absent the exact same-operation pending Account settlement.",
+    "review": {
+      "coder": "Frozen one-hunk patch and strict in-memory source replay.",
+      "adversarial_evaluator": "Accepted exact artifact and independently replayed postimage. Same accepted Ticket, bounded terminal join, original deadline and Account reservation guard established. The second late drain can precede lifecycle acknowledgement and this failure asserts no acknowledgement or effect.",
+      "orchestrator": "Observed direct exact refs, hashes and source, independently checked strict application and reviewed original recovery boundary."
+    },
+    "action": {
+      "single_backend_coder": true,
+      "strict_exact_apply_only": true,
+      "local_source_checkpoint_allowed": true,
+      "remote_push_allowed_before_compile": false,
+      "compiler_launch_admitted": false,
+      "runtime_admitted": false,
+      "host_vault_access_admitted": false
+    },
+    "proof_limits": [
+      "The existing positive installer and four readbacks remain byte-identical.",
+      "The original timed-out test remains INCOMPLETE with actual cause unobserved.",
+      "No product lifecycle, fixture cleanup, credential, build or runtime authority beyond this exact source application is created."
+    ]
   }
 }
