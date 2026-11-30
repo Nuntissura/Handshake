@@ -28550,5 +28550,146 @@
     "unique_wait_file": ".build-slot-wait-mt172-r172-21-row8-invitation-durable-reservation-x64-lib-link-04",
     "drain_grace_seconds": 90,
     "resource_stop_scope": "Record limit or survivor and retain custody for separate host procedure"
+  },
+  "r172_21_row8_phase04_exact_compile_witness": {
+    "status": "ROW8_EXACT_X64_CORE_LIB_COMPILER_WITNESS_VERIFIED_ORIGINAL_WRAPPER_INCOMPLETE",
+    "basis": [
+      "#/r172_21_row8_durable_original_reservation_x64_lib_link_phase04_admission",
+      "#/r172_21_row8_durable_original_reservation_exact_source_admission"
+    ],
+    "candidate": {
+      "commit": "a4144026f5661ac5b2b3bb5382e3a48318e33f29",
+      "tree": "849f22006828859c0656db877cd08b59f3d6ea6a",
+      "parent": "174e39fa8774b1c4304e49cd9f30ea34ee9ffc68",
+      "parent_tree": "8e400f8d67bb7464fc680125a8d7ac7fe79d0382"
+    },
+    "governance_admission_commit": "3f92167657e88b13ada7d080359d943d0fb335ec",
+    "case": "storage::surreal::resource_authority::producer_authority_tests::member_redemption_permit_preserves_four_nested_objects",
+    "image": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\handshake_core-6548016359010512.exe",
+      "bytes": 455493120,
+      "sha256": "6c590aed0d060111de70be25e798f58b20ac010d1511dac57cd099846e0a508e",
+      "mtime_ns": 1796082416338608100,
+      "machine": "0x8664",
+      "optional_header_magic": "0x20b",
+      "exact_case_offset": 323220312
+    },
+    "execution": {
+      "build_commands": 1,
+      "nextest_targets": 1,
+      "nextest_same_handle_exit": 0,
+      "cargo_profile_finished_elapsed": "20m 15s",
+      "separately_retained_cargo_exit": "UNOBSERVED",
+      "runtime_cases": 0,
+      "pre_and_post_inputs_match": true,
+      "historical_archives": 4,
+      "scheduling": {
+        "cpu_class": 32,
+        "memory_priority": 5,
+        "effective_io_priority": 2
+      }
+    },
+    "original_custody": {
+      "wrapper_status": "INCOMPLETE",
+      "observed_wrapper_exit": 1,
+      "nextest_pid": 43464,
+      "nextest_creation_filetime": 134405547988608492,
+      "assigned_before_resume": true,
+      "drain_grace_elapsed_seconds": 90.4680000001099,
+      "job": {
+        "total": 22,
+        "active": 1,
+        "terminated": 0
+      },
+      "natural_drain": false,
+      "slot_released": false,
+      "survivor": {
+        "pid": 37584,
+        "creation_filetime": 134405560206295187,
+        "image_name": "vctip.exe",
+        "image_sha256": "be08fd6799ee1e8b70961a631408718350bc4261a87db9d26d9230ccd46a27bf",
+        "last_wait": "WAIT_TIMEOUT",
+        "exact_job_member": true
+      }
+    },
+    "independent_disposition": {
+      "evaluator": "row8_phase04_evaluator",
+      "source_checkpoint": "ACCEPT_FOR_COMPILE_ONLY_SOURCE_CHECKPOINT",
+      "runtime_and_slot": "PENDING_AT_ORIGINAL_BOUNDARY"
+    },
+    "proof": {
+      "admission-record.json": {
+        "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/admission-record.json",
+        "sha256": "4c95e61f7b4b859b348463cf3ce9d6a030528598eebb0dd57c55512521274276"
+      },
+      "result.json": {
+        "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/result.json",
+        "sha256": "d22a9cea25c68debac57ccbb34919f6784edf189c9ccab9dc9709bb773c2ebc8"
+      },
+      "slot-acquired.json": {
+        "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/slot-acquired.json",
+        "sha256": "18054dc99667156def8eda8e6c9072fe6735f30871d2738838478aad8c3ca315"
+      },
+      "before.json": {
+        "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/before.json",
+        "sha256": "f9bf6b2d66803064a7f88d77cc9ae05d86d07eac49d736eb539df6177a330b32"
+      },
+      "after.json": {
+        "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/after.json",
+        "sha256": "f9bf6b2d66803064a7f88d77cc9ae05d86d07eac49d736eb539df6177a330b32"
+      },
+      "running.json": {
+        "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/running.json",
+        "sha256": "d52bc1b0181c5dccd24b63c5f2fafd562ffdf4145153f8b6c5f203621dab1de2"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/launch.json",
+        "sha256": "f908444567a7bb3ebfbba2f84e29a1236bbf6faf30c43c6c68e8b1656ec42e33"
+      },
+      "prior-images.json": {
+        "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/prior-images.json",
+        "sha256": "1aac0b8e38396574cef4f053789ab0170c6f1a3730ee9271085d693705e206e3"
+      },
+      "root-pre-assignment.json": {
+        "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/root-pre-assignment.json",
+        "sha256": "7a059c6c0ca2df354d3b0831425527398ff5fc90e1afdd28548aaef37de50cb0"
+      },
+      "root-post-assignment.json": {
+        "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/root-post-assignment.json",
+        "sha256": "311a1d15f4cfa6a112d611b7156b3a3986a5adcc557ed8f456fb06d8a7cfe952"
+      },
+      "compile-list.stdout": {
+        "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/compile-list.stdout",
+        "sha256": "9d82ed4213af6b89b62b8c94db28f112a1fe446b1a9a552f11e913fc4503df8e"
+      },
+      "compile-list.stderr": {
+        "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/compile-list.stderr",
+        "sha256": "11d98aeeb1887127f0e324f1fd49a6e079b71267712dbfdd81589a81ba700e0c"
+      },
+      "compile-list-command.json": {
+        "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/compile-list-command.json",
+        "sha256": "a291ee5d351ccb283e53ba5f77eed25ff041e7d4338cbd38c89d1a4bf8041bc2"
+      },
+      "linked-image.json": {
+        "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/linked-image.json",
+        "sha256": "fbbdee3630f4a9ce746a7c6e3b0f1ed735759bc2d827c2927ba47277cfcde546"
+      },
+      "samples.jsonl": {
+        "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/samples.jsonl",
+        "sha256": "2775da49655abd5a909ad12919714fe88fde8fa3efd54e83660ba9562aaa4483"
+      },
+      "compile-scheduling.jsonl": {
+        "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/compile-scheduling.jsonl",
+        "sha256": "e15a2b5aa85a5e0d8b209b0c8bf021822cf175dbcfc8ae9cfaaf22960d1a0a82"
+      },
+      "drain.json": {
+        "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/drain.json",
+        "sha256": "7b7f39ea14fcfce5148964585ff18df9917717b59ecc2c5c8b71c15b783ced61"
+      }
+    },
+    "limits": [
+      "Source compilation only. Original wrapper status and Job drain evidence are preserved.",
+      "No runtime, host-keychain proof, slot release or physical Windows x64 proof in this receipt."
+    ]
   }
 }
