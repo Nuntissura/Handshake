@@ -708,12 +708,29 @@ async fn create_reserved_recipient_secret(
     if recipient_vault_secret(vault)?.is_some() {
         return Err(MemberRecipientCredentialError::UnboundVaultEntry);
     }
+    let (secret_hex, verifier_hex) = generate_recipient_secret()?;
+    let readback = write_reserved_recipient_secret(storage, vault, secret_hex, &verifier_hex).await?;
+    Ok((readback, verifier_hex))
+}
+
+#[cfg(feature = "os-keychain")]
+fn generate_recipient_secret() -> Result<(Zeroizing<String>, String), MemberRecipientCredentialError> {
     let mut raw = Zeroizing::new([0_u8; 32]);
     getrandom::getrandom(&mut raw[..]).map_err(|_| MemberRecipientCredentialError::Entropy)?;
     let secret_hex = Zeroizing::new(hex::encode(&raw[..]));
     let verifier_hex = recipient_credential_verifier(secret_hex.as_str())?;
+    Ok((secret_hex, verifier_hex))
+}
+
+#[cfg(feature = "os-keychain")]
+async fn write_reserved_recipient_secret(
+    storage: &SurrealStorage,
+    vault: &OsKeychainSecretsVault,
+    secret_hex: Zeroizing<String>,
+    verifier_hex: &str,
+) -> Result<Zeroizing<String>, MemberRecipientCredentialError> {
     let expected = RecipientProvisionState::Reserved;
-    match storage.member_recipient_provision_mark_write_started(&expected, &verifier_hex).await? {
+    match storage.member_recipient_provision_mark_write_started(&expected, verifier_hex).await? {
         RecipientProvisionState::WriteStarted { verifier_hex: actual }
             if actual == verifier_hex => {}
         _ => return Err(MemberRecipientCredentialError::CanonicalStateMismatch),
@@ -729,8 +746,8 @@ async fn create_reserved_recipient_secret(
     if difference != 0 || readback_verifier != verifier_hex {
         return Err(MemberRecipientCredentialError::VaultReadbackMismatch);
     }
-    bind_recipient_credential(storage, &verifier_hex).await?;
-    Ok((readback, verifier_hex))
+    bind_recipient_credential(storage, verifier_hex).await?;
+    Ok(readback)
 }
 
 #[cfg(feature = "os-keychain")]
@@ -785,4 +802,61 @@ pub(crate) async fn load_member_enrollment_recipient_credential(
     _storage: &SurrealStorage,
 ) -> Result<Arc<MemberEnrollmentRecipientCredential>, MemberRecipientCredentialError> {
     Err(MemberRecipientCredentialError::KeychainUnavailable)
+}
+
+#[cfg(all(test, feature = "os-keychain"))]
+pub(crate) struct TestMemberRecipientVaultCustody {
+    storage: SurrealStorage,
+    verifier: Option<String>,
+}
+
+#[cfg(all(test, feature = "os-keychain"))]
+impl TestMemberRecipientVaultCustody {
+    pub(crate) fn new(storage: &SurrealStorage) -> Self {
+        Self { storage: storage.clone(), verifier: None }
+    }
+
+    pub(crate) async fn provision(&mut self) -> Result<Arc<MemberEnrollmentRecipientCredential>, MemberRecipientCredentialError> {
+        let (vault, purpose_lock) = recipient_credential_vault(&self.storage)?;
+        if self.verifier.is_some()
+            || !matches!(self.storage.member_recipient_provision_observe().await?, RecipientProvisionState::Absent)
+            || recipient_vault_secret(&vault)?.is_some()
+        {
+            return Err(MemberRecipientCredentialError::CanonicalStateMismatch);
+        }
+        let (secret_hex, verifier_hex) = generate_recipient_secret()?;
+        self.verifier = Some(verifier_hex.clone());
+        if !matches!(self.storage.member_recipient_provision_reserve().await?, RecipientProvisionState::Reserved) {
+            return Err(MemberRecipientCredentialError::CanonicalStateMismatch);
+        }
+        let readback = write_reserved_recipient_secret(&self.storage, &vault, secret_hex, &verifier_hex).await?;
+        Ok(Arc::new(MemberEnrollmentRecipientCredential {
+            secret_hex: readback, verifier_hex, _purpose_lock: purpose_lock,
+        }))
+    }
+
+    pub(crate) async fn retire(&self) -> Result<(), MemberRecipientCredentialError> {
+        let (vault, _purpose_lock) = recipient_credential_vault(&self.storage)?;
+        let state = self.storage.member_recipient_provision_observe().await?;
+        let stored = recipient_vault_secret(&vault)?;
+        match (self.verifier.as_deref(), state, stored) {
+            (_, RecipientProvisionState::Absent, None)
+            | (Some(_), RecipientProvisionState::Reserved, None) => {}
+            (Some(expected), RecipientProvisionState::WriteStarted { verifier_hex }
+                | RecipientProvisionState::Ready { verifier_hex }, secret) if verifier_hex == expected => {
+                if let Some(secret) = secret {
+                    if recipient_credential_verifier(secret.as_str())? != expected {
+                        return Err(MemberRecipientCredentialError::VerifierMismatch);
+                    }
+                    drop(secret);
+                    vault.delete(MEMBER_ENROLLMENT_RECIPIENT_VAULT_REF)?;
+                }
+            }
+            _ => return Err(MemberRecipientCredentialError::CanonicalStateMismatch),
+        }
+        if recipient_vault_secret(&vault)?.is_some() {
+            return Err(MemberRecipientCredentialError::VaultReadbackMismatch);
+        }
+        Ok(())
+    }
 }

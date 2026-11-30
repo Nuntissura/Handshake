@@ -1,4 +1,7 @@
 use super::*;
+use crate::model_runtime::cloud::member_enrollment::{CustodyObservation, InvitationLifecycle, Ticket};
+use crate::model_runtime::cloud::secrets_vault::TestMemberRecipientVaultCustody;
+use std::sync::Mutex;
 use axum::{body::{to_bytes, Body}, http::{Request, StatusCode}, Router};
 use crate::api::MountedRequestExt;
 use crate::api::workspace_activation_readiness::{MountedApi, MountedApiState};
@@ -20,6 +23,7 @@ use uuid::Uuid;
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 type Case<'a> = Pin<Box<dyn Future<Output = TestResult> + 'a>>;
 const BOUND: Duration = Duration::from_secs(30);
+const PRODUCER_OWNER_PASSWORD: &str = "isolated producer authority password without egress";
 
 // Core LIB execution must be isolated from every other native-binding environment mutator.
 struct Fixture {
@@ -47,6 +51,229 @@ struct Fixture {
     activation_unsettled: bool,
     producer_run: Option<ProducerRunRecovery>,
     artifact_case: Option<registry_extraction_tests::ArtifactCaseState>,
+    member_permit: Option<MemberPermitCase>,
+    member_permit_failure: Option<&'static str>,
+}
+
+
+struct OwnedTestInvitation {
+    vault: OsKeychainSecretsVault,
+    reference: String,
+}
+
+impl OwnedTestInvitation {
+    fn require_absent(&self) -> TestResult {
+        match self.vault.get(&self.reference) {
+            Err(SecretsVaultError::NoSecretForLane(key)) if key == self.reference => Ok(()),
+            _ => Err("row 8 invitation-vault absence is unverified".into()),
+        }
+    }
+
+    async fn retire(&self, storage: &SurrealStorage, ticket: Option<&Ticket>) -> TestResult {
+        let secret = match self.vault.get(&self.reference) {
+            Err(SecretsVaultError::NoSecretForLane(key)) if key == self.reference => return Ok(()),
+            Ok(secret) => secret,
+            Err(_) => return Err("row 8 invitation-vault readback is unverified".into()),
+        };
+        let ticket = ticket.ok_or("row 8 invitation credential has no retained writer")?;
+        let original = ticket.original();
+        let CustodyObservation::Completed(completed) = ticket.drain().await.observation else {
+            return Err("row 8 invitation credential writer is unverified".into());
+        };
+        let descriptor = completed.descriptor();
+        if original.intent.vault_namespace != self.vault.service_namespace()
+            || original.intent.vault_reference != self.reference
+            || original.intent.operation_id != descriptor.operation_id()
+        {
+            return Err("row 8 retained invitation identity differs".into());
+        }
+        let expected = MemberEnrollmentBindings::original(&enrollment::prepare_enrollment_plan(descriptor))
+            .map_err(|_| "row 8 invitation binding is unverified")?;
+        let response = storage.test_admin_query_bound(
+            "SELECT * FROM member_enrollments WHERE id = $original LIMIT 2;".into(),
+            MemberRecipientOriginalBinding { original: expected.enrollment.clone() },
+        ).await.map_err(|_| "row 8 durable invitation query failed")?;
+        let rows: Vec<MemberVaultStageRow> = super::super::decode_query_values(response, 0)
+            .map_err(|_| "row 8 durable invitation projection failed")?;
+        let [row] = rows.as_slice() else {
+            return Err("row 8 durable invitation was not unique".into());
+        };
+        if row.vault_namespace != original.intent.vault_namespace || row.vault_reference != self.reference {
+            return Err("row 8 durable invitation key identity differs".into());
+        }
+        let row = row.require_bound_original(descriptor, &expected)
+            .map_err(|_| "row 8 durable original descriptor differs")?;
+        let projection = recipient_crypto::OriginalInvitationRow {
+            operation_id: descriptor.operation_id(),
+            descriptor_hex: &row.descriptor_hex,
+            descriptor_sha256: &row.descriptor_sha256,
+            account_id: descriptor.staged().account_id(),
+            principal_id: descriptor.staged().principal_id(),
+            access_space_id: descriptor.staged().access_space_id(),
+            account_name: &row.account_name,
+            token_digest_hex: &row.token_digest,
+            purpose: &row.purpose,
+            issued_at: enrollment_time(&row.issued_at).map_err(|_| "row 8 invitation date is unverified")?,
+            expires_at: enrollment_time(&row.expires_at).map_err(|_| "row 8 invitation expiry is unverified")?,
+            status: &row.status,
+        };
+        let binding = recipient_crypto::bind_original(descriptor, &projection, &self.reference)
+            .map_err(|_| "row 8 original invitation binding is unverified")?;
+        recipient_crypto::verify_presented(&binding, secret.as_str(), &row.purpose, descriptor.operation_id())
+            .map_err(|_| "row 8 invitation-vault material differs from the original")?;
+        drop(secret);
+        self.vault.delete(&self.reference)
+            .map_err(|_| "row 8 owned invitation-vault retirement failed")?;
+        self.require_absent()
+    }
+}
+
+#[derive(Clone, Copy)]
+enum MemberPermitInstallerOutcome {
+    AwaitingReturn,
+    Acknowledged,
+    ReturnedError,
+}
+
+#[derive(Clone)]
+struct MemberPermitSubmission {
+    binding: MemberRecipientPermitBinding,
+    outcome: MemberPermitInstallerOutcome,
+}
+
+struct MemberPermitCase {
+    invitations: InvitationLifecycle,
+    invitation_vault: Option<OwnedTestInvitation>,
+    ticket: Option<Ticket>,
+    delivery: Option<Arc<MemberInvitationDeliveryFrame>>,
+    recipient_vault: Option<TestMemberRecipientVaultCustody>,
+    installation: Arc<Mutex<Option<MemberPermitSubmission>>>,
+}
+
+impl MemberPermitCase {
+    fn new() -> Self {
+        Self {
+            invitations: InvitationLifecycle::new(),
+            invitation_vault: None,
+            ticket: None,
+            delivery: None,
+            recipient_vault: None,
+            installation: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    async fn cleanup(&self, storage: &SurrealStorage) -> TestResult<Option<&'static str>> {
+        let (invitation_settled, delivery_join_failed, login, exchange) = tokio::join!(
+            self.invitations.drain(),
+            async {
+                match &self.delivery {
+                    Some(delivery) => delivery.drain_worker().await.is_err(),
+                    None => false,
+                }
+            },
+            storage.drain_member_password_login_operations(),
+            storage.drain_member_session_exchange_operations(),
+        );
+        if !invitation_settled || login.is_err() || exchange.is_err() {
+            return Err("row 8 original work remains unsettled; retain the owned fixture".into());
+        }
+        let submission = self.installation.lock().unwrap_or_else(|error| error.into_inner()).clone();
+        if let Some(submission) = submission {
+            let readback = read_member_permits(storage, submission.binding.a_auth.clone(), submission.binding.permit.clone()).await;
+            let reconciled = match &readback {
+                Ok(rows) => matches!(rows.as_slice(), [row] if permit_matches(row, &submission.binding)),
+                Err(_) => false,
+            };
+            if !reconciled {
+                return match submission.outcome {
+                    MemberPermitInstallerOutcome::AwaitingReturn => Err(
+                        "row 8 interrupted installer settlement is unverified; retain the owned fixture".into(),
+                    ),
+                    MemberPermitInstallerOutcome::Acknowledged => Ok(Some(
+                        "row 8 acknowledged permit could not be canonically verified; store preserved",
+                    )),
+                    MemberPermitInstallerOutcome::ReturnedError => Ok(Some(
+                        "row 8 failed installer could not be canonically reconciled; store preserved",
+                    )),
+                };
+            }
+        }
+        if let Some(vault) = &self.recipient_vault {
+            if vault.retire().await.is_err() {
+                return Ok(Some("row 8 recipient-vault retirement is unverified; store preserved"));
+            }
+        }
+        if let Some(vault) = &self.invitation_vault {
+            if vault.retire(storage, self.ticket.as_ref()).await.is_err() {
+                return Ok(Some("row 8 invitation-vault retirement is unverified; store preserved"));
+            }
+        }
+        Ok(delivery_join_failed.then_some("row 8 invitation delivery worker failed; store preserved"))
+    }
+}
+
+#[derive(surrealdb::types::SurrealValue)]
+struct MemberPermitReadback {
+    id: RecordId,
+    attempt: String,
+    key_id: String,
+    a_auth: RecordId,
+    a_jti: String,
+    state: String,
+    phc: String,
+    prior_revision: i64,
+    original: RecipientObject,
+    account_before: RecipientObject,
+    principal_before: RecipientObject,
+    space_before: RecipientObject,
+}
+
+impl MemberPermitReadback {
+    fn matches_identity(&self, binding: &MemberRecipientPermitBinding) -> bool {
+        self.id == binding.permit && self.attempt == binding.attempt
+            && self.key_id == binding.key_id && self.a_auth == binding.a_auth && self.a_jti == binding.a_jti
+            && self.state == "prepared" && self.phc == binding.phc && self.prior_revision == binding.prior_revision
+    }
+}
+
+fn permit_matches(row: &RecipientObject, binding: &MemberRecipientPermitBinding) -> bool {
+    let Ok(row) = member_recipient_decode::<MemberPermitReadback>(row.clone()) else { return false; };
+    row.matches_identity(binding) && row.original == binding.original && row.account_before == binding.account_before
+        && row.principal_before == binding.principal_before && row.space_before == binding.space_before
+}
+
+#[derive(surrealdb::types::SurrealValue)]
+struct MemberPermitSelector {
+    original: RecordId,
+    permit: RecordId,
+}
+
+async fn read_member_permits(storage: &SurrealStorage, original: RecordId, permit: RecordId) -> TestResult<Vec<RecipientObject>> {
+    let response = storage.test_admin_query_bound(
+        "SELECT id, attempt, key_id, a_auth, a_jti, state, phc, prior_revision,
+                original, account_before, principal_before, space_before
+         FROM member_enrollment_redemption_permits WHERE a_auth = $original OR id = $permit LIMIT 2;".into(),
+        MemberPermitSelector { original, permit },
+    ).await.map_err(|_| "row 8 durable permit query failed")?;
+    super::super::decode_query_values(response, 0)
+        .map_err(|_| "row 8 durable permit projection failed".into())
+}
+
+#[derive(surrealdb::types::SurrealValue)]
+struct OwnerConfirmationSelector {
+    receipt_key: String,
+}
+
+#[derive(surrealdb::types::SurrealValue)]
+struct OwnerConfirmationReceipt {
+    source_component: String,
+    event_type: String,
+    aggregate_id: String,
+    phase: String,
+    result: String,
+    operation_id: String,
+    first_workspace_operation_id: String,
+    administration_resource_id: String,
 }
 
 type ProducerRunInvocation = Pin<Box<dyn Future<Output = ProducerRunCompletion>>>;
@@ -89,6 +316,7 @@ impl Fixture {
             settlement: None, revocation: None, revocation_uncertain: false,
             prepared_latch: None, original_operation: None,
             activation_unsettled: false, producer_run: None, artifact_case: None,
+            member_permit: None, member_permit_failure: None,
         })
     }
 
@@ -102,7 +330,7 @@ impl Fixture {
         self.binding_installed = true;
         let credentials = json!({
             "account_name": "isolated producer authority operator",
-            "password": "isolated producer authority password without egress",
+            "password": PRODUCER_OWNER_PASSWORD,
         });
         let (status, setup) = self.http("POST", "/authority/setup", None, credentials.clone()).await?;
         assert_eq!(status, StatusCode::OK, "{setup}");
@@ -152,7 +380,7 @@ impl Fixture {
     async fn another_durable_session(&mut self) -> TestResult<String> {
         let (status, credential) = self.http("POST", "/authority/login", None, json!({
             "account_name": "isolated producer authority operator",
-            "password": "isolated producer authority password without egress",
+            "password": PRODUCER_OWNER_PASSWORD,
         })).await?;
         assert_eq!(status, StatusCode::OK, "{credential}");
         self.session_exchange_uncertain = true;
@@ -169,6 +397,65 @@ impl Fixture {
         self.bootstrap.surreal.authenticate_local_session(&token, &self.channel_hash()).await?;
         Ok(token)
     }
+
+    async fn member_enrollment_issuer(&mut self, workspace: &str) -> TestResult<(String, RoleAuthorityAuthInput)> {
+        let confirmation = Uuid::now_v7();
+        let (status, credential) = self.http(
+            "POST", "/authority/member-enrollment-administrator/confirmation", Some(self.token()),
+            json!({
+                "operation_id": confirmation,
+                "first_workspace_operation_id": workspace,
+                "parent_workspace_external_id": workspace,
+                "lifetime": {"mode": "no_expiry"},
+                "password": PRODUCER_OWNER_PASSWORD,
+            }),
+        ).await.map_err(|_| "row 8 Owner confirmation request failed")?;
+        assert_eq!(status, StatusCode::OK, "row 8 Owner confirmation failed");
+
+        let session_input = json!({
+            "account_id": field(&credential, "account_id")?,
+            "principal_id": field(&credential, "principal_id")?,
+            "access_space_id": field(&credential, "access_space_id")?,
+            "authentication_token": field(&credential, "token")?,
+        });
+        drop(credential);
+        self.session_exchange_uncertain = true;
+        let (status, issued) = self.http("POST", "/authority/session", None, session_input)
+            .await.map_err(|_| "row 8 administrator exchange request failed")?;
+        assert_eq!(status, StatusCode::OK, "row 8 administrator exchange failed");
+        let token = field(&issued, "session_token")?.to_owned();
+        let session_id = field(&issued, "session_id")?.to_owned();
+        self.extra_sessions.push((token.clone(), session_id));
+        self.session_exchange_uncertain = false;
+        drop(issued);
+
+
+        let response = self.bootstrap.surreal.test_admin_query_bound(
+            "SELECT source_component, event_type, aggregate_id,
+                    payload.phase AS phase, payload.result AS result,
+                    payload.operation_id AS operation_id,
+                    payload.first_workspace_operation_id AS first_workspace_operation_id,
+                    payload.administration_resource_id AS administration_resource_id
+             FROM kernel_event_ledger WHERE idempotency_key = $receipt_key LIMIT 2;".into(),
+            OwnerConfirmationSelector { receipt_key: format!("first-owner-confirmation:{confirmation}") },
+        ).await.map_err(|_| "row 8 canonical Owner confirmation query failed")?;
+        let events: Vec<OwnerConfirmationReceipt> = super::super::decode_query_values(response, 0)
+            .map_err(|_| "row 8 canonical Owner confirmation projection failed")?;
+        let [event] = events.as_slice() else {
+            return Err("row 8 canonical Owner confirmation was not unique".into());
+        };
+        let owner_account = field(self.session.as_ref().unwrap(), "account_id")?;
+        assert!(event.source_component == "local_account_authority"
+            && event.event_type == "LOCAL_ACCOUNT_SETUP"
+            && event.aggregate_id == owner_account
+            && event.phase == "confirmation"
+            && event.result == "allow"
+            && event.operation_id == confirmation.to_string()
+            && event.first_workspace_operation_id == workspace,
+            "row 8 canonical confirmation does not identify the original successful Owner operation");
+        Ok((event.administration_resource_id.clone(), RoleAuthorityAuthInput::new(token, self.channel_hash())))
+    }
+
     async fn observe(&self, operation: Uuid) -> TestResult<(StatusCode, Value)> {
         self.http("GET", &format!("/authority/workspaces/{}/activation/{operation}",
             self.workspace.as_ref().unwrap()), Some(self.token()), Value::Null).await
@@ -423,6 +710,10 @@ impl Fixture {
     }
 
     async fn cleanup(&mut self) -> TestResult {
+        if let Some(member_permit) = &self.member_permit {
+            self.member_permit_failure = member_permit.cleanup(&self.bootstrap.surreal).await?;
+            self.member_permit = None;
+        }
         if let Some(latch) = &self.prepared_latch { latch.release(); }
         if let Some(settlement) = self.settlement.as_mut() {
             let result = settlement.await;
@@ -490,6 +781,15 @@ impl Fixture {
             }
             self.binding_installed = false;
         }
+        if self.member_permit_failure.is_some() {
+            match self.backend.take() {
+                Some(backend) => backend.close_and_preserve().await
+                    .map_err(|_| "row 8 preserved store shutdown is unverified")?,
+                None => self.bootstrap.surreal.shutdown().await
+                    .map_err(|_| "row 8 preserved store shutdown is unverified")?,
+            }
+            return Ok(());
+        }
         let backend = self.backend.as_ref().unwrap();
         // The canonical helper owns only another reference to the SAME storage.
         // Preserve the complete original backend/frame even if close/removal fails.
@@ -545,9 +845,16 @@ fn run_case(body: impl for<'a> FnOnce(&'a mut Fixture) -> Case<'a>) -> TestResul
         owner.fixture.authenticate().await?;
         body(&mut owner.fixture).await
     }).catch_unwind());
+    if owner.fixture.member_permit.is_some() && !matches!(&result, Ok(Ok(()))) {
+        eprintln!("row 8 proof body failed; original fixture remains under owned teardown");
+    }
     owner.finalize();
+    let member_permit_failure = owner.fixture.member_permit_failure;
+    if let Some(failure) = member_permit_failure {
+        eprintln!("{failure}");
+    }
     match result {
-        Ok(result) => result,
+        Ok(result) => result.and_then(|()| member_permit_failure.map_or(Ok(()), |failure| Err(failure.into()))),
         Err(payload) => std::panic::resume_unwind(payload),
     }
 }
@@ -986,6 +1293,108 @@ fn workspace_activation_observation_http_preserves_original_uuid_prepared_unknow
         assert_eq!(historical.original_envelope, publication_witness.original_envelope);
         assert_eq!(historical.actual_runtime, publication_witness.actual_runtime);
         assert_eq!(canonical_applied, fixture.canonical(operation).await?, "entire canonical envelope/result/witness survives reopen");
+        Ok(())
+    }))
+}
+
+#[test]
+fn member_redemption_permit_preserves_four_nested_objects() -> TestResult {
+    run_case(|fixture| Box::pin(async move {
+        fixture.member_permit = Some(MemberPermitCase::new());
+        let storage = fixture.bootstrap.surreal.clone();
+        let registry = fixture.bootstrap.capability_registry.clone();
+        let workspace = fixture.workspace.as_ref().unwrap().clone();
+        let (administrator_resource, issuer) = fixture.member_enrollment_issuer(&workspace).await?;
+        let case = fixture.member_permit.as_mut().unwrap();
+        case.recipient_vault = Some(TestMemberRecipientVaultCustody::new(&storage));
+        let credential = case.recipient_vault.as_mut().unwrap().provision()
+            .await.map_err(|_| "row 8 recipient credential provisioning failed")?;
+
+        let operation = Uuid::now_v7();
+        let seed = MemberInvitationIssueSeed::new(&storage, MemberInvitationIssueSelectors {
+            operation_id: operation,
+            account_name: "isolated row 8 enrollment recipient".into(),
+            workspace_id: workspace,
+            administrator_resource,
+        }, issuer.clone()).map_err(|_| "row 8 issue seed failed")?;
+        let captured = storage.capture_member_invitation_submission(seed, registry.clone())
+            .await.map_err(|_| "row 8 authenticated invitation capture failed")?;
+        let original = captured.original().clone();
+        let deadline = original.original_deadline;
+        let vault = OwnedTestInvitation {
+            vault: OsKeychainSecretsVault::new(original.intent.vault_namespace.clone()),
+            reference: original.intent.vault_reference.clone(),
+        };
+        vault.require_absent()?;
+        case.invitation_vault = Some(vault);
+        let ticket = storage.admit_original_member_invitation(
+            &case.invitations, registry.clone(), issuer.clone(), original, PRODUCER_OWNER_PASSWORD.into(),
+        ).await.map_err(|_| "row 8 authenticated invitation admission failed")?;
+        case.ticket = Some(ticket);
+        let drained = case.ticket.as_ref().unwrap().drain().await;
+        let CustodyObservation::Completed(completed) = drained.observation else {
+            return Err("row 8 original invitation completion is unverified".into());
+        };
+        assert!(completed.descriptor().operation_id() == operation && completed.worker_finished_at() <= deadline,
+            "row 8 original invitation completion differs");
+
+        case.delivery = Some(MemberInvitationDeliveryFrame::start(&storage, registry, issuer, operation, deadline)
+            .map_err(|_| "row 8 invitation delivery admission failed")?);
+        let delivery = case.delivery.as_ref().unwrap().deliver().await
+            .map_err(|_| "row 8 original invitation delivery failed")?;
+        assert!(delivery.descriptor() == completed.descriptor(), "row 8 delivered descriptor differs");
+        let attempt = Uuid::now_v7();
+        let prepared = storage.prepare_member_recipient_redemption(
+            credential, attempt, delivery.descriptor().clone(),
+            zeroize::Zeroizing::new(delivery.recipient_token().to_owned()),
+            format!("isolated-member-{}", Uuid::now_v7()), deadline.into_std(),
+        ).await.map_err(|_| "row 8 genuine recipient preparation failed")?;
+        drop(delivery);
+        let original = prepared.original.enrollment.clone();
+        let permit = RecordId::new("member_enrollment_redemption_permits", attempt.to_string());
+        assert!(read_member_permits(&storage, original.clone(), permit.clone()).await?.is_empty(),
+            "row 8 permit existed before the authenticated installer");
+
+        let installation = case.installation.clone();
+        let worker_storage = storage.clone();
+        let binding = storage.with_lease(move |client| Box::pin(async move {
+            let result = async {
+                let recipient = (*client).clone();
+                let installer = (*client).clone();
+                let identity = worker_storage.member_recipient_signin(
+                    &recipient, &prepared.credential, &prepared.original.enrollment,
+                    "member_enrollment_recipient",
+                ).await?;
+                let binding = prepared.permit_binding(&identity)?;
+                *installation.lock().unwrap_or_else(|error| error.into_inner()) = Some(MemberPermitSubmission {
+                    binding: binding.clone(),
+                    outcome: MemberPermitInstallerOutcome::AwaitingReturn,
+                });
+                let outcome = worker_storage.install_member_recipient_permit(&installer, &prepared, &binding).await;
+                installation.lock().unwrap_or_else(|error| error.into_inner()).as_mut().unwrap().outcome =
+                    if outcome.is_ok() {
+                        MemberPermitInstallerOutcome::Acknowledged
+                    } else {
+                        MemberPermitInstallerOutcome::ReturnedError
+                    };
+                outcome.map(|()| binding)
+            }.await;
+            Ok(result)
+        })).await.map_err(|_| "row 8 original installer lease failed")?
+            .map_err(|_| "row 8 authenticated permit installation failed")?;
+        let rows = read_member_permits(&storage, original.clone(), permit).await?;
+        let [row] = rows.as_slice() else {
+            return Err("row 8 durable permit was not unique".into());
+        };
+        let row: MemberPermitReadback = member_recipient_decode(row.clone())
+            .map_err(|_| "row 8 prepared permit did not have its typed fields")?;
+        assert!(row.matches_identity(&binding) && row.attempt == attempt.to_string()
+            && row.a_auth == original, "row 8 durable permit identity differs");
+        assert!(row.original == binding.original, "row 8 original nested enrollment differs");
+        assert!(row.account_before == binding.account_before, "row 8 nested account differs");
+        assert!(row.principal_before == binding.principal_before, "row 8 nested principal differs");
+        assert!(row.space_before == binding.space_before, "row 8 nested access space differs");
+        case.installation.lock().unwrap_or_else(|error| error.into_inner()).take();
         Ok(())
     }))
 }
