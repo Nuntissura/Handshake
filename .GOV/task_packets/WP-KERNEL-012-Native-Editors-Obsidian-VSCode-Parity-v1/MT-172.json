@@ -25800,5 +25800,39 @@
     "unique_wait_file": ".build-slot-wait-mt172-r172-21-row2-job-admission-x64-link-02",
     "drain_grace_seconds": 90,
     "resource_stop_scope": "Record limit or survivor and retain custody for separate host procedure"
+  },
+  "r172_21_row2_phase02_preflight_commit_headroom_20261130": {
+    "status": "ROW2_PHASE02_NO_LAUNCH_INSUFFICIENT_HOST_COMMIT_HEADROOM",
+    "basis": [
+      "#/r172_21_row2_job_admission_x64_link_phase02_admission_20261130",
+      "#/r172_21_row2_owned_nextest_retired_slot_released_20261130"
+    ],
+    "candidate": "227a1c3b8c4f55d18332a4544adc1bf03545b22e",
+    "admission_commit": "84ae393ede2c4fcabd7ff383b1445b2ba6ee1169",
+    "preflight": {
+      "argv": [
+        "python",
+        "-I",
+        "-B",
+        "link-row2-job-admission.py",
+        "--check-published",
+        "227a1c3b8c4f55d18332a4544adc1bf03545b22e"
+      ],
+      "exit": 1,
+      "diagnostic": "Canonical warm build resource limits do not admit this link",
+      "slot_acquired": false,
+      "cargo_invocations": 0,
+      "runtime_cases": 0
+    },
+    "independent_resource_readback": {
+      "source": "Pinned profile space scan and Windows GetPerformanceInfo, with separate CIM corroboration for commit headroom.",
+      "target_bytes": 197678793438,
+      "target_limit_bytes": 209000000000,
+      "free_disk_bytes": 62052343808,
+      "minimum_free_disk_bytes": 15000000000,
+      "commit_free_bytes": 29828083712,
+      "minimum_entry_commit_free_bytes": 34000000000
+    },
+    "condition_to_resume": "Recheck read-only capacity. Execute the same still-published phase only after entry commit headroom reaches the unchanged 34,000,000,000-byte requirement, all other pins and resources still match, and the exact preflight passes. No test, weaker proof or host mutation admitted."
   }
 }
