@@ -26576,5 +26576,32 @@
     "unique_wait_file": ".build-slot-wait-mt172-r172-21-row8-member-permit-x64-lib-link-01",
     "drain_grace_seconds": 90,
     "resource_stop_scope": "Record limit or survivor and retain custody for separate host procedure"
+  },
+  "r172_21_row8_member_permit_x64_lib_link_phase01_preflight_ref_drift_20261130": {
+    "status": "R172_21_ROW8_PHASE01_PASSIVE_PREFLIGHT_REFUSED_NO_BUILD",
+    "basis": "#/r172_21_row8_member_permit_x64_lib_link_admission_20261130",
+    "phase": "MT-172/r172-21-row8-member-permit-x64-lib-link-01",
+    "published_admission_commit": "b428016910f0195cb847e20e991be6ace91bc28f",
+    "candidate": {
+      "commit": "01cac864a82c2f71f9774e4d124da716032072a1",
+      "tree": "3e1246b00585542b84dfd563097bf33047f6867b"
+    },
+    "launcher_sha256": "3fdfbb69cd23046408b8f4bcfd04b91636e3763ca10887e1488205f1bc123850",
+    "admission_record_sha256": "478cd09856a6473972f5620600bd15802904bd0fadeb9b861afe2635d61a096c",
+    "observed": {
+      "mode": "--check-published 01cac864a82c2f71f9774e4d124da716032072a1",
+      "exit": 1,
+      "error": "Local and published exact Core libtest link admission differ",
+      "failure_site": "link-row8-member-permit.py:630 verify_admission",
+      "local_direct_and_disk_json_equal": true,
+      "sole_worktree_inventory_delta": "Kernel worktree HEAD advanced from 5ccc1f00e59c735cc89bc999303ba150346fbfb3 to b428016910f0195cb847e20e991be6ace91bc28f at admission publication",
+      "phase_remained_sterile": true,
+      "slot_or_waiter_count": 0,
+      "owned_compile_process_created": false,
+      "cargo_invocations": 0,
+      "runtime_cases": 0
+    },
+    "decision": "Keep phase01 unchanged. Correct only the exact canonical kernel worktree HEAD field in the new phase02 snapshot comparison to avoid a publication self-reference. Preserve paths, branches, nonkernel heads, direct published authority, exact product commit and all custody/resource gates.",
+    "phase02_admission": "SEPARATE_FROZEN_REVIEW_AND_PUBLICATION_REQUIRED"
   }
 }
