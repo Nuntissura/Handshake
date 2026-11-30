@@ -24817,5 +24817,119 @@
       "No process outside this exact retained object is included. Confirm that compilers, the original runner, and waiters are absent."
     ],
     "closure": "Independently confirm terminal signal and exit on the exact retained object and zero new owned processes. Release only the original owner marker and empty slot, then publish separate recovery evidence before any replay. The raw wrapper remains incomplete."
+  },
+  "r172_20_mounted_workspace_crdt_x64_link_verified_20261130": {
+    "status": "R172_20_CURRENT_X64_MOUNTED_WORKSPACE_LINK_VERIFIED_AFTER_EXACT_LATE_DRAIN",
+    "basis": [
+      "#/r172_20_mounted_workspace_crdt_x64_link_admission_20261130",
+      "#/r172_20_mounted_workspace_exact_owned_helper_retirement_scope_20261130"
+    ],
+    "product": {
+      "commit": "630772937674dff0e5c29e2f4df454ea277f002c",
+      "tree": "a16c7e85fe3d3bc9a92d6efa6449b496179db26a"
+    },
+    "binary": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\knowledge_crdt_lease_recovery_tests-e5269f3d3e3a9fde.exe",
+      "bytes": 204827648,
+      "sha256": "e3ec55533873b9a8ef4b930b4f7e2296b8aee053b2a449c88692c890a4870ff3",
+      "mtime_ns": 1796001867538344600,
+      "pe_machine": "0x8664",
+      "metadata": {
+        "binary-id": "handshake_core::knowledge_crdt_lease_recovery_tests",
+        "binary-name": "knowledge_crdt_lease_recovery_tests",
+        "kind": "test",
+        "build-platform": "target",
+        "package-id": "path+file:///C:/Projects/LLM%20Projects/handshake-desktop/wtc-WP-KERNEL-012/src/backend/handshake_core#0.1.0"
+      }
+    },
+    "eligible_for_exact_prebuilt_replay": true,
+    "scope": {
+      "target": "knowledge_crdt_lease_recovery_tests",
+      "host": "Windows ARM64",
+      "test_machine": "Windows x64",
+      "links": 1,
+      "runtime_cases": 0,
+      "exit_code": 0,
+      "elapsed_seconds": 2293.847,
+      "physical_x64_pending": true
+    },
+    "original_wrapper": {
+      "status": "INCOMPLETE",
+      "natural_drain": false,
+      "job": {
+        "total": 57,
+        "active": 1,
+        "terminated": 0
+      },
+      "preserved": true
+    },
+    "recovery": {
+      "mode": "exact_owned_helper_stop",
+      "initial_wait_seconds": 90.593,
+      "later_read_only_wait_seconds": 180.016,
+      "scope_key": "r172_20_mounted_workspace_exact_owned_helper_retirement_scope_20261130",
+      "terminal": {
+        "pid": 56148,
+        "creation_filetime": 134404754689140494,
+        "path": "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\vctip.exe",
+        "sha256": "be08fd6799ee1e8b70961a631408718350bc4261a87db9d26d9230ccd46a27bf",
+        "wait_result": "WAIT_OBJECT_0",
+        "terminal_utc": "2026-11-30T01:46:55.195932+00:00",
+        "exit_code": 125
+      },
+      "independently_verified_slot_release": {
+        "owner": "mt172-r172-20-mounted-workspace-link-01 2026-11-30T00:59:44.921097+00:00 runner_pid=37380",
+        "observed_utc": "2026-11-30T01:47:18.794905+00:00",
+        "slot_absent": true,
+        "compilers": [],
+        "remaining_owned_pids": [],
+        "waiters": []
+      },
+      "host_diagnostic_threads": 16,
+      "host_diagnostic_frames": 200
+    },
+    "proofs": {
+      "result.json": {
+        "path": "MT-172/r172-20-mounted-workspace-link-01/result.json",
+        "sha256": "4b1d38c9eedde4e2bf48ac3008c9be87ce868ceed3e5c595f25338225e75cbf0"
+      },
+      "compile-list.stdout": {
+        "path": "MT-172/r172-20-mounted-workspace-link-01/compile-list.stdout",
+        "sha256": "fac649e16806a34a96152e2735acf04e0a567fd3024c9441035ed93047613801"
+      },
+      "compile-list.stderr": {
+        "path": "MT-172/r172-20-mounted-workspace-link-01/compile-list.stderr",
+        "sha256": "1cdc570b77466c558b08b7b315ee1cb83b6689ce0956f0cf35194db12818b463"
+      },
+      "compile-list-command.json": {
+        "path": "MT-172/r172-20-mounted-workspace-link-01/compile-list-command.json",
+        "sha256": "26caea01406d511d79f1ac5cd7a2583567c160853290012754955f35634c5f45"
+      },
+      "late-owned-drain.json": {
+        "path": "MT-172/r172-20-mounted-workspace-link-01/late-owned-drain.json",
+        "sha256": "479772948a95ea81a57dd7062b58fef1a02f84c67fd79ebabbd3648b2a069314"
+      },
+      "drain.json": {
+        "path": "MT-172/r172-20-mounted-workspace-link-01/drain.json",
+        "sha256": "a1aacbc7ecd88b5430df88527f91886dde9699e5e8414bdaf4b60992d043c983"
+      },
+      "owned-vctip-diagnostics.json": {
+        "path": "MT-172/r172-20-mounted-workspace-link-01/owned-vctip-diagnostics.json",
+        "sha256": "8bf6d1c5c921f8757ec357724d4be41675faaad9ea4afff736b764994e66ed84"
+      },
+      "owned-vctip-stop-evidence.json": {
+        "path": "MT-172/r172-20-mounted-workspace-link-01/owned-vctip-stop-evidence.json",
+        "sha256": "d1915db516ffa691722ee589ed9739cfb91d2a9d7becf84bb5f1a98e0a2dd8a4"
+      },
+      "owned-vctip-terminal.jsonl": {
+        "path": "MT-172/r172-20-mounted-workspace-link-01/owned-vctip-terminal.jsonl",
+        "sha256": "2d94af51830d26913fccd4c3adb4f1216333cfe5cc423b375c77b98aaba36501"
+      },
+      "retained-vctip-observation.jsonl": {
+        "path": "MT-172/r172-20-mounted-workspace-link-01/retained-vctip-observation.jsonl",
+        "sha256": "76b8aea5238afdbfc7aca376f077f6dcc5ad6025bef14b3e3da0100ac8ede92e"
+      }
+    },
+    "decision": "Use the exact independently recovered Windows x64 executable for the single mounted same-workspace CRDT fixture, with zero Cargo. The original natural-drain-only runner cannot accept this link. Admit the separate reviewed exact recovered runner after its published proof readback."
   }
 }
