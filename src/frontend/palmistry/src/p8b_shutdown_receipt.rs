@@ -329,39 +329,48 @@ fn write_p8b_receipt_in_case(case: &Path, bytes: &[u8]) -> std::io::Result<()> {
     {
         return Err(ErrorKind::PermissionDenied.into());
     }
-    publish_receipt(&file, &directory)
+    // SAFETY: This is the staging handle opened with FILE_SYNCHRONOUS_IO_NONALERT
+    // and SYNCHRONIZE, so publication completes before its buffers are dropped.
+    unsafe { publish_receipt(&file) }
 }
 
-fn publish_receipt(file: &std::fs::File, directory: &std::fs::File) -> std::io::Result<()> {
+/// Requires the synchronous staging handle returned by the exclusive create.
+unsafe fn publish_receipt(file: &std::fs::File) -> std::io::Result<()> {
     use std::{
         io::{Error, ErrorKind},
         mem::{align_of, size_of},
         os::windows::io::AsRawHandle,
-        ptr::{addr_of_mut, copy_nonoverlapping, write},
+        ptr::{addr_of_mut, copy_nonoverlapping, null_mut, write},
     };
-    use windows_sys::Win32::Storage::FileSystem::{
-        FileRenameInfo, SetFileInformationByHandle, FILE_RENAME_INFO, FILE_RENAME_INFO_0,
+    use windows_sys::{
+        Wdk::Storage::FileSystem::{
+            FileRenameInformation, NtSetInformationFile, FILE_RENAME_INFORMATION,
+            FILE_RENAME_INFORMATION_0,
+        },
+        Win32::{
+            Foundation::{RtlNtStatusToDosError, STATUS_SUCCESS},
+            System::IO::IO_STATUS_BLOCK,
+        },
     };
 
-    const _: () = assert!(align_of::<FILE_RENAME_INFO>() <= align_of::<u64>());
+    const _: () = assert!(align_of::<FILE_RENAME_INFORMATION>() <= align_of::<u64>());
 
     let name: Vec<u16> = "palmistry-shutdown-event.txt".encode_utf16().collect();
     let name_bytes = name.len() * size_of::<u16>();
-    let buffer_bytes = size_of::<FILE_RENAME_INFO>() + name_bytes;
+    let buffer_bytes = size_of::<FILE_RENAME_INFORMATION>() + name_bytes;
     let name_bytes = u32::try_from(name_bytes).map_err(|_| ErrorKind::InvalidInput)?;
     let info_bytes = u32::try_from(buffer_bytes).map_err(|_| ErrorKind::InvalidInput)?;
     let mut storage = vec![0u64; buffer_bytes.div_ceil(size_of::<u64>())];
-    let info = storage.as_mut_ptr().cast::<FILE_RENAME_INFO>();
-    // The aligned allocation holds the header and full UTF-16 tail. The retained
-    // handles supply both the source file and the destination directory.
-    let published = unsafe {
+    let info = storage.as_mut_ptr().cast::<FILE_RENAME_INFORMATION>();
+    let mut status = IO_STATUS_BLOCK::default();
+    // The aligned allocation holds the header and full UTF-16 tail. Native
+    // rename with a null root and a bare leaf uses the source file's directory.
+    let result = unsafe {
         write(
             info,
-            FILE_RENAME_INFO {
-                Anonymous: FILE_RENAME_INFO_0 {
-                    ReplaceIfExists: false,
-                },
-                RootDirectory: directory.as_raw_handle(),
+            FILE_RENAME_INFORMATION {
+                Anonymous: FILE_RENAME_INFORMATION_0 { Flags: 0 },
+                RootDirectory: null_mut(),
                 FileNameLength: name_bytes,
                 FileName: [0],
             },
@@ -371,15 +380,18 @@ fn publish_receipt(file: &std::fs::File, directory: &std::fs::File) -> std::io::
             addr_of_mut!((*info).FileName).cast::<u16>(),
             name.len(),
         );
-        SetFileInformationByHandle(
+        NtSetInformationFile(
             file.as_raw_handle(),
-            FileRenameInfo,
+            &mut status,
             info.cast(),
             info_bytes,
+            FileRenameInformation,
         )
     };
-    if published == 0 {
-        return Err(Error::last_os_error());
+    if result != STATUS_SUCCESS {
+        return Err(Error::from_raw_os_error(
+            unsafe { RtlNtStatusToDosError(result) } as i32,
+        ));
     }
     Ok(())
 }
