@@ -174,7 +174,34 @@ impl MemberPermitCase {
             storage.drain_member_password_login_operations(),
             storage.drain_member_session_exchange_operations(),
         );
-        if !invitation_settled || login.is_err() || exchange.is_err() {
+        if login.is_err() || exchange.is_err() {
+            return Err("row 8 original work remains unsettled; retain the owned fixture".into());
+        }
+        if !invitation_settled {
+            let installation_started = self.installation
+                .lock().unwrap_or_else(|error| error.into_inner()).is_some();
+            if let (Some(ticket), None, false) = (&self.ticket, &self.delivery, installation_started) {
+                let observation = ticket.drain().await.observation;
+                let original = ticket.original();
+                let failure = match observation {
+                    CustodyObservation::Unknown { worker: Some(worker), admission_failure: None }
+                        if worker.joined && worker.worker_finished_at.is_some() =>
+                    {
+                        Some("row 8 invitation writer joined without a recovered original; store preserved")
+                    }
+                    CustodyObservation::Completed(completed)
+                        if completed.worker_finished_at() > original.original_deadline =>
+                    {
+                        Some("row 8 invitation writer finished after its original deadline; store preserved")
+                    }
+                    _ => None,
+                };
+                if failure.is_some()
+                    && !storage.transaction_settlement_pending(original.intent.operation_id)
+                {
+                    return Ok(failure);
+                }
+            }
             return Err("row 8 original work remains unsettled; retain the owned fixture".into());
         }
         let submission = self.installation.lock().unwrap_or_else(|error| error.into_inner()).clone();
