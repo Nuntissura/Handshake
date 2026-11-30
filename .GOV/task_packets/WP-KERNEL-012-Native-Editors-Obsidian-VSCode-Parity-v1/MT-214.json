@@ -6007,5 +6007,23 @@
     },
     "review": "Independent evaluator execution and raw evidence readback, reconciled against the exact source, retained OS handle records, typed ring and fresh host process census by the orchestrator.",
     "disposition": "P8a scoped proof passes. Continue P8c separately. The historical linker helper terminal signal and original natural drain remain unobserved. No MT lifecycle or validator verdict change."
+  },
+  "s7_p8c_launcher_review_rejected_20261130": {
+    "status": "P8C_AUTOMATED_REVIEW_REJECTED_UNADMITTED_UNEXECUTED",
+    "basis": [
+      "#/s7_p8ac_x64_palmistry_live_link_verified_20261130",
+      "#/s7_p8a_signed_adapter_private_runtime_pass_20261130"
+    ],
+    "candidate": "ed1dabb89df9223bdd734787d026021adfc6b8be",
+    "tree": "e8467633143d0115cf4aaee057648652904e0e5a",
+    "rejected_action": "GUI agent preparation of the separate exact prebuilt P8c private launcher and runtime admission.",
+    "automatic_review_reason": "The delegated task was flagged for possible cybersecurity risk. No detailed rule or source line was provided.",
+    "retained_draft": {
+      "path": "MT-214/eval-agent/p8c-private-01/run_p8c_private.py",
+      "sha256": "dbee5a1166ed5e8db7dfdfe378ba3e001da66a256d291344a537cdef3f42c7e3",
+      "state": "Partial artifact only. No independent launcher approval, runtime admission or execution."
+    },
+    "settled_source_observation": "CrashDetection uses an internally tagged detection field. Runtime detection and durable crash_detection each contain the same nested detection line required by the exact test. The observed serialization shape calls for no source change.",
+    "disposition": "Preserve both held PEs and the partial draft. P8c remains open. No reroute or runtime. The P8a case owns its completed proof; release the exact GUI candidate hold for the already independently admitted MT-172 row 2 single test-source patch."
   }
 }
