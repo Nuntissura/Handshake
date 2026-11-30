@@ -1596,5 +1596,37 @@
     ],
     "decision": "MT-172 owns the shared backend dependency. A distinct, narrowly authorized test-only composition could exercise the same real Notes boundary with no optional execution available. Preserve the ordinary startup, real Core identity, loopback mount, account/workspace activation, existing authorization, real embedded SurrealDB, durable receipt, private observer and fresh document reopen. Both registry constructions and any optional model providers must be covered by the composition, on a fresh isolated store. Existing proof feature flags alone do not select this behavior. This record issues no source or runtime custody.",
     "pending": "A subsequent named and independently reviewed source admission is required before any work on that test profile. Managed Notes persistence remains unproven on this candidate."
+  },
+  "mounted_notes_proof_source_scope_decision_request_20261130": {
+    "status": "EXACT_SOURCE_SCOPE_DECISION_REQUIRED_FOR_MANAGED_NOTES_REPLAY",
+    "basis": [
+      "#/mounted_notes_two_startup_dependencies_20261129",
+      "#/mounted_notes_activation_private_runtime_infrastructure_20261129",
+      "MT-172.json#/execution/allowed_write_paths"
+    ],
+    "inspected_product": "227a1c3b8c4f55d18332a4544adc1bf03545b22e",
+    "finding": "The current Core proof build already enables app-runtime,surreal-test-support,test-utils and still discovers WSL. That feature combination also reaches other RuntimeHandle consumers. No exact checked-in Notes selector exists.",
+    "operator_decision_request": {
+      "authority": "KB-PREP-001, KB-IMPL-006 and HBR-STOP-005",
+      "request": "Approve two additional MT-172 write paths solely for a dedicated compile-gated build of the same Core executable for MT-099 proof.",
+      "paths": [
+        "src/backend/handshake_core/Cargo.toml",
+        "src/backend/handshake_core/src/main.rs"
+      ]
+    },
+    "existing_backend_owner_paths": [
+      "src/backend/handshake_core/src/backend_runtime/mod.rs",
+      "src/backend/handshake_core/src/backend_runtime/startup_recovery.rs",
+      "src/backend/handshake_core/src/api/model_access.rs"
+    ],
+    "proposed_boundary": "The proof build supplies unavailable optional execution adapters at both recovery registry constructions and unavailable optional model providers under the actual mounted owner. It drives the normal authenticated account/workspace/document routes with real isolated SurrealDB, durable EventLedger save receipt and a fresh mounted document reopen.",
+    "proof_floor": [
+      "Existing typed unavailable outcome for optional selection.",
+      "Ordinary denial without authentic binding on the proof route.",
+      "Bound save through the real mounted editor with exact receipt document identity, version, hash and principal.",
+      "Fresh reopen through the mounted loading gate in the owned Core."
+    ],
+    "review": "Independent specialist and adversarial dependency checks found no currently admitted source route. MT-099 has no backend write grant, MT-172 lacks the two exact paths, and its prior waiver applies only to named run-only tests.",
+    "disposition": "Pending exact Operator scope decision and subsequent named independently reviewed source admission. No source, launcher or runtime authorization is created by this record."
   }
 }
