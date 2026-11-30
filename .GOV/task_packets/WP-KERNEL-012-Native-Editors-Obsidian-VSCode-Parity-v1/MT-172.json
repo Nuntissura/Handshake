@@ -25543,5 +25543,43 @@
     ],
     "allowed_action": "Original backend coder only. Perform at most one exact stop on the still-suspended matching Nextest process through the same handle; never resume, launch anything else, affect a Job or process tree, or act on a new PID/generation. The stop ends only the suspended Nextest root that never invoked Cargo.",
     "closure": "Record the same-handle terminal signal and exit code, then independently recheck exact-process and compiler absence. Release only the verified original owner marker and empty slot after independent proof. Keep all evidence, historical-image archives and candidate. No retry link issued."
+  },
+  "r172_21_row2_owned_nextest_retired_slot_released_20261130": {
+    "status": "ROW2_EXACT_OWNED_NEXTTEST_RETIRED_INCOMPLETE_SLOT_RELEASED",
+    "basis": [
+      "#/r172_21_row2_x64_link_incomplete_before_resume_20261130",
+      "#/r172_21_row2_suspended_owned_nextest_retirement_scope_20261130"
+    ],
+    "candidate": "227a1c3b8c4f55d18332a4544adc1bf03545b22e",
+    "owned_pid": 53368,
+    "creation_filetime": 134405252781521593,
+    "observation": {
+      "same_retained_handle_signaled": true,
+      "same_handle_exit_code": 125,
+      "owned_stop_count": 1,
+      "nextest_resumed": false,
+      "cargo_invocations": 0,
+      "fresh_compilers_nextest_or_owned_descendants_present": false,
+      "slot_and_waiter_absent": true
+    },
+    "proof": {
+      "row2-owned-nextest-retirement-intent.json": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-01/row2-owned-nextest-retirement-intent.json",
+        "sha256": "7965bfacd1abfcebffad97382c6580b386493a8a62ac668e750963133e1a7c10"
+      },
+      "row2-owned-nextest-retirement-terminal.json": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-01/row2-owned-nextest-retirement-terminal.json",
+        "sha256": "892d789c8452ac8c3b0769bb99d0b86a2172d5b600db998514fa1c0e15429adf"
+      },
+      "orchestrator-owned-retirement-release.json": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-01/orchestrator-owned-retirement-release.json",
+        "sha256": "ade300fe55b258f7a5af6c336844f50d953dd238f00065c23673e1a01dfbe994"
+      },
+      "result.json": {
+        "path": "MT-172/r172-21-row2-job-admission-x64-link-01/result.json",
+        "sha256": "8880d72451c74891f0bb638a4d61379a9a8e489e4c86fcf19792668248f2cac5"
+      }
+    },
+    "disposition": "Original phase remains INCOMPLETE. The separate exit 125 is the owned Nextest retirement result. The exact launcher repair and fresh admission are required before the first compiler invocation on the same candidate."
   }
 }
