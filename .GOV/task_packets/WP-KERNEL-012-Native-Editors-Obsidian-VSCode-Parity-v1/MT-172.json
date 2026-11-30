@@ -25196,5 +25196,38 @@
     ],
     "reason": "The unchanged test fixture calls bootstrap_production_schemas. Its shared schema inputs changed after the seven historical exact passes. R172-16 confirms its own checks, while this writer suite still needs its current exact executions.",
     "next": "Use the historical seven-name selector at an independently admitted current candidate. Reuse unchanged writer and source evidence. No broad suite or run admission issued."
+  },
+  "r172_21_row2_job_admission_source_admission_20261130": {
+    "status": "R172_21_ROW2_EXACT_ONE_FILE_JOB_ADMISSION_PROOF_SOURCE_ADMITTED",
+    "basis": [
+      "#/rev172_plan_20261127",
+      "#/r172_16_current_exact_confirmation_20261129"
+    ],
+    "product": {
+      "commit": "ed1dabb89df9223bdd734787d026021adfc6b8be",
+      "tree": "e8467633143d0115cf4aaee057648652904e0e5a"
+    },
+    "patch": {
+      "path": "MT-172/r172-21-row2-job-admission-source-draft-01/r172-21-row2-job-admission.proposed.patch",
+      "sha256": "d95ee923a4c9d6d70dccd0cfd80cfa5fbdcc252c4d819fcfeb815906d0f02e19",
+      "only_path": "src/backend/handshake_core/tests/operator_chat_capture_tests.rs",
+      "result_blob": "7cc30583be9c6e523eb6fd52702a02760b1dcd98",
+      "postimage_sha256": "3c27b60678915c90a5e892fcafd78604d3ce24e0207034d470d2836f26ba09c3",
+      "insertions": 135,
+      "deletions": 0
+    },
+    "scope": {
+      "case": "r172_21_row_2_job_admission_persists_canonical_creation_basis",
+      "binary": "operator_chat_capture_tests",
+      "features": "app-runtime,surreal-test-support,test-utils",
+      "expected": "One real staged JobAdmission commit on the composed SurrealDB with exact persisted canonical JSON and independently computed lowercase SHA-256. Drain only the reserved job and verify original authenticated scope and request. No model workflow starts."
+    },
+    "review": {
+      "checker": "ACCEPT_FOR_COMPILE",
+      "root_and_checker_strict_apply_check_exit": 0,
+      "evidence": "The accepted test uses the actual owner grant, retained JobAdmission writer and separate committed-row inspector. Existing account and workspace fixture uses the same isolated store and only an owned loopback route."
+    },
+    "sequence": "Apply through the assigned backend coder after the GUI PE candidate hold is released and the exact product checkpoint is reverified. A separate warm x64 link admission and a separate private exact replay are required. No build or runtime is admitted by this record.",
+    "excluded": "R172-21 rows 1 and 8, other test files, production changes, database runtime or profile changes, and all automated-review-stopped work."
   }
 }
