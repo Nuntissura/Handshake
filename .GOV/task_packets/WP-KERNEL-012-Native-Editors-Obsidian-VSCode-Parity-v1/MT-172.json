@@ -28223,5 +28223,42 @@
     },
     "limit": "The new fixture guard returned a bounded failed verdict for the joined writer with no recovered original. Permit installation, four readbacks, reason for the writer stop, prior timed-out process cause, and fixture/credential retirement are unproven.",
     "next": "Trace the first original invitation writer failure at the authenticated Account reservation boundary. Preserve the exact fixture store and failure evidence. No unchanged retry."
+  },
+  "r172_21_row8_durable_original_reservation_one_file_waiver": {
+    "status": "ROW8_ONE_FILE_PRODUCTION_WRITER_SCOPE_WAIVED_SOURCE_APPLY_PENDING_EXACT_BASE_BIND",
+    "basis": [
+      "#/r172_21_row8_correction_private_replay_exact_test_failure",
+      "HBR-STOP-005",
+      "KB-IMPL-006"
+    ],
+    "operator_direction": "i grant you all the waivers to keep working, finish each mt",
+    "affected_file": "src/backend/handshake_core/src/model_runtime/cloud/member_enrollment/original_invitation_writer.rs",
+    "checked_product": "4c6d120c95a17dfea35482518bc80637237e8f7a",
+    "preimage_git_blob": "a48ec3aa7a3a5e8e0215e899d71276f0d6218f23",
+    "postimage_git_blob": "289a7a14351290a583de1c75c01a39e9ee8dedea",
+    "patch": {
+      "path": "MT-172/r172-21-row8-invitation-durable-reservation-source-draft-01/reserve-original-invitation.patch",
+      "sha256": "e4a735e43c29e7197b0ab1dcd3c7f8a721758a5bb3f1a3b4f95ac484fd363b28",
+      "bytes": 1499
+    },
+    "evidence": [
+      "The mounted admission captures controller authority read-only and registers the lifecycle and original worker. The original writer opens its existing per-original OS lock, then only observes the operation.",
+      "The authenticated Account reserve_original implementation has zero production call sites. Its existing full-intent fenced transaction CREATEs only a missing exact row, preserves existing state and performs independent canonical postcommit readback.",
+      "The finite replay proved the original writer joined without a recovered original. It did not expose the exact native or Account stop. The reservation wiring gap is independently verified in source."
+    ],
+    "decision": "Supersede the prospective literal durable-before-start ordering for this precise writer. Retain the immutable original request and owned custody before scheduling. Inside the retained worker under the existing exact OS lock and after preflight, durably reserve and re-read the exact Account row before preparation, descriptor derivation or vault access. Preserve both admission locks through start and JoinHandle assignment. The sleeping or observing caller gains no write action.",
+    "repeated_issuance": "Same-lifecycle replay returns the retained Ticket without another worker or transition. If newly retained issuance sees an already durable exact row, the existing authenticated reservation reuses its row without reset and still runs existing credential nonce fences. No new replay or recovery behavior is authorized.",
+    "review": {
+      "coder": "Exact one-file draft and strict prior-index/apply check.",
+      "adversarial": "Verified missing wiring, rejected pre-admission write or writes on observe, explicitly reconciled scheduling against source and Master Spec. Exact runtime cause and positive acceptance unobserved.",
+      "orchestrator": "Verified typed failure receipt, zero existing call sites, current raw patch hunk and strict applicability."
+    },
+    "next_boundary": "After MT-216 publishes its standalone source and leaves a clean product worktree, independently verify this exact preimage at the new direct tip and bind one backend writer to the frozen patch. Separate warm compile and private runtime admissions required.",
+    "action": {
+      "applied": false,
+      "build_admitted": false,
+      "runtime_admitted": false,
+      "additional_paths_admitted": false
+    }
   }
 }
