@@ -5602,5 +5602,139 @@
     },
     "decision": "Isolate only the missing P8a/P8c integration tests from the prior proposal. The P8b evidence and earlier signed-watcher proof cover different cases. This revision removes test-helper forced process stops and uses exact retained query and synchronize handles to observe natural exit and elapsed FILETIME. No production or shared shell test helper edits.",
     "execution_limits": "Apply through the assigned coder only after R172-20 exact checkout custody is released and the candidate is freshly verified. Then link the one warm x64 test target and independently admit one case per quiet phase. P8a requires a signed clean acknowledgement and natural drain. P8c requires matched live process identities, parent natural panic exit 101, watcher natural exit 0 within five seconds, typed and durable post-mortem evidence, and a verified empty owned Job. A production backstop or a retained process on failure is not acceptance. Host GPU gates apply to any Vulkan use. Physical x64 remains pending."
+  },
+  "s7_p8ac_one_warm_x64_palmistry_live_link_admission_20261130": {
+    "status": "P8AC_EXACT_ONE_WARM_WINDOWS_X64_PALMISTRY_LIVE_LINK_ADMITTED",
+    "candidate": "ed1dabb89df9223bdd734787d026021adfc6b8be",
+    "tree": "e8467633143d0115cf4aaee057648652904e0e5a",
+    "parent": "630772937674dff0e5c29e2f4df454ea277f002c",
+    "parent_tree": "a16c7e85fe3d3bc9a92d6efa6449b496179db26a",
+    "basis": [
+      "#/s7_p8ac_one_path_natural_custody_source_20261130",
+      "#/s7_p8b_native_rename_x64_link_admission_20261130",
+      "#/s7_p8b_native_rename_x64_compiled_pair_20261130"
+    ],
+    "host": "Windows ARM64",
+    "target": "x86_64-pc-windows-msvc",
+    "target_dir": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target",
+    "phase_temp": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\p8ac-x64-link-01\\tmp",
+    "commands": [
+      {
+        "role": "shell",
+        "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_shell",
+        "argv": [
+          "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+          "test",
+          "--locked",
+          "--offline",
+          "-j",
+          "1",
+          "-p",
+          "handshake_shell",
+          "--test",
+          "palmistry_live",
+          "--no-run",
+          "--message-format=json"
+        ]
+      }
+    ],
+    "test_source": {
+      "path": "src/frontend/handshake_shell/shell/tests/palmistry_live.rs",
+      "blob": "cba543bfe357076740a06e4c06d41326d62956d0",
+      "sha256": "a352703189c88b5202e83cb34917fc064dd599df18b446e3f4a2759db7ef3aa3",
+      "lf_sha256": "0593ec95901b75a9675df2de5b678934aff152540477e7bb1eee5351d3925206"
+    },
+    "cases_reserved_for_separate_runtime": [
+      "signed_adapter_acknowledges_and_reaps_on_explicit_shutdown",
+      "unasked_watcher_survives_parent_panic_records_and_exits"
+    ],
+    "runtime_cases": 0,
+    "staged_watcher_reuse": {
+      "scope": "exact staged watcher bytes; unchanged product watcher inputs",
+      "origin_candidate": "b9c1d26d1700e8eb364267f4c08dde04fe372686",
+      "origin_tree": "08875967fc2d2b446a63f39b12a4c38c6d60e552",
+      "compiled_pair_ref": "#/s7_p8b_native_rename_x64_compiled_pair_20261130",
+      "image": {
+        "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\eval-agent\\p8b-linked-native-rename-watcher-01\\palmistry.exe",
+        "bytes": 10318336,
+        "sha256": "926ae3e445195d55c5ac32c7a0242a9def6e487a756cb4a4b4ab9ad94d09cf36",
+        "pe_machine": "0x8664",
+        "cargo_fresh": false,
+        "package_id": "path+file:///C:/Projects/LLM%20Projects/handshake-desktop/wtc-WP-KERNEL-012/src/frontend/palmistry#0.1.0",
+        "compiler_artifact_stdout_sha256": "b542399a67b90344ccdca8e9f8ad77bdd48c97a018e43a5be293dc50bf52fc5b",
+        "link_receipt": {
+          "path": "MT-214/gui-agent/p8b-native-rename-x64-link-01/watcher.linked-pe-held.json",
+          "sha256": "0940c20fe6b1d0bbf4e096975929482315188a97b9e7c5548c310b262d3519e6"
+        },
+        "elapsed_seconds": 5.431,
+        "cargo_output_path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\palmistry.exe"
+      },
+      "original_link_result": {
+        "path": "MT-214/gui-agent/p8b-native-rename-x64-link-01/pair-link-result.json",
+        "sha256": "49eee7cf434762dadfec80cc7aa8d900990fd9bbea478890018e79131f495134"
+      },
+      "slot_release": {
+        "path": "MT-214/gui-agent/p8b-native-rename-x64-link-01/slot-released.json",
+        "sha256": "e8e85aa7c2719a4007ef9ccf6de9bf0c53001504126f74a96d7edf38b9a7b40d"
+      },
+      "candidate_deltas": [
+        "A\tsrc/frontend/handshake_shell/shell/tests/palmistry_live.rs",
+        "M\tsrc/backend/handshake_core/tests/knowledge_crdt_lease_recovery_tests.rs"
+      ]
+    },
+    "raw_inputs": {
+      "src/frontend/handshake_shell/shell/tests/palmistry_live_support/mod.rs": "9241300abac8de11ff61c1632fe0b520ce05ff1c97cb048f27b0024e1394fbe6",
+      "src/frontend/handshake_shell/shell/tests/shell_program.rs": "dd1bca6088923bb035bec69c6213078c2a4d6258edce12e65e08c0894231af2a",
+      "src/frontend/palmistry/Cargo.toml": "52edd6ef84065c1bbddb3d60102b945fbb43f9f73c2f249d43791dd8e48801e8",
+      "src/frontend/palmistry/src/main.rs": "d174f915adc6c62cde910ebdd8163dcb82634aa7beab559c7205a17fc0e2edb8",
+      "src/frontend/palmistry/src/p8b_shutdown_receipt.rs": "fe6805df6eaebf6cd31217ea73b6d9f192664d6059af864ecdb78e5db6f602da",
+      "src/frontend/palmistry/Cargo.lock": "eddb85f70ec1f2a1d2cd3142d39ff2e778bfce4195075306ab4bfbefd281065a",
+      "src/frontend/handshake_shell/Cargo.toml": "9a05044f97b74e87f5f5b8bc43de49429b5f0720879d110db662f099960b8912",
+      "src/frontend/handshake_shell/Cargo.lock": "9a92cd346c7cd85a271ef295e2dd4dd94ef021e2e3135cc1e250894fd31935d6",
+      "src/frontend/handshake_shell/shell/Cargo.toml": "4c07a5b0233ed7befaaed588959c786d03cd61a2602937d87d20ffd06ec631f2"
+    },
+    "cargo_config": {
+      "C:\\.cargo\\config": null,
+      "C:\\.cargo\\config.toml": null,
+      "C:\\hsk-wp012-cargo\\config": null,
+      "C:\\hsk-wp012-cargo\\config.toml": null,
+      "C:\\Projects\\.cargo\\config": null,
+      "C:\\Projects\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config.toml": "198cab865667ecea51e405d2f86f56366529cd907c4839144dff166f4ca29faf",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_shell\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_shell\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\palmistry\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\palmistry\\.cargo\\config.toml": "22877fd8d4ae00d35867cf84cad6e7dc8d7fc0d21ff3e2fb1c98b7868c53e63b"
+    },
+    "index_sha256": "c1e6440eb553b014eef75604102a07a77ec550f7199f6ec3669b13dfe36d6d46",
+    "launcher": "MT-214/gui-agent/p8ac-x64-link-01/link_p8ac.py",
+    "launcher_sha256": "d56a43a99478347eada56bcf7df7d33b57ce2bfd857923d172ae6717dbfc8c79",
+    "helper_pins": {
+      "MT-214/gui-agent/s7-typed-recorder-check-20261129/run_check.py": "77fd78156d96b511653792c2e2595126a16e622ee52c566ba3bef207ee3dae98",
+      "MT-214/gui-agent/s7-typed-recorder-check-20261129/profile.json": "5e1b95d9abad3ee3e10f1389033c5c5b8b94d1130cf419418674b94c7ea4ed8f",
+      "MT-214/gui-agent/s7-shell-program-link-01/link_shell_program.py": "5fe4345c8de022f2dcd737d9c30ae0f6f2fe5e2ff64340ff26f6a5e95501b7c7",
+      "MT-218/private-runtime-adapter-prep-20261129/run-private-native-nextest.py": "adf007794801a2e43323bdb7dfda7466dd6ac52d1c6cb80c453bde1afc7d19c4",
+      "MT-214/gui-agent/pt9env.sh": "092ac873d8c3ce2e1bd3c5f65a8d783514086f27f1a86ed0663b2136e7a2a226",
+      "MT-214/gui-agent/p8b-native-rename-x64-link-01/link_p8b_native_rename.py": "e098d9c63e117fbdcc6c4e27f9a6ecf761cd7f55227d808c89246eae3d010562"
+    },
+    "tool_sha256": {
+      "cargo.exe": "ddfbad20b31b918d3439d070945ec59bbfe037a6ec0ab5b584459e69c8b37d1b",
+      "rustc.exe": "cf79cfd77b0a144c56a0a6af6bf10bcdf095a73718cd4bf2b9d4fe2d2cbded55",
+      "cl.exe": "71b5252c224dc8729b7db863dde63ecff9d873a430799c51a6e371adb9015fa8",
+      "link.exe": "9ddb99a5b2f6739701585a1c3228315b3180093814fd54c9d2d7b82a55f2134e",
+      "rc.exe": "49cb21bf37cbcb6b4212b002d31bbc5b33a50cee0dd2fdfb1b7b6814ee62b5f5",
+      "vctip.exe": "be08fd6799ee1e8b70961a631408718350bc4261a87db9d26d9230ccd46a27bf"
+    },
+    "slot_owner": "mt214-p8ac-x64-link-01",
+    "unique_wait_file": ".build-slot-wait-mt214-p8ac-x64-link-01"
   }
 }
