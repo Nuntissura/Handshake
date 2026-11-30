@@ -26969,5 +26969,39 @@
       "Source compilation evidence only. Original wrapper remains INCOMPLETE and original natural Job drain remains unproven.",
       "No runtime, host keychain proof, slot release or physical Windows x64 proof."
     ]
+  },
+  "r172_21_row8_phase02_owned_helper_retired_slot_held_20261130": {
+    "status": "ROW8_PHASE02_EXACT_OWNED_HELPER_RETIRED_SLOT_HELD_POLICY_REJECTION",
+    "basis": "#/r172_21_row8_phase02_exact_compile_witness_20261130",
+    "candidate": {
+      "commit": "01cac864a82c2f71f9774e4d124da716032072a1",
+      "tree": "3e1246b00585542b84dfd563097bf33047f6867b"
+    },
+    "original_wrapper_status": "INCOMPLETE",
+    "original_drain_natural": false,
+    "helper": {
+      "pid": 39040,
+      "creation_filetime": 134405350470154260,
+      "exit_filetime": 134405359482996728,
+      "exit_code": 0,
+      "late_same_handle_signal": true,
+      "no_process_mutation": true
+    },
+    "observer": {
+      "path": "MT-172/r172-21-row8-member-permit-x64-lib-link-02/late-readonly-vctip-custody.jsonl",
+      "sha256": "bdeb3578beb6733b618f4199d422fd8d7fbfffc033ec1351a19a4130d50b8aa5"
+    },
+    "independent_fresh_matching_process_count": 0,
+    "independent_fresh_waiter_count": 0,
+    "slot_held": true,
+    "original_owner": "mt172-r172-21-row8-member-permit-x64-lib-link-02 2026-11-30T17:36:04.084935+00:00 runner_pid=53768",
+    "original_owner_sha256": "0bfbd8b3c3b46bba0fb86fcd21e590f88082bca717bf5d83340e8ed6379504ae",
+    "release_attempt": {
+      "action": "Remove only the exact original owner marker and its empty slot",
+      "status": "TOOL_POLICY_REJECTED_BEFORE_EXECUTION",
+      "reason": "CreateProcess rejected, blocked by policy"
+    },
+    "observed_utc": "2026-11-30T18:14:01.1113926+00:00",
+    "runtime_cases": 0
   }
 }
