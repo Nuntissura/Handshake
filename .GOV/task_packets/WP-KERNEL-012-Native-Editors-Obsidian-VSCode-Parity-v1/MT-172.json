@@ -28155,5 +28155,73 @@
       "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/phase03-independent-vctip-passive-observation.jsonl": "afc8d37b988b1d16074679055902b1535d9aa61f122e87407993926b5625f005",
       "MT-172/r172-21-row8-invitation-terminal-cleanup-x64-lib-link-03/orchestrator-row8-phase03-slot-release.json": "d574d6931a631c59973f20c6fedcc7b34e2595e9b5af044b7f464826b98cd0de"
     }
+  },
+  "r172_21_row8_correction_private_replay_exact_test_failure": {
+    "status": "ROW8_EXACT_TEST_FAILURE_BOUNDED_NATURAL_RETIREMENT",
+    "basis": [
+      "#/r172_21_row8_terminal_invitation_correction_private_replay_admission",
+      "#/r172_21_row8_phase03_exact_compile_witness_20261130"
+    ],
+    "candidate": {
+      "commit": "4c6d120c95a17dfea35482518bc80637237e8f7a",
+      "tree": "dbdf6c7e166fad0e7153c73abb5bc0a0dfafa2bd"
+    },
+    "pe_sha256": "c107c60e7b8afd28d26136d9081de33cee38e4bcb7271ee9f291813a4499ae99",
+    "raw_result": {
+      "path": "MT-172/r172-21-row8-invitation-terminal-cleanup-private-replay-02/result.json",
+      "sha256": "08e40c1822c9b9c09bec3e8e79a683bb068792c6e2011a731907ec6585d226d4"
+    },
+    "verdict": {
+      "exact": true,
+      "selected": 1,
+      "cases": {
+        "storage::surreal::resource_authority::producer_authority_tests::member_redemption_permit_preserves_four_nested_objects": "FAILED"
+      },
+      "outcome": "FAILED",
+      "counts": {
+        "passed": 0,
+        "failed": 1,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 2607
+      }
+    },
+    "root_handle_exit": 101,
+    "token_attestation": {
+      "query_only": true,
+      "actual_executor_and_created_child": true,
+      "same_user_sid": true,
+      "same_authentication_id": true,
+      "same_session": true,
+      "both_primary_tokens": true
+    },
+    "exact_output_flags": [
+      "proof_body_failed",
+      "invitation_joined_without_recovered_original"
+    ],
+    "output_custody": "Both anonymous owned streams reached EOF, joined and closed cleanly. The exact failed verdict and two fixed typed cleanup classifiers are retained.",
+    "retirement": {
+      "kind": "natural_exact_owned_retirement",
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "closed_handles": 2,
+      "private_desktop_retired": true,
+      "slot_released": true,
+      "waiters_absent": true
+    },
+    "cargo_builds": 0,
+    "force_attempts": 0,
+    "preserved_stores": 1,
+    "independent_review": {
+      "evaluator": "row8_phase03_evaluator",
+      "proof_hashes_verified": 12,
+      "census_utc": "2026-11-30T23:09:02.2404944Z",
+      "matching_processes": 0
+    },
+    "limit": "The new fixture guard returned a bounded failed verdict for the joined writer with no recovered original. Permit installation, four readbacks, reason for the writer stop, prior timed-out process cause, and fixture/credential retirement are unproven.",
+    "next": "Trace the first original invitation writer failure at the authenticated Account reservation boundary. Preserve the exact fixture store and failure evidence. No unchanged retry."
   }
 }
