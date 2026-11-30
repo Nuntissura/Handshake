@@ -5574,5 +5574,33 @@
       }
     },
     "disposition": "Close S7 P8b for this exact published Windows x64 pair exercised on ARM64. Preserve the previous partial P8b result as historical evidence. Overall MT-214 and physical x64 acceptance remain separate."
+  },
+  "s7_p8ac_one_path_natural_custody_source_20261130": {
+    "status": "P8A_P8C_EXACT_ONE_FILE_NATURAL_CUSTODY_SOURCE_ADMITTED",
+    "basis": [
+      "#/s7_palmistry_plan_20261127",
+      "#/s7_palmistry_plan_review_20261127",
+      "#/s7_p8b_standalone_palmistry_private_runtime_pass_20261130"
+    ],
+    "product": {
+      "commit": "630772937674dff0e5c29e2f4df454ea277f002c",
+      "tree": "a16c7e85fe3d3bc9a92d6efa6449b496179db26a",
+      "role": "current locally held R172-20 candidate, prior published product b9c1d26d"
+    },
+    "patch": {
+      "path": "MT-214/gui-agent/p8ac-natural-custody-draft-01/mt214-p8ac-natural-custody.proposed.patch",
+      "sha256": "2d46c1e90ce2208cb5335610b3e344d94b5fa4f9d5e06be8fb3ac8efed40a831",
+      "write_path": "src/frontend/handshake_shell/shell/tests/palmistry_live.rs",
+      "result_blob": "cba543bfe357076740a06e4c06d41326d62956d0",
+      "result_lf_sha256": "0593ec95901b75a9675df2de5b678934aff152540477e7bb1eee5351d3925206",
+      "root_and_independent_strict_apply_check_exit": 0
+    },
+    "selection": {
+      "target": "palmistry_live",
+      "p8a": "signed_adapter_acknowledges_and_reaps_on_explicit_shutdown",
+      "p8c": "unasked_watcher_survives_parent_panic_records_and_exits"
+    },
+    "decision": "Isolate only the missing P8a/P8c integration tests from the prior proposal. The P8b evidence and earlier signed-watcher proof cover different cases. This revision removes test-helper forced process stops and uses exact retained query and synchronize handles to observe natural exit and elapsed FILETIME. No production or shared shell test helper edits.",
+    "execution_limits": "Apply through the assigned coder only after R172-20 exact checkout custody is released and the candidate is freshly verified. Then link the one warm x64 test target and independently admit one case per quiet phase. P8a requires a signed clean acknowledgement and natural drain. P8c requires matched live process identities, parent natural panic exit 101, watcher natural exit 0 within five seconds, typed and durable post-mortem evidence, and a verified empty owned Job. A production backstop or a retained process on failure is not acceptance. Host GPU gates apply to any Vulkan use. Physical x64 remains pending."
   }
 }
