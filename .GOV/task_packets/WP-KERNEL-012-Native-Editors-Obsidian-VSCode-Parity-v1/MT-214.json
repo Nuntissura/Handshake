@@ -5455,5 +5455,124 @@
     "scope": "One exact already-linked ignored P8b case, with a genuine signed standalone watcher, in a fresh non-input Windows desktop. The named launcher reads the GPU state and vulkaninfo before process creation. No Cargo or physical Windows x64 proof.",
     "prior_runtime_admission_ref": "s7_p8b_private_receipt_runtime_admission_retry_20261130",
     "source_decision_ref": "s7_p8b_native_rename_probe_and_one_file_fix_20261130"
+  },
+  "s7_p8b_standalone_palmistry_private_runtime_pass_20261130": {
+    "status": "S7_P8B_STANDALONE_PALMISTRY_PRIVATE_GPU_RUNTIME_PASS",
+    "basis": [
+      "#/s7_p8b_private_shell_pass_witness_publication_pending_20261130",
+      "#/s7_p8b_native_rename_probe_and_one_file_fix_20261130",
+      "#/s7_p8b_native_rename_x64_compiled_pair_20261130",
+      "#/s7_p8b_native_rename_private_runtime_admission_20261130"
+    ],
+    "product": {
+      "commit": "b9c1d26d1700e8eb364267f4c08dde04fe372686",
+      "tree": "08875967fc2d2b446a63f39b12a4c38c6d60e552"
+    },
+    "host": "Windows ARM64 with Windows x64 binaries",
+    "physical_x64_pending": true,
+    "gpu": {
+      "latest_event": {
+        "Id": 507,
+        "RecordId": 43896,
+        "UTC": "2026-11-27T19:10:30.5045091Z"
+      },
+      "native_gpu_uuid": "43510000-0700-0000-00d6-70000a0300d6",
+      "driver": "DRIVER_ID_QUALCOMM_PROPRIETARY",
+      "summary_seconds": 0.14000000001396984,
+      "at": "2026-11-30T00:52:38.758672+00:00"
+    },
+    "runtime": {
+      "case": "the_private_desktop_program_marks_the_ring_and_waits_for_a_real_watcher",
+      "counts": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 2
+      },
+      "seconds": 1.69,
+      "outer_exit": 0,
+      "libtest_exit": 0,
+      "cargo_builds": 0,
+      "job": {
+        "active": 0,
+        "total": 5,
+        "terminated": 0
+      },
+      "input_desktop": "Default",
+      "outer_and_inner_private_desktops_retired": true,
+      "slot_and_waiter_released": true
+    },
+    "witness": {
+      "session": "01a229f0-8797-79e0-9263-ee77c979edf9",
+      "event": [
+        10,
+        2,
+        0,
+        0,
+        0,
+        0,
+        9,
+        0,
+        0,
+        961332900
+      ],
+      "final_receipt_sha256": "a02d37c691b21c8907f8cfea7346d9b0fe035f774c7f5b80218246da662284b6",
+      "exact_shell_and_watcher_ids_and_births": true,
+      "standalone_final_receipt_published": true,
+      "staging_receipt_absent": true,
+      "signed_clean_shutdown": true
+    },
+    "proof": {
+      "owned-runtime-release.json": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-03/owned-runtime-release.json",
+        "sha256": "2feab3b9f2d235d4f7a1ed48a00e55dbcb5a62401559938ac88939b4a45610d3"
+      },
+      "runtime-admission.json": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-03/runtime-admission.json",
+        "sha256": "c4d17ca6943d90d5dc005a49e2911e256c892c011401a0fd2d4e0736cf8d4b97"
+      },
+      "runtime/runtime-result.json": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-03/runtime/runtime-result.json",
+        "sha256": "8b5ea2014575b7cdac3c6d9ad97ebc19d3c99c5c20221215684921b8bdbe4bc6"
+      },
+      "runtime/p8b-owned-evidence.json": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-03/runtime/p8b-owned-evidence.json",
+        "sha256": "f502d6a8be4c1e89dc3919c95db070c28a8e14e4779f7bbdb0692e3af7681206"
+      },
+      "runtime/gpu-gate.json": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-03/runtime/gpu-gate.json",
+        "sha256": "b9beede85a02960c355a2aff27bf1afb8780550e07dc43fe86493456da25ac68"
+      },
+      "runtime/p8b-startup-desktop-retirement.json": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-03/runtime/p8b-startup-desktop-retirement.json",
+        "sha256": "7d166dee4f092407167923bfad514abbb3aec494e890d57b0b9610841aa9b160"
+      },
+      "runtime/job-retained-handles.jsonl": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-03/runtime/job-retained-handles.jsonl",
+        "sha256": "6f3f3e3f8acb5a9f34252140186e7ce7bc5e5f54ae8c82255b33916bae2c1f1f"
+      },
+      "runtime/nextest.stdout": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-03/runtime/nextest.stdout",
+        "sha256": "84a6ed62dc9bd31caf97459c70e74815339c40a1509396f2490bb39d97a85368"
+      },
+      "runtime/nextest.stderr": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-03/runtime/nextest.stderr",
+        "sha256": "97516b32e2731378e9a76e0c38970132e84db96605307d8cd9a6c6764232761e"
+      },
+      "runtime/proof/p8b/watcher.ring": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-03/runtime/proof/p8b/watcher.ring",
+        "sha256": "0ddaafd2c074f460ecdf1562d196162dc1a60bab8edf6454b84973b42808a9f7"
+      },
+      "runtime/proof/p8b/palmistry-shutdown-event.txt": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-03/runtime/proof/p8b/palmistry-shutdown-event.txt",
+        "sha256": "a02d37c691b21c8907f8cfea7346d9b0fe035f774c7f5b80218246da662284b6"
+      },
+      "runtime/proof/p8b/palmistry-survivor-01a229f0-8797-79e0-9263-ee77c979edf9.json": {
+        "path": "MT-214/eval-agent/p8b-private-receipt-03/runtime/proof/p8b/palmistry-survivor-01a229f0-8797-79e0-9263-ee77c979edf9.json",
+        "sha256": "4bc90d99322398b056b8a4eda3d5698f66762869c3fde40b8493b2ac7cfba331"
+      }
+    },
+    "disposition": "Close S7 P8b for this exact published Windows x64 pair exercised on ARM64. Preserve the previous partial P8b result as historical evidence. Overall MT-214 and physical x64 acceptance remain separate."
   }
 }
