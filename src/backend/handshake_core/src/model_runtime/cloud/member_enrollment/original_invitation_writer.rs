@@ -34,9 +34,8 @@ mod original_invitation_writer {
     use uuid::Uuid;
     use zeroize::Zeroizing;
 
-    // NEW prospective Account input. These exact immutable values, including
-    // both source refs and every captured expiry, must exist in ONE durable
-    // original row BEFORE start(). No placeholder descriptor/digest is used.
+    // The retained worker durably reserves these exact immutable values
+    // before deriving a descriptor or contacting the vault.
     #[derive(Clone, PartialEq, Eq)]
     pub(crate) struct OriginalIssueIntent {
         pub operation_id: Uuid,
@@ -479,7 +478,7 @@ mod original_invitation_writer {
         preflight(custody)?;
         let intent = &custody.intent;
         let row = observe_account(
-            runtime.block_on(account.observe(intent.operation_id)), attempt, intent,
+            runtime.block_on(account.reserve_original(intent.clone())), attempt, intent,
         )?;
         preflight(custody)?;
         // Read existing FIRST. Missing is first-write eligible ONLY together
