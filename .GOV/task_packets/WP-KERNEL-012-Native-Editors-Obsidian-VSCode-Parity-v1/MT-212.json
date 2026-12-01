@@ -38642,5 +38642,159 @@
     "application": "Bind one MT-216 writer and recheck exact preimage after the separate runtime recovery releases the product snapshot. Existing compile and runtime gates apply. Every additional shared file requires its own applicable ownership bind.",
     "preserved": "MT-212 claim, status, other source ownership and historical manifest release. MT-216 verdict and later slice gates.",
     "evidence": "Direct product ref, Git blob and physical bytes match; scope review found no exact panel candidate in MT-212 source_candidates."
+  },
+  "ckc_mt005_direct_vulkan_backend_proof_binding_20261201": {
+    "record_id": "WP012-MT212-CKC-MT005-DIRECT-VULKAN-BACKEND-PROOF-BINDING-20261201",
+    "target_ref": "#/picotask_plan/items/25/acceptance/0",
+    "pico_id": "GUI-CKC-MT-005-vulkan-host",
+    "historical_literal": "NativeBackend::validate_actual verifies actual Vulkan before app construction; unavailable/mismatched backend fails explicitly, without fallback.",
+    "scope": "Bind existing direct-Vulkan evidence vocabulary to this one backend-start criterion. Retain the historical literal, historical input pins, all pico criteria and existing ownership, status and budget.",
+    "authority_refs": [
+      "WP-CKC-posekit-overhaul/MT-065.json#/vulkan_toolkit_precedence_and_proof_binding_20261201",
+      "MT-198.json#/renderer_capability/superseded_by_direction_20261125",
+      "MT-199.json#/zero_egui_shell_migration_20261125",
+      "MT-203.json#/closure_unit",
+      "#/vulkan_direct_routing_20261125/rows/25",
+      "MT-213.json#/closure_unit/materialized_acceptance",
+      "MT-214.json#/closure_unit",
+      "packet.json#/operator_vulkan_gui_refactor_20261125 (D1, D7)",
+      ".GOV/spec/master-spec-v02.229/spec-modules/15-native-desktop-gui-vulkan-gpu-ownership.md (GUI-DESKTOP-020..026, 036..044)"
+    ],
+    "normal_entrypoint_and_equivalence": {
+      "frozen_legacy_host": "handshake-native still configures eframe Renderer::Wgpu and calls kumihimo_egui::native::NativeBackend::validate_actual on the existing wgpu adapter before constructing HandshakeApp. This remains the historical owner and proof reference under MT-198 and MT-199.",
+      "direct_vulkan_source": "handshake_shell is the normal direct-Vulkan product entrypoint. Its Windows main calls run_product before the authorized closure can start Palmistry or run_program. run_program calls PresentHost::open, which opens the single presentation-enabled GpuOwner through open_with. The owner uses the actual ash loader, Vulkan instance/physical selection and logical-device creation. Only a successful PresentHost::open reaches handshake_shell_window::run and window creation. Disallowed device classes or known software/mapping drivers, an older or wrong API variant and unavailable presentation return typed Unavailable. The direct Vulkan path has no alternate renderer.",
+      "ordered_boundary_limit": "PresentHost::open takes Rc<dyn ShellApp> and opens the GPU owner internally. The current ProgramApp constructor initializes its access, input, configuration and diagnostics state before that call. The authorized main closure calls palmistry::start before run_program, where ring and watcher startup can degrade on failure. The OS loop and windows occur after owner opening. No CKC/Kumihimo product app is mounted by this scaffold. The exact historical before-app-construction order remains unproved on the direct Vulkan path. Keep that ordering explicit for the existing MT-212/199 host adopter. It must bind and prove the agreed order on the exact adopted launch, with any different construction order reconciled through the owning acceptance before proof credit.",
+      "positive_observation": "PresentHost::owner(), GpuOwner::identity() and GpuOwner::device() provide source-level observation points. In an exact future authorized launch, bind the actual DeviceIdentity from the physical selection and successful logical-device creation to DeviceBinding key/generation in that same process. Available identity includes device UUID/vendor/device IDs, class, actual device API version, driver ID/version and queue family. Correlate that owner observation to exact binary/source/tree/dependencies/configuration, process and shell generation, real CKC presenter frame, live Argus context/session and existing lifecycle evidence. The current normal product receipt exposes no such tuple.",
+      "negative_observation": "An unissued product closure yields StartupRefusal::NoDeviceAuthority (startup.no_device_authority, exit 7), before any authorized closure work. After a valid issuer, owner failure yields UnavailableState::at_start and ProgramOutcome::without_loop (device_unavailable, exit 4), before the window loop. Its HSK_SHELL_UNAVAILABLE line includes the reason, drawn=false and fallback_renderer=none. An artifact from the authority-refusal path cannot establish this device refusal. The issued closure may already have started the ring and watcher before a device refusal. Later unrecoverable device loss uses UnavailableState::after_loss and stays in the existing device-loss proof.",
+      "receipt_limit": "HSK_SHELL_END contains mechanical window/frame/error/access/shutdown/watcher/recovery fields. It contains neither an in-process device UUID/driver/API/generation tuple nor an identified CKC frame. The private test's GPU gate enumerates host Vulkan before the test PE. Source, preflight, compiled artifacts, zero exit and lifecycle counters alone cannot prove the normal product selected-device and rendered-frame join. The early unavailable description is semantic output. The current receipt records that drawing of that state awaits the UI layer."
+    },
+    "current_proof_credit": [
+      {
+        "ref": "MT-203.json#/slice2_standalone_renderer_affected_input_reuse_20261201",
+        "source_commit": "29763b43043c2fad65c6b1aa03e3d9ad37fdef1d",
+        "scope": "Current 65-entry renderer subtree matches the qualified original input. The original owner case reports hardware device success. Scoped component credit is 136 normal plus one separate selection test. In the mapping-driver-only invocation, raw output records api_below_baseline with one pass and no skip. The layered_driver_refused reason is a separate typed branch. The results leave physical x64, mounted host, positive product runtime and clean drain of the original normal wrapper open."
+      },
+      {
+        "ref": "MT-214.json#/s7_p5_p7_20261128",
+        "source_commit_for_p5": "74951e642323e533d5feb59c6b9467508e7ad582",
+        "scope": "Historical normal product binary refusal, actual exit 7 with startup.no_device_authority. Raw log contains refusal and exit. Owning record additionally records no Palmistry start and no new ring. Preserve as its observed historical negative. Current source still has the same pre-closure gate. No current positive launch or device-unavailable runtime credit."
+      },
+      {
+        "ref": "MT-214.json#/pt4_surface_and_s7_shell_pair_affected_input_reuse_20261201",
+        "scope": "Current affected inputs qualify three separately named PT-4 surface cases and two exact S7 private shell cases. Both S7 cases use test authority. The clean case asserts at least one presented frame, owner settlement and an acknowledgement from its injected Counting watcher. The other case asserts owner settlement and typed WatcherNotAcknowledged with its injected Silent watcher. Its assertions supply no separate presented-frame or signed-watcher receipt. The preflight names Qualcomm Vulkan in a Windows ARM64 environment using x64 test binaries. Keep exact private desktop and custody receipts. They do not prove an authenticated product Vulkan launch, CKC capture/Argus outcome, actual in-process adapter receipt, physical x64 or the distinct current compatible multiwindow gate.",
+        "shell_source_commit": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+        "surface_source_commit": "167ae6a9be3c4cb3306dfe5dff11b3eb9f18de42"
+      },
+      {
+        "ref": "MT-214.json#/s7_p8b_standalone_palmistry_private_runtime_pass_20261130",
+        "scope": "Distinct historical private Palmistry runtime: one exact fixture, actual shell-frame Vulkan path, typed standalone receipt and signed clean shutdown with exact owned process and private-desktop retirement. Preserve its test authority, original candidate and physical x64 deferral. No renderer product launch or adopted CKC proof transfers from this case.",
+        "source_commit": "b9c1d26d1700e8eb364267f4c08dde04fe372686"
+      }
+    ],
+    "open_adoption_and_runtime": {
+      "issuer": "MT-219 must publish and independently read back the generated registry entry device.gpu.shell. The exact current generated registry has 37 entries and lacks it. MT-222 owns the real process-root and generation-bound issuer with reviewed trust-port, exact entry/digest, current revocation and no fabricated authority. IssuedAuthority is uninhabited today. TestBinary declares product=false and device_authority=none and cannot satisfy the normal product gate.",
+      "asset_and_host": "MT-198 KG-01..KG-05 publication and proof remain open under MT-213 S4 refresh, with scope-specific KG-02/KG-11 ownership/trust-port gaps. Preserve the MT-213 PASS routing prerequisite and normal MT-199 adopter. The owner chain already exists. The missing positive product evidence is exact owner identity/generation reported by that authorized product launch with ordered app construction and first real CKC frame, and the equivalent typed unavailable/mismatch refusal at the agreed app boundary. Existing MT-212/199 host ownership with MT-203/214 contracts must bind that exact evidence and review. This entry supplies no new API, code path, target or execution right.",
+      "preserved_required_proof": "Keep AC213-1 actual device creator closure, AC213-6 real Argus inspect/click/set value/terminal effect and root/detached Vulkan-frame screenshot, AC213-7/8 multiwindow and typed loss/rebind, AC213-9/10 lifecycle/watcher and memory, AC213-11 physical x64 desktop proof, HBR-QUIET and existing owned-process custody, all sibling pico acceptance and existing MT-202 and CKC MT-065 obligations. Bind frame/window/process birth/context/session/diagnostics/Palmistry identity, real mounted approval and independent controlled-owned-application freeze/crash proof through their existing routes. No runtime, acceptance, repair allocation or state change is claimed."
+    },
+    "input_readback": {
+      "kernel_commit": "2923b6309fdcccba17a6c7cc61145b4f4a3463d4",
+      "ckc_publication": "2923b6309fdcccba17a6c7cc61145b4f4a3463d4",
+      "product_commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "product_tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+      "kernel_blobs": {
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-198.json": "2de357acdafe13cb0975a4fe951301e948ef698f",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-199.json": "957da1cfa4580e4fdc69ba39914c04bc346753f9",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-202.json": "e936432bcb0f9c583fa0c91285a76d8bfa95c146",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-203.json": "b0feddcad5a7f5646ccb130b910d4bc615783960",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json": "01a077c1dd0d1780dc341ee22dd34439eb32607a",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-213.json": "99145a69cea38eeaa0ffaa474c5cc96491cad3d4",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-214.json": "9ec9724cff29f0a6a1f35495f8dee0b58a7a93e6",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-215.json": "0279c342946d8736d6d86590303bc849092aa935",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-219.json": "276d1dc9fed38ea3c76c536b5f7638745bb8648f",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-222.json": "c79fe4f9ce93f5efc550092c3ed6d8f9dea9672e",
+        ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-065.json": "30f8456587ad152de921e14c1a6a40ba24d95780",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json": "733dc5f97ff55ee9f09f91f45b7bc22c098137b1",
+        ".GOV/spec/SPEC_CURRENT.md": "2d9dc4ebde689b547bf63cec9e49bdf7e135bf10",
+        ".GOV/spec/master-spec-v02.229/spec-modules/15-native-desktop-gui-vulkan-gpu-ownership.md": "02711e39fc5a13e6f6a7991cef43aa9d1726b6f0"
+      },
+      "product_source_anchors": {
+        "shipping_legacy": "src/frontend/handshake_native/src/main.rs:564-605",
+        "normal_direct_vulkan_binary": "src/frontend/handshake_shell/shell/Cargo.toml:34-37",
+        "normal_direct_vulkan_entry": "src/frontend/handshake_shell/shell/src/main.rs:38-83",
+        "startup_issuer_gate": "src/frontend/handshake_shell/shell/src/authority.rs:17-34,59-132",
+        "startup_gate_test_source": "src/frontend/handshake_shell/shell/tests/startup_gate.rs:12-58",
+        "shell_scaffold_owner_and_window_loop": "src/frontend/handshake_shell/shell/src/program.rs:282-334,403-435,867-883",
+        "report_and_receipt": "src/frontend/handshake_shell/shell/src/program.rs:163-274,815-864",
+        "owner_entry_and_live_metadata": "src/frontend/handshake_shell/surface/src/host.rs:41-70",
+        "present_frame_receipt": "src/frontend/handshake_shell/surface/src/shell.rs:72-154",
+        "owner_opens_direct_vulkan_generation": "src/frontend/handshake_native/vulkan-renderer/src/owner.rs:158-233,259-267",
+        "vulkan_loader_and_open_call": "src/frontend/handshake_native/vulkan-renderer/src/vulkan.rs:104-157",
+        "actual_vk_calls_and_identity": "src/frontend/handshake_native/vulkan-renderer/src/vulkan/open.rs:86-126,187-312",
+        "strict_device_selection": "src/frontend/handshake_native/vulkan-renderer/src/select.rs:11-151",
+        "typed_owner_refusal": "src/frontend/handshake_native/vulkan-renderer/src/outcome.rs:6-100",
+        "identity_and_device_binding_fields": "src/frontend/handshake_native/vulkan-renderer/src/device.rs:20-38",
+        "adapter_identity_key": "src/frontend/handshake_native/vulkan-renderer/src/ids.rs:43-51",
+        "generation_binding": "src/frontend/handshake_native/vulkan-renderer/src/records.rs:265-271",
+        "startup_or_loss_unavailable": "src/frontend/handshake_shell/shell/src/unavailable.rs:50-146",
+        "no_fallback_source_scan": "src/frontend/handshake_shell/shell/tests/source_scan.rs:1621-1728",
+        "owner_hardware_and_layered_tests": "src/frontend/handshake_native/vulkan-renderer/tests/gpu_owner.rs:37-65,465-480",
+        "shell_selected_tests": "src/frontend/handshake_shell/shell/tests/shell_program.rs:97-157,194-231",
+        "surface_readback_and_selected_lifecycle": "src/frontend/handshake_shell/surface/tests/frame_loop.rs:401-510,627-774"
+      },
+      "product_blobs": {
+        "src/frontend/handshake_native/src/main.rs": "877cd9cee79679323a39b88623504eea6ca47f40",
+        "src/frontend/handshake_shell/shell/Cargo.toml": "9ae94d518fe807d8c53ba7b55a86dc2a07910c0b",
+        "src/frontend/handshake_shell/shell/src/main.rs": "00a8ee8b649811bac1085bf6250cd6859153b630",
+        "src/frontend/handshake_shell/shell/src/authority.rs": "69d9ecd5b804545d81647b57abbab9e71ca8e30d",
+        "src/frontend/handshake_shell/shell/tests/startup_gate.rs": "bcc20b9dd0799578710baedfa008fa235ea75e30",
+        "src/frontend/handshake_shell/shell/src/program.rs": "5e4ec968241e59b60503fdf43c88a36f64454c74",
+        "src/frontend/handshake_shell/surface/src/host.rs": "1f20261322df7a142abb42884cefdd3650ef7284",
+        "src/frontend/handshake_shell/surface/src/shell.rs": "0b7d29a122035aa010a13b6420d9c4ee225e32dd",
+        "src/frontend/handshake_native/vulkan-renderer/src/owner.rs": "f9cb39f48a55f00600f6e03e4a530d05ebe9cded",
+        "src/frontend/handshake_native/vulkan-renderer/src/vulkan.rs": "ef8c78dbe5340d1a8d438b001ea5752f88e19bbd",
+        "src/frontend/handshake_native/vulkan-renderer/src/vulkan/open.rs": "548521f9943138fe1b74ae56498250b6ddac225c",
+        "src/frontend/handshake_native/vulkan-renderer/src/select.rs": "ae741fd9e5c39f53dac4e38132fbf187507b2d04",
+        "src/frontend/handshake_native/vulkan-renderer/src/outcome.rs": "03825ac0b4e77b090dffce444f0b428b9035cbff",
+        "src/frontend/handshake_native/vulkan-renderer/src/device.rs": "73cd574373f78af4a478e73172d9e797be720773",
+        "src/frontend/handshake_native/vulkan-renderer/src/ids.rs": "0427fa71db3ad9024ab8d1c993207b492c7dc806",
+        "src/frontend/handshake_native/vulkan-renderer/src/records.rs": "707db8f47d3883cbf6757b7aaba5b9f5aee7613c",
+        "src/frontend/handshake_shell/shell/src/unavailable.rs": "261e8f170ab7e79c2ebd14c7799960bb7bc67a4c",
+        "src/frontend/handshake_shell/shell/tests/source_scan.rs": "2dfa945b17d6b91905d81d6218718390d761b30f",
+        "src/frontend/handshake_native/vulkan-renderer/tests/gpu_owner.rs": "82ceaeee19c492ece0a4be6537704e70fad2ea12",
+        "src/frontend/handshake_shell/shell/tests/shell_program.rs": "605288be9572a9098a1ab11c874dd36085d6f417",
+        "src/frontend/handshake_shell/surface/tests/frame_loop.rs": "eee051b63161d444756f4b356feef8b616082702",
+        "assets/capability_registry.json": "b94df7441c217048a2e61bfc28a2ea6ca502aee6"
+      },
+      "proof_sha256_relative_to_wp_artifacts": {
+        "MT-214/gui-agent/logs/s7-p5-product-run.log": "994457c06c03b296e413171c4aea016c75ff99d5d3f4df3dd914e769dc76dc40",
+        "MT-203/eval-agent/eval-run-29763b430-renderer.log": "512a8335cd2f759a6b45884282c08ce463d9ee836eef1a40673ad68a9cf296cf",
+        "MT-203/eval-agent/eval-run-29763b430-renderer-ignored.log": "6d9d4fcf56a7ac1ca01dfea1566010ab4e9bb7b4b26d730773ee021700fcb961",
+        "MT-214/eval-agent/gpu-hold-20261128/eval-run-167ae6a9be-pt4-pristine.log": "9e0ae6ad7d9182400cf4bdaf25b2a4eb9c805c6752486814171e65d11e71cc54",
+        "MT-214/eval-agent/gpu-hold-20261128/eval-result-167ae6a9be-pt4-pristine.json": "176690ba282b2e6b34b338543fadf98483adb7d9e3208e42e8f331ca7909f845",
+        "MT-214/eval-agent/gpu-hold-20261128/foreground-samples-167ae6a9be-pt4-pristine.jsonl": "13d8c0c06ae6a80e01d9ce8d913f39195c4934d3d89afdc4f800339389245140",
+        "MT-214/eval-agent/gpu-hold-20261128/pt4-pristine-gpu-gate.log": "f46eab75a91e577b7beeb126c6ca2fc7503d945046b683b8d32cf11f871d02e7",
+        "MT-214/gui-agent/s7-shell-program-private-02/runtime/gpu-gate.json": "65caaab64713cf917688136a20c11e1599a51d0ef26dbb3f0ac3ecb28f04c0e1",
+        "MT-214/gui-agent/s7-shell-program-private-02/runtime/nextest.stdout": "f9628469009100be0b2357259ef35dddadbd35642cfd8ff509c4f87db798b429",
+        "MT-214/gui-agent/s7-shell-program-private-02/runtime/runtime-result.json": "5f07bf61da69391619527aa4f4e8e955d57acc9f15014dc83590de709e55cc84",
+        "MT-214/gui-agent/s7-shell-program-private-02/runtime/job-retained-handles.jsonl": "56b5bc1a8551aae043e36dcff864d6e358297f63dd00de6134398dab6874410d",
+        "MT-214/gui-agent/s7-shell-program-private-02/owned-runtime-release.json": "f2f1ee3512c1b3edb7d96b7c0e9e17d2bdc3c5a04138568dcb49c66cbf293118",
+        "MT-214/eval-agent/p8b-private-receipt-03/owned-runtime-release.json": "2feab3b9f2d235d4f7a1ed48a00e55dbcb5a62401559938ac88939b4a45610d3",
+        "MT-214/eval-agent/p8b-private-receipt-03/runtime-admission.json": "c4d17ca6943d90d5dc005a49e2911e256c892c011401a0fd2d4e0736cf8d4b97",
+        "MT-214/eval-agent/p8b-private-receipt-03/runtime/runtime-result.json": "8b5ea2014575b7cdac3c6d9ad97ebc19d3c99c5c20221215684921b8bdbe4bc6",
+        "MT-214/eval-agent/p8b-private-receipt-03/runtime/p8b-owned-evidence.json": "f502d6a8be4c1e89dc3919c95db070c28a8e14e4779f7bbdb0692e3af7681206",
+        "MT-214/eval-agent/p8b-private-receipt-03/runtime/gpu-gate.json": "b9beede85a02960c355a2aff27bf1afb8780550e07dc43fe86493456da25ac68",
+        "MT-214/eval-agent/p8b-private-receipt-03/runtime/p8b-startup-desktop-retirement.json": "7d166dee4f092407167923bfad514abbb3aec494e890d57b0b9610841aa9b160",
+        "MT-214/eval-agent/p8b-private-receipt-03/runtime/job-retained-handles.jsonl": "6f3f3e3f8acb5a9f34252140186e7ce7bc5e5f54ae8c82255b33916bae2c1f1f",
+        "MT-214/eval-agent/p8b-private-receipt-03/runtime/nextest.stdout": "84a6ed62dc9bd31caf97459c70e74815339c40a1509396f2490bb39d97a85368",
+        "MT-214/eval-agent/p8b-private-receipt-03/runtime/nextest.stderr": "97516b32e2731378e9a76e0c38970132e84db96605307d8cd9a6c6764232761e",
+        "MT-214/eval-agent/p8b-private-receipt-03/runtime/proof/p8b/watcher.ring": "0ddaafd2c074f460ecdf1562d196162dc1a60bab8edf6454b84973b42808a9f7",
+        "MT-214/eval-agent/p8b-private-receipt-03/runtime/proof/p8b/palmistry-shutdown-event.txt": "a02d37c691b21c8907f8cfea7346d9b0fe035f774c7f5b80218246da662284b6",
+        "MT-214/eval-agent/p8b-private-receipt-03/runtime/proof/p8b/palmistry-survivor-01a229f0-8797-79e0-9263-ee77c979edf9.json": "4bc90d99322398b056b8a4eda3d5698f66762869c3fde40b8493b2ac7cfba331"
+      }
+    },
+    "revision": {
+      "prior_proposal_sha256": "488f44218b32bde8e4249a85116c8abdd15500726986ae1f0b7f84b97ade4e54",
+      "disposition": "Independent source review narrowed frame credit to the clean S7 case and distinguished calling Palmistry startup from successful creation in the authorized closure. Keep separately qualified P8b frame and signed watcher evidence in its owning row. All source, proof and acceptance pins are preserved."
+    }
   }
 }
