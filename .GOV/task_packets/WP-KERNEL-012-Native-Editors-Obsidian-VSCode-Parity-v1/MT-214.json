@@ -6134,5 +6134,125 @@
       "orchestrator_independent_reconciliation": true
     },
     "scope": "Proof reuse covers these three PT-6 accessibility observations only."
+  },
+  "pt4_surface_and_s7_shell_pair_affected_input_reuse_20261201": {
+    "status": "MT214_EXACT_PT4_SURFACE_AND_S7_SHELL_OBSERVATIONS_QUALIFIED_FOR_CURRENT_INPUTS",
+    "basis": [
+      "CX-VERIFY-002",
+      "#/e9f1_pt4_pt5_gpu_hold_20261128",
+      "#/e9_pt4_pt6_remaining_proof_20261128",
+      "#/e9_pt4_repetitions_and_pt6_proof_20261128",
+      "#/s7_typed_recorder_two_private_vulkan_cases_pass_20261129",
+      "#/pt6_three_exact_accessibility_observations_reuse_20261130"
+    ],
+    "current_candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "independent_readback": {
+      "proof_delta_reviewer": "/root/vulkan_current_proof_delta",
+      "adversarial_reviewer": "/root/pt4_surface_reuse_checker"
+    },
+    "surface_frame_loop": {
+      "original_candidate": "167ae6a9be3c4cb3306dfe5dff11b3eb9f18de42",
+      "proof_cases": {
+        "a_shutdown_with_no_time_to_prove_ends_unproven_and_unsettled_without_hanging": "PASS",
+        "closing_a_window_releases_its_target_once_and_keeps_the_other_presenting": "PASS",
+        "windows_opened_and_closed_one_after_another_leave_no_swapchain_behind": "PASS"
+      },
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "filtered": 3,
+        "gpu_skips": 0
+      },
+      "affected_input_comparison": {
+        "relevant_archived_git_paths_unchanged": 144,
+        "current_physical_bytes_equal": 130,
+        "exact_lf_to_crlf_only": 14,
+        "all_targets_reachable_lock_records_equal": 147,
+        "feature_union": "New typed-recorder dependency only requests serde derive and UUID v7/serde features already active in the historical joint Windows selection. Checked surface path deps, workspace and effective input paths."
+      },
+      "original_custody": "One private parent-identified quiet run. Original exit 0, no stopped_run, attributed focus/Z-order or clipboard changes, and no left-behind processes or temp roots. The original process census is distinct from retained Job handle proof.",
+      "gpu": "Original native Qualcomm proprietary Vulkan gate exit 0. No GPU skip in the three exact frame_loop cases.",
+      "proofs": {
+        "source.tar": {
+          "path": "MT-214/eval-agent/gpu-hold-20261128/source.tar",
+          "sha256": "92c54e773fca9687f729ed7a978f70c6af4b7ce3aa474c6c7796539fade4f905"
+        },
+        "eval-run-167ae6a9be-pt4-pristine.log": {
+          "path": "MT-214/eval-agent/gpu-hold-20261128/eval-run-167ae6a9be-pt4-pristine.log",
+          "sha256": "9e0ae6ad7d9182400cf4bdaf25b2a4eb9c805c6752486814171e65d11e71cc54"
+        },
+        "eval-result-167ae6a9be-pt4-pristine.json": {
+          "path": "MT-214/eval-agent/gpu-hold-20261128/eval-result-167ae6a9be-pt4-pristine.json",
+          "sha256": "176690ba282b2e6b34b338543fadf98483adb7d9e3208e42e8f331ca7909f845"
+        },
+        "foreground-samples-167ae6a9be-pt4-pristine.jsonl": {
+          "path": "MT-214/eval-agent/gpu-hold-20261128/foreground-samples-167ae6a9be-pt4-pristine.jsonl",
+          "sha256": "13d8c0c06ae6a80e01d9ce8d913f39195c4934d3d89afdc4f800339389245140"
+        },
+        "pt4-pristine-gpu-gate.log": {
+          "path": "MT-214/eval-agent/gpu-hold-20261128/pt4-pristine-gpu-gate.log",
+          "sha256": "f46eab75a91e577b7beeb126c6ca2fc7503d945046b683b8d32cf11f871d02e7"
+        }
+      }
+    },
+    "typed_shell_program": {
+      "original_candidate": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+      "case_verdicts": {
+        "the_program_runs_drains_marks_the_ring_and_asks_the_watcher_once": "PASS",
+        "a_watcher_that_does_not_answer_is_a_typed_ending_not_a_clean_one": "PASS"
+      },
+      "counts": {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      "original_run_count": 1,
+      "original_pe": {
+        "sha256": "141900cb7e90af3a79edbe10123917b0bf21f755773426f10c17c2c803398c03",
+        "bytes": 5381120
+      },
+      "original_custody": "Private Qualcomm Vulkan, owned retained Job 4 total, 0 active, 0 terminated, four handles closed, quiet desktop and slot retired.",
+      "affected_input_comparison": "Production shell, dependency source, manifests, Cargo.lock, shared harness, and toolchain pins are unchanged. Existing test file prefix is byte-identical after excluding P8b-only imports. The added ignored P8b test, its support, and other test targets are distinct.",
+      "proof_hashes_verified": 18,
+      "exact_outputs": {
+        "gpu-gate.json": {
+          "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/gpu-gate.json",
+          "sha256": "65caaab64713cf917688136a20c11e1599a51d0ef26dbb3f0ac3ecb28f04c0e1"
+        },
+        "nextest.stdout": {
+          "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/nextest.stdout",
+          "sha256": "f9628469009100be0b2357259ef35dddadbd35642cfd8ff509c4f87db798b429"
+        },
+        "runtime-result.json": {
+          "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/runtime-result.json",
+          "sha256": "5f07bf61da69391619527aa4f4e8e955d57acc9f15014dc83590de709e55cc84"
+        },
+        "job-retained-handles.jsonl": {
+          "path": "MT-214/gui-agent/s7-shell-program-private-02/runtime/job-retained-handles.jsonl",
+          "sha256": "56b5bc1a8551aae043e36dcff864d6e358297f63dd00de6134398dab6874410d"
+        },
+        "owned-runtime-release.json": {
+          "path": "MT-214/gui-agent/s7-shell-program-private-02/owned-runtime-release.json",
+          "sha256": "f2f1ee3512c1b3edb7d96b7c0e9e17d2bdc3c5a04138568dcb49c66cbf293118"
+        }
+      },
+      "credit": "Two focused shell cases remain usable for these inputs. The compatible PT-4 repetition includes multiwindow in the same hold, which this run did not execute. The historical PE pathname now contains a different image, so preserve the original verdict rather than treating the path as the original PE."
+    },
+    "other_boundaries": [
+      "PT-5 remains its five original causal reproductions. Corrected PT-6 verification is already recorded and stays separate.",
+      "PT-4 old compatible-hold repetitions and ME negatives keep their recorded original evidence. Changed shell/typed-recorder inputs need the affected current compatible hold or mutation proof when applying that gate. Reusing the three standalone surface cases avoids a duplicate frame_loop run.",
+      "P8c and physical native Windows x64 execution remain separate, as do the current multiwindow repetition proof and formal MT verdict."
+    ],
+    "execution_now": {
+      "cargo": 0,
+      "gpu_runs": 0,
+      "runtime_cases": 0
+    },
+    "disposition": "Focused historical evidence transfer against current affected inputs. Preserve all original receipts and the existing MT lifecycle."
   }
 }
