@@ -2010,5 +2010,41 @@
     ],
     "adoption_boundary": "The historical panel-only handback names S1 and does not authorize an S2 Native edit. Require fresh exact Native custody and product snapshot release before adoption. Keep the existing Native column-select short-line, reversed direction, exact byte offsets and paint regressions. Later test the real input path and proceed with full S2 only against the published compatible asset contracts.",
     "disposition": "Artifact-only draft and static checks. No checkout write, source adoption, Cargo execution, Native runtime, earlier artifact mutation or slot action."
+  },
+  "s2_box_selection_artifact_static_review_20261201": {
+    "status": "MT216_S2_STANDALONE_BOX_SELECTION_ARTIFACT_STATICALLY_ACCEPTED",
+    "basis": [
+      "#/s2_box_selection_artifact_scope_20261201"
+    ],
+    "scope_publication": "e62430ebbc954bc073f4e7d8c7315ca2dac972fc",
+    "candidate": {
+      "product_commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "product_tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "artifacts": {
+      "root": "Handshake_Artifacts/WP-KERNEL-012/MT-216/s2-box-selection-draft-01",
+      "box-selection.patch": {
+        "bytes": 5508,
+        "sha256": "61466f88981bb28d91e87d75a6225a74c64592ef671f5b2ff526d6e466e0502f"
+      },
+      "source-pin-review.json": {
+        "bytes": 6098,
+        "sha256": "dd5872de304f5409d26cde21679a765922503d60ffe2240bf2b5d86e4a5fd63f"
+      },
+      "rust_leaf_postimage": {
+        "bytes": 3743,
+        "git_blob": "892b6ada2bd0fc053316dd3306abcba2d0d831f9",
+        "sha256": "0c99bbf03e5ced064bfab4159ef6e421281f716d906aa53712d14a78184f345a"
+      }
+    },
+    "review": {
+      "writer": "/root/box_selection_draft",
+      "independent": "/root/settings_draft_recheck",
+      "verification": "Exact approved four paths, all source and patch hashes, independent hunk reconstruction, package-only predicted lock and zero dependencies. Strict Git applicability check exited 0. Existing press behavior, consumption before release-hit mapping and logical bounds match the source contract.",
+      "focused_cases_prepared": 5,
+      "focused_cases_executed": 0
+    },
+    "adoption": "Keep clear-before-hit for plain press, hit-before-anchor replacement for Alt+Shift press, and release consumption before hit lookup. Use canonical CursorSet and column-to-byte conversion for short-line and zero-width carets, with original pointer routing, locks and frame geometry.",
+    "remaining": "New exact S2 Native source custody, snapshot release, Cargo resolution and focused standalone and Native proof remain open. No product application, compile, runtime or full S2 verdict is supplied."
   }
 }
