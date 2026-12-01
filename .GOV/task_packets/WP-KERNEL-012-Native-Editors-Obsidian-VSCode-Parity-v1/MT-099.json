@@ -2441,5 +2441,38 @@
       "https://learn.microsoft.com/windows/win32/api/winbase/ns-winbase-file_id_info"
     ],
     "reach": "Static injected path snapshots and frozen synthetic continuation. Current native DOS forms, continuous trusted no-delete ancestry and drive mapping, exact physical seed/principal and executable bytes, published runtime admission, bounded supervision and host-authorized slot release remain unverified. No actual file, process or native API action, Cargo, slot change or product edit."
+  },
+  "mounted_notes_acl_spawn_custody_readback_20261201": {
+    "status": "MT099_ACL_SPAWN_CUSTODY_PREREQUISITES_VERIFIED_SOURCE_CHANGE_PENDING",
+    "basis": [
+      "#/mounted_notes_transient_acl_producer_gap_20261201",
+      "#/mounted_notes_proof_optional_startup_and_natural_custody_source_design_20261201",
+      "MT-032.json#/remediation_v11/repair_scope",
+      "MT-212.json#/lifecycle",
+      "Kernel Builder KB-IMPL-001, KB-IMPL-005 and KB-IMPL-006"
+    ],
+    "inspection": {
+      "kernel": "cc670943d5b0e8971688cc2ff2f0dee90438336e",
+      "product": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "independent_reader": "/root/notes_stage_owner"
+    },
+    "paths": [
+      {
+        "path": "src/frontend/handshake_native/src/mcp/binding.rs",
+        "blob": "0b2fba3c761f56925b4dbba3e341ff8ec79670ac",
+        "anchor": "restrict_to_owner_windows, lines 806-830",
+        "current": "Command::status returns the status after the original Child has left the caller boundary.",
+        "scope": "MT-212 potential GUI-WP012-argus-actions allocation. Its recorded holder is 01a1738d-2b8e-7151-9e9e-3972429af70c. The latest relevant holder-thread readback retains ownership with no transfer. An exact release or exact Operator-assigned scope is required."
+      },
+      {
+        "path": "src/frontend/handshake_native/tests/backend_proof_support/mod.rs",
+        "blob": "69ec1479a1846d17c63311bbe7a2b761534abecf",
+        "anchor": "restrict_runtime_directory, lines 1383-1415",
+        "current": "Command::output returns output and status after the original Child has left the caller boundary.",
+        "scope": "MT-032 historical repair scope. The MT is inactive at PASS_V15 and does not provide active custody to MT-099. Fresh exact assignment remains required."
+      }
+    ],
+    "next_condition": "One named writer and both exact source grants must be recorded before authoring a producer patch. The proof must preserve actual ACL arguments, quiet flags and stream/success semantics, retain the original child identity, reconcile each invocation with independent exact Job accounting, and collect natural terminal evidence. A plan that depends on a post-signal Job membership API must qualify that behavior on the actual host. Independently proved live membership with later same-handle terminal evidence has its own proof path.",
+    "reach": "Ownership and source-path readback only. No new claim, source change, native probe, runtime admission or build-slot action."
   }
 }
