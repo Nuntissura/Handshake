@@ -29623,5 +29623,41 @@
       "original_preserved": true
     },
     "remaining": "The patch is off-tree and has not been applied, built or run. Source application, current Windows x64 authentication and SurrealDB execution, R172-24 dependency and all three existing R172-25 integration targets remain open. No build-slot action or stopped action was executed."
+  },
+  "r172_17_affected_input_reuse_20261201": {
+    "status": "R172_17_AFFECTED_INPUT_REUSE_15_PASS",
+    "basis": [
+      "#/r172_17_current_exact_confirmation_20261130",
+      "#/r172_17_vm_registry_g03_recovered_replay_admission_20261130",
+      "#/r172_17_vm_registry_remainder_a_recovered_replay_admission_20261130",
+      "#/r172_17_vm_registry_remainder_b_recovered_replay_admission_20261130",
+      "Handshake Codex CX-VAL-002"
+    ],
+    "runtime_candidate": {
+      "commit": "f4a8ac5c1a3094581d5c5bb9cd383371f9b8f09f",
+      "tree": "1351b5e74b893eb30cb055d8b87e1ea862c8d4f8"
+    },
+    "qualified_candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "raw_readback": {
+      "pe_sha256": "fe37d05a1e1abedf03408bab037cf6d25fd400d1f289cd50e70f83321ac212aa",
+      "pe_bytes": 155782656,
+      "verified_original_pass_batches": [
+        3,
+        6,
+        6
+      ],
+      "new_executions": 0,
+      "current_input_hashes_matched": 10,
+      "cargo_configuration_candidates_matched": 12
+    },
+    "affected_input_decision": "The original-to-current Git diff has no intersection with the three replay admissions' declared inputs. The VM registry, direct scope fixture, scoped receipt and schema operations and isolated embedded-Surreal harness are unchanged. The production backend deltas affect the separate Member Enrollment issue serialization, writer and vault paths. The other backend changes are separate tests. The generated whole-worktree source manifest has a different owning test consumer.",
+    "verification": {
+      "independent": "/root/backend_checker",
+      "orchestrator": "Verified three original raw PASS receipts, retained PE bytes, all declared file hashes and Cargo configuration presence/hash, direct product ref, and exact changed resource-authority region."
+    },
+    "reach": "Carry the 15 scoped original passes forward without a rerun. Three explicitly excluded cases and physical native x64 remain separate. This does not claim that a PE was built or executed at the qualified candidate."
   }
 }
