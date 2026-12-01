@@ -1093,5 +1093,203 @@
     ],
     "refactor_exposure": "medium: The run/lane/message tables, filters, drilldowns and recovery actions are redrawn as a Vulkan shell pane over the same backend projection; row counts are checked against the canonical set, not the loaded rows. Pixel proof uses the shell frame, not an egui image. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus a Kumihimo pane with shared-edge docking, Handpick for run/lane/message filters, and the HANDSHAKE-SWARM-LANE-DIAGNOSTICS-ASSET-001 projection kept toolkit-free. Egui-bound today: swarm_lane_diagnostics.rs, mcp/screenshot.rs, mcp/tools.rs, pane_registry.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25). Conflict with pure Vulkan, text unchanged here: AC 8 requires Rust native egui/Argus for all GUI and proof, AC 10 accepts egui/AccessKit kittest evidence. Its acceptance names egui_kittest as proof tool; the same assertions must run on the Vulkan shell.",
     "recorded_at": "2026-11-25T19:05:12Z"
+  },
+  "vulkan_toolkit_precedence_and_proof_binding_20261201": {
+    "record_id": "WP1-MT008-VULKAN-TOOLKIT-PRECEDENCE-20261201",
+    "scope": "Swarm Lane Diagnostics (WP-1 MT-008) toolkit precedence and conservation of original proof. No status, validator verdict, task dependency, source claim, proof command, capability grant or runtime admission changes.",
+    "authority_refs": [
+      "#/gui_obligation/surfaces/0",
+      "#/host_integration",
+      "packet.json#/shared_vulkan_routing_20261128",
+      "WP-KERNEL-012 packet.json#/operator_vulkan_gui_refactor_20261125 (Q1, Q2, Q12, D1, D7)",
+      "Master Spec v02.229 module 15 GUI-DESKTOP-002..004, 020..026, 041..045, 049..051",
+      "WP-KERNEL-012 MT-199.json#/zero_egui_shell_migration_20261125"
+    ],
+    "precedence": {
+      "affected_original_criteria": [
+        "#/scope/acceptance_criteria/7",
+        "#/scope/acceptance_criteria/9"
+      ],
+      "affected_instruction": "#/implementation_notes/10",
+      "current_rule": "The later D1/D7 operator direction and Master Spec own the display and renderer choice. All affected new presentation, docking and its GUI/pixel acceptance run in the actual native direct-Vulkan Handshake host. Adopt the pinned Kumihimo pane/window and original applicable Handpick behavior through existing ownership. Preserve the Rust-only native/backend requirement and the original exclusions for TypeScript, React, Tauri/WebView, npm and legacy app IPC. Argus and AccessKit remain the interaction and accessibility surfaces. The diagnostic pane has no GPU device, allocator, budget, watcher or job queue of its own.",
+      "legacy_reference": "Keep the original egui/kittest wording, selectors, commands, recorded results and exact former inputs as legacy parity and proof lineage. Historical results retain only their existing qualified scope. A frozen-host AccessKit/kittest assertion can support the equivalent assertion's conservation. It cannot prove the adopted Vulkan frame or the current authenticated operation. Keep the separately required original Rust backend TraceProjection, SurrealDB/EventLedger and projection integrity proof in its owning scope.",
+      "original_criteria_text": {
+        "8": "All GUI/debug implementation and proof for this MT must be Rust native egui/Argus or Rust backend TraceProjection. TypeScript, React, Tauri/WebView, and npm tests are forbidden as implementation or proof authority.",
+        "10": "Argus proof MUST use Rust native list_widgets/click_widget/set_value/screenshot or egui/AccessKit kittest evidence to open diagnostics, filter by run_id/lane_id/message_id, inspect one payload/promotion drilldown, capture screenshot or AccessKit tree, and compare displayed counts/refs against backend canonical state."
+      }
+    },
+    "routing": {
+      "coverage": "WP-KERNEL-012 MT-212.json#/picotask_plan/original_contract_coverage/75",
+      "overlap": "WP-KERNEL-012 MT-212.json#/picotask_plan/domain_overlap_links/wp1/6",
+      "rows": [
+        {
+          "pico_id": "GUI-WP012-172-DIAGNOSTICS",
+          "pico_ref": "WP-KERNEL-012 MT-212.json#/picotask_plan/items/4",
+          "routing_ref": "WP-KERNEL-012 MT-212.json#/vulkan_direct_routing_20261125/rows/4",
+          "boundary": "Presentation remains with MT-212 after MT-213. Preserve original backend producers without a new instance, second writer or copied pane."
+        },
+        {
+          "pico_id": "GUI-WP012-172-SCOPE",
+          "pico_ref": "WP-KERNEL-012 MT-212.json#/picotask_plan/items/3",
+          "routing_ref": "WP-KERNEL-012 MT-212.json#/vulkan_direct_routing_20261125/rows/3",
+          "boundary": "Existing settings toolkit slice routes to MT-200. Preserve account/workspace scopes and stale-result fencing under the owning picos."
+        }
+      ],
+      "side_link_boundary": "The overlap row also links GUI-WP1-MT021-001 for its shared console scope. This MT-008 reconciliation makes no change to console acceptance or another MT.",
+      "native_precondition": "MT-212 requires MT-213 PASS for direct-Vulkan drawing/docking. Keep MT-213 S2/S3 scoped published owner, window, surface and presentation predecessors, the S4+ independently reread Kumihimo KG-01..KG-05 package and proof, and AC213-11 physical x64. The current S4 canonical asset gate is OPEN. Under MT-199, keep the old host frozen (fixes only) until gated switch-over. Unaffected backend, manual and already authorized non-drawing proof retain their existing scope."
+    },
+    "product_contract": {
+      "surface": "Retain native_swarm_lane_diagnostics and the real SwarmLaneDiagnostics pane/factory. Preserve stable per-pane run, lane and message row IDs, filter and refresh IDs, freshness and scroll landmarks, context and recovery IDs, deep links, payload-ref/promotion/drilldown targets, typed permitted recovery and post-action observation. Keep independent navigation and pending request context per pane. Preserve run/Locus/task board, model session, memory/hash, artifact, Loom, trace/span, EventLedger and Flight Recorder references where permitted. Do not invent a separate viewer name or an unverified recovery endpoint.",
+      "authority_and_canonical_counts": "The production read is GET /swarm/model-lanes/diagnostics/latest or /swarm/model-lanes/diagnostics/:run_id. Use the existing authenticated diagnostics.read, exact broker-authorized workspace scope and RecordUser-backed ModelLaneStore over SurrealDB. Compare the actually displayed canonical run totals and refs to independent same-context backend readback and original EventLedger/TraceProjection proof. Check loaded/filtered/visible subsets separately, including unloaded rows, stale/pending refresh, empty and disconnected/error states. A possible permitted recovery action must prove the original governed backend effect and fresh readback; the read-only diagnostics route and a UI receipt confer no write authority. Preserve the original separate historical authority and typed integrity/denial/unavailable distinctions.",
+      "privacy": "Preserve exact owner-account, actor/Principal, authenticated session, AccessSpace and workspace enforcement. Server response and viewer use privacy-safe fingerprints instead of raw scope IDs. Denied/stale/foreign contexts must disclose no protected identifiers, payload content, prompts, raw credentials or other metadata. Retain protected original identifiers only where authorized, and preserve minimized proof artifacts plus distinct protected review. Screenshots, transcripts, error paths and reopened/changed-context surfaces remain under the same privacy boundary.",
+      "hbr_and_manual": "Keep the original required_build_rules, HBR-INT-009 and independent adversarial handoff. The pane reads existing business-event Flight Recorder/EventLedger links and does not re-emit lane/message events. Use attributed content-free internal_diagnostics and the canonical Palmistry ring/survivor route with actual owner/watcher identity, normal ACK/drain and independent owned freeze/crash evidence as originally required. Retain explicit tier status and reason where required. Keep same-change in-product UserManual and stable model-accessible navigation, troubleshooting and recovery under HBR-MAN-004; MT-011 audit remains independent."
+    },
+    "proof_conservation_and_observed_gaps": {
+      "original_proof_refs": [
+        "#/scope/proof_targets",
+        "#/proof_contract_repair_2026_08_02",
+        "#/v6_embedded_surreal_correction_2026_09_01",
+        "#/v6_proof_command_hygiene_2026_09_05",
+        "#/integration_validation_v5_2026_08_14"
+      ],
+      "component_credit": "Preserve the eight owning-library behavior cases at the existing asset pin and the two independently qualified MT-212 refresh components within their recorded scope and input rules. Neither accepts live backend, authorization, pane, native Vulkan or Argus. Preserve V5 failures and V6 stale-proof withdrawal. PostgreSQL-era native evidence and PNGs remain superseded visual provenance under the existing record.",
+      "backend_selector_binding": "The declared bare exact swarm_lane_diagnostics_backend_projection_matches_eventledger selector is present as a historical PostgreSQL test on the registered WP1 branch. The declared Surreal target file is absent there. On the adopted WP012 candidate, the Surreal target is present and includes exact-scope, projection, independent EventLedger, replay, reopen and tamper helper source. The specified name occurs as producer provenance, with no function of that name in the inspected target. A matching string or differently named test does not bind the exact declared selector. Before execution, the original backend owner must establish the exact runnable selector on the intended authenticated Surreal input or record an owned equivalent for the complete original assertions. No command, scope or known status changes here.",
+      "legacy_native_selector_binding": "WP012 retains the old native target as a retirement marker. Its two original assertions are in the separate handshake_native_composition_tests target using egui_kittest with wgpu/eframe, and remain headless/component proof. The WP012 exact production-socket selector mt008_production_socket_diagnostics_scope_and_detached_capture has real docked/detached filters/actions, backend ref and count comparison, privacy and distinct captures in source. It still declares legacy managed PostgreSQL preconditions and uses the legacy native capture path. Neither a source selector nor those capture mechanics proves direct Vulkan, and the historical command must not be used as alternate authority for the current host.",
+      "runnable_vulkan_evidence_due": "Existing routed owners must bind an exact nonzero executable Vulkan proof for the actual mounted SwarmLaneDiagnostics pane on the authorized exact product binary/backend/asset inputs. Use genuine current scoped Surreal backend and canonical producer readback. Observe real production-socket Argus inspect, run/lane/message filter, payload/promotion drilldown, deep-links and any governed recovery outcome, including terminal readback and preserved selected scope across real dock/detach/reopen. Verify stale/foreign/denied/empty/error/recovery paths, naked auth denial without metadata, missing or unstable author IDs, backend count mismatch and omitted tier negatives. Capture authentic root and detached Vulkan frames by owner-backed offscreen/swapchain readback, not legacy OS capture. Independently inspect normal/constrained/edge captures for readable layout, no text overlap and redaction, retain the renderer/runtime error scan, correlate actual device/frame/window/process birth/session/action and lifecycle evidence, and preserve physical x64 acceptance. Existing issuer and toolkit-adoption dependencies remain open. No exact successor test target, product mount, result, execution grant or worker assignment is made by this record.",
+      "component_refs": {
+        "asset": "#/phase2_swarm_lane_diagnostics_source_extension_20261018/independent_owning_behavior_proof_allocation_20261018",
+        "host_adoption": "WP-KERNEL-012 MT-175 pinned adoption and current handshake_native/Cargo.toml asset import",
+        "asset_source_commit": "2813dc1768ddd2a4e1843abded1a228f22eeba8e",
+        "refresh": "WP-KERNEL-012 MT-212.json#/source_candidates/49",
+        "refresh_source_commit": "17667de23a791d652faeaf0f461ab45a206f1534",
+        "refresh_selectors": [
+          "diagnostics_refresh_queues_once_then_disables_until_delivery",
+          "diagnostics_refresh_rejects_initial_busy_and_offline_controls"
+        ]
+      },
+      "existing_proof_targets_unchanged": [
+        "cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --test swarm_lane_diagnostics_surreal_tests swarm_lane_diagnostics_backend_projection_matches_eventledger -- --exact",
+        "cargo test --locked --manifest-path src/frontend/handshake_native/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_lists_filters_and_drills_down -- --exact",
+        "cargo test --locked --manifest-path src/frontend/handshake_native/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_rejects_missing_author_id_and_count_mismatch -- --exact"
+      ],
+      "backend_target_selection_gap": {
+        "manifest_anchors": [
+          "src/backend/handshake_core/Cargo.toml:325-347",
+          "src/backend/handshake_core/Cargo.toml:882-885"
+        ],
+        "observed": "The current MT-008 bare command supplies neither required feature. The registered WP012 Surreal integration target requires test-utils and surreal-test-support. Neither occurs in the default or runtime-full feature closure. This is a separate target selection/build gap even if the exact named selector were present. Existing owner must bind required features and executable target before any admitted proof credit.",
+        "prior_pg_reference": "#/proof_contract_repair_2026_08_02/defects_in_the_declared_proof_set/0",
+        "prior_pg_boundary": "DEFECT A records the old PostgreSQL proof command missing test-utils. The currently registered WP1 legacy PostgreSQL target declaration requires test-utils and legacy-postgres-superseded. Preserve both observations with their distinct inputs. The PostgreSQL target remains historical and confers no Surreal proof.",
+        "registered_wp1_manifest_anchors": [
+          "src/backend/handshake_core/Cargo.toml:298-301",
+          "src/backend/handshake_core/Cargo.toml:326-330",
+          "src/backend/handshake_core/Cargo.toml:895-898"
+        ]
+      },
+      "producer_consumer_freshness": {
+        "observed_backend": "src/backend/handshake_core/tests/swarm_lane_diagnostics_surreal_tests.rs:1008,1349-1375",
+        "observed_consumer": "src/frontend/handshake_native_composition_tests/tests/test_swarm_lane_diagnostics_argus.rs:603-656",
+        "binding": "The current WP012 target has the two helper definitions and no call to either within that target. The target uses the exact declared selector as a provenance string, with no executable function by that name. The separate composition consumer native_consumes_backend_generated_schema_v3_projection_artifact verifies typed provenance for the backend-generated artifact, exact producer ID, byte digest, same producer nonce and freshness. Preserve those existing safeguards in any exact successor binding. A separate joint fixture path supplies neither the missing complete authorized producer nor an actual Vulkan frame."
+      }
+    },
+    "input_readback": {
+      "kernel_commit": "1f61992c21417a70dc7bf91179d49710810814de",
+      "preceding_ckc_binding_publication": "8a9f6c40572c7544e18b1a384dfa15ca2d9e57d5",
+      "kernel_blobs": {
+        ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-008.json": "9c9e58cfcbb3db81a3dcf1ac0798de45f01848f3",
+        ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/packet.json": "d68d435069a543ea4202a025dcdaef5ccaac7ecd",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-175.json": "165ed625f6da2fb1b8e251d263a8b27ef6599db2",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-198.json": "2de357acdafe13cb0975a4fe951301e948ef698f",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-199.json": "957da1cfa4580e4fdc69ba39914c04bc346753f9",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-202.json": "e936432bcb0f9c583fa0c91285a76d8bfa95c146",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-203.json": "b0feddcad5a7f5646ccb130b910d4bc615783960",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json": "76bcb5d12a4bb3b95d05360c464c57e62176a44d",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-213.json": "99145a69cea38eeaa0ffaa474c5cc96491cad3d4",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-214.json": "9ec9724cff29f0a6a1f35495f8dee0b58a7a93e6",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-215.json": "0279c342946d8736d6d86590303bc849092aa935",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-219.json": "276d1dc9fed38ea3c76c536b5f7638745bb8648f",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-222.json": "c79fe4f9ce93f5efc550092c3ed6d8f9dea9672e",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json": "733dc5f97ff55ee9f09f91f45b7bc22c098137b1",
+        ".GOV/spec/SPEC_CURRENT.md": "2d9dc4ebde689b547bf63cec9e49bdf7e135bf10",
+        ".GOV/spec/master-spec-v02.229/spec-modules/15-native-desktop-gui-vulkan-gpu-ownership.md": "02711e39fc5a13e6f6a7991cef43aa9d1726b6f0",
+        ".GOV/roles_shared/docs/ARGUS_VISUAL_INSPECTION_PROTOCOL.md": "9a4d51cf6309b7130edc92e97e18bdd40fda3380",
+        ".GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json": "92e87116e3559a6df458a6319bbebe9330194256"
+      },
+      "adopted_wp012": {
+        "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+        "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+        "source_anchors": {
+          "asset_import": "src/frontend/handshake_native/Cargo.toml:136",
+          "pane_factory_refresh_and_filters": "src/frontend/handshake_native/src/swarm_lane_diagnostics.rs:117-155,177-291,332-333",
+          "canonical_count_recovery_context_and_payload_view": "src/frontend/handshake_native/src/swarm_lane_diagnostics.rs:343-401,741-781,857-927",
+          "pane_identity": "src/frontend/handshake_native/src/pane_registry.rs:90",
+          "real_factory_registration": "src/frontend/handshake_native/src/app.rs:20545-20548",
+          "read_transport_routes": "src/frontend/handshake_native/src/backend_client.rs:30-96",
+          "privacy_projection_and_real_authorizer": "src/backend/handshake_core/src/api/diagnostics.rs:77-130,273-346,466-482",
+          "retired_native_target": "src/frontend/handshake_native/tests/test_swarm_lane_diagnostics_argus.rs:1-3",
+          "preserved_legacy_composition_selectors": "src/frontend/handshake_native_composition_tests/tests/test_swarm_lane_diagnostics_argus.rs:34,958",
+          "composition_toolkit_manifest": "src/frontend/handshake_native_composition_tests/Cargo.toml:1-17",
+          "production_socket_legacy_source": "src/frontend/handshake_native/tests/test_argus_production_socket_live.rs:476-489,626-766,770-797,964-1032,1085-1135",
+          "legacy_screenshot_path": "src/frontend/handshake_native/src/mcp/screenshot.rs:1047-1054,1089-1116",
+          "current_backend_test_source": "src/backend/handshake_core/tests/swarm_lane_diagnostics_surreal_tests.rs:772-834,944-987,1349-1376,2244-2245",
+          "current_manual_binding": "src/backend/handshake_core/src/user_manual/seed.rs:8386-8405",
+          "backend_required_features_and_target_selection": "src/backend/handshake_core/Cargo.toml:325-347,882-885",
+          "exact_producer_helper_and_provenance": "src/backend/handshake_core/tests/swarm_lane_diagnostics_surreal_tests.rs:1008,1349-1375",
+          "composition_provenance_and_nonce_validation": "src/frontend/handshake_native_composition_tests/tests/test_swarm_lane_diagnostics_argus.rs:603-656"
+        },
+        "blobs": {
+          "src/frontend/handshake_native/Cargo.toml": "364ce00a9b7aae661e4357cb5cef5919df1c3605",
+          "src/frontend/handshake_native/src/swarm_lane_diagnostics.rs": "f3ea302b4c48911cd55c879b30145c8978035145",
+          "src/frontend/handshake_native/src/pane_registry.rs": "7a5d64dce042440f3d1623522da1a6b8466c1a30",
+          "src/frontend/handshake_native/src/app.rs": "8a80a6ed0eb4bfad080f07bb2e78290d5166b515",
+          "src/frontend/handshake_native/src/backend_client.rs": "c57cc45faa86864ce31453c75cef1b03a23591d1",
+          "src/backend/handshake_core/src/api/diagnostics.rs": "ff42180710a756267d95560ae0a98cfcab4d370f",
+          "src/frontend/handshake_native/tests/test_swarm_lane_diagnostics_argus.rs": "a05563709d417595e423883dff0edc3f03ece0bd",
+          "src/frontend/handshake_native_composition_tests/tests/test_swarm_lane_diagnostics_argus.rs": "1c6edd03de39fd539f66341f6b4c0de1c0971e74",
+          "src/frontend/handshake_native_composition_tests/Cargo.toml": "68e1a74fb749cb6d6acf4fe1064cb662ac63b018",
+          "src/frontend/handshake_native/tests/test_argus_production_socket_live.rs": "2b757d152d693a7d00e7460f0d81521847bf0fcc",
+          "src/frontend/handshake_native/src/mcp/screenshot.rs": "56d9725928c161bd875867ced28574886f04b578",
+          "src/backend/handshake_core/tests/swarm_lane_diagnostics_surreal_tests.rs": "ed63670b626d4fd2fb2729a3b8cec1a542d49809",
+          "src/backend/handshake_core/src/user_manual/seed.rs": "208cfd88a0cab4cb57d0cf7c0bee0e2ab9a8f5d0",
+          "src/backend/handshake_core/Cargo.toml": "067ef2df55f9c0323b0a5b0d051e5f263ace1d7e"
+        }
+      },
+      "registered_wp1": {
+        "commit": "98efa4d019c4f670186cd3ec1f048ece3adf0dcd",
+        "tree": "b95a3ad3fc7a80a3094bf8179079adad4fdb8935",
+        "legacy_backend_anchor": "src/backend/handshake_core/tests/swarm_lane_diagnostics_pg_tests.rs:424",
+        "blobs": {
+          "src/backend/handshake_core/tests/swarm_lane_diagnostics_pg_tests.rs": "825f5108e89222429932b1e96f265a4bbac20246",
+          "src/frontend/handshake_native/tests/test_argus_production_socket_live.rs": "94b6c74dc21ca9451c46560126b27fc5acdd72b8",
+          "src/backend/handshake_core/Cargo.toml": "078d398cdc35bb9e1373bb97ff55555743e3d20e"
+        },
+        "legacy_backend_manifest_anchors": "src/backend/handshake_core/Cargo.toml:298-301,326-330,895-898"
+      },
+      "current_contract_normalized_sha256": "5b9b8451af299cac8032b2fd351c4dd8410a23d05ec93a90e9c9041b586fcd7e",
+      "historical_coverage_digests": {
+        "recorded_current_at_readback": "77c06b0bd6d521eb7cb37bc5d9757a05c06b6b44e344e7cd0d3c7eddd41ccbd9",
+        "recorded_historical": "971c29f429d4df75a5e84750f35799559d4621e57ff693196d8a288bdaea85d0",
+        "matches_recorded_historical": false,
+        "disposition": "Join exact current domain, MT and selectors. Keep recorded coverage hashes as their historical observations, with no affected-input equivalence claim."
+      },
+      "retained_refresh_proof_sha256_relative_to_handshake_artifacts": {
+        "WP-KERNEL-012/per-mt-teams-20261024-01/WP012/MT-212/refresh-navigation-fixture-component-runtime-20261111-01-case21-retry/result.json": "fdaa1e18762b7f54ab36e66e505235543b5d16b0f4e22a84ac337cc7470b9d0f",
+        "WP-KERNEL-012/per-mt-teams-20261024-01/WP012/MT-212/refresh-navigation-fixture-component-runtime-20261111-01-case21-retry/case-completion.json": "6b085fd58d36f198f3472dd76e264b67833b42fc6448b9bc2ee9287cfe6bdc5e",
+        "WP-KERNEL-012/per-mt-teams-20261024-01/WP012/MT-212/refresh-navigation-fixture-component-runtime-20261111-01-case21-retry/primary-terminal-observation-01.json": "4ba4488bcf936beb9ab6bfb73ac68e72648a594b3bb22d9983bd236a742162a1",
+        "WP-KERNEL-012/per-mt-teams-20261024-01/WP012/MT-212/refresh-navigation-fixture-component-runtime-20261111-01-case21-retry/released.json": "496fc554d76e4b4c6b3d8d7cd2bc0f9fbd0871ef46a06130f14d699c60c30902",
+        "WP-KERNEL-012/per-mt-teams-20261024-01/WP012/MT-212/refresh-navigation-fixture-component-runtime-20261111-01-case22/result.json": "4a094914964be41d498cbbafc427ea9fe1b3d025d70eafe94c50d0b6328a384a",
+        "WP-KERNEL-012/per-mt-teams-20261024-01/WP012/MT-212/refresh-navigation-fixture-component-runtime-20261111-01-case22/case-completion.json": "0b6c47b6414d2ec3ebaa1aedb367e7c74a8888407d5913a716f7549f92b195c2",
+        "WP-KERNEL-012/per-mt-teams-20261024-01/WP012/MT-212/refresh-navigation-fixture-component-runtime-20261111-01-case22/primary-terminal-observation-01.json": "614dd80873961caa920f52d8d0751b527f03f162f95d4b2c66226296e034aa55",
+        "WP-KERNEL-012/per-mt-teams-20261024-01/WP012/MT-212/refresh-navigation-fixture-component-runtime-20261111-01-case22/released.json": "4b2b4dbd800ccfe18831d7b0b75e3210bfbb0116798139b7cad521d9525d3b1d"
+      }
+    },
+    "revision": {
+      "previous_artifact": "MT-212/wp1-mt008-vulkan-toolkit-reconciliation-20261201-01/proposed-root-object.json",
+      "previous_sha256": "947bd9125f037df04ff80334fdb54772fb340ebd744920dca60a6e58bfe9f32a",
+      "reread_kernel_commit": "1f61992c21417a70dc7bf91179d49710810814de",
+      "reread_product_commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "reread_wp1_commit": "98efa4d019c4f670186cd3ec1f048ece3adf0dcd",
+      "scope": "Record independent required-feature and executable-selector gaps, preserve producer/consumer nonce and freshness, make existing readability and renderer/runtime error-scan proof explicit. All inherited blobs, proof hashes, original commands, scope and lifecycle remain unchanged."
+    }
   }
 }
