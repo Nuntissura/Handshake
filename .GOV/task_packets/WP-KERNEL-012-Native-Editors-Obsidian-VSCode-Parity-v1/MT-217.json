@@ -786,5 +786,48 @@
       "mt_ref": "MT-212.json",
       "when": "every edit under src/frontend/handshake_native needs the holder's release"
     }
-  ]
+  ],
+  "s1_widget_field_inventory_static_review_20261201": {
+    "status": "MT217_S1_EXACT_FIELD_INVENTORY_STATICALLY_ACCEPTED",
+    "basis": [
+      "#/execution/first_coding_slice",
+      "#/execution/start_precondition",
+      "MT-212.json#/vulkan_direct_routing_20261125/rows/45",
+      "MT-212.json#/vulkan_direct_routing_20261125/rows/53"
+    ],
+    "candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "source": {
+      "widget": "src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget.rs",
+      "widget_blob": "15ba1fafed45f559b9ab6bd1fe36998c3aa7bcb4",
+      "document_owner": "src/frontend/handshake_native/src/rich_editor/document_owner.rs",
+      "document_owner_blob": "2a370af797672cc0daa6ae7f92b9d9653dea0eaa",
+      "active_document_model_git_revision": "e75e34ff69ef799c805b8c3f65fbc103953318aa",
+      "active_document_edit_state_blob": "1d693ad680f25260d56c96d5056fa4bf3bde37fb"
+    },
+    "inventory": {
+      "root": "MT-217/s1-widget-field-inventory-20261201-01",
+      "field_inventory": "proposed-root-value.json",
+      "field_inventory_bytes": 55211,
+      "field_inventory_sha256": "47aa8a95d59705c2cb14095215600a6415389bbc0c8baf362c80e05e17472633",
+      "source_check_receipt": "source-check-receipt.json",
+      "source_check_receipt_bytes": 1367,
+      "source_check_receipt_sha256": "3a17b493706cafaa30f4953dc31384c20804d97bf332120a44e9bc2621716b17",
+      "counts": {
+        "RichEditorState": 60,
+        "RichEditorWidget": 2,
+        "source_references": 180,
+        "immutable_source_blobs": 40
+      }
+    },
+    "review": {
+      "author": "/root/workbench_material_designer",
+      "adversarial_reviewer": "/root/settings_draft_recheck",
+      "scope": "All declarations, visibility, tokenized types, source ranges, cited current owners and selected high-risk state transitions. Source inventory only."
+    },
+    "s1_boundary": "Keep one document/content/history/revision authority around the exact selected asset model and the existing owner lock. Preserve document/save identity, mutation fencing even on history-only commits, stale-load checks and failed initial-install rollback, and the difference between advancing the server floor and clearing dirty at the current edit revision. Authentication, runtime, endpoint, view/pane and save/draft transport remain at their current host boundaries. No new public contract is granted by this record.",
+    "remaining": "MT-217 S1 implementation and original validation remain open. No source handover, named shared manifest writer, crate creation, product change, compile, runtime or life-cycle verdict is supplied. KG-03 and MT-216 shared composition remain governed by their existing follow-on scope."
+  }
 }
