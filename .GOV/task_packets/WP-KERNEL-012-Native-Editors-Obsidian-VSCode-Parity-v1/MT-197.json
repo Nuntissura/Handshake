@@ -1581,5 +1581,159 @@
       "ruling": "The owner classifies raw loss and the signalled never-submitted sentinel before notifying the core. The first accepted loss on the latest generation emits the exact owner event. Existing ordinary code 13 has an approved fixed shape. Host producer sequence, one V2 writer and the loop-thread heartbeat must remain distinct from signed observation sequencing. The standalone watcher can retain the ordinary event as bounded survivor context. The accepted P8b shutdown receipt covers only its own shutdown marker."
     },
     "reach": "Source binding for one existing device-loss event. The composed shell still discards owner events through NullDiagnostics. The serialized host publisher, additional memory/refusal/lifecycle mappings and scope, actual ring and watcher linkage, mounted controlled freeze and crash, affected three diagnostic tiers, UserManual and Argus, named recovery-time forwarding, and physical x64 proof remain open. No product or asset edit, browser, native runtime, Cargo, slot change or MT-level verdict."
+  },
+  "ac197_4_renderer_decision_current_source_qualification_20261201": {
+    "status": "AC197_4_RENDERER_SOURCE_QUALIFICATION_ONLY",
+    "basis": [
+      "MT-197.json#/closure_unit/materialized_acceptance/3 and #/design_result/renderer_decision",
+      "packet.json#/operator_vulkan_gui_refactor_20261125 (D1, D7, D8) and #/operator_takeover_decisions_20261128",
+      "Master Spec v02.229 GUI-DESKTOP-003/004/013/020/021/026..040, NATIVE-RENDER-BOOT-001/002/007/008",
+      "Master Spec changelog v02.227 authority.decisions_applied.D1/D7"
+    ],
+    "pins": {
+      "governance": "bb7b43668296539aa9d07f507954c0a4f3d87138",
+      "spec_tree": "2a389c0516c99ca66755f1bf8955dbdc7ae18e15",
+      "product": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "product_tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+      "renderer_tree": "b1ba60aac7a883a218d78661df93b9227b8955ea",
+      "shell_tree": "c6ad6dbd8aea0b8fea942e3af0aefa4209f55371",
+      "assets_default_ref": "refs/heads/codex/handpick",
+      "assets_default_commit": "388f29fb7a152a0131f87fdae44ea7b558aac776",
+      "assets_studio_ref": "refs/heads/codex/handshake-studio-assets",
+      "assets_studio_commit": "d32d0574a827b9bc71eb38e0149b84b1ced36a7a"
+    },
+    "decision": "Retain direct Vulkan through Handshake's existing MT-203 GpuOwner with ash 0.38.0. Keep the existing typed shell, input and accessibility adapters and the canonical Kumihimo UI ownership under D8. D1 and D7 exclude egui, eframe and wgpu from the product renderer path. The historical 2026-11-25 statement about the absence of a frame and uncommitted renderer describes its check date. The exact later results below qualify the selection and leave host startup and full adoption open.",
+    "supported_paths": [
+      {
+        "path": "Existing direct Vulkan owner and shell",
+        "routing": "The owner enables timeline semaphores and dynamic rendering under its Vulkan baseline. With presentation requested, the existing owner and PresentHost use native Win32 surface and swapchain contracts. Keep actual device checks and typed Unavailable. Existing attach_client, lease, submit and present edges retain admission, accounting, generation, completion and reclaim responsibility. A published asset draws into the host-issued target through the still-open compatible host trust port. No second engine, GPU authority, independent asset device or fallback is needed.",
+        "source": [
+          "src/frontend/handshake_native/vulkan-renderer/Cargo.toml:27",
+          "src/frontend/handshake_native/vulkan-renderer/src/vulkan/open.rs:263-264",
+          "src/frontend/handshake_native/vulkan-renderer/src/owner.rs:174-193,237-252",
+          "src/frontend/handshake_native/vulkan-renderer/src/owner/client.rs:103-180",
+          "src/frontend/handshake_shell/surface/src/host.rs:43-59"
+        ],
+        "primary": [
+          "https://docs.rs/ash/0.38.0%2B1.3.281/ash/",
+          "https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_win32_surface.html",
+          "https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_swapchain.html",
+          "https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDeviceVulkan13Features.html"
+        ]
+      },
+      {
+        "path": "Existing shell input and accessibility",
+        "routing": "Keep pinned winit 0.30.13 window events private to the shell adapter, typed InputTracker events and IME per focused target. AccessKit 0.21.1 and Windows adapter 0.29.2 remain the semantic/UIA path. The actual host attaches to a hidden HWND on its own thread. The three qualified PT-6 AccessKit observations do not cover the separate historical operator-root source scan or a real Handpick mount.",
+        "source": [
+          "src/frontend/handshake_shell/window/Cargo.toml:15",
+          "src/frontend/handshake_shell/input/src/lib.rs:1-24",
+          "src/frontend/handshake_shell/accessibility/Cargo.toml:19-24",
+          "src/frontend/handshake_shell/accessibility/src/platform.rs:64-85",
+          "MT-214.json#/pt6_three_exact_accessibility_observations_reuse_20261130"
+        ],
+        "primary": [
+          "https://raw.githubusercontent.com/rust-windowing/winit/v0.30.13/src/application.rs",
+          "https://raw.githubusercontent.com/AccessKit/accesskit/accesskit_windows-v0.29.2/platforms/windows/src/subclass.rs"
+        ]
+      },
+      {
+        "path": "Existing legacy native and Kumihimo desktop composition",
+        "routing": "The legacy native manifest binds egui and eframe 0.33.3 and wgpu 27.0.1 with the Vulkan feature. Vulkan there is a backend of the existing wgpu API, so this path remains historical under D1/D7. The published Kumihimo desktop render bridge enables egui/egui-wgpu/wgpu with DX12; its default toolkit-free frame/lifecycle/mapping/scheduler contracts do not supply a direct Vulkan presenter. Preserve the existing contracts and historical proofs as their owners retire consumers.",
+        "source": [
+          "src/frontend/handshake_native/Cargo.toml:112-119,150-152,376,521-523",
+          "assets 388f29f Kumihimo/product/kumihimo-render-bridge/Cargo.toml:1-23 and src/lib.rs:11-24",
+          "MT-198.json#/renderer_capability"
+        ],
+        "primary": [
+          "https://docs.rs/wgpu/27.0.1/wgpu/"
+        ]
+      }
+    ],
+    "proof": [
+      {
+        "ref": "MT-203.json#/slice2_standalone_renderer_affected_input_reuse_20261201",
+        "scope": "Original Windows host result 136 normal plus one separately selected layered-driver refusal pass. The 65 exact renderer tree entries with explicit lock, manifest and leaf configuration pins qualify reuse at the current renderer subtree. Only standalone renderer proof. The normal wrapper still had its owned vctip helper at its last capture, outer build/tool configuration was absent from the source archive, and maintenance1, validation/sync-validation, physical x64 and MT-203 verdict remain open. Five raw receipt and log hashes matched the MT record.",
+        "evidence_root": "MT-203/eval-agent",
+        "renderer_summary_sha256": "b6bc4efa9701d9cc5074eb3fe0c0d709bfbd102ac2a7decaa3f1013271697b80"
+      },
+      {
+        "ref": "MT-214.json#/s7_p8b_standalone_palmistry_private_runtime_pass_20261130",
+        "scope": "On Windows ARM64, exact x64 test binary and standalone watcher from b9c1d26d1700e8eb364267f4c08dde04fe372686 passed the private-desktop TestBinary P8b case. Exact test source asserts at least one presented frame, one window created/destroyed, zero quiet breaches and clean settlement. The matching raw GPU gate and census identify the Qualcomm Adreno proprietary Vulkan driver on that host. The test asserts a presented frame, rather than a separately captured per-frame device identity. Matched V2 receipt, signed shutdown and owned desktop/job retirement prove this test path. The inspected shell/renderer/watcher source paths differ at the current product only by the separately scoped palmistry_live.rs test. The pass stays anchored to the original pair and does not qualify product authority, real mounted workbench or physical x64.",
+        "raw": {
+          "MT-214/eval-agent/p8b-private-receipt-03/runtime/nextest.stdout": "84a6ed62dc9bd31caf97459c70e74815339c40a1509396f2490bb39d97a85368",
+          "MT-214/eval-agent/p8b-private-receipt-03/runtime/p8b-owned-evidence.json": "f502d6a8be4c1e89dc3919c95db070c28a8e14e4779f7bbdb0692e3af7681206",
+          "MT-214/eval-agent/p8b-private-receipt-03/runtime/gpu-gate.json": "b9beede85a02960c355a2aff27bf1afb8780550e07dc43fe86493456da25ac68"
+        }
+      },
+      {
+        "ref": "MT-213.json#/s3_quiet_swapchain_lifecycle_proof_20261129",
+        "scope": "S3-only private WinSta0 lifecycle proof at ba7b040e9ec9180fc86af27874aa287ac88d493e. Exact result and stdout hashes match. The real PresentHost proved first presentation, idle silence, separate requested frame, resize, minimize, restore and release on ARM64 Windows with an x64 binary. MT-213 S4 later asset mounting, full workflow and physical native Windows x64 remain separate."
+      },
+      {
+        "ref": "MT-214.json#/pt4_surface_and_s7_shell_pair_affected_input_reuse_20261201",
+        "scope": "Reuse only its adopted PT-4 surface cases, typed S7 shell pair and three PT-6 access observations at their exact affected inputs. MT-214 /pt6_three_exact_accessibility_observations_reuse_20261130/operator_root_source_scan is historical only because its program and consumed shell-test inputs changed. It cannot establish current product startup.",
+        "accessibility_case_ids": [
+          "pt6-static-no-activation",
+          "pt6-static-private-desktop",
+          "pt6-uia-confirm"
+        ]
+      }
+    ],
+    "canonical_source_and_host_boundaries": [
+      {
+        "capability": "KUMIHIMO-ASSET-001",
+        "current": "Kumihimo/product tree b49721eec643402e3f8e8be9f0f55ca775468e56 at the direct default asset tip matches the product pin 8eadc5b57dc20d96bf29340f835505ad8ff7cbc8. Reuse the published Core, layout, content and existing typed bridge contracts within their actual scope. The canonical product workspace has no kumihimo-ui, text or host-image Vulkan pass package. Its kumihimo-vulkan folder has decorative_transition.rs and lacks a manifest. WP-KUM-023 shared-clipping evidence does not establish a renderer release. The paused Studio ref contains kumihimo-ui and direct Vulkan UI-pass source for the Studio-local host, but its UiPass takes local Owner, which creates VkInstance/VkDevice and has a synchronous fence wait. The separate Studio client package has a mandatory wgpu edge. Both named Studio lanes are READY_FOR_VALIDATION with empty verdict lists.",
+        "adoption": "The asset owner supplies independently reviewed KG-01..05 publication, host image/device lease and asynchronous settlement, text, author-ID policy and tokens before MT-213 S4 adoption. KG-06/07 complete semantic trees and presenters. KG-11 provides the toolkit-free typed client port where genuinely required. Preserve all six conditions in the original decision and MT-198 AC198-8. MT-214 owns shell adaptation. MT-222 owns only real host issuer policy/adoption.",
+        "source": [
+          "Kumihimo/product/Cargo.toml, kumihimo-vulkan/src/decorative_transition.rs and kumihimo-render-bridge/Cargo.toml at pinned asset default commit",
+          "handshake-studio-assets/crates/hsk-studio-vulkan/src/ui.rs:956,1130 and src/owner.rs:522-523,753,895 at pinned Studio commit",
+          "handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml at pinned Studio commit",
+          "MT-213.json#/s4_canonical_asset_prerequisite_refresh_20261130",
+          "MT-222.json#/s1_boot008_dependency_readback_20261128",
+          ".GOV/docs_repo/wp-studio-module-work/builders/lanes/hsk-studio-ui-tree-1.json and hsk-studio-vk-ui-pass-1.json"
+        ]
+      },
+      {
+        "capability": "HANDPICK-ASSET-001",
+        "current": "Portable handpick 0.1.0 MIT, tree 46ac3de6f8c22f1669b8e34e68112dd248bfdfd5, exact source matches the native pin 944a306ff436e1aa53d67ac17f0680c423e7597a. lib.rs exports Session, WritingSession, the input/query/picker contracts and native completion plans. The existing native search_rail composition and rich-editor handpick_completion adapter use those contracts. The portable package leaves rendering/focus and authorized effects to the host. The direct Vulkan shell manifest has no Handpick dependency or mounted adopter.",
+        "adoption": "MT-201 binds the actual existing Handpick API to the native workbench after its presenter dependency and proves real open/focus, selection, explicit activation, dismissal and draft/context preservation. Asset mechanics remain shared. Host retains authority, action execution, Notes ownership and UI adaptation.",
+        "source": [
+          "handpick/Cargo.toml, LICENSE, src/lib.rs and README.md at matching asset subtree",
+          "src/frontend/handshake_native/src/search_rail/composition.rs:37,206",
+          "src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget/handpick_completion.rs:4",
+          "MT-201.json AC201-1/3/4"
+        ]
+      },
+      {
+        "capability": "CABINET-ASSET-001",
+        "current": "Portable cabinet 0.1.0 MIT, tree d0f88cf7b4efd3de5fe890f5155d5ef80ae2285a, exact source matches the native pin c56cc9500243d9ad027e20cc291c71352c936a3a. Cabinet and the typed interaction contracts own reusable tree mechanics, with Peak available for previews. Published cabinet-egui and cabinet-peak-egui bind egui 0.33.3. No compatible Vulkan tree view/adopter was found in the pinned Cabinet and shell sources.",
+        "adoption": "KG-09 keeps the existing Cabinet mechanics and states. The owning asset supplies the compatible Kumihimo view before distinct host adoption. Preserve lazy children, tree operations and accessibility, and retain host resource/workspace authority.",
+        "source": [
+          "Cabinet/Cargo.toml, LICENSE, src/lib.rs, cabinet-egui/Cargo.toml and Peak/cabinet-peak-egui/Cargo.toml at matching asset subtree",
+          "MT-198.json#/standalone_source_gaps_20261125 (KG-09)"
+        ]
+      }
+    ],
+    "startup_and_status": "The exact registry input still lacks device.gpu.shell. MT-219 S1 absence and MT-222 BOOT-008 trust-port disposition remain open. authority.rs:115-125 still returns NoDeviceAuthority before rendering. program.rs:283-334 preserves separate test policy and product authority. Actual startup needs the published registry entry and the real issuer's retained binding to process identity/birth and shell generation. The asset owner acknowledged the existing request and Studio remains paused. This source qualification preserves the dated decision, existing proof, open source/adoption/runtime gates and MT lifecycle. It grants no MT-level acceptance or verdict.",
+    "verification": "Direct origin refs matched the product and governance commits and both asset refs. Inspected selected tracked asset trees at those commits, raw historical evidence, current product source and the pinned primary technical contracts. No new build, runtime, registry mutation, product edit or asset adoption.",
+    "registry_input": {
+      "path": "assets/capability_registry.json",
+      "committed": {
+        "git_blob": "b94df7441c217048a2e61bfc28a2ea6ca502aee6",
+        "bytes": 12714,
+        "line_endings": "LF",
+        "sha256": "75a43ff027231f517bc3263aed2ba9aa8b1db51c9dc72e7f7ddf8feec3e91af2",
+        "historical_match": "MT-219.json#/s1_published_inputs_20261128"
+      },
+      "worktree": {
+        "bytes": 13217,
+        "line_endings": "CRLF",
+        "sha256": "da31a7236f3c7c70b218580c67ca65e251c140060fa2bda77a2232069cc26282",
+        "crlf_pairs": 503
+      },
+      "comparison": "Replacing worktree CRLF with LF gives byte-for-byte equality with the committed blob.",
+      "distinct_entries": 37,
+      "device.gpu.shell": "absent"
+    }
   }
 }
