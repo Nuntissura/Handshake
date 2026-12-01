@@ -1552,5 +1552,34 @@
       "ruling": "The reference bounds raw handles to a trusted reviewed bridge, requires charging native allocations before effect and preserves owner-managed submissions and lifecycle. Logout fences protected work while a still-valid shell can remain, and shell-generation retirement fences bootstrap work. CKC MT-065 keeps ownership of the exact native egui criterion reconciliation before Vulkan adoption. The original component, surface and watcher proofs remain separate."
     },
     "reach": "Design reference for the existing central Vulkan owner, typed clients, allocation and staging, submission and reclamation, bounded shutdown, device loss, and multiwindow. Exact startup registry and issuer, persistent installation quota, trusted asset bridge and adopted modules, composed diagnostics, live device-loss and current compatible multiwindow proof, and physical native x64 remain open. No product, asset, browser, native runtime, Cargo, slot or lifecycle change."
+  },
+  "ac197_8_owner_diagnostics_source_binding_static_review_20261201": {
+    "status": "AC197_8_OWNER_DIAGNOSTICS_SOURCE_BINDING_INDEPENDENT_OFFLINE_REVIEW_ACCEPTED",
+    "basis": [
+      "#/closure_unit/materialized_acceptance/7",
+      "MT-203.json AC203-7",
+      "MT-214.json AC214-9",
+      "MT-215.json",
+      "MT-223.json"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "rejected_draft": {
+      "path": "MT-197/ac197-8-owner-diagnostics-binding-20261201-01/owner-diagnostics-binding.json",
+      "bytes": 9811,
+      "sha256": "e522a8e50b38f910d9040367e8221dee9faea31f53f9bb32cd20bcd4fe2f5092",
+      "ruling": "The producer description omitted the signalled never-submitted sentinel classification. The ordinary sequence wording also needed to distinguish the producer-assigned field from the existing allocator for signed observations."
+    },
+    "accepted_draft": {
+      "path": "MT-197/ac197-8-owner-diagnostics-binding-20261201-02/owner-diagnostics-binding.json",
+      "bytes": 11231,
+      "sha256": "c62b65fdc9bbc8d3fb8b32abe5a20f8cc11ee7c78b9065b8b55af71d7855eca9"
+    },
+    "validation": {
+      "designer": "/root/workbench_material_designer",
+      "independent_nonauthor": "/root/settings_draft_recheck",
+      "verified_source_anchor_inputs": 23,
+      "ruling": "The owner classifies raw loss and the signalled never-submitted sentinel before notifying the core. The first accepted loss on the latest generation emits the exact owner event. Existing ordinary code 13 has an approved fixed shape. Host producer sequence, one V2 writer and the loop-thread heartbeat must remain distinct from signed observation sequencing. The standalone watcher can retain the ordinary event as bounded survivor context. The accepted P8b shutdown receipt covers only its own shutdown marker."
+    },
+    "reach": "Source binding for one existing device-loss event. The composed shell still discards owner events through NullDiagnostics. The serialized host publisher, additional memory/refusal/lifecycle mappings and scope, actual ring and watcher linkage, mounted controlled freeze and crash, affected three diagnostic tiers, UserManual and Argus, named recovery-time forwarding, and physical x64 proof remain open. No product or asset edit, browser, native runtime, Cargo, slot change or MT-level verdict."
   }
 }
