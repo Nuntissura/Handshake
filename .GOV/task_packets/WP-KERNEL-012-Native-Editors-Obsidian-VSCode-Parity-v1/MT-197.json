@@ -1423,5 +1423,49 @@
       "limit": "This verifies census and design route membership. MT197 still requires the other independent design and runtime obligations."
     },
     "disposition": "The union is current for design routing with the exact overrides above. This membership/scoped source finding makes no MT-197 or native acceptance verdict."
+  },
+  "ac197_2_workbench_material_reference_static_review_20261201": {
+    "status": "AC197_2_WORKBENCH_MATERIAL_REFERENCE_INDEPENDENT_OFFLINE_REVIEW_ACCEPTED",
+    "basis": [
+      "#/closure_unit/materialized_acceptance/1",
+      "#/design_result/design",
+      "MT-200.json#/motion_decision_20261126",
+      "MT-201.json WP012-HANDPICK-RESULT-ACTION-PROOF-20261130"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "artifacts": {
+      "root": "ui-design-candidates-20261024-01/material-docking/ac197-workbench-material-20261201-01",
+      "workbench_html": {
+        "bytes": 31085,
+        "sha256": "4afd275152c7cba806ff5f4920b70fbaff97928bd1d9279260522e1337b930c0"
+      },
+      "design_evidence_json": {
+        "bytes": 5520,
+        "sha256": "2096b3b83536b122a0b38f3eaa0dc0b8210630c90a809848104a08ee01892a38"
+      }
+    },
+    "design": "Side-by-side Notes supports simultaneous reference. A stacked Notes pane preserves full editor width. Both use a persistent file tree, one shared divider per internal boundary, keyboard and pointer resizing, and independently selectable opaque and restrained glass materials. The palette is a proposed design reference.",
+    "validation": {
+      "designer": "/root/workbench_material_designer",
+      "independent_nonauthor": "/root/vulkan_activation_readback",
+      "inline_javascript_syntax": "PASS",
+      "exact_inline_javascript_inert_independent_replay": "PASS",
+      "behaviors": [
+        "Row selection preserves query focus and draft without activation",
+        "Unrelated group collapse retains selected identity",
+        "Non-composing Escape restores exact opener",
+        "IME composition and keyCode 229 fence activation",
+        "Explicit Open and non-composing Enter each activate once",
+        "Keyboard divider bounds, stack switch and material independence"
+      ],
+      "selected_contrast_floors": {
+        "body": 8.88,
+        "muted": 4.98,
+        "focus": 6.33,
+        "divider": 3.2,
+        "scrollbar": 4.23
+      }
+    },
+    "reach": "Offline design reference. Mounted prototype render, direct workflow tester verdict, actual native IME and Vulkan, Kumihimo, Cabinet and Handpick adoption remain with their current owners. No product source, theme pin, runtime admission, browser launch, slot action or MT-level verdict."
   }
 }
