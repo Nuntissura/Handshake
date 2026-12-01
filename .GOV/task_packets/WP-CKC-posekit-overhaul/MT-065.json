@@ -491,5 +491,212 @@
     ],
     "refactor_exposure": "high: The whole Atelier panel moves to the Vulkan shell with every atelier-* id kept verbatim, backend calls on the SurrealDB routes and texture-port images. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus a Kumihimo pane inside the Atelier module with Kumihimo tabs, Cabinet for folder/album trees, Handpick for search entry, and decoded images uploaded through the shell texture port with bytes accounted to the owner (WP-KERNEL-012 MT-203). Egui-bound today: atelier_panel.rs, atelier_side_panel.rs, app.rs, top_menu_bar.rs, module_switcher.rs, pane_registry.rs, mcp/tools.rs, mcp/argus.rs, graph/canvas_board.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25). Conflict with pure Vulkan, text unchanged here: constraint 1 says native egui only.",
     "recorded_at": "2026-11-25T19:05:14Z"
+  },
+  "vulkan_toolkit_precedence_and_proof_binding_20261201": {
+    "record_id": "CKC-MT065-VULKAN-TOOLKIT-PRECEDENCE-20261201",
+    "scope": "Toolkit precedence and conservation of original proof for WP-CKC-posekit-overhaul MT-065 only.",
+    "authority_refs": [
+      ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json#/operator_vulkan_gui_refactor_20261125 (Q1, Q2, Q12, D1, D7)",
+      ".GOV/spec/master-spec-v02.229/spec-modules/15-native-desktop-gui-vulkan-gpu-ownership.md (GUI-DESKTOP-002..004, 020..026, 041..045, 049..051)",
+      ".GOV/task_packets/WP-CKC-posekit-overhaul/packet.json#/shared_vulkan_routing_20261128",
+      ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-199.json#/zero_egui_shell_migration_20261125",
+      ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/execution/depends_on_scope_20261125",
+      ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-213.json#/execution/start_precondition",
+      ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-213.json#/s4_canonical_asset_prerequisite_refresh_20261130"
+    ],
+    "precedence": {
+      "affected_selector": "#/scope/constraints/0",
+      "existing_text": "Native egui only (no Tauri/WebView2/CDP)",
+      "applicable_path": "D1/D7 and current Master Spec already set direct native Vulkan through the shared zero-egui host as the target for affected adoption. This owning-contract interpretation scopes the egui-only clause to the preserved historical host and proof inputs. The adopted product path uses native Vulkan without egui, eframe or wgpu. Existing Tauri/WebView2/CDP exclusion stands.",
+      "retained_path": "MT-199 keeps the legacy egui host frozen (fixes only) as the shipping parity reference until the gated switch-over. Preserve its exact approved inputs, commands and evidence. Nothing here reopens an old route, authorizes a rerun or grants the historical GUI a Vulkan acceptance role.",
+      "existing_workflow": "Keep the original Atelier/CKC/PoseKit/Ingest behaviors, stable control descriptors, SurrealDB routes, and normal native/tool attribution. Apply the toolkit change only to affected drawing/docking and adopt exact published Kumihimo plus Cabinet and Handpick where the original owning paths use them, with MT-203 ownership and existing proof rules. Backend and readback work retains its existing applicability."
+    },
+    "routing": {
+      "coverage": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/picotask_plan/original_contract_coverage/64",
+      "argus": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/picotask_plan/items/7",
+      "host": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/picotask_plan/items/25",
+      "rows": [
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/6",
+          "pico_id": "GUI-CKC-MT-004-atelier-entry"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/7",
+          "pico_id": "GUI-CKC-MT-007-argus"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/8",
+          "pico_id": "GUI-CKC-MT-009-sheet"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/9",
+          "pico_id": "GUI-CKC-MT-010-media"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/10",
+          "pico_id": "GUI-CKC-MT-011-search"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/11",
+          "pico_id": "GUI-CKC-MT-012-story-moodboard"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/12",
+          "pico_id": "GUI-CKC-MT-013-book-layout"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/13",
+          "pico_id": "GUI-CKC-MT-014-posekit-export"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/14",
+          "pico_id": "GUI-CKC-MT-015-markers-framing"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/15",
+          "pico_id": "GUI-CKC-MT-016-artifact-links"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/16",
+          "pico_id": "GUI-CKC-MT-017-ingest"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/17",
+          "pico_id": "GUI-CKC-MT-018-contact-sheet"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/18",
+          "pico_id": "GUI-CKC-MT-030-facial-review"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/19",
+          "pico_id": "GUI-CKC-MT-020-prompt-feedback"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/20",
+          "pico_id": "GUI-CKC-MT-042-settings"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/21",
+          "pico_id": "GUI-CKC-MT-062-model-ops"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/22",
+          "pico_id": "GUI-CKC-MT-047-media-lifetime"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/23",
+          "pico_id": "GUI-CKC-MT-050-png-recovery"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/24",
+          "pico_id": "GUI-CKC-MT-021-manual"
+        },
+        {
+          "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/vulkan_direct_routing_20261125/rows/25",
+          "pico_id": "GUI-CKC-MT-005-vulkan-host"
+        }
+      ],
+      "owner_boundary": "MT-212 retains the pico acceptance, Atelier/CKC presentation, backend wiring and UserManual translation. Row 7 routes shared Argus actions/tools to MT-215, row 25 routes host binding to MT-199/MT-218 and refers shared shell, diagnostics and teardown to MT-199/214/215. Preserve single-writer rules, original CKC owner and MT-066 shared integration rights.",
+      "native_predecessor": "MT-212 requires MT-213 PASS for direct-Vulkan drawing or docking. MT-213 S2 requires pushed MT-203, S3 requires pushed MT-214 window/surface and MT-203 present support, and S4 onward requires exact published and independently reread Kumihimo KG-01..KG-05 source/proof. Latest S4 refresh remains OPEN. Retain the AC213-11 physical x64 desktop proof and the existing MT-202 and MT-199 switch-over sequence. Egui fixes, backend wiring, UserManual and already-authorized proof work keep their recorded scope."
+    },
+    "proof_conservation": {
+      "original_commands_ref": "#/scope/proof_commands",
+      "original_commands": [
+        "cargo check -p handshake_native (own scoped target dir)",
+        "cargo test -p handshake_native --test test_atelier_panel (subset)",
+        "Argus list_widgets snapshot containing all 128 ids"
+      ],
+      "historical_command_disposition": "Keep all three original commands/requirements in place and preserve historical receipts and unfavorable results with their exact inputs, where available. Compile proof preserves the scoped owning build unit; focused panel tests preserve original workflow assertions; the Argus snapshot requirement preserves the complete set of 128 IDs across their actual reachable states. Historical results transfer only where inputs, dependencies, configuration and assertions are unchanged. No older tool/command, source literal count or retained snapshot can establish the new renderer, present control reachability or dispatch.",
+      "current_source_observation": {
+        "test_atelier_panel": "Tracked on the read-only CKC reference branch. The file is absent in both the current registered CKC Surreal product tree and WP-KERNEL-012 candidate; existence of an equivalent executable replacement and ownership is not established by this read.",
+        "historical_source_admission_ref": "#/existing_target_moodboard_story_restoration_source_admission_20261015",
+        "wp012_mount_source": "src/frontend/handshake_native/tests/test_canvas_board_argus.rs:1326,1455,1583,1593",
+        "wp012_backend_source": "src/frontend/handshake_native/tests/test_ckc_embed.rs:3764,3870",
+        "limit": "The pinned WP012 test is egui ScreenshotHarness source with a real-backend and canonical Argus setup, plus two separate authenticated reconnect/rejection source cases. Its ordered test constant matches all128 exactly. The source and October source-only leases prove neither test execution, an accepted result, nor an executable Vulkan replacement."
+      },
+      "equivalent_proof_required": "The existing owning implementation must bind each original assertion to an exact Vulkan build/test target, named owner and independent validator with equivalent nonzero selectors, real source and current product authority, then obtain actual downstream proof under its existing admission. Produce genuine Vulkan frame and device/driver/binary/source/dependency/configuration/lifecycle evidence through the shared host. Show mounted controls over actual reachable states, with canonical authenticated Argus inspect, action and terminal reobserve, typed denial and genuine domain readback. The original AccessKit/list_widgets fallback remains UI evidence on applicable hosts, independent of the actual Vulkan renderer and frame requirement.",
+      "identity_conservation": {
+        "count": 128,
+        "ref": "#/widget_ids/ids",
+        "ordered_ids_utf8_lf_with_final_lf_sha256": "8d3bf96f690c0eacb4973eaeef1d943a9304c1417b54a0a19de6891bce9598ed",
+        "required": "Preserve each exact original author_id without regeneration or relabel. Reconcile all128 against the union of actual mounted reachable states and retain independently inspected per-state AccessKit/Argus output. Preserve other recorded Atelier control IDs. Use list_widgets as the compatibility read surface and retain canonical effect-specific completion, stable action/actor/session identity, post-action UI and independent domain readback. A receipt without observed effect keeps its typed non-success outcome."
+      }
+    },
+    "remaining_exact_bindings": [
+      {
+        "subject": "CKC MT-065 focused panel test and all128 Vulkan traversal",
+        "owning_refs": [
+          ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-065.json#/scope/proof_commands",
+          ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/picotask_plan/original_contract_coverage/64",
+          ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/picotask_plan/items/7"
+        ],
+        "next_owned_record": "Restore or explicitly map the exact original assertions to an existing equivalent executable Vulkan proof target under CKC MT-065 and its routed MT-212/215 work. Record exact paths, selectors, contained cases, current authority, writer and independent evaluator before any admitted action. No new MT, test command, path lease or execution is allocated here."
+      },
+      {
+        "subject": "Atelier host native-backend evidence binding",
+        "owning_refs": [
+          ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json#/picotask_plan/items/25/acceptance/0",
+          ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-198.json#/renderer_capability/superseded_by_direction_20261125",
+          ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-199.json#/zero_egui_shell_migration_20261125",
+          ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-213.json#/closure_unit"
+        ],
+        "next_owned_record": "MT-212 retains the literal NativeBackend::validate_actual eframe-era criterion for its historical binding. Its existing host owners must record the exact direct-Vulkan successor observation for the same actual hardware backend and explicit unavailability/no-fallback assertions, while preserving all frame, diagnostics, custody and lifecycle requirements. This record supplies no new API, implementation path or proof credit."
+      }
+    ],
+    "preserved": {
+      "storage_and_authority": "Keep scope.constraints/1..2, original authenticated SurrealDB and ArtifactStore operations, media bytes, PoseKit PNG bytes, streaming Ingest, resource privacy and HBR/TraceProjection. Keep same-transaction events and independent authoritative readback. Retain existing deferrals and tier attribution until actually satisfied under their owning proof.",
+      "diagnostics": "Preserve the Flight Recorder business event and transaction law, content-free internal_diagnostics allowlist and true runtime action states, and standalone Palmistry process-birth/correlation, shutdown/drain and independent freeze/crash-survival scope routed through MT-202. No local watcher or logger replaces those producers.",
+      "mt066": "MT-066 retains shared re-exports, event family, test registration/features, OVERVIEW_TABLES, typed UserManual/ModelManual mapping, schema order, once-per-batch proof, readiness receipts and independent batch Integration Validator handoff. This record changes no MT-066 responsibility, prerequisite or verdict.",
+      "task_state": "MT-065 remains PENDING, inactive, unclaimed and validator PENDING with the existing dependencies, scopes, snapshots, exact authorized-path history, budgets and prior evidence. Keep all other WP/MT records unchanged. No source, tool, admission, runtime, or validation authority is extended."
+    },
+    "input_readback": {
+      "kernel_commit": "d2409970ee16410e807a04f1557ae8f506da58cb",
+      "kernel_blobs": {
+        ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-065.json": "2c33ed5b06c5a70da33ba9130894a1a90377125b",
+        ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-066.json": "a68423fd062ed4f58591ea365ca699ae5136ca5e",
+        ".GOV/task_packets/WP-CKC-posekit-overhaul/packet.json": "a861a9a57190a402e1d28008fd7247dad37c1ae6",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json": "733dc5f97ff55ee9f09f91f45b7bc22c098137b1",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-198.json": "2de357acdafe13cb0975a4fe951301e948ef698f",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-199.json": "957da1cfa4580e4fdc69ba39914c04bc346753f9",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-202.json": "e936432bcb0f9c583fa0c91285a76d8bfa95c146",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-203.json": "b0feddcad5a7f5646ccb130b910d4bc615783960",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json": "01a077c1dd0d1780dc341ee22dd34439eb32607a",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-213.json": "99145a69cea38eeaa0ffaa474c5cc96491cad3d4",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-214.json": "9ec9724cff29f0a6a1f35495f8dee0b58a7a93e6",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-215.json": "0279c342946d8736d6d86590303bc849092aa935",
+        ".GOV/spec/SPEC_CURRENT.md": "2d9dc4ebde689b547bf63cec9e49bdf7e135bf10",
+        ".GOV/spec/master-spec-v02.229/spec-changelog.jsonl": "3967941275e7c01939a11ab8f58b9bf792564c88",
+        ".GOV/spec/master-spec-v02.229/spec-modules/15-native-desktop-gui-vulkan-gpu-ownership.md": "02711e39fc5a13e6f6a7991cef43aa9d1726b6f0",
+        ".GOV/roles_shared/docs/ARGUS_VISUAL_INSPECTION_PROTOCOL.md": "9a4d51cf6309b7130edc92e97e18bdd40fda3380",
+        ".GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json": "92e87116e3559a6df458a6319bbebe9330194256"
+      },
+      "ckc_contract_lf_git_sha256": "f98b9f8b04394cb2b078a0c7c86ac6af1e9f79e34ee4816387607fa69f140b0f",
+      "historical_coverage_digest_disposition": {
+        "recorded_historical_digest": "90d2ebb1b2dc7523a22e95943f3b9f56c866692ab467449acd2ce513015dbce9",
+        "observation": "Current normalized Git bytes above differ from the historical coverage digest. Join by the verified current domain, MT and selectors. Preserve the historical digest unchanged. This check is not a historical input-equivalence finding."
+      },
+      "product_sources": {
+        "current_wp012": {
+          "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+          "blobs": {
+            "src/frontend/handshake_native/tests/test_canvas_board_argus.rs": "4d7fe0348abb174b1411ee3ac5b9ebf9dc91a620",
+            "src/frontend/handshake_native/tests/test_ckc_embed.rs": "65a67c2b3364e6611937d9fd5316ec239e3dc09a",
+            "src/frontend/handshake_native/tests/native_gui_support/canonical_argus_driver.rs": "73a945d6efa1256ae8b91227583c8fd5772866c7"
+          }
+        },
+        "registered_ckc_surreal": {
+          "commit": "4c429a07906a24ff7be8e999e576d8b23fa60336",
+          "branch": "feat/WP-CKC-posekit-overhaul-surreal",
+          "observed_worktree": "wtc-WP-CKC-posekit-overhaul-surreal",
+          "recorded_old_relative_path": "../wtc-ckc-surreal",
+          "path_disposition": "Readback only. The older recorded directory does not resolve here; Git worktree metadata ties this physical checkout to the declared branch. No topology or activation change."
+        },
+        "read_only_reference": {
+          "commit": "757e8e71a2ebdf5922597c56752192a685da2ba2",
+          "test_atelier_panel_blob": "8459781663cc20d8cda0bbeef446f0a3677157f0"
+        }
+      }
+    }
   }
 }
