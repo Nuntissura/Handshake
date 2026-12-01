@@ -1299,5 +1299,51 @@
     ],
     "refactor_exposure": "low: The deployed application being admitted is the Vulkan shell binary; its own text names no surface beyond existing native surfaces, so the admission flow is read as the account panes. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus the shell bootstrap and the local account pane. Egui-bound code not inspected (this MT names no existing native source file).",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "original_native_compiler_preflight_readback_20261201": {
+    "status": "MT186_ORIGINAL_NATIVE_COMPILER_PREFLIGHT_HELD_EXACT_CURRENT_INPUTS",
+    "basis": [
+      "#/proof/native_compile_prerequisite",
+      "#/delegated_stage04_check1_diagnostic_result_20261014",
+      "#/normal_startup_coordination_correction_20261014",
+      "MT-219.json#/genuine_deployment_dependency_readback_20261201"
+    ],
+    "candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "original_cargo_argv": [
+      "check",
+      "--locked",
+      "--manifest-path",
+      "src/frontend/handshake_native/Cargo.toml",
+      "--tests",
+      "-j",
+      "1"
+    ],
+    "current_input_sha256": {
+      "src/frontend/handshake_native/Cargo.toml": "cafa3e85e7d26b2866906c8393444cfb2880dcf556c6c36f1f36e6f87edd5667",
+      "src/frontend/handshake_native/Cargo.lock": "581a3b1114ca7c147d23059ffe73ced91c3321f3fe8a36cdf67758363a0faa19",
+      "src/frontend/handshake_native/.cargo/config.toml": "6c589c07d386ef1d0b585c05b4c590cf82a017dd80e91f9e52d33495e6c58bea",
+      "rust-toolchain.toml": "c21bf5332cb4de77dd5fee388926a4122801016da78b3594747eee6f7cf259de",
+      ".gameplan-active": "b2ad665e8afa5cd1c44145c4082ae6afeaba2738106169f033270cbaeae5c8be"
+    },
+    "current_source": "Static reconciliation found direct local paths and explicit native bin/test targets present and locked package names and exact Git revisions for the declared root dependencies. The legacy native test manifest has changed since stage04 and is separate from the direct Vulkan shell workspace. Static source and lock inspection cannot establish a compiler verdict.",
+    "launcher": "Existing original7 owner template is HELD. It lacks current final candidate, manifest/input bindings and exact execution pointer. Its capture presently rejects all nonempty porcelain status, including the verified task-binding pointer. Any scoped refresh must preserve the pointer, current proof preparation and original acceptance.",
+    "resource": {
+      "target": "MT-174/kb-phase02/target",
+      "cap_bytes": 180000000000,
+      "stop_threshold_bytes": 175000000000,
+      "orchestrator_verified_lower_bound_bytes": 181625896149,
+      "orchestrator_regular_files_counted": 32554,
+      "orchestrator_method": "Read-only scandir of existing scoped target. Counted regular files by logical st_size, skipped reparse entries, and stopped as soon as the existing cap was exceeded.",
+      "resource_effect": "The independently established lower bound already exceeds the unchanged original profile. No cache or file was removed."
+    },
+    "slot": {
+      "status": "STILL_HELD_NEEDS_HOST_AUTHORIZED_RELEASE",
+      "basis": "MT-172.json#/r172_21_row8_phase05_helper_exit_verified_slot_retained_by_host_policy"
+    },
+    "disposition": "Current candidate/dependency and original affected-Core proof, current launcher and input bindings, applicable resource envelope and build-slot release remain required for the exact compiler. Genuine first-run Owner runtime has a separate admission. No compile, toolchain invocation, source, credential, cache, target or slot change.",
+    "independent": "/root/backend_checker"
   }
 }
