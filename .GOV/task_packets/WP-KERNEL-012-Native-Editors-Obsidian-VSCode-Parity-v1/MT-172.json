@@ -29265,5 +29265,146 @@
     "unique_wait_file": ".build-slot-wait-mt172-r172-21-row8-canonical-enrollment-issue-x64-lib-link-05",
     "drain_grace_seconds": 90,
     "resource_stop_scope": "Record limit or survivor and retain custody for separate host procedure"
+  },
+  "r172_21_row8_phase05_exact_compile_witness": {
+    "status": "ROW8_EXACT_X64_CORE_LIB_COMPILER_WITNESS_VERIFIED_ORIGINAL_WRAPPER_INCOMPLETE",
+    "basis": [
+      "#/r172_21_row8_canonical_member_issue_x64_lib_link_phase05_admission",
+      "MT-173.json#/r172_21_row8_canonical_member_issue_projection_one_file_source_admission"
+    ],
+    "candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+      "parent": "a4144026f5661ac5b2b3bb5382e3a48318e33f29",
+      "parent_tree": "849f22006828859c0656db877cd08b59f3d6ea6a"
+    },
+    "governance_admission_commit": "854eb41fd0fdfddc1a0cb0c45ff66fa3ebbf12dc",
+    "case": "storage::surreal::resource_authority::producer_authority_tests::member_redemption_permit_preserves_four_nested_objects",
+    "image": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\handshake_core-6548016359010512.exe",
+      "bytes": 454418944,
+      "sha256": "f7bc454e6b07b90354802c48bed6536b40f75cc6de2faab8918dff78711e1ac4",
+      "mtime_ns": 1796087218868734700,
+      "machine": "0x8664",
+      "optional_header_magic": "0x20b",
+      "exact_case_offset": 335841104
+    },
+    "execution": {
+      "build_commands": 1,
+      "nextest_targets": 1,
+      "nextest_same_handle_exit": 0,
+      "cargo_profile_finished_elapsed": "21m 01s",
+      "separately_retained_cargo_exit": "UNOBSERVED",
+      "runtime_cases": 0,
+      "pre_and_post_inputs_match": true,
+      "historical_archives": 4,
+      "scheduling": {
+        "cpu_class": 32,
+        "memory_priority": 5,
+        "effective_io_priority": 2
+      }
+    },
+    "original_custody": {
+      "wrapper_status": "INCOMPLETE",
+      "observed_wrapper_exit": 1,
+      "nextest_pid": 40560,
+      "nextest_creation_filetime": 134405595608938513,
+      "assigned_before_resume": true,
+      "drain_grace_elapsed_seconds": 90.42200000002049,
+      "job": {
+        "total": 22,
+        "active": 1,
+        "terminated": 0
+      },
+      "natural_drain": false,
+      "slot_released": false,
+      "survivor": {
+        "pid": 47076,
+        "creation_filetime": 134405608230916769,
+        "image_name": "vctip.exe",
+        "image_sha256": "be08fd6799ee1e8b70961a631408718350bc4261a87db9d26d9230ccd46a27bf",
+        "last_wait": "WAIT_TIMEOUT",
+        "exact_job_member": true
+      }
+    },
+    "independent_disposition": {
+      "evaluator": "row8_phase05_evaluator",
+      "source_checkpoint": "ACCEPT_FOR_COMPILE_ONLY_SOURCE_CHECKPOINT",
+      "runtime_and_slot": "PENDING_AT_ORIGINAL_BOUNDARY"
+    },
+    "proof": {
+      "admission-record.json": {
+        "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/admission-record.json",
+        "sha256": "8cdc4c94ec8cbbf250f9949245c861254f3528c55db312705fb9e16f1788b996"
+      },
+      "result.json": {
+        "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/result.json",
+        "sha256": "ee9736cf069d765c5335fcabb060642bc48a4aa4af2573db7830939936a3dfe4"
+      },
+      "slot-acquired.json": {
+        "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/slot-acquired.json",
+        "sha256": "e239714b61306deb0c84148d9ad7e8a6c2e4dfdb15bd6ec6868ac1885f60a340"
+      },
+      "before.json": {
+        "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/before.json",
+        "sha256": "4ad25234c22b6abf8b40181e1612cb300f0da5225d01f1d493b4a81e46eb90da"
+      },
+      "after.json": {
+        "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/after.json",
+        "sha256": "4ad25234c22b6abf8b40181e1612cb300f0da5225d01f1d493b4a81e46eb90da"
+      },
+      "running.json": {
+        "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/running.json",
+        "sha256": "79bbe92146ada8c9d29b59b32c79f806a620a46460f1dd6cef9d8d32de60b255"
+      },
+      "launch.json": {
+        "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/launch.json",
+        "sha256": "ee86b23596f8ba932fec71def9ca83c32d092d01b28966b06c790c5a206f30e9"
+      },
+      "prior-images.json": {
+        "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/prior-images.json",
+        "sha256": "d56dbcca88ad823e09b2aedc80eaaf2a591b2b63b8c210b930b5508f8a6595fa"
+      },
+      "root-pre-assignment.json": {
+        "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/root-pre-assignment.json",
+        "sha256": "d5a049d0f7bc8a4241dc7e77eeb9efa48bd95981b3e264775514bfdd4ff43d0c"
+      },
+      "root-post-assignment.json": {
+        "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/root-post-assignment.json",
+        "sha256": "bcafd803e3708b9e3304efae40862a28db0e13c8a9049122105e50d16040a3c5"
+      },
+      "compile-list.stdout": {
+        "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/compile-list.stdout",
+        "sha256": "9d82ed4213af6b89b62b8c94db28f112a1fe446b1a9a552f11e913fc4503df8e"
+      },
+      "compile-list.stderr": {
+        "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/compile-list.stderr",
+        "sha256": "383509b5ae8305565c94d4c46fd18340e06fb2e4d306a2f29e238a94a93fff36"
+      },
+      "compile-list-command.json": {
+        "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/compile-list-command.json",
+        "sha256": "b5dc896e1d2dbbd89bcafb1f1f5a543206ef7380c95ae20396af3900088aecf9"
+      },
+      "linked-image.json": {
+        "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/linked-image.json",
+        "sha256": "ee4c37761008c4e980d123cd7559261e849706bf1497d09cec110d16cd55fbe2"
+      },
+      "samples.jsonl": {
+        "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/samples.jsonl",
+        "sha256": "ee971229147a9f25cb34afe93cd2143dca080237ba834109a85676f913a290cc"
+      },
+      "compile-scheduling.jsonl": {
+        "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/compile-scheduling.jsonl",
+        "sha256": "e2b6f4b86aec184b73b5f3de8d3535f70e1c5884ff66bef57f90617c58dc9da4"
+      },
+      "drain.json": {
+        "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/drain.json",
+        "sha256": "30b6fd3aafe1f50d110f7e0ae5a01e9c7072f94ad064df34a1ff76c8d2fb4132"
+      }
+    },
+    "limits": [
+      "Source compilation only. Original wrapper status and Job drain evidence are preserved.",
+      "Runtime, host-keychain proof, slot release and physical Windows x64 proof are separate."
+    ]
   }
 }
