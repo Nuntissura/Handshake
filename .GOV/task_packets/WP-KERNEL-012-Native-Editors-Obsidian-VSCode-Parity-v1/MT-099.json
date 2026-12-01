@@ -1992,5 +1992,73 @@
       "gates": "Fresh supplied empty Job and independently read original-only same Job before one resume. Preserve typed raw resume and close failure locally. Require natural exact process lifetimes, fully retained console census, resolved duplicate custody, final quiet sample cadence and empty owned Job before handle closes. Confirm desktop close and verify fresh absence and unchanged input desktop independently."
     },
     "reach": "Inert lifecycle orchestration accepts only a supplied exact prebound resource provider. Native launch and observation provider, independent published admission, host-authorized slot release and actual Windows proof remain required. Full mounted Notes remains open. No native calls, process launch, product change, Cargo, slot action or admission."
+  },
+  "mounted_notes_acl_probe_native_acquisition_source_basis_20261201": {
+    "status": "MT099_ACL_PROBE_ARM64_TOOL_FILES_AND_EXACT_ACQUISITION_PRECEDENT_VERIFIED",
+    "basis": [
+      "#/mounted_notes_acl_signaled_job_membership_probe_draft_scope_20261201",
+      "#/mounted_notes_acl_signaled_job_membership_private_wrapper_static_review_20261201",
+      "MT-214.json#/s7_p8a_signed_adapter_private_runtime_pass_20261130"
+    ],
+    "candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "host_file_family": {
+      "selection": "First shell-resolved python application, Python 3.12.10",
+      "root": "C:/Users/iljas/AppData/Local/Programs/Python/Python312-arm64",
+      "machine": "0xaa64",
+      "pe_format": "PE32+",
+      "images": [
+        {
+          "path": "python.exe",
+          "bytes": 104816,
+          "sha256": "7f1ebbbb04164caf8f8073aafa7f82321fb44695e10fe6a9ebaf2138b63892c4"
+        },
+        {
+          "path": "python312.dll",
+          "bytes": 7181816,
+          "sha256": "84df280a69e539107d2537b36ef1ff6e67713634a5c374c96a600da86939e98f"
+        },
+        {
+          "path": "DLLs/_ctypes.pyd",
+          "bytes": 131440,
+          "sha256": "c98657f559baf15bd016994ade0317279be7a55a4ae1d7a8313a528b610bd0c3"
+        },
+        {
+          "path": "C:/Windows/System32/icacls.exe",
+          "bytes": 44544,
+          "sha256": "ed60680781464a5ede825b118ff76a85d05a0c5148c0101ffd6b34f1f0e1c7f9"
+        },
+        {
+          "path": "C:/Windows/System32/conhost.exe",
+          "bytes": 1019904,
+          "sha256": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239"
+        }
+      ],
+      "limit": "Direct physical path, PE header and raw digest check only. Native target execution and dependency load identity are future runtime inputs."
+    },
+    "acquisition_sources": [
+      {
+        "path": "MT-218/private-runtime-adapter-prep-20261129/run-private-native-nextest.py",
+        "sha256": "adf007794801a2e43323bdb7dfda7466dd6ac52d1c6cb80c453bde1afc7d19c4",
+        "lines": "416–447,487–497",
+        "scope": "Restricted three-owned-handle STARTUPINFOEX inheritance, both original handles from one suspended creation, same-Job accounting and PID roster leaves. The adjacent generic start has a force path and is excluded."
+      },
+      {
+        "path": "MT-214/eval-agent/p8a-private-01/run_p8a_private.py",
+        "sha256": "98d93d668e57535478dc4d4779026ca405439eafe9cb3c9a68b968e450e0bc11",
+        "lines": "456–464,491–509",
+        "scope": "The accepted caller supplies its own streams and exact private desktop. It independently binds suspended identity, checks actual membership and confirms one resume. Historical stdout and stderr were captured."
+      },
+      {
+        "path": "MT-214/eval-agent/p8b-private-receipt-03/run_p8b_private_receipt.py",
+        "sha256": "3519d17191614554288086f91185dcd1611ce978d0643eaececc09668aae5dce",
+        "lines": "168–214,247–266",
+        "scope": "Fresh desktop creation on an owned joined worker with separate fresh absence and unchanged input desktop readback."
+      }
+    ],
+    "review": [
+      "/root/notes_acquisition_leaf",
+      "/root/notes_acl_receipt_adversary"
+    ],
+    "disposition": "Future exact acquisition must add only three dedicated owner-private discard streams, immediate known or uncertain process and thread custody, raw fresh-empty and original-only Job rosters and the pinned ordinary read-only icacls query. Before native activity independently bind the reviewed provider, full exact admission and actual host-authorized slot release. This record supplies source and host-file preflight evidence only. No acquisition, build, runtime, discard claim, Stage access or new slot authorization."
   }
 }
