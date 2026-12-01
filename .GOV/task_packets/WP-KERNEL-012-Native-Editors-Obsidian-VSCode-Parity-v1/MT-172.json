@@ -29498,5 +29498,47 @@
     },
     "independent_verifier": "/root/manual18_input_verifier",
     "next": "One separately admitted current warm Windows x64 link of user_manual_knowledge_surreal_tests with app-runtime,surreal-test-support,test-utils. Then one separately admitted quiet private batch for the same seven cases. Retain the historical green evidence and exact resources. This record admits no run or slot action."
+  },
+  "r172_25_current_live_revocation_proof_boundary_20261201": {
+    "status": "R172_25_CURRENT_LIVE_REVOCATION_RUNTIME_COVERAGE_OPEN",
+    "basis": [
+      "#/r172_25_named_source_x64_check_result_20261129",
+      "MT-173.json#/operator_decision_20261126_cloud_consent_revocation",
+      "MT-172/rev172-plan-20261127/plan.json SC-11b and SC-11c"
+    ],
+    "plan_sha256": "b66220fe5942d05a282acd63f807381d10b70d44e3e6eda2929a6bf8ae557d2d",
+    "current_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "historical_compile": {
+      "commit": "3cd537cc7e3ad8dcc4555b538fb3a61dc6434da3",
+      "result_sha256": "a42e3d4c43fa5e9f7b590e853c1b57de72b95a865a2817c289ebdf4d9237a4b3",
+      "exit": 0,
+      "tests_run": 0,
+      "owned_job_active_final": 0,
+      "natural_drain": true
+    },
+    "current_input_boundary": "All three test source blobs match the historical candidate. The shared storage schema.rs changed at b93d261745d381514acf07979145aa363c99a10a. The isolated test store calls bootstrap_schema. Hidden and ignored artifact inventory found no named PE for any of the three targets. Current runtime remains unproven.",
+    "scope_checks": [
+      {
+        "target": "model_lane_launch_surreal_tests",
+        "selector": "model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch",
+        "current_blob": "cb9b947efa2f52ee7e8b4278efa661c538b7d8d6",
+        "scope": "Live owned lane and its cancellation token, mounted Workspace Update, stable foreign scope denials, revoked immutable overlay, durable STOP and cleanup receipt, two outbox and EventLedger links, and identical replay."
+      },
+      {
+        "target": "cloud_model_lane_policy_surreal_tests",
+        "selector": "cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_eventledger_evidence",
+        "current_blob": "44f018379e4ada0a214fd6f055c8c8b292bf1171",
+        "scope": "Embedded durable revocation, terminal lane and context boundary. An explicit same-scope wrong-purpose runtime assertion has not been located among the planned targets."
+      },
+      {
+        "target": "model_lane_cloud_consent_scope_surreal_tests",
+        "selector": "two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority",
+        "current_blob": "6edc9694e440cbd75aba831fa8bdbf5c595b28ea",
+        "scope": "Independent foreign-account replay and consent reuse control."
+      }
+    ],
+    "provider_flag": "Current source asserts provider_call_cancelled in durable terminal metadata, an actual session cancellation token and zero provider generate calls. The production flag reflects exact durable cleanup completion. Approved design requires a live-lane cancellation and durable revocation. A started transport stream is outside this proof.",
+    "independent": "/root/notes_acl_receipt_adversary",
+    "next": "One separately admitted current warm x64 link and private replay of the exact owned live-revocation case first. Keep other planned focused target checks, same-scope wrong-purpose proof and R172-24 compile/route regressions open. Prefer existing exact pinned proof or the smallest scoped fixture for the wrong-purpose control when available. This record supplies no runtime, G02, acceptance or slot admission."
   }
 }
