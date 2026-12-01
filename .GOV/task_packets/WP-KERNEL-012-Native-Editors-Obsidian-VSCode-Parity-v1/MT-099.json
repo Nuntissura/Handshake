@@ -2474,5 +2474,39 @@
     ],
     "next_condition": "One named writer and both exact source grants must be recorded before authoring a producer patch. The proof must preserve actual ACL arguments, quiet flags and stream/success semantics, retain the original child identity, reconcile each invocation with independent exact Job accounting, and collect natural terminal evidence. A plan that depends on a post-signal Job membership API must qualify that behavior on the actual host. Independently proved live membership with later same-handle terminal evidence has its own proof path.",
     "reach": "Ownership and source-path readback only. No new claim, source change, native probe, runtime admission or build-slot action."
+  },
+  "mounted_notes_canonical_content_digest_static_review_20261201": {
+    "status": "MT099_MOUNTED_PROOF_CANONICAL_CONTENT_DIGEST_DERIVATIVE_STATICALLY_ACCEPTED",
+    "basis": [
+      "#/mounted_notes_proof_optional_startup_and_natural_custody_source_design_20261201",
+      "#/mounted_notes_core_and_native_patch_static_review_20261201"
+    ],
+    "candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "source": {
+      "path": "src/frontend/handshake_native/tests/test_notes_end_to_end.rs",
+      "case": "managed_surrealdb_mounted_notes_edit_save_reopen",
+      "accepted_off_tree_base": "MT-099/mounted-notes-native-fixture-draft-02/test-notes-end-to-end.postimage.rs",
+      "base_sha256": "0eb36141a1f3bb0770e7235282fb64f1cd9e97005aecf05211171bf21d7d0ad3",
+      "observation": "The previously accepted source retained the expected edited text and hash-format checks but compared the exact receipt hash to the document API's supplied hash. Matching incorrect hashes could satisfy that comparison."
+    },
+    "draft": {
+      "root": "MT-099/mounted-notes-native-canonical-hash-draft-01",
+      "patch": "mounted-notes-native-canonical-hash.patch",
+      "patch_bytes": 1672,
+      "patch_sha256": "dc5bb3d82a2a58619b43ff109be0af5f8c00df3626de00e504c178b549f34e3c",
+      "static_validation": "static-validation.json",
+      "static_validation_sha256": "c8b0ea31a59993fd58bb4027171e70805ca44e44e9a2b4647dfd8a507f5c9835",
+      "reconstructed_postimage_sha256": "502c2e3375da9acdd61eb65c6494f84ef776ef6dc5e651c67e2c369b63893d6c"
+    },
+    "review": {
+      "author": "/root/original7_capture_author",
+      "independent": "/root/notes_acl_receipt_adversary",
+      "result": "SCOPED_STATIC_DERIVATIVE_ACCEPTED",
+      "scope": "Reconstruct the exact three-hunk derivative of the accepted Native postimage. Use the existing Native canonical JSON hash on the independently read, expected-text checked persisted JSON. Compare each supplied digest to that computed value. Existing correlated receipt selection, identity/version, mount/reopen, prior helper and cleanup scope are preserved."
+    },
+    "remaining": "Digest integrity covers the observed saved JSON. It supplies no whole-structure equivalence, source application, build, native launch or real stored document verdict. The Draft 02 source and helper remain frozen. Separate current custody, host-authorized slot release and independent mounted Notes proof remain due."
   }
 }
