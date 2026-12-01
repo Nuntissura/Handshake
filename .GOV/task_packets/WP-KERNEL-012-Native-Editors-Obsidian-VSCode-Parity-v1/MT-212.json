@@ -38796,5 +38796,39 @@
       "prior_proposal_sha256": "488f44218b32bde8e4249a85116c8abdd15500726986ae1f0b7f84b97ade4e54",
       "disposition": "Independent source review narrowed frame credit to the clean S7 case and distinguished calling Palmistry startup from successful creation in the authorized closure. Keep separately qualified P8b frame and signed watcher evidence in its owning row. All source, proof and acceptance pins are preserved."
     }
+  },
+  "ckc_mt050_reset_png_artifact_scope_20261201": {
+    "state": "EXACT_OFF_TREE_DRAFT_SCOPE_SOURCE_REVIEWED_NATIVE_APPLICATION_AND_RUNTIME_PENDING",
+    "pico_id": "GUI-CKC-MT-050-png-recovery",
+    "original_mt": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-050.json#/scope/acceptance_criteria",
+    "candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+      "sole_product_path": "src/frontend/handshake_native/src/atelier_panel.rs",
+      "blob": "b668b831b732987fc96d0c90fd2a45bbc2a524f3"
+    },
+    "registered_ckc_reference": {
+      "commit": "4c429a07906a24ff7be8e999e576d8b23fa60336",
+      "blob": "9dc71a2fd37dc7c0af32b15c50db2f26e6dad9cd",
+      "role": "Independent source comparison only"
+    },
+    "source_finding": "The frame prepares the right PNG and publishes its status before Reset. Reset clears the export snapshot while the old prepared value and old status still reach the right viewport with no current artifact identity.",
+    "source_anchors": {
+      "existing_no_export_cleanup": 10163,
+      "prepare_right_png": 15811,
+      "early_status": 15887,
+      "reset_clears_export": 15942,
+      "right_viewport_input": 16424,
+      "old_loaded_texture_branch": 18984
+    },
+    "draft_obligation": "When Reset clears the export, run the existing no-export PNG cleanup immediately, discard the prepared right-side image, and publish the visible and Argus status after Reset. Preserve source/left viewport, existing fetch and explicit retry, request-ID rejection, Argus author IDs, backend and shared renderer.",
+    "focused_runtime_proof": [
+      "A completed Reset frame after an authenticated matching loaded PNG shows actual right-side live-preview paint and current empty PNG status. No old pixels, byte metadata or old artifact identity appear in that frame.",
+      "Reset during an owned PNG fetch retires its attachment and a queued old result cannot reattach.",
+      "A non-reset positive and same-identity explicit retry still show real decoded PNG and the matching typed status. Capture actual Vulkan and Argus evidence at the existing scoped boundary."
+    ],
+    "artifact_root_relative": "WP-KERNEL-012/MT-212/ckc-mt050-reset-png-draft-01",
+    "review": "Independent static readers confirmed the same ordering on adopted and registered pins. Runtime proof is due.",
+    "application_compiler_and_runtime_grant": false
   }
 }
