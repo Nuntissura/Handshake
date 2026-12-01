@@ -1029,5 +1029,37 @@
       }
     ],
     "disposition": "Static source and proof routing only. No exact mounted replacement test identified in the inspected shell and gate sources. Original proof history, pins, ownership, acceptance, census counts and lifecycle verdicts remain unchanged. No removal authorization."
+  },
+  "s2_notes_exact_case_migration_static_review_20261201": {
+    "status": "MT220_S2_NOTES_CASE_MAP_STATIC_ACCEPTED_REPLACEMENT_OPEN",
+    "basis": [
+      "#/execution/implementation_steps/1",
+      "#/s1_egui_source_census_20261129",
+      "MT-099.json#/mounted_notes_transient_acl_producer_gap_20261201",
+      "MT-217.json AC217-2 AC217-3 AC217-6"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "product_tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+    "map": {
+      "path": "MT-220/notes-managed-vulkan-test-migration-draft-01/notes-managed-vulkan-test-migration.json",
+      "bytes": 30188,
+      "sha256": "c6a5bb8f95879938bd4c9980459494cf1969855f7a859852997818db1c975322",
+      "census_pointer": "/test_file_inventory/141",
+      "original_cases": 14,
+      "current_cases": 15,
+      "direct_split_view_cases": 3,
+      "mock_http_cases": 11,
+      "injected_view_or_delivery_cases": 3,
+      "managed_embedded_surreal_cases": 1
+    },
+    "independent": {
+      "reviewer": "/root/vulkan_activation_readback",
+      "exact_name_and_anchor_readback": true,
+      "raw_historical_p02_matches": true,
+      "current_direct_shell_mounted_notes_selector": null,
+      "evidence": "Current source has the original fourteen and the later real managed case. The map binds the mounted actions, authenticated canonical document save, fresh persisted document readback and separate EventLedger attribution and retains the actual split-view guards."
+    },
+    "p02_limit": "One case selected, zero verdicts, runtime exit 124, no nextest exit, 23 cumulative Job processes, 16 sampled closed handles, zero same-handle terminal rows. The two recovery patches remain statically reviewed and unapplied.",
+    "reach": "Case-level mapping for this one census row. Exact direct Vulkan replacement selectors, MT-099 managed runtime, independent both-host proof and switch-over remain open. No product change, Cargo, runtime, custody, retirement or legacy removal authorization."
   }
 }
