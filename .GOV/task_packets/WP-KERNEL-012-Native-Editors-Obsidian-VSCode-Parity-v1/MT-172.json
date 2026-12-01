@@ -29540,5 +29540,31 @@
     "provider_flag": "Current source asserts provider_call_cancelled in durable terminal metadata, an actual session cancellation token and zero provider generate calls. The production flag reflects exact durable cleanup completion. Approved design requires a live-lane cancellation and durable revocation. A started transport stream is outside this proof.",
     "independent": "/root/notes_acl_receipt_adversary",
     "next": "One separately admitted current warm x64 link and private replay of the exact owned live-revocation case first. Keep other planned focused target checks, same-scope wrong-purpose proof and R172-24 compile/route regressions open. Prefer existing exact pinned proof or the smallest scoped fixture for the wrong-purpose control when available. This record supplies no runtime, G02, acceptance or slot admission."
+  },
+  "r172_25_wrong_purpose_companion_route_review_20261201": {
+    "status": "R172_25_WRONG_PURPOSE_EXACT_FIXTURE_ROUTE_IDENTIFIED_SOURCE_AND_RUNTIME_OPEN",
+    "basis": [
+      "#/r172_25_current_live_revocation_proof_boundary_20261201",
+      "#/r172_25_cancellation_proof_source_admission_20261129",
+      "MT-172/rev172-plan-20261127/plan.json SC-11c"
+    ],
+    "current_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "finding": "The public revocation test helpers supply CloudConsentRevocation internally. The existing public counterfactual is projection-only. The scheduled integration source cannot exercise the private same-storage transaction purpose guard through these interfaces.",
+    "candidate": {
+      "owner_path": "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+      "owner_blob": "669d08e78cd077e67c48112c57621f58f52fb92a",
+      "guard_path": "src/backend/handshake_core/src/storage/surreal/cloud_model_lane.rs",
+      "guard_blob": "564f22d8d002045c195119320496d0aaf1fb930e",
+      "guard": "CloudModelLaneStore::put_immutable at lines 237–263",
+      "transaction_owner_path": "src/backend/handshake_core/src/storage/surreal.rs",
+      "transaction_owner_blob": "c6b5b960d142b56a219efed024802f17a3db8597",
+      "shape": "A separately admitted crate-local test uses a genuinely authenticated same-Workspace Update, same-storage protected transaction, and unrelated accepted ProfileSessionWrite coordination purpose. Witness unchanged exact authority and actual transaction and purpose inside the callback before invoking the guard. Expect TransactionAuthorityRequired from that guard. Freshly and independently read unchanged canonical consent and lane and no new revocation, terminal or linked receipt rows.",
+      "prefix_guard": "The cloud-specific transaction wrapper rejects ProfileSessionWrite before the write callback. Use the existing authenticated transaction path and carry the typed operation purpose into the same witnessed callback to avoid a false positive."
+    },
+    "review": [
+      "/root/revocation_purpose_fixture",
+      "/root/notes_acl_receipt_adversary"
+    ],
+    "scope": "Source routing proof only. Exact guarding companion needs its own named coder and source admission. No new public seam, no production authority changes, no live write or build admission. All three original integration targets and R172-24 runtime and compile prerequisites are preserved."
   }
 }
