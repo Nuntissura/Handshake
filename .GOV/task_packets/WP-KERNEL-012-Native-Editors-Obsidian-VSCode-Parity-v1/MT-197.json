@@ -1518,5 +1518,39 @@
       "historical_reference_hashes": 5
     },
     "reach": "Offline Settings design reference bound to existing Native routes and sample persisted-profile fixtures. Actual mounted inventory, rendered design and native accessibility workflow, Vulkan Settings adoption, authenticated persistence, complete managed profile dispatch and MT-196 exact device proofs remain open. No product edit, browser launch, runtime admission, slot action or MT-level verdict."
+  },
+  "ac197_7_central_gpu_ownership_design_static_review_20261201": {
+    "status": "AC197_7_CENTRAL_GPU_OWNERSHIP_DESIGN_INDEPENDENT_OFFLINE_REVIEW_ACCEPTED",
+    "basis": [
+      "#/design_result/central_gpu_ownership_and_memory_contract",
+      "MT-203.json#/slice2_standalone_renderer_affected_input_reuse_20261201",
+      "MT-214.json#/pt4_surface_and_s7_shell_pair_affected_input_reuse_20261201",
+      "MT-219.json",
+      "MT-222.json"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "governance_input_commit": "0897109328eb3cb94a0df6bef2272a1be800f72e",
+    "governance_inputs_rechecked_at": "d733ba1ca95741e137e2f570a284c13423c30b39",
+    "rejected_draft": {
+      "path": "MT-197/ac197-7-gpu-ownership-design-20261201-01/gpu-ownership-design.json",
+      "bytes": 33283,
+      "sha256": "2260afbc29f3ed1b3be5d2688a0df9b1afb63b0ff085be280c82857398cb535f",
+      "ruling": "The wording overstated mechanical restrictions on copied raw device handles and combined logout with shell retirement. The exact CKC MT-065 criterion conflict needed its owning reconciliation boundary spelled out."
+    },
+    "accepted_draft": {
+      "path": "MT-197/ac197-7-gpu-ownership-design-20261201-02/gpu-ownership-design.json",
+      "bytes": 38036,
+      "sha256": "d6c9e3daa9b061eb21347d8cd625aba933f44ff7824f2fe34862d606cc7eb2e5"
+    },
+    "validation": {
+      "designer": "/root/workbench_material_designer",
+      "independent_nonauthor": "/root/settings_draft_recheck",
+      "verified_current_governance_blobs": 21,
+      "verified_current_product_blobs": 39,
+      "verified_historical_proof_hashes": 27,
+      "unchanged_renderer_entries": 65,
+      "ruling": "The reference bounds raw handles to a trusted reviewed bridge, requires charging native allocations before effect and preserves owner-managed submissions and lifecycle. Logout fences protected work while a still-valid shell can remain, and shell-generation retirement fences bootstrap work. CKC MT-065 keeps ownership of the exact native egui criterion reconciliation before Vulkan adoption. The original component, surface and watcher proofs remain separate."
+    },
+    "reach": "Design reference for the existing central Vulkan owner, typed clients, allocation and staging, submission and reclamation, bounded shutdown, device loss, and multiwindow. Exact startup registry and issuer, persistent installation quota, trusted asset bridge and adopted modules, composed diagnostics, live device-loss and current compatible multiwindow proof, and physical native x64 remain open. No product, asset, browser, native runtime, Cargo, slot or lifecycle change."
   }
 }
