@@ -1467,5 +1467,56 @@
       }
     },
     "reach": "Offline design reference. Mounted prototype render, direct workflow tester verdict, actual native IME and Vulkan, Kumihimo, Cabinet and Handpick adoption remain with their current owners. No product source, theme pin, runtime admission, browser launch, slot action or MT-level verdict."
+  },
+  "ac197_6_settings_hierarchy_reference_static_review_20261201": {
+    "status": "AC197_6_SETTINGS_HIERARCHY_REFERENCE_INDEPENDENT_OFFLINE_REVIEW_ACCEPTED",
+    "basis": [
+      "#/design_result/settings_hierarchy",
+      "#/design_result/design",
+      "MT-200.json AC200-6",
+      "MT-196.json AC196-1..AC196-7"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "input_governance_commit": "5d68a62dc9eac1bd64951c90593cae40b1f0453c",
+    "rejected_draft": {
+      "root": "ui-design-candidates-20261024-01/material-docking/ac197-settings-design-20261201-01",
+      "settings_html_sha256": "9a81b6e2ef93081a46d12877338a26aec20068c68b3532d2260ad392e476b407",
+      "design_evidence_json_sha256": "5bd2be0d7ca1cdfac4ecd15ec568eda84e47a5fc4260bc9aad69adeb0c47679c",
+      "ruling": "The exact reducer accepted an earlier acknowledgement on a later activation of the same sample profile, both in the same open scope and after reopening. Feature-to-General links missed the native cross-section action ID family."
+    },
+    "accepted_draft": {
+      "root": "ui-design-candidates-20261024-01/material-docking/ac197-settings-design-20261201-02",
+      "settings_html": {
+        "bytes": 33339,
+        "sha256": "860cf20859a621b1812902c728ae41469620ac6fdc12b4eb5c3da6dd32ac717d"
+      },
+      "design_evidence_json": {
+        "bytes": 11049,
+        "sha256": "f4b93e5c5e306f784e995b765289f973d5ddc3e61f27a6d83f6b4965f8828016"
+      },
+      "exact_inventory_sha256": "186105e91f805ef809e54f45b9f67e5393e30fe6daf374896951e6edf97aee24",
+      "previous_workbench_sha256": "4afd275152c7cba806ff5f4920b70fbaff97928bd1d9279260522e1337b930c0"
+    },
+    "validation": {
+      "designer": "/root/workbench_material_designer",
+      "independent_nonauthor": "/root/settings_draft_recheck",
+      "independent_exact_inline_javascript_inert_replay": "PASS",
+      "orchestrator_inline_javascript_syntax_and_exact_reducer_replay": "PASS",
+      "exact_governance_input_blobs": 4,
+      "exact_native_input_blobs": 10,
+      "exact_backend_input_blobs": 2,
+      "general_sections": 11,
+      "modules": 6,
+      "module_feature_routes": 43,
+      "source_verified_shared_feature_rows": 17,
+      "exercises": [
+        "Same-open repeated activation, close and reopen, strict local mutation ID and open epoch, and exact matching of seven immutable sample identity fields before replacing the active snapshot.",
+        "A retained acknowledgement during queued dialog close has no effect, and an old close event cannot cancel a later pending operation or move focus.",
+        "Independent replay walked all 60 preview feature routes. All 24 rendered feature-to-General link instances use the owning feature link ID family. General navigation keeps the section ID family and search keeps separate row handling.",
+        "General reset on reopen, module keyboard defaults, search continuity and sample empty, loading, error, denial and recovery views."
+      ],
+      "historical_reference_hashes": 5
+    },
+    "reach": "Offline Settings design reference bound to existing Native routes and sample persisted-profile fixtures. Actual mounted inventory, rendered design and native accessibility workflow, Vulkan Settings adoption, authenticated persistence, complete managed profile dispatch and MT-196 exact device proofs remain open. No product edit, browser launch, runtime admission, slot action or MT-level verdict."
   }
 }
