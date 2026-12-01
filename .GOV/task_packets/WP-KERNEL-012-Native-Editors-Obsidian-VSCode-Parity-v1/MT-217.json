@@ -829,5 +829,39 @@
     },
     "s1_boundary": "Keep one document/content/history/revision authority around the exact selected asset model and the existing owner lock. Preserve document/save identity, mutation fencing even on history-only commits, stale-load checks and failed initial-install rollback, and the difference between advancing the server floor and clearing dirty at the current edit revision. Authentication, runtime, endpoint, view/pane and save/draft transport remain at their current host boundaries. No new public contract is granted by this record.",
     "remaining": "MT-217 S1 implementation and original validation remain open. No source handover, named shared manifest writer, crate creation, product change, compile, runtime or life-cycle verdict is supplied. KG-03 and MT-216 shared composition remain governed by their existing follow-on scope."
+  },
+  "s1_standalone_prospective_source_scope_20261201": {
+    "status": "MT217_S1_EXACT_STANDALONE_PROSPECTIVE_SCOPE",
+    "basis": [
+      "#/execution/first_coding_slice",
+      "#/s1_widget_field_inventory_static_review_20261201",
+      "MT-216.json#/s1_document_state_standalone_exact_source_admission",
+      "MT-212.json#/vulkan_direct_routing_20261125/rows/45",
+      "CX-MODULE-LIFECYCLE-002",
+      "HBR-MODULE-LIFECYCLE-007"
+    ],
+    "candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "source": {
+      "owner_path": "src/frontend/handshake_native/src/rich_editor/document_owner.rs",
+      "owner_blob": "2a370af797672cc0daa6ae7f92b9d9653dea0eaa",
+      "invariants": "Existing neutral identity and context values at lines 13–30 and the saved revision/server floor transition at lines 231–246. Native remains the owner of the actual authenticated document lifecycle, edit revision/history, rollback and dirty checks. SaveManager's separately tracked version cannot stand in for proof of an owner-floor advance."
+    },
+    "draft": {
+      "named_writer": "/root/workbench_material_designer",
+      "mode": "One frozen off-tree diff against declared absent standalone paths. No checkout mutation or Native adoption.",
+      "paths": [
+        "src/frontend/handshake_rich_editor/Cargo.toml",
+        "src/frontend/handshake_rich_editor/document_state/Cargo.toml",
+        "src/frontend/handshake_rich_editor/document_state/src/lib.rs"
+      ],
+      "cargo_package": "handshake_rich_editor_document_state",
+      "package_basis": "Derived from the MT-217 declared directory. MT-216 already has a distinct path package named document_state at 0.1.0. Preserve the member directory while giving the new build package a distinct identity. This is a technical Cargo ID. Combined Native lock and exact UUID identity remain due.",
+      "scope": "Retain existing neutral DocumentIdentity semantics and EditorSaveContext values. Represent the existing saved-revision/known-server-version checked transition in one value with private fields and no additional lock, identity or independent document authority. Any actual Native use replaces both old values under the same current owner lock. Focused source cases may cover older successful save advancing only the floor, current save advancing floor and marking current revision saved, and rejection of wrong context, future edit and regressed floor without mutation."
+    },
+    "independent_review": "/root/settings_draft_recheck accepted this bounded prospective decision after reviewing the live owner, exact model dependency and MT-216 package. A distinct nonauthor must review the frozen actual diff before recording source acceptance.",
+    "remaining": "This is a partial S1 source draft that follows the standalone-source-before-adoption lifecycle. It grants no old owner/widget or manifest custody, no lock generation, product mutation, build or runtime. Preserve original full S1, AC217-3, all existing behavior, the current frozen product and actual application and proof gates."
   }
 }
