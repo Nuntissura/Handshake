@@ -6476,5 +6476,489 @@
     "file": "schema.rs, schema.surql and the schema-version files (schema_revision166/168/169/170/171.rs) under src/backend/handshake_core/src/storage/surreal/",
     "note": "When MT-172 edits the schema files for revision 172, this MT returns to READY_FOR_VALIDATION under CX-VAL-009 (proof inputs intersect the candidate diff). Status is unchanged now.",
     "record_ref": "packet.json#/operator_decisions_20261127_mt172_unblock/decisions/0"
+  },
+  "affected_input_reconciliation_20261201": {
+    "status": "MT170_AFFECTED_INPUTS_VERIFIED_CURRENT_REVALIDATION_PENDING",
+    "record_kind": "READ_ONLY_INPUT_APPLICABILITY",
+    "basis": [
+      "#/validation_v2",
+      "#/revalidation_note_20261127_schema_rev172",
+      "#/operator_acceptance_disposition_20261008",
+      "packet.json#/operator_decisions_20261127_mt172_unblock/decisions/0",
+      "MT-046.json#/lifecycle/blocked_on",
+      "CX-VAL-002",
+      "CX-VAL-009",
+      "CX-VAL-010"
+    ],
+    "inspection": {
+      "kernel": "ff2a58944216c91e167da1f13a773b51dd85e397",
+      "product_branch": "feat/WP-KERNEL-012",
+      "candidate": {
+        "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+        "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+      },
+      "direct_product_ref": "refs/heads/feat/WP-KERNEL-012",
+      "read_only_checker": "/root/backend_checker",
+      "authority_worktree_raw_sha256": {
+        "MT-170.json": "613680b30f52936c96b10354d34f2d1e242adad31bda3f7650bfaa8206dc0665",
+        "MT-046.json": "12ba281e5bafb1d03c7946b2d44a13276d261cb0b42ba2695ddeb1dfc52b6ac2"
+      }
+    },
+    "verified_original_round": {
+      "candidate": {
+        "commit": "1ad04e431fa1c8a6b71533122bdfd532111a0557",
+        "tree": "ba224d2b3983016dc8894a1f22e92f186f350afc"
+      },
+      "verdict": "PASS_V2",
+      "owner": "WP_VALIDATOR-20261008-MT170-X64-ARMHOST",
+      "proof_records": [
+        "PR-WP012-MT170-WPV-20261008-1AD-BUILD",
+        "PR-WP012-MT170-WPV-20261008-1AD-CORE",
+        "PR-WP012-MT170-WPV-20261008-1AD-NATIVE",
+        "PR-WP012-MT170-WPV-20261008-1AD-DOCUMENT"
+      ],
+      "core_target": "handshake_core::knowledge_documents_api_tests",
+      "historical_core_features": [
+        "app-runtime",
+        "surreal-test-support",
+        "test-utils"
+      ],
+      "existing_named_case": {
+        "name": "mt170_wikilink_to_standalone_loom_block_projects_one_mention_edge",
+        "seconds": 16.416,
+        "historical_result": "PASS"
+      },
+      "native_dependent_cases": [
+        {
+          "name": "interconnect_ic04_ckc_character_wikilink_backlink",
+          "seconds": 15.596,
+          "historical_result": "PASS"
+        },
+        {
+          "name": "interconnect_ic10_backlink_cross_surface",
+          "seconds": 15.431,
+          "historical_result": "PASS"
+        },
+        {
+          "name": "interconnect_ic12_graph_cross_surface_edges",
+          "seconds": 15.486,
+          "historical_result": "PASS"
+        }
+      ],
+      "raw": {
+        "core_junit": {
+          "path": "MT-170/wpv/junit-1ad04e431fa1c8a6b71533122bdfd532111a0557-core.xml",
+          "bytes": 990,
+          "sha256": "95c2f9d277fee62a2129d08878c615c86c15e8d88f2dc4e65e40ed671d292a33"
+        },
+        "native_junit": {
+          "path": "MT-170/wpv/junit-1ad04e431fa1c8a6b71533122bdfd532111a0557-native.xml",
+          "bytes": 2407,
+          "sha256": "54cb2c4540303e01358fe45e7678c7c899a58c14b2f0d51055d8f3ab9191f8f9"
+        },
+        "document_junit": {
+          "path": "MT-170/wpv/junit-1ad04e431fa1c8a6b71533122bdfd532111a0557-handshake_document.xml",
+          "bytes": 7779,
+          "sha256": "42f422c60d9d6be53f6a9d701031920604648a214e442a32da49ddea09c24b15"
+        },
+        "original_selection": {
+          "path": "MT-170/wpv/frozen-inputs/mt170-1ad04e43-20261008T160450Z/WPV-round-selection.json",
+          "bytes": 1277,
+          "sha256": "2eadd52b99449dba3a6cf2481d73bd58add95d401a83c5ff197029ce234089d3"
+        },
+        "original_round_exit": {
+          "path": "MT-170/wpv/logs/union-1ad04e431fa1c8a6b71533122bdfd532111a0557.exit.json",
+          "bytes": 2203,
+          "sha256": "36fd3241fce04beeb17ed8c340498917dbc406b3f661f4e9e95835ba3d16deab"
+        },
+        "original_routing_stderr": {
+          "path": "MT-170/wpv/logs/union-1ad04e431fa1c8a6b71533122bdfd532111a0557.stderr.log",
+          "bytes": 179104,
+          "sha256": "7a5bbe8f3803749928002163b83aa4b9b8b26690fbbbe02bff47b7ddc877c189",
+          "observed_lines": [
+            2298,
+            2299,
+            2301
+          ],
+          "observed": "Old resolver module and both typed skip reasons."
+        }
+      },
+      "export_identity_note": "#/validation_v2 retains the original export identity in the accepted hashed stdout. Its old mutable identity path was subsequently refreshed.",
+      "assertion_limit": "PASS_V2 and the raw accepted verdict remain historical facts. The prior source shares the same unreadable-target wrong-source edge-count assertion described below. The prior passing JUnit cannot establish absence of the unreadable source-to-target mention edge."
+    },
+    "current_named_case_scope": {
+      "target": "handshake_core::knowledge_documents_api_tests",
+      "case": "mt170_wikilink_to_standalone_loom_block_projects_one_mention_edge",
+      "fixture": "src/backend/handshake_core/tests/knowledge_documents_api_tests.rs:4031",
+      "routing": [
+        "src/backend/handshake_core/tests/knowledge_ingestion_support/mod.rs:82 opens the real isolated embedded backend.",
+        "src/backend/handshake_core/tests/knowledge_documents_api_tests.rs:469-485 mounts the actual document and Loom routers with owner-session client bindings.",
+        "src/backend/handshake_core/src/storage/surreal/knowledge.rs:1979-2009 resolves the backlink and builds the document and projection transaction.",
+        "src/backend/handshake_document_surreal/src/lib.rs:300 and :613-616 resolve the record-user target and decide projection.",
+        "src/backend/handshake_core/src/api/loom.rs:1230-1248 serves the authenticated backlink readback via the Loom store."
+      ],
+      "asserted": "Genuine controls cover the one same-workspace mention, HTTP backlink readback, duplicate-free rebuild, other-workspace and other-account nonprojection, wrong-type source rejection and empty wrong-type backlinks, the update-only target's endpoint-read 403, retained textual backlink, typed unreadable-target skip, and current producer module identity with the original diagnostic feature.",
+      "scope_limit": "The named case performs one rebuild after the initial save and checks the edge count after that rebuild. It does not perform a literal second save. The unreadable branch's zero-mention assertion does not count the intended source identity. Neither that assertion nor the rebuild supplies the MT-046 scenario requirement.",
+      "unreadable_edge_assertion_gap": {
+        "historical_test_blob_sha256": "ef4d2d43522b1c81e9988d0bd003c724705ef06efd3d6a00af2c6174c479cf09",
+        "current_test_blob_sha256": "61a2ea06ec17bb6a7f9f8711c327164e71e7a6415817e1d3d16c090151c4bcab",
+        "same_lines_at_both_pins": [
+          {
+            "path": "src/backend/handshake_core/tests/knowledge_documents_api_tests.rs",
+            "lines": "4395-4403",
+            "observed": "mention_edges_to captures the positive source_id and compares every candidate edge source_block_id to it."
+          },
+          {
+            "path": "src/backend/handshake_core/tests/knowledge_documents_api_tests.rs",
+            "lines": "4558-4566",
+            "observed": "The unreadable branch queries unreadable_source_id and then calls the captured positive-source closure with unreadable_target_id."
+          }
+        ],
+        "effect": "The predicate excludes the intended unreadable_source_id -> unreadable_target_id mention by construction. The zero count cannot distinguish whether that exact edge is present or absent in either round.",
+        "genuine_adjacent_evidence": {
+          "textual_backlink_lines": "4547-4556",
+          "typed_unreadable_skip_lines": "4620-4627",
+          "wrong_type_403_and_empty_backlinks_lines": "4488-4511",
+          "observed": "The unreadable source has a retained textual backlink and the typed no_readable_loom_target skip. The separate wrong-type source receives 403 and its target's backlinks response is empty. These assertions do not depend on the captured edge predicate."
+        },
+        "followup": "A separately owned one-fixture off-tree correction is underway. This record supplies no source application, compiler or runtime admission."
+      }
+    },
+    "changed_reached_inputs": [
+      {
+        "path": "src/backend/handshake_core/tests/knowledge_documents_api_tests.rs",
+        "before": {
+          "git_blob": "4fa359a9b7ddb544e10ae8fdc08401e720ee0144",
+          "git_blob_bytes": 166308,
+          "git_blob_sha256": "ef4d2d43522b1c81e9988d0bd003c724705ef06efd3d6a00af2c6174c479cf09"
+        },
+        "after": {
+          "git_blob": "40ad7af76b463b0b084738919697d6235534330a",
+          "git_blob_bytes": 166304,
+          "git_blob_sha256": "61a2ea06ec17bb6a7f9f8711c327164e71e7a6415817e1d3d16c090151c4bcab"
+        },
+        "reach": "The observed/allowed producer and owning_module names change from handshake_document::surreal to handshake_document_surreal. The test itself asserts the new identity."
+      },
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/knowledge.rs",
+        "before": {
+          "git_blob": "33727a65d2d4007497065398d4f7cb3f1793e78c",
+          "git_blob_bytes": 301081,
+          "git_blob_sha256": "0a066d3461e0b70dfe9177246e2c5b87e650cf6bc4fb2338ec89307d7b2d528c"
+        },
+        "after": {
+          "git_blob": "891938e365db5b31653d46e571acc683b030e3e8",
+          "git_blob_bytes": 301074,
+          "git_blob_sha256": "a1284ffbbb498cbd215994aab6a36fa83981e498b101ed4bfd896fc1c5e075ba"
+        },
+        "reach": "Core imports and binds the extracted adapter under DocumentQuery and uses it for the authenticated create/projection and rebuild routes."
+      },
+      {
+        "before_path": "src/backend/handshake_document/src/surreal.rs",
+        "before": {
+          "git_blob": "a5a0fa3a3799ad6b5e6aa1d60754a878d15c7e89",
+          "git_blob_bytes": 44698,
+          "git_blob_sha256": "d8f2f45de3acc9806b57d0fa12e1d0188a8daa6524e5bbf98ac87e1c1e09efd7"
+        },
+        "after_path": "src/backend/handshake_document_surreal/src/lib.rs",
+        "after": {
+          "git_blob": "1b32c88d0029f6716ec7022a29ef9b258f28a771",
+          "git_blob_bytes": 44711,
+          "git_blob_sha256": "81de4c3b6e2d754093f6a1f2e28e063df44b41708127f8b20b7a90dcaf997d97"
+        },
+        "reach": "Exact source comparison shows the resolver source moved with only the domain import changed. The new crate identity, Core binding and asserted diagnostic module differ."
+      },
+      {
+        "path": "src/backend/handshake_core/src/api/loom.rs",
+        "before": {
+          "git_blob": "efbb070afb5191c7c5918d79e9349dc41c30c3de",
+          "git_blob_bytes": 470302,
+          "git_blob_sha256": "ddbc34bc7a6ccbbe6e244b8bd10bbce466e539ceffc58519b7eb45829e826cc6"
+        },
+        "after": {
+          "git_blob": "4b3e155e96a2628861fa5176fec08d85ba9a99cd",
+          "git_blob_bytes": 476897,
+          "git_blob_sha256": "a82aa281ad40a15a75ca4734965a2956ecb1a793565d4d04b50e35b6bb887677"
+        },
+        "reach": "The case mounts this router and makes the protected get_loom_block_backlinks request."
+      },
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/loom_store.rs",
+        "before": {
+          "git_blob": "8aba4bb551a5ead38fa2475192b76403768cc466",
+          "git_blob_bytes": 222521,
+          "git_blob_sha256": "9a70bc2943a8ccece1f3b35b6fe5803c18de46fb8c685419a1d98deaf2151c1e"
+        },
+        "after": {
+          "git_blob": "ca45b323428b885c630325acc595428cb6fc9272",
+          "git_blob_bytes": 238115,
+          "git_blob_sha256": "6e6576edadb6f731c2bb897284154a982535829ee2767674d5d37321d9fb6b46"
+        },
+        "reach": "The case uses the current edge query and the protected Loom backlink storage path."
+      },
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/schema.rs",
+        "before": {
+          "git_blob": "25d0770a37d18c80b085e3763ee4fab16eea718c",
+          "git_blob_bytes": 1029055,
+          "git_blob_sha256": "977d2626d779eabe0e836ca6ad7fe808c1132ea1736db87dc52f778ba1b3b363"
+        },
+        "after": {
+          "git_blob": "8efd11d58f4e2e12fbc6c6ad2410a7575116d5c3",
+          "git_blob_bytes": 1400303,
+          "git_blob_sha256": "e0391d6a53e2f2b74e25652278ac4af3437d2fdd6672a0cad870371c91dddcf1"
+        },
+        "reach": "Bootstraps the exact fresh embedded schema for the test. The current schema revision constant is 172."
+      },
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/schema.surql",
+        "before": {
+          "git_blob": "eab282505ba243dab87adb8d164ef9f4c2fd5861",
+          "git_blob_bytes": 810117,
+          "git_blob_sha256": "50394566996175d7397b6cc7a9233085195d9634db88238c811360b94924bc23"
+        },
+        "after": {
+          "git_blob": "c6029b29440d7ecd3f741c96d4c1532286709d83",
+          "git_blob_bytes": 1086001,
+          "git_blob_sha256": "326c1f838869d8bcc635caf1c333d2266324e66f5912b070412e6859d0751c53"
+        },
+        "reach": "Embedded via include_str in the actual bootstrap. Applies the authority and projection tables/functions consumed by the test."
+      },
+      {
+        "path": "src/backend/handshake_core/Cargo.toml",
+        "before": {
+          "git_blob": "318c15268998eb647e00a843ed1634afa63b3497",
+          "git_blob_bytes": 26659,
+          "git_blob_sha256": "6e2d7ec33a1a38897941ccc2c5e30686cf15e3fa068e7a4b90217a83c916bbd0"
+        },
+        "after": {
+          "git_blob": "067ef2df55f9c0323b0a5b0d051e5f263ace1d7e",
+          "git_blob_bytes": 32350,
+          "git_blob_sha256": "99a3d6f03f97d72218b70c1f536d1e11671616093e9c76b1f0ecafd397b0d59f"
+        },
+        "reach": "Declares the same named test target, links the new adapter crate and forwards surreal-test-support into it."
+      },
+      {
+        "path": "src/backend/handshake_core/Cargo.lock",
+        "before": {
+          "git_blob": "9c9d5bd8ecdbe66badc5d92860df7564c1e7008e",
+          "git_blob_bytes": 210891,
+          "git_blob_sha256": "05166270e7a27686cfb87486ab98bb579e304ca78e0ac21491df783420e85d92"
+        },
+        "after": {
+          "git_blob": "a3a5c0fae327e59a0c50bbcb0c054edded96aa33",
+          "git_blob_bytes": 248325,
+          "git_blob_sha256": "3f0943e207d51cb3ad585b840f0fce9169d29bc39e33148e8ef02d80c96cd4f6"
+        },
+        "reach": "The named proof uses the locked Core build input."
+      },
+      {
+        "path": "src/backend/handshake_document/Cargo.toml",
+        "before": {
+          "git_blob": "f9ac5ed687ac9478216b061434f98fd0b63adb3b",
+          "git_blob_bytes": 650,
+          "git_blob_sha256": "9557dd43dd3da4b1a1b12c2a15a45d3177d10a0f7e085c91b7c17c353188eb7e"
+        },
+        "after": {
+          "git_blob": "9b8dc1b65af85f572324e7023dd8ea51992da19c",
+          "git_blob_bytes": 623,
+          "git_blob_sha256": "f77787495b302ddb7c7d4f5e37fb00cbe73834382fa9b15f59d66b7607fac90b"
+        },
+        "reach": "The extracted resolver imports handshake_document::domain from this package; the historical resolver belonged to this package itself."
+      },
+      {
+        "path": "src/backend/handshake_document_surreal/Cargo.toml",
+        "before": null,
+        "after": {
+          "git_blob": "82aba79c8ad9df78dab55b6fab85b63d74816156",
+          "git_blob_bytes": 537,
+          "git_blob_sha256": "c52a8e3860a81e3e8dabad539ee6df8108c628d8884b92878623a919ea8877bc"
+        },
+        "reach": "New package/feature boundary for the resolver that emits the names the test checks."
+      }
+    ],
+    "additional_named_schema_trigger_inputs": [
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/schema_revision166.rs",
+        "before": null,
+        "after": {
+          "git_blob": "f3cf78b25a5b59f0656e6704c27cd240c9d8a7d5",
+          "git_blob_bytes": 19643,
+          "git_blob_sha256": "b517553a71562598c589a034add95f59db7e63ae217b4f59c69d6f6eaabc04bc"
+        },
+        "reach": "Named in the MT-170 revalidation note. Migration execution for this module was not inferred from the fresh-store case."
+      },
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/schema_revision168.rs",
+        "before": null,
+        "after": {
+          "git_blob": "9f4416d6f3a2571078f1d69069f0f6e8bfac3889",
+          "git_blob_bytes": 9630,
+          "git_blob_sha256": "e38a86bfbaffdfa6dae18e3d4c335e3ca7b132f01535140feba7d51007c692e3"
+        },
+        "reach": "Named in the MT-170 revalidation note. Migration execution for this module was not inferred from the fresh-store case."
+      },
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/schema_revision169.rs",
+        "before": null,
+        "after": {
+          "git_blob": "ea9cc6b461d3676e7cb5fe451ecacfdaf380e0e1",
+          "git_blob_bytes": 3775,
+          "git_blob_sha256": "bffcd8f91c82ac3097fb8c1f50fefdd5afb363ed56c50ac457c64add266ea7cd"
+        },
+        "reach": "Named in the MT-170 revalidation note. Migration execution for this module was not inferred from the fresh-store case."
+      },
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/schema_revision170.rs",
+        "before": null,
+        "after": {
+          "git_blob": "36cca577194ea58ba9f0580300a7a7aa7a0eb9f8",
+          "git_blob_bytes": 2592,
+          "git_blob_sha256": "9d84c408e28fe18b429d758e8d1bc0bdfd1d00b00d3933ec183beb619499ab51"
+        },
+        "reach": "Named in the MT-170 revalidation note. Migration execution for this module was not inferred from the fresh-store case."
+      },
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs",
+        "before": null,
+        "after": {
+          "git_blob": "ec03f6f21e31a2deb4a79b89b491ab594c057c3b",
+          "git_blob_bytes": 55894,
+          "git_blob_sha256": "6aee2646b9e6a5bb2698c14792f3e8cdfba1ca64fbbb17fcbccb43c3098e2b5a"
+        },
+        "reach": "Named in the MT-170 revalidation note. Migration execution for this module was not inferred from the fresh-store case."
+      }
+    ],
+    "downstream_affected_inputs": [
+      {
+        "path": "src/frontend/handshake_native/Cargo.toml",
+        "before": {
+          "git_blob": "32a7722d061f0cbaed95f36c9594c2438c5ba3c3",
+          "git_blob_bytes": 35709,
+          "git_blob_sha256": "79b40e4da27d4fefa82b1e09bff4a7e870790357c668a785603ade8c04124014"
+        },
+        "after": {
+          "git_blob": "364ce00a9b7aae661e4357cb5cef5919df1c3605",
+          "git_blob_bytes": 40160,
+          "git_blob_sha256": "5309cdf02b472c9796493e2ac7277426af860cdbd4a4e251d4a57d585cbeeadd"
+        },
+        "reach": "The prior native proof consumed this manifest, which has since changed."
+      },
+      {
+        "path": "src/frontend/handshake_native/Cargo.lock",
+        "before": {
+          "git_blob": "8c676b0339056d7901c09a65ae54e338dc26bbf9",
+          "git_blob_bytes": 145225,
+          "git_blob_sha256": "13e45c193fbe62a92c61ac13354b8df9a40f6b70d43529eef177886197f83c61"
+        },
+        "after": {
+          "git_blob": "dbc19e52e687508991ea77cd1de8a7c6f99127cc",
+          "git_blob_bytes": 161556,
+          "git_blob_sha256": "8b12417dc757f822a53ca5d0cc8da9820c5cebd60ee08bc4706b337edb5be4af"
+        },
+        "reach": "The prior native proof used the locked native graph."
+      },
+      {
+        "path": "src/frontend/handshake_native/tests/test_interconnect_ckc_to_note.rs",
+        "before": {
+          "git_blob": "6a44b481837ee7d4c7c4573d97543daabbac56e7",
+          "git_blob_bytes": 38656,
+          "git_blob_sha256": "a0dcee3626cd0cff45d693a8948ae7876c6c187b5d5f52a95aa0c7d035687d6f"
+        },
+        "after": {
+          "git_blob": "ea32fba6555efe3294f8d1d9eabe294ce0917211",
+          "git_blob_bytes": 38983,
+          "git_blob_sha256": "366b4e3f5300a9181b4dbffcdf6154e537d1d124cea52c89c730a87a1ff66bd7"
+        },
+        "reach": "Contains IC-04; source changed since the old independent round."
+      }
+    ],
+    "acceptance_disposition": {
+      "AC-170-1": {
+        "state": "HISTORICAL_MISS_ACCEPTED_BY_OPERATOR",
+        "root_ref": "#/operator_acceptance_disposition_20261008",
+        "reason": "The one-time pre-edit chronology disposition still applies. No retrospective or fresh diagnostic is inferred from that decision."
+      },
+      "AC-170-2": {
+        "state": "CURRENT_PROOF_PENDING",
+        "reason": "Current authenticated same-workspace mention, backlink and idempotence proof must reach the changed adapter, composed schema and readback. The existing focused case can witness the one rebuild after initial save. A literal repeat-save observation remains a separate requirement."
+      },
+      "AC-170-3": {
+        "state": "CURRENT_PROOF_PENDING",
+        "reason": "Current typed skip outcomes and producer identity are affected. Historical routing logs establish the old behavior."
+      },
+      "AC-170-4": {
+        "state": "CURRENT_PROOF_PENDING",
+        "reason": "Current record-user isolation and nonprojection must be established across the changed embedded schema and runtime adapter. The unreadable-source exact edge-absence assertion needs the separate fixture correction and a current run. The same flaw limits the historic case; typed and textual controls retain their actual scope."
+      },
+      "AC-170-5": {
+        "state": "CURRENT_PROOF_PENDING",
+        "reason": "IC-04/10/12 depend on the mounted backend with changed proof inputs even where a native test file is unchanged. Keep the original retained downstream packet coverage requirements."
+      },
+      "reuse": "Preserve PASS_V2 and the independently verified historical round. This inspection authorizes no cross-commit reuse of the affected runtime or compile result. The historical pure-model JUnit is preserved; no current equivalence finding for its independent input closure is asserted."
+    },
+    "mt046_dependency": {
+      "recorded_status": "FAIL_V9",
+      "recorded_blocked_on": "MT-170 (ic04/ic10/ic12 wikilink -> loom_edges projection; owner per WP012-OPERATOR-OWNERSHIP-20261002); MT-167 (ic06 code-nav index cost)",
+      "consequence": "Current MT-170 proof remains pending for the IC-04/10/12 projection dependency. MT-046 remains FAIL_V9, with its independent MT-167 IC-06/code-navigation blocker and its own validation/coverage obligations. The historical positive case cannot clear MT-046 on the current candidate."
+    },
+    "next_actor_and_boundary": "The independent WP Validator uses the actual round freeze under CX-VAL-009/010, then the existing named witness under separate admission. This draft records a triggered current revalidation requirement and preserves the historical verdict, all stage/custody constraints and current lifecycle. No round, source/permission edit, new selector, Cargo, runtime, native or slot activity.",
+    "supersedes_unpublished_draft": {
+      "path": "MT-170/mt170-affected-input-reconciliation-01/affected-input-reconciliation.json",
+      "bytes": 19402,
+      "sha256": "ad9dc26c585d409210f316e438b263d72e16dd4ba2abd620c83fe77145e4124e",
+      "reason": "Corrects the named-case proof boundary and records the bounded retained PE finding. Revision 01 is preserved."
+    },
+    "retained_named_pe_readback": {
+      "scope": "Orchestrator bounded two-directory census, with independent bytes and SHA-256 readback of the retained image. No new scan or execution was performed for this revision.",
+      "path": "MT-170/wpv/target/debug/deps/knowledge_documents_api_tests-0c2efd5367b5f2ef.exe",
+      "current_retained_image": {
+        "bytes": 242560512,
+        "sha256": "b6e734c875f4a3ee896522acf60fc4320cdbc30ba6b9779c0d8b0bfda8e6e7e6",
+        "machine": "x64",
+        "census_report": "Only observed image with the exact case name. It contains old producer bytes; current producer bytes and current combined-schema LF and CRLF byte forms were absent."
+      },
+      "original_core_record_same_path": {
+        "basis": "#/validation/proof_records[PR-WP012-MT170-WPV-20261008-1AD-CORE]/binaries",
+        "bytes": 242533888,
+        "sha256": "2393243687f77757b15070d72db9928b7e703e8868620c301377fe2a510ed51f"
+      },
+      "disposition": "The retained image differs from the original PASS_V2 proof-record image and is unsuitable for current-candidate evidence. Missing current byte strings do not identify its precise historic schema fingerprint or provenance. The finding is bounded to the directories examined and leaves all original PASS_V2 receipts and verdict intact."
+    }
+  },
+  "unreadable_source_edge_assertion_static_review_20261201": {
+    "status": "MT170_EXISTING_NEGATIVE_EDGE_ASSERTION_DRAFT_STATICALLY_ACCEPTED",
+    "basis": [
+      "#/affected_input_reconciliation_20261201",
+      "#/execution/allowed_write_paths",
+      "#/validation_v2",
+      "packet.json#/operator_decisions_20261127_mt172_unblock/decisions/0"
+    ],
+    "candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "source": {
+      "path": "src/backend/handshake_core/tests/knowledge_documents_api_tests.rs",
+      "blob": "40ad7af76b463b0b084738919697d6235534330a",
+      "case": "mt170_wikilink_to_standalone_loom_block_projects_one_mention_edge",
+      "observation": "At both the historical PASS_V2 source and the current source, the predicate closes over the original positive document ID while the unreadable-target assertion reads edges for another actual source. The zero-count assertion could therefore miss a wrongly projected Mention from the unreadable-source fixture. The textual backlink, typed skip, wrong-type response/readback and other actual controls retain their existing scope."
+    },
+    "draft": {
+      "root": "MT-170/mt170-unreadable-source-edge-assertion-draft-01",
+      "patch": "mt170-unreadable-source-edge-assertion.patch",
+      "patch_bytes": 2838,
+      "patch_sha256": "0148fe73005e0ed063e7a628b2bba1cdbbefe9eb5b61650e6a46ae968d24a6fd",
+      "static_validation": "static-validation.json",
+      "static_validation_sha256": "88a8cd3bb09cd99d5d0128ab1002f2d8524e68c316132daba349dfec59324bc0",
+      "reconstructed_postimage_sha256": "b9e76942ca188fc353a51d9da7ffb3052bbb5e6fb2d8cba09157e33739ad1f02"
+    },
+    "review": {
+      "author": "/root/original7_capture_author",
+      "independent": "/root/notes_acl_receipt_adversary",
+      "result": "SCOPED_STATIC_DRAFT_ACCEPTED",
+      "scope": "Strict indexed applicability and exact in-memory postimage. All six counts use their corresponding queried source. Direction, target and Mention filters and the expected 1/0/0/0/1/0 results are preserved, alongside the original fixture and other assertions."
+    },
+    "remaining": "No patch application or runtime proof. Historic validator result is preserved with the exact assertion reach in the prior reconciliation. The original literal repeat-save and downstream scenario requirements, current frozen candidate and exact slot release rules remain. The WP Validator owns formal revalidation at the next actual round freeze."
   }
 }
