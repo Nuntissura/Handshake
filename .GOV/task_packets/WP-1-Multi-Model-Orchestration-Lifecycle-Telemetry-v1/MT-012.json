@@ -558,5 +558,201 @@
     ],
     "refactor_exposure": "high: Prompt, streamed response, reasoning and tool-call rows, pickers and launch move into a Vulkan shell pane; launch authority stays in SwarmCoordinator. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus a Kumihimo pane with shared-edge docking, Cabinet for the folder/worktree tree, Handpick, and Engine Profiles selection from WP-KERNEL-012 MT-196. Egui-bound today: operator_chat_pane.rs, pane_registry.rs, mcp/tools.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25). Conflict with pure Vulkan, text unchanged here: AC 1 requires a native egui operator pane.",
     "recorded_at": "2026-11-25T19:05:12Z"
+  },
+  "vulkan_toolkit_precedence_and_proof_binding_20261201": {
+    "record_id": "WP1-MT012-VULKAN-TOOLKIT-PRECEDENCE-20261201",
+    "scope": "Operator Chat / Launch (WP-1 MT-012) toolkit precedence and conservation of original proof. The proposed entry grants no source, runtime, admission or lifecycle change.",
+    "authority_refs": [
+      "#/scope/acceptance_criteria/0",
+      "#/host_integration",
+      "#/gui_obligation",
+      "packet.json#/shared_vulkan_routing_20261128",
+      "WP-KERNEL-012 packet.json#/operator_vulkan_gui_refactor_20261125 (Q1, Q2, Q12, D1, D7)",
+      "Master Spec v02.229 module 15 GUI-DESKTOP-002..004, 014..026, 041..051 and module 04 DEX-EP-001..023",
+      "WP-KERNEL-012 MT-199.json#/zero_egui_shell_migration_20261125",
+      "WP-KERNEL-012 MT-196.json#/scope/acceptance_criteria"
+    ],
+    "precedence": {
+      "affected_original_criterion": "#/scope/acceptance_criteria/0",
+      "affected_original_instruction": "#/implementation_notes/4",
+      "current_rule": "The later D1/D7 direction and current Master Spec govern affected new drawing, docking and its GUI proof. Adopt the native direct-Vulkan host through pinned Kumihimo with shared edges, retain the registered Operator Chat pane/factory and native Argus/AccessKit, and keep the original Rust/backend scope and exclusions for app/src, app/src-tauri, direct-endpoint and terminal launch authority. Original prompt input, streamed response, model-exposed reasoning and tool rows remain required. Only reasoning that the model exposes can enter the transcript.",
+      "legacy_reference": "Preserve original egui wording, commands, tests, accepted historical inputs and failure lineage. The frozen egui host remains a parity reference under MT-199. In-process egui/AccessKit and historical relational evidence keep their recorded scope or superseded provenance. Native Windows-socket source bound to handshake-native and legacy screenshots does not accept a rendered Vulkan pane, current authenticated launch or physical x64.",
+      "original_criterion_text": "A native egui operator pane (registered PaneType in pane_registry.rs, reachable from the RUN menu and/or module switcher) presents an interactive chat/session surface: prompt input, streamed response, and per-turn model-exposed reasoning/thought and tool-call rows."
+    },
+    "routing": {
+      "coverage_ref": "WP-KERNEL-012 MT-212.json#/picotask_plan/original_contract_coverage/79",
+      "overlap_ref": "WP-KERNEL-012 MT-212.json#/picotask_plan/domain_overlap_links/wp1/10",
+      "routes": [
+        {
+          "id": "GUI-WP012-172-CHAT",
+          "item": 0,
+          "route": 0,
+          "scope": "Existing MT-212 presentation and original selected-cwd, actual launch, transcript/activity and native Argus obligation. Keep concrete immutable selections and honest unavailable or stale states."
+        },
+        {
+          "id": "GUI-WP012-172-SCOPE",
+          "item": 3,
+          "route": 3,
+          "scope": "Existing MT-200 Settings toolkit slice and current account/workspace/consent boundary. No stale scope leakage or secret handling downgrade."
+        },
+        {
+          "id": "GUI-WP012-172-DIAGNOSTICS",
+          "item": 4,
+          "route": 4,
+          "scope": "Existing MT-212 presentation with actual DTO/correlation, canonically owned activity and Flight Recorder, and standalone Palmistry obligations."
+        }
+      ],
+      "overlap_limit": "The overlap row references GUI-WP1-MT021-003. This proposed entry allocates no new pico, writer or sibling scope.",
+      "adoption_gate": "MT-212 requires MT-213 PASS for direct-Vulkan drawing or docking. Keep its MT-203 ownership, MT-214 shell/surface predecessors, S4+ exact independently reread Kumihimo KG-01..KG-05 package and proof, and AC213-11 physical x64 acceptance. The current S4 package gate is open. Retain MT-199 switch-over, MT-202 and the normal product MT-219/222 registry/issuer gates. Unaffected authorized backend and manual work retains its existing applicability."
+    },
+    "preserved_product_contract": {
+      "pane_and_selection": "Preserve native_operator_chat_launch, Operator Chat and its current menu/descriptor IDs as verified in existing source. Keep model inventory, typed owner and parent session, real workspace and selected physical working location, prompt, refresh, submit/launch, transcript and typed routing controls. Preserve keyboard, focus, IME, responsive dock and detach, disabled/no inventory, loading/denied/failed/stale/resume and relevant context switch behavior. Adopt the routed shared Cabinet capability for working-location selection and scoped Handpick behaviors when the existing adoption gates pass. Current source uses a plain working-dir text field. MT-212 routes the pending Cabinet integration without a duplicate picker or foreground OS dialog. Do not equate document navigation, a displayed directory label or a direct shell command with actual selected process cwd. Preserve the existing governed backend path and readback of the launched cwd where applicable.",
+      "engine_profiles": "Keep the Settings Engine Profiles registry and durable active choice distinct from Operator Chat's explicit full immutable snapshot selection. Carry exact profile ID/revision/fingerprint, registered model/artifact digest, engine, preset, device and settings through the current scoped selection audit, authenticated launch, provider resolution and genuine run/lane/session records. Same model with different engine/device/settings remains a distinct selection. Recover from the exact started snapshot without substituting a refreshed active profile or silent fallback. Keep MT-196 live CRUD/active reopen, authorized prelaunch readback and original actual QAIRT/NPU and llama_cpp/CPU proofs. Vulkan selects the display device and does not determine the inference engine or device.",
+      "scope_and_dispatch": "Only the existing Operator Chat scoped backend routes and SwarmCoordinator can authorize launch and recovery. Preserve server-verified authenticated account/owner, Principal/actor, current session, AccessSpace and workspace, available owner/parent lineage, exact governed role/permission and resource grants. Maintain complete local, cloud, official CLI and no-OS subagent distinctions in their original proof scopes, including existing cloud consent/revocation and protected credential handling. The standalone nonlocal audit is separate from launch. The local profile stages and consumes its audit within the governed explicit launch before the runtime side-effect boundary; no fabricated run, actor, owner session, role or workspace and no stale/mismatch launch or partial grant. Prove the five separate one-field denials and stale, revoked, mixed-source and incomplete-scope denials. Keep zero cross-scope metadata, business event, artifact, process row or governed state mutation on those denials.",
+      "typed_stream_and_recovery": "Preserve one typed ModelLaneMessage per completed captured activity block under the actual run/lane. Keep the separately authored operator prompt, real launched-runtime output, typed model-exposed reasoning, tool request/result/status distinctions, ordered non-status payload refs and hashes and atomic EventLedger activity. Typed route actions retain explicit confirmation, pending/unconfirmed, denied/error, partial transcript, cancel and retry states. Backend terminal readback, not a local action acknowledgement, establishes completion.  Retain the accepted stream prefix after failure or cancellation, and reject late output and side effects. Durable restart adopts cleanup only after observing the exact owning durable STOP identity. Without that STOP, cleanup remains pending. Preserve nonduplicating replay and durable recovery. Authorized transcript rendering is separate from diagnostics. Do not include conversation or project content, credentials or secrets in diagnostics, and keep credentials and secrets out of transcript proof evidence.",
+      "diagnostics_manual_and_independent_proof": "Retain HBR-VIS, INT-009, PRIV and MAN obligations and adversarial acceptance. Flight Recorder remains the backend business-event path with true scope and exactly-once identity. Native internal_diagnostics records content-free typed action/state/error with real session/correlation and process birth. Palmistry remains the standalone watcher with ACK/drain and independent owned freeze/crash-survival scope. Keep original tier posture and show explicit deferral/reason where still applicable. Preserve same-change in-product UserManual purpose, navigation, model and working-location selection, launch, capture, recovery and Flight Recorder linkage. Global UserManual content does not inherit workspace authority."
+    },
+    "proof_conservation_and_observed_gaps": {
+      "retained_history_refs": [
+        "#/scope/proof_commands",
+        "#/v6_surreal_only_correction_2026_09_01",
+        "#/v6_proof_command_hygiene_2026_09_05",
+        "#/validation_v4",
+        "#/integration_validation_v5_2026_08_14"
+      ],
+      "authenticated_audit_binding": {
+        "standalone_nonlocal": "Cloud, CLI and subagent use the standalone selection audit. Current native selection_request omits run_id and record_selection posts that body. Backend SelectionDecisionRequest requires run_id and its scoped handler replays the canonical run for Locus before accepting the audit. The existing MT-196 execution.prelaunch_audit_binding tracks this client/route gap; preserve it for the standalone path. It must bind legitimate authority, scope and awaited audit before accepting a nonlocal selection. A nonlocal selection or launch must not fabricate a run or borrow the local profile prepare path. Standalone audit persistence failure keeps launch disabled and emits no launch request.",
+        "local_immutable_profile": "The current native local profile selection only sets a pending candidate, without calling the standalone route. Explicit Launch passes a complete immutable EngineProfileSnapshotV1 to /operator-chat/launch with the original owner, working location, prompt and actual scope. The native reply is accepted only when the pending context remains current and the returned profile equals the pending snapshot, with nonempty returned run/lane/instance references. Independently verify canonical identity. Reject or retain typed recovery references when the local displayed context has changed; never infer success from a candidate selection.",
+        "local_backend_gate": "The existing coordinator uses ModelLaneStore::prepare_operator_chat_profile under the matching original request, exact authenticated Create and original owner. The store constructs the canonical run, admission and selection audit in an atomic scoped stage. The coordinator consumes via transition_operator_chat_profile, with exact original snapshot/request/scope, operation identity, generation and valid transition checks. It fails without reaching factory on audit failure, cancellation or expiry before the boundary. This is a separate local source path. Keep actual durable audit, launch effect, denied and recovery proof open for the exact authorized product and devices.",
+        "official_history_ref": "WP-KERNEL-012 MT-196.json#/execution/prelaunch_audit_binding",
+        "original_v6_transport_assertion": {
+          "ref": "#/v6_surreal_only_correction_2026_09_01/complete_native_assertion_inventory/3",
+          "literal": "Selection audit includes local, cloud, CLI, and subagent context; audit persistence failure keeps launch disabled and emits no launch request.",
+          "local_owning_proof_disposition": "OPEN. The literal covers all four lanes. The current local explicit Launch sends an HTTP launch request for admission before the backend audit resolves. The verified source refuses before factory or runtime effect when that audit fails. This source boundary does not meet the literal no-request condition. The owning MT-012 proof disposition for local transport ordering is required before credit. Preserve the original assertion and all original commands."
+        }
+      },
+      "backend_test_build_gap": "The four original exact Surreal selector functions exist in both inspected branches. Registered WP1 explicitly registers operator_chat_surreal_tests with required-features test-utils and surreal-test-support. Adopted WP012 has no named stanza and auto-discovers the target; its imported test support module is gated by surreal-test-support. Neither target gets that feature from the existing bare --features test-utils commands or the respective default runtime closure. Bind executable features and targets under the existing owner and actual scoped Surreal runtime before any execution credit. No replacement command or actual compile is recorded here.",
+      "native_runnable_target_gap": "The declared test_operator_chat_selection_and_transcript_live_argus.rs is absent on both branches. Neither native Cargo manifest registers an alias, and the original rustfmt proof names the same absent file. The named selector exists in test_argus_production_socket_live_surfaces.rs, explicitly ignored behind live backend, Palmistry and quiet startup conditions. The declared command names the absent target and omits the ignored case condition. The found legacy LiveApp uses handshake-native and specifically tries SUBAGENT, the no-OS standalone audit path. It waits for enabled Launch after model selection. No observed legacy or direct-Vulkan completion of that proof is credited, and SUBAGENT coverage would not establish the local Engine Profile path or official CLI proof.",
+      "runnable_vulkan_evidence_due": "Existing routed owners must bind exact nonzero executable proof for the actually mounted native direct-Vulkan Operator Chat after the genuine issuer/Kumihimo and owner gates. Correlate actual product binary, device, same owner and real rendered docked/detached Vulkan frames to exact window/process birth, canonical authenticated production Argus actions and post-effect readback. Drive and inspect model/profile and Cabinet working-location selection, prompt, bound launch, typed transcript with correct provenance and fail-closed paths, late old-scope rejection, cancellation/terminal state and fresh authorized recovery. Keep independent Surreal audit/stream/readback, artifacts/events/cleanup and processor-specific runtime proof. Headless/legacy pixels, generic shell tests, UI counters and backend fixture successes do not replace these obligations.",
+      "existing_proof_commands_unchanged": [
+        "cargo test --locked -j 1 --manifest-path 'src/backend/handshake_core/Cargo.toml' --features test-utils --test operator_chat_surreal_tests operator_chat_surreal_launch_capture_scope_restart_and_eventledger -- --exact --test-threads=1",
+        "cargo test --locked -j 1 --manifest-path 'src/backend/handshake_core/Cargo.toml' --features test-utils --test operator_chat_surreal_tests operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery -- --exact --test-threads=1",
+        "cargo test --locked -j 1 --manifest-path 'src/backend/handshake_core/Cargo.toml' --features test-utils --test operator_chat_surreal_tests operator_chat_surreal_five_field_stale_revoked_denials_are_non_mutating -- --exact --test-threads=1",
+        "cargo test --locked -j 1 --manifest-path 'src/backend/handshake_core/Cargo.toml' --features test-utils --test operator_chat_surreal_tests operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end -- --exact --test-threads=1",
+        "cargo test --locked -j 1 --manifest-path 'src/frontend/handshake_native/Cargo.toml' --test test_operator_chat_selection_and_transcript_live_argus operator_chat_live_argus_docked_and_detached_launch_transcript -- --exact --test-threads=1",
+        "rustfmt --edition 2021 --check 'src/backend/handshake_core/tests/operator_chat_surreal_tests.rs' 'src/frontend/handshake_native/tests/test_operator_chat_selection_and_transcript_live_argus.rs'",
+        "git diff --check -- '.GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-012.json'"
+      ],
+      "raw_evidence_boundary": {
+        "available_mounting_work": "MT-196 source-level records for configuration IDs, the full chooser snapshot and registry proof candidate exist. The binding configuration explicitly records no model/device execution, the chooser note records no product Git/Cargo/test/runtime, and the registry proof candidate is uncompiled/unrun. Preserve their original scope rather than inferring a current run.",
+        "historical": "The July historical validation record points to handshake-test/wp1-kb-logs. That historical directory was unavailable in the current canonical artifact root. Keep its recorded historical disposition without granting new runtime credit."
+      },
+      "v6_exact_assertion_anchors": [
+        "#/v6_surreal_only_correction_2026_09_01/complete_native_assertion_inventory",
+        "#/v6_surreal_only_correction_2026_09_01/complete_backend_assertion_inventory",
+        "#/v6_surreal_only_correction_2026_09_01/five_field_scope_matrix_required",
+        "#/hbr_int_009_tier_obligations/1"
+      ]
+    },
+    "input_readback": {
+      "kernel_commit": "c23cf36c2c6e74e2318a920a64771d989d0ee509",
+      "preceding_wp1_mt008_publication": "319b20886de0698ef6bd488375a85ce88fde390a",
+      "kernel_blobs": {
+        ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-012.json": "7381bddf41abb2ea0d9cfa97b5deb33d368f2425",
+        ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-008.json": "e7ac629a1d5bb85320b2dcf5c28a9285d84799bc",
+        ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/packet.json": "d68d435069a543ea4202a025dcdaef5ccaac7ecd",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-196.json": "e2f40db09d4bfcd388fcc59c1dde93486b335c2b",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-198.json": "2de357acdafe13cb0975a4fe951301e948ef698f",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-199.json": "957da1cfa4580e4fdc69ba39914c04bc346753f9",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-202.json": "e936432bcb0f9c583fa0c91285a76d8bfa95c146",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-203.json": "b0feddcad5a7f5646ccb130b910d4bc615783960",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json": "76bcb5d12a4bb3b95d05360c464c57e62176a44d",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-213.json": "99145a69cea38eeaa0ffaa474c5cc96491cad3d4",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-214.json": "9ec9724cff29f0a6a1f35495f8dee0b58a7a93e6",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-219.json": "276d1dc9fed38ea3c76c536b5f7638745bb8648f",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-222.json": "c79fe4f9ce93f5efc550092c3ed6d8f9dea9672e",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json": "733dc5f97ff55ee9f09f91f45b7bc22c098137b1",
+        ".GOV/spec/SPEC_CURRENT.md": "2d9dc4ebde689b547bf63cec9e49bdf7e135bf10",
+        ".GOV/spec/master-spec-v02.229/spec-modules/15-native-desktop-gui-vulkan-gpu-ownership.md": "02711e39fc5a13e6f6a7991cef43aa9d1726b6f0",
+        ".GOV/spec/master-spec-v02.229/spec-modules/04-llm-infrastructure.md": "8bb3b0cb7bb0c5c349a1c3f6ba0adf30ff005f57",
+        ".GOV/roles_shared/docs/ARGUS_VISUAL_INSPECTION_PROTOCOL.md": "9a4d51cf6309b7130edc92e97e18bdd40fda3380"
+      },
+      "adopted_wp012": {
+        "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+        "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+        "source_anchors": {
+          "native_chat_ids_and_snapshot": "src/frontend/handshake_native/src/operator_chat_pane.rs:22-64,110-159",
+          "native_chat_state_and_launch": "src/frontend/handshake_native/src/operator_chat_pane.rs:461-503,693-785,925-1053,1284-1298,1370-1408",
+          "native_menu_and_factory_type": "src/frontend/handshake_native/src/top_menu_bar.rs:1408-1412",
+          "native_chat_pane_type": "src/frontend/handshake_native/src/pane_registry.rs:65-69",
+          "native_request_serialization": "src/frontend/handshake_native/src/backend_client.rs:16277-16325,16546-16578,16740-16773",
+          "scoped_operator_chat_gateway": "src/backend/handshake_core/src/api/operator_chat.rs:170-186,244-285,385-420,450-500,1151-1255",
+          "coordinator_launch_and_profile_custody": "src/backend/handshake_core/src/swarm_orchestration/operator_chat.rs:3217-3270,3550-3565,3859-3909,4206-4220",
+          "settings_engine_profile_origin": "src/frontend/handshake_native/src/settings_dialog.rs:1223,3103-3129",
+          "engine_profile_scoped_api": "src/backend/handshake_core/src/api/model_runtime_registry.rs:1336-1341",
+          "engine_profile_durable_module": "src/backend/handshake_core/src/storage/surreal/model_registry.rs",
+          "native_socket_live_legacy": "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs:1167-1176,1260-1309",
+          "legacy_live_app_launch": "src/frontend/handshake_native/tests/argus_socket_support/live_socket.rs:1448-1458",
+          "declared_surreal_runnable_symbols_only": "src/backend/handshake_core/tests/operator_chat_surreal_tests.rs:516-517,606-607,773-774,982-983",
+          "backend_test_feature_gate": "src/backend/handshake_core/Cargo.toml:325-347",
+          "backend_test_provider_gate": "src/backend/handshake_core/src/test_harness/mod.rs:25-29",
+          "backend_test_facade": "src/backend/handshake_core/tests/surreal_test_store_support/mod.rs:1",
+          "manual_page": "src/backend/handshake_core/src/user_manual/seed.rs:4539,4813-4826",
+          "local_candidate_vs_nonlocal_standalone_audit": "src/frontend/handshake_native/src/operator_chat_pane.rs:1445-1470",
+          "explicit_native_launch_and_typed_reply": "src/frontend/handshake_native/src/operator_chat_pane.rs:775-832,945-998",
+          "coordinator_local_prelaunch_owner_consume_before_factory": "src/backend/handshake_core/src/swarm_orchestration/coordinator.rs:1338-1352,2839-2894,2923-2929",
+          "model_lane_local_atomic_profile_admission_and_original_transition": "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs:18426-18487,18492-18528",
+          "native_test_manifest_for_absent_target": "src/frontend/handshake_native/Cargo.toml"
+        },
+        "blobs": {
+          "src/frontend/handshake_native/src/operator_chat_pane.rs": "52d7497dd8c84ca8302f02783dca5cdb8443cb06",
+          "src/frontend/handshake_native/src/top_menu_bar.rs": "cdef6b8ff8ae2a9bfe234dfff5d74a87b76dc0d9",
+          "src/frontend/handshake_native/src/pane_registry.rs": "7a5d64dce042440f3d1623522da1a6b8466c1a30",
+          "src/frontend/handshake_native/src/backend_client.rs": "c57cc45faa86864ce31453c75cef1b03a23591d1",
+          "src/backend/handshake_core/src/api/operator_chat.rs": "0717ccf56dcb2e1ad22b4862cf0c39a8f54cdd83",
+          "src/backend/handshake_core/src/swarm_orchestration/operator_chat.rs": "0b05597d657b53238d8a829149ca6c3dc92a6ab8",
+          "src/frontend/handshake_native/src/settings_dialog.rs": "d18c55c44031ab8303c30805c6d3453d32a98392",
+          "src/backend/handshake_core/src/api/model_runtime_registry.rs": "6bf5bcede31b487fcf2714099a95c522ac6e0451",
+          "src/backend/handshake_core/src/storage/surreal/model_registry.rs": "6204f42cac541236cd19204d12cda5dce81588da",
+          "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs": "7d85cad532326db5145162c90cb066345db8af30",
+          "src/frontend/handshake_native/tests/argus_socket_support/live_socket.rs": "6b15a1bb6b90f0f8441502c1299f6d89bbb2fc2a",
+          "src/backend/handshake_core/tests/operator_chat_surreal_tests.rs": "09022696c567b8421e3202b7fa6642f73636591b",
+          "src/backend/handshake_core/Cargo.toml": "067ef2df55f9c0323b0a5b0d051e5f263ace1d7e",
+          "src/backend/handshake_core/src/test_harness/mod.rs": "7a1cacde52eb2d2b32081416c6d082f52cf8eb8c",
+          "src/backend/handshake_core/tests/surreal_test_store_support/mod.rs": "a311836951217bc16a837b4af1f9073c44791a35",
+          "src/backend/handshake_core/src/user_manual/seed.rs": "208cfd88a0cab4cb57d0cf7c0bee0e2ab9a8f5d0",
+          "src/backend/handshake_core/src/swarm_orchestration/coordinator.rs": "896220e02b6edf3e62781b4ecf6a3d462043858e",
+          "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs": "669d08e78cd077e67c48112c57621f58f52fb92a",
+          "src/frontend/handshake_native/Cargo.toml": "364ce00a9b7aae661e4357cb5cef5919df1c3605"
+        }
+      },
+      "registered_wp1": {
+        "commit": "98efa4d019c4f670186cd3ec1f048ece3adf0dcd",
+        "tree": "b95a3ad3fc7a80a3094bf8179079adad4fdb8935",
+        "blobs": {
+          "src/backend/handshake_core/tests/operator_chat_surreal_tests.rs": "092600ee6e212af4e1c655a8c7adbf3f28c61262",
+          "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs": "97717d93d86846e7a9c1e74b08c97b176feec195",
+          "src/backend/handshake_core/Cargo.toml": "078d398cdc35bb9e1373bb97ff55555743e3d20e",
+          "src/frontend/handshake_native/Cargo.toml": "65d0708c9c385316af64200a960b983cb85a277f"
+        },
+        "backend_manifest_required_features_anchor": "src/backend/handshake_core/Cargo.toml:399-402",
+        "native_manifest_for_absent_target": "src/frontend/handshake_native/Cargo.toml"
+      },
+      "wp012_source_only_artifact_sha256": {
+        "MT-196/primary-host-configuration-source/verified-geniex-bindings-01.json": "3dc64a94a05e01d1a69a17b3a0f94815fe0bea9baae5d8c30679b5f23ed0f6d3",
+        "MT-196/engine-profile-host-source/chooser-projection-source-20261023-05/source-status.json": "4f4414e07cae6f38435c877a1cc121f2470b2a54f0eecd9196af1398a8818d1b",
+        "MT-196/engine-profile-registry-proof-source-20261023-01/manifest.json": "f07290d05f512be87f03196851141625cc5b327dc263769011c3c34450150443"
+      },
+      "coverage_recorded_historical_digest": "e917504b730d9da9158bde5853561fe6ce75cd4232b66ae424575c2d8b7a7c0f",
+      "coverage_historical_disposition": "Preserve the recorded historical digest and use the exact current domain, MT and anchors for this navigation-only join."
+    },
+    "revision": {
+      "previous_artifact": "MT-212/wp1-mt012-vulkan-toolkit-reconciliation-20261201-02/proposed-root-object.json",
+      "previous_sha256": "c3c8931c650d14c5b06fa616adc3d26e56d423fb94c72437d2f71d3287da9c5a",
+      "reread_kernel_commit": "c23cf36c2c6e74e2318a920a64771d989d0ee509",
+      "reread_product_commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "reread_wp1_commit": "98efa4d019c4f670186cd3ec1f048ece3adf0dcd",
+      "scope": "Retain the literal V6 all-lanes transport assertion and record the open local ordering proof. Clarify that nonempty returned references still require independent canonical verification."
+    }
   }
 }
