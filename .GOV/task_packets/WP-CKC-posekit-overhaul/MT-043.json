@@ -370,5 +370,57 @@
       ]
     },
     "current_acceptance_binding": "Keep the existing MT-212 PoseKit export and PNG recovery picos, MT-215 shared Argus ownership and MT-213 native gate. The existing owners need a scoped mounted source-byte route and authenticated artifact-byte proof on the adopted input. Verify the actual MIME, byte/hash identity and owned artifact/receipt from embedded SurrealDB and ArtifactStore through both viewports. Observe both distinct loading, failure and recovery states, the exact same-artifact retry and its terminal decoded pixels, through actual Vulkan/MT-203 texture ownership, stable Argus targets and the existing UserManual and content-free diagnostics. Preserve all five original criteria, both historical verdicts, present lifecycle, pins and source/validation permissions. This record supplies no new route authority, execution or verdict."
+  },
+  "adopted_source_image_route_artifact_scope_20261201": {
+    "status": "CKC_MT043_ADOPTED_SOURCE_IMAGE_ROUTE_ARTIFACT_DRAFT_SCOPED",
+    "basis": [
+      "#/scope/acceptance_criteria/0",
+      "#/vulkan_toolkit_precedence_and_proof_binding_20261201",
+      "packet.json#/shared_vulkan_routing_20261128"
+    ],
+    "candidate": {
+      "product_commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "product_tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+      "registered_ckc_reference": "4c429a07906a24ff7be8e999e576d8b23fa60336"
+    },
+    "owner": {
+      "writer": "/root/ckc_source_image_route_draft",
+      "specialist": "/root/vulkan_activation_readback",
+      "independent_scope_reviewer": "/root/settings_draft_recheck"
+    },
+    "allowed_patch_paths": [
+      "src/backend/handshake_core/src/api/atelier.rs"
+    ],
+    "source_anchors": [
+      {
+        "path": "src/backend/handshake_core/src/api/atelier.rs",
+        "blob": "34f629a4d9dce99ccd087efde63f5cf0e51480c3",
+        "lines": "13-39,42-108,241-300"
+      },
+      {
+        "path": "src/backend/handshake_core/src/api/mod.rs",
+        "blob": "93baa6829277b1ca2b5f801890e584edc41ce1ae",
+        "lines": "232-236,272"
+      },
+      {
+        "path": "src/backend/handshake_core/src/atelier/media.rs",
+        "blob": "4ce09649babc17ea9bfa886c8fa9ec66d6302013",
+        "lines": "25-51,1684-1704,1720-1776"
+      },
+      {
+        "path": "src/backend/handshake_core/tests/atelier_media_bytes_api_tests.rs",
+        "blob": "82bb91991df01726be091ace7598bb367042a54e",
+        "lines": "263-268"
+      },
+      {
+        "path": "src/backend/handshake_core/tests/atelier_ckc_media_api_tests.rs",
+        "blob": "40a679880607b8dab9b378d94d5de67f76267ffe",
+        "lines": "222"
+      }
+    ],
+    "implementation_scope": "In the existing adopted Atelier router, restore the one canonical source-image GET under its existing authenticated session layer. Require live authenticated account fs.read with atelier_account for ResourceAction::Read and execute the existing catalog-bound read_media_asset_bytes inside as_account. Use Path<Uuid> as a resource selector only. The store checks the visible owner catalog row before touching ArtifactStore, then validates manifest and content. Do not copy the registered unscoped handler, use a root fallback, directly open a caller-provided artifact ref, accept declared actor authority, add a new ledger event or alter schema. The distinct OpenPose route is outside this scope.",
+    "response_contract": "Retain the typed media reader and existing Atelier error mapping. Missing visible row and recognized missing payload produce fixed not-found, stored Validation becomes bad-request, Store errors use the existing mapper and integrity mismatch or unsupported single-file payload failure is internal. Success serves only the verified complete bytes, with catalog MIME or existing octet-stream fallback, byte length, existing ETag, artifact ref and lowercase SHA-256 headers, private immutable policy. Do not add success headers on errors or expose product data in error responses.",
+    "proof_boundary": "No test-file mutation is part of this draft. Later proof needs the real adopted aggregate router with embedded SurrealDB, issued owner and foreign sessions, exact owner bytes/headers, existing denial for missing authority, equivalent foreign and missing lookup responses without success metadata, and exact owner-visible missing/invalid/integrity errors. The preselected-source tab entry, authenticated PNG proof and genuine Vulkan viewports remain independently required.",
+    "disposition": "One off-tree source draft and static checks. Original worktree permissions, frozen product candidate and existing build-slot custody stay fixed. No source handover, checkout mutation, application, build, native runtime or gate change."
   }
 }
