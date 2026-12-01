@@ -811,5 +811,244 @@
     ],
     "refactor_exposure": "medium: Registry rows, role and capability labels, telemetry and actions are redrawn as a Vulkan shell pane (main and detached) with the same stable ids; live production-socket Argus and pixel proof repeats on the Vulkan binary. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus a Kumihimo pane with shared-edge docking, Handpick for registry filtering, and the Settings model section. Egui-bound today: model_runtime_panel.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25).",
     "recorded_at": "2026-11-25T19:05:12Z"
+  },
+  "vulkan_toolkit_precedence_and_proof_binding_20261201": {
+    "record_id": "WP1-MT014-VULKAN-PROOF-BINDING-20261201",
+    "target_ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-014.json",
+    "append_key": "vulkan_toolkit_precedence_and_proof_binding_20261201",
+    "scope": "Bind the existing ModelRuntime registry and active-selection proof to its current WP-KERNEL-012 Vulkan adoption route. This is a read-only source and proof inventory.",
+    "authority_refs": [
+      "#/scope/acceptance_criteria",
+      "#/scope/proof_targets",
+      "#/gui_obligation/surfaces/0",
+      "#/host_integration",
+      "#/hbr_int_009_tier_obligations",
+      "#/historical_integration_validation_v5_2026_08_14_superseded",
+      "#/v6_blocker_staleness_survey_2026_09_05",
+      "#/v6_proof_command_hygiene_2026_09_05",
+      "packet.json#/shared_vulkan_routing_20261128",
+      "WP-KERNEL-012 packet.json#/operator_vulkan_gui_refactor_20261125, D1 and D7",
+      "WP-KERNEL-012 MT-197.json#/ac197_1_effective_coverage_314_20261129",
+      "WP-KERNEL-012 MT-212.json#/picotask_plan/original_contract_coverage/81",
+      "WP-KERNEL-012 MT-212.json#/picotask_plan/domain_overlap_links/wp1/12",
+      "WP-KERNEL-012 MT-212.json#/vulkan_direct_routing_20261125/rows/0",
+      "WP-KERNEL-012 MT-212.json#/vulkan_direct_routing_20261125/rows/1",
+      "WP-KERNEL-012 MT-212.json#/vulkan_direct_routing_20261125/rows/3",
+      "Master Spec v02.229, modules 04 and 15, GUI-DESKTOP-002..004, 012..025 and 041..055",
+      ".GOV/roles_shared/docs/ARGUS_VISUAL_INSPECTION_PROTOCOL.md"
+    ],
+    "requirement_binding": {
+      "affected_original_visual_criterion": "#/scope/acceptance_criteria/8",
+      "display_rule": "The existing registry and active-selection workflow uses the actual direct-Vulkan shell and the adopted Kumihimo docking and panel contract. Use the existing Handpick contract where registry filtering applies. Resolve Models and Settings paths through the existing canonical MT-212 routes. Keep logical control IDs unique and authoritative across the main pane, the actual detached window, merge-back and reopen.",
+      "backend_rule": "The model registry, active selection, exact scope and canonical EventLedger remain with their current owning backend. Preserve all original registry, Work Profile and MT-016 embedding/Loom acceptance, including atomicity, idempotency, privacy, restart, UserManual and independent verdicts. The retained legacy source and original proof commands keep their recorded scope."
+    },
+    "observed_proof_bindings": {
+      "absent_declared_targets_both_product_refs": [
+        {
+          "source_ref": "#/scope/proof_targets/0",
+          "target": "model_registry_surreal_tests"
+        },
+        {
+          "source_ref": "#/scope/proof_targets/1",
+          "target": "model_runtime_registry_surreal_api_tests"
+        },
+        {
+          "source_ref": "#/scope/proof_targets/4",
+          "target": "test_model_runtime_panel_live_argus",
+          "selector": "mt014_live_argus_registry_selection_controls_and_detached_pixels"
+        }
+      ],
+      "scope": "Neither pinned product tree declares these three targets in the inspected crate manifest or contains their test source. The specified live function is absent. This is a static inventory, with no executable discovery or command replacement.",
+      "related_backend_source": {
+        "present_both_refs": [
+          "model_registry_persistence_tests",
+          "model_runtime_registry_api_tests",
+          "model_catalog_tests",
+          "work_profile_provider_ref_tests"
+        ],
+        "registered_wp1_features": "The registered WP1 manifest explicitly gives the first two targets the test-utils required feature.",
+        "adopted_wp012_features": "The first two test files exist at the adopted pin without an explicit [[test]] declaration. The persistence source uses the test helpers and the API source imports the Surreal test-harness module. The adopted manifest has runtime-full by default and exposes nondefault test-utils and surreal-test-support. Qualify the exact profiles and discovered selectors before any admitted proof.",
+        "evidence_limit": "Inspect the original assertion inventory against current persistence/API sources, including same-store reopen, five-field scope denials, CAS, idempotency, rollback and canonical receipt readback. The catalog and Work Profile suites retain their narrower component scope. These source matches carry no test verdict and do not establish the full V6 suite."
+      },
+      "legacy_live_source": {
+        "crate": "src/frontend/handshake_native",
+        "target": "test_argus_production_socket_live_surfaces",
+        "selector": "production_socket_model_runtime_rows_refresh_receipt_negative_states_and_detached_window",
+        "classification": "Ignored production-socket source on both pins. It spawns handshake-native, requires a Palmistry-ready core and opens ModelRuntime through the menu. It validates main and real detached snapshots, checks actionable row descriptors when rows are present, drives refresh in both windows, captures both, and merges the pane back into main.",
+        "acceptance_limit": "The test permits an empty, unloaded or stated error result and does not require an eligible model row. Its actions cover refresh, detach and merge-back. Refresh has an Argus action receipt and leaves model state untouched. That receipt cannot prove active-selection CAS, a runtime lifecycle mutation or a matching canonical kernel event. The selector calls the legacy egui host. No qualified runtime result for this selector was reused.",
+        "existing_headless_scope": "On the registered WP1 pin, test_model_runtime_panel_argus uses egui_kittest and HTTP/projection fixtures, with a separate ignored legacy PostgreSQL-provenance frame selector. The adopted WP012 pin retains a provenance negative and egui_kittest selection-intent fixtures in that file. The two versions preserve useful parity assertions."
+      }
+    },
+    "material_current_findings": {
+      "backend_composition": "The adopted backend now constructs ScopedModelRegistryAuthority during account activation using the existing control-plane SurrealStorage clone and exact resource scope. The production API binds account bootstrap and checks authenticated identity, matching runtime scope and canonical Workspace. This supersedes the older source observation that the route and injected authority were absent. V6 proof of the composed runtime remains due.",
+      "selection_proof": "The adopted selection handler requires an authorized Operator, invokes the existing runtime swap, independently reads the committed application-default from the same authority, checks target artifact and revision, and returns eventledger://kernel/ for its canonical receipt. The legacy pane checks the returned projection against the retained intent. A successful refresh action or UI acknowledgement cannot establish those backend facts.",
+      "empty_and_unavailable": "On the adopted Core pin, the production projection requires the scoped application-default receipt after its structural checks and returns a typed integrity error if the receipt is absent. The future mounted proof must observe the actual backend result and distinguish an unconfigured/error result from a successfully read authorized registry. The existing legacy live selector tolerates the former as terminal UI evidence.",
+      "vulkan_mount": "On the adopted pin, the product shell returns NoDeviceAuthority before its product closure runs. The capability registry lacks device.gpu.shell, and the issuer binding is absent. The shell composition has window, input, accessibility and readback building blocks. The ModelRuntime pane, backend registry transport and production Argus registry mount remain on the legacy route. The scoped MT-214 P8b standalone Vulkan and Palmistry result has separate acceptance.",
+      "asset_inputs": "MT-198 and MT-222 route the existing Kumihimo Vulkan presenter, typed host GPU port and detached docking gaps to the canonical asset owner. The directly observed asset refs and shell manifest provide no consumed compatible package revision. The pinned Kumihimo Vulkan directory contains only the decorative transition source. The pinned Studio render crate requires wgpu 27.0.1. Preserve the existing assets and use an independently verified published compatible revision for any host adoption."
+    },
+    "required_mounted_proof": "Use the existing MT-212 owner routes after the MT-213 native drawing gate and admitted product startup on exact pins. Qualify nonzero tests on the actual Vulkan product with the actual driver/device, frame and exact window, process birth and session identity. Start with a genuinely authenticated authorized registry that has a usable model and known committed current choice. Verify labels and controls through production Argus in main and detached windows. Exercise one real authorized selection and compare its target and revision with independent same-store selection and matching kernel EventLedger readback. Preserve all original backend cases, deny-without-mutation/no-event/no-disclosure evidence, truthful stale, empty, unavailable and recovery states, Work Profile and MT-016 role behavior, real pixel inspection, focus-safe detach/merge-back/reopen and independent scope/privacy/UserManual verdicts. Preserve existing content-free internal diagnostics and scoped independently attributed Palmistry evidence.",
+    "input_readback": {
+      "kernel_commit": "8062509fb28cfad705763ae618bab20ac4ba34fe",
+      "kernel_direct_ref": "refs/heads/gov_kernel",
+      "mt014_blob": "673c5e8b8881943c5d5f43cb6c01500f4728c38a",
+      "mt014_worktree_sha256": "ea4d1a133883467d94d9de76550afc38ff77b1f299cf68fb2c0ec067d7546f3f",
+      "coverage_artifact_ref": "MT-197/coverage-ckc-wp1-current-20261129.json",
+      "coverage_artifact_sha256": "6c10b71aecf83cf8a83a531e728bb012a9c593c774769b8587c05258f4da213f",
+      "kernel_blobs": {
+        "WP1/packet.json": "d68d435069a543ea4202a025dcdaef5ccaac7ecd",
+        "WP1/MT-016.json": "96201b7eaab3bfbf4648db9e3b623c495230a84c",
+        "WP012/MT-197.json": "6e6413c3dad416d9eda80ea32874108f81c9b816",
+        "WP012/MT-198.json": "2de357acdafe13cb0975a4fe951301e948ef698f",
+        "WP012/MT-212.json": "76bcb5d12a4bb3b95d05360c464c57e62176a44d",
+        "WP012/MT-213.json": "99145a69cea38eeaa0ffaa474c5cc96491cad3d4",
+        "WP012/MT-214.json": "ea4a10c23a420613ea168d73e8517610595ce041",
+        "WP012/MT-219.json": "276d1dc9fed38ea3c76c536b5f7638745bb8648f",
+        "WP012/MT-222.json": "c79fe4f9ce93f5efc550092c3ed6d8f9dea9672e"
+      },
+      "registered_wp1": {
+        "direct_ref": "refs/heads/feat/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+        "commit": "98efa4d019c4f670186cd3ec1f048ece3adf0dcd",
+        "tree": "b95a3ad3fc7a80a3094bf8179079adad4fdb8935",
+        "source_anchors": {
+          "backend_feature_manifest": {
+            "path": "src/backend/handshake_core/Cargo.toml",
+            "blob": "078d398cdc35bb9e1373bb97ff55555743e3d20e",
+            "lines": "298-329,345-359"
+          },
+          "real_legacy_socket_selector": {
+            "path": "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs",
+            "blob": "97717d93d86846e7a9c1e74b08c97b176feec195",
+            "lines": "96-139,266-314,428-617"
+          },
+          "legacy_binary_launcher": {
+            "path": "src/frontend/handshake_native/tests/argus_socket_support/live_socket.rs",
+            "blob": "2eb960d10ec6d3a59e35210f3e52a6071225aa93",
+            "lines": "1140-1172"
+          },
+          "legacy_component_targets": {
+            "path": "src/frontend/handshake_native/tests/test_model_runtime_panel_argus.rs",
+            "blob": "91943d9333b085508026ed810fef3f1acc7581cf",
+            "lines": "570-756,1174-1251,1328-1436"
+          },
+          "embedded_persistence_target": {
+            "path": "src/backend/handshake_core/tests/model_registry_persistence_tests.rs",
+            "blob": "1e1b653285bae284f010b293c10e907626b325a4",
+            "lines": "1-28,178,554"
+          },
+          "embedded_api_target": {
+            "path": "src/backend/handshake_core/tests/model_runtime_registry_api_tests.rs",
+            "blob": "998c1dbc9d0fc7030726395fa54d6dd5d28a8b58",
+            "lines": "1-30,616"
+          }
+        }
+      },
+      "adopted_wp012": {
+        "direct_ref": "refs/heads/feat/WP-KERNEL-012",
+        "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+        "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+        "source_anchors": {
+          "backend_feature_manifest": {
+            "path": "src/backend/handshake_core/Cargo.toml",
+            "blob": "067ef2df55f9c0323b0a5b0d051e5f263ace1d7e",
+            "lines": "325-347"
+          },
+          "backend_composition": {
+            "path": "src/backend/handshake_core/src/backend_runtime/mod.rs",
+            "blob": "c52434d3e02ba22ec62901962f9d2d8644741f05",
+            "lines": "487-502,519-525"
+          },
+          "production_router": {
+            "path": "src/backend/handshake_core/src/api/mod.rs",
+            "blob": "93baa6829277b1ca2b5f801890e584edc41ce1ae",
+            "lines": "199-207"
+          },
+          "production_registry": {
+            "path": "src/backend/handshake_core/src/api/model_runtime_registry.rs",
+            "blob": "6bf5bcede31b487fcf2714099a95c522ac6e0451",
+            "lines": "64-122,428-450,574-586,856-885,1090-1147"
+          },
+          "embedded_persistence_target": {
+            "path": "src/backend/handshake_core/tests/model_registry_persistence_tests.rs",
+            "blob": "80ebd79910f1abd98bf8fd8fbc54b3f5a8593263",
+            "lines": "1-27,337,417,486,615,674,729,787"
+          },
+          "embedded_api_target": {
+            "path": "src/backend/handshake_core/tests/model_runtime_registry_api_tests.rs",
+            "blob": "63f71581dfcffca19c81cb770ef844c39edf7ab9",
+            "lines": "1-25,662,761,869,926,1257,1297,1340,1387"
+          },
+          "model_catalog_target": {
+            "path": "src/backend/handshake_core/tests/model_catalog_tests.rs",
+            "blob": "82768a47583a8f2fc7ccf8fb0f554016939f26fd",
+            "lines": "1-12,106,145,159,178"
+          },
+          "work_profile_target": {
+            "path": "src/backend/handshake_core/tests/work_profile_provider_ref_tests.rs",
+            "blob": "7de3a871ee4a2afab271e68cbdf43b46851a1967",
+            "lines": "1-12,239,268,300"
+          },
+          "legacy_registry_mount": {
+            "path": "src/frontend/handshake_native/src/app.rs",
+            "blob": "8a80a6ed0eb4bfad080f07bb2e78290d5166b515",
+            "lines": "20508-20525"
+          },
+          "legacy_panel_scope": {
+            "path": "src/frontend/handshake_native/src/model_runtime_panel.rs",
+            "blob": "93aa0e651426e9019ea5920bd04a865210c89bb7",
+            "lines": "568-600,611-635,1761-1782"
+          },
+          "legacy_component_targets": {
+            "path": "src/frontend/handshake_native/tests/test_model_runtime_panel_argus.rs",
+            "blob": "6d565af1b3812c6443df55cdcec635198cc3df52",
+            "lines": "82-157,184-271,276-395"
+          },
+          "real_legacy_socket_selector": {
+            "path": "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs",
+            "blob": "7d85cad532326db5145162c90cb066345db8af30",
+            "lines": "506-572,699-745,861-1052"
+          },
+          "legacy_binary_launcher": {
+            "path": "src/frontend/handshake_native/tests/argus_socket_support/live_socket.rs",
+            "blob": "6b15a1bb6b90f0f8441502c1299f6d89bbb2fc2a",
+            "lines": "1424-1464"
+          },
+          "product_shell_startup": {
+            "path": "src/frontend/handshake_shell/shell/src/main.rs",
+            "blob": "00a8ee8b649811bac1085bf6250cd6859153b630",
+            "lines": "39-70"
+          },
+          "device_authority": {
+            "path": "src/frontend/handshake_shell/shell/src/authority.rs",
+            "blob": "69d9ecd5b804545d81647b57abbab9e71ca8e30d",
+            "lines": "18-28,120-131"
+          },
+          "shell_loop": {
+            "path": "src/frontend/handshake_shell/shell/src/program.rs",
+            "blob": "5e4ec968241e59b60503fdf43c88a36f64454c74",
+            "lines": "44-62,304-335"
+          },
+          "shell_package": {
+            "path": "src/frontend/handshake_shell/shell/Cargo.toml",
+            "blob": "9ae94d518fe807d8c53ba7b55a86dc2a07910c0b",
+            "lines": "1-43"
+          },
+          "capability_registry": {
+            "path": "assets/capability_registry.json",
+            "blob": "b94df7441c217048a2e61bfc28a2ea6ca502aee6",
+            "check": "No exact device.gpu.shell string."
+          }
+        }
+      },
+      "asset_direct_refs": {
+        "Nuntissura/assets refs/heads/codex/handpick": "388f29fb7a152a0131f87fdae44ea7b558aac776",
+        "Nuntissura/assets refs/heads/codex/handshake-studio-assets": "d32d0574a827b9bc71eb38e0149b84b1ced36a7a"
+      },
+      "asset_source_anchors": {
+        "Kumihimo/product/kumihimo-vulkan/src/decorative_transition.rs": "792a128974ecb4e303b35096f90dc71255067ff6",
+        "handpick/Cargo.toml": "fe999fd5a0b8e2742493b5f196e7b486b11fcf24",
+        "handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml": "9f7bfe7a0a44d18274b4dc9d75ed6d9c65e38be0"
+      }
+    },
+    "disposition": "Keep lifecycle, scope, owners, allowed paths, acceptance, original command text and historical proof unchanged. V6 backend completeness and production Vulkan-mounted visual proof remain open. No source, build, runtime, application, or new execution authorization is established."
   }
 }
