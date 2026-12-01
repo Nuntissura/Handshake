@@ -2214,5 +2214,31 @@
       "disposition": "Use the held-parent, single-component open and retain-before-readback patterns as source precedent. The native caller still owns the trusted parent, exact admission and provider bytes, independently opened exact current leaf, limited owner-private policy readback, file ID continuity and file-reference custody across success or failure. Existing product write access and receipt payload readers stay outside this probe."
     },
     "reach": "Static driver and focused injected callbacks with frozen acquisition, provider and wrapper. Real private-desktop sampling, secure file opening and current privacy proof, same-handle post-signal native membership, bounded host supervision, exact timing admission, host-authorized slot release and mounted Notes stay pending. No native calls, launch, file permission change, product edit, Cargo or slot action."
+  },
+  "mounted_notes_acl_probe_held_file_reopen_static_review_20261201": {
+    "status": "MT099_ACL_PROBE_HELD_FILE_REOPEN_DRAFT_STATIC_ACCEPTED",
+    "basis": [
+      "#/mounted_notes_acl_probe_passive_natural_driver_static_review_20261201",
+      "#/mounted_notes_acl_probe_passive_quiet_driver_source_basis_20261201"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "accepted_draft": {
+      "root": "MT-099/acl-signaled-job-membership-held-file-reopen-draft-01",
+      "source_sha256": "cedc0da0896685059652d83862820eb67c60bceffc1bf692936ecb2f29a38422",
+      "tests_sha256": "d64122fd91a388fcfc307e65e83a47d4003e7880113ea690d5c7255df9cf0037",
+      "contract_sha256": "c7320222ca2c591fd1101a89a8634ff9cff31635381c460ce8bbbed4014da8bf"
+    },
+    "validation": {
+      "coder": "/root/notes_evidence_verifier",
+      "independent_adversary": "/root/notes_acl_receipt_adversary",
+      "command": "python -B -E -s -S -m unittest -q test_acl_signaled_job_membership_held_file_reopen",
+      "independent_inert_passed": 11,
+      "orchestrator_inert_passed": 11,
+      "inert_failed": 0,
+      "cold_import_ctypes_and_subprocess_unloaded": true,
+      "gates": "One literal admitted leaf relative to the retained RootDirectory. Open existing with metadata and security-read rights. Retain every real candidate and preserve anomalous raw returned values without claiming borrowed handles. Require ordinary disk type, no reparse, complete volume and 128-bit file identity, and an exact typed delegated privacy decision for the same handle. Recheck parent, original and independent current identity. The draft reads no file contents or ACL payload and closes no handle."
+    },
+    "external_requirements": "Only the accepted passive driver supplies natural-exit sequencing. The native caller must pin actual source and admission, supply physically trusted parent and original custody, include all currently retained handles in the live reservation set, supply independently reviewed held-handle privacy policy and actual native readbacks, and preserve externally supervised custody on all outcomes.",
+    "reach": "Static injected ABI and exact frozen driver/provider composition. Physical parent provenance, real privacy policy evaluation, native passive sampling, bounded supervision, runtime admission, host-authorized slot release, and actual mounted Notes remain open. No native calls, ACL or content reads, product change, Cargo or slot action."
   }
 }
