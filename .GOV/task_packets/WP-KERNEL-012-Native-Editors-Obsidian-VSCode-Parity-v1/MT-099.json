@@ -1912,5 +1912,27 @@
       "result_discrimination": "Capture raw API success, output BOOL on success and GetLastError on failure. Separate a failed duplicate from a successful duplicate with membership FALSE or a failed membership API. A valid local finding can require abandoning post-exit inference. No retry, force, GPU, AUTH, Stage file, permission change, Cargo or unrelated launch is admitted by this record."
     },
     "boundaries": "This is an isolated source artifact draft. Native app/Stage source custody, original Notes proof, product checkout, current slot owner and any host policy rejection stay unchanged. Actual launch requires separate published exact admission and a host-authorized slot release."
+  },
+  "mounted_notes_acl_signaled_job_membership_probe_draft_static_review_20261201": {
+    "status": "MT099_ACL_JOB_MEMBERSHIP_PROBE_DRAFT_STATIC_ACCEPTED",
+    "scope_record": "#/mounted_notes_acl_signaled_job_membership_probe_draft_scope_20261201",
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "artifacts": {
+      "root": "MT-099/acl-signaled-job-membership-probe-prep-02",
+      "source_sha256": "abe061a3ce6bce0e72da8822b1a9e2282cb0e935eaa1aa0421b0f010ad76b73d",
+      "tests_sha256": "801174367e4056bdf8f97f944cd4cd061cd6c5491db179c1635acc914d83d86b",
+      "contract_sha256": "5e2a566ba60722e87d0f2092f95327e5d4db75fd93375947a8ad87a5e42d309e"
+    },
+    "verification": {
+      "source_owner": "/root/notes_evidence_verifier",
+      "independent_adversary": "/root/notes_acl_receipt_adversary",
+      "independent_command": "python -B -E -s -S -m unittest -q test_acl_signaled_job_membership_probe",
+      "independent_inert_passed": 16,
+      "independent_inert_failed": 0,
+      "orchestrator_inert_passed": 16,
+      "winning_custody_observation": "The duplicate must be locally registered before use. One failed close retains its identity and raw Win32 error, produces no success observation, makes no retry, and preserves caller process and exact Job handle custody."
+    },
+    "reach": "Static observer with injected calls and inert fixtures. No native bindings, CLI, process launch, product change, Windows API verdict, ACL payload access, or full mounted Notes proof.",
+    "next_predicate": "An exact quiet runtime candidate requires a separately reviewed native wrapper, explicit admission and verified host-authorized slot release. Retained slot and prior exact rejection remain in force."
   }
 }
