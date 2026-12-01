@@ -1345,5 +1345,36 @@
     },
     "disposition": "Current candidate/dependency and original affected-Core proof, current launcher and input bindings, applicable resource envelope and build-slot release remain required for the exact compiler. Genuine first-run Owner runtime has a separate admission. No compile, toolchain invocation, source, credential, cache, target or slot change.",
     "independent": "/root/backend_checker"
+  },
+  "original_native_gameplan_pointer_capture_static_review_20261201": {
+    "status": "MT186_EXACT_GAMEPLAN_POINTER_CAPTURE_DRAFT_STATICALLY_ACCEPTED",
+    "basis": [
+      "#/original_native_compiler_preflight_readback_20261201",
+      "#/proof/native_compile_prerequisite",
+      "MT-219.json#/genuine_deployment_dependency_readback_20261201"
+    ],
+    "product": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "draft": {
+      "root": "MT-186/original7-capture-gameplan-draft-01",
+      "patch": "original7-capture-gameplan.patch",
+      "patch_bytes": 3420,
+      "patch_sha256": "f4baeb6a6fcf59fff0341150bd511f30c2be0ef9d9db0dcb67a335588b7798a1",
+      "static_validation": "static-validation.json",
+      "static_validation_sha256": "83aa59fbf731def940cd9971abcdf669d36cdf96a562dd3afbf4dff6bdae8fa1",
+      "target": "MT-174/kb-phase02/mt186-native-original7-filehost01/native-check-owner.py",
+      "original_sha256": "ddc4d613c2a9986f03be8b7bc799a9cf91dee040db536c98f316654fb56ab93c",
+      "reconstructed_sha256": "8ffd28fce11d6a6e737f2097802fe26a7cd857f6ddad77758a1825ab2f6b27cf"
+    },
+    "capture": "A candidate with no binding still requires clean porcelain status. The bound case requires one exact untracked .gameplan-active NUL-terminated status record, a valid reviewed digest in the existing manifest/input map, an ordinary non-reparse file on both sides of the snapshot and the same value inside the full snapshot digest. Tracked, extra untracked, changed, malformed, missing or aliased cases fail closed. The two file-type observations have the current snapshot protocol's limits under concurrent path replacement.",
+    "verification": {
+      "author": "/root/original7_capture_author",
+      "adversarial_reviewer": "/root/backend_checker",
+      "verdict": "ACCEPT_FOR_PREPARATION_ONLY",
+      "scope": "Frozen artifact hashes, strict in-memory reconstruction, parse, raw current Git status, ordinary pointer digest, full snapshot and unchanged release/cap/argv checks. No launcher import or invocation."
+    },
+    "remaining": "Original launcher, config and binding artifacts remain intact. Applying the patch requires exact current custody and final configuration and binding refresh, including the actual input count and reused normal preparation. SAME-IV launch review, affected-Core disposition, target envelope and host-authorized slot release remain required. No product, Cargo, runtime, acceptance or slot action."
   }
 }
