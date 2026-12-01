@@ -2133,5 +2133,35 @@
     "source_decision": "Use reviewed passive leaf functions with an independently supplied complete exact Job census and admitted monotonic cadence. Historical P8a used a 200 ms scheduling interval, with the recorded UTC sample gap above 200 ms. Future qualification uses actual sample gaps against its exact admitted bound. Preserve every late, vanished or uncertain console path locally. Enroll each acquired query/synchronize handle from the same exact Job roster before further reads, prove live same-Job membership first, and verify exact pinned console and same-held-handle terminal. Only seal final census after natural root and all retained consoles. Independently reopen the current dummy through the trusted held parent after natural signal and recheck ordinary FILE_TYPE_DISK, no reparse, current owner-private proof and exact volume/file ID. Preserve both file references through readback and keep all payload and ACL output out of the evidence.",
     "independent": "/root/notes_acquisition_leaf",
     "reach": "Historical P8a readback and source basis for the exact future native passive driver. Existing full runners and earlier range records grant no force path, runtime, slot or admission. No real native acquisition, ACL probe, mounted Notes proof or product change."
+  },
+  "mounted_notes_acl_probe_native_acquisition_static_review_20261201": {
+    "status": "MT099_ACL_PROBE_NATIVE_ACQUISITION_DRAFT_STATIC_ACCEPTED",
+    "basis": [
+      "#/mounted_notes_acl_probe_native_acquisition_source_basis_20261201",
+      "#/mounted_notes_acl_probe_native_held_resource_provider_static_review_20261201",
+      "#/mounted_notes_acl_probe_passive_quiet_driver_source_basis_20261201"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "rejected_draft": {
+      "root": "MT-099/acl-signaled-job-membership-native-acquisition-draft-01",
+      "source_sha256": "e19d0abbd34e783f26930a8a0dff87042f0994489fa50f97985cfcf95fb22e1f",
+      "ruling": "Inert source review reproduced a lost unexpected attribute-sizing Win32 result and a normal FILE_TYPE_UNKNOWN with NO_ERROR mislabeled as a native failure. The two paths prevent launch."
+    },
+    "accepted_draft": {
+      "root": "MT-099/acl-signaled-job-membership-native-acquisition-draft-02",
+      "source_sha256": "de383886356b90da94c1683c5091587ff96e4ee8e149fa380c0f4b35ef1f8a30",
+      "tests_sha256": "fc0ff17c45df0d0e78eb021f1ea709f2efd785cfee758a8dac31b76ffefeff3a",
+      "contract_sha256": "64045183857b482b44ca8783cec15a7a4fbed99914d89bb6234ce776c7cfa95a"
+    },
+    "validation": {
+      "coder": "/root/notes_evidence_verifier",
+      "independent_adversary": "/root/notes_acl_receipt_adversary",
+      "independent_inert_passed": 15,
+      "orchestrator_inert_passed": 15,
+      "inert_failed": 0,
+      "cold_import_ctypes_and_subprocess_unloaded": true,
+      "gates": "Acquire a fresh private desktop using an owned joined creator and independently check the unchanged input desktop. Verify the fresh unnamed zero-limit Job and exactly three dedicated discard streams in STARTUPINFOEX. Capture both original handles at the one suspended creation before cleanup. Assign once to the held exact Job, prove membership and original-only census, and pass the retained handle pair to the exact provider without resuming. Preserve raw diagnostics and distinguish local type or size failures."
+    },
+    "reach": "Static acquisition ABI and fake execution only. The physical null device, owner-private no-reparse prebound files, bounded host supervision, passive quiet driver and native outcomes need exact host proof. Published runtime admission and host-authorized slot release remain prerequisites. No native calls, process launch, product change, Cargo or slot action."
   }
 }
