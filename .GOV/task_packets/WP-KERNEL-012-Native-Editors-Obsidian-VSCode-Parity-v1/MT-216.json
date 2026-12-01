@@ -1375,5 +1375,84 @@
       "frozen_proposal_sha256": "8749226a6bae8eec64ed129b9c91d0af2df4ad23dd079564a679c026c565ca5c",
       "mt_key": "s1_document_state_exact_x64_binary_link_admission_v2"
     }
+  },
+  "s1_document_state_exact_x64_binary_link_witness_v2": {
+    "status": "MT216_S1_EXACT_X64_LIBTEST_LINK_WITNESS_VERIFIED",
+    "basis": [
+      "#/s1_document_state_exact_x64_binary_link_admission_v2",
+      "#/s1_document_state_standalone_checked_and_published"
+    ],
+    "commit": "a4144026f5661ac5b2b3bb5382e3a48318e33f29",
+    "tree": "849f22006828859c0656db877cd08b59f3d6ea6a",
+    "standalone_source_commit": "174e39fa8774b1c4304e49cd9f30ea34ee9ffc68",
+    "cargo_exit": 0,
+    "linked_test_executables": 1,
+    "runtime_cases": 0,
+    "image_sha256": "dff284d29bc5fd30dd94a57dda1df52adc1d14b5567ae59c3ec1d7276dcbb3aa",
+    "image": {
+      "path": "MT-214/gui-agent/target/debug/deps/document_state-69389609e2c6d7a2.exe",
+      "size_bytes": 749056,
+      "mtime_ns": 1796084058393420600,
+      "machine": "0x8664",
+      "optional_header_magic": "0x20b",
+      "case_offsets": {
+        "tests::snapshot_keeps_text_from_before_later_edits": 546992,
+        "tests::completed_save_keeps_the_captured_revision": 546552,
+        "tests::poisoned_lock_recovers_the_retained_buffer": 546784
+      }
+    },
+    "scope": {
+      "host": "Windows ARM64",
+      "target": "Windows x64",
+      "physical_x64_pending": true
+    },
+    "original_link_boundary": {
+      "job_total": 5,
+      "job_active": 1,
+      "job_terminated": 0,
+      "natural_in_window": false,
+      "helper": {
+        "pid": 37568,
+        "birth_filetime": 134405576584117673,
+        "image": "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\vctip.exe",
+        "matches_original_pinned_uploader": false
+      }
+    },
+    "review": "gui_s1_link_evaluator and orchestrator independently verified exact Cargo exit, fresh PE and all three unique case offsets. Actual host linker image unobserved.",
+    "proof": {
+      "before.json": {
+        "path": "MT-216/gui-release-check/standalone-binary-link-02/before.json",
+        "sha256": "162b26f438f36256a096d5a78b52fd7b97cb04883f75b174cab024c71c4f998e"
+      },
+      "link.command.json": {
+        "path": "MT-216/gui-release-check/standalone-binary-link-02/link.command.json",
+        "sha256": "ae77c3c6f9713c677d65845e47f6e243de7312484901b847515d9d66eafe3141"
+      },
+      "link.stdout.log": {
+        "path": "MT-216/gui-release-check/standalone-binary-link-02/link.stdout.log",
+        "sha256": "f6f1fd97e516631b11d223744c2c4e912026c001651195cc36e446e7527cf7c9"
+      },
+      "link.stderr.log": {
+        "path": "MT-216/gui-release-check/standalone-binary-link-02/link.stderr.log",
+        "sha256": "ffe3b3b98d1fa8372ad29d370f1e4531317037ba7da70c0e41a2ba4f331d4df9"
+      },
+      "link.root-pre-assignment.json": {
+        "path": "MT-216/gui-release-check/standalone-binary-link-02/link.root-pre-assignment.json",
+        "sha256": "4f9de36e5a3a2da77cb9d0696f868d3d656277526ecca211bcd5e00b14012183"
+      },
+      "link.root-post-assignment.json": {
+        "path": "MT-216/gui-release-check/standalone-binary-link-02/link.root-post-assignment.json",
+        "sha256": "aecbf63f67bd1db072ff6b7ab0910fe09b8de63251ffc8b1c5219a11597ab4cb"
+      },
+      "link.job-boundary.json": {
+        "path": "MT-216/gui-release-check/standalone-binary-link-02/link.job-boundary.json",
+        "sha256": "7b8da438c24c566224ef6c0fc1186a95ec74a38baba7b4864006a54053e465aa"
+      },
+      "retained-custody.json": {
+        "path": "MT-216/gui-release-check/standalone-binary-link-02/retained-custody.json",
+        "sha256": "d37e40abfc13bc7aa26993182a8c09ea093e77bd903e0950a21f90ca25c6f313"
+      }
+    },
+    "limit": "Compile/PE evidence only. Exact late Job retirement and slot custody are separate. No runtime tests ran."
   }
 }
