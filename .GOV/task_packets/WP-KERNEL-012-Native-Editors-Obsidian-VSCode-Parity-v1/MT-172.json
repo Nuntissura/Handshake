@@ -28691,5 +28691,56 @@
       "Source compilation only. Original wrapper status and Job drain evidence are preserved.",
       "No runtime, host-keychain proof, slot release or physical Windows x64 proof in this receipt."
     ]
+  },
+  "r172_21_row8_phase04_late_compile_helper_reconciled_and_slot_released": {
+    "status": "ROW8_PHASE04_LATE_NATURAL_HELPER_RECONCILED_AND_SLOT_RELEASED",
+    "basis": [
+      "#/r172_21_row8_phase04_exact_compile_witness",
+      "#/r172_21_row8_durable_original_reservation_x64_lib_link_phase04_admission"
+    ],
+    "candidate": {
+      "commit": "a4144026f5661ac5b2b3bb5382e3a48318e33f29",
+      "tree": "849f22006828859c0656db877cd08b59f3d6ea6a"
+    },
+    "original_result": {
+      "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/result.json",
+      "sha256": "d22a9cea25c68debac57ccbb34919f6784edf189c9ccab9dc9709bb773c2ebc8"
+    },
+    "original_wrapper_status": "INCOMPLETE",
+    "original_wrapper_exit": 1,
+    "original_natural_job_drain": false,
+    "original_slot_released": false,
+    "slot_owner": "mt172-r172-21-row8-invitation-durable-reservation-x64-lib-link-04 2026-11-30T23:26:19.017851+00:00 runner_pid=50988",
+    "original_marker_sha256": "ffafa5b130fe535fae1c512066757a5ba87492f0b2054ebfec5ae607f40b3c36",
+    "natural_exact_owned_retirement": true,
+    "terminal_receipt": {
+      "path": "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/phase04-independent-vctip-passive-observation.jsonl",
+      "sha256": "6fef531a9ce19b628ad6d7c38cfe0bd4105748b57f19a726fb9486f31df552ca"
+    },
+    "helper": {
+      "pid": 37584,
+      "creation_filetime": 134405560206295187,
+      "exit_filetime": 134405569234401937,
+      "same_observer_handle_exit": 0
+    },
+    "process_termination_attempts": 0,
+    "runtime_cases": 0,
+    "observed": {
+      "current_slot_absent": true,
+      "current_marker_absent": true,
+      "fresh_matching_processes": 0,
+      "fresh_waiters": 0,
+      "independent_census_utc": "2026-12-01T00:02:13.524Z",
+      "orchestrator_pre_release": {
+        "utc": "2026-12-01T00:03:03.7727551Z",
+        "processes": 0,
+        "waiters": 0
+      },
+      "orchestrator_post_release": {
+        "utc": "2026-12-01T00:03:03.8314615Z",
+        "processes": 0,
+        "waiters": 0
+      }
+    }
   }
 }
