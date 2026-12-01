@@ -959,5 +959,41 @@
     ],
     "native_boundary": "Native still checks owner pointer, active context and request under its existing owner lock, holds all mutation authority, performs revision and generation checks, installs document/history, binds the managers, issues actual disposition and restores before-install state on failure. AlreadyLoaded may invoke the existing callback without replacing the document or recording the response version. Native load-failure eligibility uses the original distinct check. Keep view/pane identity and delayed load rejection, no-content startup, privacy, mounted Notes and existing S1 proof requirements.",
     "disposition": "One off-tree layered prospective derivative and source checks only. The accepted parent remains unchanged. No Native handover, source application, Cargo manifest/lock change, build, runtime, slot action or MT verdict."
+  },
+  "s1_initial_load_eligibility_artifact_static_review_20261201": {
+    "status": "MT217_S1_INITIAL_LOAD_ELIGIBILITY_DERIVATIVE_STATICALLY_ACCEPTED",
+    "basis": [
+      "#/s1_initial_load_eligibility_artifact_scope_20261201",
+      "#/s1_standalone_source_draft_static_review_20261201"
+    ],
+    "scope_publication": "04d03c5655d22440fa86e774755b4ba5d5f36e8e",
+    "candidate": {
+      "product_commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "product_tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "artifacts": {
+      "root": "Handshake_Artifacts/WP-KERNEL-012/MT-217/s1-initial-load-eligibility-draft-01",
+      "initial-load-eligibility.patch": {
+        "bytes": 3700,
+        "sha256": "b62e019530896e9499bd8d9a8321f78bc094ef8191e625b95278e91741da99ef"
+      },
+      "source-pin-review.json": {
+        "bytes": 4428,
+        "sha256": "b05263feeee97fe0b92f7e3e3e5dd3e5bebc11ab2b6bd38588218d85ad74a74e"
+      },
+      "rust_leaf_postimage": {
+        "bytes": 7080,
+        "git_blob": "02c6ab1da37f4330ce6b848f969a9d52ec5a4e20",
+        "sha256": "954e519cd61d53d7eab6c5ee9e6a1c5b3a867b2532f752763d406faf190ddded"
+      }
+    },
+    "review": {
+      "writer": "/root/rich_load_eligibility_draft",
+      "independent": "/root/settings_draft_recheck",
+      "verification": "All four current product source pins, exact parent and derivative reconstruction, one allowed layered path and unchanged save-commit transition and three earlier tests. The new read-only decision evaluates both floors, keeps an existing eligible document, rejects an unsaved first load, and otherwise allows initialization.",
+      "focused_cases_prepared": 5,
+      "focused_cases_executed": 0
+    },
+    "remaining": "Native still owns the active request, view, binding, install result, rollback and separately ruled failure admission. The current checkout does not contain the parent standalone source. Exact Native handover, standalone dependency resolution, source adoption and mounted Notes proof remain open. No Cargo, runtime, application or full MT-217 verdict follows."
   }
 }
