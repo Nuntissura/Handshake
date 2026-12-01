@@ -1660,5 +1660,38 @@
       "conhost_path": "C:\\Windows\\System32\\conhost.exe"
     },
     "execution_boundary": "One original held AMD64 PE32+ test process, no copy, default capture, no GPU/Cargo/application child. An observed System32 conhost must match the pinned identity. Exact 3 passed/0 failed/0 ignored/0 measured/0 filtered and same-handle exit 0. No success without owned EOF, empty Job, quiet desktop and natural retirement. Physical x64 remains unproved."
+  },
+  "s1_document_state_private_replay_phase01_prelaunch_import_failure": {
+    "status": "MT216_S1_REPLAY_PHASE01_IMPORT_FAILURE_NO_RUNTIME",
+    "basis": [
+      "#/s1_document_state_exact_private_prebuilt_three_case_replay_admission",
+      "#/s1_document_state_exact_x64_binary_link_witness_v2"
+    ],
+    "candidate": {
+      "commit": "a4144026f5661ac5b2b3bb5382e3a48318e33f29",
+      "tree": "849f22006828859c0656db877cd08b59f3d6ea6a"
+    },
+    "launcher_sha256": "3f560d65b6002eb3c6e8de0345c547ef8b186f6c7093249f610017eb25de27ef",
+    "admission_sha256": "68027d60bba2462361a6c68b6141b5480b0a208b341ea87d1c35368dd4bdebb8",
+    "phase": "MT-216/gui-release-check/standalone-private-replay-01",
+    "launch": {
+      "observed_shell_exit": 1,
+      "failure": "NameError: name 'BoundedLibtestStream' is not defined",
+      "line": 177,
+      "reached_main": false,
+      "created_test_process": false,
+      "runtime_cases": 0,
+      "cargo_builds": 0
+    },
+    "observed": {
+      "utc": "2026-12-01T00:34:46.8551623Z",
+      "phase_entries": [
+        "admission-record.json"
+      ],
+      "slot_present": false,
+      "waiters": 0,
+      "matching_processes": 0
+    },
+    "decision": "Preserve the exact failed admission. Create the derived parser only after loading the exact base class, verify ordinary inert top-level import, and review and separately admit a fresh phase using the original still-held PE. No unchanged retry or relink."
   }
 }
