@@ -1950,5 +1950,65 @@
     },
     "owner_action": "Native manifest and lock require a fresh exact one-writer bind and released product snapshot. The composition lock patch is an additive owner-review draft. Its current baseline lacks the palmistry_launch edge and package and four exact transitive requirements. The composition-lock owner must resolve that pre-existing baseline before any locked build.",
     "reach": "Off-tree static proof for one lock delta per owner. Host adoption and compile/runtime proof remain open. No product file or index change, live custody grant, Cargo command or slot action."
+  },
+  "s2_box_selection_artifact_scope_20261201": {
+    "status": "MT216_S2_STANDALONE_BOX_SELECTION_ARTIFACT_DRAFT_SCOPED",
+    "basis": [
+      "#/execution/implementation_steps/1",
+      "#/execution/allowed_write_paths",
+      "#/s1_document_state_exact_private_prebuilt_three_case_pass",
+      "MT-212.json#/operator_panel_only_s1_release"
+    ],
+    "candidate": {
+      "product_commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "product_tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "owner": {
+      "writer": "/root/box_selection_draft",
+      "specialist": "/root/vulkan_activation_readback",
+      "independent_scope_reviewer": "/root/settings_draft_recheck"
+    },
+    "allowed_patch_paths": [
+      "src/frontend/handshake_code_editor/Cargo.toml",
+      "src/frontend/handshake_code_editor/Cargo.lock",
+      "src/frontend/handshake_code_editor/selection/Cargo.toml",
+      "src/frontend/handshake_code_editor/selection/src/lib.rs"
+    ],
+    "source_anchors": [
+      {
+        "path": "src/frontend/handshake_native/src/code_editor/panel.rs",
+        "blob": "3448574fb2e297d9eef8db239b32dc499a704da8",
+        "lines": "922-929,2220-2221,2756-2775,14835-14892"
+      },
+      {
+        "path": "src/frontend/handshake_native/tests/test_cursor_column_select.rs",
+        "blob": "02880029f1afcdc5e5197b27d7b49c165bff70d5",
+        "lines": "14,55,100,128"
+      },
+      {
+        "path": "src/frontend/handshake_code_editor/Cargo.toml",
+        "blob": "3f40d25e62dfbf9efabf57578b3703b50632c2d6"
+      },
+      {
+        "path": "src/frontend/handshake_code_editor/Cargo.lock",
+        "blob": "e0ac09fc6d3d6160b8cbb5c35599e1e2b0ef745c"
+      }
+    ],
+    "asset_boundary": {
+      "native_text_mechanics_pin": "9339227c05a813600db1fa4cdb71b9b9988d5992",
+      "asset_origin_head": "388f29fb7a152a0131f87fdae44ea7b558aac776",
+      "same_manifest_blob": "f09eafb16b278957fe91b8e1254ea5b2c16f4f51",
+      "finding": "Native uses canonical CursorSet, byte/line-column conversion and text movement. Both asset manifests unconditionally depend on ecolor. The new leaf must have no dependency on the current text mechanics crate and must not reproduce its cursor, Unicode, hit-testing or selection application algorithms."
+    },
+    "draft_scope": "Extract the existing one-shot box-selection anchor and logical endpoint normalization into the declared dependency-free selection leaf. Preserve in-region Alt+Shift press with a valid hit replacing the anchor, no effect for invalid hit or outside press, Alt-only in-region press keeping the anchor, and in-region non-Alt press clearing even with no hit. A primary release consumes the anchor before any release-hit mapping and returns it only while both modifiers remain held. Normalize inclusive line bounds and half-open column bounds in either direction, including zero width. The Native owner keeps pointer-to-byte mapping, coordinate conversion, mouse routing, locks, action signaling, CursorSet construction and applying the box selection. Use handshake_code_editor_selection as the standalone Cargo package ID. Add only its workspace member and expected package-only lock entry. The lock is a prospective artifact and requires later Cargo resolution proof.",
+    "focused_cases_unrun": [
+      "Eligible press replaces anchor and eligible release consumes exactly once",
+      "Outside press, failed hit and Alt-only press preserve pending anchor",
+      "Plain in-region press with no hit clears pending anchor",
+      "Release without both modifiers consumes without yielding an anchor",
+      "Forward and reversed endpoints produce the same bounds, including equal columns"
+    ],
+    "adoption_boundary": "The historical panel-only handback names S1 and does not authorize an S2 Native edit. Require fresh exact Native custody and product snapshot release before adoption. Keep the existing Native column-select short-line, reversed direction, exact byte offsets and paint regressions. Later test the real input path and proceed with full S2 only against the published compatible asset contracts.",
+    "disposition": "Artifact-only draft and static checks. No checkout write, source adoption, Cargo execution, Native runtime, earlier artifact mutation or slot action."
   }
 }
