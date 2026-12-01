@@ -188,5 +188,205 @@
     ],
     "refactor_exposure": "medium: The settings controls join the one Vulkan Settings tree; the atelier panel keeps no private settings copy. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus the Settings tree with one module tab and feature subtabs. Egui-bound today: atelier_panel.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25).",
     "recorded_at": "2026-11-25T19:05:14Z"
+  },
+  "vulkan_toolkit_precedence_and_proof_binding_20261201": {
+    "record_id": "CKC-MT042-VULKAN-PROOF-BINDING-20261201",
+    "target_ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-042.json",
+    "append_key": "vulkan_toolkit_precedence_and_proof_binding_20261201",
+    "scope": "Bind the existing Atelier, CKC, PoseKit and Ingest settings proof to the current store, route authorization and shared Vulkan Settings. This is a source inventory.",
+    "authority_refs": [
+      "#/scope/acceptance_criteria",
+      "#/validation_evidence/legacy_rfv_evidence",
+      "#/validation_v1",
+      "#/surreal_port_reopen",
+      "#/gui_obligation",
+      "#/hbr_int_009_tier_obligations",
+      "packet.json#/source_control",
+      "packet.json#/shared_vulkan_routing_20261128",
+      "MT-062.json#/scope",
+      "MT-065.json#/vulkan_toolkit_precedence_and_proof_binding_20261201",
+      "MT-066.json#/scope",
+      "WP-KERNEL-012 MT-197.json#/ac197_6_settings_hierarchy_reference_static_review_20261201",
+      "WP-KERNEL-012 MT-200.json AC200-6",
+      "WP-KERNEL-012 MT-212.json#/picotask_plan/original_contract_coverage/41",
+      "WP-KERNEL-012 MT-212.json#/picotask_plan/items/20",
+      "WP-KERNEL-012 MT-212.json#/vulkan_direct_routing_20261125/rows/20",
+      "WP-KERNEL-012 MT-213.json#/execution/start_precondition",
+      "Master Spec v02.229, GUI-DESKTOP-002..004, 012..025, 041, 042 and 048"
+    ],
+    "persistence_and_access": {
+      "current_durable_owner": "The Surreal port reopens the historical PostgreSQL acceptance. Both current candidates use the embedded SurrealDB Atelier preference implementation and its existing set/reset EventLedger transaction path. Preserve the 13 typed default keys, enum validation, default restoration, canonical attribution and EventLedger value-redaction assertions.",
+      "current_scope": "Both route families use PreferenceScope::Global. The adopted schema has owner-account row permissions through fn::mt154_account_row with fs.read and fs.write, and the route runs under the authenticated account record user. Workspace navigation retains the same Global-family preference projection within the authorized account context. The live preference routes take no workspace selector. The unique index covers scope_kind, character_internal_id and key and omits owner. Separately prove the actual same-key outcome for two authorized accounts, including any rejection, and verify cross-account denial without setting disclosure or mutation. Do not assume both accounts can independently write the same key.",
+      "current_actor": "The registered CKC Surreal route uses declared actor headers for preference mutations and an existing Model Ops lease-or-operator guard. On adopted WP012, GET/PUT/reset require a persisted account session, and a supplied x-hsk-actor-id must match the session actor. PUT and reset additionally use the existing per-key Model Ops guard. The stored actor comes from that session. Each individual set/reset is one preference mutation with an EventLedger event.",
+      "existing_settings_scope": "Keep atelier-ui.landing-tab, ckc.book-mode, PoseKit framing/lens/four padding/three marker defaults, and Ingest batch-tags/default-policy. Ingest event/date/location stay within batch-tags as originally reconciled. The CKC media backend mode and actor remain operational readout/input, outside the persisted default set."
+    },
+    "exact_proof_and_operator_gaps": {
+      "original_panel_proof": "The historical Auto-discovered test_atelier_panel source has atelier_settings_region_controls_resolve_and_are_argus_steerable and atelier_settings_preference_requests_are_actor_attributed_and_route. The first is a headless legacy panel and AccessKit/Argus proof; the second checks request shape and declared actor. Both current pins lack the test file and these named selectors. Preserve the historical PASS_V1 and its recorded host-OOM limit on validator re-execution.",
+      "current_backend_proof": "Both current pins retain the same atelier_settings_preference_tests blob and its three focused real embedded-store cases for set/get/reset/events, enumerated validation and actor attribution. The tests call the store with a prepared database and supplied actor. The same atelier_model_ops_api_tests blob sends actor, session ID and lease headers from a bare HTTP client. On adopted WP012, that fixture lacks the issued account transport session and the protected route middleware rejects the request before the asserted preferences handler can check the Model Ops cases. It cannot supply current authenticated route or panel proof. This is a source-level finding, with no new test run.",
+      "current_settings_mount": "The adopted legacy shared Settings feature routes the operator to Atelier Settings / Defaults and describes the existing defaults. Its editor Settings section has a separate read-only Atelier/CKC/Stage posture. The editable defaults still render above the legacy Atelier tab strip. The MT-197 hierarchy reference is offline. The shared direct-Vulkan mount of the defaults and production Argus proof are open.",
+      "truthful_state": "Both legacy panel sources still describe loading and saving defaults as PostgreSQL even on these Surreal candidates. The save client sends one PUT per changed key and stops at the first failure. A prefix can have returned saved rows. The panel reports 'Reloaded' in that failure branch before it requests the fresh GET. Preserve separate pending, accepted-prefix, failed-key, reload-pending and fresh readback evidence. Keep any earlier last-acknowledged values provisional until a successful fresh GET, then show the actual effective values including any committed prefix. Use the actual store identity, and retain errors when effective readback is unavailable."
+    },
+    "required_mounted_binding": "Using the existing MT-212 CKC Settings route and MT-200 shared hierarchy owner, bind the original stable control IDs and existing Settings taxonomy to the admitted direct-Vulkan product. Reuse the canonical typed Atelier preference client and effective projection with no new writer or alternate store. Verify actual operator and model navigation, editable values, save and reset, typed failure and recovery, continuity of the authorized account's Global-family projection during workspace navigation, and independent authorized GET and canonical EventLedger after reopen. Verify actual same-key cross-account outcomes separately from workspace navigation and verify denied cross-account observation and mutation. Preserve lease/key attribution, declared-to-session actor binding, hash-redacted audit values and all original backend assertions. Exercise the original controls through production Argus and inspect the actual Vulkan frame/device and owned focus-safe window path. Preserve the same-change UserManual. Current product startup still refuses without issued authority, so no mounted result is credited.",
+    "input_readback": {
+      "kernel_commit": "d6073742014db6799a60db6e183e34052dfb5a0b",
+      "kernel_direct_ref": "refs/heads/gov_kernel",
+      "contract_git_blob": "a2804a0a7b31245c0239155f4d1cfa9475e9deb1",
+      "contract_worktree_sha256": "3635cec7344e902f617eb8be83aad16afdba83813d12ba77ced7475ac4dbec56",
+      "kernel_blobs": {
+        "CKC/packet.json": "a861a9a57190a402e1d28008fd7247dad37c1ae6",
+        "CKC/MT-062.json": "d88240ea26425004a4e3dd163fcdee7e075a3d37",
+        "CKC/MT-065.json": "30f8456587ad152de921e14c1a6a40ba24d95780",
+        "CKC/MT-066.json": "a68423fd062ed4f58591ea365ca699ae5136ca5e",
+        "WP012/MT-197.json": "c97560f5c123288272fca9cc023d9c7eecfca06d",
+        "WP012/MT-200.json": "4b6f1debd8acc4d0fcc59e6f184ce5682ec6aa99",
+        "WP012/MT-212.json": "76bcb5d12a4bb3b95d05360c464c57e62176a44d",
+        "WP012/MT-213.json": "99145a69cea38eeaa0ffaa474c5cc96491cad3d4"
+      },
+      "mt200_ac200_6_readback": {
+        "historical_kernel_commit": "d6073742014db6799a60db6e183e34052dfb5a0b",
+        "historical_git_blob": "4b6f1debd8acc4d0fcc59e6f184ce5682ec6aa99",
+        "direct_kernel_commit": "df204ae62a99e262a1337ac364ec4ec2bd1b4bac",
+        "direct_git_blob": "f1a1f4c237948fdcff53b88ae18b474f4432c3b8",
+        "only_added_root_key": "reduced_motion_windows_and_legacy_proof_binding_20261201",
+        "proof_readback": "AC200-6 is identical in both blobs. The added record concerns reduced motion."
+      },
+      "historical": {
+        "commit": "22a4ec8f8c034b1c7361276f183698fd1eb18ec6",
+        "frontend_manifest": {
+          "path": "src/frontend/handshake_native/Cargo.toml",
+          "blob": "76523534a6dcf19dc7eb909c46681d715de15e12"
+        },
+        "frontend_proof": {
+          "path": "src/frontend/handshake_native/tests/test_atelier_panel.rs",
+          "blob": "62d66593b9fe6a8e9a39c2823fbb10f9f1133704",
+          "lines": "5920-5953,6006-6038"
+        },
+        "backend_proof": {
+          "path": "src/backend/handshake_core/tests/atelier_settings_preference_tests.rs",
+          "blob": "775c49888cbd7b5237fa2dcf6493a69bca5c72c2"
+        }
+      },
+      "registered_ckc_surreal": {
+        "direct_ref": "refs/heads/feat/WP-CKC-posekit-overhaul-surreal",
+        "commit": "4c429a07906a24ff7be8e999e576d8b23fa60336",
+        "tree": "9894f1e00567fb2717ff555030218e7cc7dac33c",
+        "source_anchors": [
+          {
+            "path": "src/frontend/handshake_native/Cargo.toml",
+            "blob": "32a7722d061f0cbaed95f36c9594c2438c5ba3c3",
+            "lines": "54-62"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/atelier_panel.rs",
+            "blob": "9dc71a2fd37dc7c0af32b15c50db2f26e6dad9cd",
+            "lines": "7349,7422-7445,7480-7510,7595-7615"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/backend_client.rs",
+            "blob": "c6e624664412f3413401be92914164b6909d720a",
+            "lines": "16791-16798,17082-17123,19093,19098-19139"
+          },
+          {
+            "path": "src/backend/handshake_core/src/api/atelier_ckc_ops.rs",
+            "blob": "3833841223470fb5ffe24de6ab044d90ee8b106f",
+            "lines": "110-117,834-954"
+          },
+          {
+            "path": "src/backend/handshake_core/src/atelier/settings.rs",
+            "blob": "d68b03a97503a16cec6189ac294e803c0a772964",
+            "lines": "140-166,758-759,885-960,1108-1175"
+          },
+          {
+            "path": "src/backend/handshake_core/src/storage/surreal/schema.surql",
+            "blob": "c916ea09608a8c0bc39816ce8a44b8884e6164e4",
+            "lines": "1419-1437"
+          },
+          {
+            "path": "src/backend/handshake_core/tests/atelier_settings_preference_tests.rs",
+            "blob": "1577b13154f1a21cdb053be4bfc6a91b1e1fc89d",
+            "lines": "34-101,147-177,283,354-381"
+          },
+          {
+            "path": "src/backend/handshake_core/tests/atelier_model_ops_api_tests.rs",
+            "blob": "a4cb01036d0ae9873c79d5cbca3930bb6863fe68",
+            "lines": "123-153,213-249"
+          }
+        ]
+      },
+      "adopted_wp012": {
+        "direct_ref": "refs/heads/feat/WP-KERNEL-012",
+        "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+        "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+        "source_anchors": [
+          {
+            "path": "src/frontend/handshake_native/Cargo.toml",
+            "blob": "364ce00a9b7aae661e4357cb5cef5919df1c3605",
+            "lines": "49-60"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/atelier_panel.rs",
+            "blob": "b668b831b732987fc96d0c90fd2a45bbc2a524f3",
+            "lines": "148-151,4491-4507,7800,7882-7905,7910-7994,7996-8055,8073-8075,8308-8347"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/backend_client.rs",
+            "blob": "c57cc45faa86864ce31453c75cef1b03a23591d1",
+            "lines": "19937-19943,20227-20263,22272-22346"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/settings_dialog.rs",
+            "blob": "d18c55c44031ab8303c30805c6d3453d32a98392",
+            "lines": "1338-1357,1396-1408"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/settings_editor_section.rs",
+            "blob": "2f55668e6b935a0b3ca02687d445c47c639fcd4e",
+            "lines": "101-105,951-958"
+          },
+          {
+            "path": "src/backend/handshake_core/src/api/atelier_ckc_ops.rs",
+            "blob": "7100383149cbf995c3f9cd9d33e9cc6193daa1ef",
+            "lines": "112-118,252,836-965"
+          },
+          {
+            "path": "src/backend/handshake_core/src/api/authority.rs",
+            "blob": "fc0f3968c2f4e653ef9625026321d8a86fc3bf3d",
+            "lines": "2257-2269"
+          },
+          {
+            "path": "src/backend/handshake_core/src/atelier/settings.rs",
+            "blob": "d68b03a97503a16cec6189ac294e803c0a772964",
+            "lines": "140-166,758-759,885-960,1108-1175"
+          },
+          {
+            "path": "src/backend/handshake_core/src/storage/surreal/schema.surql",
+            "blob": "c6029b29440d7ecd3f741c96d4c1532286709d83",
+            "lines": "1767-1786,9826-9829"
+          },
+          {
+            "path": "src/backend/handshake_core/tests/atelier_settings_preference_tests.rs",
+            "blob": "1577b13154f1a21cdb053be4bfc6a91b1e1fc89d",
+            "lines": "34-101,147-177,283,354-381"
+          },
+          {
+            "path": "src/backend/handshake_core/tests/atelier_model_ops_api_tests.rs",
+            "blob": "a4cb01036d0ae9873c79d5cbca3930bb6863fe68",
+            "lines": "123-153,213-249"
+          },
+          {
+            "path": "src/frontend/handshake_shell/shell/src/authority.rs",
+            "blob": "69d9ecd5b804545d81647b57abbab9e71ca8e30d",
+            "lines": "18-28,120-131"
+          }
+        ]
+      }
+    },
+    "disposition": "Preserve all original five acceptance criteria, historical proof and verdicts, the Surreal reopen, role and source permissions, routing and proof ownership. Current authentic persistence, panel and Vulkan proof remain open. No product, governance or runtime action is authorized by this source record.",
+    "revision": {
+      "previous_artifact": "MT-197/ckc-mt042-vulkan-proof-binding-20261201-02/proposed-root-object.json",
+      "previous_sha256": "ad82271c91cea233f329d277e45b2bdae6dc9f266e42c5d80dc5bb25e6907eb7",
+      "reread_kernel_commit": "df204ae62a99e262a1337ac364ec4ec2bd1b4bac",
+      "scope": "Pin the registered CKC preference save loop and the direct MT-200 AC200-6 input."
+    }
   }
 }
