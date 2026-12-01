@@ -2274,5 +2274,38 @@
       "gates": "Require the exact foreground HWND and PID in top-level Z-order before considering message-only windows. Active and focus retain independent attribution and can be children outside the top-level walk. Bound the exact observer station and input desktop, private non-input check, window paths, clipboard sequence and last-input tick. Preserve failed or uncertain desktop references and raw native evidence locally. Leave mandatory ABI-only caret fields uninspected and unexported."
     },
     "reach": "Metadata-only reader with exact injected Win32-shaped exports. A physical sampler, actual console query handle binding, owned Job attribution, admitted monotonic cadence and bounded supervision remain caller and runtime proofs. No Windows call, operator data contents, product edit, Cargo, slot action, or mounted Notes verdict."
+  },
+  "mounted_notes_acl_probe_owned_console_open_static_review_20261201": {
+    "status": "MT099_ACL_PROBE_OWNED_CONSOLE_OPEN_DRAFT_STATIC_ACCEPTED",
+    "basis": [
+      "#/mounted_notes_acl_probe_passive_natural_driver_static_review_20261201",
+      "#/mounted_notes_acl_probe_passive_native_sampling_static_review_20261201",
+      "#/mounted_notes_acl_probe_native_held_resource_provider_static_review_20261201"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "rejected_draft": {
+      "root": "MT-099/acl-signaled-job-membership-owned-console-open-draft-01",
+      "source_sha256": "6be8252bdb53aa0dba3e5a527c5df3fb44aa0c914d1d22d1035fec0e18882ef8",
+      "tests_sha256": "c1c99649b17ee5469eefc87a38823650ac835ce9c7b5a1803add3a2b8111232d",
+      "contract_sha256": "f330d1eaad38d0a30eca4401945112ec758fa5050c02a5697687df8be08706ae",
+      "ruling": "A latest snapshot with lifetime total one and a new active console omitted the already-counted original. Frozen draft 01 dispatched the fake open before discovering that impossible census in the later driver proof."
+    },
+    "accepted_draft": {
+      "root": "MT-099/acl-signaled-job-membership-owned-console-open-draft-02",
+      "source_sha256": "acbece83bb130ff0849153a716bfbe883ce16c260ce9bc9ee0a1c94c679e647a",
+      "tests_sha256": "7b0db15fe1a05292f7e7bb188135b446f2ebb5d583a841053c3e443ebe0c540b",
+      "contract_sha256": "be704088dc625fa6481e53e10b82d18b72611a71cd48cd3365b7ac85368c872f"
+    },
+    "validation": {
+      "coder": "/root/notes_evidence_verifier",
+      "independent_adversary": "/root/notes_acl_receipt_adversary",
+      "command": "python -B -E -s -S -m unittest -q test_acl_signaled_job_membership_owned_console_open",
+      "independent_inert_passed": 14,
+      "orchestrator_inert_passed": 14,
+      "inert_failed": 0,
+      "cold_import_ctypes_and_subprocess_unloaded": true,
+      "gates": "One noninheritable query-limited and synchronize reference from the latest complete same-Job roster. Require exact lifetime accounting of original plus the union of retained console PIDs and present nonroot PIDs before opening. Preserve raw null, alias and uncertain outcomes in local custody. Stop before image or generation metadata unless the accepted provider first proves live membership in the exact Job. Retain the same qualifying handle through natural terminal observation."
+    },
+    "reach": "Static injected open and frozen provider/driver composition. The native caller still owns authenticated admission and physical passive input sources, exact latest roster and reservations, the pinned console image, PID-race custody and bounded supervision. Actual Windows Job membership, host-authorized slot release, runtime and mounted Notes remain open. No native calls, forced process action, product edit, Cargo or slot change."
   }
 }
