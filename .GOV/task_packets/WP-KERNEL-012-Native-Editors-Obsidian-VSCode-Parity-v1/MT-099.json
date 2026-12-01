@@ -2240,5 +2240,39 @@
     },
     "external_requirements": "Only the accepted passive driver supplies natural-exit sequencing. The native caller must pin actual source and admission, supply physically trusted parent and original custody, include all currently retained handles in the live reservation set, supply independently reviewed held-handle privacy policy and actual native readbacks, and preserve externally supervised custody on all outcomes.",
     "reach": "Static injected ABI and exact frozen driver/provider composition. Physical parent provenance, real privacy policy evaluation, native passive sampling, bounded supervision, runtime admission, host-authorized slot release, and actual mounted Notes remain open. No native calls, ACL or content reads, product change, Cargo or slot action."
+  },
+  "mounted_notes_acl_probe_passive_native_sampling_static_review_20261201": {
+    "status": "MT099_ACL_PROBE_PASSIVE_NATIVE_SAMPLING_DRAFT_STATIC_ACCEPTED",
+    "basis": [
+      "#/mounted_notes_acl_probe_passive_quiet_driver_source_basis_20261201",
+      "#/mounted_notes_acl_probe_passive_natural_driver_static_review_20261201"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "rejected_draft": {
+      "root": "MT-099/acl-signaled-job-membership-passive-native-sampling-draft-01",
+      "source_sha256": "69bd458338e311ec8b5c658836b148b1c1560be3fb4a1738346c1505ef5d8da1",
+      "tests_sha256": "a28ec76253fd359dfe9c1e8cd453ba54c76d18013afe3b05960d605be53337cf",
+      "contract_sha256": "8fcc6db5f4bf76be5eeaa906ee666b4e8eaeb06f8d1b327b473718849dc45927",
+      "ruling": "A stable independently attributed foreground HWND could be absent from an otherwise well-typed and even empty top-level walk, yet the sampler emitted a Passive row."
+    },
+    "accepted_draft": {
+      "root": "MT-099/acl-signaled-job-membership-passive-native-sampling-draft-02",
+      "source_sha256": "7a718f99c80f9da854a4eb576a0bab6276881017fbf6e04ed48b396e2e4b1429",
+      "tests_sha256": "6545af139e535dbf9a6a9f7d4bb3b603cd067ab818716159de40ce8f98187adf",
+      "contract_sha256": "744bff50423ef8e75c47f211466876379efd9a98b41248f180de163b8f82854e"
+    },
+    "validation": {
+      "coder": "/root/notes_evidence_verifier",
+      "independent_adversary": "/root/notes_acl_receipt_adversary",
+      "command": "python -B -E -s -S -m unittest -q test_acl_signaled_job_membership_passive_native_sampling",
+      "independent_inert_passed": 16,
+      "orchestrator_inert_passed": 16,
+      "inert_failed": 0,
+      "cold_import_ctypes_and_subprocess_unloaded": true,
+      "historical_p8a_foreground_z_order_join_verified_rows": 7,
+      "historical_p8a_samples_sha256": "f1f7fe5765a641dac9e1e3f39310a6dc9e207f6e8357e9ecf8587cad0a0a5c41",
+      "gates": "Require the exact foreground HWND and PID in top-level Z-order before considering message-only windows. Active and focus retain independent attribution and can be children outside the top-level walk. Bound the exact observer station and input desktop, private non-input check, window paths, clipboard sequence and last-input tick. Preserve failed or uncertain desktop references and raw native evidence locally. Leave mandatory ABI-only caret fields uninspected and unexported."
+    },
+    "reach": "Metadata-only reader with exact injected Win32-shaped exports. A physical sampler, actual console query handle binding, owned Job attribution, admitted monotonic cadence and bounded supervision remain caller and runtime proofs. No Windows call, operator data contents, product edit, Cargo, slot action, or mounted Notes verdict."
   }
 }
