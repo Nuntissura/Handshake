@@ -1870,5 +1870,63 @@
       "meaning": "Static flattening overlap. Mounted composed-tree behavior remains open."
     },
     "disposition": "Reuse this static baseline for AC215-7 without another census until input changes. The host policy adoption, composed-tree duplicate handling and AccessKit identity require the published KG-04 asset contract and independent host proof."
+  },
+  "s8_palmistry_uuid_bounded_standalone_source_decision_20261201": {
+    "status": "BOUNDED_CANONICAL_SOURCE_ROUTE_SELECTED_FROZEN_SCOPE_REVIEWED",
+    "basis": [
+      "#/execution/module_maintenance",
+      "#/operator_decision_20261127_palmistry_launcher",
+      "#/s8a_implementation_20261127",
+      "MT-212.json#/execution/ownership",
+      "CX-VAL-002",
+      "CX-MODULE-LIFECYCLE-002",
+      "HBR-MODULE-LIFECYCLE-007"
+    ],
+    "operator_authority": "Standing Operator instruction to resolve failures with the team and granted waivers to keep working and finish each MT.",
+    "evidence": {
+      "held_lock_only_proposal": {
+        "path": "MT-212/composition-palmistry-lock-baseline.proposed.json",
+        "sha256": "bc8631182c08702b0198d15e208666f949ccd30667e41edd2492736ebd4f0ba5"
+      },
+      "source_option_review": {
+        "path": "MT-215/palmistry-uuid-bounded-source-remediation.proposed.json",
+        "sha256": "24be33421134de80ae653be479329e073d6a162c79409d5e530447a5184d9737"
+      },
+      "frozen_inputs": {
+        "path": "MT-215/palmistry-uuid-bounded-source-prep-01/frozen-probe-inputs.json",
+        "sha256": "049fe1841e3f1b65a593c9746d548a4b17165513e4edcf12b4b5ce022d1a34fa"
+      },
+      "patch": {
+        "path": "MT-215/palmistry-uuid-bounded-source-prep-01/palmistry-uuid-bounded.manifest.patch",
+        "sha256": "9eede64b0670540c4abe63697916bd10b7ec3f1c256cf8ad9cd99d75084bdfcc"
+      },
+      "postimage": {
+        "path": "MT-215/palmistry-uuid-bounded-source-prep-01/palmistry-launch-Cargo.toml.expected",
+        "sha256": "bb9b47f168ae8201a0d2fe2fa20f769f8d5be40953b317607e677ca0af47be29"
+      },
+      "cargo_resolver_rule": "https://doc.rust-lang.org/cargo/reference/resolver.html#semver-compatibility"
+    },
+    "failure": "Composition retains the real Core dev edge, which imports immutable member enrollment Git revision 74d130af75b2735351005d240dc7f793f2433961 with exact crates.io UUID 1.24.1. The published Native Palmistry path introduces an exact same-source UUID 1.23.3. Cargo cannot unify them in this workspace.",
+    "choice": "The existing S8 lock-parity decision remains enforced at the exact production and canonical standalone locks. The launcher manifest can express UUID compatibility from 1.23.3 through 1.24.1 with v4 unchanged. Only composition selects 1.24.1. The six-file exact repin would change current production UUID resolution.",
+    "scope": {
+      "stage": "standalone_source",
+      "owner": "MT-215",
+      "named_source_writer": "/root/gui_s1_adoption_scope",
+      "only_product_write_path": "src/frontend/handshake_host_ports/palmistry_launch/Cargo.toml",
+      "later_distinct_adopter": "MT-212",
+      "later_adoption_path": "src/frontend/handshake_native_composition_tests/Cargo.lock"
+    },
+    "independent_review": {
+      "checker": "/root/gui_palmistry_lock_checker",
+      "exact_source_and_revised_probe": "ACCEPT",
+      "coverage": "Exact preimage and postimage, sole parsed dependency change and v4 preserved, correct product manifest paths, nonspawning positive and exact malformed-session plus distinct equal-ID checks, existing seed accepted as resolution preference."
+    },
+    "next_admissible_action": "After the owning backend snapshot is retired, rebind exact direct product predecessor, clean path pins, and writer before applying the frozen source patch. Bind separate focused locked source build and quiet prebuilt proof admissions. Publish and independently reread the source before MT-212 changes the composition lock.",
+    "proof_floors": [
+      "Keep the three production/owner lock bytes on UUID 1.23.3. Qualify 1.24.1 in the isolated owning API proof with exactly one UUID and unchanged reachable package identities outside explained changes.",
+      "Verify actual typed same-host UUID and nonspawning signed argv behavior, including the precise parser rejection. Keep the fixture within owned proof artifacts.",
+      "Keep old shell and Native runtime verdicts on their exact original binaries until affected input requalification. MT-216 standalone and held watcher require path-pin comparison before reuse."
+    ],
+    "disposition": "Source design recorded only. No product mutation, Cargo launch, runtime admission, or MT status change from this record."
   }
 }
