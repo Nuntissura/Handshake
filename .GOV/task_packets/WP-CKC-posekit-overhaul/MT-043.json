@@ -422,5 +422,39 @@
     "response_contract": "Retain the typed media reader and existing Atelier error mapping. Missing visible row and recognized missing payload produce fixed not-found, stored Validation becomes bad-request, Store errors use the existing mapper and integrity mismatch or unsupported single-file payload failure is internal. Success serves only the verified complete bytes, with catalog MIME or existing octet-stream fallback, byte length, existing ETag, artifact ref and lowercase SHA-256 headers, private immutable policy. Do not add success headers on errors or expose product data in error responses.",
     "proof_boundary": "No test-file mutation is part of this draft. Later proof needs the real adopted aggregate router with embedded SurrealDB, issued owner and foreign sessions, exact owner bytes/headers, existing denial for missing authority, equivalent foreign and missing lookup responses without success metadata, and exact owner-visible missing/invalid/integrity errors. The preselected-source tab entry, authenticated PNG proof and genuine Vulkan viewports remain independently required.",
     "disposition": "One off-tree source draft and static checks. Original worktree permissions, frozen product candidate and existing build-slot custody stay fixed. No source handover, checkout mutation, application, build, native runtime or gate change."
+  },
+  "adopted_source_image_route_artifact_static_review_20261201": {
+    "status": "CKC_MT043_ADOPTED_SOURCE_IMAGE_ROUTE_ARTIFACT_STATICALLY_ACCEPTED",
+    "basis": [
+      "#/adopted_source_image_route_artifact_scope_20261201",
+      "#/vulkan_toolkit_precedence_and_proof_binding_20261201"
+    ],
+    "scope_publication": "f20b89c51cbf9e2a8f0d1fe0dcdc78cfd594071e",
+    "candidate": {
+      "product_commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "product_tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "artifacts": {
+      "root": "Handshake_Artifacts/WP-KERNEL-012/MT-197/ckc-mt043-adopted-source-image-route-draft-01",
+      "source-image-route.patch": {
+        "bytes": 3835,
+        "sha256": "de4f31e23e29e345fd5526cd6dab560638e898f5760cc109aa497c4345d57b78"
+      },
+      "source-pin-review.json": {
+        "bytes": 4774,
+        "sha256": "b1db7bc74d6c2b426345787e676d181aaacf0d61adecb7d5384c4872ffe271a4"
+      },
+      "route_postimage": {
+        "bytes": 55776,
+        "git_blob": "220eca3d3d8c58c0d625daf9ecb632b356f8ba1e",
+        "sha256": "08596622da01911e0a75f2ed72ad00ace5280f76822eacdc13afb1aac7e39710"
+      }
+    },
+    "review": {
+      "writer": "/root/ckc_source_image_route_draft",
+      "independent": "/root/settings_draft_recheck",
+      "verification": "All five current source pins, exact four hunk contexts, one-path postimage and unchanged product index. Strict Git applicability check exited 0. The draft mounts the UUID GET under the existing authenticated layer, verifies fs.read and executes the canonical owner-visible-catalog-first byte reader under the authenticated account. Success headers are constructed only after a verified payload."
+    },
+    "remaining": "Actual source custody and publication, compile, real merged-router proof on embedded SurrealDB with issued owner and foreign sessions, exact success and failure outcomes, preselected tab entry, authenticated exported PNG and mounted direct-Vulkan proofs remain open. No source was applied and no native request, test, build or slot action was performed."
   }
 }
