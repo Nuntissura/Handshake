@@ -2312,5 +2312,58 @@
       "shutdown_edge_cannot_split_layout_publication_or_deliver_after_detach"
     ],
     "disposition": "Artifact-only patch designated under standing Operator waivers. Do not edit the registered product worktree or consume any build/runtime slot for this draft. No standalone validation, moved-lines proof, Native/Vulkan integration or MT verdict."
+  },
+  "s2_layout_load_ownership_host_state_draft_static_review_20261201": {
+    "status": "MT218_S2_LAYOUT_LOAD_OWNERSHIP_DRAFT_STATICALLY_ACCEPTED",
+    "basis": [
+      "#/s2_layout_load_ownership_host_state_source_draft_scope_20261201",
+      "#/execution/implementation_steps/1"
+    ],
+    "candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "source_scope_commit": "a26da62e427519a2eb9920edbd0213de75853f9c",
+    "patch": {
+      "path": "MT-218/s2-layout-load-ownership-draft-01/layout-load-ownership.patch",
+      "sha256": "6fb7c7e4bc25224e03de75a1d7b3008688b0965b800da490287a08f600368681",
+      "paths": 4
+    },
+    "input_and_afterimage_review": {
+      "path": "MT-218/s2-layout-load-ownership-draft-01/source-pin-review.json",
+      "sha256": "7a2f20cc552b202dbea3d7f995332299eace45c8cd06cc35403188ed8a939691"
+    },
+    "action_owner": "/root/gui_s1_adoption_scope",
+    "independent_adversarial_reviewer": "/root/vulkan_layout_adversarial",
+    "observed_static": {
+      "strict_git_apply_check_exit": 0,
+      "preimage_and_afterimage_hash_readback": true,
+      "dependency_free_workspace_member": true,
+      "rustfmt_command": [
+        "rustfmt.exe",
+        "--check",
+        "--edition",
+        "2021",
+        "--config",
+        "skip_children=true",
+        "<exact Rust postimage>"
+      ],
+      "rustfmt_sha256": "84abd1fa0d8e9e0dd4c2bce3544e650b4137ee87ec8179e8e16dbb974af11db0",
+      "rustfmt_exit": 0,
+      "rustfmt_input_sha256": "058696168bfc0bcbec2257131b9be2877a8d08a4a78ca95c0e5e75825390ee5c",
+      "rustfmt_input_retained": true
+    },
+    "implementation": "The dependency-free draft preserves the existing nonblocking SeqCst claim and project stamp order, wrapping generation identity including zero, retire-before-clear order, stale exclusion, and current owner clearing even when host shutdown suppresses publication.",
+    "standalone_cases": {
+      "prepared": 4,
+      "executed": 0
+    },
+    "adoption_requirements": [
+      "Tie each worker token to its originating shared ownership instance.",
+      "Keep the claim callback synchronous and frame-owned.",
+      "Keep completion, shutdown check, delivery and the single wake within the same host publication gate.",
+      "Retain the actual host replacement/reset/shutdown race proofs, Native file custody and S2 save/reconciliation work."
+    ],
+    "disposition": "Artifact only. Build and focused standalone tests remain due before canonical source publication. Native/Vulkan adoption and moved-line evidence are separate. The exact product checkout and build slot remain reserved for the previous evidence."
   }
 }
