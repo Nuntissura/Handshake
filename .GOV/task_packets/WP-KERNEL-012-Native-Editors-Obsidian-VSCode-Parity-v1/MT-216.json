@@ -1512,5 +1512,153 @@
       }
     ],
     "limit": "The original bounded wrapper result remains INCOMPLETE. The later exact helper and Job retirement were proved separately and the original wrapper released the exact marker after drain. No runtime tests ran during the link."
+  },
+  "s1_document_state_exact_private_prebuilt_three_case_replay_admission": {
+    "status": "AUTHORIZED_STANDALONE_PRIVATE_PREBUILT_REPLAY",
+    "launcher_sha256": "3f560d65b6002eb3c6e8de0345c547ef8b186f6c7093249f610017eb25de27ef",
+    "phase": "MT-216/gui-release-check/standalone-private-replay-01",
+    "slot_owner_prefix": "mt216-standalone-private-replay-01",
+    "unique_wait_file": ".build-slot-wait-mt216-standalone-private-replay-01",
+    "candidate": {
+      "commit": "a4144026f5661ac5b2b3bb5382e3a48318e33f29",
+      "tree": "849f22006828859c0656db877cd08b59f3d6ea6a"
+    },
+    "source_snapshot": {
+      "commit": "a4144026f5661ac5b2b3bb5382e3a48318e33f29",
+      "tree": "849f22006828859c0656db877cd08b59f3d6ea6a"
+    },
+    "source_sha256_physical": {
+      "src/frontend/handshake_code_editor/Cargo.toml": "86efda1ab236775bdf3e4bfcb8b87dd83419047cd38768aedd3b2774633facc4",
+      "src/frontend/handshake_code_editor/document_state/Cargo.toml": "629fcc9b63e0d6f4bf47d44ed787df55bc3176ef1cad545bd6f34769680d81d1",
+      "src/frontend/handshake_code_editor/document_state/src/lib.rs": "5f1759d6f4a5dfe6ba107ef5431977b58f5e9395cfebec7755b693d62772ccb3",
+      "src/frontend/handshake_code_editor/Cargo.lock": "fc5c33e81b865de99c54968870f273d8b731cd460156b52dba07d1da74cdccb7"
+    },
+    "image": {
+      "path": "MT-214/gui-agent/target/debug/deps/document_state-69389609e2c6d7a2.exe",
+      "sha256": "dff284d29bc5fd30dd94a57dda1df52adc1d14b5567ae59c3ec1d7276dcbb3aa",
+      "size_bytes": 749056,
+      "mtime_ns": 1796084058393420600,
+      "case_offsets": {
+        "tests::snapshot_keeps_text_from_before_later_edits": 546992,
+        "tests::completed_save_keeps_the_captured_revision": 546552,
+        "tests::poisoned_lock_recovers_the_retained_buffer": 546784
+      }
+    },
+    "argv": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\deps\\document_state-69389609e2c6d7a2.exe",
+      "--test-threads=1"
+    ],
+    "cases": [
+      "tests::snapshot_keeps_text_from_before_later_edits",
+      "tests::completed_save_keeps_the_captured_revision",
+      "tests::poisoned_lock_recovers_the_retained_buffer"
+    ],
+    "runtime_cases": 3,
+    "cargo_builds": 0,
+    "environment": {
+      "SYSTEMROOT": "C:\\Windows",
+      "SYSTEMDRIVE": "C:",
+      "PROGRAMFILES": "C:\\Program Files",
+      "PROGRAMFILES(X86)": "C:\\Program Files (x86)",
+      "PROGRAMDATA": "C:\\ProgramData",
+      "PROGRAMW6432": "C:\\Program Files",
+      "PATH": "C:\\Windows\\System32;C:\\Windows",
+      "TMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-216\\gui-release-check\\standalone-private-replay-01\\t",
+      "TEMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-216\\gui-release-check\\standalone-private-replay-01\\t",
+      "LOCALAPPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-216\\gui-release-check\\standalone-private-replay-01\\profile\\local",
+      "APPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-216\\gui-release-check\\standalone-private-replay-01\\profile\\roaming"
+    },
+    "compile_release_proof": {
+      "link": {
+        "key": "s1_document_state_exact_x64_binary_link_witness_v2",
+        "receipt": {
+          "path": "MT-216/gui-release-check/standalone-binary-link-02/orchestrator-s1-exact-x64-link-witness.json",
+          "sha256": "03aaac6524bb67bb68df9e660cccdc13cc9e7d8713187b43fb0f0e8259ff39f6"
+        },
+        "fields": {
+          "commit": [
+            "commit"
+          ],
+          "tree": [
+            "tree"
+          ],
+          "image_sha256": [
+            "image_sha256"
+          ],
+          "cargo_exit": [
+            "cargo_exit"
+          ],
+          "linked_test_executables": [
+            "linked_test_executables"
+          ],
+          "runtime_cases": [
+            "runtime_cases"
+          ]
+        }
+      },
+      "retirement": {
+        "key": "s1_document_state_exact_x64_binary_link_natural_retirement_v2",
+        "receipt": {
+          "path": "MT-216/gui-release-check/standalone-binary-link-02/orchestrator-s1-exact-link-natural-retirement.json",
+          "sha256": "76544ff62070627844c4983bf97eece0246edd57b5276d40ad4f81f098778d06"
+        },
+        "fields": {
+          "commit": [
+            "commit"
+          ],
+          "tree": [
+            "tree"
+          ],
+          "image_sha256": [
+            "image_sha256"
+          ],
+          "natural_retirement": [
+            "natural_retirement"
+          ],
+          "owned_processes_remaining": [
+            "owned_processes_remaining"
+          ],
+          "slot_released": [
+            "slot_released"
+          ]
+        }
+      }
+    },
+    "prepared_from_governance_tip": "b053fab3164bc4d07ebbe40083787c1d6dbf39ca",
+    "prepared_product_ref": "refs/heads/feat/WP-KERNEL-012",
+    "prepared_product_porcelain": [
+      "?? .gameplan-active"
+    ],
+    "prepared_quiet_boundary_observation": {
+      "observed_utc": "2026-12-01T00:31:33.4458893Z",
+      "slot_absent": true,
+      "waiters": [],
+      "process_name_filter": [
+        "cargo.exe",
+        "cargo-nextest.exe",
+        "rustc.exe",
+        "link.exe",
+        "lld-link.exe",
+        "rust-lld.exe",
+        "clang.exe",
+        "clang-cl.exe",
+        "cl.exe",
+        "lib.exe",
+        "rc.exe",
+        "cvtres.exe",
+        "nmake.exe",
+        "msbuild.exe",
+        "vctip.exe",
+        "mspdbsrv.exe",
+        "document_state-69389609e2c6d7a2.exe",
+        "handshake_core-6548016359010512.exe"
+      ],
+      "named_processes": [],
+      "prior_helper_pid_37568_present": false,
+      "free_bytes": 59542822912,
+      "conhost_sha256": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239",
+      "conhost_path": "C:\\Windows\\System32\\conhost.exe"
+    },
+    "execution_boundary": "One original held AMD64 PE32+ test process, no copy, default capture, no GPU/Cargo/application child. An observed System32 conhost must match the pinned identity. Exact 3 passed/0 failed/0 ignored/0 measured/0 filtered and same-handle exit 0. No success without owned EOF, empty Job, quiet desktop and natural retirement. Physical x64 remains unproved."
   }
 }
