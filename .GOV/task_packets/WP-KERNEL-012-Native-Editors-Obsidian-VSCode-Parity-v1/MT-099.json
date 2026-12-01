@@ -1711,5 +1711,49 @@
       "Natural Core and fixture child retirement with a separate exact proof allowance for the real shutdown tail. Preserve the existing quiet private desktop/Job proof and distinguish fresh editor reopen from a Core process restart."
     ],
     "disposition": "Frozen source design for two ordered artifact-only drafts. Product application requires an independently reviewed frozen patch and fresh exact ownership for each slice. Keep the retained shared slot and exact Row 8 candidate. No source mutation, Cargo launch, runtime admission or MT status change."
+  },
+  "mounted_notes_core_and_native_patch_static_review_20261201": {
+    "status": "TWO_EXACT_MOUNTED_NOTES_DRAFTS_STATICALLY_ACCEPTED_APPLICATION_AND_RUNTIME_PENDING",
+    "basis": [
+      "#/mounted_notes_proof_optional_startup_and_natural_custody_source_design_20261201",
+      "MT-172.json#/r172_21_row8_phase05_helper_exit_verified_slot_retained_by_host_policy"
+    ],
+    "candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "source_artifacts": [
+      {
+        "owner": "MT-172",
+        "writer": "/root/mounted_notes_core_draft",
+        "patch": {
+          "path": "MT-099/mounted-notes-core-profile-draft-03/core-mounted-notes-proof.patch",
+          "sha256": "5218e2cfba545f3206f8e645d179bc92d61da7adc066ec94b6ae3ab4b61eeab6"
+        },
+        "source_pins_and_checks": {
+          "path": "MT-099/mounted-notes-core-profile-draft-03/source-pin-review.json",
+          "sha256": "ec4cf53b17923923aca8321276b14be006ad7c0e288efff2f6b5eb767263a83c"
+        },
+        "affected_paths": 5,
+        "independent_accept": "Exact feature-only branch keeps ordinary startup and signal selection. Proof polls Core terminal first, requires EOF on the typed owned pipe while the retained Core owner is not yet settled, and requests existing graceful shutdown in the same LocalSet turn."
+      },
+      {
+        "owner": "MT-099",
+        "writer": "/root/gui_s1_adoption_scope",
+        "patch": {
+          "path": "MT-099/mounted-notes-native-fixture-draft-02/mounted-notes-native-fixture.patch",
+          "sha256": "77a02ad0499c7a758722755d719b9aca05855bff3f95c1a5d3ff3324cd43789f"
+        },
+        "source_pins_and_checks": {
+          "path": "MT-099/mounted-notes-native-fixture-draft-02/source-pin-review.json",
+          "sha256": "770835a7e083c84447a2bd65812de9c3ffd1e983ff50917e3a816d71c3e27ef2"
+        },
+        "affected_paths": 2,
+        "independent_accept": "Exact named test only. Named startup validates the original pending Core and monotonic deadline. Named teardown accepts the captured original Child status within the bound, preserves owned Job/evidence on timeout, and retains the original Legacy helpers. Fresh MT-032 shared helper custody is required before application."
+      }
+    ],
+    "independent_reviewer": "/root/mounted_notes_custody_checker",
+    "runtime_case": "managed_surrealdb_mounted_notes_edit_save_reopen",
+    "disposition": "Artifact-only static checkpoints. Apply and qualify the ordered slices after the frozen backend candidate and shared slot can be released under host authority. Require focused compiler proof, actual mounted SurrealDB/auth/EventLedger document proof, and natural cleanup before current acceptance. Existing lifecycle unchanged."
   }
 }
