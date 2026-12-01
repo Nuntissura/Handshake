@@ -1860,5 +1860,57 @@
     "route_for_separate_source_review": "Review a proof-only owner-held Child receipt in the two real spawning sites rather than assuming live polling can catch every transient process. Preserve pinned actual System32 identity, quiet command invocation and original ACL behavior, and observe original process identity, Job membership, birth and natural exit before releasing each Child. Reconcile the union with independent Job accounting, avoiding duplicate identities and preserving unmodified Core/test same-handle evidence.",
     "owner_boundary": "The Stage binding path sits outside the admitted MT-099/MT-172 source drafts and has shared historical and active ownership records including MT-212. The fixture helper needs its previously specified fresh MT-032 handoff. Bind both exact owners and any write grant before patch authoring/application, then separately review changed evidence format and a quiet no-force producer.",
     "disposition": "Exact historical deficiency and next ownership recorded. No exit outcome upgraded, no source modification, no lifecycle replacement, no runtime admission, no slot action."
+  },
+  "mounted_notes_acl_signaled_job_membership_probe_draft_scope_20261201": {
+    "status": "MT099_EXACT_ACL_JOB_MEMBERSHIP_PLATFORM_PROBE_DRAFT_SCOPED",
+    "basis": [
+      "#/mounted_notes_transient_acl_producer_gap_20261201",
+      "#/mounted_notes_readonly_exact_case_evidence_verifier_static_review_20261201",
+      "MT-214.json#/s7_p8a_signed_adapter_private_runtime_pass_20261130"
+    ],
+    "product_candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "owner": "/root/notes_evidence_verifier",
+    "independent": {
+      "source_authority": "/root/notes_stage_owner",
+      "platform_adversarial": "/root/notes_acl_receipt_adversary"
+    },
+    "issue": "No reviewed record demonstrates IsProcessInJob on a naturally signaled, already exited helper using the held exact Job handle. The accepted P8a observer proves live member binding and same-handle exit separately. The historical Notes polling missed at least three ACL children.",
+    "needed_outcome": "Resolve whether the native ARM64 System32 helper can be independently identified as an exact Job member after natural exit through a retained read-only duplicate; future cross-process transfer and full Notes proof remain distinct.",
+    "draft_inputs": {
+      "reference_observer": {
+        "path": "MT-214/eval-agent/p8a-private-01/run_p8a_private.py",
+        "sha256": "98d93d668e57535478dc4d4779026ca405439eafe9cb3c9a68b968e450e0bc11",
+        "scope": "Reuse only inspected quiet-launch and exact-handle primitives. No previous full runner, approval, launch or force path is inherited."
+      },
+      "query_image": {
+        "path": "C:\\Windows\\System32\\icacls.exe",
+        "sha256": "ed60680781464a5ede825b118ff76a85d05a0c5148c0101ffd6b34f1f0e1c7f9",
+        "machine": "0xaa64",
+        "format": "PE32+",
+        "bytes": 44544
+      },
+      "optional_console_image": {
+        "path": "C:\\Windows\\System32\\conhost.exe",
+        "sha256": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239",
+        "machine": "0xaa64",
+        "format": "PE32+",
+        "bytes": 1019904
+      },
+      "os_reference": "https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects"
+    },
+    "proposed_probe": {
+      "command_shape": [
+        "<pinned absolute System32 icacls.exe>",
+        "<absolute independently admitted owner-private dummy file under the new MT-099 phase>"
+      ],
+      "max_helpers": 1,
+      "acl_behavior": "Read-only DACL query with no ACL flag. Bind the input file identity before and after, discard command payload, and keep only the safe process/API result labels.",
+      "lifecycle": "Existing quiet private-desktop and zero-limit Job. Use exact original suspended process before one resume, bind PID/birth/image/file ID, real same-Job live membership, and natural signal/exit 0. Query post-signal membership on the original handle and non-inheritable 0x00101000 duplicate of the original taken after signal. Bind helper and document any actual same-Job pinned console. Observe live/terminal, quiet, empty Job and retired desktop separately.",
+      "result_discrimination": "Capture raw API success, output BOOL on success and GetLastError on failure. Separate a failed duplicate from a successful duplicate with membership FALSE or a failed membership API. A valid local finding can require abandoning post-exit inference. No retry, force, GPU, AUTH, Stage file, permission change, Cargo or unrelated launch is admitted by this record."
+    },
+    "boundaries": "This is an isolated source artifact draft. Native app/Stage source custody, original Notes proof, product checkout, current slot owner and any host policy rejection stay unchanged. Actual launch requires separate published exact admission and a host-authorized slot release."
   }
 }
