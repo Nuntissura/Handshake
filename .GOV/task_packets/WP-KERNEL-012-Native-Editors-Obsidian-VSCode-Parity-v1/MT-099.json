@@ -2374,5 +2374,37 @@
       "gates": "One exact synthetic latest Job object from provider to console opener and a live reservation check at both open boundaries. Enforce original and console terminal evidence before held-parent reopen, typed privacy and descriptor release, signaled original/local duplicate query, exact empty Job and private desktop retirement. Preserve original and console custody on rejected aliases, and separately retain file and descriptor references after unresolved descriptor release."
     },
     "reach": "One test-only composition of frozen source artifacts and injected exports. The check establishes interface compatibility and failure custody under the five exact synthetic cases. The native caller still needs trusted physical parent and principal, held seed and image provenance, physical Windows exports and sampling, bounded supervision, exact published runtime admission and host-authorized slot release. No current-host post-signal membership or mounted Notes verdict, product edit, Cargo, slot change, real ACL read or native launch."
+  },
+  "mounted_notes_acl_probe_prebound_input_custody_static_review_20261201": {
+    "status": "MT099_ACL_PROBE_PREBOUND_INPUT_CUSTODY_DRAFT_STATIC_ACCEPTED",
+    "basis": [
+      "#/mounted_notes_acl_probe_inert_composition_static_review_20261201",
+      "#/mounted_notes_acl_probe_held_file_reopen_static_review_20261201",
+      "#/mounted_notes_acl_probe_held_file_privacy_readback_static_review_20261201",
+      "#/mounted_notes_acl_probe_native_acquisition_static_review_20261201"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "accepted_draft": {
+      "root": "MT-099/acl-signaled-job-membership-prebound-input-custody-draft-01",
+      "source": {
+        "bytes": 10410,
+        "sha256": "01f5950e170e5b949e46326541a4337476a18a3913f3d113374706aea82e92cc"
+      },
+      "tests": {
+        "bytes": 10880,
+        "sha256": "c075059b479e220e4cad28c6c27af2d94e87e7a1936261eb9856d1491b2447e0"
+      }
+    },
+    "validation": {
+      "coder": "/root/notes_evidence_verifier",
+      "independent_adversary": "/root/notes_acl_receipt_adversary",
+      "command": "python -B -E -s -S -m unittest -q test_acl_signaled_job_membership_prebound_input_custody",
+      "independent_inert_passed": 8,
+      "orchestrator_inert_passed": 8,
+      "inert_failed": 0,
+      "cold_import_ctypes_and_subprocess_unloaded": true,
+      "gates": "One literal prepared file open relative to an already trusted held parent, with exact read-only metadata and security-read rights. Retain the distinct returned handle before qualification, verify full image, parent and dummy identities, run frozen typed owner-private verification and require resolved descriptor release before producing HeldFiles. Exact assembled synthetic lifecycle uses that held dummy as original and independently opens a different handle after natural exit. Alias and uncertain raw native outcomes make no launch handoff and preserve local custody."
+    },
+    "reach": "Static injected initial input handoff and exact frozen synthetic lifecycle. Actual trusted parent to absolute command operand binding, prepared seed and authenticated principal, image provenance and physical stable identities, bounded native supervision, exact published runtime admission and host-authorized slot release remain external. No live file, ACL, native API or process action, product edit, Cargo or slot change."
   }
 }
