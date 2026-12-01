@@ -899,5 +899,65 @@
       "MT-212 Native source handover and the authorized manifest writer",
       "Host adoption, combined lock and Native runtime proof"
     ]
+  },
+  "s1_initial_load_eligibility_artifact_scope_20261201": {
+    "status": "MT217_S1_INITIAL_LOAD_ELIGIBILITY_ARTIFACT_DRAFT_SCOPED",
+    "basis": [
+      "#/execution/first_coding_slice",
+      "#/s1_widget_field_inventory_static_review_20261201",
+      "#/s1_standalone_source_draft_static_review_20261201"
+    ],
+    "candidate": {
+      "product_commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "product_tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "owner": {
+      "writer": "/root/rich_load_eligibility_draft",
+      "specialist": "/root/vulkan_activation_readback",
+      "independent_scope_reviewer": "/root/settings_draft_recheck"
+    },
+    "allowed_patch_paths": [
+      "src/frontend/handshake_rich_editor/document_state/src/lib.rs"
+    ],
+    "layered_preimage": {
+      "patch": "MT-217/s1-standalone-source-draft-01/standalone-source.patch",
+      "patch_sha256": "32d70ac4a1d7eba10106a8ed46803475de3c2d12467a76c8a91b2efe2daed7bd",
+      "lib_git_blob": "50b2e388418cf1272a95072307bd36bbc279333e",
+      "lib_sha256": "1cc04837c2a8ea72ad47df31cac043c6c81e2a56aed95bd34f7d96a66ef24dfe",
+      "lib_bytes": 4500,
+      "actual_product_lib": "ABSENT"
+    },
+    "source_anchors": [
+      {
+        "path": "src/frontend/handshake_native/src/rich_editor/document_owner.rs",
+        "blob": "2a370af797672cc0daa6ae7f92b9d9653dea0eaa",
+        "lines": "96-118,135-165,428-495"
+      },
+      {
+        "path": "src/frontend/handshake_native/src/editor_pane_factories.rs",
+        "blob": "b6c7abb32f5b8821f01276efc40260ea72b66c8b",
+        "lines": "859-889"
+      },
+      {
+        "path": "src/frontend/handshake_native/src/app.rs",
+        "blob": "8a80a6ed0eb4bfad080f07bb2e78290d5166b515",
+        "lines": "17217-17239"
+      },
+      {
+        "path": "src/frontend/handshake_native/tests/test_notes_end_to_end.rs",
+        "blob": "9bf2942102f4d7f75e0ef61416569e6d11def083",
+        "lines": "1312,1691,1766,1824,1885"
+      }
+    ],
+    "draft_scope": "In the existing DocumentSaveVersions off-tree value, extract only the read-only load eligibility decision after the Native owner, active context and request checks succeed under the existing lock. Use the existing saved-revision and known-server-version fields. Require the candidate version to meet both the current and observed floors before any other result. Return the existing-document case before considering unsaved edits. Reject an unsaved first load. The clean first-load result may initialize, while actual Initialized continues to mean successful Native installation. The draft must not store another loaded flag, revision, owner, token, history or document.",
+    "focused_cases_unrun": [
+      "Below current floor rejects independently of token floor",
+      "Below token floor rejects independently of current floor and takes precedence over loaded and dirty",
+      "Exact equal floors and clean first load may initialize, including zero",
+      "An already loaded eligible document with unsaved edits keeps existing document",
+      "An eligible first load with unsaved edits is rejected"
+    ],
+    "native_boundary": "Native still checks owner pointer, active context and request under its existing owner lock, holds all mutation authority, performs revision and generation checks, installs document/history, binds the managers, issues actual disposition and restores before-install state on failure. AlreadyLoaded may invoke the existing callback without replacing the document or recording the response version. Native load-failure eligibility uses the original distinct check. Keep view/pane identity and delayed load rejection, no-content startup, privacy, mounted Notes and existing S1 proof requirements.",
+    "disposition": "One off-tree layered prospective derivative and source checks only. The accepted parent remains unchanged. No Native handover, source application, Cargo manifest/lock change, build, runtime, slot action or MT verdict."
   }
 }
