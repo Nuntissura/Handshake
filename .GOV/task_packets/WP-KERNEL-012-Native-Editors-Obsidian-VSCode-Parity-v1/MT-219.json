@@ -731,5 +731,40 @@
     ],
     "next": "Prefer MT-185 publication first if viable. Ask for the human reviewer and exact approval with the generated diff in hand; no synthetic registry file.",
     "status_effect": "No lifecycle change or publication."
+  },
+  "genuine_deployment_dependency_readback_20261201": {
+    "status": "MT219_GENUINE_DEPLOYMENT_PREREQUISITE_RECHECKED",
+    "basis": [
+      "#/s1_published_inputs_20261128",
+      "MT-186.json#/normal_startup_coordination_correction_20261014",
+      "MT-186.json#/proof/native_compile_prerequisite",
+      "MT-186.json#/delegated_stage04_check1_diagnostic_result_20261014",
+      "MT-175.json#/proof/checks/0"
+    ],
+    "candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "current_source": "The ordinary Jobs route has genuine authenticated Workspace, current Operator, and live-session admission. The registry workflow uses the server-selected same-workspace source/configuration artifact IDs and a bound real local model. Publication checks the immutable server-side approval/export and exact hashes. These are source findings. No qualified runtime has established the actual deployment and admitted exact live authority tuple.",
+    "first_run": "The existing MT-186 Operator correction allows normal first-run Owner setup after the original compiler proof and distinct runtime admission. A historic installation or pre-existing signed-in session is unnecessary.",
+    "receipts": [
+      {
+        "path": "MT-174/kb-phase02/mt186-native-stage04-check01/compile-result.json",
+        "sha256": "11c95dbd267fb7aec338debbac2c6ce007c8573bd86dc365a78e87bc1b883c2c",
+        "observed": "Exit 0 for diagnostic invocation with appended --keep-going. Original exact command is unproven, runtime NOT_RUN."
+      },
+      {
+        "path": "MT-174/kb-phase02/mt186-native-stage04-check01/terminal-closure.json",
+        "sha256": "509e62ade58438b0e3ad6d6e0c95f331c4e7191725c65172b2c79d2df9b80218",
+        "observed": "DIAGNOSTIC_ONLY_ORIGINAL_SEVEN_ARGV_UNPROVEN."
+      },
+      {
+        "path": "MT-186/production-native-build-20261021-01/result-primary.json",
+        "sha256": "3ae01c579d99f93ba2af483cdb16375162d66ab8cbba3e3982b4a50863ccd7ad",
+        "observed": "Exit 0 for a different build invocation. runtime_launch NOT_RUN."
+      }
+    ],
+    "remaining": "MT-186 exact compiler and subsequent genuine deployment/authenticated runtime are open. MT-174 publication custody, named human review against an actual extracted draft hash, publication and independent reread are open. This record supplies no compile, runtime, custody, extraction, publication or slot admission.",
+    "independent": "/root/backend_checker"
   }
 }
