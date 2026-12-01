@@ -29587,5 +29587,41 @@
     },
     "bounds": "No new public seam, mutable production behavior, source application, build, live backend or authorization to mutate protected data. The test draft must preserve the branch pinned for Row8, all three R172-25 targets and R172-24 dependencies. This source draft is independent of every previous stopped action.",
     "proof_due": "Read-only applicability check and distinct source review for exact purpose and guard provenance. Actual same-storage current x64 build and admitted private runtime, exact unchanged domain rows and full scheduled integration proof remain open."
+  },
+  "r172_25_wrong_purpose_companion_static_review_20261201": {
+    "status": "R172_25_WRONG_PURPOSE_COMPANION_STATIC_DRAFT_REVIEWED",
+    "basis": [
+      "#/r172_25_wrong_purpose_companion_prospective_scope_20261201",
+      "#/r172_25_current_live_revocation_proof_boundary_20261201"
+    ],
+    "candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "first_draft": {
+      "path": "MT-172/r172-25-wrong-purpose-companion-draft-01/r172-25-wrong-purpose-companion.patch",
+      "bytes": 14787,
+      "sha256": "fc37e6ccb75b4f108d6fa98a10048a62513fd8cdde0e1da182bf4361206b3ed9",
+      "disposition": "Preserved. Independent review identified missing dedicated Model Lane coordination and Cloud Model Lane readiness schema initialization before fixture seeding."
+    },
+    "revised_draft": {
+      "path": "MT-172/r172-25-wrong-purpose-companion-draft-02/r172-25-wrong-purpose-companion.patch",
+      "bytes": 15341,
+      "sha256": "acccf0f4b22f3ebc5005dd6abfd902663d318175345f4411888f0eed06e20715",
+      "test": "swarm_orchestration::model_lane::revocation_purpose_tests::cloud_consent_revocation_requires_its_own_purpose_in_same_workspace_update"
+    },
+    "witnesses": [
+      "Fixture installs dedicated Model Lane and Cloud Model Lane schemas in production order. It seeds through the genuine authenticated Owner and owned Workspace paths.",
+      "An authenticated Update on the same Workspace supplies ProfileSessionWrite. The callback witnesses the actual protected SDK transaction, same storage, original resource authority and bound purpose before directly reaching CloudModelLaneStore::put_immutable with ConsentRevocation.",
+      "It requires TransactionAuthorityRequired from that writer and returns success from the denial-only callback so the original transaction controller commits. Fresh store-inspector reads cover both entire isolated canonical tables, decode consent and lane, and check each exact receipt foreign key and linked content. The full before/after comparison covers wrongly bound additional rows."
+    ],
+    "review": {
+      "author": "/root/notes_evidence_verifier",
+      "independent_reviewer": "/root/notes_acl_receipt_adversary",
+      "result": "SCOPED_STATIC_DRAFT_ACCEPTED",
+      "strict_read_only_applicability": "git apply --check --index --whitespace=error-all returned 0 for the frozen revision against the exact product checkout",
+      "original_preserved": true
+    },
+    "remaining": "The patch is off-tree and has not been applied, built or run. Source application, current Windows x64 authentication and SurrealDB execution, R172-24 dependency and all three existing R172-25 integration targets remain open. No build-slot action or stopped action was executed."
   }
 }
