@@ -1934,5 +1934,34 @@
     },
     "reach": "Static observer with injected calls and inert fixtures. No native bindings, CLI, process launch, product change, Windows API verdict, ACL payload access, or full mounted Notes proof.",
     "next_predicate": "An exact quiet runtime candidate requires a separately reviewed native wrapper, explicit admission and verified host-authorized slot release. Retained slot and prior exact rejection remain in force."
+  },
+  "mounted_notes_acl_signaled_job_membership_native_adapter_static_review_20261201": {
+    "status": "MT099_ACL_JOB_MEMBERSHIP_NATIVE_ADAPTER_DRAFT_STATIC_ACCEPTED",
+    "basis": [
+      "#/mounted_notes_acl_signaled_job_membership_probe_draft_scope_20261201",
+      "#/mounted_notes_acl_signaled_job_membership_probe_draft_static_review_20261201"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "rejected_draft": {
+      "root": "MT-099/acl-signaled-job-membership-native-adapter-draft-01",
+      "source_sha256": "7ef1e7d7dfa50bf48401435a53d9a8d0b4d9b2e291a4a0fa262cece75e96ecc2",
+      "ruling": "Static review rejected repeatable and reentrant observation, access after a failed duplicate close, and unsigned pseudo-handle admission. Orchestrator reproduced the failed-wait retry, post-close-failure wait and unsigned pseudo-handle acceptance with inert fakes."
+    },
+    "accepted_draft": {
+      "root": "MT-099/acl-signaled-job-membership-native-adapter-draft-02",
+      "source_sha256": "8a5d09c35b78148729030a2edf5a70789052fd8b4d95b90a103fa0dfcc8af5af",
+      "tests_sha256": "3fcf9dd0f1f92ba1235cd88772587b132647dd3f139eac690aa51bbbba56de50",
+      "contract_sha256": "b63aad6022f7928ced025e7ca875139c473a069d618c8584390aeea02c8b5a94"
+    },
+    "validation": {
+      "coder": "/root/notes_evidence_verifier",
+      "independent_adversary": "/root/notes_acl_receipt_adversary",
+      "independent_inert_passed": 25,
+      "orchestrator_inert_passed": 25,
+      "inert_failed": 0,
+      "cold_import_ctypes_unloaded": true,
+      "regression": "Stable thread-object ownership and a nonreentrant gate cover each raw call and its last-error read. Observation stages are consumed before dispatch. Invalid handles cannot enter custody. A close failure preserves the duplicate and consumes its observation and close paths. Future outer caller still owns both original handles."
+    },
+    "reach": "Static native ABI layer with injected fake exports. Native Windows post-exit Job membership, exact quiet process and desktop retirement, runtime admission and full Notes proof remain open. No launcher, native execution, product mutation, slot action or new runtime admission."
   }
 }
