@@ -1150,5 +1150,230 @@
     },
     "independent": "gui_s1_compile_evaluator validated raw exact command/receipts, file pins, custody and publication readiness. Orchestrator fetched and re-read exact remote commit/tree, four scoped additions and lock identity.",
     "limit": "Standalone compilation and static graph only. Focused component replay, distinct Native adoption and full MT-216 parity/runtime are open."
+  },
+  "s1_document_state_exact_x64_binary_link_admission_v2": {
+    "status": "AUTHORIZED_STANDALONE_BINARY_LINK_ONLY",
+    "actor": "mt216-standalone-binary-link-02",
+    "phase": "MT-216/gui-release-check/standalone-binary-link-02",
+    "launcher_sha256": "5144110aaa9bf4bfc9a65940ce47b186e4167c8bfe5b4516de98206a428a4cdf",
+    "reused_launcher_sha256": "e6bf70fc03040419d0a2e6befc7ba8fff976e4bf3f3af990f57327d27c5555f4",
+    "working_directory": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_code_editor",
+    "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target",
+    "standalone_commit": "174e39fa8774b1c4304e49cd9f30ea34ee9ffc68",
+    "source_proof_sha256": "79121535cd9ce79f18e9758243ea4ff00080d5056c38ece5cfa6e3c1fc5c2eac",
+    "base_commit": "a4144026f5661ac5b2b3bb5382e3a48318e33f29",
+    "base_tree": "849f22006828859c0656db877cd08b59f3d6ea6a",
+    "source_sha256_physical": {
+      "src/frontend/handshake_code_editor/Cargo.toml": "86efda1ab236775bdf3e4bfcb8b87dd83419047cd38768aedd3b2774633facc4",
+      "src/frontend/handshake_code_editor/document_state/Cargo.toml": "629fcc9b63e0d6f4bf47d44ed787df55bc3176ef1cad545bd6f34769680d81d1",
+      "src/frontend/handshake_code_editor/document_state/src/lib.rs": "5f1759d6f4a5dfe6ba107ef5431977b58f5e9395cfebec7755b693d62772ccb3",
+      "src/frontend/handshake_code_editor/Cargo.lock": "fc5c33e81b865de99c54968870f273d8b731cd460156b52dba07d1da74cdccb7"
+    },
+    "cargo_config_sha256": {
+      "C:\\.cargo\\config": null,
+      "C:\\.cargo\\config.toml": null,
+      "C:\\hsk-wp012-cargo\\config": null,
+      "C:\\hsk-wp012-cargo\\config.toml": null,
+      "C:\\Projects\\.cargo\\config": null,
+      "C:\\Projects\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config.toml": "198cab865667ecea51e405d2f86f56366529cd907c4839144dff166f4ca29faf",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_code_editor\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_code_editor\\.cargo\\config.toml": null
+    },
+    "msvc_link_environment_sha256": "84df4c377a3d94a8d6d351a5ba9aab04085cc1cc921ae7fcafeea96722932792",
+    "cases": [
+      "tests::snapshot_keeps_text_from_before_later_edits",
+      "tests::completed_save_keeps_the_captured_revision",
+      "tests::poisoned_lock_recovers_the_retained_buffer"
+    ],
+    "runtime_cases": 0,
+    "commands": {
+      "link": [
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+        "test",
+        "--locked",
+        "--offline",
+        "--no-run",
+        "--lib",
+        "-p",
+        "document_state",
+        "--manifest-path",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_code_editor\\Cargo.toml",
+        "-j",
+        "1",
+        "--message-format=json"
+      ]
+    },
+    "msvc_overlay_pins": {
+      "overlay_sha256": "84df4c377a3d94a8d6d351a5ba9aab04085cc1cc921ae7fcafeea96722932792",
+      "verification_sha256": "704395cd8756757edab28024f711b8627e6a895bbc1d78ecb9e47523fb09ce01",
+      "bootstrap_environment": {
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "PROGRAMFILES": "C:\\Program Files",
+        "PROGRAMFILES(X86)": "C:\\Program Files (x86)",
+        "PROGRAMDATA": "C:\\ProgramData",
+        "PROGRAMW6432": "C:\\Program Files"
+      },
+      "registry_pins": [
+        {
+          "hive": "HKLM",
+          "view": "KEY_WOW64_64KEY",
+          "key": "SOFTWARE\\Wow6432Node\\Microsoft\\Microsoft SDKs\\Windows\\v10.0",
+          "value_name": "InstallationFolder",
+          "type": "REG_SZ",
+          "value": "C:\\Program Files (x86)\\Windows Kits\\10\\"
+        },
+        {
+          "hive": "HKLM",
+          "view": "KEY_WOW64_64KEY",
+          "key": "SOFTWARE\\Wow6432Node\\Microsoft\\Windows Kits\\Installed Roots",
+          "value_name": "KitsRoot10",
+          "type": "REG_SZ",
+          "value": "C:\\Program Files (x86)\\Windows Kits\\10\\"
+        }
+      ],
+      "native_file_sha256": {
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\cl.exe": "71b5252c224dc8729b7db863dde63ecff9d873a430799c51a6e371adb9015fa8",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\lib.exe": "1fb20195a9ac6deee2aace5d0f175210ba1d2bc0e2be798145ef2f7da87f20df",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\link.exe": "9ddb99a5b2f6739701585a1c3228315b3180093814fd54c9d2d7b82a55f2134e",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\mspdbcore.dll": "b1fce9d5ded332804b980bfbbea6d49862d623cab776261f0f08f4441d362913",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\mspdbsrv.exe": "f20bce6f3f7308afe59e4da000cdaf5d298cd81fd0a844f423611f055c17e227",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64\\msvcrt.lib": "07670951a39739b6d1b50421ae61707ef23c8dff50cdf35f99408711478f3a7c",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64\\vcruntime.lib": "1acbd98b43a4be8373e25c65dcae4412f36f6111d6b64e47e4a2a97a1d16b27b",
+        "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.26100.0\\arm64\\rc.exe": "49cb21bf37cbcb6b4212b002d31bbc5b33a50cee0dd2fdfb1b7b6814ee62b5f5",
+        "C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\10.0.26100.0\\um\\x64\\kernel32.Lib": "341c7d56125a03b458e4d5093e4c79b33123ccfdfd610fe236937b8e6f3134bb",
+        "C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\10.0.26100.0\\ucrt\\x64\\ucrt.lib": "7ef4eac926bf597d2f243f16cdfed7e0db22cb3ca34a1d7e088a84c994a03d66"
+      },
+      "gui_profile": {
+        "path": "MT-214/gui-agent/s7-typed-recorder-check-20261129/profile.json",
+        "sha256": "5e1b95d9abad3ee3e10f1389033c5c5b8b94d1130cf419418674b94c7ea4ed8f"
+      },
+      "product_cargo_config_sha256": "198cab865667ecea51e405d2f86f56366529cd907c4839144dff166f4ca29faf"
+    },
+    "product_binding": {
+      "direct_origin_commit": "a4144026f5661ac5b2b3bb5382e3a48318e33f29",
+      "branch": "refs/heads/feat/WP-KERNEL-012",
+      "initial_git_status": [
+        "?? .gameplan-active"
+      ],
+      "only_delta_since_standalone_publication": {
+        "operation": "M",
+        "path": "src/backend/handshake_core/src/model_runtime/cloud/member_enrollment/original_invitation_writer.rs"
+      },
+      "standalone_package": {
+        "src/frontend/handshake_code_editor/Cargo.toml": {
+          "blob": "3f40d25e62dfbf9efabf57578b3703b50632c2d6",
+          "canonical_sha256": "707e387a40fce9c87622f9cbbbc344de10e168a9aca26f7a0cbcf1de03616aae"
+        },
+        "src/frontend/handshake_code_editor/document_state/Cargo.toml": {
+          "blob": "9e159d00a8ad8bfdf025343a7b18b9e6af2d16ea",
+          "canonical_sha256": "4e6b05bf93b82edc277f26bb25f41c0c5cac9b9f386799921e448cfcccf0154f"
+        },
+        "src/frontend/handshake_code_editor/document_state/src/lib.rs": {
+          "blob": "1a16fc4a4894bb34d563d6d0580f3b532f15f544",
+          "canonical_sha256": "f2e0ff39d099c6c11b12d22a300f352af76f502abe473ce5015add593934a13c"
+        },
+        "src/frontend/handshake_code_editor/Cargo.lock": {
+          "blob": "e0ac09fc6d3d6160b8cbb5c35599e1e2b0ef745c",
+          "canonical_sha256": "fc5c33e81b865de99c54968870f273d8b731cd460156b52dba07d1da74cdccb7"
+        }
+      }
+    },
+    "source_authority": {
+      "gov_tip_at_draft": "5e31f609282eceaf56bc354052190117d15a8296",
+      "mt_key": "s1_document_state_standalone_checked_and_published",
+      "standalone_publication": {
+        "commit": "174e39fa8774b1c4304e49cd9f30ea34ee9ffc68",
+        "tree": "8e400f8d67bb7464fc680125a8d7ac7fe79d0382",
+        "parent": "4c6d120c95a17dfea35482518bc80637237e8f7a",
+        "ref": "refs/heads/feat/WP-KERNEL-012"
+      },
+      "proof": [
+        {
+          "path": "MT-216/gui-release-check/standalone-source-proof-03/result.json",
+          "sha256": "79121535cd9ce79f18e9758243ea4ff00080d5056c38ece5cfa6e3c1fc5c2eac"
+        },
+        {
+          "path": "MT-216/gui-release-check/standalone-source-proof-03/final-job-drain.json",
+          "sha256": "239f799e3e1f24875c171a2c4e112cfb4b46ac447a02645a7d292221080dcff1"
+        },
+        {
+          "path": "MT-216/gui-release-check/standalone-source-proof-03/check-compiler-artifact.json",
+          "sha256": "7c2579df9b165e72c471e5f55f51ee55d8f2955eff032b21a86c69251cab29d4"
+        },
+        {
+          "path": "MT-216/gui-release-check/standalone-source-proof-03/static-tree.json",
+          "sha256": "e3bc97d355dc5c831bd50aa3da44f68f7a91d260a7c63b45b0d59940f2dbff2b"
+        }
+      ]
+    },
+    "resource_state": {
+      "status": "POST_REPLAY_QUIET_OBSERVED",
+      "row8_release": {
+        "direct_gov_tip": "68fc0c4dede06df830c684e517982a498898c06e",
+        "release_key": "r172_21_row8_durable_original_reservation_replay_exact_test_failure",
+        "slot_release_observed": true,
+        "terminal_disposition_recorded": true,
+        "test_disposition": "TEST_FAILURE",
+        "owned_job_active_at_release": 0,
+        "job": {
+          "total": 2,
+          "active": 0,
+          "terminated": 0
+        },
+        "release_utc": "2026-12-01T00:08:46.650108+00:00",
+        "result_receipt": {
+          "path": "MT-172/r172-21-row8-invitation-durable-reservation-private-replay-03/result.json",
+          "sha256": "db8fc86e125e0f95f2951ca5bf9cccd7e7f53007a0c2327504744ef834545bc7"
+        },
+        "release_receipt": {
+          "path": "MT-172/r172-21-row8-invitation-durable-reservation-private-replay-03/slot-released.json",
+          "sha256": "edea05b7394f08986ff4b0ac920bc69e51c4989341562f64f4c5b29b8c37970c"
+        },
+        "published_summary": {
+          "path": "MT-172/r172-21-row8-invitation-durable-reservation-private-replay-03/orchestrator-row8-reservation-exact-test-failure.json",
+          "sha256": "fed82611aacaaea9e84d4793e80b14ce8b83c81eff9ab5dabb14a73cbfab3d4c"
+        },
+        "exact_retired_identities": {
+          "root_pid": 18876,
+          "console_pid": 12740,
+          "runner_pid": 42148
+        },
+        "independent_census_utc": "2026-12-01T00:09:43.2419037Z"
+      },
+      "slot_or_waiter_observation": {
+        "exact_predecessor_processes": [],
+        "census_utc": "2026-12-01T00:12:17.2679685Z",
+        "compiler_processes": [],
+        "slot_exists": false,
+        "owner_marker_exists": false,
+        "waiters": [],
+        "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target",
+        "free_bytes": 59847303168
+      },
+      "free_bytes_observation": 59847303168,
+      "minimum_free_bytes_at_link_entry": 53687091200,
+      "requires_fresh_link_dispatch": "Recheck the exact slot, all waiters and compiler census and available space immediately before the V2 link. The launcher independently enforces them."
+    },
+    "proof_boundary": {
+      "link": "One binary-only Cargo link. Retain one exact fresh AMD64 library test PE with pinned path, timing, hashes, Cargo artifact and natural custody.",
+      "replay": "Separately admit one private headless exact three-case prebuilt replay after independently verifying the link. No Cargo in replay.",
+      "host_adoption": false,
+      "no_new_tests": true
+    },
+    "admission_basis": {
+      "frozen_proposal_sha256": "8749226a6bae8eec64ed129b9c91d0af2df4ad23dd079564a679c026c565ca5c",
+      "mt_key": "s1_document_state_exact_x64_binary_link_admission_v2"
+    }
   }
 }
