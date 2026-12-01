@@ -577,5 +577,303 @@
     ],
     "refactor_exposure": "medium: The menu leaf and the Settings controls are declared once and drawn by the Vulkan shell; the pinned action count moves with the descriptor source instead of a hand-kept number. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus a Kumihimo pane with shared-edge docking and the Settings module/feature tree. Egui-bound today: settings_dialog.rs, top_menu_bar.rs, app.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25).",
     "recorded_at": "2026-11-25T19:05:12Z"
+  },
+  "vulkan_toolkit_precedence_and_proof_binding_20261201": {
+    "record_id": "WP1-MT021-VULKAN-PROOF-BINDING-20261201",
+    "target_ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-021.json",
+    "append_key": "vulkan_toolkit_precedence_and_proof_binding_20261201",
+    "scope": "Bind the six original Settings and Orchestration Console acceptance criteria to current product inputs and the existing Vulkan adoption route.",
+    "authority_refs": [
+      "#/scope/acceptance_criteria",
+      "#/scope/proof_commands",
+      "#/gui_obligation/surfaces/0",
+      "#/host_integration",
+      "#/hbr_int_009_tier_obligations",
+      "#/v6_embedded_surreal_correction_2026_09_01/assertion_inventory",
+      "#/v6_embedded_surreal_correction_2026_09_01/shared_integration_handoff",
+      "#/v6_proof_command_hygiene_2026_09_05",
+      "packet.json#/shared_vulkan_routing_20261128",
+      "MT-015.json#/vulkan_toolkit_precedence_and_proof_binding_20261201",
+      "WP-KERNEL-012 packet.json#/operator_vulkan_gui_refactor_20261125, D1 and D7",
+      "WP-KERNEL-012 MT-197.json#/ac197_6_settings_hierarchy_reference_static_review_20261201",
+      "WP-KERNEL-012 MT-199.json and MT-212 row 28 for the Console pane registry",
+      "WP-KERNEL-012 MT-200.json AC200-6",
+      "WP-KERNEL-012 MT-212.json#/picotask_plan/original_contract_coverage/88",
+      "WP-KERNEL-012 MT-212.json#/picotask_plan/domain_overlap_links/wp1/19",
+      "WP-KERNEL-012 MT-212.json#/vulkan_direct_routing_20261125/rows/28",
+      "WP-KERNEL-012 MT-212.json#/vulkan_direct_routing_20261125/rows/29",
+      "WP-KERNEL-012 MT-212.json#/vulkan_direct_routing_20261125/rows/30",
+      "Master Spec v02.229, GUI-DESKTOP-002..004, 012..025, 041, 042 and 048"
+    ],
+    "current_source_findings": {
+      "navigation": "The registered WP1 menu renders and allowlists menu.models.settings and menu.models.wp1-orchestration-console and pins 14 historical actions. The adopted WP012 menu has no MODELS top-level entry, exposes Settings through Help and Operator, and omits the original console action from SWARM_ACCESSIBLE_ACTIONS. The WP012 pane type and console factory are still present. The adopted ignored selector still tries menu-models, then both original leaves. Its first Settings navigation already mismatches current source. Preserve the original console action contract and the historical command and count. The current native menu topology and descriptor proof need explicit binding through the existing routes.",
+      "consent_posture": "Both legacy panes render the per-provider consent/export posture as read-only NOT WIRED. The production Settings selector checks four provider rows in main for explicit unavailable wording, absence of Click and SetValue, and selected restricted metadata markers. Detached Settings asserts the unavailable summary. This is the AC-2 explicit-unavailable branch. The current guarded single-run cloud launch and revocation routes belong to the owning authorization workflow and supply no Settings posture projection. Preserve the MT-015 BYOK and official CLI login obligations independently. No Settings control may grant or widen authority.",
+      "two_concurrency_owners": "The registered WP1 tree has a Settings ActionChannel budget control with author_id settings.swarm-max-actions-per-frame, a workspace serialization path and a component proof that exercises its ActionChannel. The adopted shell's legacy Settings source has the model-session cap and lacks that ActionChannel control ID and original component selector. The ignored live selector on both pins changes and restores only the model-session cap. The V6 inventory preserves both budgets and independent wiring.",
+      "durable_vs_live": "The adopted legacy pane separately schedules a debounced workspace-settings PUT and calls GET or PUT /operator-chat/swarm/max-concurrent for the model-session cap. The handler authorizes the caller's exact scope and then reads or changes the shared coordinator of that routing service, with no account or workspace selector in the coordinator calls. The workspace setting is independently durable under all five scope fields. The frontend discards delayed results after workspace, epoch or active account change. A visible requested-cap update or dropped old result leaves the durable Settings generation, linked canonical event, actual admission and any earlier backend effect unproven. Per-scope live coordinator isolation is unproven.",
+      "integrated_storage": "The workspace-settings module, exports and installation are visible in both pinned production bootstrap paths. Adopted workspace GET/PUT reaches SurrealWorkspaceSettingsStore with a cloned state.surreal and exact scope. The historical missing-export/static bootstrap dependency no longer describes the inspected source. The V6 lifecycle, FAIL_V5 and current proof requirements remain authoritatively recorded.",
+      "vulkan_scope": "The direct-Vulkan product refuses startup before its product closure on the adopted pin. The AC197-6 Settings reference is verified offline and does not mount these MT-021 controls. Actual Settings and Console windows and production Argus on the direct-Vulkan host remain open under MT-199/200/212/218 and the existing MT-213/214/219/222 predecessors. MT-212 routing row 28 assigns the Console pane_registry.rs to MT-199.",
+      "settings_id_compatibility": {
+        "historical_section_pin": "settings.section.model-runtime",
+        "adopted_section_keys": [
+          "cloud-models",
+          "model-session",
+          "diagnostics"
+        ],
+        "historical_literals_missing_from_adopted_native_source": [
+          "settings.model-runtime.open-operator-chat",
+          "settings.diagnostics.resource-sampling-enabled",
+          "settings.diagnostics.palmistry-status",
+          "settings.diagnostics.subsystem-status"
+        ],
+        "binding": "Keep the historical pins as recorded. MT-212 GUI-WP1-MT021-002 identifies model-session as the adopted section. Prove the current exact descriptors and current route or observed compatibility for each original control via the existing owners. No alias is evidenced here."
+      },
+      "workspace_settings_client": "The adopted SettingsClient GET checks active account, workspace and a nonnegative generation and caches that generation. A retry of the same pending settings state keeps its original idempotency key and expected generation. Its PUT sends both values. HTTP 409 clears the cache and requires reload. In-call success requires the same account context still active, matching workspace and settings, a greater generation and a nonempty EventLedger ID. Only the matching pending attempt advances the client cache. Independent canonical EventLedger readback and same-store restart remain due."
+    },
+    "proof_conservation": {
+      "original_commands_ref": "#/scope/proof_commands",
+      "original_targets_present_as_source": [
+        "workspace_settings_surreal_tests",
+        "test_top_menu_bar",
+        "test_settings_dialog",
+        "test_visual_interaction_proof",
+        "test_focus_audit_quiet",
+        "test_argus_production_socket_live_surfaces"
+      ],
+      "ignored_legacy_selector": "mt021_production_settings_consent_concurrency_and_console_main_detached",
+      "observed_scope": "The exact ignored source drives legacy handshake-native. It checks truthful model-session fields, main and detached Settings, the read-only unavailable consent state, console SSE connectivity, main and detached pixels and a main-window filter. It restores the requested cap through the same UI and accepts connected SSE waiting for events. The source does not prove a live admission transition, independent durable cap/event readback through restart, a live event delivery, the separate ActionChannel cap, or an explicitly bootstrapped account/workspace switch. The dedicated scope, consent and quiet checks retain their original proof boundaries.",
+      "native_settings_transport": "The adopted test_settings_dialog source also has live_backend_settings_round_trips_through_surrealdb, gated by integration_tests and #[ignore]. It uses an authenticated SettingsClient and round-trips theme and a keybinding. The original default component command leaves this case unselected, and it has no model-session concurrency or Vulkan assertions. The registered WP1 version still names the historical PostgreSQL path.",
+      "storage_component": "Both pins have the feature-gated workspace_settings_surreal_tests source for exact-scope storage, generation, replay, restart, conflicts and canonical events. This source inventory is not a verdict on either suite. Historical V6 rejected artifacts and existing proof command text are preserved.",
+      "legacy_runtime_and_capture_limits": "The exact legacy case is Windows-only and ignored. Its helper requires the embedded SurrealDB/Palmistry-ready Core at 127.0.0.1:37501, the readiness flag, shared diagnostics and an HTTP health success, then owns a legacy process isolated under LOCALAPPDATA. The exact case has no foreground equality assertion. A separate UserManual selector checks foreground before and after its own case. Keep the original quiet exact-HWND WGC and no OS cursor proof. The adopted production screenshot source routes the attached and registered detached viewport through egui renderer frame capture. Separate legacy GDI code exists. Neither source route establishes that this exact case met the original WGC criterion or quiet window proof.",
+      "registered_wp1_capture_source": "The registered WP1 legacy app binds the production OS capture closure through SwarmMcpServer. The Windows adapter uses WGC on the recorded HWND when the handle is valid, visible and owned by the process. When no valid handle is recorded, it resolves a unique visible window by exact title and PID before capturing that HWND with WGC. The legacy MT-021 selector decodes the captured bytes and verifies the logical window ID, PID, dimensions and SHA-256. It does not record whether the registered-handle or title/PID route supplied the actual HWND. This source distinction supplies no exact-HWND runtime proof for the case and carries no capture proof to the adopted renderer-frame or Vulkan path."
+    },
+    "required_mounted_binding": [
+      "Use the existing MT-212 owner routes for Settings, Console and inherited diagnostics. Route the Console pane_registry.rs through MT-199 as assigned by row 28. Preserve the actual Settings module/feature hierarchy, Engine Profiles and distinct Cloud Models provider credential/login workflow. Use the existing exact Kumihimo/Handpick host adoption where applicable.",
+      "On the actual admitted Vulkan product, prove native keyboard and attributed model navigation to the original Console action and affected Settings controls. Bind actual device, frame, root and real detached windows and same process-birth/session identities. Verify exact action descriptors, acknowledgement after effect, main/detached/redock/reopen, both concurrency controls and quiet focus and cursor behavior. Account for the original exact-HWND WGC criterion and establish actual Vulkan frame provenance. Prove scoped provider posture and permissible denial reason when the real projection is available, or its truthful unavailable state, with no restricted metadata or added authority.",
+      "Independently verify the scoped canonical workspace setting generation/event, persisted reopen/restart, coordinator requested/in-force/fully applied/live state and real admission behavior, and the separate persisted ActionChannel budget and its action effect. Exercise an authenticated scope switch and a delayed response at the actual producer and consumer boundaries. Track whether an earlier backend coordinator change took effect and independently read both scopes' durable settings and the live coordinator outcome. Keep per-scope live coordinator isolation unproven until demonstrated. Preserve the original V6 negative and denied/no-disclosure evidence, UserManual and three-tier diagnostics."
+    ],
+    "input_readback": {
+      "kernel_commit": "c5abf6f3d5713069a6038f274e33774cdb0ab7f6",
+      "kernel_direct_ref": "refs/heads/gov_kernel",
+      "mt021_blob": "615824fd6f48bf40b0e6ad91367bf271059d3124",
+      "mt021_worktree_sha256": "921f6a9aae4037662e4a34960bb149718132e7b5299b88db68d1e7a66ebcf8a6",
+      "kernel_blobs": {
+        "WP1/packet.json": "d68d435069a543ea4202a025dcdaef5ccaac7ecd",
+        "WP1/MT-015.json": "031f8da1274c7d220307c7662c5ec6c52ac4874a",
+        "WP012/MT-197.json": "c97560f5c123288272fca9cc023d9c7eecfca06d",
+        "WP012/MT-200.json": "4b6f1debd8acc4d0fcc59e6f184ce5682ec6aa99",
+        "WP012/MT-212.json": "76bcb5d12a4bb3b95d05360c464c57e62176a44d",
+        "WP012/MT-213.json": "99145a69cea38eeaa0ffaa474c5cc96491cad3d4",
+        "WP012/MT-214.json": "88bfca30d25521c7147e3e6b2e2eeaeeed4b5229",
+        "WP012/MT-219.json": "97054ea51a2faef9ad768af9e1d831a1766116f3",
+        "WP012/MT-222.json": "c79fe4f9ce93f5efc550092c3ed6d8f9dea9672e",
+        "WP012/packet.json": "733dc5f97ff55ee9f09f91f45b7bc22c098137b1",
+        "WP012/MT-199.json": "957da1cfa4580e4fdc69ba39914c04bc346753f9"
+      },
+      "settings_reference_artifact": {
+        "path": "ui-design-candidates-20261024-01/material-docking/ac197-settings-design-20261201-02/settings.html",
+        "sha256": "860cf20859a621b1812902c728ae41469620ac6fdc12b4eb5c3da6dd32ac717d"
+      },
+      "registered_wp1": {
+        "direct_ref": "refs/heads/feat/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+        "commit": "98efa4d019c4f670186cd3ec1f048ece3adf0dcd",
+        "tree": "b95a3ad3fc7a80a3094bf8179079adad4fdb8935",
+        "source_anchors": [
+          {
+            "path": "src/frontend/handshake_native/src/top_menu_bar.rs",
+            "blob": "338a23ba1fddce9d6208e3cfa76ef23e499b93f8",
+            "lines": "278-295,725-742,1024-1032"
+          },
+          {
+            "path": "src/frontend/handshake_native/tests/test_top_menu_bar.rs",
+            "blob": "70d8099614333e5b83841eedef1d144da25afc10",
+            "lines": "410-509"
+          },
+          {
+            "path": "src/frontend/handshake_native/tests/test_settings_dialog.rs",
+            "blob": "265ffb7bec5376e3d057e0bbd63b31f7e59e11fb",
+            "lines": "845-889,934-967,1530-1542"
+          },
+          {
+            "path": "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs",
+            "blob": "97717d93d86846e7a9c1e74b08c97b176feec195",
+            "lines": "1233-1255,1356-1403,1415-1459,1476-1523,1561-1569"
+          },
+          {
+            "path": "src/frontend/handshake_native/tests/argus_socket_support/live_socket.rs",
+            "blob": "2eb960d10ec6d3a59e35210f3e52a6071225aa93",
+            "lines": "1066-1112,1140-1170,1215-1234"
+          },
+          {
+            "path": "src/backend/handshake_core/src/main.rs",
+            "blob": "b42ca1b206bf434b78af67f83fdb5b81bd961510",
+            "lines": "69-79"
+          },
+          {
+            "path": "src/backend/handshake_core/src/storage/surreal.rs",
+            "blob": "9dc9c68875338596c18b60450ceaa0781edaf4bc",
+            "lines": "65,119-143"
+          },
+          {
+            "path": "src/backend/handshake_core/src/api/workspaces.rs",
+            "blob": "5de883c642311d0a586fea8526d00aa4098bfd42",
+            "lines": "762-820"
+          },
+          {
+            "path": "src/backend/handshake_core/tests/workspace_settings_surreal_tests.rs",
+            "blob": "d0d393e49fdff75070672b0a36a84cad3c050f0a",
+            "lines": "1-20,90,198,339,414"
+          },
+          {
+            "path": "src/backend/handshake_core/Cargo.toml",
+            "blob": "078d398cdc35bb9e1373bb97ff55555743e3d20e",
+            "lines": "298-329"
+          },
+          {
+            "path": "src/frontend/handshake_native/Cargo.toml",
+            "blob": "65d0708c9c385316af64200a960b983cb85a277f",
+            "lines": "75-83"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/app.rs",
+            "blob": "fe5e77449950dda62964d3bebb82f111e6ffdafc",
+            "lines": "1169"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/mcp/server.rs",
+            "blob": "e2a68b16cc9eaa784aacf01902d084785e12adc2",
+            "lines": "316-320"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/mcp/screenshot.rs",
+            "blob": "64e35d79ece1c0371bb39184dab643488caaaaa5",
+            "lines": "224-239,331-370,451-471,639-679"
+          }
+        ]
+      },
+      "adopted_wp012": {
+        "direct_ref": "refs/heads/feat/WP-KERNEL-012",
+        "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+        "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+        "source_anchors": [
+          {
+            "path": "src/frontend/handshake_native/src/top_menu_bar.rs",
+            "blob": "cdef6b8ff8ae2a9bfe234dfff5d74a87b76dc0d9",
+            "lines": "360-372,438-474,1443-1454,1653-1661"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/app.rs",
+            "blob": "8a80a6ed0eb4bfad080f07bb2e78290d5166b515",
+            "lines": "20520-20528,22436-22497,23208-23240"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/module_switcher.rs",
+            "blob": "028f57cdcd27d8ad42564769d6e0978d40fe19d6",
+            "lines": "435-443"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/settings_dialog.rs",
+            "blob": "d18c55c44031ab8303c30805c6d3453d32a98392",
+            "lines": "97-103,123,287-334,1350-1355,1383-1394,1798-1885,1949,1991,2417-2431,2616-2660,2985-3005"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/workspace_settings.rs",
+            "blob": "cd3698e149725c8aafc9a0387faa4d6d817b11a3",
+            "lines": "629,737,997-1002,1282-1307,1313-1389"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/backend_client.rs",
+            "blob": "c57cc45faa86864ce31453c75cef1b03a23591d1",
+            "lines": "16221-16235,16238-16277"
+          },
+          {
+            "path": "src/frontend/handshake_native/tests/test_settings_dialog.rs",
+            "blob": "132bf3e9940b3c16e76116f44c0a60cef99be53c",
+            "lines": "654-694,701-711,804"
+          },
+          {
+            "path": "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs",
+            "blob": "7d85cad532326db5145162c90cb066345db8af30",
+            "lines": "19-26,75-83,479-484,1797-1805,1815-1909,1911-1967,1977-2038,2040-2141"
+          },
+          {
+            "path": "src/frontend/handshake_native/tests/argus_socket_support/live_socket.rs",
+            "blob": "6b15a1bb6b90f0f8441502c1299f6d89bbb2fc2a",
+            "lines": "994-1031,1349-1395,1439-1464,1495-1510"
+          },
+          {
+            "path": "src/frontend/handshake_native/Cargo.toml",
+            "blob": "364ce00a9b7aae661e4357cb5cef5919df1c3605",
+            "lines": "77-85"
+          },
+          {
+            "path": "src/frontend/handshake_shell/shell/src/authority.rs",
+            "blob": "69d9ecd5b804545d81647b57abbab9e71ca8e30d",
+            "lines": "18-28,120-131"
+          },
+          {
+            "path": "src/backend/handshake_core/src/backend_runtime/mod.rs",
+            "blob": "c52434d3e02ba22ec62901962f9d2d8644741f05",
+            "lines": "196-209"
+          },
+          {
+            "path": "src/backend/handshake_core/src/storage/mod.rs",
+            "blob": "583efe789bf41db106593e02debc236bc21fd195",
+            "lines": "3308-3326"
+          },
+          {
+            "path": "src/backend/handshake_core/src/storage/surreal/database.rs",
+            "blob": "e8ca4ed65a920a6c8069c3ad2b5bedad4161bef7",
+            "lines": "3094-3103"
+          },
+          {
+            "path": "src/backend/handshake_core/src/storage/surreal.rs",
+            "blob": "c6b5b960d142b56a219efed024802f17a3db8597",
+            "lines": "38,154-161,166-195"
+          },
+          {
+            "path": "src/backend/handshake_core/src/storage/surreal/workspace_settings.rs",
+            "blob": "75d947a1a0d2df9d971999cf15bbedc39e0f999b",
+            "lines": "67-106,116-144"
+          },
+          {
+            "path": "src/backend/handshake_core/src/api/workspaces.rs",
+            "blob": "ad097ab91c7454f55e6f53828fe29d6c44cc123f",
+            "lines": "913-937,958-1024"
+          },
+          {
+            "path": "src/backend/handshake_core/src/api/operator_chat.rs",
+            "blob": "0717ccf56dcb2e1ad22b4862cf0c39a8f54cdd83",
+            "lines": "246-306,525-594,623-678"
+          },
+          {
+            "path": "src/backend/handshake_core/tests/workspace_settings_surreal_tests.rs",
+            "blob": "e63e4a9bc2eb518eddcd6e7cda47382ad362f89f",
+            "lines": "1-20,93,201,265,342,417"
+          },
+          {
+            "path": "src/backend/handshake_core/Cargo.toml",
+            "blob": "067ef2df55f9c0323b0a5b0d051e5f263ace1d7e",
+            "lines": "325-347"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/mcp/screenshot.rs",
+            "blob": "56d9725928c161bd875867ced28574886f04b578",
+            "lines": "5-8,902-903,1047-1052,1092-1116"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/mcp/server.rs",
+            "blob": "96e8cc59537b4068213942b9b3d9280fbc17e9ad",
+            "lines": "908-924"
+          }
+        ]
+      }
+    },
+    "disposition": "Preserve all original proof text, failure and lifecycle records, source and ownership permissions, and current proof requirements. Static source view only. Current V6 and mounted Vulkan acceptance remain open.",
+    "revision": {
+      "previous_artifact": "MT-197/wp1-mt021-vulkan-proof-binding-20261201-03/proposed-root-object.json",
+      "previous_sha256": "ed5ac5cf9acc327e3f66d3c1ddc26317ef87cb6dbffbc52a550423aab3a8c3e8",
+      "reread_kernel_commit": "878598bc3c6ec7f58c715a7776d70cf7a1318a12",
+      "scope": "Add only the registered WP1 legacy WGC capture source and identify the absent route witness. Preserve the adopted capture and runtime limitations and original exact-HWND WGC requirement."
+    }
   }
 }
