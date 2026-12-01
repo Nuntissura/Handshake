@@ -29566,5 +29566,26 @@
       "/root/notes_acl_receipt_adversary"
     ],
     "scope": "Source routing proof only. Exact guarding companion needs its own named coder and source admission. No new public seam, no production authority changes, no live write or build admission. All three original integration targets and R172-24 runtime and compile prerequisites are preserved."
+  },
+  "r172_25_wrong_purpose_companion_prospective_scope_20261201": {
+    "status": "R172_25_WRONG_PURPOSE_COMPANION_OFF_TREE_SOURCE_DRAFT_SCOPED",
+    "basis": [
+      "#/r172_25_wrong_purpose_companion_route_review_20261201",
+      "#/r172_25_current_live_revocation_proof_boundary_20261201"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "draft_scope": {
+      "writer": "/root/notes_evidence_verifier",
+      "mode": "Fresh off-tree prospective diff only, based on the unchanged exact product candidate.",
+      "owner_path": "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+      "owner_blob": "669d08e78cd077e67c48112c57621f58f52fb92a",
+      "guard_path": "src/backend/handshake_core/src/storage/surreal/cloud_model_lane.rs",
+      "guard_blob": "564f22d8d002045c195119320496d0aaf1fb930e",
+      "transaction_owner_path": "src/backend/handshake_core/src/storage/surreal.rs",
+      "transaction_owner_blob": "c6b5b960d142b56a219efed024802f17a3db8597",
+      "decision": "Use the existing authenticated same-Workspace Update and same-storage protected transaction in a crate-local fixture. Pass the different existing ProfileSessionWrite coordination purpose through the admitted callback. Inside the callback verify authority identity, actual transaction and purpose before invoking the existing writer guard. Require the precise guard error and independent before/after canonical state evidence for consent, lane and linked receipts. The cloud-specific wrapper's earlier mismatch is outside this proof."
+    },
+    "bounds": "No new public seam, mutable production behavior, source application, build, live backend or authorization to mutate protected data. The test draft must preserve the branch pinned for Row8, all three R172-25 targets and R172-24 dependencies. This source draft is independent of every previous stopped action.",
+    "proof_due": "Read-only applicability check and distinct source review for exact purpose and guard provenance. Actual same-storage current x64 build and admitted private runtime, exact unchanged domain rows and full scheduled integration proof remain open."
   }
 }
