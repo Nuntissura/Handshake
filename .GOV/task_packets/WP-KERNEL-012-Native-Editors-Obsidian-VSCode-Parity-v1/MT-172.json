@@ -28945,5 +28945,76 @@
       "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/phase04-independent-vctip-passive-observation.jsonl": "6fef531a9ce19b628ad6d7c38cfe0bd4105748b57f19a726fb9486f31df552ca",
       "MT-172/r172-21-row8-invitation-durable-reservation-x64-lib-link-04/orchestrator-row8-phase04-slot-release.json": "bd89bf0844b2ce787367da2cccacc8974b527ff9e50eee8f1769ab5a2486fdf9"
     }
+  },
+  "r172_21_row8_durable_original_reservation_replay_exact_test_failure": {
+    "status": "ROW8_RESERVATION_REPLAY_EXACT_TEST_FAILURE_BOUNDED_NATURAL_RETIREMENT",
+    "basis": [
+      "#/r172_21_row8_durable_original_reservation_private_replay_admission",
+      "#/r172_21_row8_correction_private_replay_exact_test_failure"
+    ],
+    "candidate": {
+      "commit": "a4144026f5661ac5b2b3bb5382e3a48318e33f29",
+      "tree": "849f22006828859c0656db877cd08b59f3d6ea6a"
+    },
+    "pe_sha256": "6c590aed0d060111de70be25e798f58b20ac010d1511dac57cd099846e0a508e",
+    "raw_result": {
+      "path": "MT-172/r172-21-row8-invitation-durable-reservation-private-replay-03/result.json",
+      "sha256": "db8fc86e125e0f95f2951ca5bf9cccd7e7f53007a0c2327504744ef834545bc7"
+    },
+    "verdict": {
+      "exact": true,
+      "selected": 1,
+      "cases": {
+        "storage::surreal::resource_authority::producer_authority_tests::member_redemption_permit_preserves_four_nested_objects": "FAILED"
+      },
+      "outcome": "FAILED",
+      "counts": {
+        "passed": 0,
+        "failed": 1,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 2607
+      }
+    },
+    "root_handle_exit": 101,
+    "token_attestation": {
+      "query_only": true,
+      "actual_executor_and_created_child": true,
+      "same_user_sid": true,
+      "same_authentication_id": true,
+      "same_session": true,
+      "both_primary_tokens": true
+    },
+    "exact_output_flags": [
+      "proof_body_failed",
+      "invitation_joined_without_recovered_original"
+    ],
+    "output_custody": "Both anonymous owned streams reached EOF, joined and closed cleanly. The exact failed verdict and two fixed typed cleanup classifiers are retained.",
+    "retirement": {
+      "kind": "natural_exact_owned_retirement",
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "closed_handles": 2,
+      "private_desktop_retired": true,
+      "slot_released": true,
+      "waiters_absent": true,
+      "completed_utc": "2026-12-01T01:08:46.650108+01:00",
+      "receipt_path": "MT-172/r172-21-row8-invitation-durable-reservation-private-replay-03/slot-released.json",
+      "receipt_sha256": "edea05b7394f08986ff4b0ac920bc69e51c4989341562f64f4c5b29b8c37970c"
+    },
+    "cargo_builds": 0,
+    "force_attempts": 0,
+    "preserved_stores": 1,
+    "independent_review": {
+      "evaluator": "row8_phase04_evaluator",
+      "proof_hashes_verified": 12,
+      "census_utc": "2026-12-01T00:09:43.2419037Z",
+      "matching_processes": 0
+    },
+    "limit": "The source change wired original reservation, and the same safe outer runtime classifications persisted. The first failing writer stage, permit installation, four readbacks, and fixture/credential retirement are unproven.",
+    "next": "No unchanged replay. Reconcile a separately justified cause or narrow fixed typed first-stage evidence under original custody. The slot is free for independently prepared MT-216 component linking."
   }
 }
