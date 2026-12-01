@@ -445,5 +445,158 @@
     ],
     "refactor_exposure": "low: AC-10 live Argus and pixel proof repeats on the Vulkan UserManual pane; the prose-to-symbol check must also cover ids that change when egui controls are replaced. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus a Kumihimo pane with shared-edge docking and Handpick for manual search. Egui-bound today: user_manual_pane.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25).",
     "recorded_at": "2026-11-25T19:05:12Z"
+  },
+  "vulkan_toolkit_precedence_and_proof_binding_20261201": {
+    "record_id": "WP1-MT022-VULKAN-PROOF-BINDING-20261201",
+    "status": "SOURCE_READBACK_NATIVE_ACCEPTANCE_OPEN",
+    "authority_refs": [
+      "MT-022.json#/scope/acceptance_criteria",
+      "MT-022.json#/scope/proof_commands",
+      "MT-022.json#/integration_validation_v5_2026_08_14",
+      "MT-022.json#/host_integration",
+      "packet.json#/shared_vulkan_routing_20261128",
+      "WP012/MT-197.json#/ac197_1_effective_coverage_314_20261129",
+      "WP012/MT-212.json#/picotask_plan/domain_overlap_links/wp1/20",
+      "WP012/MT-212.json#/vulkan_direct_routing_20261125/rows/5",
+      "WP012/MT-213.json#/execution/start_precondition"
+    ],
+    "custody": {
+      "kernel_commit": "c5c7e37f9cc42d7aa857803216d8e0c1ac8ae8d1",
+      "kernel_ref": "refs/heads/gov_kernel",
+      "kernel_blobs": {
+        ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-022.json": "d4a6841456837719ea12767f8585b2b3ae770f2e",
+        ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/packet.json": "d68d435069a543ea4202a025dcdaef5ccaac7ecd",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-197.json": "c97560f5c123288272fca9cc023d9c7eecfca06d",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json": "76bcb5d12a4bb3b95d05360c464c57e62176a44d",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-213.json": "99145a69cea38eeaa0ffaa474c5cc96491cad3d4"
+      },
+      "effective_coverage_row": "WP-KERNEL-012/MT-197/coverage-ckc-wp1-current-20261129.json#/rows/89",
+      "effective_coverage_sha256": "6c10b71aecf83cf8a83a531e728bb012a9c593c774769b8587c05258f4da213f",
+      "registered_wp1": {
+        "direct_ref": "refs/heads/feat/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+        "commit": "98efa4d019c4f670186cd3ec1f048ece3adf0dcd",
+        "tree": "b95a3ad3fc7a80a3094bf8179079adad4fdb8935"
+      },
+      "adopted_wp012": {
+        "direct_ref": "refs/heads/feat/WP-KERNEL-012",
+        "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+        "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+      }
+    },
+    "material_readback": {
+      "mount": "Registered WP1 installs UserManualPaneFactory with UserManualClient::production. Adopted WP012 instead installs ManualPaneMount for PaneType::UserManual and registers the local editors section. That egui mount searches its local registry and exposes manual-pane, manual-search and manual-topic-* IDs. The separate socket client and original user-manual.* pane source remain in the adopted tree. Their presence does not establish a mounted production consumer or direct Vulkan.",
+      "corpus": "Both backend seeds already include external-compat-engine-import and swarm-budget-and-spawn-rejection. Registered WP1 pins USER_MANUAL_VERSION 2.0.23; adopted WP012 pins 2.0.33 and has a source-level embedded SurrealDB /usermanual route. These facts establish source presence. The active version, seeded pages, route behavior and receipts need a matching observed namespace.",
+      "receipt_delta": "Registered WP1 has the product-global A-to-B-to-A and orphan-receipt selectors plus the focused derived-knowledge target. The two named page selectors are absent on adopted WP012, where the inspected page mutation path checks current content and generates its mutation event with a fresh UUID idempotency key. WP012's edition-2021 backend auto-discovers the conventional tests/user_manual_knowledge_surreal_tests.rs file. Neither manifest disables test auto-discovery. WP012 omits the explicit target entry and its registered WP1 required-features metadata for test-utils and surreal-test-support. The adopted derived-knowledge fixture uses IsolatedSurrealTestStore and bootstraps production schemas. Its restart case calls the fixture's reopen helper and clones the reopened storage instead of the registered fixture's explicit EmbeddedSurrealTestScope shutdown and reactivation calls. It adds same-workspace entity collision denial for a competing session. Keep the existing backend proof obligations and verify selected features, current proof reachability and affected semantics on the adopted input before crediting them. Product-global manual rows stay product-global. The derived workspace KnowledgeEntity and its canonical receipt retain the exact five-field scope.",
+      "legacy_socket_selector": "Both refs retain Windows-only, ignored test_user_manual_pane_argus::production_socket_user_manual_navigation_search_and_pixels as an auto-discovered target. The two selector files differ only at the participant provenance accessor. This updates the stale selector inventory in the lifecycle prose as a source observation. The case uses Run > User Manual and an owned fault proxy. It checks positive held, HTTP 503 failed and forwarded /usermanual request counts and visible recovery after Retry. The aggregate counts do not correlate the method, path or operation of individual requests. The forwarding counter increments before the upstream TCP connect. Exact failed-operation and retry correlation remains due. It checks author IDs, a displayed receipt, foreground preservation and a PID-bound pixel capture. It searches backlinks, lacks explicit navigation to the two MT-022 pages and does not establish the running Vulkan device/frame, current seeded version or independent canonical EventLedger. Its strict original _Artifacts path check remains in the selector. No execution or proof transfer is claimed."
+    },
+    "source_anchors": {
+      "registered_wp1": [
+        {
+          "path": "src/frontend/handshake_native/src/app.rs",
+          "blob": "fe5e77449950dda62964d3bebb82f111e6ffdafc",
+          "lines": "1117-1127"
+        },
+        {
+          "path": "src/backend/handshake_core/src/user_manual/mod.rs",
+          "blob": "6528906e2413d5dd4c586344d088b01f544db1c3",
+          "lines": "92"
+        },
+        {
+          "path": "src/backend/handshake_core/src/user_manual/seed.rs",
+          "blob": "6cb1beb96f2e759da1c6335ca69f27265633683c",
+          "lines": "314-315,1262-1265,1421-1424"
+        },
+        {
+          "path": "src/backend/handshake_core/tests/user_manual_storage_tests.rs",
+          "blob": "55c84b7a4103fc307fe096c2d3ddf8df1b776ba4",
+          "lines": "333,446-452,571-580"
+        },
+        {
+          "path": "src/backend/handshake_core/tests/user_manual_knowledge_surreal_tests.rs",
+          "blob": "628ca5be752e0a72429f1445e83bb82acfa89be6",
+          "lines": "1-9,38-59,84,132-151,181,257"
+        },
+        {
+          "path": "src/backend/handshake_core/Cargo.toml",
+          "blob": "078d398cdc35bb9e1373bb97ff55555743e3d20e",
+          "lines": "1-5,921-946"
+        },
+        {
+          "path": "src/frontend/handshake_native/tests/test_user_manual_pane_argus.rs",
+          "blob": "c1b22fef6f49d9e6628028ab87bddda9a3507f75",
+          "lines": "32-35,166-198,324-480"
+        }
+      ],
+      "adopted_wp012": [
+        {
+          "path": "src/frontend/handshake_native/src/app.rs",
+          "blob": "8a80a6ed0eb4bfad080f07bb2e78290d5166b515",
+          "lines": "7712-7724"
+        },
+        {
+          "path": "src/frontend/handshake_native/src/editor_pane_factories.rs",
+          "blob": "b6c7abb32f5b8821f01276efc40260ea72b66c8b",
+          "lines": "2383-2422"
+        },
+        {
+          "path": "src/frontend/handshake_native/src/manual_pane.rs",
+          "blob": "198b5b8ce2bb66712872cca7ce2d227b29c7a548",
+          "lines": "35-44,218-273"
+        },
+        {
+          "path": "src/frontend/handshake_native/src/backend_client.rs",
+          "blob": "c57cc45faa86864ce31453c75cef1b03a23591d1",
+          "lines": "424-475"
+        },
+        {
+          "path": "src/backend/handshake_core/src/api/user_manual.rs",
+          "blob": "5fdbdb26c867bf470ab4fa97b8d7c5e8850cba7c",
+          "lines": "51-79,141-159"
+        },
+        {
+          "path": "src/backend/handshake_core/src/user_manual/mod.rs",
+          "blob": "87e2ebad9d1bb60233d08b255df33705eabea353",
+          "lines": "89"
+        },
+        {
+          "path": "src/backend/handshake_core/src/user_manual/seed.rs",
+          "blob": "208cfd88a0cab4cb57d0cf7c0bee0e2ab9a8f5d0",
+          "lines": "195-196,3593-3596,3752-3755"
+        },
+        {
+          "path": "src/backend/handshake_core/src/user_manual/store.rs",
+          "blob": "8954f8f415808fa0a50fd8a9ad395cc21c5c6b80",
+          "lines": "530-594"
+        },
+        {
+          "path": "src/backend/handshake_core/tests/user_manual_knowledge_surreal_tests.rs",
+          "blob": "ebcec051753d794801b6e97a1ea2ba743ac71a47",
+          "lines": "1-11,40-58,83,131-141,171,247,286,492-589"
+        },
+        {
+          "path": "src/backend/handshake_core/Cargo.toml",
+          "blob": "067ef2df55f9c0323b0a5b0d051e5f263ace1d7e",
+          "lines": "1-5,347,796-811"
+        },
+        {
+          "path": "src/frontend/handshake_native/tests/test_user_manual_pane_argus.rs",
+          "blob": "b3e61157669cae3533a1d39eebadc5e98fd9169f",
+          "lines": "32-35,166-198,324-480"
+        },
+        {
+          "path": "src/frontend/handshake_native/tests/argus_socket_support/live_socket.rs",
+          "blob": "6b15a1bb6b90f0f8441502c1299f6d89bbb2fc2a",
+          "lines": "40-50,112-134,161-205,282-298"
+        }
+      ],
+      "unchanged_between_product_pins": [
+        {
+          "path": "src/frontend/handshake_native/src/user_manual_pane.rs",
+          "blob": "da6acd4849314484c4f574c12c04f7b78fadcb18",
+          "lines": "15-26,174-204,275-298"
+        }
+      ]
+    },
+    "current_acceptance_binding": "Keep the existing MT-212 MANUAL and SCOPE overlap. The manual re-host stays with MT-212 after MT-213 under the existing MT-199 shell and no duplicate writer. AC-10 must reach the two canonical slugs through the production /usermanual navigation, page and search path on the admitted Vulkan host. Reobserve stable author IDs, loading/error/retry of the failed operation, actual seeded version/freshness, backend-issued receipt with independent canonical readback, frame/device identity and focus-safe capture. Keep same-change manual text limited to controls and behaviors that actually land. Preserve AC-1 through AC-9, HBR diagnostic posture, the original artifact, role and authorization constraints, all historical results including FAIL_V5, the current lifecycle and independent verdict requirements. This source record adds no launch, build, source or slot authority."
   }
 }
