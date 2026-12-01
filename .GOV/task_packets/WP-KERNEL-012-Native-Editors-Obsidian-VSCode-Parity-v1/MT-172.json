@@ -29406,5 +29406,59 @@
       "Source compilation only. Original wrapper status and Job drain evidence are preserved.",
       "Runtime, host-keychain proof, slot release and physical Windows x64 proof are separate."
     ]
+  },
+  "r172_21_row8_phase05_helper_exit_verified_slot_retained_by_host_policy": {
+    "status": "ROW8_PHASE05_LATE_NATURAL_HELPER_VERIFIED_EXACT_SLOT_RETAINED",
+    "basis": [
+      "#/r172_21_row8_phase05_exact_compile_witness",
+      "#/r172_21_row8_canonical_member_issue_x64_lib_link_phase05_admission"
+    ],
+    "candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "original_result": {
+      "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/result.json",
+      "sha256": "ee9736cf069d765c5335fcabb060642bc48a4aa4af2573db7830939936a3dfe4"
+    },
+    "original_wrapper_status": "INCOMPLETE",
+    "original_wrapper_exit": 1,
+    "original_natural_job_drain": false,
+    "original_slot_released": false,
+    "terminal_receipt": {
+      "path": "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/phase05-independent-vctip-passive-observation.jsonl",
+      "sha256": "074eb58fed604a70fcad84da5498205fae0254419ee4d5e1da8bc8a927ff59e2"
+    },
+    "helper": {
+      "pid": 47076,
+      "creation_filetime": 134405608230916769,
+      "exit_filetime": 134405617242756954,
+      "same_observer_handle_exit": 0,
+      "observed_utc": "2026-12-01T02:22:04.283283+01:00",
+      "handle_closed": true
+    },
+    "marker": {
+      "present": true,
+      "ordinary_directory_and_single_ordinary_owner": true,
+      "owner": "mt172-r172-21-row8-canonical-enrollment-issue-x64-lib-link-05 2026-12-01T00:45:41.036189+00:00 runner_pid=2280",
+      "sha256": "bf22d600df6961ed3990981a65f36d327f6368b86f8c1c0162b06f28626c01bd",
+      "slot_released": false
+    },
+    "census": {
+      "related_processes": 0,
+      "exact_pid_rows": 0,
+      "waiters": 0,
+      "independent_utc": "2026-12-01T01:23:31.8222416Z",
+      "orchestrator_utc": "2026-12-01T01:24:16.7615402Z"
+    },
+    "release_attempt": {
+      "action": "Release the exact retired Phase05 build-slot owner marker and empty ordinary slot directory, after final identity and process census",
+      "state": "HOST_POLICY_REJECTED_BEFORE_EXECUTION",
+      "reason": "rejected: blocked by policy",
+      "marker_mutations": 0
+    },
+    "process_termination_attempts": 0,
+    "runtime_cases": 0,
+    "disposition": "Exact native helper exit verified separately. The original wrapper remains INCOMPLETE. The still-present marker requires lawful external release before any dependent replay. The recorded rejected action remains unexecuted."
   }
 }
