@@ -1469,5 +1469,38 @@
       "maintenance1 path",
       "validation and sync-validation layers"
     ]
+  },
+  "slice2_standalone_renderer_affected_input_reuse_20261201": {
+    "status": "MT203_STANDALONE_RENDERER_HISTORICAL_RESULTS_REUSABLE_FOR_UNCHANGED_SOURCE",
+    "basis": "#/slice2_eval3_20261126",
+    "proof_candidate": "29763b43043c2fad65c6b1aa03e3d9ad37fdef1d",
+    "current_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "scope": {
+      "path": "src/frontend/handshake_native/vulkan-renderer",
+      "subtree_git": "b1ba60aac7a883a218d78661df93b9227b8955ea",
+      "entries": 65,
+      "old_and_current_git_blobs_equal": 65,
+      "current_physical_equals_git": 65,
+      "retained_archive_line_endings_only": 65,
+      "extras_or_missing": 0,
+      "lock_sha256": "d2ad0be07af103ff823f77bd4253d6cd1faf8f864abbadff8ba0cb3c3bfb624f",
+      "manifest_sha256": "41ce666bafcc8fb8d0c5f894ed1abf02631e273ecf8ffeb6d31add73ff38a3a2",
+      "leaf_config_sha256": "58fed8c4e7f742c1976b37b7fe2ea504333d8127075927a2011c40cee27cabc1"
+    },
+    "historical_evidence": {
+      "root": "MT-203/eval-agent",
+      "summary_sha256": "b6bc4efa9701d9cc5074eb3fe0c0d709bfbd102ac2a7decaa3f1013271697b80",
+      "normal_log_sha256": "512a8335cd2f759a6b45884282c08ce463d9ee836eef1a40673ad68a9cf296cf",
+      "ignored_log_sha256": "6d9d4fcf56a7ac1ca01dfea1566010ab4e9bb7b4b26d730773ee021700fcb961",
+      "normal_result_sha256": "3a99371e4636879a9a3fee6743ff08dbb5bd4b834d7384dcbb8de1c063d982c6",
+      "ignored_result_sha256": "1c2acb80e83ca3ca2ee97c196cfb32ad9e7e6038042cd4b57026dd83861ca382",
+      "normal_exit": 0,
+      "ignored_exit": 0,
+      "normal_passed": 136,
+      "separately_selected_layered_driver_refusal_passed": 1,
+      "doc_example_ignored": 1
+    },
+    "independent_review": "/root/notes_acl_receipt_adversary",
+    "limitations": "Reuses the original standalone evidence for unchanged renderer inputs. The checkout outer Cargo configuration and tool resolution were not present in the retained src/frontend archive, and current runtime was not executed. The historical normal wrapper had an owned vctip helper still observed at its last capture, which is not a clean drain receipt. No composed host, maintenance1, validation layer, sync validation, physical native x64, or MT-203 independent acceptance verdict. No new runtime or build admission."
   }
 }
