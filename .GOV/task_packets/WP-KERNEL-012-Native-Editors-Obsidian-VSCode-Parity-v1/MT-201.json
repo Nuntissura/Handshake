@@ -800,5 +800,52 @@
     "record_ref": "packet.json#/operator_decisions_20261127_s8_phase_b/decisions/1",
     "custody_ref": "MT-215.json#/operator_decision_20261127_s8_phase_b/custody_record",
     "note": "MT-201 keeps claim 01a1738d-2b8e-7151-9e9e-3972429af70c and status unchanged; it does not edit these two files while released."
+  },
+  "handpick_result_action_current_source_mismatch_20261201": {
+    "status": "MT201_LEGACY_RESULT_SELECT_ACTIVATION_MISMATCH_VERIFIED_IN_SOURCE",
+    "basis": [
+      "#/handpick_shell_parity_20261125",
+      "WP012-HANDPICK-RESULT-ACTION-PROOF-20261130"
+    ],
+    "candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "portal": {
+      "commit": "e1f4cd66450228aa0b65dde57b770d356bd2ca47",
+      "reference_test": "product/portal-web/tests/handpick-ui.py:330,380",
+      "test_blob": "8de52e159f3f57362821753b16ef3155ad4d6a22",
+      "behavior": "Click the row to select. A different group can collapse while the selected identity persists. A separate Open button activates the authorized folder."
+    },
+    "observed_product_source": [
+      {
+        "path": "src/frontend/handshake_native/src/search_rail.rs",
+        "blob": "557d7cc9398f403e6babd403111672aae423ed81",
+        "lines": [
+          1664,
+          1666,
+          1740,
+          1752
+        ],
+        "behavior": "A supported result row click and explicit Open both set picked. A picked hit closes the picker and is returned."
+      },
+      {
+        "path": "src/frontend/handshake_native/src/app.rs",
+        "blob": "8a80a6ed0eb4bfad080f07bb2e78290d5166b515",
+        "lines": [
+          21350,
+          21366
+        ],
+        "behavior": "With an active account the returned hit goes directly through resolve_open_target and dispatch_target."
+      },
+      {
+        "path": "src/frontend/handshake_shell/shell/src/program.rs",
+        "blob": "5e4ec968241e59b60503fdf43c88a36f64454c74",
+        "lines": [
+          1,
+          6
+        ],
+        "behavior": "The current direct Vulkan shell presents a cleared frame and has no pane or widget composition."
+      }
+    ],
+    "independent": "/root/vulkan_activation_readback",
+    "disposition": "When the MT-201 workbench scope opens after MT-213 PASS and KG-03 publication, preserve the Portal selection and activation split in the Vulkan presentation and run the existing named parity proof with independently counted owner dispatch. Source evidence only. Exact runtime and protected writing and source-entry parity remain open."
   }
 }
