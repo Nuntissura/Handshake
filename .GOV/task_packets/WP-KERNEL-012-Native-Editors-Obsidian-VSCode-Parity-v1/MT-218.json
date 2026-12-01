@@ -2365,5 +2365,67 @@
       "Retain the actual host replacement/reset/shutdown race proofs, Native file custody and S2 save/reconciliation work."
     ],
     "disposition": "Artifact only. Build and focused standalone tests remain due before canonical source publication. Native/Vulkan adoption and moved-line evidence are separate. The exact product checkout and build slot remain reserved for the previous evidence."
+  },
+  "s2_layout_autosave_detection_artifact_scope_20261201": {
+    "status": "MT218_S2_LAYOUT_AUTOSAVE_DETECTION_ARTIFACT_DRAFT_SCOPED",
+    "basis": [
+      "#/execution/implementation_steps/1",
+      "#/s2_layout_load_ownership_host_state_draft_static_review_20261201",
+      "MT-200.json AC200-14",
+      "MT-088.json frame-path nonblocking requirement"
+    ],
+    "candidate": {
+      "product_commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "product_tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "owner": {
+      "writer": "/root/layout_autosave_draft",
+      "specialist": "/root/vulkan_activation_readback",
+      "independent_scope_reviewer": "/root/settings_draft_recheck"
+    },
+    "allowed_patch_paths": [
+      "src/frontend/handshake_app_state/layout_state/src/lib.rs"
+    ],
+    "layered_preimage": {
+      "patch": "MT-218/s2-layout-load-ownership-draft-01/layout-load-ownership.patch",
+      "patch_sha256": "6fb7c7e4bc25224e03de75a1d7b3008688b0965b800da490287a08f600368681",
+      "lib_git_blob": "1d9ed51c1b140fdf7344ed1e878eb43002d3c45b",
+      "lib_sha256": "058696168bfc0bcbec2257131b9be2877a8d08a4a78ca95c0e5e75825390ee5c",
+      "lib_bytes": 5932,
+      "actual_product_lib": "ABSENT"
+    },
+    "source_anchors": [
+      {
+        "path": "src/frontend/handshake_native/src/app.rs",
+        "blob": "8a80a6ed0eb4bfad080f07bb2e78290d5166b515",
+        "lines": "24281-24286,36460-36479,37140-37146,37349-37359,37559-37561,37707-37715,37730-37781"
+      },
+      {
+        "path": "src/frontend/handshake_native/src/layout_persistence.rs",
+        "blob": "1eb7689cf20700af49891d4c3e8ae7c02a0a4fb5",
+        "lines": "224-277"
+      },
+      {
+        "path": "src/frontend/handshake_native/tests/test_layout_persistence.rs",
+        "blob": "b16b16f2ec93c9a67bf8be68b8720a3f14f4d4b6",
+        "lines": "500-551"
+      },
+      {
+        "path": "src/frontend/handshake_native/tests/test_backend_down_responsive.rs",
+        "blob": "fb91d151d5e182d2114a4b026ebbf125c36e936a",
+        "lines": "4258-4356"
+      }
+    ],
+    "failure": "In a settled workspace with baseline A and no explicit signal, the frame detects B while a worker owns the manager. The dirty try_lock fails, but last_seen advances to B. The next unchanged B then has no diff and cannot mark the manager dirty. The previous successful save can clear its own manager dirty flag, leaving B unscheduled until another edit. Source deduction only.",
+    "draft_scope": "In the existing dependency-free standalone layout_state leaf, move the frame-owned opaque comparable baseline and its update decision. A detected difference advances the baseline only after the caller reports successful nonblocking dirty handoff. A first observation or unchanged observation can establish or retain the baseline without inventing a change. Bind an explicit rebaseline operation to the existing host seed/restore sites. Keep the existing host-owned explicit signal and clear it only upon successful dirty handoff. The part correcting refused diff-only handoff is a prospective, separately identifiable remediation alongside the extraction. It supplies no permission to change AC218-4 or adopt a behavior change in Native.",
+    "focused_cases_unrun": [
+      "First observation establishes baseline and no dirty handoff",
+      "Same-owner diff survives refused handoff and retries unchanged B, succeeds once and stays settled",
+      "A transient A to B to A edit with a refused handoff does not mark the original A dirty without an explicit request",
+      "Explicit signal reports success only after mark and remains caller-owned across a refusal",
+      "Explicit rebaseline or new owner seed does not transfer a stale detected diff"
+    ],
+    "host_adoption_boundary": "Keep frame/capture guard, workspace selection, restore/reset routing, snapshot capture and bytes, nonblocking try_lock and supplied now, manager debounce/save/retry/LKG, leaving save behavior, wake and shutdown gate in the host. Require exact Native source ownership, a distinct remediation disposition and a focused real frame test with an already owned blocked first save, one diff-only edit and a second successful same-workspace PUT without another edit. Keep existing focused autosave, reset, ownership, shutdown and round-trip proofs. No cross-workspace save guarantee follows.",
+    "disposition": "This admission is limited to one off-tree derivative artifact and static readback. The accepted load-ownership draft is immutable. No product checkout write, manifest/lock change, source application, build, test runtime or slot action."
   }
 }
