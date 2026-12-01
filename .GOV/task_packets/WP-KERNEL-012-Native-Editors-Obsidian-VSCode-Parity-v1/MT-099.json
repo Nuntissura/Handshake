@@ -1803,5 +1803,62 @@
     },
     "evidence_limits": "Readback checks exact files and coherent records. Actual same retained Windows handle, Job/quiet observation, exact binary materialization and selected image inventory must be independently attested by the separately admitted producer. EventLedger and content assertions belong to the exact Rust case. Verifier reads no Stage token, credential, vault or store payload.",
     "disposition": "Artifact-only static closure. No launcher, source application, source publication, Cargo, runtime or mounted Notes verdict is admitted here. Continue with the exact source drafts and separately review the actual no-force producer when the owning product and host custody permit it."
+  },
+  "mounted_notes_transient_acl_producer_gap_20261201": {
+    "status": "MT099_EXISTING_POLLED_ACL_CUSTODY_GAP_VERIFIED",
+    "basis": [
+      "#/mounted_notes_activation_private_runtime_infrastructure_20261129",
+      "#/mounted_notes_proof_optional_startup_and_natural_custody_source_design_20261201",
+      "#/mounted_notes_readonly_exact_case_evidence_verifier_static_review_20261201",
+      "HBR-QUIET-003",
+      "CX-SAFE-002"
+    ],
+    "independent_readers": [
+      "/root/notes_acl_custody_gap",
+      "/root/mounted_notes_custody_checker"
+    ],
+    "historical_candidate": "28507ac156f3e7adcd4baf12e8d59d445aa2f537",
+    "current_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "same_source_inputs": {
+      "src/frontend/handshake_native/src/mcp/binding.rs": {
+        "same_p02_and_current_git_blob": "0b2fba3c761f56925b4dbba3e341ff8ec79670ac",
+        "live_sha256": "9bba28c8db6d53d3e4c58665e3ad7527cf8c53df750fd7afd350b68b33a98c36"
+      },
+      "src/frontend/handshake_native/tests/backend_proof_support/mod.rs": {
+        "same_p02_and_current_git_blob": "69ec1479a1846d17c63311bbe7a2b761534abecf",
+        "live_sha256": "05611806b66d40bcb58fb28ac31b20bb9dce60a8e374ec101cb2d106011151be"
+      },
+      "src/frontend/handshake_native/tests/test_notes_end_to_end.rs": {
+        "same_p02_and_current_git_blob": "9bf2942102f4d7f75e0ef61416569e6d11def083",
+        "live_sha256": "e72894cde5a147bd70bd76bbf8cec5415bab64bdef7b47e0f2a2db4fbcfe2bef"
+      }
+    },
+    "raw_p02": [
+      {
+        "path": "MT-099/p02/runtime/runtime-result.json",
+        "sha256": "57aacb7b5359affd4c9716cf81c9adaf7cd281ee4db1693471fefdc34bd1f3f4"
+      },
+      {
+        "path": "MT-099/p02/runtime/job-retained-handles.jsonl",
+        "sha256": "f10d360746f03c4ebaa83651cc2636ede1b8d95a2e6f864610693283de86ed7d"
+      }
+    ],
+    "observed": {
+      "cumulative_job_members": 23,
+      "sampled_handles_closed": 16,
+      "individually_sampled_icacls": 2,
+      "natural_final_job_count": {
+        "active": 0,
+        "total": 23,
+        "terminated": 0
+      },
+      "job_saw_core_and_later_wsl": true,
+      "exact_notes_verdicts": 0
+    },
+    "source_inference": "Before this case starts Core it completes three existing Windows Stage ACL hardenings and two backend fixture directory ACL calls. The identical Stage/test/helper blobs, followed by observed live Core and WSL, establish that the earlier five-call minimum was crossed. Two sampled helpers cannot establish complete individual attribution. The old ledger carries neither original child birth nor per-helper natural terminal code.",
+    "governing_floor": "Keep exact original Core and test custody, natural exit, private desktop, no force and independently reconciled Job attribution. MT-099 already distinguishes cumulative membership from sampled handle closure. The newly prepared verifier currently requires externally retained identities for the whole prospective ledger. Changing its evidence inputs requires separate review and an actual producer.",
+    "route_for_separate_source_review": "Review a proof-only owner-held Child receipt in the two real spawning sites rather than assuming live polling can catch every transient process. Preserve pinned actual System32 identity, quiet command invocation and original ACL behavior, and observe original process identity, Job membership, birth and natural exit before releasing each Child. Reconcile the union with independent Job accounting, avoiding duplicate identities and preserving unmodified Core/test same-handle evidence.",
+    "owner_boundary": "The Stage binding path sits outside the admitted MT-099/MT-172 source drafts and has shared historical and active ownership records including MT-212. The fixture helper needs its previously specified fresh MT-032 handoff. Bind both exact owners and any write grant before patch authoring/application, then separately review changed evidence format and a quiet no-force producer.",
+    "disposition": "Exact historical deficiency and next ownership recorded. No exit outcome upgraded, no source modification, no lifecycle replacement, no runtime admission, no slot action."
   }
 }
