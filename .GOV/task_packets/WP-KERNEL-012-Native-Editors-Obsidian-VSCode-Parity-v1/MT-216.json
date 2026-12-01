@@ -1850,5 +1850,80 @@
       "conhost_sha256": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239",
       "conhost_path": "C:\\Windows\\System32\\conhost.exe"
     }
+  },
+  "s1_document_state_exact_private_prebuilt_three_case_pass": {
+    "status": "MT216_S1_STANDALONE_PRIVATE_PREBUILT_THREE_CASE_PASS",
+    "basis": [
+      "#/s1_document_state_exact_private_prebuilt_three_case_replay_admission_v2",
+      "#/s1_document_state_exact_x64_binary_link_witness_v2",
+      "#/s1_document_state_exact_x64_binary_link_natural_retirement_v2",
+      "#/s1_document_state_standalone_checked_and_published"
+    ],
+    "source": {
+      "commit": "174e39fa8774b1c4304e49cd9f30ea34ee9ffc68",
+      "tree": "8e400f8d67bb7464fc680125a8d7ac7fe79d0382"
+    },
+    "replay_candidate": {
+      "commit": "a4144026f5661ac5b2b3bb5382e3a48318e33f29",
+      "tree": "849f22006828859c0656db877cd08b59f3d6ea6a"
+    },
+    "pe_sha256": "dff284d29bc5fd30dd94a57dda1df52adc1d14b5567ae59c3ec1d7276dcbb3aa",
+    "raw_result": {
+      "path": "MT-216/gui-release-check/standalone-private-replay-02/result.json",
+      "sha256": "a5388e522b8e3235e71b490fa9b31b0f71e5eddf022d5a00a895227f05fdd69d"
+    },
+    "verdict": {
+      "exact": true,
+      "selected": 3,
+      "cases": {
+        "tests::completed_save_keeps_the_captured_revision": "ok",
+        "tests::poisoned_lock_recovers_the_retained_buffer": "ok",
+        "tests::snapshot_keeps_text_from_before_later_edits": "ok"
+      },
+      "outcome": "ok",
+      "counts": {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      }
+    },
+    "root_handle_exit": 0,
+    "token_attestation": {
+      "query_only": true,
+      "actual_executor_and_created_child": true,
+      "same_user_sid": true,
+      "same_authentication_id": true,
+      "same_session": true,
+      "both_primary_tokens": true
+    },
+    "capture": {
+      "complete": true,
+      "stdout_eof": true,
+      "stderr_eof": true,
+      "flags_clean": true
+    },
+    "retirement": {
+      "kind": "natural_exact_owned_retirement",
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "closed_handles": 2,
+      "private_desktop_retired": true,
+      "slot_released": true,
+      "waiters_absent": true
+    },
+    "cargo_builds": 0,
+    "force_attempts": 0,
+    "independent_review": {
+      "evaluator": "gui_s1_compile_evaluator",
+      "proof_hashes_verified": 11,
+      "census_utc": "2026-12-01T00:38:38.5328176Z",
+      "matching_processes": 0
+    },
+    "limit": "Standalone source check, exact scoped component runtime and canonical source publication are proven. Native host adoption, full MT-216 parity/runtime and physical Windows x64 remain open."
   }
 }
