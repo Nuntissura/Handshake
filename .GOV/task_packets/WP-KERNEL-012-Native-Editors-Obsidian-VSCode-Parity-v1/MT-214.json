@@ -6254,5 +6254,33 @@
       "runtime_cases": 0
     },
     "disposition": "Focused historical evidence transfer against current affected inputs. Preserve all original receipts and the existing MT lifecycle."
+  },
+  "vulkan_device_loss_prospective_source_scope_20261201": {
+    "status": "VULKAN_DEVICE_LOSS_TWO_FILE_OFF_TREE_DRAFT_SCOPED_LIVE_HANDOVER_OPEN",
+    "basis": [
+      "MT-197.json#/ac197_8_owner_diagnostics_source_binding_static_review_20261201",
+      "#/s7_typed_recorder_adoption_scope_20261129",
+      "MT-215.json#/waitfree_remediation_20261126/commits",
+      "MT-215.json#/native_recorder_source_routing_20261129/rejected_approaches/1"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "source_handoff": {
+      "path": "MT-197/ac197-8-owner-diagnostics-patch-scope-20261201-01/source-handoff.json",
+      "bytes": 4319,
+      "sha256": "29afbd142c6b6c9d4fe806f2caf5065d3a331dabc6b08847646bab888efc07c0",
+      "author": "/root/workbench_material_designer",
+      "independent_reviewer": "/root/settings_draft_recheck"
+    },
+    "draft_scope": {
+      "writer": "/root/workbench_material_designer",
+      "mode": "Fresh off-tree prospective diff only, based on the unchanged exact product candidate.",
+      "paths": [
+        "src/frontend/handshake_shell/shell/src/program.rs",
+        "src/frontend/handshake_shell/shell/src/heartbeat.rs"
+      ],
+      "decision": "Test the existing generic HeartbeatSink seam without extending ui_heartbeat. Keep the sole V2 writer owned by the shell heartbeat adapter and limit an ordinary event capability to typed code 13 on the same loop thread outside the heartbeat callback. Deliver owner notifications through bounded state with a separate wake signal, since the current wake mechanism coalesces. Preserve pre-loop and teardown dispositions, current exact reclaim-before-Shutdown ordering, the real marker in the report, and one signed acknowledgement and natural drain."
+    },
+    "bounds": "This is a prospective design candidate, not an asserted implementation minimum, new source grant, live writer handover or a change to the former S7 proof. Do not edit the live worktree, heartbeat port, tests/guards, schema, watcher or unrelated producer cases. If two files cannot preserve ownership or behavioral guards, report the exact additional dependency before adding paths. Shared-path handover and authority for application remain due.",
+    "proof_due": "Inspect the exact off-tree diff and review custody, bounded overflow, single-writer invariants, ordering and publication latency. Real code 13 publication, actual Vulkan owner and Palmistry retention, mounted controlled freeze and crash, affected three-tier behavior, UserManual/Argus, qualified startup, and native x64 remain separate."
   }
 }
