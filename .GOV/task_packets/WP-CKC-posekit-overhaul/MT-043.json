@@ -211,5 +211,164 @@
     ],
     "refactor_exposure": "medium: Both viewports display fetched bytes through the shell texture port with loaded, missing and error states; the byte routes stay backend. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus a Kumihimo pane inside the Atelier module and decoded images uploaded through the shell texture port with bytes accounted to the owner (WP-KERNEL-012 MT-203). Egui-bound today: atelier_panel.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25).",
     "recorded_at": "2026-11-25T19:05:14Z"
+  },
+  "vulkan_toolkit_precedence_and_proof_binding_20261201": {
+    "record_id": "CKC-MT043-VULKAN-PROOF-BINDING-20261201",
+    "status": "SOURCE_READBACK_NATIVE_ACCEPTANCE_OPEN",
+    "authority_refs": [
+      "MT-043.json#/scope/acceptance_criteria",
+      "MT-043.json#/validation_v2",
+      "MT-043.json#/surreal_port_reopen",
+      "MT-050.json#/validation_v2",
+      "MT-062.json#/recovery_verification",
+      "MT-065.json#/vulkan_toolkit_precedence_and_proof_binding_20261201",
+      "packet.json#/shared_vulkan_routing_20261128",
+      "WP012/MT-197.json#/ac197_1_effective_coverage_314_20261129",
+      "WP012/MT-212.json#/picotask_plan/original_contract_coverage/42",
+      "WP012/MT-212.json#/vulkan_direct_routing_20261125/rows/13",
+      "WP012/MT-212.json#/vulkan_direct_routing_20261125/rows/23",
+      "WP012/MT-213.json#/execution/start_precondition"
+    ],
+    "custody": {
+      "kernel_commit": "e62430ebbc954bc073f4e7d8c7315ca2dac972fc",
+      "kernel_ref": "refs/heads/gov_kernel",
+      "kernel_blobs": {
+        ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-043.json": "6794c48975b9ecb6422dc2eb8a50b2bbc43d21b1",
+        ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-050.json": "6844fea02fc349de0a9d8bf6e251d3c946ba4930",
+        ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-062.json": "d88240ea26425004a4e3dd163fcdee7e075a3d37",
+        ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-065.json": "30f8456587ad152de921e14c1a6a40ba24d95780",
+        ".GOV/task_packets/WP-CKC-posekit-overhaul/packet.json": "a861a9a57190a402e1d28008fd7247dad37c1ae6",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-197.json": "c97560f5c123288272fca9cc023d9c7eecfca06d",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json": "76bcb5d12a4bb3b95d05360c464c57e62176a44d",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-213.json": "99145a69cea38eeaa0ffaa474c5cc96491cad3d4",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-203.json": "b0feddcad5a7f5646ccb130b910d4bc615783960",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-215.json": "0279c342946d8736d6d86590303bc849092aa935"
+      },
+      "effective_coverage_row": "WP-KERNEL-012/MT-197/coverage-ckc-wp1-current-20261129.json#/rows/42",
+      "effective_coverage_sha256": "6c10b71aecf83cf8a83a531e728bb012a9c593c774769b8587c05258f4da213f",
+      "registered_ckc": {
+        "direct_ref": "refs/heads/feat/WP-CKC-posekit-overhaul-surreal",
+        "commit": "4c429a07906a24ff7be8e999e576d8b23fa60336",
+        "tree": "9894f1e00567fb2717ff555030218e7cc7dac33c"
+      },
+      "adopted_wp012": {
+        "direct_ref": "refs/heads/feat/WP-KERNEL-012",
+        "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+        "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+      },
+      "historical_pg_left_commit": "9902d7b00a1a3fe89d4dc48aad13d5f20e24d9ef"
+    },
+    "source_readback": {
+      "source_image": "Registered CKC serves GET /atelier/media-assets/:asset_id/bytes from the catalog-bound ArtifactStore payload. The inspected handler uses the UUID and the store, with no account session parameter. Success uses catalog MIME with application/octet-stream fallback for a non-encodable value, private immutable caching, ETag and artifact/hash headers. Unknown asset or missing payload yields 404. A non-native ref or malformed catalog digest yields 400 through Validation. Catalog-to-manifest and payload-to-manifest integrity mismatches yield 500. Adopted WP012 keeps read_media_asset_bytes and the consumer's GET builder but its merged Atelier routers do not mount that GET. The surviving store method and legacy viewport cannot establish AC1 on the adopted input.",
+      "literal_png": "Both PNG handlers restrict success to a verified PoseKit OpenPose L1 file manifest and rendered sidecar with matching MIME, hash and length. They return image/png and artifact/hash identity on success, 400 for invalid artifact kind, 404 for missing manifest, payload or sidecar, and 500 for integrity drift. Adopted WP012 adds account fs.read and optional declared actor equality. Under the account record user it validates the manifest before looking up a visible sidecar under owner-account row permissions. That Atelier library is account-owned without a workspace selector. Keep workspace presentation context and same-artifact lineage under existing authority. Static source does not establish uniform denial or non-disclosure.",
+      "legacy_display": "Both panels dispatch async byte fetches, ignore stale request IDs and decode via image::load_from_memory into egui textures. Adopted get_bytes requires active account context, preserves error status and checks usable length and SHA-256 headers when present. The source sentinel in both panels records even a prepopulated eligible first reference without dispatch. An unchanged reference remains ignored. A later changed eligible reference triggers the fetch. Keep the no-default/demo-fetch guard and independently prove tab entry with an actual valid preselected source. The right viewport distinguishes loaded artifact pixels, decode error and a keypoint preview when no PNG is loaded. On adopted WP012 explicit same-artifact retry acknowledges initiation only. The existing editor manual describes that legacy retry. No direct-Vulkan mounted image or terminal effect follows from this source.",
+      "exact_proof_limits": "Historical PASS_V2 joins AC1 and MT-050's AC2/AC5, with prior FAIL_V1, coder proof, independent compile and live re-execution limits retained. Both current candidates lack test_atelier_panel.rs and the historical source-image and literal-PNG viewport selectors. The conventional embedded-Surreal atelier_pose_tests PNG selector survives in both with the same case body. Its bare ops fixture sends no issued account session and therefore cannot qualify adopted authenticated export and byte GET. The retained atelier_media_bytes_api_tests umbrella exercises source integrity against atelier::routes, which does not mount its expected GET in the adopted tree. Neither fixture supplies current mounted or GPU proof."
+    },
+    "source_anchors": {
+      "registered_ckc": [
+        {
+          "path": "src/backend/handshake_core/src/api/atelier.rs",
+          "blob": "40bac1dd75d7c8adb42fc7fa545701edfb6e9ff4",
+          "lines": "157-162,349-419,558-580"
+        },
+        {
+          "path": "src/backend/handshake_core/src/api/atelier_ckc_ops.rs",
+          "blob": "3833841223470fb5ffe24de6ab044d90ee8b106f",
+          "lines": "81-85,571-654"
+        },
+        {
+          "path": "src/frontend/handshake_native/src/atelier_panel.rs",
+          "blob": "9dc71a2fd37dc7c0af32b15c50db2f26e6dad9cd",
+          "lines": "650-657,9308-9498,14929-14990,18097-18119"
+        },
+        {
+          "path": "src/backend/handshake_core/tests/atelier_pose_tests.rs",
+          "blob": "e58a275f440905a5f8a024b040f9f4c4e2d5f645",
+          "lines": "185-195,1792-2075"
+        },
+        {
+          "path": "src/backend/handshake_core/src/atelier/media.rs",
+          "blob": "c5e653127be5e3cb111796bd0597dc60677d89c5",
+          "lines": "1713-1769"
+        }
+      ],
+      "adopted_wp012": [
+        {
+          "path": "src/backend/handshake_core/src/api/mod.rs",
+          "blob": "93baa6829277b1ca2b5f801890e584edc41ce1ae",
+          "lines": "232-236,270-276"
+        },
+        {
+          "path": "src/backend/handshake_core/src/api/atelier.rs",
+          "blob": "34f629a4d9dce99ccd087efde63f5cf0e51480c3",
+          "lines": "42-112,241-269,286-298"
+        },
+        {
+          "path": "src/backend/handshake_core/src/atelier/media.rs",
+          "blob": "4ce09649babc17ea9bfa886c8fa9ec66d6302013",
+          "lines": "1712-1765"
+        },
+        {
+          "path": "src/backend/handshake_core/src/api/atelier_ckc_ops.rs",
+          "blob": "7100383149cbf995c3f9cd9d33e9cc6193daa1ef",
+          "lines": "82-86,566-656"
+        },
+        {
+          "path": "src/backend/handshake_core/src/atelier/pose.rs",
+          "blob": "76186be8744ddb4659bb4f8170467f822ea01789",
+          "lines": "4131-4156"
+        },
+        {
+          "path": "src/backend/handshake_core/src/storage/surreal/schema.surql",
+          "blob": "c6029b29440d7ecd3f741c96d4c1532286709d83",
+          "lines": "1561-1567,3097-3117"
+        },
+        {
+          "path": "src/backend/handshake_core/tests/atelier_pose_tests.rs",
+          "blob": "32a1c0304ee1b15a1b5b2a44eb0035929f4910f6",
+          "lines": "185-195,1792-2075"
+        },
+        {
+          "path": "src/frontend/handshake_native/src/backend_client.rs",
+          "blob": "c57cc45faa86864ce31453c75cef1b03a23591d1",
+          "lines": "16910-16979,22654-22721"
+        },
+        {
+          "path": "src/frontend/handshake_native/src/app.rs",
+          "blob": "8a80a6ed0eb4bfad080f07bb2e78290d5166b515",
+          "lines": "7535-7559,7611-7619"
+        },
+        {
+          "path": "src/frontend/handshake_native/src/atelier_panel.rs",
+          "blob": "b668b831b732987fc96d0c90fd2a45bbc2a524f3",
+          "lines": "660-669,10012-10156,10163-10218,15734-15791,15805-15897,18984-19056"
+        },
+        {
+          "path": "src/frontend/handshake_native/src/manual_content_editors.rs",
+          "blob": "f3cff81701368746ca019d5b3199bc5aa4fa543f",
+          "lines": "660-672"
+        }
+      ],
+      "unchanged_between_product_pins": [
+        {
+          "path": "src/backend/handshake_core/tests/atelier_media_bytes_api_tests.rs",
+          "blob": "82bb91991df01726be091ace7598bb367042a54e",
+          "lines": "226-331,739-788"
+        }
+      ],
+      "historical_pg_left": [
+        {
+          "path": "src/backend/handshake_core/tests/atelier_pose_tests.rs",
+          "blob": "4bfcc0d1e754bd76fe2800bd2117a7cd436243b6",
+          "lines": "3459"
+        },
+        {
+          "path": "src/frontend/handshake_native/tests/test_atelier_panel.rs",
+          "blob": "35260c1f9f169bc3a5cf8ab2b1705b93710d43ea",
+          "lines": "5015"
+        }
+      ]
+    },
+    "current_acceptance_binding": "Keep the existing MT-212 PoseKit export and PNG recovery picos, MT-215 shared Argus ownership and MT-213 native gate. The existing owners need a scoped mounted source-byte route and authenticated artifact-byte proof on the adopted input. Verify the actual MIME, byte/hash identity and owned artifact/receipt from embedded SurrealDB and ArtifactStore through both viewports. Observe both distinct loading, failure and recovery states, the exact same-artifact retry and its terminal decoded pixels, through actual Vulkan/MT-203 texture ownership, stable Argus targets and the existing UserManual and content-free diagnostics. Preserve all five original criteria, both historical verdicts, present lifecycle, pins and source/validation permissions. This record supplies no new route authority, execution or verdict."
   }
 }
