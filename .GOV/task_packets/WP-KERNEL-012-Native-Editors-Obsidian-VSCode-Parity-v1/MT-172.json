@@ -29460,5 +29460,43 @@
     "process_termination_attempts": 0,
     "runtime_cases": 0,
     "disposition": "Exact native helper exit verified separately. The original wrapper remains INCOMPLETE. The still-present marker requires lawful external release before any dependent replay. The recorded rejected action remains unexecuted."
+  },
+  "r172_18_retained_executable_input_disqualification_20261201": {
+    "status": "R172_18_HISTORICAL_PASS_RETAINED_CURRENT_LINK_REQUIRED",
+    "basis": "#/r172_18_current_input_qualification_20261130",
+    "candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+    "current_schema": {
+      "path": "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "bytes": 1086001,
+      "sha256": "326c1f838869d8bcc635caf1c333d2266324e66f5912b070412e6859d0751c53"
+    },
+    "retained_executables": [
+      {
+        "path": "MT-174/kb-phase02/target/debug/deps/user_manual_knowledge_surreal_tests-16575ee9b4c6859e.exe",
+        "bytes": 151503872,
+        "sha256": "22cc1c111bba5e939585ed661f03dd30cf9573a3e44bb51ff16299f9e4899a97",
+        "embedded_exact_schema_commit": "ab76fb1efed087a148d4ace3f3e285ff3d57512f",
+        "embedded_exact_schema_offset": 106469896,
+        "exact_collision_symbol_offset": -1
+      },
+      {
+        "path": "MT-174/kb-phase02/target/debug/deps/user_manual_knowledge_surreal_tests-9f93300cfa13d411.exe",
+        "bytes": 153675776,
+        "sha256": "67bc32db226c01046116af5cec2de19181a358e1d2ea9b86dbba4405ccadf2f5",
+        "embedded_exact_schema_commit": "c993662d0ae181e2d362d488cc74abe748f26ff0",
+        "embedded_exact_schema_offset": 107499632,
+        "exact_collision_symbol_offset": 106997096
+      }
+    ],
+    "format_and_scope": "Both are AMD64 PE32+. Neither contains the current exact committed schema in LF or CRLF form. The later 5a52f0bc9857e6f7 .rmeta is zero bytes and the exact compiler artifact reported executable:null.",
+    "historical_junit": {
+      "sha256": "e72afa906638da13baefe22db9f2429edb67ec38f38988b0857b47ba9d17ac4a",
+      "passed": 7,
+      "current_source_matches_all_seven": true,
+      "current_source_blob_sha256": "f54ba24bab19ee29b0a6b921fd8933b7ada3af0d395762cb9a1b94f40a0b1329"
+    },
+    "independent_verifier": "/root/manual18_input_verifier",
+    "next": "One separately admitted current warm Windows x64 link of user_manual_knowledge_surreal_tests with app-runtime,surreal-test-support,test-utils. Then one separately admitted quiet private batch for the same seven cases. Retain the historical green evidence and exact resources. This record admits no run or slot action."
   }
 }
