@@ -6282,5 +6282,60 @@
     },
     "bounds": "This is a prospective design candidate, not an asserted implementation minimum, new source grant, live writer handover or a change to the former S7 proof. Do not edit the live worktree, heartbeat port, tests/guards, schema, watcher or unrelated producer cases. If two files cannot preserve ownership or behavioral guards, report the exact additional dependency before adding paths. Shared-path handover and authority for application remain due.",
     "proof_due": "Inspect the exact off-tree diff and review custody, bounded overflow, single-writer invariants, ordering and publication latency. Real code 13 publication, actual Vulkan owner and Palmistry retention, mounted controlled freeze and crash, affected three-tier behavior, UserManual/Argus, qualified startup, and native x64 remain separate."
+  },
+  "vulkan_device_loss_off_tree_static_review_20261201": {
+    "status": "VULKAN_DEVICE_LOSS_CODE13_OFF_TREE_DRAFT_STATICALLY_ACCEPTED",
+    "basis": [
+      "#/vulkan_device_loss_prospective_source_scope_20261201",
+      "MT-197.json#/ac197_8_owner_diagnostics_source_binding_static_review_20261201",
+      "MT-215.json#/native_recorder_source_routing_20261129/rejected_approaches/1"
+    ],
+    "candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "prior_drafts": [
+      {
+        "root": "MT-197/ac197-8-owner-diagnostics-patch-20261201-01",
+        "patch_sha256": "5b0985104da740e2448ca7ba368228044775b2ddea0637c1c8a7b4e31b620127",
+        "receipt_sha256": "3e1c20c4dd2138d5520f1ebc01e3e00a44520a028c553507d31680db2d2e824f",
+        "disposition": "Rejected. New mutex and foreign-thread wake can make producer and UI wait. Additional lane retirement can precede the signed acknowledgement."
+      },
+      {
+        "root": "MT-197/ac197-8-owner-diagnostics-patch-20261201-02",
+        "patch_sha256": "277855031f33cc3a6bb7db8e0f5a1cbc7aa3508055c309f699ca77909e51b749",
+        "receipt_sha256": "e6e1f42789dc536a70935c03272c4caf1f6a13e49191a5e08c7506b909385a34",
+        "disposition": "Rejected. A mandatory third native timer can fail before root window creation in an otherwise healthy startup."
+      }
+    ],
+    "revised_draft": {
+      "root": "MT-197/ac197-8-owner-diagnostics-patch-20261201-03",
+      "patch": {
+        "name": "owner-diagnostics-code13.patch",
+        "bytes": 14505,
+        "sha256": "209ab579364fc0de47e00113283c1fad7c411dc1190dd60260fdeeb16a85eed8"
+      },
+      "receipt": {
+        "name": "applicability.json",
+        "bytes": 4758,
+        "sha256": "5da0b58f53c8eaf08c79757b159e6944c3bb905e4775e0de7e95da7d60b2b155"
+      },
+      "paths": [
+        "src/frontend/handshake_shell/shell/src/program.rs",
+        "src/frontend/handshake_shell/shell/src/heartbeat.rs"
+      ]
+    },
+    "decisions": [
+      "Count only the existing typed VulkanDeviceLost owner callback with one atomic increment. The callback has no ring writer or wake operation. The shell uses the existing NOTICE after the heartbeat action returns, and keeps the original startup lane allocations.",
+      "AccessKit publishes a readiness bit from its existing notifier after releasing the queue mutex. Notice dispatch services actual pending AccessKit work first, skips its queue on a diagnostics-only wake, then drains a snapshot of counted losses. The independent durable intents survive shared token coalescing.",
+      "Keep code 13 with its existing ordinary payload and one loop-owned V2 writer. A bounded drain emits at most 16 observed ordinals. Under overload it retains the first 15 and the latest, and both retained endpoints are needed to see the sequence gap. Recorder thread and time reflect shell publication. Reclaim before the final bounded drain, actual code-10 marker and existing single signed acknowledgement."
+    ],
+    "review": {
+      "author": "/root/workbench_material_designer",
+      "independent_reviewer": "/root/settings_draft_recheck",
+      "verdict": "SCOPED_STATIC_DRAFT_ACCEPTED",
+      "strict_read_only_applicability": "git apply --check --index --whitespace=error-all returned 0 on both named pinned paths. Earlier patch and receipt bytes are preserved."
+    },
+    "remaining": "The patch is off-tree and has not been applied, built or run. Code 13 live publication requires a responsive loop and completion of real AccessKit work when pending. The terminal snapshot is a consumer cutoff. Actual path handover, runtime admission, code-13 publication and Palmistry retention, mounted freeze/crash, quiet native retirement, affected HBR checks and physical native x64 proof remain open."
   }
 }
