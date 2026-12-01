@@ -2163,5 +2163,56 @@
       "gates": "Acquire a fresh private desktop using an owned joined creator and independently check the unchanged input desktop. Verify the fresh unnamed zero-limit Job and exactly three dedicated discard streams in STARTUPINFOEX. Capture both original handles at the one suspended creation before cleanup. Assign once to the held exact Job, prove membership and original-only census, and pass the retained handle pair to the exact provider without resuming. Preserve raw diagnostics and distinguish local type or size failures."
     },
     "reach": "Static acquisition ABI and fake execution only. The physical null device, owner-private no-reparse prebound files, bounded host supervision, passive quiet driver and native outcomes need exact host proof. Published runtime admission and host-authorized slot release remain prerequisites. No native calls, process launch, product change, Cargo or slot action."
+  },
+  "mounted_notes_acl_probe_passive_natural_driver_static_review_20261201": {
+    "status": "MT099_ACL_PROBE_PASSIVE_NATURAL_DRIVER_DRAFT_STATIC_ACCEPTED",
+    "basis": [
+      "#/mounted_notes_acl_probe_passive_quiet_driver_source_basis_20261201",
+      "#/mounted_notes_acl_probe_native_acquisition_static_review_20261201",
+      "#/mounted_notes_acl_probe_native_held_resource_provider_static_review_20261201"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "rejected_draft": {
+      "root": "MT-099/acl-signaled-job-membership-passive-driver-draft-01",
+      "source_sha256": "1aa2cbe7f002e938c55a7bd39a73d58756bd6d1bd5b50300b4a2c6e2d3d1d411",
+      "tests_sha256": "41233e0e88b0a1bca1fbe5d5f286861b12301fa72c2f3cbfc76eace0ab8f2758",
+      "contract_sha256": "8413b4f9454021dcfe834b93d83902e63223ac82727615e6b907ae5fd80b3821",
+      "ruling": "A retained but invalid positive dummy open admitted direct final quiet, the empty-Job gate and ordinary close. The accepted wrapper stopped on the original error. A typed reported alias was separately rejected before it could enter precise local diagnostics."
+    },
+    "accepted_draft": {
+      "root": "MT-099/acl-signaled-job-membership-passive-driver-draft-02",
+      "source_sha256": "21620e51e4d3efcd650aea3fcee8a9052c4cec161d48d74696fec2f6a1e0e86e",
+      "tests_sha256": "7e1283d7a08d2b23262c1177c7e70066f651526a6a75478f357cb5fa5b92c113",
+      "contract_sha256": "7b44cdee551dd338cb025dd0027124948af4310d6ffd5a0b7121555eaf30433a"
+    },
+    "validation": {
+      "coder": "/root/notes_evidence_verifier",
+      "independent_adversary": "/root/notes_acl_receipt_adversary",
+      "dependency_review": "/root/notes_held_file_dependency",
+      "independent_inert_passed": 20,
+      "orchestrator_inert_passed": 20,
+      "inert_failed": 0,
+      "cold_import_ctypes_and_subprocess_unloaded": true,
+      "regression": "Wrong file type and wrong typed file ID preserve any legitimately retained handle and deny final quiet, empty Job and closes. A typed reported alias is retained only in local diagnostics. A failed final quiet callback cannot retry. Monotonic span checks reject slow reads that pass under completion-only timing."
+    },
+    "secure_file_dependency": {
+      "product_source": {
+        "path": "src/backend/handshake_core/src/storage/artifacts.rs",
+        "blob": "9f2d9f85f26b143154606de27ceb2016dd76afcd",
+        "anchors": [
+          "383-414",
+          "453-505"
+        ]
+      },
+      "receipt_evaluator": {
+        "path": "MT-214/gui-agent/p8b-receipt-consumer-draft-02/evaluator/p8b_receipt.py",
+        "sha256": "36f2276128f53bfbc0a6c585cd052b2480f776817150931fb2e500e2a8b6db52",
+        "anchors": [
+          "119-176"
+        ]
+      },
+      "disposition": "Use the held-parent, single-component open and retain-before-readback patterns as source precedent. The native caller still owns the trusted parent, exact admission and provider bytes, independently opened exact current leaf, limited owner-private policy readback, file ID continuity and file-reference custody across success or failure. Existing product write access and receipt payload readers stay outside this probe."
+    },
+    "reach": "Static driver and focused injected callbacks with frozen acquisition, provider and wrapper. Real private-desktop sampling, secure file opening and current privacy proof, same-handle post-signal native membership, bounded host supervision, exact timing admission, host-authorized slot release and mounted Notes stay pending. No native calls, launch, file permission change, product edit, Cargo or slot action."
   }
 }
