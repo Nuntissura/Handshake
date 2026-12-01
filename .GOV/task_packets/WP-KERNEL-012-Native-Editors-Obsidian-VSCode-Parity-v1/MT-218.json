@@ -2253,5 +2253,64 @@
       }
     },
     "disposition": "The exact corrected headless MemoryTransport layout round trip passed and all scoped private evidence survived. No rerun needed. Real SurrealDB, Vulkan presentation, other UI cases and formal validator status remain separate."
+  },
+  "s2_layout_load_ownership_host_state_source_draft_scope_20261201": {
+    "status": "MT218_S2_HOST_LAYOUT_LOAD_OWNERSHIP_ARTIFACT_DRAFT_SCOPED",
+    "basis": [
+      "#/execution/implementation_steps/1",
+      "#/execution/allowed_write_paths",
+      "#/s1_standalone_motion_proof_20261129",
+      "#/layout_roundtrip_exact_private_case_pass_verified_offline_20261129",
+      "CX-MODULE-LIFECYCLE-002",
+      "HBR-MODULE-LIFECYCLE-007"
+    ],
+    "candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "owner": {
+      "writer": "/root/gui_s1_adoption_scope",
+      "specialist": "/root/vulkan_next_source",
+      "independent_adversarial": "/root/vulkan_layout_adversarial"
+    },
+    "allowed_patch_paths": [
+      "src/frontend/handshake_app_state/Cargo.toml",
+      "src/frontend/handshake_app_state/Cargo.lock",
+      "src/frontend/handshake_app_state/layout_state/Cargo.toml",
+      "src/frontend/handshake_app_state/layout_state/src/lib.rs"
+    ],
+    "existing_fingerprints": {
+      "src/frontend/handshake_app_state/Cargo.toml": "dc0f2a34f286707bf4a4931537c425cdbe959a8c9105ae491b2b3856f18cc41a",
+      "src/frontend/handshake_app_state/Cargo.lock": "f64bbe67df8e857aa12d85496baa76c458df1bdf44da12f759e8e7813fa2d62b",
+      "src/frontend/handshake_native/src/app.rs": "640f11fd605b814ed49236dea7443255fbd7f0753bf00a3fee5b43cdff79d5e7",
+      "src/frontend/handshake_native/tests/test_backend_down_responsive.rs": "940ded797fd9e6a14ab38d2eb41c4457f8052ec47458bdb8b6d78da9fa8f9f51"
+    },
+    "existing_source_refs": [
+      "src/frontend/handshake_native/src/app.rs:36676",
+      "src/frontend/handshake_native/src/app.rs:37426",
+      "src/frontend/handshake_native/src/app.rs:37531",
+      "src/frontend/handshake_native/src/app.rs:37730"
+    ],
+    "new_crate_scope": "Move the existing Handshake layout-load generation ownership rules into the exact MT-218 standalone layout_state crate. Preserve nonblocking one-in-flight claim, wrapping generation identity including zero, retirement, stale completion exclusion, current clearing and independent shutdown suppression of publication. No dependency is required for this ownership sub-slice.",
+    "deferred_adoption": "Keep the existing host publication gate, workspace check, capture-pass behavior, repaint, worker settlement, transport, serialized layout, exact pinned assets and old UI communication. Preserve mark-loaded ordering at the host call and the current lock-free claim. Every Native mutation needs separate exact recorded custody. Keep durable save and snapshot coordination in S2 future source where actually used.",
+    "asset_boundary": {
+      "pinned_kumihimo": "8eadc5b57dc20d96bf29340f835505ad8ff7cbc8",
+      "pinned_cabinet": "c56cc9500243d9ad027e20cc291c71352c936a3a",
+      "published_asset_default": "388f29fb7a152a0131f87fdae44ea7b558aac776",
+      "findings": "Direct exact published API inspection confirms Kumihimo SaveStamp and JSON layout own durable save/restore semantics and Cabinet completion owns tree requests. The extracted lifecycle is existing Handshake host I/O policy, independent of asset changes and unavailable S4 asset capability.",
+      "create_assets_bootstrap": "The create-assets mandatory before-use fast-forward stopped on overlapping Kumihimo tracked governance and untracked decorator files. Checkout remained at 3b3494f898bfd6450fe1980dfd8959a1acb70e8d and published origin was reread. No installed catalog or asset synchronization is credited or used as source authority."
+    },
+    "focused_cases": [
+      "overlap rejects without advancing generation or changing host claim marker",
+      "reset/endpoint retirement rejects stale clear and publish even while replacement is active",
+      "current completion clears, and shutdown suppresses publish while permitting the owned clear",
+      "generation wraps through zero with equality and no ordered comparison"
+    ],
+    "existing_adoption_regressions": [
+      "stale_layout_generation_cannot_publish_or_clear_replacement_ownership",
+      "confirmed_reset_retires_a_late_same_workspace_layout_load_and_marks_defaults_dirty",
+      "shutdown_edge_cannot_split_layout_publication_or_deliver_after_detach"
+    ],
+    "disposition": "Artifact-only patch designated under standing Operator waivers. Do not edit the registered product worktree or consume any build/runtime slot for this draft. No standalone validation, moved-lines proof, Native/Vulkan integration or MT verdict."
   }
 }
