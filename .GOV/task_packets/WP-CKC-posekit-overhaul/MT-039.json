@@ -239,5 +239,202 @@
     ],
     "refactor_exposure": "low: The production-panel round trip is driven through the Vulkan pane with the same captured requests. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus Argus/AccessKit steering on that binary. Egui-bound today: atelier_panel.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25).",
     "recorded_at": "2026-11-25T19:05:14Z"
+  },
+  "vulkan_toolkit_precedence_and_proof_binding_20261201": {
+    "record_id": "CKC-MT039-VULKAN-PROOF-BINDING-20261201",
+    "target_ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-039.json",
+    "append_key": "vulkan_toolkit_precedence_and_proof_binding_20261201",
+    "scope": "Bind the existing CKC linked-media panel roundtrip proof to the current proof target, session authority and Vulkan host route. This record supplies source evidence only.",
+    "authority_refs": [
+      "#/scope/acceptance_criteria",
+      "#/scope/proof_targets",
+      "#/validation_evidence",
+      "#/validation_v1",
+      "#/surreal_port_reopen",
+      "#/gui_obligation",
+      "#/hbr_int_009_tier_obligations",
+      "packet.json#/source_control",
+      "packet.json#/shared_vulkan_routing_20261128",
+      "MT-060.json#/scope/current_proof",
+      "MT-065.json#/vulkan_toolkit_precedence_and_proof_binding_20261201",
+      "MT-066.json#/scope",
+      "WP-KERNEL-012 MT-212.json#/picotask_plan/original_contract_coverage/38",
+      "WP-KERNEL-012 MT-212.json#/picotask_plan/items/9",
+      "WP-KERNEL-012 MT-212.json#/vulkan_direct_routing_20261125/rows/9",
+      "WP-KERNEL-012 MT-213.json#/execution/start_precondition",
+      "Master Spec v02.229, GUI-DESKTOP-002..004, 020..026 and 041..055"
+    ],
+    "existing_proof_gap": {
+      "target": "test_atelier_panel",
+      "exact_selector": "ckc_linked_media_backend_roundtrip_reaches_argus",
+      "historical_scope": "The retained test at 7c0c31cf creates an actor-labeled AtelierClient, drives the production egui AtelierPanel through its focused Argus harness and a stateful TCP mock, captures ordered create/link/save paths, bodies and x-hsk-actor-id, and requires fresh-panel GET reconstruction of the backend fixture. The retained PASS_V1 applies to that proof and source. Validator fresh re-execution was recorded as host-OOM blocked. The mock proof remains an original requirement. Cargo auto-discovers the historical tests/test_atelier_panel.rs file. Its manifest has no explicit test_atelier_panel declaration.",
+      "current_coverage": "The declared test source file, explicit Cargo target and selector are absent in both pinned current product trees. Both contain the linked-media panel and a separate backend-only atelier_ckc_media_api_tests source. The latter drives real embedded SurrealDB HTTP routes using a prepared test store and body/row assertions. It exercises no AtelierPanel, Argus widget, fresh native panel reconstruction or Vulkan frame. MT-060's nine historical cases are retained across three exact candidate revisions. They do not form one candidate or one run.",
+      "mt060_historical_case_reuse": [
+        {
+          "cases": 6,
+          "scope": "collection cases",
+          "candidate": "d4bbd2b796486e7ebee1d2caa75f450baa2dd9f5"
+        },
+        {
+          "cases": 1,
+          "scope": "event transaction case",
+          "candidate": "c03c1c60218ca391d034aeaafd65ff0a0be4e191"
+        },
+        {
+          "cases": 2,
+          "scope": "affected search cases",
+          "candidate": "711dadbc8e09ad3ec14ff206ba85704b3b50bf1d"
+        }
+      ]
+    },
+    "current_authority": {
+      "registered_ckc_surreal": "The registered CKC Surreal panel uses an AtelierClient that sends the declared actor header for the three mutations. The media handlers obtain attribution through calling_actor(headers) and call the injected AtelierStore. The embedded test harness opens an isolated SurrealStorage and related ArtifactStore data. The media API source uses a plain HTTP client with x-hsk-actor-id and does not establish issued session authority.",
+      "adopted_wp012": "The adopted Atelier client has a separate authenticated account context. The same constructor used by the historical panel fixture leaves that context empty. The mutation transport returns Account login required before network dispatch when it is absent. Media routes require a session and fs.read for loads or fs.write for Create/Update. They run storage work as the account record user and derive mutation attribution from the session actor. The adopted API fixture installs an Owner session and provisions distinct same-account principals. Its attribution cases check stored and returned actor values against the authenticated session even when the declared header differs.",
+      "persistence_indicator": "For AC-5, both linked-media panels set backend:persistent whenever ckc_client.is_some(), including a client without authenticated context on adopted WP012. With no client the exact label is local-preview:not-persisted. The mode indicates which path the panel offers. The visible actor input is a fallback for the outgoing declared actor. The stored actor comes from the authenticated session. Use authorized returned rows and fresh independent readback to establish persisted album, membership, notes/tags and actor identity.",
+      "adopted_model_ops_actor_gate": "A configured Model Ops actor takes precedence over the visible media actor input. For a non-operator write, the panel requires a Model Ops session ID, a lease claim ID and its active lease thread matching the operation's expected thread before dispatch. Album creation, link and notes/tags each pass the resolved model_ops.actor_id and context to AtelierClient. The client sets the declared x-hsk-actor-id and adds the lease and session headers when the Model Ops context is complete. This is the outgoing declaration and dispatch gate. The authorized backend records the authenticated session actor."
+    },
+    "mounted_binding": "Route the existing CKC media actions through GUI-CKC-MT-010-media after the existing MT-213 native drawing gate, using the published compatible Kumihimo capability and the real direct-Vulkan host. Preserve all original route, payload, compatibility-header, action order, status, selected reference, Argus and fresh-panel GET assertions. Preserve the current Model Ops dispatch gate when restoring the historical non-operator case. Verify the resolved outgoing actor and lease/session context separately from stored session attribution. Independently prove the real authenticated actor/account boundary and canonical embedded SurrealDB state through the existing owners. Verify original module actions through production Argus with the actual Vulkan binary, rendered frame/device, owning window and account/session identity, and retain existing quiet/runtime/diagnostics and manual requirements. Keep the saved mock, backend API and mounted proof scopes distinct. The current WP012 product startup still refuses without issued device authority, and no mounted CKC media proof was established here.",
+    "input_readback": {
+      "kernel_commit": "315473d5aaf485c0574d1a7c3e1fa201abac31c8",
+      "kernel_direct_ref": "refs/heads/gov_kernel",
+      "contract_git_blob": "9aa5ab58e4b7776de0bebda3535d12812f3f33a9",
+      "contract_worktree_sha256": "9907d45fa73386acaba8e8685f5f7d071298a6c8909f2b9a3af8292d9729555f",
+      "kernel_blobs": {
+        "CKC/packet.json": "a861a9a57190a402e1d28008fd7247dad37c1ae6",
+        "CKC/MT-060.json": "429250a8118380f4dfda035dade869ad8cd2b694",
+        "CKC/MT-065.json": "30f8456587ad152de921e14c1a6a40ba24d95780",
+        "CKC/MT-066.json": "a68423fd062ed4f58591ea365ca699ae5136ca5e",
+        "WP012/MT-212.json": "76bcb5d12a4bb3b95d05360c464c57e62176a44d",
+        "WP012/MT-213.json": "99145a69cea38eeaa0ffaa474c5cc96491cad3d4",
+        "WP012/MT-214.json": "88bfca30d25521c7147e3e6b2e2eeaeeed4b5229"
+      },
+      "historical_mock": {
+        "commit": "7c0c31cf5a51fb9c2bed630f9a2387035c603f11",
+        "path": "src/frontend/handshake_native/tests/test_atelier_panel.rs",
+        "blob": "953b4bb5ce8d3f098a9a9fdc2de29dde3edab400",
+        "lines": "737-759,804,3459-3496,3640-3690,3693-3778",
+        "cargo_manifest": {
+          "path": "src/frontend/handshake_native/Cargo.toml",
+          "blob": "76523534a6dcf19dc7eb909c46681d715de15e12",
+          "target_discovery": "Default Cargo auto-discovery finds tests/test_atelier_panel.rs. No explicit test_atelier_panel entry."
+        }
+      },
+      "registered_ckc_surreal": {
+        "direct_ref": "refs/heads/feat/WP-CKC-posekit-overhaul-surreal",
+        "commit": "4c429a07906a24ff7be8e999e576d8b23fa60336",
+        "tree": "9894f1e00567fb2717ff555030218e7cc7dac33c",
+        "source_anchors": [
+          {
+            "path": "src/frontend/handshake_native/Cargo.toml",
+            "blob": "32a7722d061f0cbaed95f36c9594c2438c5ba3c3",
+            "lines": "54-62"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/atelier_panel.rs",
+            "blob": "9dc71a2fd37dc7c0af32b15c50db2f26e6dad9cd",
+            "lines": "7228-7244,8429,10754-10767,10790-10805,10956-10972,13579,13638-13666"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/backend_client.rs",
+            "blob": "c6e624664412f3413401be92914164b6909d720a",
+            "lines": "10761-10787,18632-18662,18697-18729,19943-19969"
+          },
+          {
+            "path": "src/backend/handshake_core/src/api/atelier_ckc_media.rs",
+            "blob": "c17cf728971e9331cdd35b108235a894b6512b82",
+            "lines": "50-75,837-876,902-933,1086-1114"
+          },
+          {
+            "path": "src/backend/handshake_core/src/api/atelier.rs",
+            "blob": "40bac1dd75d7c8adb42fc7fa545701edfb6e9ff4",
+            "lines": "493-498,540-551"
+          },
+          {
+            "path": "src/backend/handshake_core/src/atelier/collections.rs",
+            "blob": "110a735d5ce838a0b3d80c15a3c726dd9c2d1e54",
+            "lines": "1733,1770,2090,2210,2550,2713"
+          },
+          {
+            "path": "src/backend/handshake_core/tests/atelier_ckc_media_api_tests.rs",
+            "blob": "e88a73c95cc8978c43fa163ab51294f5773ca697",
+            "lines": "1-13,202-217,220-234,272-315,1153-1188,2480"
+          },
+          {
+            "path": "src/backend/handshake_core/tests/atelier_surreal_support/mod.rs",
+            "blob": "acddf355b6f69e67221238e917a86a355b1d3119",
+            "lines": "120-147"
+          }
+        ]
+      },
+      "adopted_wp012": {
+        "direct_ref": "refs/heads/feat/WP-KERNEL-012",
+        "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+        "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+        "source_anchors": [
+          {
+            "path": "src/frontend/handshake_native/Cargo.toml",
+            "blob": "364ce00a9b7aae661e4357cb5cef5919df1c3605",
+            "lines": "49-60"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/app.rs",
+            "blob": "8a80a6ed0eb4bfad080f07bb2e78290d5166b515",
+            "lines": "17632-17641,20603-20608,25833"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/atelier_panel.rs",
+            "blob": "b668b831b732987fc96d0c90fd2a45bbc2a524f3",
+            "lines": "168-178,245-334,383-396,7682-7695,9155,11496-11562,11700-11724,14384,14439-14475,14513-14519"
+          },
+          {
+            "path": "src/frontend/handshake_native/src/backend_client.rs",
+            "blob": "c57cc45faa86864ce31453c75cef1b03a23591d1",
+            "lines": "12770-12795,16163-16164,16827-16866,18143-18174,19914-19930,21584-21604,21651-21670,21785-21818,21852-21885,22018-22032,23165-23192"
+          },
+          {
+            "path": "src/backend/handshake_core/src/api/atelier_ckc_media.rs",
+            "blob": "cefb2333a16503f389ca326bbb698781e599b6d2",
+            "lines": "51-79,1057,1105-1147,1151,1183-1241,1381-1415"
+          },
+          {
+            "path": "src/backend/handshake_core/src/api/atelier.rs",
+            "blob": "34f629a4d9dce99ccd087efde63f5cf0e51480c3",
+            "lines": "179-190,256-299"
+          },
+          {
+            "path": "src/backend/handshake_core/src/atelier/collections.rs",
+            "blob": "90fc5726be5f0aa280d5a839075d143a9e6a268e",
+            "lines": "1801,1838,2213,2333,2826,2989"
+          },
+          {
+            "path": "src/backend/handshake_core/tests/atelier_ckc_media_api_tests.rs",
+            "blob": "40a679880607b8dab9b378d94d5de67f76267ffe",
+            "lines": "1-16,203-240,243-256,296-338,1188-1234,1241-1263,1296-1329,2552"
+          },
+          {
+            "path": "src/backend/handshake_core/tests/atelier_surreal_support/mod.rs",
+            "blob": "a4c1435c5b008fe33f8aca49f6823168ed33e270",
+            "lines": "170-196"
+          },
+          {
+            "path": "src/frontend/handshake_shell/shell/src/program.rs",
+            "blob": "5e4ec968241e59b60503fdf43c88a36f64454c74",
+            "lines": "44-62,304-335"
+          },
+          {
+            "path": "src/frontend/handshake_shell/shell/src/authority.rs",
+            "blob": "69d9ecd5b804545d81647b57abbab9e71ca8e30d",
+            "lines": "18-28,120-131"
+          }
+        ]
+      }
+    },
+    "disposition": "Preserve original six acceptance criteria, proof commands, PASS_V1 history, Surreal reopen, role and source permissions, routing and proof ownership. Missing executable binding, current authentic panel roundtrip and Vulkan acceptance remain open. No product, governance, build, launch or slot action is authorized by this record.",
+    "revision": {
+      "previous_artifact": "MT-197/ckc-mt039-vulkan-proof-binding-20261201-02/proposed-root-object.json",
+      "previous_sha256": "716017cea7837dc42ed870a754ed4be5e5a6d41f7366b798fc501a8d621e0300",
+      "reread_kernel_commit": "55c384152fbb20a58468b7f74a321fa0232b48dc",
+      "scope": "Correct outgoing actor precedence and Model Ops dispatch requirements. Keep declared header and authenticated stored actor separate."
+    }
   }
 }
