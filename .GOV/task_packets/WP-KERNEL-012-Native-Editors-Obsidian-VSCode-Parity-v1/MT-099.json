@@ -1963,5 +1963,34 @@
       "regression": "Stable thread-object ownership and a nonreentrant gate cover each raw call and its last-error read. Observation stages are consumed before dispatch. Invalid handles cannot enter custody. A close failure preserves the duplicate and consumes its observation and close paths. Future outer caller still owns both original handles."
     },
     "reach": "Static native ABI layer with injected fake exports. Native Windows post-exit Job membership, exact quiet process and desktop retirement, runtime admission and full Notes proof remain open. No launcher, native execution, product mutation, slot action or new runtime admission."
+  },
+  "mounted_notes_acl_signaled_job_membership_private_wrapper_static_review_20261201": {
+    "status": "MT099_ACL_JOB_MEMBERSHIP_PRIVATE_WRAPPER_DRAFT_STATIC_ACCEPTED",
+    "basis": [
+      "#/mounted_notes_acl_signaled_job_membership_probe_draft_scope_20261201",
+      "#/mounted_notes_acl_signaled_job_membership_native_adapter_static_review_20261201"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "rejected_draft": {
+      "root": "MT-099/acl-signaled-job-membership-private-wrapper-draft-01",
+      "source_sha256": "cc380be8d2b5af25bd9680a359326eb821c97bc8c0d8d36226b54a87954ad6c2",
+      "ruling": "Static review found missing exact pre-resume Job roster, incomplete raw resume and close failures, combined desktop close and absence readback, and a missing final quiet sample bound. Five inert regressions reproduced these behaviors."
+    },
+    "accepted_draft": {
+      "root": "MT-099/acl-signaled-job-membership-private-wrapper-draft-02",
+      "source_sha256": "f5c041691db673aa2284a54ff489cc5aa643b48a94eb5f790ab30cec2c37a1f6",
+      "tests_sha256": "cbce9452624c4b6293c9f2f579949b22fe380526ae079d1ce5a718284f93716c",
+      "contract_sha256": "bb8c2d1405780c38f228bd0d565b5a4a32ec4dada5b385f78ccff514aeaca2bb"
+    },
+    "validation": {
+      "coder": "/root/notes_evidence_verifier",
+      "independent_adversary": "/root/notes_acl_receipt_adversary",
+      "independent_inert_passed": 19,
+      "orchestrator_inert_passed": 19,
+      "inert_failed": 0,
+      "cold_import_ctypes_and_subprocess_unloaded": true,
+      "gates": "Fresh supplied empty Job and independently read original-only same Job before one resume. Preserve typed raw resume and close failure locally. Require natural exact process lifetimes, fully retained console census, resolved duplicate custody, final quiet sample cadence and empty owned Job before handle closes. Confirm desktop close and verify fresh absence and unchanged input desktop independently."
+    },
+    "reach": "Inert lifecycle orchestration accepts only a supplied exact prebound resource provider. Native launch and observation provider, independent published admission, host-authorized slot release and actual Windows proof remain required. Full mounted Notes remains open. No native calls, process launch, product change, Cargo, slot action or admission."
   }
 }
