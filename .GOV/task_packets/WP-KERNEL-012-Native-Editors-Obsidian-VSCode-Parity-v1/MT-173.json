@@ -5084,5 +5084,52 @@
     "next_discriminator": "One changed disposable composed fixture with equivalent ordered association of the strict receipt predicate and unchanged actual authenticated transaction, bindings, grant checks, known truth conditions, scalar output, rollback, logout and cleanup. Preserve the unmodified production regression test and production schema. Use existing pt003_probe_run support, record exact engine error family with the single targeted diagnostic. Any production fix follows separate qualified evidence and pin handling.",
     "scope": "src/backend/handshake_core/src/api/code_nav_index_account_tests.rs is outside current MT-173 allowed paths. Existing Operator decision MT-172.json#/outscope_test_waiver_policy_20261127 permits exact named red run-only test file only after verified composed failure and a pre-edit per-file HBR-STOP-005 waiver record naming the run. Prior run and embedded production fixture verified; record exact waiver and selector before dispatch if this is the selected next picotask after R172-16 confirmation. Workspaces production route remains intact.",
     "status": "Read-only diagnosis and plan only. No repeat or source change. Existing R172-16 confirmation running on e964e35ca."
+  },
+  "r172_21_row8_canonical_member_issue_projection_one_file_source_admission": {
+    "status": "MT173_ROW8_CANONICAL_MEMBER_ISSUE_ONE_FILE_SOURCE_APPROVED_PENDING_GUI_RETIREMENT",
+    "basis": [
+      "MT-172.json#/r172_21_row8_durable_original_reservation_replay_exact_test_failure",
+      "#/operator_claim_transfer_20261128",
+      "HBR-STOP-005"
+    ],
+    "authority": {
+      "operator_direction": "i grant you all the waivers to keep working, finish each mt",
+      "existing_write_path": "src/backend/handshake_core/src/storage/surreal/resource_authority.rs",
+      "historical_holder": "/root/rev172_coder_resume",
+      "assigned_single_writer": "/root/backend_coder",
+      "scope": "One exact one-file MT-173 remediation, no claim or workflow changes on other paths."
+    },
+    "candidate": {
+      "commit": "a4144026f5661ac5b2b3bb5382e3a48318e33f29",
+      "tree": "849f22006828859c0656db877cd08b59f3d6ea6a"
+    },
+    "patch": {
+      "path": "MT-173/r172-21-row8-canonical-enrollment-issue-source-draft-01/canonical-member-issue-projection.patch",
+      "sha256": "0b3268a41c24f7f64784c79ab38d14799acbb419722edc9dddc4cdb46ec16e69",
+      "bytes": 5968
+    },
+    "postimages": [
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/resource_authority.rs",
+        "preimage_blob": "a9422167493f57241b788f64a13cbc604b7fd635",
+        "postimage_blob": "4359b694de346ed67f2b450d0a442550d3f83baf",
+        "postimage_sha256": "7358f8ee3521bf94c33a59519e0c4c5a9352e16d83b95daf4bb115d2baa7a5cf"
+      }
+    ],
+    "reason": "The exact no-expiry fixture derives absent top-level policy_expires_at and nested grant_expires_at members. Pinned SurrealDB 3.2.0 drops NONE object members before storing and returning the original. Existing raw equality and the staging SQL CAS build a different object from the Rust derive. This is deterministic if execution reaches a successful reservation callback. The first failing stage in the observed replay is still unproven.",
+    "repair": "Normalize only the typed outbound member issue projection using the pinned engine cleanup behavior, preserving NULL, values, object equality and original array positions. Bind the same canonical Object into reservation and staging, and keep original readback/staging raw comparisons and the SQL CAS exact. Preserve all authority, keys, transaction boundaries and original test assertions.",
+    "review": {
+      "coder": "Exact frozen one-file patch. Strict apply and local engine equivalence checked.",
+      "adversarial": "Verified pinned NONE cleanup/SQL equality, exact known optional paths and all live bindings. Accepted exact patch for source.",
+      "orchestrator": "Read exact protected failure and scoped code diff; independent strict application check."
+    },
+    "execution_condition": "Source application only after MT-216 component link and any admitted prebuilt replay leave their exact input snapshot and slot retired. Recheck direct product at this exact base, tracked and untracked scope, single-writer assignment and pins immediately before apply.",
+    "selector": "kind(lib) & test(=storage::surreal::resource_authority::producer_authority_tests::member_redemption_permit_preserves_four_nested_objects)",
+    "action": {
+      "applied": false,
+      "build_admitted": false,
+      "runtime_admitted": false,
+      "host_vault_access_admitted": false
+    }
   }
 }
