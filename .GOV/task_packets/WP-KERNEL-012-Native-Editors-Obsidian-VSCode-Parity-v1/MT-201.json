@@ -847,5 +847,114 @@
     ],
     "independent": "/root/vulkan_activation_readback",
     "disposition": "When the MT-201 workbench scope opens after MT-213 PASS and KG-03 publication, preserve the Portal selection and activation split in the Vulkan presentation and run the existing named parity proof with independently counted owner dispatch. Source evidence only. Exact runtime and protected writing and source-entry parity remain open."
+  },
+  "handpick_late_source_preview_workspace_switch_proof_binding_20261201": {
+    "status": "SOURCE_BOUND_FUTURE_REAL_PROOF_ONLY",
+    "scope": "One MT-201 AC201-10 case. A protected Add source preview started in workspace A returns after the active Handpick switches to authorized workspace B. Hold the same actual completion across that switch and verify it cannot regain display or effect authority. This record supplies source provenance and the required observations for the future independent mounted proof.",
+    "authority": [
+      "MT-201.json#/closure_unit/materialized_acceptance/9",
+      "MT-201.json#/gui_obligation/expected_evidence/8",
+      "MT-201.json#/proof/checks/0 (UI201-OWNING-PROOF)",
+      "MT-201.json#/proof/checks/1 (UI201-HANDPICK-SHELL-20261125)",
+      "MT-201.json#/handpick_shell_parity_20261125 and #/handpick_result_action_current_source_mismatch_20261201",
+      "MT-197.json AC197-3/5 and Master Spec GUI-DESKTOP-004/013/047..050"
+    ],
+    "pins": {
+      "governance_commit": "c5abf6f3d5713069a6038f274e33774cdb0ab7f6",
+      "product_commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "product_tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+      "portal_repository": "Nuntissura/handshake-portal",
+      "portal_reference_commit": "e1f4cd66450228aa0b65dde57b770d356bd2ca47",
+      "portal_spec_commit": "b495d8eee6fe15d3544b83757b918b7aaf200f12",
+      "canonical_handpick_commit": "944a306ff436e1aa53d67ac17f0680c423e7597a",
+      "canonical_handpick_tree": "46ac3de6f8c22f1669b8e34e68112dd248bfdfd5"
+    },
+    "source_boundary": {
+      "handpick_policy": {
+        "contract": "HP-INPUT-009/010 and the pinned Rust Session check current context, generation and draft revision, and disable the source action during composition. Session::source_intent returns the normalized owner-entry candidate or None. It does not open a preview, confirm, clear the draft or authorize persistence. Session::switch_context revokes and clears the old volatile literal draft, pins and delivery state, advances the fence counters and enters the new authorized context with an empty literal draft.",
+        "sources": [
+          {
+            "path": "product/handpick/spec/handpick-spec.yaml",
+            "ref": "source_entry_extension",
+            "blob": "725e5e6dd2260175421ef52dfb1fd9010a2e516a"
+          },
+          {
+            "path": "handpick/src/session.rs",
+            "lines": "219-234,288-315",
+            "blob": "c75bc601b99e28e0b15fbad66338e33a7ecbda5e"
+          },
+          {
+            "path": "handpick/tests/input.rs",
+            "lines": "133-162",
+            "blob": "6ebdce91ae8b6773a2d93f63b1960d17bec62c81",
+            "test": "source_actions_require_current_context_and_no_active_composition"
+          }
+        ],
+        "proof_limit": "The source test exercises composition, stale context including return to the original context, Neutral state after switching, and revocation for the core fence. It does not deliver a late protected host preview."
+      },
+      "portal_owner_reference": {
+        "contract": "Handpick takes the current literal text and calls the existing fenced sourceIntent before invoking onSourceIntent. WorkspaceHeader navigates to the profile-preserving Settings/Sources owner entry with the candidate. Feeds reads the candidate for the existing form. An explicit Feeds submit owns persistence, including its ordinary account feed POST path. The Portal test main checks header focus, destination/profile and Back with mutations forbidden by its fixture. Preserve the handoff and explicit owner-confirm distinction. The Portal URL transport and fixture are reference I/O only.",
+        "sources": [
+          {
+            "path": "product/handpick/web/Handpick.tsx",
+            "lines": "111-127,514-524,651-654",
+            "blob": "51acf5f17940cdb9b80c841315858c3e5804a362"
+          },
+          {
+            "path": "product/portal-web/src/WorkspaceHeader.tsx",
+            "lines": "24-35,57-64",
+            "blob": "2eb46ae653bed9c805281e47d64e3f277c93d6f7"
+          },
+          {
+            "path": "product/portal-web/src/Feeds.tsx",
+            "lines": "73-74,394-405",
+            "blob": "a01e85983c4ceeb5d0ecf892a7f6c3de0fac0a7f"
+          },
+          {
+            "path": "product/portal-web/tests/shared-header-browser.py",
+            "lines": "1-4,56-58,179-195,202-204",
+            "blob": "4d4cbdf72bb96c523e2258954c2aca6e1c104806",
+            "test": "main / native_source_handoff, profile_preserved and browser_back checks"
+          }
+        ]
+      },
+      "handshake_owner_boundary": {
+        "contract": "The exact legacy source uses current matching literal draft and canonical Session::input_state, then leaves handpick.source.add unavailable with a retained draft. Preserve that existing behavior. Future protected source entry/preview/confirmation belong to the authorized source owner. Handpick keeps interaction/classification and the native host keeps scoped UI. No exact authenticated source-owner adopter or API for the Vulkan shell is established by these pins.",
+        "sources": [
+          {
+            "path": "src/frontend/handshake_native/src/search_rail.rs",
+            "lines": "1526-1537,1603-1614",
+            "blob": "557d7cc9398f403e6babd403111672aae423ed81"
+          },
+          {
+            "path": "src/frontend/handshake_native/Cargo.toml",
+            "lines": "115",
+            "blob": "364ce00a9b7aae661e4357cb5cef5919df1c3605"
+          },
+          {
+            "path": "src/frontend/handshake_shell/shell/src/program.rs",
+            "lines": "1-6",
+            "blob": "5e4ec968241e59b60503fdf43c88a36f64454c74"
+          }
+        ]
+      }
+    },
+    "future_proof": {
+      "prerequisites": "Use the genuine composed Vulkan shell once MT-213 PASS, published KG-03, actual source-owner registration and independent runtime authority are available. Resolve exact named shared-path custody before adoption under AC197-5. The existing owning proof drives Handpick through Argus or its governed keyboard path. This case is one directed workspace-switch observation. The required root/detached coverage and separate workflow proofs retain their original scope.",
+      "trusted_identity": "Bind the actual initiating actor/Principal, account and live session/role/grant, the active profile and workspace, the scoped source owner, window/route and the actual Handpick context/generation/draft revision. Record the inactive composition state at the trigger and the real owner preview correlation associated with that tuple. Resolve the corresponding current fields from their owning sources after switching. Keep account/profile fixed and change workspace A to B through the normal route. Seal an exact baseline of A's actual owner-backed draft state and stop consulting the old volatile Session after revocation. Independently establish B's active draft authority after the switch, including its current draft identity/state and revision where the owner exposes them. An initially empty draft is valid evidence of the B context reset. Before releasing A, establish a genuinely distinct nonempty B draft through authorized B restore or normal mounted editing, then capture its owner, revision and state. If that baseline is unavailable, B draft preservation stays unproven. Correlation identifies the attempt and carries no permission. These required observations do not prescribe API fields.",
+      "timing_barrier": [
+        "Observe the live A route and identity tuple, A's actual owner-backed draft state and per-scope source-owner baseline counts or equivalent canonical records. Use the existing authorized draft owner for the A evidence. A copied volatile draft or a fixture-created persistence operation does not establish that baseline. Trigger explicit Add source entry with one valid authorized candidate and no active composition. Verify delegation to A's current source owner. Start one real preview through that owner and leave confirmation untouched. The actual source owner must see exactly one preview request in A.",
+        "Hold that actual preview completion after its request is accepted and correlated to A, before the result is delivered for UI admission. Switch to B with the normal workspace action. Observe the legitimate A Session revocation and B activation. Before releasing the held completion, verify the sealed A owner-side state using its authorized readback. Establish the distinct nonempty B draft through authorized restore or normal mounted editing, then capture the trusted B scope, draft owner/revision/state, route/window, profile and focus/selection. An empty transition observation cannot serve as the B preservation baseline. Record these distinct post-switch baselines at the barrier. An elapsed sleep does not establish either edge.",
+        "Release the same correlated completion. Independently establish that it reached the late-response disposition after B was active. A dropped or cancelled response with no observed stale delivery is a different case. Observe the actual host's stale response denial or suppression under the existing contract before judging the outcome."
+      ],
+      "expected_observations": [
+        "The initiating preview count is one in A and zero in B for this correlation. After switch and response release, neither scope shows an additional preview request caused by the old response, confirmation request/dispatch, newly registered source, registration receipt or attributable durable registration write. Check the owner and canonical readback in both scopes. A disabled button, absent overlay or global count alone cannot show zero owner effect.",
+        "B stays active on the same captured route/window and current profile. No old preview panel, confirmation control, unasked navigation, focus change, selection change or draft replacement comes from A. Use the sealed A owner-side baseline and B's distinct nonempty post-switch draft with its recorded owner, revision, state, route and focus. Require zero changes attributable to A's late preview in either actual draft owner. The legitimate Session reset, counter advances or authorized B restore are part of the switch. Do not compare the two volatile contexts as globally unchanged, revive old A draft/pins, or infer persistence from reset or restore. If either owner-side baseline cannot be established, the corresponding preservation proof stays open.",
+        "The original positive requirement stays in MT-201. A valid same-scope preview still needs explicit confirmation before owner persistence, and its durable receipt needs independent readback in the initiating account/workspace. That result cannot substitute for this stale-preview negative."
+      ],
+      "settlement_distinctions": "Stale response display denial does not prove that the server cancelled a preview already in progress. This case deliberately sends no confirmation. A confirmation that the owner already admitted before a context change has a separate settlement obligation. Reconcile any later receipt only under its initiating scope and retain the current draft. Do not treat stale UI suppression as a rollback or non-execution receipt.",
+      "evidence_privacy": "Compare authorized draft and source state at the actual owners. Carry only the required scoped opaque identities, count deltas, timing/correlation and exact artifact pins into diagnostic evidence. Keep raw draft, source URL, credentials and project content out of the diagnostics and survivor projection."
+    },
+    "effect": "Append-only source/proof binding for MT-201. The planned observation, actual owner API, source-owner registration, real host execution, independent verdict and MT acceptance remain open. No product, asset or governance checkout was changed."
   }
 }
