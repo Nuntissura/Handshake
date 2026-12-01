@@ -2406,5 +2406,40 @@
       "gates": "One literal prepared file open relative to an already trusted held parent, with exact read-only metadata and security-read rights. Retain the distinct returned handle before qualification, verify full image, parent and dummy identities, run frozen typed owner-private verification and require resolved descriptor release before producing HeldFiles. Exact assembled synthetic lifecycle uses that held dummy as original and independently opens a different handle after natural exit. Alias and uncertain raw native outcomes make no launch handoff and preserve local custody."
     },
     "reach": "Static injected initial input handoff and exact frozen synthetic lifecycle. Actual trusted parent to absolute command operand binding, prepared seed and authenticated principal, image provenance and physical stable identities, bounded native supervision, exact published runtime admission and host-authorized slot release remain external. No live file, ACL, native API or process action, product edit, Cargo or slot change."
+  },
+  "mounted_notes_acl_probe_held_path_binding_static_review_20261201": {
+    "status": "MT099_ACL_PROBE_HELD_PATH_BINDING_DRAFT_STATIC_ACCEPTED",
+    "basis": [
+      "#/mounted_notes_acl_probe_prebound_input_custody_static_review_20261201",
+      "#/mounted_notes_acl_probe_inert_composition_static_review_20261201"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "accepted_draft": {
+      "root": "MT-099/acl-signaled-job-membership-held-path-binding-draft-01",
+      "source": {
+        "bytes": 7876,
+        "sha256": "db8ab9b5422a9580c5792ee21b09d297a609a835f208b6a0622d3499963e4b72"
+      },
+      "tests": {
+        "bytes": 9667,
+        "sha256": "970019a5e4387e8d96adc038b7df7a17f2092cc68d2371944a682459a5ebf1b2"
+      }
+    },
+    "validation": {
+      "coder": "/root/notes_evidence_verifier",
+      "independent_adversary": "/root/notes_acl_receipt_adversary",
+      "command": "python -B -E -s -S -m unittest -q test_acl_signaled_job_membership_held_path_binding",
+      "independent_inert_passed": 8,
+      "orchestrator_inert_passed": 8,
+      "inert_failed": 0,
+      "cold_import_ctypes_and_subprocess_unloaded": true,
+      "gates": "One same-owner readback before suspended acquisition. Require exact typed prepared file custody and still-pending acquisition. Compare both opened and normalized DOS names, including documented prefix, UTF-16 code-unit count and termination, with exact admitted parent, operand and image. Bracket name readback with full retained identities and ordinary/no-reparse kind. No mode or path fallback. The authorization caller still owns continuous namespace protection."
+    },
+    "windows_contract_refs": [
+      "https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-getfinalpathnamebyhandlew",
+      "https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-createfilew",
+      "https://learn.microsoft.com/windows/win32/api/winbase/ns-winbase-file_id_info"
+    ],
+    "reach": "Static injected path snapshots and frozen synthetic continuation. Current native DOS forms, continuous trusted no-delete ancestry and drive mapping, exact physical seed/principal and executable bytes, published runtime admission, bounded supervision and host-authorized slot release remain unverified. No actual file, process or native API action, Cargo, slot change or product edit."
   }
 }
