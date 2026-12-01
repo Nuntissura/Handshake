@@ -2090,5 +2090,48 @@
       "gates": "Actual API signatures for held process, thread, same Job, file identity, raw resume and close, same-station desktop and native ARM64 checks. Poll only on exact WAIT_TIMEOUT, verify same Job before additional console reads, stop enrollment before final roster, retain terminal facts on every console close, carry unresolved input reference custody locally, and distinguish a local enumeration callback stop from native failure."
     },
     "reach": "Static ABI, custody and integrated wrapper tests with fake exports. A separate exact upstream acquisition, passive quiet provider and bounded observation driver remain required, followed by published launch admission, host-authorized slot release and real Windows proof. No native calls, process launch, product change, Cargo, slot action or admission."
+  },
+  "mounted_notes_acl_probe_passive_quiet_driver_source_basis_20261201": {
+    "status": "MT099_ACL_PROBE_PASSIVE_QUIET_DRIVER_SOURCE_AND_RAW_PRECEDENT_VERIFIED",
+    "basis": [
+      "#/mounted_notes_acl_probe_native_held_resource_provider_static_review_20261201",
+      "MT-214.json#/s7_p8a_signed_adapter_private_runtime_pass_20261130"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "historical_operator_samples": {
+      "path": "MT-214/eval-agent/p8a-private-01/runtime/operator-samples.jsonl",
+      "sha256": "f1f7fe5765a641dac9e1e3f39310a6dc9e207f6e8357e9ecf8587cad0a0a5c41",
+      "before": 2,
+      "runtime": 4,
+      "after": 1,
+      "last_before_through_after_min_wall_gap_ms": 0.999,
+      "last_before_through_after_max_wall_gap_ms": 204.082,
+      "observed_unknown_rows": 0,
+      "observed_desktop_and_input_focus_clipboard_z_order_changes": 0,
+      "observed_message_window_list_changes": 0
+    },
+    "passive_leaf_pins": [
+      {
+        "path": "MT-218/private-runtime-adapter-prep-20261129/run-private-native-nextest.py",
+        "sha256": "adf007794801a2e43323bdb7dfda7466dd6ac52d1c6cb80c453bde1afc7d19c4",
+        "lines": "519–592,655–667",
+        "purpose": "Complete passive foreground, GUI thread HWND/PID, clipboard sequence, visible ordered windows and exact owned Job attribution. Baseline comparison covers desktop, focus tuple, clipboard sequence and Z-order. Message-only windows require complete attribution and owned Job exclusion, with list equality a historical observation only."
+      },
+      {
+        "path": "MT-218/private-runtime-quiet-reuse-prep-20261129/run-quiet-reuse-private-native.py",
+        "sha256": "857ea78f8b70552d33e85dd6313605c7436cf58230e0a1760d9bb295dbf794a3",
+        "lines": "112–115",
+        "purpose": "Last input tick unchanged and zero focus-capture/menu/move flags."
+      },
+      {
+        "path": "MT-214/gui-agent/p8b-direct-phase-draft-02/p8b_direct_phase.py",
+        "sha256": "01f43fdb6976442421d3327aaad142d5ace6624ba8639c994992e80cb4c7d703",
+        "lines": "53–66",
+        "purpose": "Verify fresh held desktop on the same station, distinguished from the input desktop, and UOI_IO false."
+      }
+    ],
+    "source_decision": "Use reviewed passive leaf functions with an independently supplied complete exact Job census and admitted monotonic cadence. Historical P8a used a 200 ms scheduling interval, with the recorded UTC sample gap above 200 ms. Future qualification uses actual sample gaps against its exact admitted bound. Preserve every late, vanished or uncertain console path locally. Enroll each acquired query/synchronize handle from the same exact Job roster before further reads, prove live same-Job membership first, and verify exact pinned console and same-held-handle terminal. Only seal final census after natural root and all retained consoles. Independently reopen the current dummy through the trusted held parent after natural signal and recheck ordinary FILE_TYPE_DISK, no reparse, current owner-private proof and exact volume/file ID. Preserve both file references through readback and keep all payload and ACL output out of the evidence.",
+    "independent": "/root/notes_acquisition_leaf",
+    "reach": "Historical P8a readback and source basis for the exact future native passive driver. Existing full runners and earlier range records grant no force path, runtime, slot or admission. No real native acquisition, ACL probe, mounted Notes proof or product change."
   }
 }
