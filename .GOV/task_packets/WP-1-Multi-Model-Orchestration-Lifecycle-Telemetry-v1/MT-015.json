@@ -554,5 +554,181 @@
     ],
     "refactor_exposure": "medium: The provider rows, login transcript and masked key entry move to the Vulkan Settings tree; key entry needs a toolkit masked input that never enters the diagnostic or capture path. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus a Kumihimo pane with shared-edge docking and the shared text-entry mechanics with a masked key field. Egui-bound today: settings_dialog.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25). Conflict with pure Vulkan, text unchanged here: AC 1 requires a native egui settings surface.",
     "recorded_at": "2026-11-25T19:05:12Z"
+  },
+  "vulkan_toolkit_precedence_and_proof_binding_20261201": {
+    "record_id": "WP1-MT015-VULKAN-TOOLKIT-PRECEDENCE-20261201",
+    "scope": "Cloud Models Settings (WP-1 MT-015) display-toolkit precedence and conservation of original proof. No source, write, role, runtime, proof-command or status authority changes.",
+    "authority_refs": [
+      "#/scope/acceptance_criteria/0",
+      "#/host_integration",
+      "#/gui_obligation/surfaces/0",
+      "packet.json#/shared_vulkan_routing_20261128",
+      "WP-KERNEL-012 packet.json#/operator_vulkan_gui_refactor_20261125 (Q1, Q2, Q12, D1, D7)",
+      "Master Spec v02.229 module 15 GUI-DESKTOP-002..004, 014..026, 041..051, and module 04 cloud/BYOK launch and consent requirements",
+      "WP-KERNEL-012 MT-199.json#/zero_egui_shell_migration_20261125"
+    ],
+    "precedence": {
+      "affected_original_criterion": "#/scope/acceptance_criteria/0",
+      "affected_original_instruction": "#/implementation_notes/5",
+      "current_rule": "The later D1/D7 direction and current Master Spec govern affected new drawing, docking and its GUI proof. Use the actual native direct-Vulkan Settings host with the exact published Kumihimo pane/text capability and existing stable Argus/AccessKit descriptors. Keep the Cloud Models destination inside Settings, existing provider rows, supported navigation, masked input, official CLI login state and accessibility. Preserve all original Rust/backend scope and exclusions for app/src, app/src-tauri and unofficial automation.",
+      "legacy_reference": "Preserve the original egui wording, source pins, commands, tests and historical pass/failure lineage in their recorded scope. The frozen egui Settings host remains a parity reference under MT-199. Retained AccessKit tests can support mapped assertions about labels, actions and state. They cannot establish authenticated mounted Vulkan proof, clipboard/capture confidentiality, keychain behavior or the actual provider login boundary.",
+      "original_criterion_text": "A native egui settings surface (in the existing Settings Swarm/Models section) lets the operator configure cloud model access. It is reachable from the operator settings and Argus-inspectable with stable author_id targets."
+    },
+    "routing": {
+      "coverage_ref": "WP-KERNEL-012 MT-212.json#/picotask_plan/original_contract_coverage/82",
+      "overlap_ref": "WP-KERNEL-012 MT-212.json#/picotask_plan/domain_overlap_links/wp1/13",
+      "routes": [
+        {
+          "id": "GUI-WP1-MT015-001",
+          "item": 26,
+          "route": 26,
+          "scope": "Existing BYOK Settings pico. MT-200 owns the Settings toolkit slice and MT-218 the app slice. Preserve masked entry, zeroizing ownership, safe status, removal and denied/error/clear/drop cases."
+        },
+        {
+          "id": "GUI-WP1-MT015-002",
+          "item": 27,
+          "route": 27,
+          "scope": "Existing official CLI Settings pico. Same toolkit/app routing. Preserve official provider ownership, exact login session identity, no foreground OS console and disposal of late responses."
+        },
+        {
+          "id": "GUI-WP012-172-SCOPE",
+          "item": 3,
+          "route": 3,
+          "scope": "Extend the existing scope invalidation path only. Preserve current account/workspace retention rules, zeroizing secret ownership, consent/revocation and no mixed-context leakage."
+        }
+      ],
+      "adoption_gate": "MT-212 requires MT-213 PASS for direct-Vulkan drawing or docking. Keep its MT-203 ownership, MT-214 shell/surface predecessors, S4+ exact independently reread Kumihimo KG-01..KG-05 package and proof, and AC213-11 physical x64. The S4 package gate is open. The masked field needs verified protected text handling in the adopted asset/host and cannot be inferred from generic key, clipboard, IME or AccessKit surfaces. Retain the MT-199 switch-over, normal product registry/issuer gates (MT-219/222), MT-202 and existing MT-006 and shared production composition ownership. No new pico, toolkit writer, watcher or provider adapter is allocated."
+    },
+    "preserved_product_contract": {
+      "provider_access_and_scope": "Keep Claude Code and GPT/Codex official subscription-plan CLI authentication distinct from optional Anthropic/OpenAI BYOK. Gemini stays excluded. Use provider-owned auth and only the official supported login path, with no Handshake-held provider credential or unofficial automation. Only nonsecret typed provider inventory, configuration/auth status and governed errors may feed available cloud rows in MT-012. Preserve authentic current session, owner account, Principal, AccessSpace, workspace and action-specific rights; a credential or logged-in state does not grant cloud-lane admission, consent or wider access. Preserve MT-006 ProjectionPlan/ConsentReceipt and SingleRun target/revocation/idempotency boundaries through existing owners.",
+      "masked_entry_and_persistence": "Keep the BYOK key in a transient zeroizing masked entry and transport; the sole durable key owner is the existing OS-keychain vault under its scoped account/provider key. Clear sensitive editor state and any recoverable undo or draft history on submit, remove/clear, close/drop or context invalidation as applicable, and release failed/stale attempts through their existing owner. Combined account/workspace/provider/panel/request checks must stop late results applying to the visible current state and reject operations from an invalid context. The backend effect boundary is separate. Preserve explicit typed deny, unavailable, failure, retry and recovery. No fallback to plaintext and no private second vault.",
+      "clipboard_capture_and_argus": "Keep stable settings.cloud.cli.* and settings.cloud.byok.* author_id families on their original authorized controls. For BYOK, the current native snapshot drops the value and removes generic SetValue; its sensitive-password exception is only account.password. The BYOK adapter acknowledges protected mutations without granting a public model-write endpoint. Preserve existing operator masked entry/submit. Any programmatic secret input requires its own established exact binding and proof. Sensitive input must stay out of clipboard copy/cut/history, undo history, layout serialization, screenshots/readback, unauthorized AccessKit/Argus inspect or receipts, logs, diagnostics, Flight Recorder/EventLedger and Palmistry. Any permitted operator paste is input only under its existing protected rules.",
+      "official_login_lifecycle": "Retain existing provider-owned quiet CLI/ConPTY authority, typed start, provider/session-bound polling, input, cancel/stop, expired, failed, denied and recovery states; no new visible console, foreground activation, hand-rolled provider flow, unowned child control or secret transport substitution. Preserve exact provider/account/workspace binding and recheck before applying outcomes, including close/reopen, detach and late updates. Preserve exact liveness and settlement custody requirements where the backend owns a child.",
+      "activity_and_manual": "Keep original HBR-INT-009 and HBR-PRIV/HBR-VIS/HBR-QUIET. Report nonsecret typed configuration/login outcomes through shared internal_diagnostics with actual actor/session/correlation and process birth. Flight Recorder/EventLedger keep canonical business-event identity for applicable launch or consent, without credential material. Standalone Palmistry retains actual watcher association, normal ACK/drain and independent controlled-owned freeze/crash evidence through MT-202. Preserve same-change UserManual login guidance, provider availability, optional BYOK, supported providers, typed recovery and safe scope. Retain independent secrets-leakage review.",
+      "provider_prompt_visibility_and_privacy": "The official CLI path intentionally retains provider-issued single-use device codes and login URLs in its bounded ANSI-cleaned operator transcript so the operator can complete the official flow. Current legacy Settings exposes the displayed transcript as an AccessKit label and uses an ordinary single-line CLI answer field. The sensitive-author-ID predicate covers BYOK key IDs and account.password; it does not cover the CLI transcript or answer IDs. Legitimate transient operator visibility is required, with no retained Handshake provider credential. Masked BYOK entry cannot establish CLI code, answer or echo privacy. CLI disclosure boundaries across capture/readback, clipboard, Argus snapshots/actions/receipts, provider echo and retained artifacts require actual proof on the adopted host. This source distinction establishes no live disclosure or privacy claim.",
+      "stale_completion_vs_backend_effect": "The current UI applies a provider result only if its authenticated context, epoch, host, provider revision and applicable panel/login session remain current. That suppresses stale UI completion. Backend BYOK store/delete and official login start perform the selected effect before their final authority reread; input/cancel also call the owned session before their final reread. A rejected or discarded response does not itself prove the keychain/process/session effect was blocked or retired. Existing owners must independently verify effect, denial/revocation races, accurate outcome and authorized resource reconciliation or drain at the actual backend boundary. No new effect, rollback policy or authority is declared."
+    },
+    "proof_conservation_and_observed_gaps": {
+      "retained_history_refs": [
+        "#/scope/proof_targets",
+        "#/validation_v4",
+        "#/v5_remediation_2026_08_04",
+        "#/integration_validation_v5_2026_08_14",
+        "#/v6_source_audit_2026_09_01",
+        "#/v6_proof_command_hygiene_2026_09_05"
+      ],
+      "runnable_seed_proof_scope": "The five original Rust proof target files exist in the active WP1 and adopted WP012 pin. The two native target sources are egui/AccessKit headless tests, including a detached fixture, key-buffer and focus assertions. Their parenthetical text is a historical harness/profile annotation preserved inside the command field. These targets do not drive a genuine direct-Vulkan native window. Existing backend proof sources separately cover in-memory negative canary leakage, Windows OS-keychain-only round trip where enabled, provider routes/state and compiled UserManual coverage. Preserve original backend result scope; no replacement command or observed run is granted here. Route and login component tests use the in-memory provider and capturing/fake CLI launcher/transport. This coverage does not establish authenticated production keychain effects or official provider completion.",
+      "existing_live_selector_boundary": "The existing ignored production_socket_settings_cloud_access_login_states_and_no_secret_disclosure source drives legacy handshake-native, reads typed official-login status, verifies protected BYOK structure and a safe denied generic write, and captures main-window evidence. Its own follow-up explicitly leaves detached Settings outside that selector. The separate generic legacy Settings/pane screenshot proof is not a dedicated detached Cloud Models test. No qualified mounted Vulkan root/detached confidential-entry or actual production login completion proof is established by these sources. The separate ignored MT-021 legacy source also captures detached Cloud Models consent posture. This is separate from confidential-entry or provider-authentication proof, which is not established by that source.",
+      "runnable_vulkan_evidence_due": "Existing routed owners must bind an exact nonzero executable Vulkan proof for actual Cloud Models Settings on authorized host and backend inputs with pinned protected text capability. Inspect both main and real detached Settings through production Argus and owner-backed Vulkan readback, retaining exact binary/device/frame/window/process birth/session/action identity, truthful redaction and allowed stable controls. Verify masked entry, protected input behavior, clipboard/capture exclusion, zeroizing submit/fail/remove/clear/drop and context switch, exact OS-keychain/authorized status readback and independent negative leakage. Separately prove operator-visible official prompts with controlled CLI code/answer/echo exposure and protected capture, clipboard, Argus and artifact boundaries. Independently prove stale authorization outcomes at the actual backend effect boundary, beyond UI receipt suppression. Use only approved synthetic test inputs and privacy-safe evidence; never examine or collect an actual key, provider credential or private payload for this proof. Demonstrate scoped official login with typed cancel/expired/deny/recovery and bounded quiet process custody, read-only status while unavailable, and zero stale provider/scope completions. Preserve existing activity, user-manual and independent physical x64/lifecycle proof. Existing held authority and historical evidence cannot furnish the missing runnable or adopted secret-safe surface.",
+      "existing_proof_targets_unchanged": [
+        "cargo test --locked --manifest-path src/frontend/handshake_native/Cargo.toml --test test_cloud_models_detached_settings_argus  (egui_kittest HEADLESS; CARGO_TARGET_DIR=.../handshake-native-target)",
+        "cargo test --locked --manifest-path src/frontend/handshake_native/Cargo.toml --test test_cloud_models_settings_argus  (egui_kittest HEADLESS)",
+        "cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test cloud_byok_access_config_leak_tests",
+        "cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_access_route_tests",
+        "cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test cloud_model_access_manual_coverage_tests"
+      ]
+    },
+    "input_readback": {
+      "kernel_commit": "f0b21ca301b6ccde06676f6cd5d372742bae1a03",
+      "preceding_wp1_mt012_publication": "0dde7194881ca6e7d0e46fb91a8837f12570b0f7",
+      "kernel_blobs": {
+        ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-015.json": "ce195fc3aea913573a796bd07294fc3ee99f20cf",
+        ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-012.json": "10a2188822febd1d68336cb6f0eed454148a1c32",
+        ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-006.json": "012098012703cb08239f755b77de91ee738cb322",
+        ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/packet.json": "d68d435069a543ea4202a025dcdaef5ccaac7ecd",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-198.json": "2de357acdafe13cb0975a4fe951301e948ef698f",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-199.json": "957da1cfa4580e4fdc69ba39914c04bc346753f9",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-200.json": "4b6f1debd8acc4d0fcc59e6f184ce5682ec6aa99",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-202.json": "e936432bcb0f9c583fa0c91285a76d8bfa95c146",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-203.json": "b0feddcad5a7f5646ccb130b910d4bc615783960",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-212.json": "76bcb5d12a4bb3b95d05360c464c57e62176a44d",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-213.json": "99145a69cea38eeaa0ffaa474c5cc96491cad3d4",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-214.json": "9ec9724cff29f0a6a1f35495f8dee0b58a7a93e6",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-218.json": "b757338255a187d1888afad897980fe9287742d5",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-219.json": "276d1dc9fed38ea3c76c536b5f7638745bb8648f",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-222.json": "c79fe4f9ce93f5efc550092c3ed6d8f9dea9672e",
+        ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json": "733dc5f97ff55ee9f09f91f45b7bc22c098137b1",
+        ".GOV/spec/SPEC_CURRENT.md": "2d9dc4ebde689b547bf63cec9e49bdf7e135bf10",
+        ".GOV/spec/master-spec-v02.229/spec-modules/15-native-desktop-gui-vulkan-gpu-ownership.md": "02711e39fc5a13e6f6a7991cef43aa9d1726b6f0",
+        ".GOV/spec/master-spec-v02.229/spec-modules/04-llm-infrastructure.md": "8bb3b0cb7bb0c5c349a1c3f6ba0adf30ff005f57",
+        ".GOV/roles_shared/docs/ARGUS_VISUAL_INSPECTION_PROTOCOL.md": "9a4d51cf6309b7130edc92e97e18bdd40fda3380"
+      },
+      "adopted_wp012": {
+        "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+        "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+        "source_anchors": {
+          "native_cloud_models_password_and_secret_ack": "src/frontend/handshake_native/src/settings_dialog.rs:2269-2283,2317-2344",
+          "native_key_draft_zeroizing_custody": "src/frontend/handshake_native/src/settings_dialog.rs:472-488",
+          "native_cli_panel_and_input": "src/frontend/handshake_native/src/settings_dialog.rs:2529-2564",
+          "native_cloud_context_provider_session_check": "src/frontend/handshake_native/src/app.rs:22163-22223",
+          "native_cloud_zeroizing_transport_owner": "src/frontend/handshake_native/src/backend_client.rs:2512-2556",
+          "legacy_argus_secret_ack": "src/frontend/handshake_native/src/mcp/argus.rs:173-183",
+          "legacy_argus_secret_receipt_guard": "src/frontend/handshake_native/src/mcp/action.rs:1453-1463",
+          "legacy_capture_backend": "src/frontend/handshake_native/src/mcp/screenshot.rs:1047-1054,1089-1116",
+          "backend_exact_owner_and_authority": "src/backend/handshake_core/src/api/model_access.rs:375-420,552-615,654-739,753-783",
+          "existing_keyring_vault_boundary": "src/backend/handshake_core/src/model_runtime/cloud/secrets_vault.rs:227-279",
+          "official_cli_quiet_conpty_boundary": "src/backend/handshake_core/src/model_runtime/cloud/official_cli_bridge.rs:2862-2877,2950-2965",
+          "provider_proof_build_features": "src/backend/handshake_core/Cargo.toml:325-347",
+          "dedicated_legacy_live_main_cloud_settings": "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs:1554-1564,1582-1617,1634-1651,1764-1783",
+          "generic_legacy_live_separate_selector": "src/frontend/handshake_native/tests/test_argus_production_socket_live.rs:1445-1449",
+          "actual_legacy_test_app_launcher": "src/frontend/handshake_native/tests/argus_socket_support/live_socket.rs:1448-1458",
+          "same_change_manual": "src/backend/handshake_core/src/user_manual/seed.rs:3233-3247,3424-3429",
+          "shared_generic_shell_clipboard_privacy": "src/frontend/handshake_shell/window/src/clipboard.rs:10-28",
+          "official_cli_transcript_intentional_bounded_prompt_visibility": "src/backend/handshake_core/src/model_runtime/cloud/access_config.rs:574-580",
+          "legacy_cli_transcript_accesskit_and_ordinary_answer_field": "src/frontend/handshake_native/src/settings_dialog.rs:2530-2571",
+          "legacy_accessibility_sensitive_ids_and_generic_set_value_filter": "src/frontend/handshake_native/src/accessibility/snapshot.rs:345-408",
+          "backend_effect_before_final_authority_reread": "src/backend/handshake_core/src/api/model_access.rs:583-621,654-697,722-750",
+          "frontend_stale_reply_suppression": "src/frontend/handshake_native/src/app.rs:22181-22203,22510-22532",
+          "separate_legacy_detached_consent_posture_case": "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs:1798-1807,1979-2001",
+          "backend_component_fake_route_owners": "src/backend/handshake_core/tests/model_access_route_tests.rs:120-124,184-244,249-282"
+        },
+        "blobs": {
+          "src/frontend/handshake_native/src/settings_dialog.rs": "d18c55c44031ab8303c30805c6d3453d32a98392",
+          "src/frontend/handshake_native/src/app.rs": "8a80a6ed0eb4bfad080f07bb2e78290d5166b515",
+          "src/frontend/handshake_native/src/backend_client.rs": "c57cc45faa86864ce31453c75cef1b03a23591d1",
+          "src/frontend/handshake_native/src/mcp/argus.rs": "5279b25ffe3bf0338a832ee8df0378d25406558e",
+          "src/frontend/handshake_native/src/mcp/action.rs": "a14f0430d95b67f453c02a3617e90f73e3e8e71c",
+          "src/frontend/handshake_native/src/mcp/screenshot.rs": "56d9725928c161bd875867ced28574886f04b578",
+          "src/backend/handshake_core/src/api/model_access.rs": "91467f63c729eb13091b8e8bbe0f57779f26607f",
+          "src/backend/handshake_core/src/model_runtime/cloud/secrets_vault.rs": "dd70d671cbe09bd1c1bbb6654f6bddc3377ccde6",
+          "src/backend/handshake_core/src/model_runtime/cloud/official_cli_bridge.rs": "b5ab170b7b1be6d64547ecf54d89e2ce4ab78e2c",
+          "src/backend/handshake_core/Cargo.toml": "067ef2df55f9c0323b0a5b0d051e5f263ace1d7e",
+          "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs": "7d85cad532326db5145162c90cb066345db8af30",
+          "src/frontend/handshake_native/tests/test_argus_production_socket_live.rs": "2b757d152d693a7d00e7460f0d81521847bf0fcc",
+          "src/frontend/handshake_native/tests/argus_socket_support/live_socket.rs": "6b15a1bb6b90f0f8441502c1299f6d89bbb2fc2a",
+          "src/backend/handshake_core/src/user_manual/seed.rs": "208cfd88a0cab4cb57d0cf7c0bee0e2ab9a8f5d0",
+          "src/frontend/handshake_shell/window/src/clipboard.rs": "2cc11d98d8e9a15c42a7a8189f2bb0f8266d75e0",
+          "src/frontend/handshake_native/tests/test_cloud_models_detached_settings_argus.rs": "ab3bb474cd6a8890edf5e56dca162873aaa0fd0a",
+          "src/frontend/handshake_native/tests/test_cloud_models_settings_argus.rs": "2eae6cfe1a539ff9b18bfbba4b95ab7cd3af4f44",
+          "src/backend/handshake_core/tests/cloud_byok_access_config_leak_tests.rs": "24a144318b8921a94214d667338f2e993b1fa4b1",
+          "src/backend/handshake_core/tests/model_access_route_tests.rs": "88eab4159f2d4e8f1434e1fe733054925c3a841d",
+          "src/backend/handshake_core/tests/cloud_model_access_manual_coverage_tests.rs": "b3da004969a1c27f535a00e911b9518582d0d042",
+          "src/backend/handshake_core/src/model_runtime/cloud/access_config.rs": "02e6c7018ac51d4cb624e39391cd9abbd47e59d1",
+          "src/frontend/handshake_native/src/accessibility/snapshot.rs": "81a78645f1700cd7644d808413cb8e3701c69992"
+        }
+      },
+      "registered_wp1": {
+        "commit": "98efa4d019c4f670186cd3ec1f048ece3adf0dcd",
+        "tree": "b95a3ad3fc7a80a3094bf8179079adad4fdb8935",
+        "blobs": {
+          "src/frontend/handshake_native/tests/test_cloud_models_detached_settings_argus.rs": "ab3bb474cd6a8890edf5e56dca162873aaa0fd0a",
+          "src/frontend/handshake_native/tests/test_cloud_models_settings_argus.rs": "2eae6cfe1a539ff9b18bfbba4b95ab7cd3af4f44",
+          "src/backend/handshake_core/tests/cloud_byok_access_config_leak_tests.rs": "24a144318b8921a94214d667338f2e993b1fa4b1",
+          "src/backend/handshake_core/tests/model_access_route_tests.rs": "88eab4159f2d4e8f1434e1fe733054925c3a841d",
+          "src/backend/handshake_core/tests/cloud_model_access_manual_coverage_tests.rs": "b3da004969a1c27f535a00e911b9518582d0d042",
+          "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs": "97717d93d86846e7a9c1e74b08c97b176feec195"
+        }
+      },
+      "coverage_recorded_historical_digest": "7d8ad0cf064cd5cf35a04f8fec15f7765e0ea6dfde6eb408cfd0135f57674716",
+      "coverage_historical_disposition": "Preserve the recorded historical digest and use the exact current domain, MT and anchors for this navigation-only join."
+    },
+    "revision": {
+      "previous_artifact": "MT-212/wp1-mt015-vulkan-toolkit-reconciliation-20261201-01/proposed-root-object.json",
+      "previous_sha256": "fe0b8f11b1eb8594dbd65c1966a4996939a9fbe97405014aa4d0646301341d82",
+      "reread_kernel_commit": "f0b21ca301b6ccde06676f6cd5d372742bae1a03",
+      "reread_product_commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "reread_wp1_commit": "98efa4d019c4f670186cd3ec1f048ece3adf0dcd",
+      "scope": "Record intentional CLI prompt visibility, distinct BYOK and CLI projection/write paths, and stale UI suppression versus backend effect ordering. Clarify legacy consent and component-proof boundaries. Preserve all original proof commands, scopes, status and prior source/evidence."
+    }
   }
 }
