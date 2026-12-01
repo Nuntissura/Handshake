@@ -1454,5 +1454,63 @@
       }
     },
     "limit": "Compile/PE evidence only. Exact late Job retirement and slot custody are separate. No runtime tests ran."
+  },
+  "s1_document_state_exact_x64_binary_link_natural_retirement_v2": {
+    "status": "MT216_S1_BINARY_LINK_EXACT_LATE_JOB_RETIREMENT_AND_SLOT_RELEASE_VERIFIED",
+    "basis": [
+      "#/s1_document_state_exact_x64_binary_link_witness_v2",
+      "#/s1_document_state_exact_x64_binary_link_admission_v2"
+    ],
+    "commit": "a4144026f5661ac5b2b3bb5382e3a48318e33f29",
+    "tree": "849f22006828859c0656db877cd08b59f3d6ea6a",
+    "image_sha256": "dff284d29bc5fd30dd94a57dda1df52adc1d14b5567ae59c3ec1d7276dcbb3aa",
+    "original_wrapper": {
+      "status": "INCOMPLETE",
+      "exit": 1,
+      "reason": "Owned process natural drain is unproven at original bounded observation",
+      "original_bounded_job_active": 1,
+      "original_helper_image_matched_configured_uploader": false,
+      "wrapper_pe_receipt_present": false
+    },
+    "natural_retirement": true,
+    "owned_processes_remaining": 0,
+    "slot_released": true,
+    "zero_cargo_runtime_cases": 0,
+    "exact_helper": {
+      "pid": 37568,
+      "birth_filetime": 134405576584117673,
+      "exit_filetime": 134405585596784504,
+      "late_same_readonly_handle_wait": 0,
+      "exit_code": 0,
+      "identity": "Hostx64/x64/vctip.exe",
+      "sha256": "e175c981ca866689bf8f8d9bd5ba1e71e2eb1c9d389de555744b0cb439250996"
+    },
+    "owned_job": {
+      "total": 5,
+      "active": 0,
+      "terminated": 0
+    },
+    "observed": {
+      "slot_absent": true,
+      "waiters": 0,
+      "named_processes": 0,
+      "independent_census_utc": "2026-12-01T00:29:33.6045247Z",
+      "orchestrator_census_utc": "2026-12-01T00:29:52.0444237Z"
+    },
+    "proof": [
+      {
+        "path": "MT-216/gui-release-check/standalone-binary-link-02/result.json",
+        "sha256": "b02a9b5632a8e2286300286230bbcfc6f0217ed778f674cdb92a6312cd86e833"
+      },
+      {
+        "path": "MT-216/gui-release-check/standalone-binary-link-02/retained-natural-terminal.json",
+        "sha256": "50528855fbb6f945535f97286db7d81bcb0479d29f44148875802d22b7e4c367"
+      },
+      {
+        "path": "MT-216/gui-release-check/standalone-binary-link-02/standalone-s1-independent-vctip-passive-observation.jsonl",
+        "sha256": "9ebfc86ce002469982a94d38b03ca24566fc7f44ba015cbfc2ed85db7e7e4761"
+      }
+    ],
+    "limit": "The original bounded wrapper result remains INCOMPLETE. The later exact helper and Job retirement were proved separately and the original wrapper released the exact marker after drain. No runtime tests ran during the link."
   }
 }
