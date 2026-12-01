@@ -1925,5 +1925,30 @@
       "matching_processes": 0
     },
     "limit": "Standalone source check, exact scoped component runtime and canonical source publication are proven. Native host adoption, full MT-216 parity/runtime and physical Windows x64 remain open."
+  },
+  "s1_document_state_native_adoption_lock_companion_static_review_20261201": {
+    "status": "MT216_S1_NATIVE_ADOPTION_LOCK_COMPANION_STATIC_ACCEPTED",
+    "basis": [
+      "#/s1_exact_panel_field_inventory_and_host_dependency_inputs",
+      "#/s1_document_state_exact_private_prebuilt_three_case_pass"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "product_tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+    "artifacts": {
+      "root": "MT-216/native-adoption-lock-companion-draft-01",
+      "companion_record_sha256": "9fdd5e7eb389a4d2abcea1325668dcd15deb1a5dcee3e40ff27413a73595c664",
+      "native_patch_sha256": "aeaf4d44048c73299c184c68ac415d388c5102b1b2299ec5b94297bcf0fd598e",
+      "composition_owner_review_patch_sha256": "f9e860dd33c57c607b7d40006ad9d2390754bc46a603c7a1aa5f797ea59ff619",
+      "deferred_native_manifest_and_panel_patch_sha256": "d59d13d13faf76baffd5fa8962ef9354d5472aff10c59d4b2caf091ad4a411a2"
+    },
+    "independent": {
+      "reviewer": "/root/vulkan_activation_readback",
+      "native_combined_strict_apply_check_exit": 0,
+      "composition_review_strict_apply_check_exit": 0,
+      "semantic_change": "Each patch adds only the exact published document_state 0.1.0 package and the handshake-native dependency edge. Independent reconstruction matches both LF and CRLF postimages and restores every prior TOML value when those two entries are removed.",
+      "live_index_sha256_before_after": "dd0d7ed34c6793211a23fef026bfcf9aca1f04f29e809301f95325d2694e7d28"
+    },
+    "owner_action": "Native manifest and lock require a fresh exact one-writer bind and released product snapshot. The composition lock patch is an additive owner-review draft. Its current baseline lacks the palmistry_launch edge and package and four exact transitive requirements. The composition-lock owner must resolve that pre-existing baseline before any locked build.",
+    "reach": "Off-tree static proof for one lock delta per owner. Host adoption and compile/runtime proof remain open. No product file or index change, live custody grant, Cargo command or slot action."
   }
 }
