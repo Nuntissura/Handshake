@@ -8214,6 +8214,35 @@ struct MemberEnrollmentIssueProjection {
     lifetime: AdministrationLifetimeRow,
     policy_expires_at: Option<Datetime>,
 }
+#[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
+impl MemberEnrollmentIssueProjection {
+    fn into_canonical_object(self) -> Option<surrealdb::types::Object> {
+        use surrealdb::types::Value;
+
+        // Match SurrealDB document cleanup before comparing stored projections.
+        fn keep_value(value: &mut Value) -> bool {
+            match value {
+                Value::None => false,
+                Value::Object(object) => {
+                    object.retain(|_, value| keep_value(value));
+                    true
+                }
+                Value::Array(array) => {
+                    for element in array.iter_mut() {
+                        keep_value(element);
+                    }
+                    true
+                }
+                _ => true,
+            }
+        }
+
+        let Value::Object(mut object) = self.into_value() else { return None };
+        object.retain(|_, value| keep_value(value));
+        Some(object)
+    }
+}
+
 #[derive(SurrealValue)]
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 struct MemberEnrollmentIssueBindings {
@@ -8634,7 +8663,7 @@ struct OriginalVaultReserve {
     name: String,
     issued_at: Datetime,
     expires_at: Datetime,
-    issue: MemberEnrollmentIssueProjection,
+    issue: surrealdb::types::Object,
 }
 #[derive(SurrealValue)]
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
@@ -8674,6 +8703,8 @@ impl OriginalAccountAuthority {
     }
     fn reserve_bindings(&self) -> Result<OriginalVaultReserve, AccountError> {
         let encoded = encode_original_issue_request(&self.intent)?;
+        let issue = self.issue.clone().into_canonical_object()
+            .ok_or_else(|| original_account_fault("invalid original source projection"))?;
         let datetime = |value: enrollment::Timestamp| -> Result<Datetime, AccountError> {
             chrono::DateTime::<Utc>::from_timestamp(value.unix_seconds(), value.nanoseconds())
                 .map(Datetime::from).ok_or_else(|| original_account_fault("original timestamp outside host range"))
@@ -8686,7 +8717,7 @@ impl OriginalAccountAuthority {
             principal: RecordId::new("principals", self.intent.staged.principal_id()),
             space: RecordId::new("access_spaces", self.intent.staged.access_space_id()),
             name: self.intent.account_name.clone(), issued_at: datetime(self.intent.issued_at)?,
-            expires_at: datetime(self.intent.expires_at)?, issue: self.issue.clone(),
+            expires_at: datetime(self.intent.expires_at)?, issue,
         })
     }
     fn decode_row(&self, row: &OriginalVaultRecord) -> Result<OriginalIssueRow, AccountError> {
@@ -8702,9 +8733,8 @@ impl OriginalAccountAuthority {
             || row.purpose != intent.purpose || row.purpose != "identity_enrollment"
             || enrollment_time(&row.issued_at)? != intent.issued_at || enrollment_time(&row.expires_at)? != intent.expires_at
         { return Err(original_account_fault("canonical original row or immutable request differs")); }
-        let surrealdb::types::Value::Object(expected_issue) = self.issue.clone().into_value() else {
-            return Err(original_account_fault("invalid original source projection"));
-        };
+        let expected_issue = self.issue.clone().into_canonical_object()
+            .ok_or_else(|| original_account_fault("invalid original source projection"))?;
         if row.issue != expected_issue { return Err(original_account_fault("canonical original source projection differs")); }
         let state = match row.vault_issue_state.as_str() {
             "reserved" if row.vault_claim_id.is_none() && row.descriptor_hex.is_none()
@@ -12688,7 +12718,7 @@ struct MemberBoundStageBindings {
     reference: String,
     revision: i64,
     claim: String,
-    issue: MemberEnrollmentIssueProjection,
+    issue: surrealdb::types::Object,
 }
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 impl MemberVaultStageRow {
@@ -12783,10 +12813,8 @@ impl SurrealStorage {
         // This exact private permit rechecks actual dual actions, source facts,
         // parent/lifetime and current KDF-bound credential nonce in THIS tx.
         permit.require_first_issue(tx, captured).await?;
-        let issue = permit.issue_projection()?;
-        let surrealdb::types::Value::Object(expected_issue) = issue.clone().into_value() else {
-            return Err(ResourceAuthorityError::InvalidInput("invalid issue source projection"));
-        };
+        let expected_issue = permit.issue_projection()?.into_canonical_object()
+            .ok_or(ResourceAuthorityError::InvalidInput("invalid issue source projection"))?;
         if before.issue != expected_issue {
             return Err(ResourceAuthorityError::InvalidInput("bound original issue projection changed"));
         }
@@ -12797,7 +12825,7 @@ impl SurrealStorage {
             request_hex: before.original_request_hex.clone(),
             request_sha256: before.original_request_sha256.clone(),
             namespace: before.vault_namespace.clone(), reference: before.vault_reference.clone(),
-            revision: before.vault_issue_revision, claim, issue: issue.clone(),
+            revision: before.vault_issue_revision, claim, issue: expected_issue.clone(),
         };
         let rows: Vec<MemberEnrollmentRow> = tx.query_values_at(
             "IF record::exists($original.account) OR record::exists($original.principal) OR record::exists($original.space) OR array::len(SELECT id FROM local_accounts WHERE account_key = $original.name LIMIT 1) != 0 { THROW 'HSK-ENROLLMENT-COLLISION'; };
