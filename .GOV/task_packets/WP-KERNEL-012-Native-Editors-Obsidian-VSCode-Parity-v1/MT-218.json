@@ -2427,5 +2427,41 @@
     ],
     "host_adoption_boundary": "Keep frame/capture guard, workspace selection, restore/reset routing, snapshot capture and bytes, nonblocking try_lock and supplied now, manager debounce/save/retry/LKG, leaving save behavior, wake and shutdown gate in the host. Require exact Native source ownership, a distinct remediation disposition and a focused real frame test with an already owned blocked first save, one diff-only edit and a second successful same-workspace PUT without another edit. Keep existing focused autosave, reset, ownership, shutdown and round-trip proofs. No cross-workspace save guarantee follows.",
     "disposition": "This admission is limited to one off-tree derivative artifact and static readback. The accepted load-ownership draft is immutable. No product checkout write, manifest/lock change, source application, build, test runtime or slot action."
+  },
+  "s2_layout_autosave_detection_artifact_static_review_20261201": {
+    "status": "MT218_S2_LAYOUT_AUTOSAVE_DETECTION_DERIVATIVE_STATICALLY_ACCEPTED",
+    "basis": [
+      "#/s2_layout_autosave_detection_artifact_scope_20261201",
+      "#/s2_layout_load_ownership_host_state_draft_static_review_20261201"
+    ],
+    "scope_publication": "c5c7e37f9cc42d7aa857803216d8e0c1ac8ae8d1",
+    "product_candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "artifacts": {
+      "root": "Handshake_Artifacts/WP-KERNEL-012/MT-218/s2-layout-autosave-detection-draft-01",
+      "layout-autosave-detection.patch": {
+        "bytes": 4054,
+        "sha256": "5ac5a5e9ba21530e0f89165d024cabda4b2c2df5ebf2e7bcb2442d4d2c031715"
+      },
+      "source-pin-review.json": {
+        "bytes": 3563,
+        "sha256": "3e330e1d0230875094e678bbda03bc8e8e3eb859ae2efc4820c4b5416c2b63b6"
+      },
+      "postimage": {
+        "bytes": 9026,
+        "git_blob": "0539409b6048411dcc5128f61f25a1c26c86e380",
+        "sha256": "45da651a9495c21f1d537d91ec4661747ecc9b20a075f6c31d2b323bfb2ee1a4"
+      }
+    },
+    "review": {
+      "writer": "/root/layout_autosave_draft",
+      "independent": "/root/settings_draft_recheck",
+      "verified": "Four canonical source pins, exact parent and derivative hunk reconstruction, one allowed layered path and unchanged load-ownership code/tests. The derivative advances a changed baseline only after the actual dirty mark succeeds, retains explicit dirtiness in the host, and preserves first observation and deliberate rebaseline behavior.",
+      "focused_cases_prepared": 5,
+      "focused_cases_executed": 0
+    },
+    "remaining": "Obtain actual Native ownership and independent remediation disposition. During Native adoption retain real try_lock and mark_dirty(now), existing explicit latch, capture guard and both rebaseline sites. Prove a blocked first save, one inferred edit, the later frame or timer and one successful same-workspace PUT with the latest snapshot without another edit. Preserve worker wake and shutdown ordering. This record supplies no applied source, Cargo proof, cross-workspace persistence, runtime admission or MT-218 verdict."
   }
 }
