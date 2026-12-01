@@ -1628,5 +1628,88 @@
     ],
     "review": "Independent specialist and adversarial dependency checks found no currently admitted source route. MT-099 has no backend write grant, MT-172 lacks the two exact paths, and its prior waiver applies only to named run-only tests.",
     "disposition": "Pending exact Operator scope decision and subsequent named independently reviewed source admission. No source, launcher or runtime authorization is created by this record."
+  },
+  "mounted_notes_proof_optional_startup_and_natural_custody_source_design_20261201": {
+    "status": "TWO_EXACT_MANAGED_NOTES_SOURCE_SLICES_REVIEWED_FOR_DRAFTING",
+    "basis": [
+      "#/mounted_notes_proof_source_scope_decision_request_20261130",
+      "#/mounted_notes_two_startup_dependencies_20261129",
+      "#/mounted_notes_activation_private_runtime_infrastructure_20261129",
+      "MT-172.json#/execution/allowed_write_paths",
+      "MT-032.json#/remediation_v11/repair_scope"
+    ],
+    "operator_authority": "Operator granted waivers to keep working and finish each MT. This resolves draft scope for the exact existing mounted Notes proof.",
+    "candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "independent_source_review": {
+      "specialist": "/root/mounted_notes_source_specialist",
+      "adversarial_checker": "/root/mounted_notes_custody_checker"
+    },
+    "boundaries": [
+      "The prior focused proof stopped when the owned Job observed wsl.exe during ordinary activation. Current Core constructs recovery and process-reclaim adapter registries independently. RuntimeConsumer is attached after publication.",
+      "The Native fixture supplies NUL stdin to Core with CREATE_NO_WINDOW and can force a live child during both successful cleanup and startup, diagnostic or Drop paths. The existing public routes contain no shutdown endpoint."
+    ],
+    "source_order": [
+      {
+        "slice": "Core proof profile",
+        "owner": "MT-172",
+        "additional_paths_for_this_slice": [
+          {
+            "path": "src/backend/handshake_core/Cargo.toml",
+            "raw_sha256": "8753d89e73aa817752d21c5dec2f6ee395cd616af14970ba8dca79e507776138",
+            "git_blob": "067ef2df55f9c0323b0a5b0d051e5f263ace1d7e"
+          },
+          {
+            "path": "src/backend/handshake_core/src/main.rs",
+            "raw_sha256": "329b894b1f74a7ffe3ec4389db63779a74262a1fafcb51d13e83a6c7b27c90b1",
+            "git_blob": "308dc4abe261abf051085fdf6a00730ea0088e1d"
+          }
+        ],
+        "already_owned_paths": [
+          {
+            "path": "src/backend/handshake_core/src/backend_runtime/mod.rs",
+            "raw_sha256": "5891c1afd77c5228f9fa172d2e6ac1d4ab02f991819486d4dc152a362186736d",
+            "git_blob": "c52434d3e02ba22ec62901962f9d2d8644741f05"
+          },
+          {
+            "path": "src/backend/handshake_core/src/backend_runtime/startup_recovery.rs",
+            "raw_sha256": "e5c71ac90430ec9a08d07a47f0c0c527b8ebcfe039c63ae16282b2c3d4199398",
+            "git_blob": "30543f98fa6d762f4cf37c4b0e47ea78d7c6b3bc"
+          },
+          {
+            "path": "src/backend/handshake_core/src/api/model_access.rs",
+            "raw_sha256": "b1b0935e785ec6920fe8ef77d43d436908e8885037ad0d96455b56c589d52f6c",
+            "git_blob": "91467f63c729eb13091b8e8bbe0f57779f26607f"
+          }
+        ],
+        "design": "Add a non-default mounted-notes-proof feature using existing app-runtime and os-keychain. Explicitly select a Windows proof composition on the ordinary Core executable, validate the admitted isolated store, loopback and inherited pipe before startup, and keep genuine recovery/drain and mounted authority. Use non-probing registered-empty recovery and reclaim choices and the existing typed unavailable optional model/provider behavior. Keep the existing default construction and runtime contracts.",
+        "owned_signal": "Verify the inherited pipe type before Core starts. A dedicated OS reader reports EOF once to the main owner. Invalid bytes, read failure or dropped sender are not valid shutdown. The main ties the EOF to existing RuntimeHandle::request_shutdown. Do not wait on a blocked reader when the Core owner exits independently."
+      },
+      {
+        "slice": "Named Native fixture and proof",
+        "owner": "MT-099",
+        "already_owned_test": {
+          "path": "src/frontend/handshake_native/tests/test_notes_end_to_end.rs",
+          "raw_sha256": "e72894cde5a147bd70bd76bbf8cec5415bab64bdef7b47e0f2a2db4fbcfe2bef",
+          "git_blob": "9bf2942102f4d7f75e0ef61416569e6d11def083"
+        },
+        "shared_helper_needs_fresh_exact_custody": {
+          "path": "src/frontend/handshake_native/tests/backend_proof_support/mod.rs",
+          "raw_sha256": "05611806b66d40bcb58fb28ac31b20bb9dce60a8e374ec101cb2d106011151be",
+          "git_blob": "69ec1479a1846d17c63311bbe7a2b761534abecf"
+        },
+        "shared_helper_historical_owner": "MT-032",
+        "design": "Only the named test selects a typed sticky no-force mode. Spawn the same proof Core quietly with the anonymous pipe. Carry the mode even after stdin ownership moves. Close the parent endpoint after authenticated workspace deletion and logout and observe natural exit 0 on the original child handle. Early failure, restart/diagnostics, timeout and Drop must preserve no-force ownership, with bounded observation and retained Job, store and evidence if unsettled."
+      }
+    ],
+    "single_case": "managed_surrealdb_mounted_notes_edit_save_reopen",
+    "acceptance": [
+      "Real isolated embedded SurrealDB under the existing listener and account/session binding, mounted document save and authoritative exact EventLedger event identity, version, content hash and actor.",
+      "Use normal unbound HTTP document GET for the protected-resource denial, typed unavailable optional providers on the authenticated route, and the fresh mounted editor loading gate and persisted document reread.",
+      "Natural Core and fixture child retirement with a separate exact proof allowance for the real shutdown tail. Preserve the existing quiet private desktop/Job proof and distinguish fresh editor reopen from a Core process restart."
+    ],
+    "disposition": "Frozen source design for two ordered artifact-only drafts. Product application requires an independently reviewed frozen patch and fresh exact ownership for each slice. Keep the retained shared slot and exact Row 8 candidate. No source mutation, Cargo launch, runtime admission or MT status change."
   }
 }
