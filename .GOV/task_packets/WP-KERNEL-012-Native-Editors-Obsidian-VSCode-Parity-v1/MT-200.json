@@ -1091,5 +1091,73 @@
     ],
     "next_slice": "MT-218 S1 uses only the new workspace root, lock and standalone motion crate, with no app.rs edit. The app.rs release applies when extraction begins. S1 has no live desktop or asset-adoption dependency.",
     "open_live_context": "Resolve the active-presenter D8 motion capture against the later quiet-window policy before a real animation run. Keep settled/reduced-motion capture and the private-desktop rule. Current readback grants no change of rule, timing, lifecycle or user scope."
+  },
+  "reduced_motion_windows_and_legacy_proof_binding_20261201": {
+    "status": "VULKAN_REDUCED_MOTION_SOURCE_AND_PROOF_BINDING_REVIEWED",
+    "basis": [
+      "#/motion_decision_20261126/decision/reduced_motion",
+      "AC200-11",
+      "UI200-DESIGN-MOTION-20261125",
+      "MT-218.json#/s1_standalone_motion_proof_20261129",
+      "MT-214.json#/execution/allowed_write_paths"
+    ],
+    "candidate": {
+      "product_commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "product_tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+      "mt200_base_blob": "4b6f1debd8acc4d0fcc59e6f184ce5682ec6aa99"
+    },
+    "source_anchors": [
+      {
+        "path": "src/frontend/handshake_native/src/workspace_settings.rs",
+        "blob": "cd3698e149725c8aafc9a0387faa4d6d817b11a3",
+        "lines": "620,713-756,777-820,983-987,1790-1817"
+      },
+      {
+        "path": "src/backend/handshake_core/src/api/workspaces.rs",
+        "blob": "ad097ab91c7454f55e6f53828fe29d6c44cc123f",
+        "lines": "958-976,988-1024"
+      },
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/workspace_settings.rs",
+        "blob": "75d947a1a0d2df9d971999cf15bbedc39e0f999b",
+        "lines": "500-578"
+      },
+      {
+        "path": "src/frontend/handshake_shell/window/src/platform/service.rs",
+        "blob": "035c63c722f67dfb1e84023aa915fef7134fed62",
+        "lines": "1-5,44-76,188-197"
+      },
+      {
+        "path": "src/frontend/handshake_shell/window/src/platform/loop_core.rs",
+        "blob": "f087ea0256c4b01529f2760f3cf7ea70d957270d",
+        "lines": "198-241"
+      },
+      {
+        "path": "src/frontend/handshake_shell/window/src/queue.rs",
+        "blob": "a703e2a3195a51c211ba4e217e6f572b62b1e8df",
+        "lines": "25-59,87-127"
+      },
+      {
+        "path": "src/frontend/handshake_app_state/motion/src/lib.rs",
+        "blob": "ee7ca53ba035d0260158ebdd82ac88b2416765c6",
+        "lines": "19-27,140-160"
+      }
+    ],
+    "legacy_intent": {
+      "observed": "The Native writer serializes the reduced-motion bool even at its default false. Its reader accepts false and treats missing or invalid values as fallback. A saved false therefore has no provenance distinguishing the old default from an explicit Off. The fixed-field serializer and full settings-state PUT can lose a new intent field if an older client saves the row with the current generation.",
+      "adoption_binding": "Preserve saved true as On and saved false as Off when decoding a legacy row. Preserve the existing missing or invalid fallback until the owning implementation explicitly binds the fresh or missing default. Keep the new persisted On/Off/Auto intent separate from the machine-local effective value. Bind the real authoritative readers and writers and test rollback or mixed writers before claiming three-state retention."
+    },
+    "windows_readback": {
+      "observed": "The quiet top-level service currently forwards the work-area case as MonitorsChanged. It emits no animation-preference invalidation. The bounded host queue can report event loss. The standalone motion API receives effective Normal or Reduced and has no Windows setting reader.",
+      "binding": "Preserve SPI_SETWORKAREA handling on the existing quiet top-level service and deliver setting invalidation through the existing queued host turn. Qualify the actual Windows Settings toggle separately. Application-sent broadcasts require a null wParam. The area string is optional and nonspecific. On Auto, re-read SystemParametersInfoW with SPI_GETCLIENTAREAANIMATION on the owning host turn. Interpret the returned BOOL only when the call succeeds, TRUE as Normal and FALSE as Reduced. A failed getter yields no observed value. Explicit On and Off take precedence. Cover re-reading on entry to Auto and after detectable host queue loss. A Windows notification that never reaches the process supplies no invalidation.",
+      "references": [
+        "https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-settingchange",
+        "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow",
+        "https://learn.microsoft.com/en-us/windows/win32/winstation/desktops"
+      ]
+    },
+    "proof_boundary": "The existing motion unit proof covers effective preference and scheduling. The adoption proof must show intent round-trip on the real protected settings path, confirm actual Windows preference refresh in the admitted presenter, and verify an in-flight transition snaps to committed geometry with stable focus and targets and no further wake from that transition. Use the existing quiet and reduced-motion capture policy. An actual Windows notification needs observed delivery on the renderer desktop and initial, changed and restored getter observations within the admitted test profile. Desktop isolation alone supplies no profile isolation. Synthetic messages or injected getter results cover routing only. Quiet frames do not establish active presenter motion. This record supplies no source grant, settings change, compile, runtime or MT verdict.",
+    "owner_binding": "MT-214 owns the shell Windows and event paths. MT-200 owns Settings presentation and preference policy. Bind the actual writer for the shared Native settings source before editing it. MT-218 owns effective motion and its approved host-state extraction, outside Windows notification handling.",
+    "independent_review": "/root/settings_draft_recheck"
   }
 }
