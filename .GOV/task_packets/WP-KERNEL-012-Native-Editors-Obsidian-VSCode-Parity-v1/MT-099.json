@@ -2307,5 +2307,43 @@
       "gates": "One noninheritable query-limited and synchronize reference from the latest complete same-Job roster. Require exact lifetime accounting of original plus the union of retained console PIDs and present nonroot PIDs before opening. Preserve raw null, alias and uncertain outcomes in local custody. Stop before image or generation metadata unless the accepted provider first proves live membership in the exact Job. Retain the same qualifying handle through natural terminal observation."
     },
     "reach": "Static injected open and frozen provider/driver composition. The native caller still owns authenticated admission and physical passive input sources, exact latest roster and reservations, the pinned console image, PID-race custody and bounded supervision. Actual Windows Job membership, host-authorized slot release, runtime and mounted Notes remain open. No native calls, forced process action, product edit, Cargo or slot change."
+  },
+  "mounted_notes_acl_probe_held_file_privacy_readback_static_review_20261201": {
+    "status": "MT099_ACL_PROBE_HELD_FILE_PRIVACY_READBACK_DRAFT_STATIC_ACCEPTED",
+    "basis": [
+      "#/mounted_notes_acl_probe_held_file_reopen_static_review_20261201",
+      "#/mounted_notes_acl_probe_passive_natural_driver_static_review_20261201"
+    ],
+    "product_candidate": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "rejected_draft": {
+      "root": "MT-099/acl-signaled-job-membership-held-file-privacy-readback-draft-01",
+      "source_sha256": "48319f94eabf59e89e508ef950fe98ec6c7ccea5ed66b1d31f61ccfae0e9645b",
+      "tests_sha256": "68513396ddd2f16a06de2e6f2ed1ed63864e5fd48412d42b08df1e57a5af09c9",
+      "contract_sha256": "e0b80380a1c5836b29f2ba079fab180bb18dc0732a37128d4f966bc13b518869",
+      "ruling": "A failed query with a populated borrowed component and no descriptor was classified as resolved. A reported descriptor address could alias a live output cell. The native validator ran before rejecting unexpected group or SACL offsets."
+    },
+    "accepted_draft": {
+      "root": "MT-099/acl-signaled-job-membership-held-file-privacy-readback-draft-02",
+      "source_sha256": "02148b9fcb9bcb667619b7367a32563c6ca230db213a083767243943f55b9d8f",
+      "tests_sha256": "2117e0f7e6abe4f27ac9b60ee6c57dac9356695a81d7b4f70d6b850a9f788a53",
+      "contract_sha256": "9ff8645baff4a080300f7706e366360d93cac7021ebc73adffce22e4ac50f4ca"
+    },
+    "validation": {
+      "coder": "/root/notes_evidence_verifier",
+      "independent_adversary": "/root/notes_acl_receipt_adversary",
+      "command": "python -B -E -s -S -m unittest -q test_acl_signaled_job_membership_held_file_privacy_readback",
+      "independent_inert_passed": 16,
+      "orchestrator_inert_passed": 16,
+      "inert_failed": 0,
+      "cold_import_ctypes_and_subprocess_unloaded": true,
+      "gates": "Use a held file and exact admission-pinned owner and explicit DACL policies. Retain contradictory partial slot presence as booleans. Reject caller-owned output-cell overlap before claiming allocation. Read the fixed self-relative header of an authenticated successful allocation, deny unexpected group or SACL offsets, then validate structure and bounded length before leaf data. Match a protected, present non-null DACL against exact explicit grants. Return a positive typed verdict only after verified descriptor release and recheck of the same retained file custody."
+    },
+    "windows_contract_refs": [
+      "https://learn.microsoft.com/windows/win32/api/aclapi/nf-aclapi-getsecurityinfo",
+      "https://learn.microsoft.com/windows/win32/secauthz/absolute-and-self-relative-security-descriptors",
+      "https://learn.microsoft.com/windows/win32/api/securitybaseapi/nf-securitybaseapi-getsecuritydescriptorlength",
+      "https://learn.microsoft.com/windows/win32/api/securitybaseapi/nf-securitybaseapi-isvalidsecuritydescriptor"
+    ],
+    "reach": "Static injected native ABI and frozen held-file reopen integration. The live caller still authenticates the real owner and policy, authenticates the allocation and native sources, provides exact admitted held parent and file custody, and proves same-owner supervision and runtime. No real ACL or data access, permission changes, native calls, product edit, Cargo or slot action."
   }
 }
