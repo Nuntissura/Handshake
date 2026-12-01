@@ -1755,5 +1755,53 @@
     "independent_reviewer": "/root/mounted_notes_custody_checker",
     "runtime_case": "managed_surrealdb_mounted_notes_edit_save_reopen",
     "disposition": "Artifact-only static checkpoints. Apply and qualify the ordered slices after the frozen backend candidate and shared slot can be released under host authority. Require focused compiler proof, actual mounted SurrealDB/auth/EventLedger document proof, and natural cleanup before current acceptance. Existing lifecycle unchanged."
+  },
+  "mounted_notes_readonly_exact_case_evidence_verifier_static_review_20261201": {
+    "status": "MT099_READ_ONLY_EXACT_NOTES_EVIDENCE_VERIFIER_STATICALLY_ACCEPTED",
+    "basis": [
+      "#/mounted_notes_core_and_native_patch_static_review_20261201",
+      "#/mounted_notes_activation_private_runtime_infrastructure_20261129",
+      "MT-214.json#/s7_p8a_signed_adapter_private_runtime_pass_20261130",
+      "MT-172.json#/r172_21_row8_durable_original_reservation_replay_exact_test_failure"
+    ],
+    "scope": "Prospective offline readback for managed_surrealdb_mounted_notes_edit_save_reopen and a separately admitted no-force evidence producer.",
+    "owner": "/root/notes_evidence_verifier",
+    "adversarial_reviewer": "/root/mounted_notes_custody_checker",
+    "exact_inputs": {
+      "verifier": {
+        "path": "MT-099/mounted-notes-evidence-verifier-prep-02/verify-mounted-notes.py",
+        "sha256": "14fdba1cc37c8bbc5f77c7a03a6e91e2f81da34004bc65b6cbdb2229d6538252"
+      },
+      "tests": {
+        "path": "MT-099/mounted-notes-evidence-verifier-prep-02/check-verifier.py",
+        "sha256": "b727d4fced852dfe79eb6d921711c8713e7ebe8ed7e2799e1566212ad2e23120"
+      },
+      "producer_interface": {
+        "path": "MT-099/mounted-notes-evidence-verifier-prep-02/input-contract.md",
+        "sha256": "6f01e2dae11f8bc041b81b3beb8557efc89b6dbd1af12e4f227fa46e7f0ef9b6"
+      }
+    },
+    "original_route_conflict": "The old p02 runner has kill-on-close and TerminateJobObject, the Notes wrapper allows taskkill.exe, and the p02 Nextest configuration contains a terminating deadline. Those are historical run inputs and are not an eligible no-force lifecycle producer for Native draft 02.",
+    "rejected_false_accepts_closed": [
+      "Unrelated suspended Windows command SHA and competing exact-case stderr fail marker",
+      "Unapproved artifact or System32 root, aliased test and Core bytes or file identity",
+      "Malformed or backward retained event time, impossible process birth or exit FILETIME, Core after fixture exit",
+      "Omission of mandatory test-owned System32 ACL process enrollments"
+    ],
+    "actual_local_checks": {
+      "command": [
+        "python",
+        "-B",
+        "check-verifier.py"
+      ],
+      "synthetic_in_memory_passed": 22,
+      "exit": 0,
+      "marker_mutations": 0,
+      "native_runtime_cases": 0,
+      "cargo_actions": 0,
+      "independent_readback": "Orchestrator and reviewer separately rehashed all three artifacts and ran 22 in-memory tests. The author observed an actual unauthenticated prep folder CLI read refuse missing admissions/result with exit 1."
+    },
+    "evidence_limits": "Readback checks exact files and coherent records. Actual same retained Windows handle, Job/quiet observation, exact binary materialization and selected image inventory must be independently attested by the separately admitted producer. EventLedger and content assertions belong to the exact Rust case. Verifier reads no Stage token, credential, vault or store payload.",
+    "disposition": "Artifact-only static closure. No launcher, source application, source publication, Cargo, runtime or mounted Notes verdict is admitted here. Continue with the exact source drafts and separately review the actual no-force producer when the owning product and host custody permit it."
   }
 }
