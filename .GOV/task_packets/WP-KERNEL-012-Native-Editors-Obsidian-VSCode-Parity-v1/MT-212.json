@@ -38866,5 +38866,34 @@
     "checked_scope": "Reset uses the existing no-export PNG cleanup after clearing the snapshot, empties the already prepared frame render and emits the same current status to the panel and Argus before live-preview paint. The visible status and its existing spacer move below the yaw and Reset row. The left viewport, author IDs, initial prefetch and retry order are preserved.",
     "runtime_proof_due": "Actual Vulkan right-side paint and Argus on the completed Reset frame, rejection of an old queued completion in the in-flight Reset case, and preserved non-reset and same-identity retry on real PNG bytes. A prior or coalesced Retry can initiate before Reset and is detached from the view. Physical graphics retirement and cancellation are separate from logical cache and attachment clearing.",
     "application_compile_test_and_runtime_executed": false
+  },
+  "ckc_mt050_reset_png_exact_source_application_20261202": {
+    "status": "CKC_MT050_RESET_PNG_ONE_FILE_SOURCE_APPLICATION_ADMITTED",
+    "basis": [
+      "#/ckc_mt050_reset_png_artifact_static_review_20261202",
+      "#/execution/depends_on_scope_20261125/MT-213",
+      "#/picotask_plan/shared/ckc/ownership",
+      "MT-172.json#/r172_21_row8_phase05_private_replay04_exact_test_failure_20261202"
+    ],
+    "pico_id": "GUI-CKC-MT-050-png-recovery",
+    "allocation": {
+      "writer": "/root/posekit_reset_apply",
+      "reviewer": "/root/settings_draft_recheck",
+      "scope": "One existing egui-host behavior correction. Apply only the reviewed bytes on the canonical product worktree. Preserve the existing MT claim and all other writers or candidates."
+    },
+    "base": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+      "sole_path": "src/frontend/handshake_native/src/atelier_panel.rs",
+      "blob": "b668b831b732987fc96d0c90fd2a45bbc2a524f3"
+    },
+    "approved_patch": {
+      "path": "MT-212/ckc-mt050-reset-png-draft-01/reset-png.patch",
+      "sha256": "213a64daca0f8cb32c421d6ef76b8960592527367641da3baf6cde649c24e08b",
+      "postimage_blob": "6be1f5310d0625de101479ab9474fef8e1ced8ef",
+      "postimage_sha256": "27d8537862d049edbbb26a3ac95ed78798d16c5d90d228076d0edc657b75881a"
+    },
+    "handoff": "Verify live origin, exact preimage, empty index delta and no other worktree changes. Apply to the working tree, check the exact single postimage, and return the source to direct Codecheck.",
+    "proof_limit": "The separate compiler admission remains required before Cargo or publication. Direct-Vulkan host adoption and independent Argus/paint acceptance remain subject to MT-213 and the existing dependencies. The terminal Row 8 case failure stands."
   }
 }
