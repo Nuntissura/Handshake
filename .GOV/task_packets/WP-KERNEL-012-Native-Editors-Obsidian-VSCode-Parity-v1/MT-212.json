@@ -39012,5 +39012,71 @@
     "slot_owner": "mt212-ckc-mt050-reset-native-lib-01",
     "drain_report_seconds": 90,
     "maximum_log_bytes_per_stream": 8388608
+  },
+  "ckc_mt050_reset_exact_native_lib_compile_witness_20261202": {
+    "status": "CKC_MT050_RESET_PNG_EXACT_X64_COMPILE_WITNESS_SOURCE_CHECKPOINT_ELIGIBLE",
+    "basis": [
+      "#/ckc_mt050_reset_png_actual_source_codecheck_20261202",
+      "#/ckc_mt050_reset_png_exact_native_lib_check_admission_v1",
+      "[CX-EXEC-007]",
+      "MT-172.json#/r172_21_row2_phase02_exact_compile_witness_20261130"
+    ],
+    "admission_publication": "e12d40dce0adaaa514899bc2e22ac628639c8d12",
+    "source": {
+      "parent": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "path": "src/frontend/handshake_native/src/atelier_panel.rs",
+      "postimage_blob": "6be1f5310d0625de101479ab9474fef8e1ced8ef"
+    },
+    "cargo_home_recovery": "First preflight stopped before consuming the compile attempt or creating a slot. The pinned original Cargo home was found in the Recycle Bin and restored to its exact path. Independent readback verified its ordinary path, expected config absence, and local cache or source for all 587 locked registry packages. No alternate Cargo home was used.",
+    "compiler": {
+      "result": "cargo check --locked --offline -j 1 -p handshake-native --lib",
+      "exit": 0,
+      "wrapper_exit": 1,
+      "wrapper_status": "INCOMPLETE",
+      "wrapper_qualified": false,
+      "original_drain_timed_out": true,
+      "later_natural_job": {
+        "total": 37,
+        "active": 0,
+        "terminated": 0,
+        "members": [],
+        "drain_timed_out": true,
+        "last_observation_error": null
+      },
+      "slot_released": true,
+      "fresh_free_bytes": 67876884480,
+      "runtime_cases": 0
+    },
+    "evidence": {
+      "before.json": {
+        "path": "MT-212/ckc-mt050-reset-native-check-draft-01/run-01/before.json",
+        "sha256": "9524536b9eb0fd6558e039f9d0fd29dbb3928ab866f29315921adefe7eac7cb8"
+      },
+      "after.json": {
+        "path": "MT-212/ckc-mt050-reset-native-check-draft-01/run-01/after.json",
+        "sha256": "f9f697a61f915a4e1346c0464247be32d940d076f623045800fdd1e03e364fcc"
+      },
+      "started.json": {
+        "path": "MT-212/ckc-mt050-reset-native-check-draft-01/run-01/started.json",
+        "sha256": "2426f0a30df066b96eb9a7ec121ed7f688f6eba7b409a4e67762c601881a97d3"
+      },
+      "drain-timeout.json": {
+        "path": "MT-212/ckc-mt050-reset-native-check-draft-01/run-01/drain-timeout.json",
+        "sha256": "7cb0804bcac52fcbb0c667d7d50b44bb71fc4cf7a93a9d38aaf105a124e55ff0"
+      },
+      "result.json": {
+        "path": "MT-212/ckc-mt050-reset-native-check-draft-01/run-01/result.json",
+        "sha256": "778e642e9eae8ffea1a0367ebd4723cbd3f2bd3ed526522208cffafd448ab5db"
+      },
+      "stderr.log": {
+        "path": "MT-212/ckc-mt050-reset-native-check-draft-01/run-01/stderr.log",
+        "sha256": "05bacd6a607dea7576f2f4c5a14a1eba8219c648c8df43d052c91ba85585e2f6"
+      }
+    },
+    "independent": {
+      "evaluator": "/root/mt212_focused_eval",
+      "disposition": "ACCEPT_FOR_COMPILE_ONLY_SOURCE_CHECKPOINT"
+    },
+    "exact_publication_scope": "One named product writer may fast-forward only the verified Reset postimage on the existing product branch. Independent Vulkan proof and MT-212 verdict remain open; preserve the wrapper result."
   }
 }
