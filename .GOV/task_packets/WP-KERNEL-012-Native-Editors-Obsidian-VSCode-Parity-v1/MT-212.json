@@ -39078,5 +39078,21 @@
       "disposition": "ACCEPT_FOR_COMPILE_ONLY_SOURCE_CHECKPOINT"
     },
     "exact_publication_scope": "One named product writer may fast-forward only the verified Reset postimage on the existing product branch. Independent Vulkan proof and MT-212 verdict remain open; preserve the wrapper result."
+  },
+  "ckc_mt050_reset_png_compiled_source_checkpoint_20261202": {
+    "status": "CKC_MT050_RESET_PNG_COMPILED_SOURCE_CHECKPOINT_PUBLISHED",
+    "basis": "#/ckc_mt050_reset_exact_native_lib_compile_witness_20261202",
+    "witness_publication": "8a7f17f0437b87a6f9907767efe5aa21ba966849",
+    "writer": "/root/posekit_reset_apply",
+    "product": {
+      "branch": "feat/WP-KERNEL-012",
+      "commit": "605c106fbcd6e3661569dd993cf36eebf9600c91",
+      "tree": "3336a0add6bfda813b9231140789548fb6a2f4a8",
+      "parent": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "sole_changed_path": "src/frontend/handshake_native/src/atelier_panel.rs",
+      "blob": "6be1f5310d0625de101479ab9474fef8e1ced8ef"
+    },
+    "direct_verification": "Origin ref and exact Git parent/tree/blob match. One changed product file and only the pre-existing untracked .gameplan-active remain. Slot and waiters absent.",
+    "proof_limit": "The single-library Cargo check exited 0. Its wrapper remains INCOMPLETE from the 90-second drain timeout, followed by verified natural retirement with no forced stop. This is a product source checkpoint, not a runtime or full MT-212 verdict. Direct Vulkan acceptance still needs MT-213 asset-backed draw/dock readiness and current production GPU authority."
   }
 }
