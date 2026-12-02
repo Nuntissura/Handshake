@@ -15808,7 +15808,7 @@ impl AtelierPanelRuntime {
         self.sync_pose_export_png_fetch(&mut state);
         drop(state);
         let source_render = self.prepare_pose_source_render(ui.ctx());
-        let openpose_png_render = self.prepare_pose_openpose_png_render(ui.ctx());
+        let mut openpose_png_render = self.prepare_pose_openpose_png_render(ui.ctx());
         let Ok(mut state) = self.state.lock() else {
             return;
         };
@@ -15884,18 +15884,6 @@ impl AtelierPanelRuntime {
                 );
             }
         }
-        let openpose_png_status = state.pose_export_png_status.clone();
-        let openpose_png_status_response =
-            ui.label(egui::RichText::new(&openpose_png_status).color(palette.text_subtle));
-        emit_value_node(
-            ui.ctx(),
-            openpose_png_status_response.id,
-            accesskit::Role::Label,
-            ATELIER_POSE_OPENPOSE_PNG_STATUS_AUTHOR_ID,
-            "Posekit exported OpenPose PNG byte-fetch status",
-            &openpose_png_status,
-        );
-        ui.add_space(4.0);
         ui.horizontal(|ui| {
             let yaw_minus = ui.button("Yaw -15");
             emit_node(
@@ -15940,6 +15928,8 @@ impl AtelierPanelRuntime {
                 state.pose_export_pending = false;
                 state.pose_active_export_request = None;
                 state.pose_last_export = None;
+                self.sync_pose_export_png_fetch(&mut state);
+                openpose_png_render = PoseSourceRender::Empty;
                 state.pose_marker_family = "face".to_owned();
                 state.pose_marker_index = 12;
                 state.pose_marker_x = 321.0;
@@ -15989,6 +15979,18 @@ impl AtelierPanelRuntime {
                 posekit_warn_for_disabled_staged_marker_edits(&mut state);
             }
         });
+        let openpose_png_status = state.pose_export_png_status.clone();
+        let openpose_png_status_response =
+            ui.label(egui::RichText::new(&openpose_png_status).color(palette.text_subtle));
+        emit_value_node(
+            ui.ctx(),
+            openpose_png_status_response.id,
+            accesskit::Role::Label,
+            ATELIER_POSE_OPENPOSE_PNG_STATUS_AUTHOR_ID,
+            "Posekit exported OpenPose PNG byte-fetch status",
+            &openpose_png_status,
+        );
+        ui.add_space(4.0);
         // Real egui sliders (MT-014 de-scaffold: these were text inputs wearing `-slider` author_ids).
         // Each stays Argus-steerable: `emit_pose_slider_node` publishes a `Role::Slider` node with the
         // stable author_id plus a numeric value/min/max/step and the `SetValue` action, and egui's
