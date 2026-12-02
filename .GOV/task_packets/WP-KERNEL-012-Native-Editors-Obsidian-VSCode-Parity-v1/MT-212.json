@@ -38928,5 +38928,37 @@
       "cleanup_executed": false
     },
     "remaining": "Separately admit the exact warm one-library typecheck when capacity passes. Then publish the compiled source checkpoint. This is the existing host behavior correction. Genuine direct-Vulkan adoption, same-frame paint and Argus acceptance remain under MT-213 and the existing registry, issuer and asset dependencies."
+  },
+  "ckc_mt050_reset_png_exact_native_check_adapter_static_20261202": {
+    "status": "CKC_MT050_RESET_PNG_NATIVE_LIB_CHECK_ADAPTER_STATICALLY_REVIEWED_NOT_ADMITTED",
+    "basis": "#/ckc_mt050_reset_png_actual_source_codecheck_20261202",
+    "binding": {
+      "path": "MT-212/ckc-mt050-reset-native-check-draft-01/dormant-compile-binding.json",
+      "bytes": 6712,
+      "sha256": "0dd1faef129d92483ea1962711db2d1006b05447c38424796368a5979515312f"
+    },
+    "launcher": {
+      "path": "MT-212/ckc-mt050-reset-native-check-draft-01/check-posekit-reset-native-lib.py",
+      "bytes": 24307,
+      "sha256": "6fd735c5224861d28180f463b8ebdfbad55d41a7d9279da5198df0e97fa23fbc"
+    },
+    "static_receipt": {
+      "path": "MT-212/ckc-mt050-reset-native-check-draft-01/native-check-adapter-static-receipt.json",
+      "bytes": 2013,
+      "sha256": "8ba0f97dc491533421f45c07aec4bb40790ad5d753c8ea88de04a02ba71c0e05"
+    },
+    "review": {
+      "writer": "/root/posekit_compile_preflight",
+      "independent": "/root/settings_draft_recheck",
+      "scope": "One warm x64 Cargo library check. Existing Job definitions with creation-time assignment, immediate exact slot guard, natural owned retirement, and fail-closed capture and cleanup. Root verified pinned source transformation syntax in memory."
+    },
+    "resource_readback": {
+      "observed_utc": "2026-12-02T20:28:34.007153+00:00",
+      "free_bytes": 24342749184,
+      "minimum_bytes": 53687091200,
+      "shortfall_bytes": 29344342016
+    },
+    "admission_key_pending": "ckc_mt050_reset_png_exact_native_lib_check_admission_v1",
+    "compile_and_runtime_executed": false
   }
 }
