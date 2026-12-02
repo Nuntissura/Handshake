@@ -239,6 +239,12 @@
 
 [CX-984-006] Routine cleanup under this rule is authorized without a separate approval. Clean no-longer-needed owned output after each run; after a WP is validated PASS, clean its remaining disposable output before integration. First verify resolved paths stay inside that WP and no active process uses the targets. Preserve required review evidence and still-needed reuse with an explicit retention reason; remove retained output when that need ends. Remove the WP folder when empty, never the artifact root or another WP's output. The parent checks delegated cleanup; another owner's active or retained output requires coordination before removal.
 
+[CX-984-015] After a drain timeout, build and test runners retain the slot and observe natural exit of their owned processes.
+
+[CX-984-016] After verifying all owned processes have retired, release only the matching run's slot marker and empty slot directory.
+
+[CX-984-017] On Windows, run read-only build-slot inspection and cleanup in separate shell calls.
+
 [CX-984-008] Before launch, inspect effective runner/configuration paths, including command-line overrides and junction/symlink targets, and verify every output stays under the assigned owner in the sole root. An inherited environment variable or root-only check does not prove isolation; a conflicting launcher must be corrected before use.
 
 [CX-984-009] Shared batch proof names one actual owning MT and all covered MTs; its output stays below that WP/MT. Do not duplicate builds merely to populate another MT's evidence.
