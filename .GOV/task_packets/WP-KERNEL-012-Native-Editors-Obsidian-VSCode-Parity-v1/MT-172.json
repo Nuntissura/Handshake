@@ -29894,5 +29894,85 @@
       "MT-172/r172-21-row8-canonical-enrollment-issue-x64-lib-link-05/phase05-independent-vctip-passive-observation.jsonl": "074eb58fed604a70fcad84da5498205fae0254419ee4d5e1da8bc8a927ff59e2",
       "orchestrator-tools/row8-phase05-operator-marker-removal-slot-clear-20261202.json": "a718c7ab482a4d4537a29320110466eacf88c8de74595332766bfce3f4f75c46"
     }
+  },
+  "r172_21_row8_phase05_private_replay04_exact_test_failure_20261202": {
+    "status": "ROW8_PHASE05_EXACT_PREBUILT_REPLAY_TEST_FAILURE_NATURAL_RETIREMENT",
+    "basis": [
+      "#/r172_21_row8_canonical_member_issue_private_replay_admission",
+      "#/r172_21_row8_phase05_operator_marker_removed_slot_cleared_20261202"
+    ],
+    "admission_publication": "27ba8b5cdbf750f778d8bdc2c6454e6ffa783434",
+    "governance_ref_at_execution": "418549b3c663eecf4f642001950307f88e113067",
+    "candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "binary_sha256": "f7bc454e6b07b90354802c48bed6536b40f75cc6de2faab8918dff78711e1ac4",
+    "result": {
+      "path": "MT-172/r172-21-row8-canonical-enrollment-issue-private-replay-04/result.json",
+      "sha256": "98d9309ce2f5afa6b1a90ab69d115cf90958f69ce6174ae532ce0e6c097b5f6e"
+    },
+    "proof": {
+      "wrapper_exit": 1,
+      "same_handle_test_exit": 101,
+      "libtest": {
+        "exact": true,
+        "selected": 1,
+        "cases": {
+          "storage::surreal::resource_authority::producer_authority_tests::member_redemption_permit_preserves_four_nested_objects": "FAILED"
+        },
+        "outcome": "FAILED",
+        "counts": {
+          "passed": 0,
+          "failed": 1,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 2607
+        }
+      },
+      "cargo_builds": 0,
+      "actual_gpu_used": false,
+      "complete_sanitized_output": true,
+      "true_flags": {
+        "stdout": [
+          "proof_body_failed",
+          "invitation_joined_without_recovered_original"
+        ],
+        "stderr": []
+      }
+    },
+    "retirement": {
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "matching_processes": {
+        "roles": {
+          "8752": "exact_libtest",
+          "51088": "system32_console"
+        },
+        "retired": [
+          8752,
+          51088
+        ],
+        "unresolved": []
+      },
+      "query_only_same_logon": {
+        "query_only": true,
+        "actual_executor_and_created_child": true,
+        "same_user_sid": true,
+        "same_authentication_id": true,
+        "same_session": true,
+        "both_primary_tokens": true
+      },
+      "desktop_retired": true,
+      "quiet_unchanged": true,
+      "forced_stops": 0,
+      "slot_released": true,
+      "fresh_slot_and_waiter_absence": true
+    },
+    "independent_evaluator": "/root/row8_evaluator",
+    "disposition": "The exact case failed and preserves its owner-scoped runtime store. The two coarse flags match Replay03 and leave the first failing step unproven. This is terminal custody evidence and an exact case failure only. Do not retry unchanged or claim the four nested objects, an MT verdict, or physical x64 proof."
   }
 }
