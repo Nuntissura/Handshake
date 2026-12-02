@@ -38960,5 +38960,57 @@
     },
     "admission_key_pending": "ckc_mt050_reset_png_exact_native_lib_check_admission_v1",
     "compile_and_runtime_executed": false
+  },
+  "ckc_mt050_reset_disk_floor_reached_20261202": {
+    "status": "MT212_COMPILER_DISK_FLOOR_REACHED_EXACT_DORMANT_CACHE_ONLY",
+    "basis": "#/ckc_mt050_reset_png_exact_native_check_adapter_static_20261202",
+    "cleanup_authority": "Operator requested clearing only enough stale Cargo output on C while protecting active targets and proof. CX-984-006 verified disposable owned outputs.",
+    "manifest": {
+      "path": "MT-212/ckc-mt050-reset-native-check-draft-01/cargo-cleanup-preflight/manifest.json",
+      "sha256": "8b36baef858da3407949b77dff203ace3cd02adf7a2e81491b0f8b0ab2b0fe49"
+    },
+    "result": {
+      "path": "MT-212/ckc-mt050-reset-native-check-draft-01/cargo-cleanup-preflight/cleanup-result.json",
+      "sha256": "ed838f1f19e7fd61a17390e2eccb9db248f847c3312ab32fd242037d2b7c14ca"
+    },
+    "removed_files": 1073,
+    "removed_allocated_floor_bytes": 1540972544,
+    "actual_reclaimed_bytes": 1540984832,
+    "rechecked_free_bytes": 54897328128,
+    "minimum_bytes": 53687091200,
+    "slot_absent": true,
+    "worker": "/root/settings_draft_recheck",
+    "preserved": [
+      "all active Cargo targets and proof outputs",
+      "MT174 incremental units and fallback library set",
+      "existing Cargo lockfiles and MT170 cache"
+    ]
+  },
+  "ckc_mt050_reset_png_exact_native_lib_check_admission_v1": {
+    "status": "CKC_MT050_RESET_PNG_EXACT_NATIVE_LIB_CHECK_ADMITTED",
+    "compile_authorized": true,
+    "runtime_cases": 0,
+    "binding_sha256": "0dd1faef129d92483ea1962711db2d1006b05447c38424796368a5979515312f",
+    "launcher_sha256": "6fd735c5224861d28180f463b8ebdfbad55d41a7d9279da5198df0e97fa23fbc",
+    "minimum_free_bytes": 53687091200,
+    "base_commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "postimage_blob": "6be1f5310d0625de101479ab9474fef8e1ced8ef",
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "check",
+      "--locked",
+      "--offline",
+      "-j",
+      "1",
+      "-p",
+      "handshake-native",
+      "--lib"
+    ],
+    "cwd_relative_to_product": "src/frontend/handshake_native",
+    "target_relative_to_wp": "MT-215/gui-agent/target",
+    "phase_relative_to_wp": "MT-212/ckc-mt050-reset-native-check-draft-01/run-01",
+    "slot_owner": "mt212-ckc-mt050-reset-native-lib-01",
+    "drain_report_seconds": 90,
+    "maximum_log_bytes_per_stream": 8388608
   }
 }
