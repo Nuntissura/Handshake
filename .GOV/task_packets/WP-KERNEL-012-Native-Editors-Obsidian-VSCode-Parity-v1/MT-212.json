@@ -38895,5 +38895,38 @@
     },
     "handoff": "Verify live origin, exact preimage, empty index delta and no other worktree changes. Apply to the working tree, check the exact single postimage, and return the source to direct Codecheck.",
     "proof_limit": "The separate compiler admission remains required before Cargo or publication. Direct-Vulkan host adoption and independent Argus/paint acceptance remain subject to MT-213 and the existing dependencies. The terminal Row 8 case failure stands."
+  },
+  "ckc_mt050_reset_png_actual_source_codecheck_20261202": {
+    "status": "CKC_MT050_RESET_PNG_APPLIED_DIRECT_STATIC_CODECHECK_ACCEPTED_COMPILER_PENDING",
+    "basis": [
+      "#/ckc_mt050_reset_png_exact_source_application_20261202",
+      "#/ckc_mt050_reset_png_artifact_static_review_20261202"
+    ],
+    "source_application_publication": "52e48c812502bbc8dd86dd662abbf37d942c7fa3",
+    "candidate": {
+      "base_commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "base_tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+      "sole_unstaged_path": "src/frontend/handshake_native/src/atelier_panel.rs",
+      "postimage_blob": "6be1f5310d0625de101479ab9474fef8e1ced8ef",
+      "sha256_lf": "27d8537862d049edbbb26a3ac95ed78798d16c5d90d228076d0edc657b75881a",
+      "sha256_on_disk": "53fddd23b57caa7d96d025a2ec9d6cea92438aa8b378573e9d0d24838fd5669d"
+    },
+    "direct_codecheck": {
+      "writer": "/root/posekit_reset_apply",
+      "reviewer": "/root/settings_draft_recheck",
+      "verdict": "ACCEPT_SCOPED_STATIC",
+      "evidence": "Actual diff adds/removes the exact frozen patch lines, Git-normalized postimage matches and index is unchanged. Current source clears the export and tracked PNG state and publishes the refreshed Argus status before same-frame live-preview paint. The old request ID cannot reattach."
+    },
+    "compiler_preflight": {
+      "measured_on_utc": "2026-12-02T15:52:27.567007+00:00",
+      "target": "MT-215/gui-agent/target",
+      "precedent": "MT-215/gui-agent/mt218-layout-ck01-20261129/run_check.py:188",
+      "floor_bytes": 53687091200,
+      "observed_free_bytes": 24860655616,
+      "shortfall_bytes": 28826435584,
+      "compiler_executed": false,
+      "cleanup_executed": false
+    },
+    "remaining": "Separately admit the exact warm one-library typecheck when capacity passes. Then publish the compiled source checkpoint. This is the existing host behavior correction. Genuine direct-Vulkan adoption, same-frame paint and Argus acceptance remain under MT-213 and the existing registry, issuer and asset dependencies."
   }
 }
