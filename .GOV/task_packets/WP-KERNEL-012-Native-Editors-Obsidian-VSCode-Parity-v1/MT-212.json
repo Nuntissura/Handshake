@@ -38830,5 +38830,41 @@
     "artifact_root_relative": "WP-KERNEL-012/MT-212/ckc-mt050-reset-png-draft-01",
     "review": "Independent static readers confirmed the same ordering on adopted and registered pins. Runtime proof is due.",
     "application_compiler_and_runtime_grant": false
+  },
+  "ckc_mt050_reset_png_artifact_static_review_20261202": {
+    "status": "CKC_MT050_RESET_PNG_OFF_TREE_DRAFT_STATICALLY_REVIEWED",
+    "basis": [
+      "#/ckc_mt050_reset_png_artifact_scope_20261201",
+      ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-050.json#/scope/acceptance_criteria"
+    ],
+    "scope_publication": "26709dc4290fed8cc14bbee52577a7495fd5730e",
+    "pico_id": "GUI-CKC-MT-050-png-recovery",
+    "product_commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "product_tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+    "product_path": "src/frontend/handshake_native/src/atelier_panel.rs",
+    "artifact_root_relative": "WP-KERNEL-012/MT-212/ckc-mt050-reset-png-draft-01",
+    "patch": {
+      "file": "reset-png.patch",
+      "bytes": 2914,
+      "sha256": "213a64daca0f8cb32c421d6ef76b8960592527367641da3baf6cde649c24e08b"
+    },
+    "writer_receipt": {
+      "file": "source-pin-review.json",
+      "bytes": 1697,
+      "sha256": "c7b6ae7f74da45587252c42d60626b3fb6f1600624c7972845bc483f0b0cd567"
+    },
+    "postimage": {
+      "git_blob": "6be1f5310d0625de101479ab9474fef8e1ced8ef",
+      "sha256": "27d8537862d049edbbb26a3ac95ed78798d16c5d90d228076d0edc657b75881a",
+      "bytes": 935793
+    },
+    "review": {
+      "writer": "/root/posekit_reset_artifact",
+      "independent_reviewer": "/root/settings_draft_recheck",
+      "root_check": "Strict read-only indexed Git check and in-memory reconstruction of the one-file four-hunk postimage."
+    },
+    "checked_scope": "Reset uses the existing no-export PNG cleanup after clearing the snapshot, empties the already prepared frame render and emits the same current status to the panel and Argus before live-preview paint. The visible status and its existing spacer move below the yaw and Reset row. The left viewport, author IDs, initial prefetch and retry order are preserved.",
+    "runtime_proof_due": "Actual Vulkan right-side paint and Argus on the completed Reset frame, rejection of an old queued completion in the in-flight Reset case, and preserved non-reset and same-identity retry on real PNG bytes. A prior or coalesced Retry can initiate before Reset and is detached from the view. Physical graphics retirement and cancellation are separate from logical cache and attachment clearing.",
+    "application_compile_test_and_runtime_executed": false
   }
 }
