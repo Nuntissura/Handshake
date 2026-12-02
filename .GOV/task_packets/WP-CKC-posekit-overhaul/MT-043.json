@@ -516,5 +516,45 @@
     "fixture": "One focused source test using the current embedded SurrealDB harness and shared real ArtifactStore media fixture. Install one shared AccountFixture and issue a second distinct account session on the same live fixture binding. Seed the catalog row through with_account_session under its owner, using the existing canonical media writer. Execute the real aggregate api::routes through the existing Tower oneshot dependency, outside the seed account scope, using issued session headers only. Keep the existing ops-only helper and all original tests. No new shared helper mutation, external client fixture, Cargo dependency, alternate authentication or global artifact path is needed.",
     "assertions": "Check the authorized owner response against independently read fixture bytes, exact MIME and length, quoted SHA ETag, artifact ref/hash and private immutable cache policy. Check the distinct account's unavailable fixture row and a genuinely absent ID return the same fixed not-found body/status with no artifact ref, digest, ETag or immutable success header. Check unauthenticated fixed protected-resource denial with no success metadata. Keep credentials and project content out of receipts. This covers one normal owned read and ordinary access failures on owned synthetic test data.",
     "proof_boundary": "Artifact-only one-file draft. Future execution must bind the accepted route and this test to the same admitted candidate and existing test features. This scope leaves the remaining owner-only invalid, missing-payload and integrity cases and genuine Vulkan viewports open. Do not execute requests, build or compile in this dispatch. No source handover, applied patch, verdict or slot action."
+  },
+  "adopted_source_image_route_proof_artifact_static_review_20261202": {
+    "status": "CKC_MT043_AUTHENTICATED_SOURCE_IMAGE_PROOF_DRAFT_STATICALLY_REVIEWED",
+    "basis": [
+      "#/adopted_source_image_route_artifact_static_review_20261201",
+      "#/adopted_source_image_route_proof_artifact_scope_20261201"
+    ],
+    "scope_publication": "4ae78463a15c882ad562ff2c36d87afab11e0f4c",
+    "product_commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+    "product_tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0",
+    "test": "atelier_source_image_bytes_respect_account_visibility",
+    "product_path": "src/backend/handshake_core/tests/atelier_pose_tests.rs",
+    "artifact_root_relative": "WP-KERNEL-012/MT-197/ckc-mt043-adopted-source-image-route-proof-draft-01",
+    "patch": {
+      "file": "source-image-route-proof.patch",
+      "bytes": 5309,
+      "sha256": "dd2c811cedc57a509814eb80e7c4c4cdc3c64e768b941276c2adb06109742b75"
+    },
+    "writer_receipt": {
+      "file": "source-pin-review.json",
+      "bytes": 4914,
+      "sha256": "e6627d5079806a78c792d4a1a1ba05f06cc25d083fa366d47b939f351e92d6d2"
+    },
+    "postimage": {
+      "git_blob": "f84b3dca8f17f4860435545408682c14f35422e8",
+      "sha256": "87cb9842766c0467c912d5df4ea1c267984e2e3b28374ffb730eb228b3b5f322"
+    },
+    "review": {
+      "writer": "/root/ckc_source_image_proof_draft",
+      "reviewer": "/root/ckc_fixture_scope",
+      "root_check": "Strict read-only Git apply check for both patches together and independent memory reconstruction of both resulting Git blobs. Product worktree and index unchanged."
+    },
+    "checked_scope": "One embedded SurrealDB test uses the bare production API aggregate through Tower oneshot. It compares owner response bytes and success headers to a real stored fixture PNG, checks identical fixed responses and no success headers for foreign and missing assets, and checks the fixed anonymous denial.",
+    "remaining": [
+      "Product source custody, application and publication",
+      "Focused same-candidate run with runtime-full, surreal-test-support and test-utils",
+      "Owner-only invalid or missing payload and integrity cases",
+      "Mounted native source and PNG viewports and actual Vulkan evidence"
+    ],
+    "compile_test_requests_and_runtime_executed": false
   }
 }
