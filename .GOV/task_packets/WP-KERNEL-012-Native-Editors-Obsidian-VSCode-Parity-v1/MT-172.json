@@ -29659,5 +29659,32 @@
       "orchestrator": "Verified three original raw PASS receipts, retained PE bytes, all declared file hashes and Cargo configuration presence/hash, direct product ref, and exact changed resource-authority region."
     },
     "reach": "Carry the 15 scoped original passes forward without a rerun. Three explicitly excluded cases and physical native x64 remain separate. This does not claim that a PE was built or executed at the qualified candidate."
+  },
+  "r172_21_row8_phase05_operator_marker_removed_slot_cleared_20261202": {
+    "status": "ROW8_PHASE05_SLOT_CLEARED_AFTER_OPERATOR_REMOVED_OWNER_FILE",
+    "basis": "#/r172_21_row8_phase05_helper_exit_verified_slot_retained_by_host_policy",
+    "candidate": {
+      "commit": "15c9bfe472c3a94ce76ab2c5eaf652133b12838f",
+      "tree": "a0bc8886087c3a8418746c8a9c2331c287f7b0f0"
+    },
+    "prior_owner_sha256": "bf22d600df6961ed3990981a65f36d327f6368b86f8c1c0162b06f28626c01bd",
+    "operator_report": "The operator reported completion. Root independently verified owner.txt was absent before performing any mutation.",
+    "observed_remaining_directory": {
+      "path": "WP-KERNEL-012/.build-slot",
+      "creation_utc": "2026-12-01T00:45:41Z",
+      "last_write_utc_before_directory_retirement": "2026-12-02T15:30:36Z",
+      "attributes": "Directory",
+      "children": 0,
+      "waiters": 0,
+      "watched_processes": 0
+    },
+    "directory_retirement": {
+      "action": "Nonrecursive deletion of the pinned, remaining ordinary empty directory only. Directory deletion fails if occupied.",
+      "verified_utc": "2026-12-02T15:31:45.8864577Z",
+      "slot_absent": true,
+      "owner_file_absent": true
+    },
+    "preserved": "The original Phase05 wrapper remained INCOMPLETE. The prior compound command remains rejected before execution and the operator removal was not executed by Codex. No watched processes were stopped and no replay or Cargo ran.",
+    "next": "Separate exact current-source admission and evaluation still control any Row8 replay. This record supplies no runtime or validator verdict."
   }
 }
