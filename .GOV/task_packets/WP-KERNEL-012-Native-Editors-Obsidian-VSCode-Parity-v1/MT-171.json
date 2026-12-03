@@ -3456,5 +3456,78 @@
     "package_config_override": "profile.test.package.handshake_core.codegen-units=256",
     "same_host_unit_test_precedent": "MT-174/kb-phase02/primary-schema166-b-measure-cgu256-20261021-02",
     "memory_telemetry_only": true
+  },
+  "ckc_mt043_source_image_exact_x64_cgu256_link_memory_failure_20261203": {
+    "status": "CKC_MT043_SOURCE_IMAGE_X64_LINK_RETRY_FAILED_SYSTEM_COMMIT_EXHAUSTION",
+    "basis": [
+      "#/ckc_mt043_source_image_exact_x64_link_memory_failure_20261203",
+      "#/ckc_mt043_source_image_exact_x64_cgu256_link_admission_v1",
+      "MT-212.json#/ckc_mt043_source_image_compiled_checkpoint_20261203",
+      "packet.json#/operator_memory_reserve_removal_20261014",
+      "CX-EXEC-003",
+      "CX-EXEC-015"
+    ],
+    "admission_commit": "21322339ad4eedaf2c9dcac4325ff1af33eca335",
+    "candidate": {
+      "commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+      "tree": "e5e7447470c37b9c8238aca0fbf268af665d5ff5"
+    },
+    "artifact_root": "MT-171/ckc-mt043-source-image-x64-link-02/run-01",
+    "sha256": {
+      "link-result.json": "e7baac1bf7830456e970f25e16b0771bce4d9da48bff6e4cdec5b72a7c4f18b9",
+      "result.json": "9437d810011aceede3a7c8a85b8e4c9e2ebc6230d721d5b2f571cfb9d690b535",
+      "stderr.log": "df309097a44e467e4defa3513a9ab56a3ff75b0660dd72c973b997127db4723c",
+      "stdout.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "before.json": "567ea385fe9d9d1a5fabe3289e33c276b8d54054cc0b874f944b8f15febf223b",
+      "after.json": "787031ae77c3ba8cccfbd5389d7b9a4b8feaadaad7be289d3d72e03dfd4b0292",
+      "started.json": "92363ea0290ef511532274d579805753c2ed68cae6e0f0b35fd2ccfbe763dd70",
+      "final-capacity.json": "394acee29e60c66a61dc316dd5c6f2bc9994addd978a05de0155ac856f654162"
+    },
+    "observed": {
+      "nextest_pid": 61840,
+      "nextest_exit": 101,
+      "cargo_exit_reported_by_nextest": 101,
+      "cargo_exit_observed_separately": false,
+      "runtime_cases": 0,
+      "linked_image_attributed": false,
+      "owned_job": {
+        "total": 23,
+        "active": 0,
+        "terminated": 0
+      },
+      "natural_retirement": true,
+      "slot_and_waiters_absent": true,
+      "inputs_unchanged": true,
+      "stdout_stderr_complete": true,
+      "resource_samples": 115,
+      "target_peak_sampled_bytes": 195175178642,
+      "minimum_disk_free_bytes": 85368266752,
+      "minimum_periodic_commit_free_bytes": 638689280
+    },
+    "diagnosis": {
+      "compiler": "handshake_core library rustc LLVM code generation",
+      "first_fatal": "rustc-LLVM ERROR: out of memory",
+      "stderr_lines": [
+        5058,
+        5059
+      ],
+      "effective_package_override_in_rustc": "-C codegen-units=256",
+      "windows_event": {
+        "channel": "System",
+        "provider": "Microsoft-Windows-Resource-Exhaustion-Detector",
+        "id": 2004,
+        "record_id": 44591,
+        "created_utc": "2026-12-03T20:58:39.4069194Z",
+        "observed_utc": "2026-12-03T20:58:31.8700271Z",
+        "commit_limit_bytes": 68191776768,
+        "committed_bytes": 67923894272,
+        "remaining_bytes": 267882496,
+        "owned_rustc_pid": 42084,
+        "owned_rustc_birth_utc": "2026-12-03T20:30:18.6246844Z",
+        "owned_rustc_commit_bytes": 17457655808
+      }
+    },
+    "independent_evaluator": "/root/mt212_posekit_retry_eval",
+    "disposition": "Two focused link attempts in the same infrastructure failure class, one using the independently reviewed package-only changed input. Keep the successful source typecheck and published code, original link failures, and old PE. Current runtime remains unrun. Another attempt requires an evidenced changed and declared build environment or a supported entrypoint change that addresses the observed compiler memory exhaustion. Do not apply a fixed memory reserve or reuse either preceding run; do not treat this as a source defect or runtime verdict."
   }
 }

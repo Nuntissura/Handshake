@@ -39123,5 +39123,23 @@
       "observed": "One headless layout restoration case passed with 24 filtered. The separate Native manifest, lock, test and layout sources are unchanged across the tested source pin and published candidate. PoseKit Atelier panel changes do not affect its Main-only in-memory transport path.",
       "limits": "Preserve this headless evidence. Actual SurrealDB layout persistence, Vulkan view bindings, CaptureFailed and owned-window independence remain open."
     }
+  },
+  "ckc_mt043_source_image_runtime_open_after_two_links_20261203": {
+    "status": "CKC_MT043_SOURCE_IMAGE_RUNTIME_OPEN_AFTER_TWO_X64_LINK_MEMORY_FAILURES",
+    "basis": [
+      "#/ckc_mt043_source_image_compiled_checkpoint_20261203",
+      "MT-171.json#/ckc_mt043_source_image_exact_x64_link_memory_failure_20261203",
+      "MT-171.json#/ckc_mt043_source_image_exact_x64_cgu256_link_memory_failure_20261203",
+      "MT-213.json#/s4_canonical_asset_prerequisite_refresh_20261130",
+      "MT-219.json#/genuine_deployment_dependency_readback_20261201",
+      "MT-222.json#/s1_boot008_dependency_readback_20261128"
+    ],
+    "product_commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+    "posekit_disposition": "Published exact route and fixture. Focused Windows x64 typecheck passed. Two one-executable links failed in Core code generation under confirmed Windows system commit exhaustion, with natural cleanup. There is no fresh PE or SurrealDB test verdict; retain the compiled source checkpoint.",
+    "remaining_acceptance": {
+      "posekit": "A suitably resourced approved Windows x64 build environment or an independently justified entrypoint change, then exact prebuilt isolated account-visibility runtime. Mounted source and PNG viewports and owner-only integrity/error cases remain open.",
+      "vulkan": "Canonical Kumihimo S4 package/proof and genuine default shell GPU authority are still pending. The direct canonical asset refs remained unchanged at 388f29fb7a152a0131f87fdae44ea7b558aac776 and d32d0574a827b9bc71eb38e0149b84b1ced36a7a. The product registry has no device.gpu.shell entry."
+    },
+    "status_effect": "MT-212 remains pending. Preserve Studio pause, separate MT-186 authorization and resource constraints, and all independent and physical x64 acceptance requirements."
   }
 }
