@@ -3198,5 +3198,51 @@
     "sample_seconds": 15,
     "drain_report_seconds": 30,
     "maximum_log_bytes_per_stream": 33554432
+  },
+  "ckc_mt043_source_image_exact_native_check_result_20261203": {
+    "status": "CKC_MT043_SOURCE_IMAGE_EXACT_X64_COMPILE_PASSED_SOURCE_CHECKPOINT_ADMITTED",
+    "basis": [
+      "#/ckc_mt043_source_image_fixture_exact_application_20261203",
+      "#/ckc_mt043_source_image_exact_native_check_admission_v1",
+      "MT-174.json#/ckc_mt043_route_exact_source_application_20261203",
+      "MT-212.json#/picotask_plan/items/23",
+      "CX-EXEC-007"
+    ],
+    "admission_commit": "b1af622a4badcd201cb9556c7f416e1efb1d841d",
+    "product_base": "605c106fbcd6e3661569dd993cf36eebf9600c91",
+    "product_base_tree": "3336a0add6bfda813b9231140789548fb6a2f4a8",
+    "postimages": {
+      "src/backend/handshake_core/src/api/atelier.rs": "220eca3d3d8c58c0d625daf9ecb632b356f8ba1e",
+      "src/backend/handshake_core/tests/atelier_pose_tests.rs": "f84b3dca8f17f4860435545408682c14f35422e8"
+    },
+    "artifact_root": "MT-171/ckc-mt043-source-image-native-check-01/run-01",
+    "sha256": {
+      "result.json": "3ee8cb043cf9900724828f4aed553c8fd6eb21e960c6a24f81b5cb92e254d7f6",
+      "before.json": "b11b401bb2d6c0baa2542c50c66dfd4399dd79ebf1af41b0bc10e5233b83d44b",
+      "after.json": "ee85293fd684c4ca0f66d16fb4eaf2e96177d9765a64fba359e6c004aa75544e",
+      "final-capacity.json": "1c7ad160196fddeddde859a2594a7967bb0b9dea36526812cf3e4f21c1c26d13",
+      "started.json": "68fdfc31b8041612dcb3b67e4e77e025a7c09f88657219b2af6857fb1a1d8f2a",
+      "stderr.log": "d79313e36bf2eaa61bf9e1031ba875d64b497ff0180fc7bce76679c04149a204",
+      "stdout.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "observed": {
+      "cargo_exit": 0,
+      "resource_samples": 94,
+      "target_peak_bytes": 197983806654,
+      "final_free_bytes": 85093908480,
+      "runtime_cases": 0,
+      "owned_job": {
+        "total": 14,
+        "active": 0,
+        "terminated": 0
+      },
+      "natural_retirement": true,
+      "slot_and_waiters_absent": true,
+      "inputs_unchanged": true,
+      "stdout_stderr_complete": true
+    },
+    "independent_evaluator": "/root/mt212_posekit_check_eval",
+    "authorized_checkpoint_writer": "/root/mt212_ckeditor_route_apply",
+    "publication_scope": "One two-file source checkpoint for the related MT174 and MT171 adopted PoseKit route and fixture. Use existing feat/WP-KERNEL-012 and fast-forward only after checking against both exact compiled blobs. No runtime, link, validator verdict or other product changes."
   }
 }
