@@ -3313,5 +3313,72 @@
     "compiled_fixture_case": "atelier_source_image_bytes_respect_account_visibility",
     "drain_report_seconds": 30,
     "maximum_log_bytes_per_stream": 33554432
+  },
+  "ckc_mt043_source_image_exact_x64_link_memory_failure_20261203": {
+    "status": "CKC_MT043_SOURCE_IMAGE_EXACT_X64_LINK_FAILED_SYSTEM_COMMIT_EXHAUSTION",
+    "basis": [
+      "#/ckc_mt043_source_image_exact_x64_link_admission_v1",
+      "MT-212.json#/ckc_mt043_source_image_compiled_checkpoint_20261203",
+      "packet.json#/operator_memory_reserve_removal_20261014"
+    ],
+    "admission_commit": "b02a75fdd16fe6ea6f933904f1e720feeb3afa73",
+    "candidate": {
+      "commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+      "tree": "e5e7447470c37b9c8238aca0fbf268af665d5ff5"
+    },
+    "artifact_root": "MT-171/ckc-mt043-source-image-x64-link-01/run-01",
+    "sha256": {
+      "link-result.json": "d033b69e095fcb6b8750df333be1af14f86ccf6e336bc36246c5f49f22c1bf65",
+      "result.json": "f69e72a2bbfb068ca99f40fef53cf06ced47cb0740d37d615458831aa6eb7636",
+      "stderr.log": "d4299eedd9eee211b4b5f1627863b8a04c6e0f6b923c08aacef435e6100ee3a3",
+      "stdout.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "before.json": "cc64a0476c6b4699a9734ad0867809b3316a36cf27eea182e455417e8c47f6b1",
+      "after.json": "787031ae77c3ba8cccfbd5389d7b9a4b8feaadaad7be289d3d72e03dfd4b0292",
+      "started.json": "0a9cd5fddfb872ae249eb58b5e882b700f840a757a39a6f6bcaa14d0719f8211"
+    },
+    "observed": {
+      "nextest_pid": 49808,
+      "nextest_exit": 101,
+      "cargo_exit_reported_by_nextest": 101,
+      "cargo_exit_observed_separately": false,
+      "runtime_cases": 0,
+      "linked_image_attributed": false,
+      "owned_job": {
+        "total": 20,
+        "active": 0,
+        "terminated": 0
+      },
+      "natural_retirement": true,
+      "slot_and_waiters_absent": true,
+      "inputs_unchanged": true,
+      "stdout_stderr_complete": true,
+      "resource_samples": 138,
+      "target_peak_bytes": 197871793613,
+      "minimum_disk_free_bytes": 84783198208
+    },
+    "diagnosis": {
+      "compiler": "handshake_core library rustc LLVM code generation",
+      "first_fatal": "rustc-LLVM ERROR: out of memory",
+      "stderr_lines": [
+        5058,
+        5059
+      ],
+      "windows_event": {
+        "channel": "System",
+        "provider": "Microsoft-Windows-Resource-Exhaustion-Detector",
+        "id": 2004,
+        "record_id": 44586,
+        "created_utc": "2026-12-03T20:21:19.1986708Z",
+        "observed_utc": "2026-12-03T20:21:11.6716388Z",
+        "commit_limit_bytes": 68191776768,
+        "committed_bytes": 68172292096,
+        "remaining_bytes": 19484672,
+        "owned_rustc_pid": 21468,
+        "owned_rustc_birth_utc": "2026-12-03T19:47:20.8445063Z",
+        "owned_rustc_commit_bytes": 17427869696
+      }
+    },
+    "independent_evaluator": "/root/mt212_posekit_link_eval",
+    "next": "Prepare one separately reviewed changed-input link recovery, keeping exact source, dependencies, x64, feature set, warm target, and zero runtime cases. A package-local codegen partition has prior same-toolchain evidence for linked Core unit tests. That evidence does not establish recovery for this production library. Memory readback is telemetry under the current operator decision. Keep host settings and foreign processes outside scope."
   }
 }
