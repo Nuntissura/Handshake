@@ -13,7 +13,8 @@
 
 use axum::{
     extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
     routing::{get, post, put},
     Json, Router,
 };
@@ -27,6 +28,7 @@ use crate::atelier::intake::{
     IntakeBatchMode, IntakeItemLoomProjection, IntakeLaneCounts, IntakeProfileMode, NewIntakeBatch,
     NewIntakeItem,
 };
+use crate::atelier::media::MediaAssetBytesError;
 use crate::atelier::search::{
     AiTagSuggestion, AiTagSuggestionDecision, AiTagSuggestionStatus, NewAiTagSuggestion,
 };
@@ -74,6 +76,7 @@ pub fn routes(state: AppState) -> Router {
             post(import_clipboard_image),
         )
         .route("/atelier/image-import/url", post(record_url_image_import))
+        .route("/atelier/media-assets/:asset_id/bytes", get(get_media_asset_bytes))
         .route(
             "/atelier/ai-tag-suggestions",
             post(record_ai_tag_suggestion),
@@ -392,6 +395,69 @@ struct NoBindings {}
 struct EventFamilyCountRow {
     event_family: String,
     count: i64,
+}
+
+/// Read a catalog media asset through the authenticated account's visible rows.
+async fn get_media_asset_bytes(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(asset_id): Path<Uuid>,
+) -> Result<Response, ApiError> {
+    use crate::atelier::AtelierError;
+
+    let account = atelier_account(&state, &headers, ResourceAction::Read).await?;
+    let read = as_account(&state, &account, async {
+        atelier_store(&state).read_media_asset_bytes(asset_id).await
+    })
+    .await;
+    let resolved = match read {
+        Ok(Some(resolved)) => resolved,
+        Ok(None) | Err(MediaAssetBytesError::PayloadMissing) => {
+            return Err(atelier_error(AtelierError::NotFound(
+                "media asset payload".to_owned(),
+            )));
+        }
+        Err(MediaAssetBytesError::Validation(_)) => {
+            return Err(atelier_error(AtelierError::Validation(
+                "invalid media asset binding".to_owned(),
+            )));
+        }
+        Err(MediaAssetBytesError::Store(error)) => return Err(atelier_error(error)),
+        Err(
+            MediaAssetBytesError::CatalogManifestMismatch
+            | MediaAssetBytesError::NotSingleFile
+            | MediaAssetBytesError::Artifact(_),
+        ) => return Err(internal_error("media asset integrity check failed")),
+    };
+
+    let content_hash = resolved.manifest.content_hash.to_ascii_lowercase();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_str(resolved.asset.mime.trim())
+            .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream")),
+    );
+    headers.insert(
+        header::CONTENT_LENGTH,
+        HeaderValue::from_str(&resolved.bytes.len().to_string()).map_err(internal_error)?,
+    );
+    headers.insert(
+        header::ETAG,
+        HeaderValue::from_str(&format!("\"sha256-{content_hash}\"")).map_err(internal_error)?,
+    );
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, immutable"),
+    );
+    headers.insert(
+        "x-hsk-artifact-ref",
+        HeaderValue::from_str(&resolved.asset.artifact_ref).map_err(internal_error)?,
+    );
+    headers.insert(
+        "x-hsk-content-sha256",
+        HeaderValue::from_str(&content_hash).map_err(internal_error)?,
+    );
+    Ok((headers, resolved.bytes).into_response())
 }
 
 /// GET /atelier/overview — row counts for the curated atelier tables plus

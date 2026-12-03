@@ -18,6 +18,7 @@
 //! the `POST /atelier/posekit/openpose-export` + `GET /atelier/posekit/openpose-png/bytes`
 //! routes driven over loopback against the CKC ops lane router.
 
+mod account_session_support;
 mod atelier_surreal_support;
 
 use std::path::PathBuf;
@@ -471,6 +472,124 @@ async fn expect_pose_source_ref_rejected(
         })
         .await;
     assert!(result.is_err(), "{reason}");
+}
+
+#[tokio::test]
+async fn atelier_source_image_bytes_respect_account_visibility() {
+    use account_session_support::{AccountFixture, OwnerSession};
+    use axum::{
+        body::{to_bytes, Body},
+        http::{header, Request, StatusCode},
+        response::Response,
+        Router,
+    };
+    use handshake_core::api::{atelier as atelier_api, routes};
+    use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
+    use tower::ServiceExt;
+
+    async fn get_image(router: &Router, asset_id: Uuid, session: Option<&OwnerSession>) -> Response {
+        let mut request = Request::get(format!("/atelier/media-assets/{asset_id}/bytes"))
+            .body(Body::empty())
+            .expect("build source-image request");
+        if let Some(session) = session {
+            request.headers_mut().extend(session.headers());
+        }
+        router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("dispatch source-image request")
+    }
+
+    let (store, harness) = connected_store().await;
+    let state = app_state(&harness);
+    let fixture = AccountFixture::install(&harness.storage).await;
+    let other_owner = OwnerSession::provision(&harness.storage, fixture.binding_token()).await;
+    assert_ne!(fixture.account_id, other_owner.account_id);
+
+    let mut png = Vec::new();
+    PngEncoder::new(&mut png)
+        .write_image(&[38, 94, 151, 255], 1, 1, ExtendedColorType::Rgba8)
+        .expect("encode fixture PNG");
+    let artifact = shared_media_artifact(&png);
+    let expected_bytes = std::fs::read(&artifact.payload_path).expect("read stored fixture PNG");
+    assert_eq!(expected_bytes, png);
+    let asset = atelier_api::with_account_session(&state, &fixture.headers(), async {
+        store
+            .materialize_media_asset(&NewMediaAsset {
+                content_hash: artifact.content_hash.clone(),
+                mime: "image/png".to_owned(),
+                byte_len: artifact.byte_len,
+                source_provenance: Some("mt-043 source image".to_owned()),
+                artifact_ref: artifact.artifact_ref.clone(),
+            })
+            .await
+    })
+    .await
+    .expect("authorize owner fixture seed")
+    .expect("seed account-owned media catalog row");
+
+    let router = routes(state);
+    let owner_response = get_image(&router, asset.asset_id, Some(&fixture.owner)).await;
+    assert_eq!(owner_response.status(), StatusCode::OK);
+    let headers = owner_response.headers();
+    assert_eq!(headers[header::CONTENT_TYPE], "image/png");
+    assert_eq!(
+        headers[header::CONTENT_LENGTH].to_str().unwrap(),
+        expected_bytes.len().to_string()
+    );
+    assert_eq!(
+        headers[header::ETAG].to_str().unwrap(),
+        format!("\"sha256-{}\"", artifact.content_hash)
+    );
+    assert_eq!(headers[header::CACHE_CONTROL], "private, immutable");
+    assert_eq!(
+        headers["x-hsk-artifact-ref"],
+        artifact.artifact_ref.as_str()
+    );
+    assert_eq!(
+        headers["x-hsk-content-sha256"],
+        artifact.content_hash.as_str()
+    );
+    let body_limit = 64 * 1024;
+    let body = to_bytes(owner_response.into_body(), body_limit)
+        .await
+        .expect("collect owner source-image bytes");
+    assert_eq!(body.as_ref(), expected_bytes.as_slice());
+
+    let absent_id = Uuid::new_v4();
+    assert_ne!(absent_id, asset.asset_id);
+    for (response, expected_status, expected_body) in [
+        (
+            get_image(&router, asset.asset_id, Some(&other_owner)).await,
+            StatusCode::NOT_FOUND,
+            br#"{"error":"not_found"}"#.as_slice(),
+        ),
+        (
+            get_image(&router, absent_id, Some(&fixture.owner)).await,
+            StatusCode::NOT_FOUND,
+            br#"{"error":"not_found"}"#.as_slice(),
+        ),
+        (
+            get_image(&router, asset.asset_id, None).await,
+            StatusCode::FORBIDDEN,
+            br#"{"error":"HSK-403-PROTECTED-RESOURCE"}"#.as_slice(),
+        ),
+    ] {
+        assert_eq!(response.status(), expected_status);
+        for name in [
+            "etag",
+            "x-hsk-artifact-ref",
+            "x-hsk-content-sha256",
+            "cache-control",
+        ] {
+            assert!(!response.headers().contains_key(name), "unexpected {name}");
+        }
+        let body = to_bytes(response.into_body(), body_limit)
+            .await
+            .expect("collect source-image error body");
+        assert_eq!(body.as_ref(), expected_body);
+    }
 }
 
 #[tokio::test]
