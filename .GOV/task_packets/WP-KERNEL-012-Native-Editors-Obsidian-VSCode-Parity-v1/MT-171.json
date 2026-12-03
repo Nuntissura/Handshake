@@ -3113,5 +3113,45 @@
     "recorded_on": "2026-11-28",
     "result": "the settling run is GREEN: atelier_pose_multi_rig_workspace_state_tracks_tabs_active_order_dirty_panel and atelier_pose_workspace_route_and_keyboard_navigation_are_durable pass at HEAD (MT-172.json#/eval_backend_20261128/pose_3026)",
     "effect": "no MT-171 remediation; the finding #/pose3026_finding_20261128 is closed as not live on the tested paths; the guard allowlist wording in storage/surreal/model_lane.rs is corrected under MT-172"
+  },
+  "ckc_mt043_source_image_fixture_exact_application_20261203": {
+    "status": "CKC_MT043_INHERITED_FIXTURE_ONE_FILE_SERIAL_PRIMARY_APPLICATION_ADMITTED",
+    "basis": [
+      "#/execution/allowed_write_paths",
+      "#/source_import_binding/source_paths/78",
+      "packet.json#/operator_adaptive_delivery_delegation_20261014/operator_absence_full_control_20261016",
+      "../WP-CKC-posekit-overhaul/MT-043.json#/adopted_source_image_route_proof_artifact_static_review_20261202",
+      "MT-212.json#/picotask_plan/items/23"
+    ],
+    "product": {
+      "branch": "feat/WP-KERNEL-012",
+      "base": "605c106fbcd6e3661569dd993cf36eebf9600c91",
+      "tree": "3336a0add6bfda813b9231140789548fb6a2f4a8",
+      "sole_path": "src/backend/handshake_core/tests/atelier_pose_tests.rs",
+      "preimage_blob": "32a1c0304ee1b15a1b5b2a44eb0035929f4910f6",
+      "postimage_blob": "f84b3dca8f17f4860435545408682c14f35422e8",
+      "postimage_sha256": "87cb9842766c0467c912d5df4ea1c267984e2e3b28374ffb730eb228b3b5f322"
+    },
+    "predecessor": {
+      "authority": "MT-174.json#/ckc_mt043_route_exact_source_application_20261203",
+      "status": "APPLIED_STATIC_CODECHECK_ACCEPT",
+      "product_path": "src/backend/handshake_core/src/api/atelier.rs",
+      "postimage_blob": "220eca3d3d8c58c0d625daf9ecb632b356f8ba1e",
+      "postimage_sha256": "08596622da01911e0a75f2ed72ad00ace5280f76822eacdc13afb1aac7e39710",
+      "independent_reader": "/root/mt212_vulkan_deps",
+      "scope": "Four approved hunks match the working copy. A single aggregate route authenticates fs.read and checks catalog ownership and stored integrity on the normal bare and /api mounts."
+    },
+    "patch": {
+      "path": "MT-197/ckc-mt043-adopted-source-image-route-proof-draft-01/source-image-route-proof.patch",
+      "size_bytes": 5309,
+      "sha256": "dd2c811cedc57a509814eb80e7c4c4cdc3c64e768b941276c2adb06109742b75"
+    },
+    "allocation": {
+      "serial_primary_writer_for_exact_application": "/root/mt212_ckeditor_route_apply",
+      "distinct_direct_codecheck": "/root/mt212_vulkan_deps",
+      "scope": "Apply the previously reviewed one-case embedded SurrealDB fixture to the MT171-owned test file in the existing WP012 product worktree. Preserve the already applied MT174 route, the registered CKC worktree, and original acceptance."
+    },
+    "case": "atelier_source_image_bytes_respect_account_visibility",
+    "limits": "Working-tree application and readback only. No Cargo, runtime, staging, commit, push or validator verdict follows without the respective scoped handoff."
   }
 }
