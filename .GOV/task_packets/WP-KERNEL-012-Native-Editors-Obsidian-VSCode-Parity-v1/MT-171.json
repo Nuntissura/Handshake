@@ -3380,5 +3380,81 @@
     },
     "independent_evaluator": "/root/mt212_posekit_link_eval",
     "next": "Prepare one separately reviewed changed-input link recovery, keeping exact source, dependencies, x64, feature set, warm target, and zero runtime cases. A package-local codegen partition has prior same-toolchain evidence for linked Core unit tests. That evidence does not establish recovery for this production library. Memory readback is telemetry under the current operator decision. Keep host settings and foreign processes outside scope."
+  },
+  "ckc_mt043_source_image_exact_x64_cgu256_link_admission_v1": {
+    "status": "CKC_MT043_SOURCE_IMAGE_EXACT_X64_CGU256_LINK_ADMITTED",
+    "link_authorized": true,
+    "runtime_cases": 0,
+    "source_checkpoint": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+    "source_tree": "e5e7447470c37b9c8238aca0fbf268af665d5ff5",
+    "source_images_git_lf_raw": {
+      "src/backend/handshake_core/src/api/atelier.rs": [
+        "220eca3d3d8c58c0d625daf9ecb632b356f8ba1e",
+        "08596622da01911e0a75f2ed72ad00ace5280f76822eacdc13afb1aac7e39710",
+        "8753ff3e02deb0b402dc5b4f35780eddc6b9cc8e65708854fd19af8ac59f1e89"
+      ],
+      "src/backend/handshake_core/tests/atelier_pose_tests.rs": [
+        "f84b3dca8f17f4860435545408682c14f35422e8",
+        "87cb9842766c0467c912d5df4ea1c267984e2e3b28374ffb730eb228b3b5f322",
+        "74c464cd24bf6570570e7f903b9b55047ab0d1a67e1034e4a532cec82e7902c5"
+      ]
+    },
+    "compile_authority": "ed32d995be0a1a57df9c1fb1ca78458dbad48692",
+    "checkpoint_authority": "52970123bcf2440ebee3b8d557cb5669d4c55c61",
+    "prior_pe": {
+      "atelier_pose_tests-686a27673103e407.exe": {
+        "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\atelier_pose_tests-686a27673103e407.exe",
+        "sha256": "2631a572cbd0459512e29e3d6ebd8582eeda85dc8261474edbcb344fb91d55f3",
+        "size_bytes": 200409088,
+        "mtime_ns": 1795834341000157100,
+        "machine": "0x8664"
+      }
+    },
+    "argv": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\gov-runtime\\tools\\cargo-nextest\\0.9.146\\cargo-nextest.exe",
+      "nextest",
+      "list",
+      "--list-type",
+      "binaries-only",
+      "--message-format",
+      "json",
+      "--locked",
+      "--offline",
+      "--manifest-path",
+      "src/backend/handshake_core/Cargo.toml",
+      "--features",
+      "app-runtime,surreal-test-support,test-utils",
+      "--test",
+      "atelier_pose_tests",
+      "--build-jobs",
+      "1",
+      "--config-file",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wt-gov-kernel\\.GOV\\task_packets\\WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1\\WPV-nextest-core.toml",
+      "--tool-config-file",
+      "hsk-eval:C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-171\\ckc-mt043-source-image-x64-link-02\\run-01\\nextest-store.toml",
+      "--config",
+      "profile.test.package.handshake_core.codegen-units=256"
+    ],
+    "cwd_relative_to_product": ".",
+    "target_relative_to_wp": "MT-174/kb-phase02/target",
+    "phase_relative_to_wp": "MT-171/ckc-mt043-source-image-x64-link-02/run-01",
+    "slot_owner": "mt171-ckc-mt043-source-image-x64-link-02",
+    "launcher_sha256": "6deaf8cef35e72b66fd723a9a5bf70798bfe56d06b4b56a2ac19d39917dff6a6",
+    "cap_bytes": 210000000000,
+    "stop_target_bytes": 209000000000,
+    "minimum_free_bytes": 15000000000,
+    "sample_seconds": 15,
+    "nextest_sha256": "124cf1963c7c4c43cfc698e17daf441eb8ab8e160c053d83ebe2d40e82834f4c",
+    "nextest_config_sha256": "522fb158b73b5501edd4e8ac5c4a8a38fedfbaedadf1c1cb7a0518fbb95fc262",
+    "nextest_store_sha256": "f28c8978cc54471382f90ad8b6f50462740ffbb2da5fd042178ea3acc3327afd",
+    "expected_binary_id": "handshake_core::atelier_pose_tests",
+    "compiled_fixture_case": "atelier_source_image_bytes_respect_account_visibility",
+    "drain_report_seconds": 30,
+    "maximum_log_bytes_per_stream": 33554432,
+    "prior_failure_authority": "ef1bc501584832ed5569f4c72e984aa421b3762a",
+    "prior_failure_key": "ckc_mt043_source_image_exact_x64_link_memory_failure_20261203",
+    "package_config_override": "profile.test.package.handshake_core.codegen-units=256",
+    "same_host_unit_test_precedent": "MT-174/kb-phase02/primary-schema166-b-measure-cgu256-20261021-02",
+    "memory_telemetry_only": true
   }
 }
