@@ -39094,5 +39094,34 @@
     },
     "direct_verification": "Origin ref and exact Git parent/tree/blob match. One changed product file and only the pre-existing untracked .gameplan-active remain. Slot and waiters absent.",
     "proof_limit": "The single-library Cargo check exited 0. Its wrapper remains INCOMPLETE from the 90-second drain timeout, followed by verified natural retirement with no forced stop. This is a product source checkpoint, not a runtime or full MT-212 verdict. Direct Vulkan acceptance still needs MT-213 asset-backed draw/dock readiness and current production GPU authority."
+  },
+  "ckc_mt043_source_image_compiled_checkpoint_20261203": {
+    "status": "CKC_MT043_SOURCE_IMAGE_COMPILED_CHECKPOINT_PUBLISHED_RUNTIME_OPEN",
+    "basis": [
+      "#/picotask_plan/items/13",
+      "#/picotask_plan/items/23",
+      "MT-171.json#/ckc_mt043_source_image_exact_native_check_result_20261203",
+      "MT-174.json#/ckc_mt043_route_exact_source_application_20261203",
+      "../WP-CKC-posekit-overhaul/MT-043.json#/adopted_source_image_route_proof_artifact_static_review_20261202"
+    ],
+    "witness_commit": "ed32d995be0a1a57df9c1fb1ca78458dbad48692",
+    "product": {
+      "branch": "feat/WP-KERNEL-012",
+      "commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+      "parent": "605c106fbcd6e3661569dd993cf36eebf9600c91",
+      "tree": "e5e7447470c37b9c8238aca0fbf268af665d5ff5",
+      "blobs": {
+        "src/backend/handshake_core/src/api/atelier.rs": "220eca3d3d8c58c0d625daf9ecb632b356f8ba1e",
+        "src/backend/handshake_core/tests/atelier_pose_tests.rs": "f84b3dca8f17f4860435545408682c14f35422e8"
+      }
+    },
+    "verification": "Direct remote and local product head agree. Parent, tree, two-path diff and blobs match the reviewed compiler inputs. Exact Windows x64 check exited 0 with natural retirement 14/0/0 and zero runtime cases.",
+    "next": "Obtain the exact one-test PE and run the owner visibility case against isolated embedded SurrealDB. Owner-only invalid/missing artifact payload and integrity cases, mounted viewport behavior and Vulkan acceptance remain open.",
+    "layout_proof_reuse": {
+      "basis": "#/picotask_plan/items/33",
+      "record": "MT-218.json#/layout_roundtrip_exact_private_case_pass_verified_offline_20261129",
+      "observed": "One headless layout restoration case passed with 24 filtered. The separate Native manifest, lock, test and layout sources are unchanged across the tested source pin and published candidate. PoseKit Atelier panel changes do not affect its Main-only in-memory transport path.",
+      "limits": "Preserve this headless evidence. Actual SurrealDB layout persistence, Vulkan view bindings, CaptureFailed and owned-window independence remain open."
+    }
   }
 }
