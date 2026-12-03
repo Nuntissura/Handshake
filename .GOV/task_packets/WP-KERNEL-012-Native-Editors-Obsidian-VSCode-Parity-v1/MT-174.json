@@ -12431,5 +12431,35 @@
       "headroom_under_209_GB_stop_line_apparent": 55118348977
     },
     "execution_log": "Handshake_Artifacts/WP-KERNEL-012/cargo-cleanup-20261125/execution-20261126.log"
+  },
+  "ckc_mt043_route_exact_source_application_20261203": {
+    "status": "CKC_MT043_INHERITED_ROUTE_ONE_FILE_SERIAL_PRIMARY_APPLICATION_ADMITTED",
+    "basis": [
+      "#/execution/allowed_write_paths",
+      "#/source_import_binding/shared_owner",
+      "packet.json#/operator_adaptive_delivery_delegation_20261014/operator_absence_full_control_20261016",
+      "../WP-CKC-posekit-overhaul/MT-043.json#/adopted_source_image_route_artifact_static_review_20261201",
+      "MT-212.json#/picotask_plan/items/23"
+    ],
+    "product": {
+      "branch": "feat/WP-KERNEL-012",
+      "base": "605c106fbcd6e3661569dd993cf36eebf9600c91",
+      "tree": "3336a0add6bfda813b9231140789548fb6a2f4a8",
+      "sole_path": "src/backend/handshake_core/src/api/atelier.rs",
+      "preimage_blob": "34f629a4d9dce99ccd087efde63f5cf0e51480c3",
+      "postimage_blob": "220eca3d3d8c58c0d625daf9ecb632b356f8ba1e",
+      "postimage_sha256": "08596622da01911e0a75f2ed72ad00ace5280f76822eacdc13afb1aac7e39710"
+    },
+    "patch": {
+      "path": "MT-197/ckc-mt043-adopted-source-image-route-draft-01/source-image-route.patch",
+      "sha256": "de4f31e23e29e345fd5526cd6dab560638e898f5760cc109aa497c4345d57b78"
+    },
+    "allocation": {
+      "serial_primary_writer_for_exact_application": "/root/mt212_ckeditor_route_apply",
+      "distinct_direct_codecheck": "/root/mt212_vulkan_deps",
+      "lease_boundary": "One previously reviewed adopted source-image route application in the existing WP012 product worktree. MT174 serial shared-import ownership supplies this one named writer. Preserve registered CKC worktree, all scoped peer source, historical owners and original acceptance."
+    },
+    "root_and_independent_source_readback": "Both patch artifacts passed strict read-only indexed applicability at published 605c106fb. MT174 includes this exact shared path and its existing swarm leases do not allocate it. MT154 has no evidenced active conflicting lease for the file. The registered CKC source contract and reviewed adopted-route auth behavior are preserved.",
+    "limits": "Only the route is admitted for working-tree application. No test fixture writing, Cargo, runtime, staging, commit, push or validator verdict follows without the respective scoped handoff."
   }
 }
