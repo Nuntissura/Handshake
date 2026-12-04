@@ -3891,5 +3891,54 @@
       "path": "C:\\Windows\\System32\\conhost.exe",
       "sha256": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239"
     }
+  },
+  "ckc_mt043_source_image_private_replay_stack_overflow_20261204": {
+    "status": "CKC_MT043_SOURCE_IMAGE_PRIVATE_REPLAY_STACK_OVERFLOW",
+    "basis": [
+      "#/ckc_mt043_source_image_changed_host_late_link_private_replay_admission_v1",
+      "CX-984-016",
+      "CX-984-017"
+    ],
+    "candidate": {
+      "commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+      "tree": "e5e7447470c37b9c8238aca0fbf268af665d5ff5"
+    },
+    "admission_commit": "9526dad7acccd4049bb6ffb5ada24f6340a197c3",
+    "phase": "MT-171/ckc-mt043-source-image-private-runtime-03/run-01",
+    "result_sha256": "351cad214a32fc7e1f151cba47477f83c74f300646a4bc3a6115f4e20f1e72bd",
+    "libtest_verdict_sha256": "7f2c523dba8c7471df9ec2da18da50867cf183a60d38dee174373b251410d2ce",
+    "launch_sha256": "aa86ee5f037e32ec54475d218d70a3c6e81b1ef4cd967ed3e5ad8dcc972107de",
+    "marker_sha256": "1a689326254c7b946fda1bf225159538dcf48f0d873c4c8344fd0da91addc305",
+    "observed": {
+      "exit_code": 3221225725,
+      "selected": 1,
+      "test_verdict_observed": false,
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "private_desktop_retired": true,
+      "quiet_unchanged": true,
+      "original_slot_released": false
+    },
+    "original_capture": "Both pipes reached EOF and closed. Stdout ended on a partial test line, so the wrapper correctly recorded INCOMPLETE with no libtest result and retained its marker.",
+    "slot_identity": {
+      "physical_wp_relative": ".build-slot",
+      "slot_device": "11834495326706388",
+      "slot_inode": "5629499534608341",
+      "marker_inode": "7318349394906724",
+      "owner": "mt171-ckc-mt043-source-image-private-runtime-03 2026-12-04T08:38:37.812730+00:00 pid=62808",
+      "observed_processes": [
+        41468,
+        37332,
+        62808
+      ],
+      "all_absent": true,
+      "only_marker_present": true,
+      "waiters_absent": true
+    },
+    "independent_evaluator": "/root/mt212_posekit_replay_eval",
+    "next": "Release only this already-retired runtime's exact matching marker and empty slot in a separately verified Windows action. Preserve original INCOMPLETE and all runtime evidence. Independently review and separately admit one replay of this same case and PE with per-child RUST_MIN_STACK=33554432, matching the prior Windows backend private replay profile. Do not change product source, Cargo, host memory or global environment. No dump, debugger, force or execution involving the earlier separately held mounted CRDT diagnostic."
   }
 }
