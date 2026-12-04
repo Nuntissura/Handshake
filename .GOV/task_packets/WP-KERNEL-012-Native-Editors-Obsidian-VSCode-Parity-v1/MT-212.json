@@ -39141,5 +39141,26 @@
       "vulkan": "Canonical Kumihimo S4 package/proof and genuine default shell GPU authority are still pending. The direct canonical asset refs remained unchanged at 388f29fb7a152a0131f87fdae44ea7b558aac776 and d32d0574a827b9bc71eb38e0149b84b1ced36a7a. The product registry has no device.gpu.shell entry."
     },
     "status_effect": "MT-212 remains pending. Preserve Studio pause, separate MT-186 authorization and resource constraints, and all independent and physical x64 acceptance requirements."
+  },
+  "ckc_mt043_posekit_link_recovered_runtime_stack_overflow_20261204": {
+    "status": "CKC_MT043_POSEKIT_X64_LINK_RECOVERED_RUNTIME_RETRY_PENDING",
+    "basis": [
+      "#/ckc_mt043_source_image_runtime_open_after_two_links_20261203",
+      "MT-171.json#/ckc_mt043_source_image_changed_host_x64_late_link_witness_20261204",
+      "MT-171.json#/ckc_mt043_source_image_private_replay_stack_overflow_20261204",
+      "MT-213.json#/s4_canonical_asset_prerequisite_refresh_20261130"
+    ],
+    "product_commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+    "link": "The original build settings produced the exact new x64 test executable after a material observed increase in Windows memory headroom. Nextest exited 0. Preserve the original drain timeout alongside independent late natural Job 50/0/0 retirement and the matching held/post-release PE fingerprints.",
+    "runtime": "The single admitted private run used the exact PE and selected one case. Windows returned STATUS_STACK_OVERFLOW before an assertion verdict. The exact test root and pinned console helper retired naturally, Job 2/0/0, and the private desktop retired. The original wrapper remains INCOMPLETE with its temporary marker held after partial stdout. Automatic approval rejected the exact marker and empty-directory cleanup command. A same-image process-local 32 MiB stack retry remains pending exact slot reconciliation and independent admission.",
+    "asset_readback": {
+      "prior_default": "388f29fb7a152a0131f87fdae44ea7b558aac776",
+      "current_default": "93fcc0d5eb7bbc190c65e45d5138105c5315b855",
+      "compare": "https://github.com/Nuntissura/assets/compare/388f29fb7a152a0131f87fdae44ea7b558aac776...93fcc0d5eb7bbc190c65e45d5138105c5315b855",
+      "kumihimo_vulkan_subtree": "bdc633294f16176cf3756d23e52bc7748da95a35",
+      "studio": "d32d0574a827b9bc71eb38e0149b84b1ced36a7a",
+      "disposition": "Unrelated published asset changes. The canonical Vulkan packages and genuine GPU shell authorization are still pending."
+    },
+    "status_effect": "MT-212 remains pending. Preserve Studio pause and physical native x64 acceptance scope."
   }
 }
