@@ -3582,5 +3582,83 @@
       "compiler_census_empty": true
     },
     "next": "One separately reviewed and published ordinary one-executable link with original command/profile, fresh per-run store/custody, same warm target, and zero runtime cases. Recheck this materially changed resource state before launch. The two samples document an observed environmental change, without setting a fixed admission or stop threshold. No host/pagefile or foreign process change, no automatic further retry, and no acceptance promotion."
+  },
+  "ckc_mt043_source_image_changed_host_link_admission_v1": {
+    "status": "CKC_MT043_SOURCE_IMAGE_CHANGED_HOST_LINK_ADMITTED",
+    "link_authorized": true,
+    "runtime_cases": 0,
+    "source_checkpoint": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+    "source_tree": "e5e7447470c37b9c8238aca0fbf268af665d5ff5",
+    "source_images_git_lf_raw": {
+      "src/backend/handshake_core/src/api/atelier.rs": [
+        "220eca3d3d8c58c0d625daf9ecb632b356f8ba1e",
+        "08596622da01911e0a75f2ed72ad00ace5280f76822eacdc13afb1aac7e39710",
+        "8753ff3e02deb0b402dc5b4f35780eddc6b9cc8e65708854fd19af8ac59f1e89"
+      ],
+      "src/backend/handshake_core/tests/atelier_pose_tests.rs": [
+        "f84b3dca8f17f4860435545408682c14f35422e8",
+        "87cb9842766c0467c912d5df4ea1c267984e2e3b28374ffb730eb228b3b5f322",
+        "74c464cd24bf6570570e7f903b9b55047ab0d1a67e1034e4a532cec82e7902c5"
+      ]
+    },
+    "compile_authority": "ed32d995be0a1a57df9c1fb1ca78458dbad48692",
+    "checkpoint_authority": "52970123bcf2440ebee3b8d557cb5669d4c55c61",
+    "prior_pe": {
+      "atelier_pose_tests-686a27673103e407.exe": {
+        "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\atelier_pose_tests-686a27673103e407.exe",
+        "sha256": "2631a572cbd0459512e29e3d6ebd8582eeda85dc8261474edbcb344fb91d55f3",
+        "size_bytes": 200409088,
+        "mtime_ns": 1795834341000157100,
+        "machine": "0x8664"
+      }
+    },
+    "argv": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\gov-runtime\\tools\\cargo-nextest\\0.9.146\\cargo-nextest.exe",
+      "nextest",
+      "list",
+      "--list-type",
+      "binaries-only",
+      "--message-format",
+      "json",
+      "--locked",
+      "--offline",
+      "--manifest-path",
+      "src/backend/handshake_core/Cargo.toml",
+      "--features",
+      "app-runtime,surreal-test-support,test-utils",
+      "--test",
+      "atelier_pose_tests",
+      "--build-jobs",
+      "1",
+      "--config-file",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wt-gov-kernel\\.GOV\\task_packets\\WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1\\WPV-nextest-core.toml",
+      "--tool-config-file",
+      "hsk-eval:C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-171\\ckc-mt043-source-image-x64-link-03\\run-01\\nextest-store.toml"
+    ],
+    "cwd_relative_to_product": ".",
+    "target_relative_to_wp": "MT-174/kb-phase02/target",
+    "phase_relative_to_wp": "MT-171/ckc-mt043-source-image-x64-link-03/run-01",
+    "slot_owner": "mt171-ckc-mt043-source-image-x64-link-03",
+    "launcher_sha256": "1bb54a06db76ee6f26f9018149f6c184a18fae9b5a2e0f569e05f20414c0ef42",
+    "cap_bytes": 210000000000,
+    "stop_target_bytes": 209000000000,
+    "minimum_free_bytes": 15000000000,
+    "sample_seconds": 15,
+    "nextest_sha256": "124cf1963c7c4c43cfc698e17daf441eb8ab8e160c053d83ebe2d40e82834f4c",
+    "nextest_config_sha256": "522fb158b73b5501edd4e8ac5c4a8a38fedfbaedadf1c1cb7a0518fbb95fc262",
+    "nextest_store_sha256": "b4d73d14f480fff0a8c35a44bb90d363536920f442a25be8e3bb5757fc24b482",
+    "expected_binary_id": "handshake_core::atelier_pose_tests",
+    "compiled_fixture_case": "atelier_source_image_bytes_respect_account_visibility",
+    "drain_report_seconds": 30,
+    "maximum_log_bytes_per_stream": 33554432,
+    "prior_failure_authority": "e24bc30f43a68f7cb7f363c8ad18973f63279a38",
+    "prior_failure_keys": [
+      "ckc_mt043_source_image_exact_x64_link_memory_failure_20261203",
+      "ckc_mt043_source_image_exact_x64_cgu256_link_memory_failure_20261203"
+    ],
+    "host_observation_authority": "1e00145900a0da159aa823a5745be7a71f1e5746",
+    "host_observation_key": "ckc_mt043_source_image_changed_host_observation_20261204",
+    "host_observation_sha256": "6808fd5c5ebb53a824338e22f2a96e425f73b033bef78259a530c334addfa4e3",
+    "memory_telemetry_only": true
   }
 }
