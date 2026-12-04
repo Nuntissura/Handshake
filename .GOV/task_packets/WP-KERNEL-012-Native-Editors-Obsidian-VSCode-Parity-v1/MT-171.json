@@ -3660,5 +3660,49 @@
     "host_observation_key": "ckc_mt043_source_image_changed_host_observation_20261204",
     "host_observation_sha256": "6808fd5c5ebb53a824338e22f2a96e425f73b033bef78259a530c334addfa4e3",
     "memory_telemetry_only": true
+  },
+  "ckc_mt043_source_image_changed_host_link_zero_held_for_exit_20261204": {
+    "status": "CKC_MT043_SOURCE_IMAGE_CHANGED_HOST_NEXTTEST_ZERO_PE_VERIFIED_DRAIN_PENDING",
+    "basis": [
+      "#/ckc_mt043_source_image_changed_host_link_admission_v1",
+      "MT-214.json#/s7_p8ac_x64_palmistry_live_link_verified_20261130",
+      "MT-218.json#/layout_roundtrip_exact_linked_image_recovered_20261129",
+      "CX-984-015",
+      "CX-984-016"
+    ],
+    "candidate": {
+      "commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+      "tree": "e5e7447470c37b9c8238aca0fbf268af665d5ff5"
+    },
+    "link_admission_commit": "a9fea7951790bdfbafe459e76fe62a842d6c79e9",
+    "nextest_same_handle_exit": 0,
+    "runtime_cases": 0,
+    "expected_binary": {
+      "id": "handshake_core::atelier_pose_tests",
+      "file": "atelier_pose_tests-7bb209bf4510b895.exe",
+      "sha256": "0e66a8c2266a7ebc294f83ff2c5c0962cbae272ca72d2802ca23a3db42c65c06",
+      "size_bytes": 329854464,
+      "machine": "0x8664",
+      "case_offset": 230798536
+    },
+    "evidence": {
+      "held_slot_pe": {
+        "path": "orchestrator-tools/ckc-mt043-link03-held-pe-observation-20261204.json",
+        "sha256": "337517b923cd259097c57cf1e205721c0be202a14e7b7005aa17fe7f0ad55cd2"
+      },
+      "metadata_sha256": "a7d0f382cb6906551965cdc0a232119c55b6508fd8fa2d830a8ba3baab80d04d",
+      "drain_timeout_sha256": "3dab908f185f5c1fc4d37159d4ac1f1d0b939d910fea9a16b15ac9ac51a84d8a"
+    },
+    "owned_helper_pending": {
+      "pid": 36576,
+      "parent": 33096,
+      "creation_filetime": "134408448007928465",
+      "verified_image_sha256": "be08fd6799ee1e8b70961a631408718350bc4261a87db9d26d9230ccd46a27bf",
+      "last_direct_census_utc": "2026-12-04T08:30:07.4018097Z",
+      "exact_recorded_owner": "mt171-ckc-mt043-source-image-x64-link-03 2026-12-04T07:34:05.380106+00:00 runner_pid=43248",
+      "state": "Sole member still present. Build owner retains Job and slot. Orchestrator holds a separate query and synchronize handle for exact natural terminal observation."
+    },
+    "independent_pe_evaluator": "/root/mt212_vulkan_deps",
+    "limits": "PE readback and original Nextest exit are observed. Final Job/streams/release and the helper terminal are pending at this observation. This record supplies no runtime admission or pass and does not change original drain status."
   }
 }
