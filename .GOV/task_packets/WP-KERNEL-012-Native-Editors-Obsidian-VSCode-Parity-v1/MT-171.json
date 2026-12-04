@@ -3529,5 +3529,58 @@
     },
     "independent_evaluator": "/root/mt212_posekit_retry_eval",
     "disposition": "Two focused link attempts in the same infrastructure failure class, one using the independently reviewed package-only changed input. Keep the successful source typecheck and published code, original link failures, and old PE. Current runtime remains unrun. Another attempt requires an evidenced changed and declared build environment or a supported entrypoint change that addresses the observed compiler memory exhaustion. Do not apply a fixed memory reserve or reuse either preceding run; do not treat this as a source defect or runtime verdict."
+  },
+  "ckc_mt043_source_image_changed_host_observation_20261204": {
+    "status": "CKC_MT043_SOURCE_IMAGE_CHANGED_HOST_COMMIT_HEADROOM_VERIFIED",
+    "basis": [
+      "#/ckc_mt043_source_image_exact_x64_link_memory_failure_20261203",
+      "#/ckc_mt043_source_image_exact_x64_cgu256_link_memory_failure_20261203",
+      "MT-212.json#/ckc_mt043_source_image_runtime_open_after_two_links_20261203",
+      "MT-188.json#/operator_changed_host_retry_20261014",
+      "packet.json#/operator_memory_reserve_removal_20261014",
+      "CX-EXEC-003",
+      "CX-EXEC-015"
+    ],
+    "candidate": {
+      "commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+      "tree": "e5e7447470c37b9c8238aca0fbf268af665d5ff5"
+    },
+    "failed_attempts": [
+      {
+        "profile": "ordinary",
+        "event_record": 44586,
+        "remaining_commit_at_failure_bytes": 19484672
+      },
+      {
+        "profile": "package-only codegen-units=256",
+        "event_record": 44591,
+        "remaining_commit_at_failure_bytes": 267882496,
+        "initial_commit_free_bytes": 17648558080,
+        "final_commit_free_bytes": 17923870720
+      }
+    ],
+    "host_observations": {
+      "source": "Windows Win32_PerfFormattedData_PerfOS_Memory via Get-CimInstance",
+      "samples": [
+        {
+          "utc": "2026-12-04T07:29:00.5810127Z",
+          "commit_total_bytes": 20532813824,
+          "commit_limit_bytes": 68191350784,
+          "commit_free_bytes": 47658536960,
+          "physical_available_mib": 5916,
+          "disk_free_bytes": 82983084032
+        },
+        {
+          "utc": "2026-12-04T07:29:33.3630353Z",
+          "commit_total_bytes": 20190756864,
+          "commit_limit_bytes": 68191350784,
+          "commit_free_bytes": 48000593920,
+          "physical_available_mib": 5792
+        }
+      ],
+      "slot_and_waiters_absent": true,
+      "compiler_census_empty": true
+    },
+    "next": "One separately reviewed and published ordinary one-executable link with original command/profile, fresh per-run store/custody, same warm target, and zero runtime cases. Recheck this materially changed resource state before launch. The two samples document an observed environmental change, without setting a fixed admission or stop threshold. No host/pagefile or foreign process change, no automatic further retry, and no acceptance promotion."
   }
 }
