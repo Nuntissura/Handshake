@@ -151,6 +151,11 @@ impl Control {
         self.core.window_state(window)
     }
 
+    /// Whether this window has ever been visible, including display changes the host has yet to receive.
+    pub fn window_was_shown(&self, window: WindowKey) -> Option<bool> {
+        self.core.window_was_shown(window)
+    }
+
     /// The windows that exist.
     pub fn windows(&self) -> Vec<WindowKey> {
         self.core.window_keys()

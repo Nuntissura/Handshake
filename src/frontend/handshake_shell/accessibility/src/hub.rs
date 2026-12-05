@@ -56,7 +56,7 @@ pub enum AttachRefusal {
     /// It has an adapter already.
     AlreadyAttached,
     /// It was shown already, and may be hidden again: the adapter must take the window's procedure before it is first
-    /// shown (accesskit_windows 0.29.2). Known from the events fed ([`Accessibility::feed`]) and the window's visibility.
+    /// shown (accesskit_windows 0.29.2).
     AlreadyShown,
     /// Not the thread of the window: only the loop's thread may attach.
     WrongThread,
@@ -591,9 +591,7 @@ mod attach {
             if self.windows.get(&window).is_some_and(|entry| entry.attached.is_some()) {
                 return Err(AttachRefusal::AlreadyAttached);
             }
-            // Shown at some time, as the events fed say, though hidden again now (MT-214 E7-F6); the platform
-            // checks the window's visibility itself.
-            if self.was_shown(window) {
+            if self.was_shown(window) || control.window_was_shown(window) == Some(true) {
                 return Err(AttachRefusal::AlreadyShown);
             }
             let (Some(token), Some(state)) = (control.native_window(window), control.window_state(window)) else {

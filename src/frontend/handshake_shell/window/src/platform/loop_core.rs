@@ -466,6 +466,10 @@ impl Core {
         self.window_by_key(key).map(|window| window.state())
     }
 
+    pub(crate) fn window_was_shown(&self, key: WindowKey) -> Option<bool> {
+        self.window_by_key(key).map(|window| window.ever_shown.get())
+    }
+
     /// The windows of the Operator's class that exist.
     pub(super) fn operator_windows(&self) -> Vec<HWND> {
         self.windows

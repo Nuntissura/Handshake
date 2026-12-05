@@ -75,6 +75,7 @@ pub(super) struct Window {
     pub(super) pointer: Cell<Option<ClientPoint>>,
     focused: Cell<bool>,
     display: Cell<Display>,
+    pub(super) ever_shown: Cell<bool>,
     monitor: Cell<Option<MonitorKey>>,
     size_reported: Cell<(PhysicalSize, ScaleFactor)>,
     position_reported: Cell<PhysicalPosition>,
@@ -157,6 +158,7 @@ impl Window {
             pointer: Cell::new(None),
             focused: Cell::new(false),
             display: Cell::new(Display::Hidden),
+            ever_shown: Cell::new(false),
             monitor: Cell::new(None),
             size_reported: Cell::new((PhysicalSize::default(), ScaleFactor::ONE)),
             position_reported: Cell::default(),
@@ -252,7 +254,7 @@ impl Window {
     pub(super) fn state(&self) -> WindowState {
         WindowState {
             class: self.class,
-            display: place::display(self.hwnd),
+            display: self.observe_display(),
             focused: self.focused.get(),
             outer: place::outer(self.hwnd),
             inner: self.inner(),
@@ -398,12 +400,20 @@ impl Window {
         }
     }
 
+    fn observe_display(&self) -> Display {
+        let display = place::display(self.hwnd);
+        if display != Display::Hidden {
+            self.ever_shown.set(true);
+        }
+        display
+    }
+
     /// Report how the window is displayed and on which monitor, when that changed.
     fn report_display(&self, core: &Core) {
+        let display = self.observe_display();
         if !self.announced.get() {
             return;
         }
-        let display = place::display(self.hwnd);
         if self.display.replace(display) != display {
             core.push_window(self.key, WindowEvent::DisplayChanged { display });
             if matches!(display, Display::Normal | Display::Maximized)
