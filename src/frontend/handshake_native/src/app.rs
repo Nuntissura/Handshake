@@ -15193,32 +15193,36 @@ impl HandshakeApp {
                     None,
                 ),
             crate::command_registry::CMD_VIEW_OUTLINE => {
-                // MT-056: register the outline pane descriptor (stable `rich.outline` id) then open the
-                // pane docked beside the rich editor (the module target pane hosts the Notes surface).
                 let launching_document = self.active_rich_document_binding();
-                if let Ok(mut registry) = self.pane_registry.lock() {
-                    crate::pane_registry::register_outline_pane(
-                        &mut registry,
-                        self.active_project_id.clone(),
-                        launching_document
-                            .as_ref()
-                            .map(|(_, document_id)| document_id.clone()),
-                    );
-                }
-                if let Some((pane_id, document_id)) = launching_document.as_ref() {
-                    self.editor_mounts
-                        .rich_documents
-                        .set_active_view(Some(document_id), Some(pane_id));
-                    if let Ok(mut outline) = self.editor_mounts.secondary.outline_panel.lock() {
+                let Ok(mut registry) = self.pane_registry.lock() else {
+                    return false;
+                };
+                let Ok(mut outline) = self.editor_mounts.secondary.outline_panel.lock() else {
+                    return false;
+                };
+                let outline_id = PaneId::from(crate::pane_registry::OUTLINE_PANE_ID);
+                let existing = registry.get(&outline_id);
+                let document_id = match launching_document {
+                    Some((pane_id, document_id)) => {
+                        self.editor_mounts
+                            .rich_documents
+                            .set_active_view(Some(&document_id), Some(&pane_id));
+                        if existing.is_some_and(|pane| pane.content_id.as_ref() == Some(&document_id)) {
+                            return true;
+                        }
                         *outline = crate::rich_editor::outline_panel::OutlinePanel::new();
+                        Some(document_id)
                     }
-                }
-                self.open_content_on_active_pane(
-                    crate::editor_pane_factories::placeholder_pane_type(
-                        crate::editor_pane_factories::OUTLINE_PANE_LABEL,
-                    ),
-                    None,
-                )
+                    None if existing.is_some() => return true,
+                    None => None,
+                };
+                // The split layout renders this registry pane beside the launching Notes tab.
+                crate::pane_registry::register_outline_pane(
+                    &mut registry,
+                    self.active_project_id.clone(),
+                    document_id,
+                );
+                true
             }
             crate::command_registry::CMD_VIEW_GRAPH => self.open_content_on_active_pane(
                 crate::editor_pane_factories::placeholder_pane_type(
