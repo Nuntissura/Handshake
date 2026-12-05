@@ -39860,5 +39860,88 @@
     ],
     "retained_original_sha256": "d2e65e731cdab1a1a2a5377dfbeecf0b8487ba336f49d6815ed56b88119a0ab2",
     "retained_diagnostic_sha256": "bdefad48b0de3b8bdbf5a6c2e6b129903afaba94e3af30304b8f2d6c40b2609c"
+  },
+  "editors_menu_visible_retry_exact_x64_replay_admission_v1": {
+    "status": "EXACT_X64_EDITORS_AND_RETRY_REPLAY_ADMITTED",
+    "scope": "MT-212 original Editors menu plus visible live FEMS retry; exact PE replay",
+    "candidate": {
+      "head": "ffdfca1de3a6d7bd3270386de02db721ace8ba40",
+      "tree": "1c16621f729734fe95553fc8e38d4b314ba456d8",
+      "parent": "098d920aa1623736637eae935647f967c38a95ce",
+      "images": {
+        "src/frontend/handshake_native/src/app.rs": "19d39de08ce62b179dc7b347b015223c0a4dad42",
+        "src/frontend/handshake_native/tests/test_menu_wireup.rs": "01a560e04b54946d0158a15e574e0d84fa32afba"
+      },
+      "overlay": {
+        "path": "src/frontend/handshake_native/tests/test_menu_wireup.rs",
+        "postblob": "73485f68f1c22e07b2152c5badf44b98c39b589a",
+        "patch_sha256": "70eb94594282a8c6f2c316b56f2cfdd1575a91c2b7ea2cbb98aac03d7c7e77c2"
+      },
+      "manifest": "cafa3e85e7d26b2866906c8393444cfb2880dcf556c6c36f1f36e6f87edd5667",
+      "lock": "581a3b1114ca7c147d23059ffe73ced91c3321f3fe8a36cdf67758363a0faa19"
+    },
+    "launcher_sha256": "3da3a03c646f9a13371b1bf12af96e6c0ac1f32f37b9aaaa70b236621cb53fb3",
+    "argv": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\test_menu_wireup-a621931669a6d511.exe",
+      "editors_menu_renders_node_id_98_and_dispatches_real_commands",
+      "--exact",
+      "--nocapture",
+      "--test-threads=1"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_native",
+    "phase": "MT-212/editors-menu-visible-retry-01/replay",
+    "slot_owner": "mt212-editors-menu-visible-retry-replay-01",
+    "target": "MT-174/kb-phase02/target",
+    "target_cap_bytes": 210000000000,
+    "target_guard_bytes": 209000000000,
+    "minimum_free_bytes": 53687091200,
+    "drain_report_seconds": 90,
+    "runtime_cases": 1,
+    "cargo_launches": 0,
+    "private_desktop": true,
+    "no_force_after_launch": true,
+    "slot_release": "separate_windows_shell_calls",
+    "profile_sha256": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+    "profile_overlay_sha256": "9c70f1d687b6cbaedf4e45d06d6799288e9536854466c515386966db10a5d654",
+    "link": {
+      "result_sha256": "c21db1a586177f3a2905874bd98c33cf2200b58892ba6a8858542727b67740db",
+      "retirement_sha256": "3cf2ec8aec7cfc7a84c7ccce9378484409b23a4a3f5e4fa2b6d0bcf0d95d3f44",
+      "image": {
+        "bytes": 88497152,
+        "case_marker_offset": 60151776,
+        "file_identity": [
+          11834495326706388,
+          1407374885990967
+        ],
+        "machine": "0x8664",
+        "mtime_ns": 1796460475071851400,
+        "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\test_menu_wireup-a621931669a6d511.exe",
+        "sha256": "c683d0553768f2dbc49151b263b94ccb0966df00c991708938eeba127e027bc0"
+      },
+      "candidate": {
+        "head": "ffdfca1de3a6d7bd3270386de02db721ace8ba40",
+        "images": {
+          "src/frontend/handshake_native/src/app.rs": "19d39de08ce62b179dc7b347b015223c0a4dad42",
+          "src/frontend/handshake_native/tests/test_menu_wireup.rs": "01a560e04b54946d0158a15e574e0d84fa32afba"
+        },
+        "lock": "581a3b1114ca7c147d23059ffe73ced91c3321f3fe8a36cdf67758363a0faa19",
+        "manifest": "cafa3e85e7d26b2866906c8393444cfb2880dcf556c6c36f1f36e6f87edd5667",
+        "overlay": {
+          "patch_sha256": "70eb94594282a8c6f2c316b56f2cfdd1575a91c2b7ea2cbb98aac03d7c7e77c2",
+          "path": "src/frontend/handshake_native/tests/test_menu_wireup.rs",
+          "postblob": "73485f68f1c22e07b2152c5badf44b98c39b589a"
+        },
+        "parent": "098d920aa1623736637eae935647f967c38a95ce",
+        "tree": "1c16621f729734fe95553fc8e38d4b314ba456d8"
+      }
+    },
+    "normal_priority": {
+      "cpu_class": 32,
+      "effective_io_priority": 2,
+      "memory_priority": 5
+    },
+    "exact_cases": [
+      "editors_menu_renders_node_id_98_and_dispatches_real_commands"
+    ]
   }
 }
