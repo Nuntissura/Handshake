@@ -800,7 +800,7 @@ async fn cancel_routing_lifecycle(
     let service = routing_service(&state)?;
     let execution = with_routing_request_authority(&state, &headers,
         crate::storage::surreal::resource_authority::ResourceAction::Update,
-        service.cancel_routing_lifecycle(request)).await?;
+        Box::pin(service.cancel_routing_lifecycle(request))).await?;
     Ok(Json(
         serde_json::to_value(execution).unwrap_or_else(|_| json!({})),
     ))
