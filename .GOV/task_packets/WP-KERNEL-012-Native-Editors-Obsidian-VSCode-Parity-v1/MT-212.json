@@ -40773,5 +40773,49 @@
     },
     "decision": "The native composition test package now resolves the six selected Notes sources with one TextBuffer identity, the real palmistry_launch dependency, and the original backend features and single uuid 1.24.1. Only the composition lock was generated. Genuine runtime UI, production composition and physical x64 proof are separate.",
     "independent_reviewer": "/root/native_lock_final_review"
+  },
+  "routing_mounted_cancel_source_allocation_20261205": {
+    "pico": "GUI-WP012-172-ROUTING",
+    "basis": [
+      "#/picotask_plan/items/2",
+      "#/routing_original_control_proof_decision_20261205",
+      "MT-172.json#/picotask_plan/items/33",
+      "MT-172.json#/picotask_plan/items/34",
+      "packet.json#/operator_adaptive_delivery_delegation_20261014/operator_absence_full_control_20261016"
+    ],
+    "candidate_parent": "8849075e139549654f1c15780a5f4ecda0376ded",
+    "patch": "MT-212/operator-chat-routing-mounted-cancel-01/mounted-cancel-v5.patch",
+    "sha256": "a1ab9da998a8a168b98134dab58d1d490ad197dc6b0e92a46a7650d16e58dc57",
+    "writer": "/root/native_notes_primary",
+    "independent_reader": "/root/build_drain_inspect",
+    "blocker": "The existing run-owned Native fixture publishes diagnostics and document routes only. The public session exchange requires the genuine Core OS keychain. Existing component controls and the independent six-wave service test do not execute the mounted control on its own authenticated listener.",
+    "paths": {
+      "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics/mounted_cancel.rs": [
+        null,
+        "ce87edf4294de0641797cc47252b28afbee60f7d"
+      ],
+      "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics.rs": [
+        "2289f29f24a5e8897df4ed43f745a5e2a6f2f64f",
+        "3aa97369f8d6213c7cf67b469b093f04cba57313"
+      ],
+      "src/frontend/handshake_native/src/backend_client.rs": [
+        "c57cc45faa86864ce31453c75cef1b03a23591d1",
+        "35d1065cbad80e18b8f1d49d7e11ee11adbfe986"
+      ],
+      "src/frontend/handshake_native_composition_tests/Cargo.toml": [
+        "68e1a74fb749cb6d6acf4fe1064cb662ac63b018",
+        "bf82a274839c71830641b6b13156d102930b4472"
+      ],
+      "src/frontend/handshake_native_composition_tests/tests/test_operator_chat_mounted_cancel.rs": [
+        null,
+        "d61e86efa28dc0a81f742738b9126207319db953"
+      ]
+    },
+    "related_lock": {
+      "path": "src/frontend/handshake_native_composition_tests/Cargo.lock",
+      "preimage": "5f3134bf70c8ac98a55c166714b9ba9078676305",
+      "owner": "Actual Cargo resolver under separate admission"
+    },
+    "decision": "Apply the five reviewed source files in the WP012 worktree. The explicit test feature selects Native integration and Core os-keychain for one owned mounted case. Read only the original session's scoped vault entry, do not log confidential values, issue logout once and observe canonical retirement. Reuse earlier six-wave proof. Preserve default client behavior and original diagnostic consumer. The new source and lock require their own measured proof before publication; GPU, physical desktop and whole-pico verdicts stay open."
   }
 }
