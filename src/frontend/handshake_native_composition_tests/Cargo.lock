@@ -2184,7 +2184,7 @@ dependencies = [
  "half",
  "hashbrown 0.16.1",
  "num-traits",
- "rand 0.9.5",
+ "rand 0.9.4",
  "thiserror 2.0.21",
  "tokio",
 ]
@@ -2200,7 +2200,7 @@ dependencies = [
  "diskann-vector",
  "diskann-wide",
  "half",
- "rand 0.9.5",
+ "rand 0.9.4",
  "rand_distr",
  "rayon",
  "thiserror 2.0.21",
@@ -3411,7 +3411,7 @@ dependencies = [
  "cfg-if",
  "crunchy",
  "num-traits",
- "rand 0.9.5",
+ "rand 0.9.4",
  "rand_distr",
  "zerocopy",
 ]
@@ -3511,8 +3511,9 @@ dependencies = [
  "minidumper",
  "motion_preference",
  "palmistry-control-protocol",
+ "palmistry_launch",
  "pulldown-cmark",
- "rand 0.9.5",
+ "rand 0.9.4",
  "regex",
  "reqwest 0.12.28",
  "rfd",
@@ -3626,7 +3627,7 @@ dependencies = [
 [[package]]
 name = "handshake_code_structure"
 version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=ff373410b87114c077fc6a5b11cc8be7eafb811d#ff373410b87114c077fc6a5b11cc8be7eafb811d"
+source = "git+https://github.com/Nuntissura/assets.git?rev=a7938150463bf4d62e2830fb3c2fa08eb63a4875#a7938150463bf4d62e2830fb3c2fa08eb63a4875"
 dependencies = [
  "handshake_text_mechanics",
  "tree-sitter",
@@ -3774,7 +3775,7 @@ dependencies = [
 [[package]]
 name = "handshake_diff_merge"
 version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=ff373410b87114c077fc6a5b11cc8be7eafb811d#ff373410b87114c077fc6a5b11cc8be7eafb811d"
+source = "git+https://github.com/Nuntissura/assets.git?rev=7e6c64c529575b69ea3f30bc5bab42a133e5ee66#7e6c64c529575b69ea3f30bc5bab42a133e5ee66"
 dependencies = [
  "handshake_text_mechanics",
  "serde_json",
@@ -3823,7 +3824,7 @@ dependencies = [
 [[package]]
 name = "handshake_find_replace"
 version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=ff373410b87114c077fc6a5b11cc8be7eafb811d#ff373410b87114c077fc6a5b11cc8be7eafb811d"
+source = "git+https://github.com/Nuntissura/assets.git?rev=cf676f2422aedcfef1e213f3a18118ad4f8c441a#cf676f2422aedcfef1e213f3a18118ad4f8c441a"
 dependencies = [
  "handshake_text_mechanics",
  "regex",
@@ -3839,7 +3840,7 @@ dependencies = [
 [[package]]
 name = "handshake_gutter"
 version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=ff373410b87114c077fc6a5b11cc8be7eafb811d#ff373410b87114c077fc6a5b11cc8be7eafb811d"
+source = "git+https://github.com/Nuntissura/assets.git?rev=3cf0d8f010bf2b3003f703342faf2dfac5006b22#3cf0d8f010bf2b3003f703342faf2dfac5006b22"
 dependencies = [
  "egui",
  "handshake_text_mechanics",
@@ -3946,7 +3947,7 @@ dependencies = [
 [[package]]
 name = "handshake_rename"
 version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=ff373410b87114c077fc6a5b11cc8be7eafb811d#ff373410b87114c077fc6a5b11cc8be7eafb811d"
+source = "git+https://github.com/Nuntissura/assets.git?rev=6992220ed3668b754baee488fb2d22500f2aa35d#6992220ed3668b754baee488fb2d22500f2aa35d"
 dependencies = [
  "handshake_text_mechanics",
  "lsp-types",
@@ -4069,7 +4070,7 @@ dependencies = [
 [[package]]
 name = "handshake_text_mechanics"
 version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=9339227c05a813600db1fa4cdb71b9b9988d5992#9339227c05a813600db1fa4cdb71b9b9988d5992"
+source = "git+https://github.com/Nuntissura/assets.git?rev=cd2acf846766b3af8ab36b2538369c269047ea28#cd2acf846766b3af8ab36b2538369c269047ea28"
 dependencies = [
  "ecolor",
  "ropey",
@@ -4741,9 +4742,9 @@ dependencies = [
 
 [[package]]
 name = "interprocess"
-version = "2.4.6"
+version = "2.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7529951166d4dd4d2a6b9f0bb97919b810623f75eeb76e81ee9e6644886cae37"
+checksum = "069323743400cb7ab06a8fe5c1ed911d36b6919ec531661d034c89083629595b"
 dependencies = [
  "doctest-file",
  "libc",
@@ -6371,6 +6372,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "palmistry_launch"
+version = "0.1.0"
+dependencies = [
+ "ed25519-dalek 3.0.0",
+ "handshake-diag-ring",
+ "handshake_runtime_instance",
+ "hex",
+ "interprocess",
+ "palmistry-control-protocol",
+ "rand 0.9.4",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tracing",
+ "uuid",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
+
+[[package]]
 name = "papaya"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6997,9 +7018,9 @@ dependencies = [
 
 [[package]]
 name = "rand"
-version = "0.9.5"
+version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b9ef1d0d795eb7d84685bca4f72f3649f064e6641543d3a8c415898726a57b41"
+checksum = "44c5af06bb1b7d3216d91932aed5265164bf384dc89cd6ba05cf59a35f5f76ea"
 dependencies = [
  "rand_chacha 0.9.0",
  "rand_core 0.9.5",
@@ -7067,7 +7088,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6a8615d50dcf34fa31f7ab52692afec947c4dd0ab803cc87cb3b0b4570ff7463"
 dependencies = [
  "num-traits",
- "rand 0.9.5",
+ "rand 0.9.4",
 ]
 
 [[package]]
@@ -7563,7 +7584,7 @@ dependencies = [
  "bytes",
  "num-traits",
  "rand 0.8.8",
- "rand 0.9.5",
+ "rand 0.9.4",
  "serde",
  "serde_json",
  "wasm-bindgen",
@@ -8495,7 +8516,7 @@ dependencies = [
  "phf 0.13.1",
  "pin-project-lite",
  "quick_cache",
- "rand 0.9.5",
+ "rand 0.9.4",
  "rand_core 0.6.4",
  "rayon",
  "reblessive",
@@ -8611,7 +8632,7 @@ dependencies = [
  "hex",
  "http 1.5.0",
  "papaya",
- "rand 0.9.5",
+ "rand 0.9.4",
  "regex",
  "rust_decimal",
  "semver",
@@ -8926,7 +8947,7 @@ dependencies = [
  "monostate",
  "onig",
  "paste",
- "rand 0.9.5",
+ "rand 0.9.4",
  "rayon",
  "rayon-cond",
  "regex",
@@ -9404,7 +9425,7 @@ dependencies = [
  "http 1.5.0",
  "httparse",
  "log",
- "rand 0.9.5",
+ "rand 0.9.4",
  "sha1",
  "thiserror 2.0.21",
  "utf-8",
@@ -9421,7 +9442,7 @@ dependencies = [
  "http 1.5.0",
  "httparse",
  "log",
- "rand 0.9.5",
+ "rand 0.9.4",
  "sha1",
  "thiserror 2.0.21",
  "utf-8",
@@ -9474,7 +9495,7 @@ version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "470dbf6591da1b39d43c14523b2b469c86879a53e8b758c8e090a470fe7b1fbe"
 dependencies = [
- "rand 0.9.5",
+ "rand 0.9.4",
  "serde",
  "web-time",
 ]
@@ -11206,9 +11227,9 @@ dependencies = [
 
 [[package]]
 name = "zeroize"
-version = "1.9.1"
+version = "1.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
+checksum = "e13c156562582aa81c60cb29407084cdb54c4164760106ab78e6c5b0858cf64e"
 dependencies = [
  "zeroize_derive",
 ]
