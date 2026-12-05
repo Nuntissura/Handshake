@@ -914,5 +914,34 @@
     },
     "consumer_readback": "Handshake directly read the canonical branch tip, commit and tree, fetched each source, export and test blob at the immutable revision via the GitHub contents API and independently recomputed its Git object identity.",
     "remaining": "KG-03 still requires the integrated Kumihimo text port and its shaping, fallback, caret/hit/selection, virtual rows and accessibility behavior. Distinct host adoption and the MT-213 production draw gate remain pending."
+  },
+  "kg10_toolkit_free_text_published_20261205": {
+    "basis": [
+      "#/standalone_source_gaps_20261125/rows/9",
+      "#/kg03_paragraph_bidi_canonical_readback_20261205"
+    ],
+    "component": "HANDSHAKE-TEXT-MECHANICS-ASSET-001",
+    "status": "TEXT_MECHANICS_TOOLKIT_FREE_PUBLISHED",
+    "origin": "https://github.com/Nuntissura/assets",
+    "branch": "codex/handpick",
+    "commit": "cd2acf846766b3af8ab36b2538369c269047ea28",
+    "tree": "8baafe129915553c04f0e4366666685f4f1b6400",
+    "readback": {
+      "manifest": "8ad311e9199d5f61b34c8574a8cd54b7b4a226bf",
+      "decoration_api": "c63f5f9a859c04dd343978924fa582fe0060e78c",
+      "regression_tests": "baad1ce7ec9fd03bcf7bae01735af9fd09fa4a62",
+      "method": "Compared direct default-branch GitHub ref, immutable commit and tree, and independently recomputed three published Git blobs."
+    },
+    "behavior": "Default ecolor preserves both original Color32 APIs. With default features disabled the new bracket palette-index APIs preserve original UTF-8 ranges. Both modes use the same bracket walk.",
+    "owner_proof": {
+      "default_passed": 159,
+      "toolkit_free_passed": 156,
+      "failed": 0,
+      "architecture": "Windows ARM64",
+      "zero_toolkit_graph": "ecolor, emath, egui, eframe, wgpu and winit absent",
+      "source_thread": "01a17374-1d96-7e02-9aea-77b0f62f20dc"
+    },
+    "remaining": "Other KG-10 assets remain open. The native host and five dependent Notes packages exchange the same TextBuffer type. A coordinated host adoption is needed. The standalone Notes find/replace package is an existing consumer of only the buffer and cursor APIs.",
+    "studio": "KG-04 and KG-05 need the missing KG-01 UI package. packet.json#/operator_takeover_decisions_20261128/studio retains the two named Studio lanes. No host substitute or Studio release."
   }
 }
