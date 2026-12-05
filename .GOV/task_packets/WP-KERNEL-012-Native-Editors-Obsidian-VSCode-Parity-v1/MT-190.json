@@ -92,7 +92,7 @@
     "source_write_authorized": true,
     "start": "MT189 source PASS_V1 and independent immutable reread verified. The exact two-file native adoption in #/native_six_notes_sole_primary_allocation_20261205 is assigned. Further historical integration actions retain their original scope and owners.",
     "tests_or_compiler_authorized": false,
-    "git_execution_authorized": false,
+    "git_execution_authorized": true,
     "review": "Direct independent Codecheck of actual adapter/diff/dependency resolution before expensive Cargo; original independent runtime/native acceptance remains.",
     "rollback": "Prior immutable host dependency revision plus matching adapter implementation as one coherent reviewed rollback; no branch reset/reseed or abandoned source history."
   },
@@ -247,5 +247,32 @@
     "target_guard_bytes": 209000000000,
     "natural_retirement": true,
     "separate_windows_inspect_and_cleanup": true
+  },
+  "native_six_notes_reviewed_pair_publication_20261205": {
+    "primary": "/root/native_notes_primary",
+    "independent_reader": "/root/native_lock_final_review",
+    "adversarial_review": "/root/notes_source_red",
+    "authority": "#/native_six_notes_sole_primary_allocation_20261205",
+    "git_scope": "One normal two-path commit and fast-forward publication to the existing feature branch from f78abbb4ba0662f5f9623be809663fd35e4dd7bf. Scope expires on publication. No other Git writer.",
+    "paths": {
+      "src/frontend/handshake_native/Cargo.toml": "7e7a618cf8a9a9a597bec0992fee697b989a0fc8",
+      "src/frontend/handshake_native/Cargo.lock": "ddad5972331bd5a7f49872f3b90ff9c051d08acf"
+    },
+    "source_review": "The actual Cargo-generated pair was independently reconciled against the parent and six immutable remote manifests. All 629 ordered package records preserved except six source fields. One cd2 TextBuffer identity and host ecolor default preserved. Composition lock untouched.",
+    "resolver": {
+      "exit": 0,
+      "qualification": false,
+      "error": "The priority observer recorded an unattributed WinError 5. All three observed samples were CPU 32, memory 5, IO 2.",
+      "artifacts": "MT-190/native-notes-source-resolution-01/run-01",
+      "result_sha256": "c3d1ea0179b037ab2f0c777833f4ab8b79195ff16fc6e1b4f1f85faec2e5fe4d",
+      "retirement_sha256": "175cfdf4da0ba1d45a3893bc91a84b38665940728257114ed4e702340cb62666",
+      "natural_job": [
+        7,
+        0,
+        0
+      ],
+      "slot": "Matching marker and empty directory released in separate Windows shell call after read-only identity check."
+    },
+    "host_acceptance": "Original MT050/052/175/186 requirements remain. This source publication grants no build/test execution."
   }
 }
