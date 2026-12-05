@@ -87,6 +87,21 @@ fn editor_shell() -> (HandshakeApp, tokio::runtime::Runtime) {
         .enable_all()
         .build()
         .expect("build multi-thread runtime");
+    editor_shell_with_runtime(runtime)
+}
+
+fn save_dispatch_shell() -> (HandshakeApp, tokio::runtime::Runtime) {
+    // Synchronous UI frames can observe Saving before the queued transport runs.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("build current-thread runtime");
+    editor_shell_with_runtime(runtime)
+}
+
+fn editor_shell_with_runtime(
+    runtime: tokio::runtime::Runtime,
+) -> (HandshakeApp, tokio::runtime::Runtime) {
     let mut app = HandshakeApp::with_health(HealthDisplayState::Ok(HealthInfo {
         status: "ok".to_string(),
         db_status: "ok".to_string(),
@@ -262,40 +277,22 @@ fn dispatch_palette_live(harness: &mut Harness<'_, HandshakeApp>, command_id: &s
 
 #[test]
 fn file_save_dispatches_editor_save_path() {
-    let (mut app, _rt) = editor_shell();
+    let (mut app, _rt) = save_dispatch_shell();
     assert!(
         app.dispatch_palette_action_for_test(CMD_VIEW_RICH_NOTE),
         "precondition: activate the mounted rich editor pane without binding a backend document id"
     );
     let mut harness = shell_harness(app);
     harness.run_steps(3);
-    // Install the SaveManager AFTER the first frames. HandshakeApp::ui() calls
-    // ensure_rich_document_workspace() on frame 1, and bind_workspace overwrites the base rich state
-    // IN PLACE with a fresh RichEditorState::demo() (editor_pane_factories.rs:866-889), because the
-    // bound workspace id starts empty while the active project id does not. Installing before the
-    // harness destroyed this exact observation instrument through the very same Arc, and the click
-    // then built a REAL runtime-backed SaveManager that fired a live PUT at an absent backend and
-    // drained to SaveState::Error before the assertion ran. The save ROUTING was never wrong.
     let rich_state = harness.state().mounted_rich_state();
-    rich_state.lock().unwrap().save = Some(
-        handshake_native::rich_editor::save::save_manager::SaveManager::new(
-            std::sync::Arc::new(handshake_native::backend_client::RichDocSaveBackend::new(
-                "http://127.0.0.1:1",
-            )),
-            None,
-            "KRD-menu-save-proof",
-            1,
-        ),
-    );
 
-    // No editor command observed yet, and the MT-020 SaveManager is NOT in flight before the menu Save.
     assert!(
         harness.state().last_editor_command().is_none(),
         "no editor command before the menu Save"
     );
     assert!(
-        !rich_state.lock().unwrap().save_is_in_flight(),
-        "the MT-020 SaveManager is idle before the menu Save"
+        rich_state.lock().unwrap().save.is_none(),
+        "fresh Notes has no SaveManager before the menu Save"
     );
 
     // Open FILE, click the now-ENABLED Save leaf by its UNIQUE author_id (the genuine out-of-process
@@ -1328,34 +1325,17 @@ fn palette_editor_entries_enabled_and_dispatch() {
 
 #[test]
 fn palette_save_live_row_click_reaches_active_rich_save_manager() {
-    let (mut app, _rt) = editor_shell();
+    let (mut app, _rt) = save_dispatch_shell();
     assert!(
         app.dispatch_palette_action_for_test(CMD_VIEW_RICH_NOTE),
         "precondition: activate the mounted rich editor pane"
     );
     let mut harness = shell_harness(app);
     harness.run_steps(2);
-    // Install the SaveManager AFTER the first frames. HandshakeApp::ui() calls
-    // ensure_rich_document_workspace() on frame 1, and bind_workspace overwrites the base rich state
-    // IN PLACE with a fresh RichEditorState::demo() (editor_pane_factories.rs:866-889), because the
-    // bound workspace id starts empty while the active project id does not. Installing before the
-    // harness destroyed this exact observation instrument through the very same Arc, and the click
-    // then built a REAL runtime-backed SaveManager that fired a live PUT at an absent backend and
-    // drained to SaveState::Error before the assertion ran. The save ROUTING was never wrong.
     let rich_state = harness.state().mounted_rich_state();
-    rich_state.lock().unwrap().save = Some(
-        handshake_native::rich_editor::save::save_manager::SaveManager::new(
-            std::sync::Arc::new(handshake_native::backend_client::RichDocSaveBackend::new(
-                "http://127.0.0.1:1",
-            )),
-            None,
-            "KRD-palette-save-proof",
-            1,
-        ),
-    );
     assert!(
-        !rich_state.lock().unwrap().save_is_in_flight(),
-        "SaveManager idle before palette Save click"
+        rich_state.lock().unwrap().save.is_none(),
+        "fresh Notes has no SaveManager before the palette Save"
     );
 
     harness.state_mut().open_command_palette();
