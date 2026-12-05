@@ -39730,5 +39730,53 @@
       "editors_menu_renders_node_id_98_and_dispatches_real_commands"
     ],
     "retained_original_sha256": "d2e65e731cdab1a1a2a5377dfbeecf0b8487ba336f49d6815ed56b88119a0ab2"
+  },
+  "editors_menu_status_top_bound_source_allocation_20261205": {
+    "basis": [
+      "#/picotask_plan/items/73",
+      "#/picotask_plan/items/70",
+      "#/editors_menu_pointer_exact_x64_red_20261205",
+      "#/editors_menu_pointer_bounds_exact_x64_overlay_admission_v1"
+    ],
+    "finding": {
+      "scope": "800x600 original test",
+      "editors_button": [
+        304.3,
+        47,
+        371,
+        70
+      ],
+      "status_window": [
+        223,
+        48,
+        577,
+        173.7
+      ],
+      "pointer": [
+        337.65,
+        58.5
+      ],
+      "hit_fems": true,
+      "popup": null,
+      "leaves": 0,
+      "evidence": "MT-212/editors-menu-hit-diagnostic-01/link/observation.json",
+      "observation_sha256": "f361b2f89064d0db13773fb2af9cc396921a5172c3aa54a2d940b0934db2641f",
+      "natural_job": [
+        8,
+        0,
+        0
+      ],
+      "diagnostic_removed": true
+    },
+    "decision": "Constrain only the FEMS status window's upper bound to the workspace below the menu. Preserve viewport width for the two resizable side rails and its lower limit for an open drawer. Keep status/retry projection, existing anchor offset and native pointer path.",
+    "path": "src/frontend/handshake_native/src/app.rs",
+    "base": "098d920aa1623736637eae935647f967c38a95ce",
+    "preimage": "8a80a6ed0eb4bfad080f07bb2e78290d5166b515",
+    "postimage": "19d39de08ce62b179dc7b347b015223c0a4dad42",
+    "patch": "MT-212/editors-menu-hit-diagnostic-01/fems-status-window-top-bound.patch",
+    "sha256": "aff0108f774db7a849af148a5da9f1da44b0deebaa771acf98fbbc9e192aaf83",
+    "writer": "/root/menu_bounds_coder",
+    "checker": "/root/menu_bounds_checker",
+    "allocation": "One app.rs line to the MT212 primary. Verify exact postimage and publish the scoped change. No test source, dependency or lock change. Use a single private x64 original pointer test with the existing retry present. Historical MT035/064/069 acceptance retained; independent validator owns affected-input disposition. Direct Vulkan presentation needs MT213."
   }
 }
