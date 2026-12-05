@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["motion"]
+members = ["motion", "layout_state"]
 
 [profile.dev]
 debug = "line-tables-only"
