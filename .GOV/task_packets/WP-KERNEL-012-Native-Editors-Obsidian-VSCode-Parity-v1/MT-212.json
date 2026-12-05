@@ -40337,5 +40337,36 @@
     ],
     "analysis": "The existing load disposition AlreadyLoaded retains the document owner; only first initialization admitted a draft GET. Review the explicit clean reopen of a ready view against canonical save state and ongoing draft writes. Preserve original test.",
     "status": "Reproduced on current x64 executable. Exact source remedy and original passing proof still outstanding."
+  },
+  "notes_draft_explicit_reopen_source_allocation_20261205": {
+    "basis": [
+      "#/notes_draft_second_open_x64_failure_20261205",
+      "#/picotask_plan/items/54",
+      "MT-099.json#/scope/acceptance_criteria"
+    ],
+    "base": "1ba10a1d408a32f0cd792782e86fa434d37c708a",
+    "condition": "Acquire exclusive source and Git custody only after the standalone Palmistry commit has been published, fetched and reread and its GUI writer has handed back the feature branch.",
+    "writer": "/root/native_notes_primary",
+    "checker": "/root/outline_original_eval",
+    "patch": "MT-212/notes-draft-explicit-reopen-01/notes-draft-explicit-reopen-v4.patch",
+    "sha256": "6539938e82d8d5c70f651812014e048a273143bd30ad1748c4e61e58713d8e52",
+    "root": "src/frontend/handshake_native/src/",
+    "paths": {
+      "app.rs": [
+        "3aa158f4b974112197b9ac493573d142afa4c1c4",
+        "a93efde379f366a887b1a37aaada121bf595b962"
+      ],
+      "rich_editor/renderer/rich_editor_widget.rs": [
+        "15ba1fafed45f559b9ab6bd1fe36998c3aa7bcb4",
+        "1d3a8cf358857d9a6622e127e3f55b1444c76835"
+      ],
+      "rich_editor/save/draft_manager.rs": [
+        "d2d0a51a290fe43d095e81b43d69263ecb6993f5",
+        "b2e3275a3f182af77bdac3840b8705a45b10d86b"
+      ]
+    },
+    "decision": "Recheck drafts for an explicit reopen of an already ready Notes view using its existing canonical draft manager. Preserve pending writes, reject stale replies, and defer checks while the canonical save is in flight or unresolved. Keep Server clears obsolete local debounce and recovery choices and requires a matching-version response. Initial and automatic split opens retain their existing semantics.",
+    "original_case": "draft_recovery_banner_restores_draft_through_mounted_pane_on_second_open",
+    "other_proof": "Three grouped draft_reopen_ unit cases exercise both save orderings and Keep Server. Use original tests, separate admissions and warm target. This record grants only the declared three-file source commit and normal feature-branch publication, with the original mocked runtime regression, independent runtime, and separate production-boundary acceptance preserved."
   }
 }
