@@ -39239,5 +39239,25 @@
     "reason": "The mounted backend alone cannot drive the native routing control or read its visible outcome. Multiple backend errors share launch_failed_closed. An ambient localhost service or a different login does not identify the client and backend as belonging to this run.",
     "required": "Drive the existing routing control and read its pending and returned state on the same owned client and backend. Keep the existing six-wave backend proof.",
     "effect": "No source application, Cargo run or change to the original verdict."
+  },
+  "routing_receipt_sequence_source_allocation_20261205": {
+    "pico": "GUI-WP012-172-ROUTING",
+    "basis": [
+      "#/picotask_plan/items/2",
+      "#/execution/source_allocation",
+      "packet.json#/operator_adaptive_delivery_delegation_20261014/operator_absence_full_control_20261016"
+    ],
+    "source": "b12d9560820d8783184e16745dabecb43889df60",
+    "writer": "/root/routing_receipt_coder",
+    "paths": [
+      "src/frontend/handshake_native/src/operator_chat_pane.rs",
+      "src/frontend/handshake_native/tests/test_operator_chat_selection_and_transcript_argus.rs"
+    ],
+    "git_preimages": [
+      "52d7497dd8c84ca8302f02783dca5cdb8443cb06",
+      "66e769047802728fa77121f088e1f250cc96ac04"
+    ],
+    "requirement": "Only show a routing receipt when event_ledger_seq is positive, as required by the owning canonical projection in model_lane.rs. Preserve the previous valid readback on an invalid reply. Exercise the visible status through the existing native control and compare valid and invalid replies.",
+    "allocation": "Single primary source writer for this pico. The operator-chat component check covers the displayed state. Original authenticated runtime and Vulkan acceptance are separate."
   }
 }
