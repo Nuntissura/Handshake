@@ -7,11 +7,11 @@ use crate::process_ledger::{
     production_process_sandbox_registry, EmbeddedRuntimeInstanceDescriptor, LedgerDrainJoinOutcome,
     ProcessReclaimRuntime, ReclaimResourceScope,
 };
+use crate::storage::surreal::SurrealSwarmOutboxStore;
 use crate::swarm_orchestration::events::DurableSwarmFrDrain;
 use crate::swarm_orchestration::operator_chat::OperatorChatLaunchService;
 use crate::swarm_orchestration::production_factory::{
-    build_scoped_operator_chat_launch_service_with_sandbox_registry_and_lifecycle,
-    CloudLaneFactoryConfig,
+    build_scoped_operator_chat_launch_service_with_outbox, CloudLaneFactoryConfig,
 };
 use std::time::Duration;
 
@@ -54,6 +54,13 @@ impl RoutingOwners {
             .map_err(|error| error.to_string())?;
         let reclaim =
             ReclaimResourceScope::from_exact(&exact).map_err(|error| error.to_string())?;
+        let storage = fixture.isolated.storage().clone();
+        let outbox = SurrealSwarmOutboxStore::new_exact(storage.clone(), exact.clone());
+        // Prepare the full production schema before ProcessLedger opens its module tables.
+        outbox
+            .prepare()
+            .await
+            .map_err(|error| format!("prepare mounted routing outbox: {error}"))?;
         let bootstrap = fixture
             .bootstrap
             .as_ref()
@@ -70,7 +77,6 @@ impl RoutingOwners {
                 .map_err(|error| error.to_string())?,
         );
         fixture.recorders.push(RecorderOwner::new(recorder.clone()));
-        let storage = fixture.isolated.storage().clone();
         let registry = production_process_sandbox_registry();
         let lease = fixture
             .runtime_lease
@@ -106,20 +112,18 @@ impl RoutingOwners {
             return Err("fresh isolated routing store had existing process work".into());
         }
         self.opening_service = true;
-        let (service, events) =
-            build_scoped_operator_chat_launch_service_with_sandbox_registry_and_lifecycle(
-                storage.clone(),
-                recorder.clone(),
-                None,
-                process.ledger(),
-                process.reclaim(),
-                CloudLaneFactoryConfig::unconfigured(),
-                Some(registry),
-                None,
-                storage.resource_access_lifecycle(),
-                exact.clone(),
-                Uuid::now_v7(),
-            );
+        let (service, events) = build_scoped_operator_chat_launch_service_with_outbox(
+            outbox,
+            recorder.clone(),
+            None,
+            process.ledger(),
+            process.reclaim(),
+            CloudLaneFactoryConfig::unconfigured(),
+            Some(registry),
+            None,
+            Some(storage.resource_access_lifecycle()),
+            Uuid::now_v7(),
+        );
         self.service = Some(service.clone());
         self.events = Some(events);
         self.opening_service = false;
