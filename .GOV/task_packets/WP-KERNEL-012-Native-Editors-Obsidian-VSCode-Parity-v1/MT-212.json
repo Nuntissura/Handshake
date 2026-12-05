@@ -40240,5 +40240,29 @@
     "target_guard_bytes": 209000000000,
     "pixel_mode": "headless",
     "marker_dir": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-212\\notes-original-save-replay-01\\run-01\\markers\\mt212-notes-original-save-01"
+  },
+  "notes_save_reopen_original_x64_pass_20261205": {
+    "source": "15c029176bff0962a8d41e5e3a1862e08f155776",
+    "case": "open_edit_save_reopen_round_trips_through_knowledge_documents",
+    "basis": "#/eval10_20261128/egui_failures",
+    "receipt": "MT-212/notes-original-save-replay-01/run-01",
+    "result_sha256": "9302ada1db83b1f250fcc54984f2ac2b7c3fc3c0c89cded654d6eb11d738158e",
+    "retirement_sha256": "518777788bbf859abdd1167b0bc82992ffc53b0bbf1c391713284033a420afd9",
+    "exe_sha256": "5076e0afc3408d6fdc5bdc862f512b1f903eabda062892eec4b0678843a38785",
+    "verdict": "Original mounted test passed unchanged on its isolated route-shaped HTTP server. The first open showed the initial note, typing and Save sent the observed PUT, and the second GET displayed the saved edit.",
+    "counts": {
+      "selected": 1,
+      "passed": 1,
+      "filtered": 13,
+      "seconds": 0.37,
+      "cargo_launches": 0
+    },
+    "job": [
+      2,
+      0,
+      0
+    ],
+    "visual": "Headless screenshot marker DEFERRED, without rendered pixels.",
+    "limits": "Separate managed SurrealDB persistence, current Vulkan rendering and physical x64 acceptance remain open. No source fix made for this passing case."
   }
 }
