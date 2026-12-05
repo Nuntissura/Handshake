@@ -40526,5 +40526,37 @@
     ],
     "decision": "Apply the one-line accepted-socket change in the Notes fixture under its original MT-099 path ownership, retaining all original case bodies. One focused confirmation on the published fix. Historical runs remain on record; this targets the distinct first-request assertion. Mounted backend and direct Vulkan acceptance are separate.",
     "scope_reference": "The save/recovery row is picotask_plan.items[53] (GUI-WP012-rich-save); items[54] names Outline/Reading."
+  },
+  "notes_draft_three_save_orderings_pass_20261205": {
+    "basis": [
+      "#/notes_draft_explicit_reopen_source_allocation_20261205",
+      "#/notes_draft_reopen_v4_units_headless_x64_admission_v1"
+    ],
+    "pico": "GUI-WP012-rich-save",
+    "candidate": "476abbe1e1b357b067de20fd3a3e911cff740a89",
+    "artifact": "MT-212/notes-draft-explicit-reopen-01/v4-units-01",
+    "result_sha256": "3219713175d849598c1206eb84a4503e0ffaaf4a94760c14afe2379e80a7a3f8",
+    "retirement_sha256": "0aeb95a7e0c6f9bc6f3046409f0a21e04d7461e9c1a6605bc2f4a4974a6afb29",
+    "executable_sha256": "58d11a1aa9b9a737e617ed8616baeb0d2b980c9c1ffad185d05b94517d4de2fa",
+    "observed": {
+      "tests": [
+        "draft_reopen_holds_a_precommit_reply_until_clean_save_settles",
+        "draft_reopen_keep_server_retires_old_reply_and_checks_the_accepted_base",
+        "draft_reopen_waits_for_a_clean_save_before_launch"
+      ],
+      "passed": 3,
+      "failed": 0,
+      "filtered": 2015,
+      "seconds": 0.04,
+      "cargo_exit": 0,
+      "job": {
+        "total": 9,
+        "active": 0,
+        "terminated": 0
+      },
+      "host": "Windows ARM64",
+      "target": "Windows x86_64-pc-windows-msvc"
+    },
+    "decision": "The focused save/draft race checks passed. The original mounted second-open fixture and real managed backend have separate evidence requirements."
   }
 }
