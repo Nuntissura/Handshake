@@ -40117,5 +40117,59 @@
     "failure": "The original mounted case found two visible enabled TreeItems with the same outline.heading.{block_id}. The command registered a docked pane and also replaced the launching Notes pane with an Outline tab.",
     "decision": "Use the stable registered rich.outline as the sole view created by this command. Preserve the launching Notes pane, bind heading activation to the correct document and pane, and retain collapsed headings on repeated opens. Preserve existing layout snapshots.",
     "scope": "Apply the sole reviewed hunk on the stated parent, commit and normally publish the same one-file product delta. No change to tests, saved user layouts or the six-package dependency pair. One genuine original x64 mounted test will be separately admitted."
+  },
+  "outline_single_mount_original_x64_component_admission_v1": {
+    "scope": "MT-212 eval10 / exact original Notes Outline navigation, input and scroll",
+    "candidate": {
+      "head": "15c029176bff0962a8d41e5e3a1862e08f155776",
+      "tree": "90b40b06d88f9ea31bf0adced92ee85adf5a9477",
+      "parent": "09b6645b970a697e674dfd5760bbeda24c987f0d",
+      "images": {
+        "src/frontend/handshake_native/src/app.rs": "3aa158f4b974112197b9ac493573d142afa4c1c4",
+        "src/frontend/handshake_native/tests/test_notes_end_to_end.rs": "9bf2942102f4d7f75e0ef61416569e6d11def083",
+        "src/frontend/handshake_native/tests/native_gui_support/screenshot_harness.rs": "1bf7801a17b2d82396bbf7e49ed4f004f73ef036"
+      },
+      "manifest": "45ee7623661426f06d07f5c34704b02c9e1dd0745289d13e5f50dcab0296ab93",
+      "lock": "26e2f20478cccc6d52e74fcd138b855882dd9efe18bdc4b01b03b6bbaf273186"
+    },
+    "slot_owner": "mt212-outline-single-mount-01",
+    "launcher_sha256": "8fc1804f4997d557406051309048969a4de7ce9877ef5a0b13e3fb74ad361e68",
+    "profile_sha256": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+    "profile_overlay_sha256": "9c70f1d687b6cbaedf4e45d06d6799288e9536854466c515386966db10a5d654",
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "test",
+      "--locked",
+      "--offline",
+      "--manifest-path",
+      "src/frontend/handshake_native/Cargo.toml",
+      "-j",
+      "1",
+      "--test",
+      "test_notes_end_to_end",
+      "--message-format=json",
+      "--",
+      "outline_retains_exact_launching_note_and_click_targets_that_notes_scroll",
+      "--exact",
+      "--test-threads=1"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012",
+    "target": "MT-174/kb-phase02/target",
+    "phase": "MT-212/outline-single-mount-01/run-01",
+    "normal_priority": {
+      "cpu_class": 32,
+      "memory_priority": 5,
+      "effective_io_priority": 2
+    },
+    "cargo_launches": 1,
+    "runtime_cases": 1,
+    "exact_cases": [
+      "outline_retains_exact_launching_note_and_click_targets_that_notes_scroll"
+    ],
+    "private_desktop": true,
+    "natural_retirement": true,
+    "minimum_free_bytes": 53687091200,
+    "target_guard_bytes": 209000000000,
+    "separate_windows_inspect_and_cleanup": true
   }
 }
