@@ -4254,5 +4254,36 @@
     },
     "check": "One companion selector exercising the adopted normal aggregate route against the established embedded SurrealDB account session, valid owner catalog rows and independent synthetic native PNG artifacts. Prove exact fixed owner HTTP errors for invalid binding or malformed digest (400), missing payload (404), and catalog-to-manifest and payload-to-manifest integrity mismatches (500), with no payload or success metadata. Reuse typed test mutator only to establish invalid persisted catalog cases, and isolate all filesystem fixture changes to a unique native test artifact per case.",
     "limits": "Exact one-file source application and independent affected-flow review. Preserve existing account visibility selector, application route, schema, shared helpers, manifests, branch/worktree, published proof and separate native acceptance. No Cargo, runtime, staging, commit, push or slot action within the writer dispatch."
+  },
+  "ckc_mt043_source_image_owner_error_cleanup_application_20261205": {
+    "status": "CKC_MT043_OWNER_ERROR_ARTIFACT_CLEANUP_ONE_FILE_APPLICATION_ADMITTED",
+    "basis": [
+      "#/ckc_mt043_source_image_owner_error_source_scope_20261205",
+      "MT-212.json#/picotask_plan/items/22",
+      "packet.json#/operator_adaptive_delivery_delegation_20261014/operator_absence_full_control_20261016",
+      "HBR-QUIET-003"
+    ],
+    "reason": "Direct review showed the prepared companion fixture left synthetic artifacts in the shared test workspace. Remove only the UUID leaf owned by each new case on normal exit and assertion unwind.",
+    "allocation": {
+      "prospective_author": "/root/coding",
+      "independent_source_reviewer": "/root/checker",
+      "serial_primary_source_writer": "/root",
+      "revoked_or_replaced_paths": [
+        "src/backend/handshake_core/tests/atelier_pose_tests.rs"
+      ]
+    },
+    "candidate": {
+      "commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+      "tree": "e5e7447470c37b9c8238aca0fbf268af665d5ff5",
+      "path": "src/backend/handshake_core/tests/atelier_pose_tests.rs",
+      "published_preimage_git_blob": "f84b3dca8f17f4860435545408682c14f35422e8",
+      "reviewed_dirty_preimage_git_blob": "54eb855da8ca8811bc2a3492283db5987258c781",
+      "reviewed_postimage_git_blob": "e989b1f9ada409ed4955d777de1538a4a7375513",
+      "patch": "MT-171/ckc-mt043-owner-error-cleanup-draft-01/owner-error-artifact-cleanup.patch",
+      "patch_sha256": "faaa4738f102e90cfa55cfc68bde59e9aa922fa38d6c871374410ff03ff71ef7"
+    },
+    "independent_review": "Scoped static acceptance. Strict read-only git apply check passed and the reconstructed postimage matched. Exact owned UUID leaf, existing gated cleanup API, no global environment or shared root mutation.",
+    "next": "Apply only the reviewed patch. Verify the result against the postimage and close the one-file writer hold before separate focused compiler admission.",
+    "limits": "No compile, runtime, staging, commit, push or slot action within this source application. Retain all original MT-212 native acceptance and historical proofs."
   }
 }
