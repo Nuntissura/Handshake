@@ -39648,5 +39648,23 @@
       "terminated": 0,
       "matching_slot_released_in_separate_shell_call": true
     }
+  },
+  "editors_menu_hit_geometry_overlay_allocation_20261205": {
+    "basis": [
+      "#/editors_menu_pointer_exact_x64_red_20261205",
+      "#/menu_save_dispatch_remediation_source_allocation_20261205",
+      "packet.json#/operator_adaptive_delivery_delegation_20261014/operator_absence_full_control_20261016"
+    ],
+    "scope": "One temporary original MT035/069 menu test diagnostic on MT212 navigation-menus. Determine whether the retained FEMS review retry window intercepts the Editors pointer click.",
+    "source": "src/frontend/handshake_native/tests/test_menu_wireup.rs",
+    "head": "098d920aa1623736637eae935647f967c38a95ce",
+    "base_git_blob": "01a560e04b54946d0158a15e574e0d84fa32afba",
+    "diagnostic_git_blob": "ff4b22a7d5fa78c29fb6c4ad2e193ce4a15dc1fa",
+    "patch": "MT-212/editors-menu-hit-diagnostic-01/editors-pointer-bounds.patch",
+    "patch_sha256": "5173ac7bb6535c17beb882c89f68af5c274e97f77b7e6094aa8ea62beeea98a8",
+    "writer": "/root/editors_menu_coder",
+    "evaluator": "/root/save_component_evaluator",
+    "source_actions": "Apply the exact reviewed overlay. Following completed process retirement restore the same file only when it matches the diagnostic Git blob. Keep product HEAD/index fixed. Check exact original bytes, other tracked files and status before and after.",
+    "bounds": "Original pointer sequence, viewport and assertions retained. Cargo and runtime start only under the separate exact evaluator admission; one named case, one warm build. Keep original executable available as evidence."
   }
 }
