@@ -453,6 +453,7 @@ fn heading_doc(text: &str) -> serde_json::Value {
 }
 
 fn read_request(stream: &mut TcpStream) -> Option<RecordedRequest> {
+    stream.set_nonblocking(false).expect("set Notes mock connection blocking");
     stream.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
     let mut buf = Vec::new();
     let mut tmp = [0u8; 4096];
