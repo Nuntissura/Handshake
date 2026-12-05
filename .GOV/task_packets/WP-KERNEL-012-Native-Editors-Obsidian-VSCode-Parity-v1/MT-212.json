@@ -39182,5 +39182,18 @@
       "Canonical Kumihimo S4 packages and the genuine production GPU-shell issuer and capability"
     ],
     "status_effect": "Narrow backend coverage advanced. The MT-212 validator verdict remains pending."
+  },
+  "ckc_mt043_owner_error_x64_typecheck_published_20261205": {
+    "status": "CKC_MT043_OWNER_ERROR_X64_TYPECHECK_PASSED",
+    "source": "MT-171.json#/ckc_mt043_source_image_owner_error_exact_native_check_closed_20261205",
+    "product": {
+      "commit": "af80ca0c0040dde25433600d44f24415e3221b9c",
+      "tree": "1e66389f9c6443930224c8e878ef79bf0acf5cba",
+      "fixture_blob": "e989b1f9ada409ed4955d777de1538a4a7375513"
+    },
+    "remaining": [
+      "One exact isolated runtime replay of owner error semantics",
+      "Mounted Vulkan acceptance for the source and PNG viewports"
+    ]
   }
 }

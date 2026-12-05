@@ -4333,5 +4333,46 @@
     "source_binding_sha256": "88428d80b2e7e4bc2331d4303da5c980ac8193d4eb8740326fac2af361b7e076",
     "source_lease_key": "ckc_mt043_source_image_owner_error_cleanup_application_20261205",
     "slot_release": "separate_windows_shell_calls"
+  },
+  "ckc_mt043_source_image_owner_error_exact_native_check_closed_20261205": {
+    "status": "CKC_MT043_OWNER_ERROR_X64_TYPECHECK_PASSED_SLOT_RELEASED",
+    "basis": [
+      "#/ckc_mt043_source_image_owner_error_exact_native_check_admission_v1",
+      "#/ckc_mt043_source_image_owner_error_cleanup_application_20261205",
+      "MT-212.json#/picotask_plan/items/22"
+    ],
+    "covered_mts": [
+      "MT-171",
+      "MT-212"
+    ],
+    "batch_owner": "MT-171",
+    "product": {
+      "commit": "af80ca0c0040dde25433600d44f24415e3221b9c",
+      "tree": "1e66389f9c6443930224c8e878ef79bf0acf5cba",
+      "fixture_blob": "e989b1f9ada409ed4955d777de1538a4a7375513"
+    },
+    "compiler": {
+      "commit_at_check": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+      "platform": "x86_64-pc-windows-msvc",
+      "exit_code": 0,
+      "runtime_cases": 0,
+      "inputs_unchanged": true,
+      "target": "MT-174/kb-phase02/target",
+      "result": "MT-171/ckc-mt043-owner-error-native-check-01/run-01/result.json",
+      "result_sha256": "0a6dee600d7f9d7263629bee4bf652ef1230b0c83890c1a8c2f88c4c0b782f57",
+      "output_sha256": "5fd3011a8cc4ce2111bd856b6b7d8ca3671cb445b3c5ff46d295429bd9a51186"
+    },
+    "slot_release": {
+      "slot_released": true,
+      "ready": "MT-171/ckc-mt043-owner-error-native-check-01/run-01/slot-release-ready.json",
+      "ready_sha256": "e8ba3fcae53c6343fb333c9bd258b1b6b6911b747b794ae2c9278f2c653e0fb8",
+      "owned_total": 14,
+      "active": 0,
+      "terminated": 0,
+      "marker_sha256": "6de9b6f3b1d7b6f02dbe85587f331337eeda7c2e005b7d2954253e208c7298c3",
+      "independent_after_release": "/root/checker_after_check",
+      "readback": "Exact marker and then empty directory removed in a separate call after read-only inspection. Runner, Cargo, slot and waiter absent."
+    },
+    "next": "Admit one exact x64 test binary link for atelier_source_image_bytes_fail_closed_for_owner and then one distinct private prebuilt replay. Mounted Vulkan acceptance remains open."
   }
 }
