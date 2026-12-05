@@ -39943,5 +39943,58 @@
     "exact_cases": [
       "editors_menu_renders_node_id_98_and_dispatches_real_commands"
     ]
+  },
+  "editors_menu_visible_retry_original_x64_pass_20261205": {
+    "basis": [
+      "#/eval10_20261128",
+      "#/editors_menu_pointer_exact_x64_red_20261205",
+      "#/editors_menu_status_top_bound_source_allocation_20261205",
+      "#/editors_menu_visible_retry_exact_x64_replay_admission_v1"
+    ],
+    "status": "ORIGINAL_EDITORS_MENU_AND_VISIBLE_RETRY_COMPONENT_PASS",
+    "product": "ffdfca1de3a6d7bd3270386de02db721ace8ba40",
+    "tree": "1c16621f729734fe95553fc8e38d4b314ba456d8",
+    "case": "editors_menu_renders_node_id_98_and_dispatches_real_commands",
+    "actual": {
+      "viewport": [
+        800,
+        600
+      ],
+      "editors": [
+        304.3,
+        47,
+        371,
+        70
+      ],
+      "status": [
+        223,
+        226,
+        577,
+        351.7
+      ],
+      "retry": "Visible enabled button under same FEMS layer; Editors center on background menu layer.",
+      "passed": 1,
+      "filtered": 40,
+      "seconds": 0.37,
+      "menu_pointer": "Original popup reached its visibly enabled menu items and original command checks."
+    },
+    "evaluator": "/root/menu_replay_final",
+    "evidence": {
+      "path": "MT-212/editors-menu-visible-retry-01/replay",
+      "result_sha256": "93b3ce47fd2d6310576afb57da1309bec79f2c7cb7ffcdac1346c95ba227e68c",
+      "observation_sha256": "0d69da9a5ce8a6e27650d0c2d3f68dee16e00e869bcb065f77f4adc66abf7144",
+      "retirement_sha256": "8619fcf69c3560ddf1046014763a046c999538e18b12532e71a288c8ca8559cb",
+      "x64_binary": "c683d0553768f2dbc49151b263b94ccb0966df00c991708938eeba127e027bc0",
+      "authority_before_and_after": "8e2e627150399e26f1df051b9a01daf057c1f418",
+      "cargo_launches": 0,
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "original_source_restored": "01a560e04b54946d0158a15e574e0d84fa32afba"
+    },
+    "initial_link": "Warm Cargo compiled on ARM64, x64 target, and the original test passed, but kernel HEAD changed for an unrelated MT189 commit. Its same-tip wrapper rejected the first run. Reused the verified exact PE and obtained a separately admitted independent same-tip replay.",
+    "limits": "All three original menu regressions have passed. Original acceptance beyond these cases, the remaining MT212 rows, physical x64 and direct Vulkan remain open."
   }
 }
