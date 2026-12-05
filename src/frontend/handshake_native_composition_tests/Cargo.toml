@@ -6,6 +6,13 @@ publish = false
 
 [workspace]
 
+[features]
+mounted-routing-cancel = ["handshake-native/integration", "handshake_core/os-keychain"]
+
+[[test]]
+name = "test_operator_chat_mounted_cancel"
+required-features = ["mounted-routing-cancel"]
+
 [dependencies]
 handshake-native = { path = "../handshake_native" }
 egui_kittest = { version = "0.33", features = ["wgpu", "eframe"] }

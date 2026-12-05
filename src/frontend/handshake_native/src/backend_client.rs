@@ -16163,6 +16163,9 @@ mod tests {
 pub const HSK_HEADER_MODEL_LEASE_ID: &str = "x-hsk-model-lease-id";
 pub const HSK_HEADER_SESSION_ID: &str = "x-hsk-session-id";
 
+#[cfg(feature = "integration")]
+type RoutingTaskReceipt = tokio::sync::oneshot::Sender<tokio::task::JoinHandle<()>>;
+
 /// WP-1 MT-012: client for the native Operator Chat / Launch pane. Enumerates
 /// the picker inventory (`GET /operator-chat/models`), records a selection
 /// decision (`POST /operator-chat/selection`), and launches a session
@@ -16174,6 +16177,8 @@ pub struct OperatorChatClient {
     base_url: String,
     runtime: tokio::runtime::Handle,
     authenticated_context: AccountContext,
+    #[cfg(feature = "integration")]
+    next_routing_task: Option<Arc<Mutex<Option<RoutingTaskReceipt>>>>,
 }
 
 /// Truth returned by the production SwarmCoordinator concurrency authority. `max_concurrent` is the
@@ -16198,7 +16203,17 @@ impl OperatorChatClient {
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,
+            #[cfg(feature = "integration")]
+            next_routing_task: None,
         }
+    }
+
+    /// Hand the next dispatched routing task to its owner so the original request can be joined.
+    #[cfg(feature = "integration")]
+    pub fn with_next_routing_task(mut self) -> (Self, tokio::sync::oneshot::Receiver<tokio::task::JoinHandle<()>>) {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        self.next_routing_task = Some(Arc::new(Mutex::new(Some(sender))));
+        (self, receiver)
     }
 
     pub fn with_authenticated_context(mut self, context: AccountContext) -> Self {
@@ -16703,12 +16718,20 @@ impl crate::operator_chat_pane::OperatorChatBackend for OperatorChatClient {
         let client = self.client.clone();
         let account = self.authenticated_context.clone();
         let body = spec.body.unwrap_or_default();
-        self.runtime.spawn(async move {
+        #[cfg(feature = "integration")]
+        let owner = self.next_routing_task.as_ref().and_then(|next| {
+            next.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take()
+        });
+        let _task = self.runtime.spawn(async move {
             let result = post_operator_chat_routing_json(&client, account, &spec.url, &body).await;
             if let Ok(mut slot) = cell.lock() {
                 *slot = Some(result);
             }
         });
+        #[cfg(feature = "integration")]
+        if let Some(owner) = owner {
+            let _ = owner.send(_task);
+        }
     }
 }
 

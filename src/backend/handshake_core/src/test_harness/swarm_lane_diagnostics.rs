@@ -1,5 +1,8 @@
 //! Joint Native diagnostics fixture. Invocation remains separately governed.
 
+#[cfg(feature = "os-keychain")]
+pub mod mounted_cancel;
+
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -49,7 +52,7 @@ where F: FnOnce(NativeFixtureCallbackInputs) -> Fut,
             callback.take(), panic_message("fixture artifact preflight", &cause),
         )),
     };
-    let created = std::panic::AssertUnwindSafe(NativeLiveFrame::create(inputs)).catch_unwind().await;
+    let created = std::panic::AssertUnwindSafe(NativeLiveFrame::create(inputs, None)).catch_unwind().await;
     let mut frame = match created {
         Ok(Ok(frame)) => frame,
         Ok(Err(error)) => return Err(early_callback_failure(callback.take(), error)),
@@ -415,10 +418,10 @@ impl NativeLiveFrame {
         (failures, wire)
     }
 
-    async fn create(inputs: FixtureInputs) -> Result<Self, String> {
+    async fn create(inputs: FixtureInputs, store_root: Option<&Path>) -> Result<Self, String> {
         let requests = NativeRequestTaskOwner::new()?;
         let (cancellation, _) = tokio::sync::watch::channel(false);
-        let fixture = DiagnosticsFixture::create(inputs.artifact_owner, inputs.original_deadline).await;
+        let fixture = DiagnosticsFixture::create(inputs.artifact_owner, inputs.original_deadline, store_root).await;
         Ok(Self {
             fixture, requests, cancellation, server_stop: None, server: None,
             server_terminal: None, server_spawn_unknown: false,
@@ -486,9 +489,9 @@ impl NativeLiveFrame {
         }
     }
 
-    async fn call_native<F, Fut>(&mut self, callback: F, inputs: NativeFixtureCallbackInputs)
+    async fn call_native<I, F, Fut>(&mut self, callback: F, inputs: I)
         -> Result<(), String>
-    where F: FnOnce(NativeFixtureCallbackInputs) -> Fut,
+    where F: FnOnce(I) -> Fut,
           Fut: Future<Output = Result<(), String>> {
         let constructed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback(inputs)));
         let future = match constructed {
@@ -902,10 +905,13 @@ struct DiagnosticsFixture {
 }
 
 impl DiagnosticsFixture {
-    async fn create(artifact_owner: PathBuf, original_deadline: Instant) -> Self {
+    async fn create(artifact_owner: PathBuf, original_deadline: Instant, store_root: Option<&Path>) -> Self {
         let capabilities = Arc::new(CapabilityRegistry::new());
         capabilities.profile_by_id("Operator").expect("loaded canonical Operator profile");
-        let isolated = IsolatedSurrealTestStore::create().await.expect("own canonical diagnostics store");
+        let isolated = match store_root {
+            Some(root) => IsolatedSurrealTestStore::create_in(root).await,
+            None => IsolatedSurrealTestStore::create().await,
+        }.expect("own canonical diagnostics store");
         let mut fixture = Self {
             isolated, bootstrap: None, database: None, capabilities,
             native_channel: None, authenticated: None, published_router: None, runtime_lease: None,
@@ -937,6 +943,11 @@ impl DiagnosticsFixture {
     }
 
     async fn authenticate_workspace(&mut self) {
+        self.open_authenticated_workspace(false).await;
+        self.activate_router(self.app_state()).await;
+    }
+
+    async fn open_authenticated_workspace(&mut self, require_first_run: bool) {
         assert!(self.authenticated.is_none(), "retain one explicit session owner");
         let root = self.artifact_owner.clone();
         std::fs::create_dir_all(&root).expect("create owned diagnostics proof directory");
@@ -949,7 +960,9 @@ impl DiagnosticsFixture {
         });
         let status = router_json(&router, "GET", "/authority/setup", &channel, None, Value::Null).await;
         assert_eq!(status.0, StatusCode::OK, "public setup status");
-        if status.1["setup_required"].as_bool().expect("typed setup status") {
+        let setup_required = status.1["setup_required"].as_bool().expect("typed setup status");
+        assert!(!require_first_run || setup_required, "mounted Cancel requires a new private owner");
+        if setup_required {
             let setup = router_json(&router, "POST", "/authority/setup", &channel, None, credentials.clone()).await;
             assert_eq!(setup.0, StatusCode::OK, "public owner setup");
             assert_eq!(setup.1["setup_required"], false);
@@ -991,7 +1004,6 @@ impl DiagnosticsFixture {
         self.runtime_lease = Some(acquire_embedded_runtime_instance_lease(
             Uuid::now_v7(), format!("diagnostics-proof:{}", self.isolated.namespace()),
         ).expect("retain a genuine embedded runtime instance lease"));
-        self.activate_router(self.app_state()).await;
     }
 
     async fn authorized_operation(
@@ -1098,6 +1110,11 @@ impl DiagnosticsFixture {
 
     async fn activate_router(&mut self, state: AppState) {
         let prepared = self.prepare_diagnostics_router(state);
+        let runtime = self.runtime_lease.as_ref().expect("retained real lease").descriptor().clone();
+        self.publish_workspace_router(prepared, &runtime).await;
+    }
+
+    async fn publish_workspace_router(&mut self, prepared: Router, runtime: &crate::process_ledger::EmbeddedRuntimeInstanceDescriptor) {
         let authenticated = self.authenticated.as_ref().expect("actual session for activation");
         let exact = ExactResourceScopeAttribution::try_from_resource_scope(
             authenticated.scope.as_ref().expect("actual workspace for activation"),
@@ -1105,7 +1122,6 @@ impl DiagnosticsFixture {
         let token = authenticated.session_token.clone();
         let workspace_id = authenticated.workspace_id.clone();
         let channel = self.native_channel.as_ref().expect("retained native binding").token.clone();
-        let runtime = self.runtime_lease.as_ref().expect("retained real lease").descriptor().clone();
         let (router, mut receiver) = self.router();
         let operation_id = Uuid::now_v7();
         let request = router_json(&router, "POST", "/authority/session", &channel, Some(&token),
@@ -1116,7 +1132,7 @@ impl DiagnosticsFixture {
             assert_eq!(activation.scope().exact(), &exact);
             assert_eq!(activation.operation_id(), operation_id);
             activation.authorize_for_publication().await.expect("reauthorize actual activation publication");
-            activation.acknowledge_with(&runtime, || {
+            activation.acknowledge_with(runtime, || {
                 *publication_slot = Some(prepared);
                 Ok(())
             }).await.expect("durable activation publishes the actual protected router");
