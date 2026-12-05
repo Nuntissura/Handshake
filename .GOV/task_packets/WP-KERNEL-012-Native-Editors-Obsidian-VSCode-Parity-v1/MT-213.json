@@ -1659,5 +1659,24 @@
     ],
     "origin_compare": "https://github.com/Nuntissura/assets/compare/8eadc5b57dc20d96bf29340f835505ad8ff7cbc8...388f29fb7a152a0131f87fdae44ea7b558aac776",
     "decision": "MT-213 S4 onward still requires the named KG-01 through KG-05 canonical asset package and proof. Preserve the existing asset adapters, independent host evidence and Studio pause. Continue already authorized Handshake proof with no dependency on those packages."
+  },
+  "s4_borrowed_recorder_host_binding_20261205": {
+    "basis": [
+      "#/execution/start_precondition",
+      "packet.json#/operator_mt212_cache_and_kumihimo_two_lane_release_20261205"
+    ],
+    "consumer": "src/frontend/handshake_shell_gate",
+    "observed_product_tree": "59c24e120aab501de4752ed529fc2daa8aa94178",
+    "draft_asset_sources": {
+      "Kumihimo/product/kumihimo-vulkan/src/borrowed.rs": "20ac4a3c462dffa608b15b2ab96580c60b7d473dadc4dcbc5d5830a799c592a1",
+      "Kumihimo/product/kumihimo-vulkan/src/pipeline.rs": "9a2d23328bfa552dde784978b2b95a4f2b8ecc4ded46dcad886559c62f6eab2b"
+    },
+    "host_refs": [
+      "src/frontend/handshake_native/vulkan-renderer/src/resource.rs:98",
+      "src/frontend/handshake_native/vulkan-renderer/src/vulkan/resources.rs:235",
+      "src/frontend/handshake_native/vulkan-renderer/src/vulkan/open.rs:252"
+    ],
+    "decision": "For S4, compare the same display list on the CPU and a distinct R8G8B8A8_UNORM offscreen attachment with transfer-source readback. Supply real leased-device limits and optimal-tiling RGBA8 capabilities including attachment blending for the asset's recipe. The existing allocation query checks image usage. The device open path checks and enables dynamic rendering. Use the actual claim, typed Recording transitions and retained DeviceLease for command recording and retirement. Recheck the public binding against the independently published asset revision before consumer implementation.",
+    "publication": "The two asset lanes are under independent validation. These source hashes identify unpublished inputs. S4, physical x64 and MT-212 acceptance remain open."
   }
 }
