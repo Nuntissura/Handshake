@@ -6,8 +6,8 @@
 # behaviour are the MT-094 launcher's); no new watcher, ring or recorder. No GUI toolkit, window library, GPU API or
 # `handshake-native` may enter this crate's closure (HBR-HOST-001); `tests/test_toolkit_free.rs` pins that.
 #
-# Every version below is the exact one `handshake_native/Cargo.lock` resolves, so both hosts run the same launcher
-# code against the same crate versions. Where the egui manifest declares a range, this manifest pins the resolved one.
+# Production host locks keep the launcher on the same dependency versions. The UUID range also permits
+# the exact 1.24.1 version required by the Native composition tests; production hosts remain locked to 1.23.3.
 [package]
 name = "palmistry_launch"
 version = "0.1.0"
@@ -25,7 +25,7 @@ palmistry-control-protocol = { path = "../../palmistry_control_protocol" }
 interprocess = "=2.4.2"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.151"
-uuid = { version = "=1.23.3", features = ["v4"] }
+uuid = { version = ">=1.23.3, <=1.24.1", features = ["v4"] }
 tracing = "=0.1.44"
 zeroize = "=1.9.0"
 rand = "=0.9.4"
