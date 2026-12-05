@@ -6558,5 +6558,37 @@
       "sha256": "adf007794801a2e43323bdb7dfda7466dd6ac52d1c6cb80c453bde1afc7d19c4"
     },
     "native_custody_helper_sha256": "6fd735c5224861d28180f463b8ebdfbad55d41a7d9279da5198df0e97fa23fbc"
+  },
+  "vulkan_device_loss_code13_shutdown_guard_pass_20261205": {
+    "status": "PREBUILT_SHUTDOWN_SOURCE_GUARD_PASS",
+    "basis": [
+      "#/vulkan_device_loss_code13_x64_compiled_publication_20261205",
+      "#/vulkan_device_loss_code13_shutdown_guard_exact_replay_admission_v1"
+    ],
+    "product_commit": "b12d9560820d8783184e16745dabecb43889df60",
+    "test": "the_watcher_is_asked_only_inside_the_settled_check_after_the_ring_marker",
+    "evidence": {
+      "artifact": "MT-214/gui-agent/code13-shutdown-guard-01/run-01",
+      "hashes": {
+        "result.json": "3fb48d10e166b49b5d57f80666b5e26e467acc594c4977eb0ab623b989627d1f",
+        "slot-release-ready.json": "e758edada0ff1ac92ea774879404f3ce1e6d04ad7c6341f31eaabc2c2bdd7a7e",
+        "stdout.log": "9f98ab02a373f08961f80575ff53107fb256d8b5941d429192d881c337a5c4fb"
+      },
+      "test_exit": 0,
+      "passed": 1,
+      "filtered": 19,
+      "cargo_builds": 0,
+      "source_unchanged": true,
+      "owned_natural_drain": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0,
+        "members": [],
+        "drain_timed_out": false,
+        "last_observation_error": null
+      },
+      "matching_slot_released_in_separate_call": true
+    },
+    "claim": "The guard read the current shell implementation and verified that shutdown records the ring marker inside the settled check before its single watcher acknowledgement. Actual owner-loss delivery and Palmistry retention remain open."
   }
 }
