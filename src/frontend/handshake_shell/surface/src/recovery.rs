@@ -155,12 +155,46 @@ impl Recovery {
 
     /// The owner or a claim refused to move, for the reason `key`, and may later: look again, a bounded number of times.
     pub(crate) fn refused(&mut self, key: &'static str) -> Next {
+        match self.retry_delay() {
+            Some(delay) => Next::Retry(delay),
+            None => self.give_up(GaveUp::Rebind(key)),
+        }
+    }
+
+    fn retry_delay(&mut self) -> Option<Duration> {
         let look = self.looks;
         self.looks = self.looks.saturating_add(1);
-        if self.looks > MAX_REBIND_LOOKS {
-            return self.give_up(GaveUp::Rebind(key));
+        (self.looks <= MAX_REBIND_LOOKS).then(|| poll_delay(look))
+    }
+
+    /// Delay pending claims within the retry budget, then count every live surface on this generation.
+    pub(crate) fn finish_windows(
+        &mut self,
+        generation: u64,
+        windows: impl Iterator<Item = Result<u64, &'static str>>,
+        waiting: Option<&'static str>,
+    ) -> Result<DeviceEvent, Duration> {
+        if waiting.is_some() {
+            if let Some(delay) = self.retry_delay() {
+                return Err(delay);
+            }
         }
-        Next::Retry(poll_delay(look))
+        let mut restored = 0;
+        let mut failure = waiting;
+        for surface in windows {
+            match surface {
+                Ok(current) if current == generation => restored += 1,
+                Ok(_) => { failure.get_or_insert(handshake_vulkan_renderer::PresentRefusal::Foreign.key()); }
+                Err(key) => { failure.get_or_insert(key); }
+            }
+        }
+        if let (0, Some(key)) = (restored, failure) {
+            let reason = GaveUp::Rebind(key);
+            self.give_up(reason);
+            return Ok(DeviceEvent::GaveUp(reason));
+        }
+        self.recovered();
+        Ok(DeviceEvent::Rebound { generation, windows: restored })
     }
 
     /// The owner or a claim refused for good, or too often: recovery ends.
@@ -308,6 +342,33 @@ mod tests {
         recovery.presented();
         assert_eq!(recovery.lost(Some(2)), Loss::Begin);
         assert!(matches!(recovery.refused("device_held"), Next::Retry(_)));
+    }
+
+    #[test]
+    fn window_retries_preserve_only_surfaces_on_the_current_device() {
+        let mut recovery = Recovery::new();
+        for (second_window, expected) in [(Err("surface.no_token"), 1), (Ok(2), 2)] {
+            assert_eq!(recovery.lost(Some(1)), Loss::Begin);
+            recovery.device_replaced(2);
+            let waiting = [Ok(2), Err("resources_held")];
+            assert!(recovery.finish_windows(2, waiting.into_iter(), Some("resources_held")).is_err());
+            assert_eq!(recovery.finish_windows(2, [Ok(2), second_window].into_iter(), None),
+                Ok(DeviceEvent::Rebound { generation: 2, windows: expected }));
+            assert_eq!(recovery.state(), DeviceState::Healthy);
+            recovery = Recovery::new();
+        }
+        assert_eq!(recovery.lost(Some(1)), Loss::Begin);
+        recovery.device_replaced(2);
+        let waiting = [Ok(2), Err("resources_held")];
+        for _ in 0..MAX_REBIND_LOOKS {
+            assert!(recovery.finish_windows(2, waiting.into_iter(), Some("resources_held")).is_err());
+        }
+        assert_eq!(recovery.finish_windows(2, waiting.into_iter(), Some("resources_held")),
+            Ok(DeviceEvent::Rebound { generation: 2, windows: 1 }));
+        assert_eq!(recovery.lost(Some(2)), Loss::Begin);
+        recovery.device_replaced(3);
+        assert_eq!(recovery.finish_windows(3, [Err("surface.no_token"), Ok(2)].into_iter(), None),
+            Ok(DeviceEvent::GaveUp(GaveUp::Rebind("surface.no_token"))));
     }
 
     #[test]

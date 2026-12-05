@@ -121,6 +121,14 @@ impl Slot {
         self.surface.is_some()
     }
 
+    pub(crate) fn recovery_surface_generation(&self) -> Result<u64, &'static str> {
+        self.surface.as_ref().map(OwnerSurface::generation).ok_or_else(|| match self.error {
+            Some(PresentError::Rebind(refusal)) => refusal.key(),
+            Some(error) => error.code(),
+            None => PresentRefusal::Released.key(),
+        })
+    }
+
     /// A swapchain of the window exists, suspended ones included: the owner counts it as live.
     pub(crate) fn holds_swapchain(&self) -> bool {
         self.surface.is_some() && self.info.is_some()

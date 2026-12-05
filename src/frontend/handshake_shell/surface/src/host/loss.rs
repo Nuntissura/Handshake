@@ -13,7 +13,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use handshake_shell_window::Control;
-use handshake_vulkan_renderer::{DeviceRebindRefusal, RebindRefusal};
+use handshake_vulkan_renderer::{
+    AuthorizeRefusal, ChargeRefusal, DeviceFault, DeviceRebindRefusal, RebindRefusal, ResourceRefusal,
+};
 
 use super::Core;
 use crate::decide::Need;
@@ -29,9 +31,22 @@ enum Moved {
     /// The new generation was lost already.
     Lost(u64),
     /// Something that can pass keeps it from moving: the owner's key.
-    Waiting(&'static str),
-    /// It will not move: the owner's key. The window stays without frames.
-    Failed(&'static str),
+    Waiting(RebindRefusal),
+    /// The window's typed failure has been recorded.
+    Failed,
+}
+
+impl Moved {
+    fn surface_failure(error: PresentError) -> Self {
+        match error {
+            PresentError::Surface(
+                ResourceRefusal::Device(DeviceFault::Lost { generation })
+                | ResourceRefusal::NotAuthorized(AuthorizeRefusal::Lost { generation })
+                | ResourceRefusal::Charge(ChargeRefusal::NotAuthorized(AuthorizeRefusal::Lost { generation })),
+            ) => Self::Lost(generation),
+            _ => Self::Failed,
+        }
+    }
 }
 
 impl Core {
@@ -120,7 +135,12 @@ impl Core {
             return;
         }
         // The owner marks a generation lost only from what it observes itself: let it look first.
-        let _ = self.owner.poll();
+        if let Err(DeviceFault::Lost { generation }) = self.owner.poll() {
+            self.device_lost(Some(generation));
+            if self.device_state() != DeviceState::Recovering {
+                return;
+            }
+        }
         let generation = match self.owner.rebind_device() {
             Ok(generation) => {
                 self.count(|report| report.device_rebinds += 1);
@@ -144,30 +164,25 @@ impl Core {
     }
 
     fn move_windows(&self, control: &Control, generation: u64) {
-        let mut moved = 0_u64;
-        let mut failed = 0_u64;
-        let mut first_failure = None;
-        let mut waiting = None;
+        let slots = self.all_slots();
+        let mut waiting = Vec::new();
         let mut lost_again = None;
-        for slot in self.all_slots() {
-            let mut slot = slot.borrow_mut();
+        for entry in &slots {
+            let mut slot = entry.borrow_mut();
             if !slot.lost || slot.closing {
                 continue;
             }
             match self.move_window(control, &mut slot) {
-                Moved::Drawing => moved += 1,
-                Moved::Lost(generation) => lost_again = Some(generation),
-                Moved::Waiting(key) => waiting = Some(key),
-                Moved::Failed(key) => {
-                    failed += 1;
-                    first_failure = first_failure.or(Some(key));
+                Moved::Drawing => self.count(|report| report.windows_rebound += 1),
+                Moved::Lost(reported) => lost_again = lost_again.max(Some(reported)),
+                Moved::Waiting(refusal) => waiting.push((entry, refusal)),
+                Moved::Failed => {
                     // Not tried again: the window stays without frames, the others go on.
                     slot.lost = false;
                     self.count(|report| report.windows_unrecovered += 1);
                 }
             }
         }
-        self.count(|report| report.windows_rebound += moved);
         if let Some(lost) = lost_again {
             // The device that replaced it was lost as well: a new loss, which is bounded like the first.
             match self.recover(|recovery| recovery.lost(Some(lost))) {
@@ -188,21 +203,27 @@ impl Core {
                 Loss::Already | Loss::Stale => {}
             }
         }
-        if let Some(key) = waiting {
-            return self.retry(key);
+        let refusal = waiting.first().map(|(_, refusal)| refusal.key());
+        if refusal.is_some() {
+            self.count(|report| report.rebind_looks += 1);
         }
-        if let (Some(key), 0) = (first_failure, moved) {
-            // No window can present on the device that is there: the program has no usable device.
-            let why = GaveUp::Rebind(key);
-            self.recover(|recovery| recovery.give_up(why));
-            return self.gave_up(why);
-        }
-        debug_assert!(failed == 0 || moved > 0);
-        self.recover(Recovery::recovered);
-        self.tell(DeviceEvent::Rebound {
-            generation,
-            windows: moved,
+        let windows = slots.iter().filter_map(|entry| {
+            let slot = entry.borrow();
+            (!slot.closing).then(|| slot.recovery_surface_generation())
         });
+        match self.recover(|recovery| recovery.finish_windows(generation, windows, refusal)) {
+            Err(delay) => self.schedule.borrow_mut().arm(Need::Rebind, Instant::now() + delay),
+            Ok(event) => {
+                for (entry, refusal) in waiting {
+                    let mut slot = entry.borrow_mut();
+                    slot.lost = false;
+                    self.error(&mut slot, PresentError::Rebind(refusal));
+                    self.count(|report| report.windows_unrecovered += 1);
+                }
+                self.schedule.borrow_mut().cancel(Need::Rebind);
+                self.tell(event);
+            }
+        }
     }
 
     /// Move one window's claim onto the new device, make its surface there and ask for a frame.
@@ -213,16 +234,16 @@ impl Core {
                 RebindRefusal::InFlight { .. }
                 | RebindRefusal::LeaseOutstanding { .. }
                 | RebindRefusal::MemoryHeld { .. }
-                | RebindRefusal::ResourcesHeld { .. } => Moved::Waiting(refusal.key()),
+                | RebindRefusal::ResourcesHeld { .. } => Moved::Waiting(refusal),
                 other => {
                     self.error(slot, PresentError::Rebind(other));
-                    Moved::Failed(other.key())
+                    Moved::Failed
                 }
             };
         }
         let Some(token) = control.native_window(slot.key) else {
             self.error(slot, PresentError::NoToken);
-            return Moved::Failed(PresentError::NoToken.code());
+            return Moved::Failed;
         };
         let target = ShellWindowTarget::counted(token, Arc::clone(&self.released));
         match slot.remake_surface(Box::new(target)) {
@@ -236,8 +257,36 @@ impl Core {
             }
             Err(error) => {
                 self.error(slot, error);
-                Moved::Failed(error.code())
+                Moved::surface_failure(error)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_retries_propagate_device_loss_during_surface_recreation() {
+        let lost = AuthorizeRefusal::Lost { generation: 2 };
+        for refusal in [
+            ResourceRefusal::Device(DeviceFault::Lost { generation: 2 }),
+            ResourceRefusal::NotAuthorized(lost),
+            ResourceRefusal::Charge(ChargeRefusal::NotAuthorized(lost)),
+        ] {
+            let Moved::Lost(generation) = Moved::surface_failure(PresentError::Surface(refusal)) else {
+                panic!("lost generation was treated as a window failure");
+            };
+            let mut recovery = Recovery::new();
+            assert_eq!(recovery.lost(Some(1)), Loss::Begin);
+            recovery.device_replaced(2);
+            assert_eq!(generation, 2);
+            assert_eq!(recovery.lost(Some(generation)), Loss::Begin);
+        }
+        assert!(matches!(
+            Moved::surface_failure(PresentError::Surface(ResourceRefusal::WindowUnsupported)),
+            Moved::Failed
+        ));
     }
 }
