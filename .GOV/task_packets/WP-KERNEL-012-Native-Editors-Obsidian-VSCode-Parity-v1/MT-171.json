@@ -4230,5 +4230,29 @@
     "independent_evaluator": "/root/mt212_posekit_replay_eval",
     "behavior": "Through the adopted aggregate API router on embedded SurrealDB, the owner received exact stored PNG bytes, MIME, length, ETag, artifact/hash headers and private immutable cache policy. The other account and owner lookup for an absent ID got the same fixed 404. The anonymous case got the fixed 403. No success header appeared on errors.",
     "limits": "Exact backend source-image read and account visibility only. Owner-visible invalid binding, missing payload, and integrity failure, native viewport, real Vulkan and physical native x64 acceptance remain open. The pre-retry runtime INCOMPLETE is preserved."
+  },
+  "ckc_mt043_source_image_owner_error_source_scope_20261205": {
+    "status": "CKC_MT043_SOURCE_IMAGE_OWNER_ERROR_ONE_FILE_APPLICATION_ADMITTED",
+    "basis": [
+      "#/execution/allowed_write_paths/78",
+      "#/source_import_binding/source_paths/78",
+      "#/ckc_mt043_source_image_stack32m_private_replay_pass_20261205",
+      "../WP-CKC-posekit-overhaul/MT-043.json#/adopted_source_image_route_proof_artifact_static_review_20261202/remaining",
+      "MT-212.json#/picotask_plan/items/22",
+      "packet.json#/operator_adaptive_delivery_delegation_20261014/operator_absence_full_control_20261016"
+    ],
+    "candidate": {
+      "commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+      "tree": "e5e7447470c37b9c8238aca0fbf268af665d5ff5",
+      "path": "src/backend/handshake_core/tests/atelier_pose_tests.rs",
+      "preimage_blob": "f84b3dca8f17f4860435545408682c14f35422e8",
+      "route_blob": "220eca3d3d8c58c0d625daf9ecb632b356f8ba1e"
+    },
+    "allocation": {
+      "serial_primary_source_writer": "/root/mt212_ckeditor_route_apply",
+      "independent_source_reviewer": "/root/ckc_fixture_scope"
+    },
+    "check": "One companion selector exercising the adopted normal aggregate route against the established embedded SurrealDB account session, valid owner catalog rows and independent synthetic native PNG artifacts. Prove exact fixed owner HTTP errors for invalid binding or malformed digest (400), missing payload (404), and catalog-to-manifest and payload-to-manifest integrity mismatches (500), with no payload or success metadata. Reuse typed test mutator only to establish invalid persisted catalog cases, and isolate all filesystem fixture changes to a unique native test artifact per case.",
+    "limits": "Exact one-file source application and independent affected-flow review. Preserve existing account visibility selector, application route, schema, shared helpers, manifests, branch/worktree, published proof and separate native acceptance. No Cargo, runtime, staging, commit, push or slot action within the writer dispatch."
   }
 }
