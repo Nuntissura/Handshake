@@ -6622,5 +6622,57 @@
     "decision": "Count currently usable windows on the replacement generation across retries. A per-window failure must leave surviving windows usable. A new loss reported while recreating a surface applies to the whole matching device generation.",
     "rejected": "The pristine-owner fixture rebound the GPU before the shell obtained a window. It could pass without invoking shell recovery; no application or execution.",
     "scope": "Apply the reviewed three-file change in the next free source window. A separate exact two-case check covers the production recovery decision. Physical x64, actual device-loss integration and signed Palmistry evidence stay separately required."
+  },
+  "multiwindow_rebind_survivors_exact_x64_component_admission_v1": {
+    "scope": "MT-214 AC214-9 recovery component",
+    "candidate": {
+      "head": "8e4d2a93b668457ea3fee65bc6828eabc40fa939",
+      "tree": "4e005de96975dc4cce4e044c2a9520b08969ec94",
+      "parent": "c52b2bac5e8b7db980b7ac3bf21265a86e980a2c",
+      "images": {
+        "src/frontend/handshake_shell/surface/src/host/loss.rs": "dd671faa709485866a7838ad8b84b76ef1831fd3",
+        "src/frontend/handshake_shell/surface/src/recovery.rs": "0fd2cf325262abc03d96221cf84998c31d09f402",
+        "src/frontend/handshake_shell/surface/src/slot.rs": "8a92b442e90d3b313bb81e94b4166fd9f5bb9ed3"
+      },
+      "patch_sha256": "65cc7537b4e3402a95cccd7c6ba56e7b6b56f5ca7f55786059793498bb41971f",
+      "workspace_manifest": "9a05044f97b74e87f5f5b8bc43de49429b5f0720879d110db662f099960b8912",
+      "surface_manifest": "01a9b098a44503e02281fd7a677a22400e36ef86004b2fb70c879984636fcc08",
+      "lock": "9a92cd346c7cd85a271ef295e2dd4dd94ef021e2e3135cc1e250894fd31935d6"
+    },
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "test",
+      "--locked",
+      "--offline",
+      "-j",
+      "1",
+      "-p",
+      "handshake_shell_surface",
+      "--lib",
+      "--message-format=json",
+      "window_retries_",
+      "--",
+      "--test-threads=1"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_shell",
+    "slot_owner": "mt214-multiwindow-rebind-survivors-01",
+    "launcher_sha256": "ca1882771ea974a8ff860fca14c7e3cc9a9e0622395230cf732e7a0deb9f871e",
+    "gui_profile_sha256": "f21146263420f910b177dcc1106977a9ea5f602fec8b0695fd222516f17de699",
+    "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target",
+    "minimum_free_bytes": 53687091200,
+    "normal_priority": {
+      "cpu_class": 32,
+      "memory_priority": 5,
+      "effective_io_priority": 2
+    },
+    "cargo_launches": 1,
+    "runtime_cases": 2,
+    "exact_cases": [
+      "host::loss::tests::window_retries_propagate_device_loss_during_surface_recreation",
+      "recovery::tests::window_retries_preserve_only_surfaces_on_the_current_device"
+    ],
+    "private_desktop": true,
+    "natural_retirement": true,
+    "separate_windows_inspect_and_cleanup": true
   }
 }
