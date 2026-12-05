@@ -40368,5 +40368,67 @@
     "decision": "Recheck drafts for an explicit reopen of an already ready Notes view using its existing canonical draft manager. Preserve pending writes, reject stale replies, and defer checks while the canonical save is in flight or unresolved. Keep Server clears obsolete local debounce and recovery choices and requires a matching-version response. Initial and automatic split opens retain their existing semantics.",
     "original_case": "draft_recovery_banner_restores_draft_through_mounted_pane_on_second_open",
     "other_proof": "Three grouped draft_reopen_ unit cases exercise both save orderings and Keep Server. Use original tests, separate admissions and warm target. This record grants only the declared three-file source commit and normal feature-branch publication, with the original mocked runtime regression, independent runtime, and separate production-boundary acceptance preserved."
+  },
+  "notes_draft_reopen_v4_mounted_headless_x64_admission_v1": {
+    "scope": "MT-212 explicit Notes reopen / mounted",
+    "candidate": {
+      "head": "476abbe1e1b357b067de20fd3a3e911cff740a89",
+      "tree": "6a828e95f68121fdb103cf73ed74ea86e524bf52",
+      "images": {
+        "src/frontend/handshake_native/tests/test_notes_end_to_end.rs": "9bf2942102f4d7f75e0ef61416569e6d11def083",
+        "src/frontend/handshake_native/tests/native_gui_support/screenshot_marker.rs": "80754cecdf778bf3d6293a19f4bdab78d14af3ed",
+        "src/frontend/handshake_native/tests/native_gui_support/screenshot_harness.rs": "1bf7801a17b2d82396bbf7e49ed4f004f73ef036",
+        "src/frontend/handshake_native/Cargo.toml": "7e7a618cf8a9a9a597bec0992fee697b989a0fc8",
+        "src/frontend/handshake_native/Cargo.lock": "ddad5972331bd5a7f49872f3b90ff9c051d08acf",
+        "src/frontend/handshake_native/src/app.rs": "a93efde379f366a887b1a37aaada121bf595b962",
+        "src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget.rs": "1d3a8cf358857d9a6622e127e3f55b1444c76835",
+        "src/frontend/handshake_native/src/rich_editor/save/draft_manager.rs": "b2e3275a3f182af77bdac3840b8705a45b10d86b"
+      },
+      "candidate_patch_sha256": "6539938e82d8d5c70f651812014e048a273143bd30ad1748c4e61e58713d8e52"
+    },
+    "slot_owner": "mt212-draft-reopen-v4-mounted-01",
+    "launcher_sha256": "188053697d7bf472b96b53ca1510ec0396cebbe8014ac5dfca25a3322ba67af4",
+    "shared_runner_sha256": "c68f189136d7ca5edd34cf3c0ceef686287c5ee7e65b5ee161baeb76c2356ab0",
+    "governor_sha256": "5fa58da43a0c275e91fa4445a761739277628e7fe33738c82d994fe7606d3161",
+    "profile_sha256": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+    "profile_overlay_sha256": "9c70f1d687b6cbaedf4e45d06d6799288e9536854466c515386966db10a5d654",
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "test",
+      "--locked",
+      "--offline",
+      "--manifest-path",
+      "src/frontend/handshake_native/Cargo.toml",
+      "-j",
+      "1",
+      "--test",
+      "test_notes_end_to_end",
+      "--message-format=json",
+      "--",
+      "draft_recovery_banner_restores_draft_through_mounted_pane_on_second_open",
+      "--exact",
+      "--test-threads=1",
+      "--nocapture"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012",
+    "target": "MT-174/kb-phase02/target",
+    "phase": "MT-212/notes-draft-explicit-reopen-01/v4-mounted-01",
+    "normal_priority": {
+      "cpu_class": 32,
+      "memory_priority": 5,
+      "effective_io_priority": 2
+    },
+    "cargo_launches": 1,
+    "runtime_cases": 1,
+    "exact_cases": [
+      "draft_recovery_banner_restores_draft_through_mounted_pane_on_second_open"
+    ],
+    "private_desktop": true,
+    "natural_retirement": true,
+    "separate_windows_inspect_and_cleanup": true,
+    "minimum_free_bytes": 53687091200,
+    "target_guard_bytes": 209000000000,
+    "pixel_mode": "headless",
+    "marker_dir": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-212\\notes-draft-explicit-reopen-01\\v4-mounted-01\\markers\\mt212-draft-reopen-v4-mounted-01"
   }
 }
