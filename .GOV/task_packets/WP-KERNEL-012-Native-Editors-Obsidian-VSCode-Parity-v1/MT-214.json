@@ -7682,5 +7682,40 @@
       "operator-samples.jsonl": "3b0d66337c6f7f983d922bc7908b0f7923480f052b71525fc7652b88af138534"
     },
     "process_observation": "One original-root handle and one retained handle per bound helper for both observers"
+  },
+  "pt4_three_repetitions_local_vulkan_verified_20261205": {
+    "basis": [
+      "#/pt4_two_repetitions_reuse_20261205",
+      "#/pt4_remaining_repetition_quiet_probe_failure_20261205",
+      "#/pt4_compatible_hold_shared_member_repetition_v4"
+    ],
+    "artifact": "MT-214/gui-agent/pt4-compatible-hold-02",
+    "source": "8849075e139549654f1c15780a5f4ecda0376ded",
+    "images": {
+      "multiwindow": "f0563deceb13b18dae40f508bd22d996a1092cfd2347ebd42760cc4d8a3dad49",
+      "shell_program": "0a237225d50b48e1e383498baedcaa75a65904030b4771c48f73a2c8130f976f"
+    },
+    "results": {
+      "repetitions": 3,
+      "passed": 9,
+      "failed": 0,
+      "skips": 0,
+      "case_groups": [
+        "shared-device windows and surviving targets",
+        "unanswered watcher ends with its typed result",
+        "one clean drain, diagnostic ring mark and watcher request"
+      ],
+      "first_two": "runtime-01/result.json",
+      "third": "runtime-03/result.json",
+      "third_result_sha256": "af67790b764fa9c8c816a777bb05212a4d3dec9ae15708b820e0d9c58508938b",
+      "third_release_sha256": "269b81a4b484d7eebb107be656d17f0b91c41c5347219b21572cd1933141ed25",
+      "quiet_samples": [
+        159,
+        75
+      ]
+    },
+    "hardware": "Windows ARM64 host, Windows x64 test binaries, Qualcomm Adreno X2-85 Vulkan driver, UUID 43510000-0700-0000-00d6-70000a0300d6",
+    "independent_reader": "/root/native_notes_primary",
+    "readback": "Independent inspection of both x64 images, eight input trees and shell lock, exact passed selectors, all 27 counted wake/GPU/case retirement receipts, private input desktop and unaltered focus/clipboard/Z-order. Two failed readiness holds are retained. The nine counted cases cover the current compatible repetitions only. Physical Windows x64, other mutation and whole-MT verdicts remain distinct."
   }
 }
