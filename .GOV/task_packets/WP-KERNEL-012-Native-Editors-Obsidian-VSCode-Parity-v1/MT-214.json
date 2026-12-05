@@ -6711,5 +6711,28 @@
       "release": "Read-only identity and member inspection, then separate matching-marker and empty-directory cleanup."
     },
     "remaining": "The physical x64 live Vulkan device loss, redraw and signed Palmistry observation are separate original gates."
+  },
+  "accessible_attach_after_show_hide_source_allocation_20261205": {
+    "basis": [
+      "#/eval8_20261127/item2_accessibility/f6_limits"
+    ],
+    "scope": "MT214 E7-F6 lifetime display observation for a host-owned native window before Accessibility::attach.",
+    "base": "ffdfca1de3a6d7bd3270386de02db721ace8ba40",
+    "patch": "MT-214/gui-agent/late-accessibility-attach-01/late-accessibility-attach.patch",
+    "sha256": "dd742e8a41f3031d6c5830406cdb97390bf91a519a295e86ae40ad3caf492f8e",
+    "paths": {
+      "window/src/platform/window.rs": "7820f6f037d8a12afa811e858b53bc823dc7e43f",
+      "window/src/platform/loop_core.rs": "f087ea0256c4b01529f2760f3cf7ea70d957270d",
+      "window/src/host.rs": "452cab5a1da1e1655dfc4635aab329c446690c1b",
+      "accessibility/src/hub.rs": "cbbb43522ac814c8cd7cbb30ca3c7a14aa3c033b",
+      "accessibility/README.md": "b93e7adc77f8b3cf87c3abb5618eb712e1fb75aa",
+      "accessibility/tests/late_attach.rs": null
+    },
+    "root": "src/frontend/handshake_shell",
+    "author": "/root/native_manifest_custody",
+    "reviewer": "/root/vulkan_attach_review",
+    "decision": "Record a monotonic first display on the actual native window. Check its history before installing an accessibility adapter. Preserve already-attached precedence, current Win32 visibility and quiet window handling. Exercise both an existing hub with queued events and a freshly created hub after show/hide inside the same handler.",
+    "case": "show_and_hide_before_event_delivery_refuses_both_existing_and_late_hubs",
+    "limits": "Exact six paths. No Cargo until a separate focused run allocation. No dependency, GPU, Studio, physical x64 or MT213 acceptance."
   }
 }
