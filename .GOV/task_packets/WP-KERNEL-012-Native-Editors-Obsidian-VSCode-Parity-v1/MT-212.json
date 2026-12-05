@@ -40313,5 +40313,29 @@
     "target_guard_bytes": 209000000000,
     "pixel_mode": "headless",
     "marker_dir": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-212\\notes-draft-explicit-reopen-01\\prebuilt-01\\markers\\mt212-notes-original-draft-replay-01"
+  },
+  "notes_draft_second_open_x64_failure_20261205": {
+    "case": "draft_recovery_banner_restores_draft_through_mounted_pane_on_second_open",
+    "source": "15c029176bff0962a8d41e5e3a1862e08f155776",
+    "receipt": "MT-212/notes-draft-explicit-reopen-01/prebuilt-01",
+    "result_sha256": "2ef43592657820e5003ebfffb940909026d0ba08780854bc167a03b711c6f081",
+    "retirement_sha256": "d91baedbe3f47e0e9daac64b4385f5c3327ce2f79e99339d883a6ffe39c51848",
+    "exe_sha256": "5076e0afc3408d6fdc5bdc862f512b1f903eabda062892eec4b0678843a38785",
+    "observed": "The first open loaded the note and requested its empty draft. On the explicit second open, the harness timed out waiting for the draft-recovery-banner accessibility node after the server staged a draft.",
+    "counts": {
+      "selected": 1,
+      "failed": 1,
+      "filtered": 13,
+      "seconds": 5.23,
+      "cargo_launches": 0,
+      "exit": 101
+    },
+    "job": [
+      2,
+      0,
+      0
+    ],
+    "analysis": "The existing load disposition AlreadyLoaded retains the document owner; only first initialization admitted a draft GET. Review the explicit clean reopen of a ready view against canonical save state and ongoing draft writes. Preserve original test.",
+    "status": "Reproduced on current x64 executable. Exact source remedy and original passing proof still outstanding."
   }
 }
