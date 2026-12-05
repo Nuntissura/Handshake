@@ -192,5 +192,60 @@
     "actions": "Apply exactly six immutable revision replacements to the manifest. Under published separate run admission, the same Primary runs Cargo online against the existing canonical cache to generate the native lock. Independently compare all 629 package records and the one TextBuffer identity, preserving ecolor on the host. Scoped product publication follows actual review of the generated pair.",
     "composition": "Separate MT212 Palmistry composition lock adoption is gated by MT215's bounded UUID source publication. No composition changes here.",
     "proof": "Host acceptance remains under original MT050/052/175/186 requirements. No new blanket compiler authorization."
+  },
+  "native_six_notes_exact_lock_resolution_admission_v1": {
+    "scope": "MT190 native six-source resolution only",
+    "generator": "/root/native_notes_primary",
+    "source_verdict": "MT189-STANDALONE-SOURCE-PASS-V1-20261205",
+    "candidate": {
+      "head": "f78abbb4ba0662f5f9623be809663fd35e4dd7bf",
+      "tree": "7a5ab26f7656c7b3b06bbb29f2ffd01df3f246c6",
+      "index": {
+        "src/frontend/handshake_native/Cargo.toml": "364ce00a9b7aae661e4357cb5cef5919df1c3605",
+        "src/frontend/handshake_native/Cargo.lock": "dbc19e52e687508991ea77cd1de8a7c6f99127cc",
+        "src/frontend/handshake_native_composition_tests/Cargo.lock": "70743b413d8ff8676c465cd25e62d3d22403e689"
+      }
+    },
+    "postimages": {
+      "src/frontend/handshake_native/Cargo.toml": "7e7a618cf8a9a9a597bec0992fee697b989a0fc8",
+      "src/frontend/handshake_native/Cargo.lock": "ddad5972331bd5a7f49872f3b90ff9c051d08acf"
+    },
+    "revisions": {
+      "handshake_text_mechanics": "cd2acf846766b3af8ab36b2538369c269047ea28",
+      "handshake_find_replace": "cf676f2422aedcfef1e213f3a18118ad4f8c441a",
+      "handshake_diff_merge": "7e6c64c529575b69ea3f30bc5bab42a133e5ee66",
+      "handshake_code_structure": "a7938150463bf4d62e2830fb3c2fa08eb63a4875",
+      "handshake_rename": "6992220ed3668b754baee488fb2d22500f2aa35d",
+      "handshake_gutter": "3cf0d8f010bf2b3003f703342faf2dfac5006b22"
+    },
+    "launcher_sha256": "54c5a856697459dbc58500e99df09103c0e0b8167a92e7c74ee479e2903d6880",
+    "manifest_patch_sha256": "de3b6ec62dd2ba1763d4c51c869d2d42e86c9202fcef724c9f8813c37185204a",
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "update",
+      "--workspace",
+      "--manifest-path",
+      "src/frontend/handshake_native/Cargo.toml"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012",
+    "cargo_home": "C:\\hsk-wp012-cargo",
+    "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target",
+    "online": true,
+    "phase": "MT-190/native-notes-source-resolution-01/run-01",
+    "slot_owner": "mt190-native-six-notes-lock-resolution-01",
+    "normal_priority": {
+      "cpu_class": 32,
+      "effective_io_priority": 2,
+      "memory_priority": 5
+    },
+    "resolver_launches": 1,
+    "builds": 0,
+    "tests": 0,
+    "expected_packages": 629,
+    "preserve_unrelated_records": true,
+    "minimum_free_bytes": 53687091200,
+    "target_guard_bytes": 209000000000,
+    "natural_retirement": true,
+    "separate_windows_inspect_and_cleanup": true
   }
 }
