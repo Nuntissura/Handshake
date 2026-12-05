@@ -7240,5 +7240,28 @@
       "custody": "All twenty launched jobs have original retirement records. Last job 2 total, 0 active, 0 terminated. Matching slot released after separate inspection."
     },
     "action": "Retain both linked images and the bounded partial observations. Repair the identified observer defect before a separately admitted compatible hold. Three consecutive full repetitions and independent runtime verdict remain due."
+  },
+  "pt4_two_repetitions_reuse_20261205": {
+    "basis": [
+      "#/pt4_two_repetitions_gpu_observer_failure_20261205",
+      "#/e9_pt4_pt6_remaining_proof_20261128/prior_proof_reuse/pt4",
+      "#/e9_pt4_pt6_remaining_proof_20261128/admitted_followup/repeated_proof",
+      "CX-VERIFY-002"
+    ],
+    "correction": "The obligation totals three intact repetitions. The previous failure record's closing wording overstated the remaining work. Two full 1+2 repetitions are independently verified on the same linked binaries. The third did not start. Run its three cases together under fresh readiness observations.",
+    "evidence": {
+      "previous_root_result": "a93cf3c70d228297cac24f6788c3eb3edb48cc84281cf8607c4b9fce532ef180",
+      "previous_release": "849b557974bf4c1138a1443f6be5adc612227dc2a4750679a0436564fb04568d",
+      "completed_cases": 6,
+      "quiet_samples": 159,
+      "owned_retirements": 20,
+      "corrected_runner": "MT-214/gui-agent/pt4-compatible-hold-02/pt4-replay03.py",
+      "sha256": "d445dd2bce0235b40a65de7ab9338ef230850bc93023af344db5afca54e7616c"
+    },
+    "reviewers": [
+      "/root/vulkan_current",
+      "/root/build_drain_inspect"
+    ],
+    "preservation": "The monitor failure remains recorded. The prospective sampler keeps live-query failure until the same original handle proves a normal reading and rejects a failed open. Readiness gates and full execution of the three remaining cases are required before the new verdict."
   }
 }
