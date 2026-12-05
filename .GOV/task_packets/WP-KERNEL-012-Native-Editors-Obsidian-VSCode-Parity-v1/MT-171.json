@@ -4170,5 +4170,65 @@
       "path": "C:\\Windows\\System32\\conhost.exe",
       "sha256": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239"
     }
+  },
+  "ckc_mt043_source_image_stack32m_private_replay_pass_20261205": {
+    "status": "CKC_MT043_SOURCE_IMAGE_ACCOUNT_VISIBILITY_PRIVATE_REPLAY_PASS",
+    "basis": [
+      "#/ckc_mt043_source_image_stack32m_private_replay_admission_v1",
+      "#/ckc_mt043_source_image_stack_overflow_slot_reconciled_20261204",
+      "#/ckc_mt043_source_image_private_replay_stack_overflow_20261204",
+      "../WP-CKC-posekit-overhaul/MT-043.json#/adopted_source_image_route_proof_artifact_static_review_20261202"
+    ],
+    "candidate": {
+      "commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+      "tree": "e5e7447470c37b9c8238aca0fbf268af665d5ff5"
+    },
+    "admission_commit": "5b342bf938bdb56bba9bdd69b9f100d9694096ca",
+    "phase": "MT-171/ckc-mt043-source-image-private-runtime-04/run-01",
+    "result_sha256": "27f0c09c8da63be070bc03716e56b2220e16f3dd662a44ff73ea7f4561f5ff37",
+    "libtest_verdict_sha256": "53dddd520a2f423651cbbbde9b01509f340dadabb767be1cdd14f5acf0b80743",
+    "launch_sha256": "946f3d089c93934c4b3725f7d5f53632f0a1e8f7f59b0351084c93e96b85a01a",
+    "retained_handles_sha256": "4867ec7793f5738fd6497fce3b7f4390a46e3be4ed2dca15cc42d9c3893f96a0",
+    "slot_release_sha256": "2a4f6cd499218478767685f4f0b983316ea2c0669039827a88998d914b10489e",
+    "original_incomplete_result_sha256": "351cad214a32fc7e1f151cba47477f83c74f300646a4bc3a6115f4e20f1e72bd",
+    "image_sha256": "0e66a8c2266a7ebc294f83ff2c5c0962cbae272ca72d2802ca23a3db42c65c06",
+    "case": "atelier_source_image_bytes_respect_account_visibility",
+    "process_environment": {
+      "RUST_MIN_STACK": "33554432"
+    },
+    "observed": {
+      "selected": 1,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "filtered": 23,
+      "root_exit": 0,
+      "cargo_builds": 0,
+      "both_streams_eof": true,
+      "quiet_unchanged": true,
+      "private_desktop_retired": true,
+      "slot_and_waiters_absent": true
+    },
+    "retirement": {
+      "root_pid": 8664,
+      "console_pid": 6092,
+      "runner_pid": 58436,
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "same_handle_terminal_pids": [
+        8664,
+        6092
+      ],
+      "console_terminal_code_observed": false,
+      "both_retained_handles_closed": true,
+      "force_attempts": 0
+    },
+    "completed_utc": "2026-12-05T03:15:10.795996+00:00",
+    "independent_evaluator": "/root/mt212_posekit_replay_eval",
+    "behavior": "Through the adopted aggregate API router on embedded SurrealDB, the owner received exact stored PNG bytes, MIME, length, ETag, artifact/hash headers and private immutable cache policy. The other account and owner lookup for an absent ID got the same fixed 404. The anonymous case got the fixed 403. No success header appeared on errors.",
+    "limits": "Exact backend source-image read and account visibility only. Owner-visible invalid binding, missing payload, and integrity failure, native viewport, real Vulkan and physical native x64 acceptance remain open. The pre-retry runtime INCOMPLETE is preserved."
   }
 }
