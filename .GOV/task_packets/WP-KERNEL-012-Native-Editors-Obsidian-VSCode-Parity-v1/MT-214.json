@@ -7838,5 +7838,167 @@
     "separate_windows_inspect_and_cleanup": true,
     "natural_retirement": true,
     "private_desktop": true
+  },
+  "pt4_me_two_original_negative_cases_v1": {
+    "scope": "MT-214 ME forced-unsettled shutdown only",
+    "candidate": {
+      "reference": "8849075e139549654f1c15780a5f4ecda0376ded",
+      "source_git_objects": {
+        "src/backend/handshake_runtime_instance": "630dc1c9af3f00b5951af1fb091f71ebb1a4f5af",
+        "src/frontend/handshake_host_ports/palmistry_launch": "1574b7e92e88642cd11ab3f6e3e5029e3598a879",
+        "src/frontend/handshake_host_ports/ui_heartbeat": "a748c399d1ae5ae3d472e058378ad8a55de745fa",
+        "src/frontend/handshake_internal_diagnostics": "d99e84c902e732d7a5fca4e2fd5c9c14cb79d2bd",
+        "src/frontend/handshake_native/diag_ring": "82bf8a3d53cf85696ee2678ab8a107dd9195b25e",
+        "src/frontend/handshake_native/vulkan-renderer": "b1ba60aac7a883a218d78661df93b9227b8955ea",
+        "src/frontend/handshake_shell": "2e442229679dec52521e224e07f2c86c9a1cfcc6",
+        "src/frontend/palmistry_control_protocol": "c5b2d2dc634b8e82eb816dcd5a9d670772bbf04c"
+      },
+      "committed_files": 237,
+      "mutation_path": "src/frontend/handshake_shell/surface/src/host/ending.rs",
+      "pristine_sha256": "6b9b12552dac5f16d182de47d1f2eeb245061830010168bfc81c34f50a09e185",
+      "mutated_sha256": "a745fb66d2b52dd0434b21f47327792aa6767cc70717dd5f3420e8444f82dd52",
+      "shell_lock_sha256": "7deead69a730c7e0168d183f61d231d47f556a236ef3710061e2405516d32412",
+      "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\pt4-me-01\\input\\src\\frontend\\handshake_shell",
+      "artifact_dir": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\pt4-me-01\\products",
+      "compiler_cache": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\eval-agent\\target",
+      "pristine_images": {
+        "multiwindow": {
+          "bytes": 5360640,
+          "fresh": false,
+          "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\deps\\multiwindow-01049542e2c154ee.exe",
+          "sha256": "f0563deceb13b18dae40f508bd22d996a1092cfd2347ebd42760cc4d8a3dad49"
+        },
+        "shell_program": {
+          "bytes": 7091200,
+          "fresh": false,
+          "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\deps\\shell_program-c7e5d048d4a38dc8.exe",
+          "sha256": "0a237225d50b48e1e383498baedcaa75a65904030b4771c48f73a2c8130f976f"
+        }
+      },
+      "selectors": {
+        "the_program_runs_drains_marks_the_ring_and_asks_the_watcher_once": "Clean",
+        "a_watcher_that_does_not_answer_is_a_typed_ending_not_a_clean_one": "WatcherNotAcknowledged"
+      },
+      "cargo_argv": [
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+        "test",
+        "--locked",
+        "--offline",
+        "--no-run",
+        "-j",
+        "1",
+        "-p",
+        "handshake_shell",
+        "--test",
+        "shell_program",
+        "--message-format=json"
+      ],
+      "build_env": {
+        "CARGO_TARGET_DIR": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\pt4-me-01\\products",
+        "CARGO_BUILD_BUILD_DIR": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\eval-agent\\target"
+      },
+      "runtime": "Each exact original child must fail its own clean-or-unanswered assertion with shell code 8; separate fresh 507/ICD before each. No synthetic device loss.",
+      "cargo_configuration": {
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\pt4-me-01\\input\\.cargo\\config.toml": "7177c25de33a73760fd6459f798e1d19ff1f87c3d2b55cf707d8240f1a7d851b"
+      },
+      "tools": {
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostARM64\\x64\\cl.exe": "71b5252c224dc8729b7db863dde63ecff9d873a430799c51a6e371adb9015fa8",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostARM64\\x64\\link.exe": "9ddb99a5b2f6739701585a1c3228315b3180093814fd54c9d2d7b82a55f2134e",
+        "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.26100.0\\arm64\\rc.exe": "49cb21bf37cbcb6b4212b002d31bbc5b33a50cee0dd2fdfb1b7b6814ee62b5f5",
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe": "ddfbad20b31b918d3439d070945ec59bbfe037a6ec0ab5b584459e69c8b37d1b",
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\rustc.exe": "cf79cfd77b0a144c56a0a6af6bf10bcdf095a73718cd4bf2b9d4fe2d2cbded55"
+      }
+    },
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\pt4-me-01\\input\\src\\frontend\\handshake_shell",
+    "slot_owner": "mt214-me-replay-01",
+    "argv_by_role": {
+      "r1-shell_program-1-wake": [
+        "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-Power';Id=506,507} -MaxEvents 4 -ErrorAction Stop | Select-Object Id,RecordId,@{n='UTC';e={$_.TimeCreated.ToUniversalTime().ToString('o')}} | ConvertTo-Json -Compress"
+      ],
+      "r1-shell_program-1-gpu": [
+        "C:\\Windows\\System32\\vulkaninfo.exe",
+        "--summary"
+      ],
+      "r1-shell_program-1": [
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\eval-agent\\target\\debug\\deps\\shell_program-0c55805325283d8f.exe",
+        "the_program_runs_drains_marks_the_ring_and_asks_the_watcher_once",
+        "--exact",
+        "--include-ignored",
+        "--nocapture",
+        "--test-threads=1"
+      ],
+      "r1-shell_program-2-wake": [
+        "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-Power';Id=506,507} -MaxEvents 4 -ErrorAction Stop | Select-Object Id,RecordId,@{n='UTC';e={$_.TimeCreated.ToUniversalTime().ToString('o')}} | ConvertTo-Json -Compress"
+      ],
+      "r1-shell_program-2-gpu": [
+        "C:\\Windows\\System32\\vulkaninfo.exe",
+        "--summary"
+      ],
+      "r1-shell_program-2": [
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\eval-agent\\target\\debug\\deps\\shell_program-0c55805325283d8f.exe",
+        "a_watcher_that_does_not_answer_is_a_typed_ending_not_a_clean_one",
+        "--exact",
+        "--include-ignored",
+        "--nocapture",
+        "--test-threads=1"
+      ]
+    },
+    "link": {
+      "images": {
+        "shell_program": {
+          "bytes": 7093248,
+          "fresh": false,
+          "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\eval-agent\\target\\debug\\deps\\shell_program-0c55805325283d8f.exe",
+          "sha256": "7db8f19d366c8417fa3cacf68d6dbef8c6516a29dc791def9612c3b366eab371"
+        }
+      },
+      "linked_at": "8849075e139549654f1c15780a5f4ecda0376ded",
+      "result_sha256": "1b0ff5436bd49ed53c59baa63d6ff9552f31a2c75a83c4f5bfec360025b984dc",
+      "release_sha256": "7f16d2ed6d4d66f215dfa303b7e5de9d6b7c76f202fd88f913e5c1e8f0d3cce7"
+    },
+    "launcher_sha256": "52f271aae0e960d036e73eefda90c8a09575b95c46852e22f940c41fe236a9f1",
+    "custodian_sha256": "2dfce4c91fa05f3dd91e96943313b150026d73af3794d1662e634f5a7e652698",
+    "candidate_sha256": "2fef2315033c64a134e59c3abd02f7ce495242297c3bc4d6b658b7a7797f1135",
+    "profile_sha256": "f21146263420f910b177dcc1106977a9ea5f602fec8b0695fd222516f17de699",
+    "minimum_free_bytes": 53687091200,
+    "gpu_gate_system_pins": {
+      "System32/vulkaninfo.exe": "3b1e913f8019bd8e169a51a95c49f79cdcf9fdcf3cf10f2a55503df4c812edbf",
+      "System32/WindowsPowerShell/v1.0/powershell.exe": "24cb64fe85c94518efae8acda65e7ef5ce979f02d025f0bdbd22935472645532",
+      "System32/conhost.exe": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239"
+    },
+    "gpu_env": {
+      "HANDSHAKE_REQUIRE_VULKAN_GPU": "1",
+      "HANDSHAKE_GPU_SCREENSHOT": "0",
+      "VK_LOADER_DRIVERS_DISABLE": "dzn_icd*"
+    },
+    "gpu_uuid": "43510000-0700-0000-00d6-70000a0300d6",
+    "normal_priority": {
+      "cpu_class": 32,
+      "effective_io_priority": 2,
+      "memory_priority": 5
+    },
+    "expected_root_exit": {
+      "r1-shell_program-1-wake": 0,
+      "r1-shell_program-1-gpu": 0,
+      "r1-shell_program-1": 101,
+      "r1-shell_program-2-wake": 0,
+      "r1-shell_program-2-gpu": 0,
+      "r1-shell_program-2": 101
+    },
+    "case_observations": {
+      "the_program_runs_drains_marks_the_ring_and_asks_the_watcher_once": "Clean",
+      "a_watcher_that_does_not_answer_is_a_typed_ending_not_a_clean_one": "WatcherNotAcknowledged"
+    },
+    "separate_windows_inspect_and_cleanup": true,
+    "natural_retirement": true,
+    "private_desktop": true
   }
 }
