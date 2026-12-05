@@ -40817,5 +40817,82 @@
       "owner": "Actual Cargo resolver under separate admission"
     },
     "decision": "Apply the five reviewed source files in the WP012 worktree. The explicit test feature selects Native integration and Core os-keychain for one owned mounted case. Read only the original session's scoped vault entry, do not log confidential values, issue logout once and observe canonical retirement. Reuse earlier six-wave proof. Preserve default client behavior and original diagnostic consumer. The new source and lock require their own measured proof before publication; GPU, physical desktop and whole-pico verdicts stay open."
+  },
+  "mounted_cancel_x64_metadata_v1": {
+    "scope": "MT-212 mounted authenticated Cancel",
+    "owner": "/root/native_notes_primary",
+    "candidate": {
+      "inputs": {
+        "head": "8849075e139549654f1c15780a5f4ecda0376ded",
+        "tree": "0677df3756e06c15e1d37539335bb3ff628dd0b4",
+        "patch_sha256": "a1ab9da998a8a168b98134dab58d1d490ad197dc6b0e92a46a7650d16e58dc57",
+        "source_key": "routing_mounted_cancel_source_allocation_20261205",
+        "images": {
+          "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics.rs": "ebde2fdb48466c1d0b4d566ac328c3507824ca116239f88cc08c4d17aa7c9e80",
+          "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics/mounted_cancel.rs": "3d38d1d77348c5957451d21099689bf9ed7c0f78ebe9de31dd527eab89b3f33a",
+          "src/frontend/handshake_native/src/backend_client.rs": "49f685029047ae6172137890de1097a2dea1b7b94c976449bfbabed3604e8c4b",
+          "src/frontend/handshake_native_composition_tests/Cargo.toml": "9664a846ff221f4221ff5e55fbd111dd2d36bf3887f7a5cb8b47071546e5d07e",
+          "src/frontend/handshake_native_composition_tests/tests/test_operator_chat_mounted_cancel.rs": "f85f2dc3b1977eccf81b4eaea848d3b51535a8c66474443001e0ce37960038e7"
+        },
+        "protected": {
+          "src/frontend/handshake_native/Cargo.lock": "ddad5972331bd5a7f49872f3b90ff9c051d08acf",
+          "src/frontend/handshake_shell/Cargo.lock": "2419301d8a1e3168c815c508cb506291eaf079a6",
+          "src/frontend/palmistry/Cargo.lock": "e324343a04216253b29a2d6f328c8ef2e7fd85c3",
+          "src/frontend/handshake_host_ports/Cargo.lock": "f0ea5cfdc58fa47f3a9758bc493c96ef6a66b62e"
+        }
+      },
+      "seed_or_generated_lock_sha256_lf": "a7729354c4509bffa4debd1a5a4fa26af37104077ca9374853b20dffd3b8bc95"
+    },
+    "slot_owner": "mt212-mounted-cancel-metadata-01",
+    "argv_by_role": {
+      "resolve": [
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+        "metadata",
+        "--offline",
+        "--format-version",
+        "1",
+        "--filter-platform",
+        "x86_64-pc-windows-msvc",
+        "--manifest-path",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_native_composition_tests\\Cargo.toml",
+        "--features",
+        "mounted-routing-cancel"
+      ],
+      "locked": [
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+        "metadata",
+        "--locked",
+        "--offline",
+        "--format-version",
+        "1",
+        "--filter-platform",
+        "x86_64-pc-windows-msvc",
+        "--manifest-path",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_native_composition_tests\\Cargo.toml",
+        "--features",
+        "mounted-routing-cancel"
+      ]
+    },
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012",
+    "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target",
+    "phase": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-212\\operator-chat-routing-mounted-cancel-01\\metadata-01",
+    "profile": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+    "profile_overlay": "9c70f1d687b6cbaedf4e45d06d6799288e9536854466c515386966db10a5d654",
+    "launcher_sha256": "cbe9b29348b7f9fb38b78b14d3d87d7f5f909a36c3242f0ec35cf7f613daaedb",
+    "graph_checker_sha256": "610e1c695aa4f4bb36ebdab7a8549160d073716e2cabb39f5409f5869eb24a6d",
+    "custody_sha256": "e4bd98e561da787b5956632f149e6e97db9f7428886dae6149d6176a55ed56cc",
+    "normal_priority": {
+      "cpu_class": 32,
+      "memory_priority": 5,
+      "effective_io_priority": 2
+    },
+    "target_guard_bytes": 209000000000,
+    "minimum_free_bytes": 53687091200,
+    "compile_allowance_bytes": 0,
+    "store_root": null,
+    "cargo_launches": 2,
+    "runtime_cases": 0,
+    "natural_retirement": true,
+    "separate_windows_inspect_and_cleanup": true
   }
 }
