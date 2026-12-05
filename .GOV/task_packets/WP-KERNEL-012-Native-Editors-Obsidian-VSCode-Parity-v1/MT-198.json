@@ -1025,5 +1025,28 @@
       "source_evidence": ".assets/.local/notes-text-identity-20261205-01/gutter/candidate-gpu-01"
     },
     "scope": "Original legacy Gutter rendering and source dependencies only. MT-189 verdict, MT-190 native adoption, Kumihimo view, physical x64 and MT-213 remain outstanding. Asset inventory has 208 unrelated parity findings."
+  },
+  "kg10_gutter_breakpoint_core_published_20261205": {
+    "basis": [
+      "#/kg10_five_notes_source_pins_20261205",
+      "#/standalone_source_gaps_20261125/rows/9"
+    ],
+    "status": "GUTTER_BREAKPOINT_MODEL_PUBLISHED",
+    "component": "handshake_gutter_core",
+    "origin": "https://github.com/Nuntissura/assets",
+    "revision": "b0a67d8e82ac3002fb7bbdddf0bcf3668be0a21f",
+    "tree": "cb21cc81d89c2b7468f043ebd930e7022298a9f5",
+    "parent": "3cf0d8f010bf2b3003f703342faf2dfac5006b22",
+    "original_and_core_breakpoints_blob": "4ca72e7b21856ad94b8bd5e753a443f46d6d58a7",
+    "surface": "Toolkit-independent BreakpointSet, BreakpointAction and BreakpointEvent. Existing Gutter reexports the same three types. Its unchanged egui renderer consumes them.",
+    "proof": {
+      "core": 4,
+      "legacy_unit": 7,
+      "render_compatibility": 1,
+      "core_normal_dependencies": 0,
+      "source": "assets/.local/gutter-core-20261205-01",
+      "readback": "Direct GitHub commit/tree and fresh remote ref. Old and new breakpoint source have the same Git blob. Verified core manifest, reexports and actual test outputs."
+    },
+    "bounds": "The distinct published five-package snapshot still names Gutter 3cf0d8f0. Direct use of both the newer core and its adapter would require the same newer Gutter revision. Host, new Kumihimo view, remaining KG-10 work and actual direct-Vulkan proof remain pending."
   }
 }
