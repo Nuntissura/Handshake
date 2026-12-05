@@ -39259,5 +39259,59 @@
     ],
     "requirement": "Only show a routing receipt when event_ledger_seq is positive, as required by the owning canonical projection in model_lane.rs. Preserve the previous valid readback on an invalid reply. Exercise the visible status through the existing native control and compare valid and invalid replies.",
     "allocation": "Single primary source writer for this pico. The operator-chat component check covers the displayed state. Original authenticated runtime and Vulkan acceptance are separate."
+  },
+  "routing_positive_ledger_exact_native_x64_link_admission_v1": {
+    "status": "MT212_EXACT_NATIVE_X64_LINK_ADMITTED",
+    "scope": "Native component only",
+    "candidate": {
+      "head": "c52b2bac5e8b7db980b7ac3bf21265a86e980a2c",
+      "tree": "0deb73abb3102f8ee1b850097588417c32e39611",
+      "parent": "b12d9560820d8783184e16745dabecb43889df60",
+      "images": {
+        "src/frontend/handshake_native/src/operator_chat_pane.rs": {
+          "blob": "503be483cb33a4f089ef78694da57a0aa1470650",
+          "worktree_sha256": "e30c01357b4b5c866b993c44b0baa83d5c626b759e9762dfcedc9fc5bc50a367"
+        },
+        "src/frontend/handshake_native/tests/test_operator_chat_selection_and_transcript_argus.rs": {
+          "blob": "2be7b53d912994656560c5c01b71d10a10e40ee2",
+          "worktree_sha256": "ccca6a3e4ecec6fc4ef6db559bbd275f20e0e73dcc3b99af1fbbd709192db9f1"
+        }
+      },
+      "manifest_lock": {
+        "wtc-WP-KERNEL-012/src/frontend/handshake_native/Cargo.toml": "cafa3e85e7d26b2866906c8393444cfb2880dcf556c6c36f1f36e6f87edd5667",
+        "wtc-WP-KERNEL-012/src/frontend/handshake_native/Cargo.lock": "581a3b1114ca7c147d23059ffe73ced91c3321f3fe8a36cdf67758363a0faa19"
+      }
+    },
+    "launcher_sha256": "77fe4c45a3c499f506bd1e129788c47171c8cbf1b404796dea4eb5c50888f96a",
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "test",
+      "--locked",
+      "--offline",
+      "--manifest-path",
+      "src/frontend/handshake_native/Cargo.toml",
+      "-j",
+      "1",
+      "--test",
+      "test_operator_chat_selection_and_transcript_argus",
+      "--no-run",
+      "--message-format=json"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012",
+    "phase": "MT-212/routing-positive-ledger-native-01/link",
+    "slot_owner": "mt212-routing-positive-ledger-native-01-link",
+    "target": "MT-174/kb-phase02/target",
+    "target_cap_bytes": 210000000000,
+    "target_guard_bytes": 209000000000,
+    "minimum_free_bytes": 53687091200,
+    "drain_report_seconds": 90,
+    "runtime_cases": 0,
+    "cargo_launches": 1,
+    "private_desktop": true,
+    "no_force_after_launch": true,
+    "slot_release": "separate_windows_shell_calls",
+    "profile_sha256": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+    "profile_overlay_sha256": "9c70f1d687b6cbaedf4e45d06d6799288e9536854466c515386966db10a5d654",
+    "link": null
   }
 }
