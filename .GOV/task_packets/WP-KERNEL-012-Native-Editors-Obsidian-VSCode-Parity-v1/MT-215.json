@@ -3211,5 +3211,15 @@
       "filtered": 0
     },
     "limit": "This is the bounded source-stage compatibility proof on the x64 binary running on the ARM64 host. Future MT212 composition-only adoption and real Palmistry watcher acceptance remain distinct."
+  },
+  "palmistry_bounded_uuid_source_publication_20261205": {
+    "commit": "1ba10a1d408a32f0cd792782e86fa434d37c708a",
+    "tree": "2d2558b1c98ff3b256c7adad7123adff75457ae6",
+    "parent": "15c029176bff0962a8d41e5e3a1862e08f155776",
+    "readback": "The Orchestrator independently fetched the published feature-branch ref after the GUI writer's normal push. The sole changed path is src/frontend/handshake_host_ports/palmistry_launch/Cargo.toml, Git blob 3860630bdec46acdbc46b5360694941fa93d1686; freshly fetched manifest SHA256 bb9b47f168ae8201a0d2fe2fa20f769f8d5be40953b317607e677ca0af47be29.",
+    "source_proof": "#/palmistry_bounded_uuid_source_proof_and_publish_grant_20261205",
+    "compiler": "MT-215/uuid-bounded-source-compile-03",
+    "replay": "MT-215/uuid-bounded-upper-replay-01",
+    "handoff": "GUI writer has handed back the feature branch. MT212 composition-only adoption is a separate subsequent action."
   }
 }
