@@ -6734,5 +6734,64 @@
     "decision": "Record a monotonic first display on the actual native window. Check its history before installing an accessibility adapter. Preserve already-attached precedence, current Win32 visibility and quiet window handling. Exercise both an existing hub with queued events and a freshly created hub after show/hide inside the same handler.",
     "case": "show_and_hide_before_event_delivery_refuses_both_existing_and_late_hubs",
     "limits": "Exact six paths. No Cargo until a separate focused run allocation. No dependency, GPU, Studio, physical x64 or MT213 acceptance."
+  },
+  "late_accessibility_attach_exact_x64_private_admission_v1": {
+    "scope": "MT-214 E7-F6 Win32 lifetime attach before first show",
+    "candidate": {
+      "shell_commit": "f8899102b5bf6f2ea184c2d1e65bbeeb50039136",
+      "selected_git_objects": {
+        "Cargo.toml": "c5ebdfbcdd93efb9dcdd0cc4e2af77cf4f5f4555",
+        "Cargo.lock": "2419301d8a1e3168c815c508cb506291eaf079a6",
+        "accessibility": "f67b2d7eff6db4daae1fe7e82dcbc57c91a45d6c",
+        "input": "6c1aac1add3653658c382c302f10a04adb347d52",
+        "window": "ec25b4a987a38fc547d35d1ca09c37c86da789e2"
+      },
+      "reviewed_blobs": {
+        "accessibility/README.md": "b8b25b57dddfc233c68dce6aa6ec011becb53989",
+        "accessibility/src/hub.rs": "0b771e78a151c060e1cf84a89a3333d0a5ad3390",
+        "accessibility/tests/late_attach.rs": "dfdcc6e70a9471da4763ad675e1c8971214ab4f5",
+        "window/src/host.rs": "2de2df4b25a3be742695f70871e12c4363fcf8fa",
+        "window/src/platform/loop_core.rs": "28ea66428bdba74e47ef31721477f5fd590106a2",
+        "window/src/platform/window.rs": "e17a8bb0d6db19b69973ddd441a2cce391b10285"
+      },
+      "patch_sha256": "dd742e8a41f3031d6c5830406cdb97390bf91a519a295e86ae40ad3caf492f8e"
+    },
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "test",
+      "--locked",
+      "--offline",
+      "-j",
+      "1",
+      "-p",
+      "handshake_shell_accessibility",
+      "--test",
+      "late_attach",
+      "--message-format=json",
+      "--",
+      "show_and_hide_before_event_delivery_refuses_both_existing_and_late_hubs",
+      "--exact",
+      "--nocapture",
+      "--test-threads=1"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_shell",
+    "slot_owner": "mt214-late-accessibility-attach-01",
+    "launcher_sha256": "90602772ef5488502b6b2e37a2d5be559282b21aff2cddee0b924d0ca073da74",
+    "gui_profile_sha256": "f21146263420f910b177dcc1106977a9ea5f602fec8b0695fd222516f17de699",
+    "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target",
+    "minimum_free_bytes": 53687091200,
+    "normal_priority": {
+      "cpu_class": 32,
+      "effective_io_priority": 2,
+      "memory_priority": 5
+    },
+    "cargo_launches": 1,
+    "runtime_cases": 1,
+    "exact_cases": [
+      "show_and_hide_before_event_delivery_refuses_both_existing_and_late_hubs"
+    ],
+    "private_desktop": true,
+    "natural_retirement": true,
+    "separate_windows_inspect_and_cleanup": true
   }
 }
