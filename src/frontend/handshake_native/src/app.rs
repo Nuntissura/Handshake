@@ -26831,6 +26831,7 @@ impl HandshakeApp {
                 let mut retry_refresh = false;
                 egui::Window::new("Propose to Memory")
                     .id(egui::Id::new("fems-propose-status"))
+                    .constrain_to(ctx.content_rect().with_min_y(ctx.available_rect().top()))
                     .collapsible(false)
                     .resizable(false)
                     .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 48.0))
