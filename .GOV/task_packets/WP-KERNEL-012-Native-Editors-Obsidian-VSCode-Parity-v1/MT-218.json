@@ -2463,5 +2463,26 @@
       "focused_cases_executed": 0
     },
     "remaining": "Obtain actual Native ownership and independent remediation disposition. During Native adoption retain real try_lock and mark_dirty(now), existing explicit latch, capture guard and both rebaseline sites. Prove a blocked first save, one inferred edit, the later frame or timer and one successful same-workspace PUT with the latest snapshot without another edit. Preserve worker wake and shutdown ordering. This record supplies no applied source, Cargo proof, cross-workspace persistence, runtime admission or MT-218 verdict."
+  },
+  "s2_layout_load_ownership_source_allocation_20261205": {
+    "basis": [
+      "#/s2_layout_load_ownership_host_state_source_draft_scope_20261201",
+      "#/s2_layout_load_ownership_host_state_draft_static_review_20261201",
+      "packet.json#/operator_adaptive_delivery_delegation_20261014/operator_absence_full_control_20261016"
+    ],
+    "source_parent": "1d2d2a74c7017a387005d2d5d74f114848c9b9bd",
+    "source_tree": "ec6a1566de8477ed122cdfafd723392c3c939fc3",
+    "patch": "MT-218/s2-layout-load-ownership-draft-01/layout-load-ownership.patch",
+    "patch_sha256": "6fb7c7e4bc25224e03de75a1d7b3008688b0965b800da490287a08f600368681",
+    "source_review_sha256": "7a2f20cc552b202dbea3d7f995332299eace45c8cd06cc35403188ed8a939691",
+    "paths": {
+      "src/frontend/handshake_app_state/Cargo.toml": "1c5eb46b753975fb961f242007b8d0af2d5f801a",
+      "src/frontend/handshake_app_state/Cargo.lock": "21c6a79196dbdd80607c06b3dc711eba0de2d520",
+      "src/frontend/handshake_app_state/layout_state/Cargo.toml": null,
+      "src/frontend/handshake_app_state/layout_state/src/lib.rs": null
+    },
+    "owner": "/root/vulkan_current acting as sole Primary writer for the four-file application window while /root/native_notes_primary prepares MT212 off-tree",
+    "action": "After release of the original MT214 Vulkan replay, apply the inspected patch to its matching published parent and create one scoped, local product commit. Use the existing focused runner to describe the actual candidate, then bind independent review and its separate four-test admission. Publish the exact candidate only after focused proof and independent readback.",
+    "coverage": "Standalone generation and load ownership. Host adoption and original Native replacement, reset and shutdown evidence remain open."
   }
 }
