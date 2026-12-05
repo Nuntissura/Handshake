@@ -2508,5 +2508,24 @@
       "scope": "Reconstruct the exact three-hunk derivative of the accepted Native postimage. Use the existing Native canonical JSON hash on the independently read, expected-text checked persisted JSON. Compare each supplied digest to that computed value. Existing correlated receipt selection, identity/version, mount/reopen, prior helper and cleanup scope are preserved."
     },
     "remaining": "Digest integrity covers the observed saved JSON. It supplies no whole-structure equivalence, source application, build, native launch or real stored document verdict. The Draft 02 source and helper remain frozen. Separate current custody, host-authorized slot release and independent mounted Notes proof remain due."
+  },
+  "notes_mock_accepted_stream_source_allocation_20261205": {
+    "basis": [
+      "MT-212.json#/picotask_plan/items/53",
+      "MT-099.json#/scope/allowed_paths",
+      "MT-017.json#/scope/allowed_paths",
+      "MT-212.json#/notes_draft_reopen_v4_mounted_headless_x64_admission_v1"
+    ],
+    "primary": "/root/native_notes_primary",
+    "independent_reviewer": "/root/outline_original_eval",
+    "parent": "476abbe1e1b357b067de20fd3a3e911cff740a89",
+    "file": "src/frontend/handshake_native/tests/test_notes_end_to_end.rs",
+    "preimage": "9bf2942102f4d7f75e0ef61416569e6d11def083",
+    "postimage": "4625e9e1092491a0b7695f1250f8d2bbb64ec811",
+    "patch": "MT-212/notes-draft-explicit-reopen-01/notes-mock-blocking-accepted-stream.patch",
+    "patch_sha256": "fcc03ea7b0ac8f52062e0ef7bfae945981d1b96010091b06164b57a047460ac6",
+    "why": "The mocked Notes listener accepts connections in nonblocking mode. The shared reader used a three-second timeout but discarded an incomplete header on WouldBlock before recording the request. The independent loopback check on the current Windows host reproduced Winsock 10035 with that timeout and a successful delayed read after setting the accepted socket to blocking. The failing run did not record the identity of any dropped socket.",
+    "scope": "One line at read_request entry restores blocking reads on each accepted connection. Preserve the listener, three-second timeout, routes and every original test body and assertion. Both named owning MTs are inactive. Bind publication of only this fixture repair to the primary after V4 source and build custody return. Independent validator to consider affected proofs at round freeze under CX-VAL-009.",
+    "original_proof": "One run of draft_recovery_banner_restores_draft_through_mounted_pane_on_second_open on the fixed fixture and published V4 sources. MT-212 owns the linked result. Managed Notes backend and Vulkan acceptance remain separately adjudicated."
   }
 }
