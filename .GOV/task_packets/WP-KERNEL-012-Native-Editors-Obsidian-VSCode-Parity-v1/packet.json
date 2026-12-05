@@ -15430,5 +15430,26 @@
     "ownership_guard": "Preserve one private recorder guard across normal events and signed behavior observations. Keep writer creation, installation, package identity, heartbeat and session behavior at their existing host boundaries. Authorize transfer of the reclaimed sole V2 writer from the port to the shell record call as a later staged consumer.",
     "downstream": "Require the first actual shell adoption under MT-214 S7. Its source scans currently require an inlined V2 write. Enroll their exact semantic retarget together with the consumer and independently verify the returned ring_marked outcome, local same-event snapshot and nonce-bound V2 reader in standalone Palmistry. Manage that consumer under its own exact source and proof receipt.",
     "next_ref": "MT-082.json#/typed_recorder_extraction_scope_20261129"
+  },
+  "operator_mt212_cache_and_kumihimo_two_lane_release_20261205": {
+    "supersedes_for_two_lanes": "operator_takeover_decisions_20261128/studio",
+    "authorized_by": "Operator, 2026-12-05",
+    "asset_leader": "01a17374-1d96-7e02-9aea-77b0f62f20dc",
+    "studio": {
+      "lanes": [
+        "SMB-UI-TREE-1",
+        "SMB-VK-UI-PASS-1"
+      ],
+      "release_status": "RELEASED_FOR_INDEPENDENT_VALIDATION",
+      "publication": "Publish to canonical Kumihimo if both lanes pass. Keep the rest of Studio paused.",
+      "host": "Separate pinned host adoption after canonical publication and independent readback."
+    },
+    "cargo": {
+      "manifest": "MT-212/operator-chat-routing-mounted-cancel-01/mounted-cancel-x64-object-spool-inspection-01.json",
+      "sha256": "c062ccd90ce5b8cd11ffcf60461a1f34cd16b2b66080809720aab15ebd832d49",
+      "count": 2728,
+      "action": "Recheck and remove the exact listed files. Preserve retained archives, all other Cargo files, and unrelated evidence."
+    },
+    "priority": "Finish MT-212 first and continue Vulkan in parallel."
   }
 }
