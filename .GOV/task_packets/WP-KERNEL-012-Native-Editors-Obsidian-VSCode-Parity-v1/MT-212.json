@@ -40171,5 +40171,25 @@
     "minimum_free_bytes": 53687091200,
     "target_guard_bytes": 209000000000,
     "separate_windows_inspect_and_cleanup": true
+  },
+  "outline_single_mount_original_x64_pass_20261205": {
+    "source": "15c029176bff0962a8d41e5e3a1862e08f155776",
+    "tree": "90b40b06d88f9ea31bf0adced92ee85adf5a9477",
+    "receipt": "MT-212/outline-single-mount-01/run-01",
+    "admission": "#/outline_single_mount_original_x64_component_admission_v1",
+    "case": "outline_retains_exact_launching_note_and_click_targets_that_notes_scroll",
+    "passed": 1,
+    "filtered": 13,
+    "seconds": 1.61,
+    "original_test_blob": "9bf2942102f4d7f75e0ef61416569e6d11def083",
+    "result_sha256": "0690435318c584585abf6568b0fc44989cf5aa81d49a8fe14c75bdb9f09b6117",
+    "retirement_sha256": "9ba9cb0a8e6fef473ea873477c9f84195b5a07c414e2bf82e2b1aff4d3e9f942",
+    "job": [
+      11,
+      0,
+      0
+    ],
+    "behavior": "The unchanged mounted case obtained one visible heading by its exact accessibility author ID and clicked it. The original launching Notes pane received the heading scroll and full heading text selection. This is a Windows x64 executable on Windows ARM64.",
+    "remaining": "Existing saved duplicate layouts restore as recorded. Physical Vulkan/Kumihimo sign-off and whole MT212 remain open."
   }
 }
