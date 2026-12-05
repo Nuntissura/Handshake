@@ -6590,5 +6590,37 @@
       "matching_slot_released_in_separate_call": true
     },
     "claim": "The guard read the current shell implementation and verified that shutdown records the ring marker inside the settled check before its single watcher acknowledgement. Actual owner-loss delivery and Palmistry retention remain open."
+  },
+  "recovery_surviving_windows_source_allocation_20261205": {
+    "basis": [
+      "#/slice6_multiwindow_loss_20261127",
+      "#/closure_unit/materialized_acceptance (AC214-9)"
+    ],
+    "status": "INDEPENDENTLY_REVIEWED_SOURCE_WINDOW",
+    "base": "c52b2bac5e8b7db980b7ac3bf21265a86e980a2c",
+    "writer": "/root/vulkan_recovery_coder",
+    "reviewer": "/root/vulkan_recovery_eval",
+    "paths": [
+      {
+        "path": "src/frontend/handshake_shell/surface/src/host/loss.rs",
+        "before": "6380ded8d312e8b9aa1cfeea2cd13ec4e25cc93e",
+        "after": "dd671faa709485866a7838ad8b84b76ef1831fd3"
+      },
+      {
+        "path": "src/frontend/handshake_shell/surface/src/recovery.rs",
+        "before": "bba3960f44d22eba5b40fe95238f773d6d12f28a",
+        "after": "0fd2cf325262abc03d96221cf84998c31d09f402"
+      },
+      {
+        "path": "src/frontend/handshake_shell/surface/src/slot.rs",
+        "before": "56a9ab9ee6b00f7f3f3943a72ffe552141a67624",
+        "after": "8a92b442e90d3b313bb81e94b4166fd9f5bb9ed3"
+      }
+    ],
+    "patch": "MT-214/gui-agent/multiwindow-rebind-survivors-02/multiwindow-rebind-survivors.patch",
+    "sha256": "65cc7537b4e3402a95cccd7c6ba56e7b6b56f5ca7f55786059793498bb41971f",
+    "decision": "Count currently usable windows on the replacement generation across retries. A per-window failure must leave surviving windows usable. A new loss reported while recreating a surface applies to the whole matching device generation.",
+    "rejected": "The pristine-owner fixture rebound the GPU before the shell obtained a window. It could pass without invoking shell recovery; no application or execution.",
+    "scope": "Apply the reviewed three-file change in the next free source window. A separate exact two-case check covers the production recovery decision. Physical x64, actual device-loss integration and signed Palmistry evidence stay separately required."
   }
 }

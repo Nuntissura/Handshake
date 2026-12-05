@@ -39394,5 +39394,37 @@
         "tree": "0deb73abb3102f8ee1b850097588417c32e39611"
       }
     }
+  },
+  "routing_receipt_sequence_component_pass_20261205": {
+    "pico": "GUI-WP012-172-ROUTING",
+    "status": "POSITIVE_EVENTLEDGER_SEQUENCE_COMPONENT_PASS",
+    "candidate": "c52b2bac5e8b7db980b7ac3bf21265a86e980a2c",
+    "basis": [
+      "#/routing_receipt_sequence_source_allocation_20261205",
+      "#/routing_positive_ledger_exact_native_x64_link_admission_v1",
+      "#/routing_positive_ledger_exact_native_private_replay_admission_v1"
+    ],
+    "checker": "/root/guard_checker",
+    "evaluator": "/root/routing_final_evaluator",
+    "selector": "routing_cancel_displays_only_positive_ledger_sequences",
+    "behavior": "The AccessKit Cancel action displays its pending state, rejects sequence zero, displays a positive receipt, and retains that receipt when a later negative sequence arrives.",
+    "private_result": {
+      "passed": 1,
+      "filtered": 4,
+      "elapsed_seconds": 0.88,
+      "cargo_launches": 0,
+      "architecture": "x86_64-pc-windows-msvc",
+      "host": "Windows ARM64",
+      "root": "MT-212/routing-positive-ledger-native-01",
+      "link_sha256": "20deba70b0e41dcf2d37e3c2898dbc1b39f54e8a8f5b11a31bb031f5cc4a076d",
+      "pe_sha256": "bfc851882b4ebe9599846e3ca99010765a60f2f4460e39418d36b44782ff2bc0",
+      "result_sha256": "4c884414215baa5199ba959b9555ff753995f6e5d3b2636508534e2e951d937d",
+      "stdout_sha256": "7f6f80ccfc966be5c9368903ef37b0ea673153191f180557f898b4fc44b02ee4",
+      "link_owned": 57,
+      "replay_owned": 2,
+      "active_or_terminated": 0,
+      "marker_release": "Separate read-only identity checks and matching-marker/empty-directory release on both stages."
+    },
+    "remaining": "The component injects replies at the pane transport boundary. Original authenticated routed GUI and MT-213 production Vulkan and physical x64 acceptance remain open."
   }
 }
