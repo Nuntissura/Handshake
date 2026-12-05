@@ -40495,5 +40495,36 @@
     "target_guard_bytes": 209000000000,
     "pixel_mode": "headless",
     "marker_dir": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-212\\notes-draft-explicit-reopen-01\\v4-units-01\\markers\\mt212-draft-reopen-v4-units-01"
+  },
+  "notes_draft_first_request_fixture_failure_20261205": {
+    "basis": [
+      "#/notes_draft_second_open_x64_failure_20261205",
+      "#/notes_draft_reopen_v4_mounted_headless_x64_admission_v1",
+      "#/picotask_plan/items/53",
+      "MT-099.json#/scope/allowed_paths"
+    ],
+    "original_source": "476abbe1e1b357b067de20fd3a3e911cff740a89",
+    "test": "draft_recovery_banner_restores_draft_through_mounted_pane_on_second_open",
+    "artifact": "MT-212/notes-draft-explicit-reopen-01/v4-mounted-01",
+    "result_sha256": "6337c0a8809f171451b962574e468f6741bc6c7fb4257759baa8940b6b15f9da",
+    "retirement_sha256": "04b345b604b50decf1b12c7433d9b1d387f2f17cc9ad5e23fb07ea25c12e4979",
+    "counts": {
+      "passed": 0,
+      "failed": 1,
+      "filtered": 13,
+      "seconds": 5.76,
+      "cargo_exit": 101,
+      "job_total": 12,
+      "job_active": 0,
+      "job_terminated": 0
+    },
+    "diagnosis": "The serial eval10 and prebuilt-01 failures reached the second-open recovery banner. V4 with the three reviewed source changes stopped earlier in the first-open /draft observation at the original request wait. It observed canonical document, Flight Recorder and backlink reads. It did not stage or restore a draft.",
+    "fixture_cause": "The mocked Notes listener accepts connections in nonblocking mode. The shared reader used a three-second timeout but discarded an incomplete header on WouldBlock before recording the request. The independent loopback check on the current Windows host reproduced Winsock 10035 with that timeout and a successful delayed read after setting the accepted socket to blocking. The failing run did not record the identity of any dropped socket.",
+    "reviewers": [
+      "/root/native_notes_primary",
+      "/root/outline_original_eval"
+    ],
+    "decision": "Apply the one-line accepted-socket change in the Notes fixture under its original MT-099 path ownership, retaining all original case bodies. One focused confirmation on the published fix. Historical runs remain on record; this targets the distinct first-request assertion. Mounted backend and direct Vulkan acceptance are separate.",
+    "scope_reference": "The save/recovery row is picotask_plan.items[53] (GUI-WP012-rich-save); items[54] names Outline/Reading."
   }
 }
