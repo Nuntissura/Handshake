@@ -2200,7 +2200,9 @@ fn ac007_reuses_mt032_normalizer_and_mt034_machinery_no_duplicates() {
     let wikilinks_src = include_str!("../src/rich_editor/wikilinks/mod.rs");
     assert!(
         rich_editor_src.contains("pub use handshake_rich_document_model as document_model;")
-            && wikilinks_src.contains("pub use handshake_wikilink_semantics::parser;"),
+            && wikilinks_src.lines().any(|line| {
+                line.trim() == "pub use handshake_wikilink_semantics::parser::legacy_native as parser;"
+            }),
         "AC-007: the host reexports the canonical model and parser instead of defining copies"
     );
     let link: handshake_rich_document_model::node::HsLinkNode =
