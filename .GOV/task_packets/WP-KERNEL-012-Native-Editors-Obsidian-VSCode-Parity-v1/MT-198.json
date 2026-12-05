@@ -1048,5 +1048,40 @@
       "readback": "Direct GitHub commit/tree and fresh remote ref. Old and new breakpoint source have the same Git blob. Verified core manifest, reexports and actual test outputs."
     },
     "bounds": "The distinct published five-package snapshot still names Gutter 3cf0d8f0. Direct use of both the newer core and its adapter would require the same newer Gutter revision. Host, new Kumihimo view, remaining KG-10 work and actual direct-Vulkan proof remain pending."
+  },
+  "kg10_embed_model_standalone_readback_20261205": {
+    "basis": "#/standalone_source_gaps_20261125/rows/9",
+    "row": "KG-10",
+    "disposition": "Standalone embed model published and verified; the Kumihimo view and deployed Host adoption remain open.",
+    "asset": {
+      "repository": "https://github.com/Nuntissura/assets",
+      "branch": "codex/handpick",
+      "commit": "ca217afd087141a46e00b33f8bb452244a142dda",
+      "tree": "76ddf7851a1e2bb89840c62d2a9e17b6a49f6b7e",
+      "parent": "a675c7c911b133292c1abbc6ab387bd3608c668d",
+      "package": "handshake_embed_views_core",
+      "version": "0.1.0",
+      "path": "Notes/handshake_embed_views/core"
+    },
+    "observed": {
+      "owner_thread": "01a17374-1d96-7e02-9aea-77b0f62f20dc",
+      "independent_host_read": "Current remote ref, GitHub commit/tree and four immutable Contents blobs checked against their Git object IDs. The core manifest has no dependencies or features. The adapter publicly re-exports ImageInteraction and the compatibility test calls render_image.",
+      "manifest_blob": "aa34359a3496015fe8079931ab419f41a227255e",
+      "core_api_blob": "7900e87bb145aea2f167483c6a1e979c7292c8b1",
+      "adapter_blob": "dbbfec95a645c6cbac200ed7869a4f77d099c967",
+      "compatibility_test_blob": "bd96300ccf5fef618c651fb6a1dae0c51b225e91",
+      "original_core_cases": 10,
+      "retained_image_cases": 7,
+      "public_renderer_compatibility": 1,
+      "failed": 0,
+      "parity": "DRIFT with 208 findings; none names handshake_embed_views."
+    },
+    "source_evidence": {
+      "asset_local_dir": ".local/embed-core-20261205-01",
+      "publication_sha256": "7e7e40cc55ae69788762ce4467529f148e8f7aeb260f6774462ec5b987d50449",
+      "core_tests_sha256": "475afc73b1522a5a06d7f9a0c3c5c6fe3ff30abc6b813e1fd9e0edbb0894dc42",
+      "adapter_tests_sha256": "a257838ae110507fd33898d8e0a067c87a94cfa1db8dd8b15858a7c54298e253"
+    },
+    "integration": "Import core and adapter from the same Git revision when both types are used. Existing Host and Notes pins retain their original scope. KG-01 is required for a real Kumihimo view."
   }
 }
