@@ -1263,11 +1263,11 @@
     "pin_policy": "Original in-flight WP012896f4e15/v02.206 and all adopted amendments/source-WP pins/acceptance/history remain. New source/adoption work follows explicitly adopted current module lifecycle; no old verdict rewritten."
   },
   "lifecycle": {
-    "status": "BLOCKED",
-    "blocked_on": "Original text-mechanics lock and static check passed; independent behavior test launch was rejected before execution, so behavior verdict and host adoption remain open. Notes find/replace and diff/merge locked static checks separately passed without executing tests.",
+    "status": "PASS_V1",
+    "blocked_on": null,
     "claimed_by": null,
-    "completed_by": null,
-    "validator_verdict": null
+    "completed_by": "/root/notes_source_verdict",
+    "validator_verdict": "PASS_V1"
   },
   "preservation": "All original WP012/CKC/WP1 obligations, native/manual/Argus/privacy/FlightRecorder/diagnostics, source pins, historical failures/spent budgets and independent acceptance remain. No new branch/worktree/backup, foreign process disruption or actual denied-action bypass.",
   "mt_id": "MT-189",
@@ -1449,6 +1449,92 @@
         "runtime_tests_executed": false,
         "source_acceptance": "NOT_ACCEPTED",
         "host_acceptance": "NOT_ACCEPTED"
+      },
+      {
+        "record_id": "MT189-STANDALONE-SOURCE-PASS-V1-20261205",
+        "verdict": "PASS_V1",
+        "scope": "MT-189 standalone source and the pinned Notes source components",
+        "validated_by": "/root/notes_source_verdict",
+        "tested_revision": "070225584228143e8454a19fe7b86123f5d3b486",
+        "accepted_publication_revision": "cd2acf846766b3af8ab36b2538369c269047ea28",
+        "original_source": {
+          "target": "x86_64-pc-windows-msvc",
+          "check_exit": 0,
+          "behavior_exit": 0,
+          "unit_passed": 148,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "evidence_ref": "#/recovered_original_source_behavior_20261205/original_behavior/0",
+          "identity": "All 17 recorded source inputs and the lock match the immutable checked package after Git line-ending normalization. The compiler floor was empty before launch.",
+          "lock_sha256": "255a757d6a6137ddf43d2d4d56d25053342019fa919f5ea865072f142e1cb434"
+        },
+        "current_text": {
+          "package_tree": "88243458d78745f62edc1919ab8dcd5eff6fc185",
+          "target": "aarch64-pc-windows-msvc",
+          "default_passed": 159,
+          "without_default_features_passed": 156,
+          "failed": 0,
+          "evidence_ref": "MT-198.json#/kg10_toolkit_free_text_published_20261205",
+          "acceptance": "All 148 original test names passed in the default suite. Buffer, cursor, formatting, navigation and history source blobs match the original checked revision. The manual describes their coordinate, editing-error and host boundaries. The native adapters reexport the canonical position and history types."
+        },
+        "notes_source": {
+          "dependency": "All five packages select the same exact text revision with default features disabled.",
+          "releases": [
+            {
+              "package": "handshake_find_replace",
+              "pin": "cf676f2422aedcfef1e213f3a18118ad4f8c441a",
+              "unit_passed": 16
+            },
+            {
+              "package": "handshake_diff_merge",
+              "pin": "7e6c64c529575b69ea3f30bc5bab42a133e5ee66",
+              "unit_passed": 13
+            },
+            {
+              "package": "handshake_code_structure",
+              "pin": "a7938150463bf4d62e2830fb3c2fa08eb63a4875",
+              "unit_passed": 38
+            },
+            {
+              "package": "handshake_rename",
+              "pin": "6992220ed3668b754baee488fb2d22500f2aa35d",
+              "unit_passed": 6
+            },
+            {
+              "package": "handshake_gutter",
+              "pin": "3cf0d8f010bf2b3003f703342faf2dfac5006b22",
+              "unit_passed": 11
+            }
+          ],
+          "evidence_ref": "MT-198.json#/kg10_five_notes_source_pins_20261205",
+          "gutter_render": {
+            "passed": 1,
+            "renderer": "Microsoft Basic Render Driver (DX12 software)",
+            "target": "aarch64-pc-windows-msvc",
+            "captured": [
+              "diagnostic tooltip",
+              "separate fold and breakpoint actions",
+              "blank noninteractive continuation row"
+            ]
+          },
+          "wire": {
+            "package": "handshake_lsp_wire",
+            "pin": "61d2481b1a01d7f1d400633e983e3244662db436",
+            "protocol_tests_passed": 2,
+            "scope": "Source preserves the Tokio io-util/sync framing implementation. Framing integration belongs to the host."
+          }
+        },
+        "independent_remote_closure": {
+          "repository": "Nuntissura/assets",
+          "branch": "codex/handpick",
+          "catalog_revision": "a675c7c911b133292c1abbc6ab387bd3608c668d",
+          "catalog_tree": "0ab93958f41f32bd3311ea944664256179bd5086",
+          "catalog_and_generated_copy_blob": "113beb72efbd04d4c5c38924330a633c1d9dd6ff",
+          "observed": "Independently checked immutable GitHub commits, package trees and source file identities. Both fetched catalogs have the same Git blob. The Notes kit lists 13 unique members and preserves text, rich model, rich formatting, their dependency directions and the separate Cabinet and Peak entries."
+        },
+        "boundary": "The newer Gutter breakpoint-core release b0a67d8e82ac3002fb7bbdddf0bcf3668be0a21f remains separately qualified. This verdict binds the rendered Gutter proof to 3cf0d8f. MT-190 host adoption, physical x64 rendering, MT-213 and MT-212 retain their own acceptance.",
+        "validated_at_utc": "2026-12-05T08:52:52+00:00"
       }
     ]
   },
