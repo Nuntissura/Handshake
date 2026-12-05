@@ -40948,5 +40948,37 @@
       "approval": "Requested for 2728 named loose object files, with exact byte verification and ownership recheck before action. No removal or compile."
     },
     "outstanding": "Actual mounted authenticated request and isolated credential, store and process retirement still need the single live case. No runtime, physical x64 or MT verdict."
+  },
+  "operator_chat_manual_run_route_source_allocation_20261205": {
+    "pico": "GUI-WP012-172-MANUAL",
+    "basis": [
+      "#/picotask_plan/items/5/canonical_manual_dependency",
+      "MT-172.json#/execution/allowed_write_paths",
+      "MT-172.json#/user_manual_obligation",
+      "packet.json#/orchestrator_handoff_20261128",
+      "packet.json#/operator_adaptive_delivery_delegation_20261014/operator_absence_full_control_20261016"
+    ],
+    "candidate_parent": "b0cd81254cd66f6cd19bd0b91954390d4a390eb7",
+    "author": "Canonical MT172 backend coder. Codeleader 01a168a9-05b2-7630-9633-5faac88dd068 explicitly assigned the existing Primary under the November 28 succession on December 5.",
+    "writer": "/root/native_notes_primary",
+    "independent_reader": "/root/build_drain_inspect",
+    "patch": "MT-212/operator-chat-manual-run-route-01/operator-chat-manual-run-route-v2.patch",
+    "sha256": "c02d1a760a3d3d977a032d99ee857d4d6b32990ccfeed93e0ba561319c5e1252",
+    "paths": {
+      "src/backend/handshake_core/src/user_manual/seed.rs": [
+        "208cfd88a0cab4cb57d0cf7c0bee0e2ab9a8f5d0",
+        "fee5ed6d6f9224870f088bf49acb365e213dbb2f"
+      ],
+      "src/backend/handshake_core/src/user_manual/mod.rs": [
+        "87e2ebad9d1bb60233d08b255df33705eabea353",
+        "95ed90fa488a60f02a4ee53263a52cd93188f171"
+      ],
+      "src/backend/handshake_core/tests/user_manual_behavior_coverage_tests.rs": [
+        "8a0a631ca9fcfb0d69aec6c1227687057f341c5d",
+        "6b1a6ed1c3183e2b78acb81f0f9746f34448b541"
+      ]
+    },
+    "decision": "Apply the reviewed V2 as one local child of the mounted Cancel checkpoint. Correct the actual RUN action and saved-only Swarm Board preference, bump the corpus to 2.0.34 and extend the existing workflow-specific test. V1 overstated native startup behavior and remains superseded.",
+    "proof": "Source reader reconciled the three pre/postimages and real Native controls. Publication and the original operator_chat_launch_behaviors_have_manual_coverage result remain pending. A future mounted link must explicitly bind the composed revision; dependency metadata can be reused only with identical manifests and locks. No Cargo or replay grant."
   }
 }
