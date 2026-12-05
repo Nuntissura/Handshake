@@ -2997,5 +2997,184 @@
         ]
       }
     }
+  },
+  "s8_uuid_locked_upper_replay_admission_v3": {
+    "product": {
+      "predecessor": "15c029176bff0962a8d41e5e3a1862e08f155776",
+      "predecessor_tree": "90b40b06d88f9ea31bf0adced92ee85adf5a9477",
+      "local_commit": "1ba10a1d408a32f0cd792782e86fa434d37c708a",
+      "local_tree": "2d2558b1c98ff3b256c7adad7123adff75457ae6"
+    },
+    "product_index": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\handshake-desktop-main\\.git\\worktrees\\wtc-WP-KERNEL-012\\index",
+      "sha256": "813fc2cef716880c3f7de4d8f413ef8d06e85fadfe54929399f8e03cc9c3362d",
+      "stage_sha256": "dff260551ffd2b7282d74aa2e721560caeabc2f3b7acb3aae6f85c16f5d10745",
+      "flags_sha256": "a2870c161d98964b5c07fc90221c395eb1e81f6c038f9b40571479c15ca4e26f"
+    },
+    "protected_lock_sha256": {
+      "ports_lock": "5a216c8e672821e24278bf6c7f2fab82c8578d149d705f7252a522d09dd788ca",
+      "native_lock": "26e2f20478cccc6d52e74fcd138b855882dd9efe18bdc4b01b03b6bbaf273186",
+      "shell_lock": "9a92cd346c7cd85a271ef295e2dd4dd94ef021e2e3135cc1e250894fd31935d6",
+      "composition_lock": "22019a1e2ed7d2a7958e90c8bb7535a76d681ce9edead3fd3ffceefe228accf4"
+    },
+    "watcher_lock_sha256": "eddb85f70ec1f2a1d2cd3142d39ff2e778bfce4195075306ab4bfbefd281065a",
+    "local_dependency_sha256": {
+      "src/frontend/handshake_host_ports/palmistry_launch/Cargo.toml": "bb9b47f168ae8201a0d2fe2fa20f769f8d5be40953b317607e677ca0af47be29",
+      "src/frontend/handshake_host_ports/palmistry_launch/src/lib.rs": "7382116ea064275b2a32783e5c9227b6c25be3dbbbd1d5da104f623b1331d55a",
+      "src/frontend/handshake_host_ports/palmistry_launch/tests/test_toolkit_free.rs": "4a85019fdafb5bee7250798c70c7731a1f3a2ef5db214ae4f6c99ef3f3303934",
+      "src/frontend/handshake_host_ports/palmistry_launch/tests/test_two_hosts_argv.rs": "1c4d7be011893016c6e3042e8872e063362908fc895af14ecd41a8df731d3743",
+      "src/backend/handshake_runtime_instance/Cargo.toml": "d0225167fdd291215e244a9565d71367b10b5cdcb0ff13ed6f4ef6d93b9a2de1",
+      "src/backend/handshake_runtime_instance/src/lease.rs": "60b4493235d07838b0691334ad35e6c694f5a9bf7c7683c53555b0ce171c0fbe",
+      "src/backend/handshake_runtime_instance/src/lib.rs": "e7ab7e48fbd962e30e4e659d5900212d1f6a64f2769e57547b4da74447145637",
+      "src/backend/handshake_runtime_instance/src/process_identity.rs": "4e52c99d274cec40fa2aaa914c43eef1226980bdd6c522e5ba9c69decac4b9aa",
+      "src/frontend/handshake_native/diag_ring/Cargo.lock": "11dfa3cdb27678ee2b282627667f8b803b7abd82b158d17939eceffd85cf466f",
+      "src/frontend/handshake_native/diag_ring/Cargo.toml": "887661d6de99fcebbb9d2b0a2e74f5794d7eb7d50f034cb48610cc6e49021558",
+      "src/frontend/handshake_native/diag_ring/.cargo/config.toml": "3f52102d04acdc559dc82ef1e59a8a9be49466f37dc1337cd599f7675bdce33e",
+      "src/frontend/handshake_native/diag_ring/src/lib.rs": "dab6874fe0b23ee43031a88a6dd448a9b1a1dc191aceeed0a77440ceba130b25",
+      "src/frontend/handshake_native/diag_ring/src/ring.rs": "1aed60f44e22f0624b59df096ec8f6c1386063e02253330e1e7422d8a0b4a167",
+      "src/frontend/handshake_native/diag_ring/src/schema.rs": "018c83cfbba667b72d61bc9e18db8434255e9ecd9c9b609ccd5798d964d826f6",
+      "src/frontend/handshake_native/diag_ring/src/three_tier_evidence.rs": "a41b3841c4202dfe9c4d16d7240bfca85b91dddf17ddeef0dd708e96176c38fc",
+      "src/frontend/handshake_native/diag_ring/tests/test_ring_roundtrip.rs": "b59e7560f32418a5e915a43a405e20de99f1bcaae99cf5359e345118d471797e",
+      "src/frontend/handshake_native/diag_ring/tests/test_schema_allowlist.rs": "b7a1b3c9e566c8f6b8235a2ae1625fc6b3740bf34ce0c0599ace1a39d9cf0524",
+      "src/frontend/handshake_native/diag_ring/tests/test_seqlock_torn_read.rs": "fc54fb585bc390f7412f81f9304e88b5fe8a752fddedd55835faae749bf0e4a2",
+      "src/frontend/handshake_native/diag_ring/tests/test_three_tier_evidence.rs": "395cd5fd128ac0eef791163b8549df024bbdbab545230b1bea56a48315545a4f",
+      "src/frontend/palmistry_control_protocol/Cargo.toml": "6d04788d5454102cca45fb262fab0973b0b76cc9dc86a1480b3b22a99e0d5986",
+      "src/frontend/palmistry_control_protocol/src/lib.rs": "2a9cb5ab9c7e43ecc9a68dce535d49a9483bb09ddb5c1e0572b2406d772941c0"
+    },
+    "cargo_config_sha256": {
+      "C:\\.cargo\\config": null,
+      "C:\\.cargo\\config.toml": null,
+      "C:\\hsk-wp012-cargo\\config": null,
+      "C:\\hsk-wp012-cargo\\config.toml": null,
+      "C:\\Projects\\.cargo\\config": null,
+      "C:\\Projects\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config.toml": "198cab865667ecea51e405d2f86f56366529cd907c4839144dff166f4ca29faf",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_host_ports\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_host_ports\\.cargo\\config.toml": null
+    },
+    "link": {
+      "compiler_result_sha256": "eeb6380c8bd20fc00d1d93558a83c4d0f5a7b1803eb98bf1ac1ca3ba8ec839ac",
+      "retirement_sha256": "1fb0e6f41741df0394f9498e711f695b59e4c10ee72bd693b43a5a59863d0983",
+      "image": {
+        "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\deps\\palmistry_launch_uuid_compat_probe-45b22532982ab997.exe",
+        "bytes": 931328,
+        "sha256": "206ace78f65d9fc16c8e5e6ab256f85bc0a3b32189bfbeb706cabe47d93c3496",
+        "pe_machine": "0x8664",
+        "mtime_ns": 1796463290165161000,
+        "case": "tests::bounded_uuid_endpoint_preserves_signed_launch_identity_without_spawn",
+        "runtime_cases": 0
+      },
+      "upper_lock_sha256": "b0e36a476a3b748edf9825f2fbc7b2e5341f07f92a1f14dfb2865b3adbe08663"
+    },
+    "argv": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\deps\\palmistry_launch_uuid_compat_probe-45b22532982ab997.exe",
+      "tests::bounded_uuid_endpoint_preserves_signed_launch_identity_without_spawn",
+      "--exact",
+      "--show-output",
+      "--test-threads=1",
+      "--color",
+      "never"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\palmistry-uuid-bounded-source-prep-01\\upper-endpoint-probe-run-02",
+    "fixture_env": {
+      "HANDSHAKE_MT215_UUID_PROBE_FIXTURE_DIR": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\uuid-bounded-upper-replay-01\\fixture"
+    },
+    "candidate": {
+      "predecessor": "15c029176bff0962a8d41e5e3a1862e08f155776",
+      "predecessor_tree": "90b40b06d88f9ea31bf0adced92ee85adf5a9477",
+      "local_commit": "1ba10a1d408a32f0cd792782e86fa434d37c708a",
+      "local_tree": "2d2558b1c98ff3b256c7adad7123adff75457ae6"
+    },
+    "launcher_sha256": "3d2fb1727bab357573fb0c37db2d4c2655a581bfab08b408617376a34bc12863",
+    "stage": "replay",
+    "phase": "MT-215/uuid-bounded-upper-replay-01",
+    "slot_owner": "mt215-uuid-bounded-upper-replay-01",
+    "source_freeze_sha256": "049fe1841e3f1b65a593c9746d548a4b17165513e4edcf12b4b5ce022d1a34fa",
+    "validation_helper_sha256": "e5e7e83b5e1f48f8ac8ea966925b3ecf8b95da1aa03c4992bcb5abfee5079177",
+    "governor_sha256": "77fe4c45a3c499f506bd1e129788c47171c8cbf1b404796dea4eb5c50888f96a",
+    "minimum_free_bytes": 53687091200,
+    "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target",
+    "normal_priority": {
+      "cpu_class": 32,
+      "effective_io_priority": 2,
+      "memory_priority": 5
+    },
+    "private_desktop": true,
+    "separate_windows_inspect_and_cleanup": true,
+    "cargo_invocations": 0,
+    "runtime_cases": 1,
+    "predecessor_launcher_sha256": "e0c67e9f080b0e7f4f4e7b03cda093a2bd5952d5a88246eb5724d2e3d1501f42",
+    "carried_proof": {
+      "lower_roles": [
+        "lower_tree",
+        "lower_conformance_check"
+      ],
+      "original_error": "Upper lock selected an unreviewed pin, root or UUID",
+      "proof_sha256": {
+        "result.json": "7c91f73a3bc2d13fcfb651592fbac30507f2889bc2c18847c55c7ad376fedd4f",
+        "slot-release-ready.json": "e172cc3d71979fcfdc14cc193de246e968462a94f98be95e42147857523b74cf",
+        "lower_tree/slot-release-ready.json": "e15bec3fbdf0bfe3f91e31efed985d43d702e5c7db6ba6521402525ad485d2fa",
+        "lower_tree.stdout.log": "3704d99b2c6a1e467118553c28618eee78bd852f49234816597bf1f3598a26cd",
+        "lower_tree.command.json": "054bc21b1557e84bbe8b0549e8becdd352ec630996326839bb6a6f600e96261b",
+        "lower_conformance_check/slot-release-ready.json": "be413c47bc3013615b3235fe6f7d014c1d7ebc9d7e7cc9c72a5c14ce08cae837",
+        "lower_conformance_check.stdout.log": "ffc1cee6765bee45585bfb96111349baed3ee729782258efe2ca4d96dff44a65",
+        "lower_conformance_check.command.json": "d57cbd765864ee530930971df18478c64d3fd2b2313d37057bf87b0a73018e5d",
+        "lower_conformance_check.compiler-events.json": "7c2e65f4282d521fa2ab18f29a8a4a611e5f1412310d65173c34de10e19b0ba6",
+        "upper_seed_resolution.stdout.log": "e8f1750c6769a21e9693cfe3097570fc21272cfe39beddffb5aa9cea7b1a8118",
+        "upper_seed_resolution.command.json": "41dc01c4c37dfd19fa03096dbb189fa2a428eef6cdee5505dd2dcea0ebe706eb",
+        "upper_seed_resolution/slot-release-ready.json": "065034ff702f5a09f897d1fafda2ee25736dfbbdf394442dd7725b4edb11e9f5"
+      }
+    },
+    "restored_archives": {
+      "js-sys-0.3.103.crate": "53b44bfcdb3f8d5837a46dae1ca9660a837176eee74a28b229bc626816589102",
+      "wasm-bindgen-0.2.126.crate": "4b067c0c11094aef6b7a801c1e34a26affafdf3d051dba08456b868789aaf9a4",
+      "wasm-bindgen-macro-0.2.126.crate": "167ce5e579f6bcf889c4f7175a8a5a585de84e8ff93976ce393efa5f2837aab1",
+      "wasm-bindgen-macro-support-0.2.126.crate": "f3997c7839262f4ef12cf90b818d6340c18e80f263f1a94bf157d0ec4420380e",
+      "wasm-bindgen-shared-0.2.126.crate": "dc1b4cb0cc549fcf58d7dfc081778139b3d283a081644e833e84682ad71cea24"
+    },
+    "upper_workspace": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\palmistry-uuid-bounded-source-prep-01\\upper-endpoint-probe-run-02",
+    "optional_edges_manifest_sha256": {
+      "futures-util@0.3.32": "154c37245e36982072655c79b83a9ba932a263824228ef6ddbd15cf1e4f47153",
+      "getrandom@0.3.4": "5fd1d61c342777480822b8f8259a7bd8cbf6c2486a3d389b2d5b235f667a7952",
+      "tracing-core@0.1.36": "610cf318865f1d349164f4420b53b49b2b3662b6938c2e730873371eb92e050e"
+    },
+    "carried_upper_seed": {
+      "upper_seed_qualified_for_reuse": true,
+      "previous_run_qualified": false,
+      "upper_seed_proof_sha256": {
+        "result.json": "e7de7599e466404e9dd89bce2670036967ce777dffcd39de63e1c0b43658b79b",
+        "slot-release-ready.json": "e204078c50acf85168fafbd0deacbc9731d9de4e9a2e318357f97adee4479704",
+        "upper_seed_resolution.stdout.log": "7ce4aabf308b4eda85eb661dbc28d73702cf968d35a71ebab53a7ff8283e2e0c",
+        "upper_seed_resolution.command.json": "89ae4e171424321b2ad3e287f93dfda03d3068b075f947e5ae75c5eb866acac7",
+        "upper_seed_resolution.graph-proof.json": "030b8756a9dd90bbcc8a3e3285a30102bd0352eb0bb956f117fab8de89664728",
+        "upper_seed_resolution/slot-release-ready.json": "d14a294cad82ca6d18b47c85bbde686601c04c3d0e039e4fa5c3698758f653b4",
+        "upper_seed_resolution/priorities.json": "e23c49b910bfe0a131fadcc1000f69f982b6c5ebd21d2bd91154dcf7adcb4262",
+        "upper_seed_resolution/census-before.json": "a22d9ab828509cc9e3a8eb971c73051118ecb578947d9ed83bf2e0d562c304c9"
+      },
+      "upper_lock_sha256": "b0e36a476a3b748edf9825f2fbc7b2e5341f07f92a1f14dfb2865b3adbe08663",
+      "whole_lock_edge_map_sha256": "236a1651405a06d61467f46a4cc15af39ff859ae1f5404445a7f73fbfa04dd8c",
+      "filtered_edge_map_sha256": "2e416ee8946162da736a2c70f8c735e45be7c47f3bc6b3ea020f96402358af41",
+      "macro_support_archive_manifest_pins": {
+        "0.2.126": [
+          "f3997c7839262f4ef12cf90b818d6340c18e80f263f1a94bf157d0ec4420380e",
+          "d082298cff86a201af404d9ff5f60d798518bcedf873df755989c9d7ec1e0d87",
+          "2.0"
+        ],
+        "0.2.130": [
+          "2ca4b54280e455bd831e33a6b8e734baf432fe63fbc35c42ac14ce67a043a53a",
+          "5651833507accf1c759fa0723265a47f89f963f06843bba7a743be09448570e2",
+          "3.0"
+        ]
+      }
+    }
   }
 }
