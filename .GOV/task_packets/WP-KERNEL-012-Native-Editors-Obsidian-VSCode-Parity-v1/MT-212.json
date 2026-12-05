@@ -41609,5 +41609,34 @@
       ]
     },
     "decision": "After the original manual proof releases its source/build window, apply the one reviewed fixture change: prepare the scoped outbox on the real private store before process-ledger initialization and pass that same outbox to the existing production service factory. Keep original mounted control, request, absence and teardown assertions. No repeat against the old executable; a changed-input link and runtime require separate admission."
+  },
+  "operator_chat_manual_exact_selector_recovery_20261205": {
+    "grant": "#/operator_chat_manual_owning_core_x64_v5",
+    "product_commit": "2a20baca5531460c6964c4d1b83b1d34ccb82bc3",
+    "workflow": "RUN > Open Operator Chat; Settings > Swarm > Open Swarm Board on launch is a saved preference. The workflow describes current startup behavior.",
+    "version": "2.0.34",
+    "selector": "operator_chat_launch_behaviors_have_manual_coverage",
+    "product_result": {
+      "passed": 1,
+      "failed": 0,
+      "filtered": 25,
+      "seconds": 0.2,
+      "cargo_exit": 0,
+      "artifacts": 837,
+      "fresh": 818,
+      "rebuilt": 19,
+      "target_arch": "AMD64 on Windows ARM64",
+      "test_image_sha256": "dd85ac6ce967bc04b3a0c059184be740425745a3960181c2d263a683a20c95c1"
+    },
+    "artifacts": "MT-212/operator-chat-manual-run-route-01/owning-core-05",
+    "evidence": {
+      "cargo/stdout.log": "7c884782d51302f47bda2a583b4fe73074f4f3fa95ad2983c647578e5e46d105",
+      "cargo/stderr.log": "1c0c26206fc3c8fc02d1a2db36e525327404df25f39557cf16f86de425c59569",
+      "cargo/drain-timeout-slot-retained.json": "37bf0c302b9249b2c6bea8a02c399063143846c10e7681e6a856eb547705c2f8",
+      "interrupted-administrative-inspection.json": "85d5fbd871c4f82ecbeed7511721b56ede21db4a740e94fdeede7c26a4a43522",
+      "interrupted-administrative-release.json": "dab2602ce12e072fe643cb9010f6028456001cfa04eb41cea26f1b36fcaf0916"
+    },
+    "runner": "Cargo exited normally. The desktop update interrupted final observation with one compiler child in the Job. Its exit cause and final Job counters are unknown. Two full later process inventories reconciled all current processes to independent prelaunch roots. A separate Windows call released only the verified original marker and empty slot.",
+    "disposition": "Independent evaluator reproduced the selector and build-output checks from the original output and PE. Reuse this product result. The interrupted run has no final supervision verdict. MT-212 and the full manual GUI row remain open."
   }
 }
