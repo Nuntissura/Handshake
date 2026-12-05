@@ -16753,6 +16753,12 @@ impl HandshakeApp {
     /// same document. Ordinary open/reopen and Retry always use this path.
     fn invalidate_rich_document_view_load(&mut self, pane_id: &str, document_id: &str) {
         self.pending_note_references.remove(&(pane_id.to_owned(), document_id.to_owned()));
+        let store = &self.editor_mounts.rich_documents;
+        if store.is_view_ready(document_id, pane_id) {
+            let view = store.state_for_view(Some(document_id), pane_id);
+            let mut view = view.lock().unwrap_or_else(|error| error.into_inner());
+            view.draft_reopen_context = view.document_owner().current_context().ok();
+        }
         self.rich_doc_load_generation = self.rich_doc_load_generation.wrapping_add(1);
         self.rich_doc_loads
             .remove(&(pane_id.to_owned(), document_id.to_owned()));
@@ -17263,11 +17269,20 @@ impl HandshakeApp {
                     crate::rich_editor::document_model::doc_json::to_content_json_value(gate.document());
                 Ok::<_, crate::rich_editor::document_owner::DocumentOwnerError>((
                     gate.known_server_version(), canonical_content, draft_load, resolver_seed,
+                    state.draft_reopen_context.take(),
                 ))
             },
         ).map_err(|error| error.to_string())?;
         let Some(installed) = installed else { return Ok(false) };
-        let (doc_version, canonical_content, draft_load, resolver_seed) = installed;
+        let (doc_version, canonical_content, draft_load, resolver_seed, reopen_context) = installed;
+        if let Some(expected) = reopen_context {
+            if let Some(canonical) = self.editor_mounts.rich_documents.canonical_state_for_document(&document_id) {
+                let mut state = canonical.lock().unwrap_or_else(|error| error.into_inner());
+                if let Some(draft) = state.draft.as_mut() {
+                    draft.queue_reopen_check(expected, doc.doc_version);
+                }
+            }
+        }
         if let Some(attempt) = draft_load {
             crate::rich_editor::save::draft_manager::DraftManager::launch_mount_load(attempt);
         }

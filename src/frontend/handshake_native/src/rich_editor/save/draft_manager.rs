@@ -367,6 +367,7 @@ pub struct DraftManager {
     load_cell: DraftLoadCell,
     next_load_request: u64,
     pending_load: Option<DraftLoadAdmission>,
+    queued_reopen: Option<(EditorSaveContext, u64)>,
     owner_binding: Option<(DocumentIdentity, EditorSaveContext)>,
     /// TEST SEAM: the last upsert the manager dispatched (so a headless test asserts the exact
     /// `base_content_sha256` matches the canonical hash without a live backend).
@@ -396,6 +397,7 @@ impl DraftManager {
             load_cell: Arc::new(Mutex::new(None)),
             next_load_request: 0,
             pending_load: None,
+            queued_reopen: None,
             owner_binding: None,
             last_upsert: None,
         }
@@ -478,6 +480,63 @@ impl DraftManager {
         })
     }
 
+    pub(crate) fn queue_reopen_check(&mut self, context: EditorSaveContext, version: u64) {
+        self.queued_reopen = Some((context, version));
+    }
+
+    /// Only an outstanding recovery read follows the operator's accepted server document.
+    pub(crate) fn recheck_after_keep_server(&mut self, content: &JsonValue, gate: &DocumentSaveGate<'_>) {
+        if (self.queued_reopen.is_none() && self.pending_load.is_none()) || !self.owner_matches(gate) {
+            return;
+        }
+        let Some(current) = gate.current_context() else { return };
+        let version = gate.known_server_version();
+        let hash = canonical_content_sha256(content);
+        if (self.base_doc_version != version || self.base_content_sha256 != hash)
+            && matches!(self.state, DraftState::Available { .. })
+        {
+            self.state = DraftState::None;
+        }
+        self.base_doc_version = version;
+        self.base_content_sha256 = hash;
+        self.dirty_since = None;
+        self.recovery_loaded = false;
+        // A DELETE admitted against the old base cannot establish recovery for this one.
+        let mut writes = self.writes.lock().unwrap_or_else(|error| error.into_inner());
+        writes.confirmed_clear = false;
+        writes.latest = None;
+        drop(writes);
+        self.queue_reopen_check(current, self.base_doc_version);
+    }
+
+    /// The caller drains canonical saves first. An unresolved save holds both a fresh GET and
+    /// any reply that arrived after the save started.
+    pub(crate) fn poll_recovery(
+        &mut self,
+        gate: &mut DocumentSaveGate<'_>,
+        save: Option<&super::save_manager::SaveManager>,
+    ) -> (Option<AdmittedDraftLoad>, bool) {
+        if save.is_some_and(|save| save.is_saving() || save.has_conflict() || save.requires_recovery()) {
+            return (None, false);
+        }
+        let attempt = self.queued_reopen.and_then(|(expected, version)| {
+            let writes = self.writes.lock().unwrap_or_else(|error| error.into_inner());
+            if !writes.pending.is_empty() {
+                return None;
+            }
+            let unresolved = writes.unresolved;
+            drop(writes);
+            self.queued_reopen = None;
+            if unresolved || gate.current_context() != Some(expected) || gate.known_server_version() != version
+                || matches!(self.state, DraftState::Available { .. })
+            {
+                return None;
+            }
+            self.prepare_check_on_mount(gate)
+        });
+        (attempt, self.drain_load(gate))
+    }
+
     pub fn launch_mount_load(attempt: AdmittedDraftLoad) {
         if let Some(rt) = attempt.runtime {
             rt.spawn(async move {
@@ -497,18 +556,24 @@ impl DraftManager {
         let Some(delivered) = self.load_cell.lock().ok().and_then(|mut s| s.take()) else {
             return false;
         };
-        if !self.owner_matches(gate)
-            || self.pending_load.as_ref() != Some(&delivered.admission)
-            || gate.current_context() != Some(delivered.admission.context)
+        if !self.owner_matches(gate) || self.pending_load.as_ref() != Some(&delivered.admission)
             || gate.document_identity().as_ref() != Some(&delivered.admission.identity)
-            || gate.known_server_version() > delivered.admission.base_doc_version
-            || self.dirty_since.is_some()
-            || gate.is_dirty()
         {
             return false;
         }
         self.pending_load = None;
-        self.recovery_loaded = delivered.result.is_ok();
+        if gate.current_context() != Some(delivered.admission.context)
+            || gate.known_server_version() > delivered.admission.base_doc_version
+            || self.dirty_since.is_some()
+            || gate.is_dirty()
+        {
+            if matches!(self.state, DraftState::Checking) {
+                self.state = DraftState::None;
+            }
+            return false;
+        }
+        self.recovery_loaded = delivered.result.as_ref()
+            .is_ok_and(|load| load.current_doc_version == delivered.admission.base_doc_version);
         match delivered.result {
             Ok(load) => match load.draft {
                 Some(draft)
@@ -624,6 +689,7 @@ impl DraftManager {
         self.dirty_since = None;
         self.state = DraftState::None;
         self.pending_load = None;
+        self.queued_reopen = None;
         Some(self.cleanup_action())
     }
 
@@ -685,7 +751,7 @@ impl DraftManager {
     /// Final owner release requires actual completed writes, not just a hidden recovery banner.
     pub fn release_ready(&self) -> bool {
         let writes = self.writes.lock().unwrap_or_else(|error| error.into_inner());
-        self.pending_load.is_none() && self.dirty_since.is_none()
+        self.queued_reopen.is_none() && self.pending_load.is_none() && self.dirty_since.is_none()
             && matches!(&self.state, DraftState::None | DraftState::Discarded)
             && (self.recovery_loaded || writes.confirmed_clear)
             && writes.pending.is_empty() && !writes.unresolved
@@ -766,6 +832,138 @@ mod tests {
         let owner = crate::rich_editor::document_owner::DocumentEditOwner::new(document);
         owner.bind_context("workspace-test", "DOC-1", "http://test", None, None).unwrap();
         owner
+    }
+
+    fn reopen_managers() -> (
+        crate::rich_editor::document_owner::DocumentEditOwner,
+        super::super::save_manager::SaveManager,
+        DraftManager,
+    ) {
+        use super::super::save_manager::{ReqwestSaveBackend, SaveManager};
+        let owner = owner(&base_content());
+        let mut save = SaveManager::new(Arc::new(ReqwestSaveBackend::new("http://test")), None, "DOC-1", 3);
+        let mut draft = mgr();
+        owner.with_save_gate(|gate| {
+            let context = gate.current_context().unwrap();
+            gate.observe_server_version(context, 3).unwrap();
+            assert!(save.bind_owner(gate) && draft.bind_owner(gate));
+            assert!(!gate.is_dirty());
+        });
+        (owner, save, draft)
+    }
+
+    #[test]
+    fn draft_reopen_waits_for_a_clean_save_before_launch() {
+        use super::super::save_manager::SaveError;
+        let (owner, mut save, mut draft) = reopen_managers();
+        let snapshot = owner.save_snapshot().unwrap();
+        owner.with_save_gate(|gate| {
+            assert!(save.request_save(snapshot, gate).is_some());
+            assert!(!gate.is_dirty() && save.is_saving());
+            draft.queue_reopen_check(gate.current_context().unwrap(), 3);
+            assert!(draft.poll_recovery(gate, Some(&save)).0.is_none());
+            save.deliver_for_test(Err(SaveError::SchemaRejected("rejected".into())));
+            assert!(save.drain(gate).outcome.is_some());
+            assert!(draft.poll_recovery(gate, Some(&save)).0.is_some());
+        });
+    }
+
+    #[test]
+    fn draft_reopen_holds_a_precommit_reply_until_clean_save_settles() {
+        use super::super::save_manager::SaveOutcome;
+        let (owner, mut save, mut draft) = reopen_managers();
+        let snapshot = owner.save_snapshot().unwrap();
+        owner.with_save_gate(|gate| {
+            draft.queue_reopen_check(gate.current_context().unwrap(), 3);
+            let load = draft.poll_recovery(gate, Some(&save)).0.unwrap();
+            assert!(save.request_save(snapshot, gate).is_some());
+            *load.cell.lock().unwrap() = Some(DraftLoadDelivery {
+                admission: load.admission,
+                result: Ok(serde_json::from_value(json!({
+                    "current_doc_version": 3,
+                    "draft": {"base_doc_version": 3, "base_content_sha256": "base",
+                        "draft_content_sha256": "draft", "content_json": base_content()}
+                })).unwrap()),
+            });
+            assert!(!draft.poll_recovery(gate, Some(&save)).1);
+            assert!(load.cell.lock().unwrap().is_some() && !draft.banner_visible());
+            save.deliver_for_test(Ok(serde_json::from_value(json!({
+                "document": {"rich_document_id": "DOC-1", "doc_version": 4},
+                "backlinks_persisted": 0
+            })).unwrap()));
+            let Some(SaveOutcome::Saved { saved_snapshot, doc_version, .. }) = save.drain(gate).outcome
+                else { panic!("expected successful save") };
+            assert!(draft.prepare_clear_after_save(&saved_snapshot, doc_version, gate).is_some());
+            assert!(!draft.poll_recovery(gate, Some(&save)).1);
+            assert!(!draft.banner_visible());
+        });
+    }
+
+    #[test]
+    fn draft_reopen_keep_server_retires_old_reply_and_checks_the_accepted_base() {
+        use super::super::save_manager::{SaveError, SaveOutcome};
+        let (owner, mut save, mut draft) = reopen_managers();
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        draft.runtime = Some(runtime.handle().clone());
+        let snapshot = owner.save_snapshot().unwrap();
+        let old = owner.with_save_gate(|gate| {
+            draft.queue_reopen_check(gate.current_context().unwrap(), 3);
+            let old = draft.poll_recovery(gate, Some(&save)).0.unwrap();
+            assert!(matches!(draft.state, DraftState::Checking));
+            assert!(save.request_save(snapshot, gate).is_some());
+            old
+        });
+        let local = serde_json::json!({"type":"doc","content":[{"type":"paragraph",
+            "content":[{"type":"text","text":"local edit before the conflict reply"}]}]});
+        owner.edit(owner.current_context().unwrap(), |doc, _| {
+            *doc = crate::rich_editor::document_model::doc_json::from_json_value(&local).unwrap();
+            Ok::<_, ()>(())
+        }).unwrap();
+        draft.mark_dirty(Instant::now());
+        owner.with_save_gate(|gate| {
+            assert!(gate.is_dirty());
+            let server = serde_json::from_value(json!({
+                "rich_document_id": "DOC-1", "doc_version": 4, "content_json": base_content()
+            })).unwrap();
+            save.deliver_for_test(Err(SaveError::VersionConflict(Box::new(server))));
+            assert!(matches!(save.drain(gate).outcome, Some(SaveOutcome::Conflict { .. })));
+            let stale = || DraftLoadDelivery {
+                admission: old.admission.clone(),
+                result: Ok(serde_json::from_value(json!({
+                    "current_doc_version": 3,
+                    "draft": {"base_doc_version": 3, "draft_content_json": base_content()}
+                })).unwrap()),
+            };
+            *old.cell.lock().unwrap() = Some(stale());
+            assert!(!draft.poll_recovery(gate, Some(&save)).1);
+            let accepted = save.keep_server(gate).unwrap();
+            draft.recheck_after_keep_server(&accepted, gate);
+            assert!(!gate.is_dirty());
+            assert!(!draft.maybe_upsert(accepted, Instant::now() + DRAFT_DEBOUNCE, false));
+            assert!(!draft.drain_load(gate));
+            assert!(draft.pending_load.is_none() && matches!(draft.state, DraftState::None));
+            assert!(!draft.release_ready());
+
+            let fresh = draft.poll_recovery(gate, Some(&save)).0.unwrap();
+            assert_eq!(fresh.admission.base_doc_version, 4);
+            *old.cell.lock().unwrap() = Some(stale());
+            assert!(!draft.poll_recovery(gate, Some(&save)).1);
+            assert!(draft.pending_load.as_ref() == Some(&fresh.admission));
+            *fresh.cell.lock().unwrap() = Some(DraftLoadDelivery {
+                admission: fresh.admission,
+                result: Ok(RichDocumentDraftLoad { current_doc_version: 3, draft: None }),
+            });
+            assert!(!draft.poll_recovery(gate, Some(&save)).1);
+            assert!(!draft.release_ready(), "a v3 envelope cannot prove recovery for v4");
+            draft.queue_reopen_check(gate.current_context().unwrap(), 4);
+            let current = draft.poll_recovery(gate, Some(&save)).0.unwrap();
+            *current.cell.lock().unwrap() = Some(DraftLoadDelivery {
+                admission: current.admission,
+                result: Ok(RichDocumentDraftLoad { current_doc_version: 4, draft: None }),
+            });
+            assert!(!draft.poll_recovery(gate, Some(&save)).1);
+            assert!(!draft.banner_visible() && draft.release_ready());
+        });
     }
 
     #[test]

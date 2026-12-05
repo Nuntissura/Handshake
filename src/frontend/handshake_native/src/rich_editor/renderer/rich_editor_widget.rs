@@ -260,6 +260,8 @@ pub struct RichEditorState {
     /// draft state machine (load on mount, 5s debounced upsert, clear on save/discard) + the recovery
     /// banner state.
     pub draft: Option<crate::rich_editor::save::draft_manager::DraftManager>,
+    /// An explicit reopen of this ready view requests draft recovery after its document GET.
+    pub(crate) draft_reopen_context: Option<crate::rich_editor::document_owner::EditorSaveContext>,
     /// MT-020 export format-picker popup open flag (the operator clicked "Export…"). Owned HERE so the
     /// popup persists across frames until a format is chosen or it is dismissed.
     pub export_picker_open: bool,
@@ -610,6 +612,7 @@ impl RichEditorState {
             find_replace: None,
             save: None,
             draft: None,
+            draft_reopen_context: None,
             export_picker_open: false,
             deferred_shared_save_request: false,
             pending_file_save: None,
@@ -3300,6 +3303,7 @@ impl RichEditorWidget {
         // Drain a completed save result.
         let owner = state.document_owner();
         let mut next_attempt = None;
+        let mut reopen_load = None;
         let mut draft_cleanup = None;
         let mut saved_events = Vec::new();
         let mut backlinks_invalidation = None;
@@ -3418,13 +3422,15 @@ impl RichEditorWidget {
         if let Some(save) = state.save.as_mut() {
             if save.drain_recovery(gate).is_some() { applied = true; }
         }
-        // Drain a completed draft-load result (recovery banner offer).
         if let Some(draft) = state.draft.as_mut() {
-            if draft.drain_load(gate) {
-                applied = true;
-            }
+            let (attempt, offered) = draft.poll_recovery(gate, state.save.as_ref());
+            reopen_load = attempt;
+            applied |= offered;
         }
         });
+        if let Some(attempt) = reopen_load {
+            crate::rich_editor::save::draft_manager::DraftManager::launch_mount_load(attempt);
+        }
         if let Some(attempt) = next_attempt {
             crate::rich_editor::save::save_manager::SaveManager::launch_admitted(attempt);
         }
@@ -3528,7 +3534,10 @@ impl RichEditorWidget {
                 },
                 ConflictOutcome::CancelKeepYours => save.cancel_keep_yours(gate),
                 ConflictOutcome::KeepServer => {
-                    if save.keep_server(gate).is_some() {
+                    if let Some(content) = save.keep_server(gate) {
+                        if let Some(draft) = state.draft.as_mut() {
+                            draft.recheck_after_keep_server(&content, gate);
+                        }
                         state.selection = Selection::caret(DocPosition::new(vec![0, 0], 0));
                         if state.pending_stage_embed_save.take().is_some() {
                             state.pending_stage_embed_completion = Some(StageEmbedSaveCompletion::Failed(
