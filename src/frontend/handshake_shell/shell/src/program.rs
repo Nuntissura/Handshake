@@ -62,8 +62,11 @@
 //! ([`crate::MISSING`]). The UI layer's requests to detach and close are not published; [`ProgramConfig::plan`] stands in.
 
 use std::cell::{Cell, RefCell};
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, VecDeque};
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -80,10 +83,10 @@ use handshake_shell_window::{
     CommandSource, Control, DispatchedWake, Event, LogicalSize, LoopConfig, LoopError, Placement,
     RunReport, WakeLane, WindowClass, WindowCommand, WindowEvent, WindowKey, WindowSpec,
 };
-use handshake_vulkan_renderer::{ModuleId, NullDiagnostics, PolicyRevision, QuotaPolicy};
+use handshake_vulkan_renderer::{ModuleId, OwnerDiagnostics, OwnerEvent, PolicyRevision, QuotaPolicy};
 
 use crate::authority::DeviceAuthority;
-use crate::heartbeat::ShellHeartbeat;
+use crate::heartbeat::{DeviceLossRing, RingHeartbeat, ShellHeartbeat};
 use crate::outcome::{conclude, may_acknowledge, shutdown_settled, ExitKind};
 use crate::shutdown::{ShutdownWatcher, WatcherAck};
 use crate::unavailable::{unavailable_after, UnavailableState};
@@ -97,6 +100,7 @@ const SHELL_FRAME_NAME: &str = "Handshake shell";
 const NOTICE: u64 = 1;
 /// A wake of the tick lane: look at the end the caller asked for.
 const TICK: u64 = 2;
+const DEVICE_LOSS_BATCH: u64 = 16;
 /// How often the end the caller asked for is looked at. Armed only when one was asked for.
 const TICK_EVERY: Duration = Duration::from_millis(100);
 
@@ -317,9 +321,10 @@ pub fn run_program(
     let launched_by_operator = config.launched_by_operator && config.class == WindowClass::Operator;
     let present = PresentConfig::new(policy_of(&authority), MODULE);
     let app = Rc::new(ProgramApp::new(config, watcher));
-    let host = match PresentHost::open(present, Arc::new(NullDiagnostics), app.clone()) {
+    let host = match PresentHost::open(present, app.owner_diagnostics.clone(), app.clone()) {
         Ok(host) => host,
         Err(reason) => {
+            app.record_device_losses(true);
             return ProgramOutcome {
                 unavailable: Some(UnavailableState::at_start(reason)),
                 ..ProgramOutcome::without_loop(ExitKind::DeviceUnavailable, Some(reason.key()))
@@ -331,6 +336,8 @@ pub fn run_program(
         ..LoopConfig::default()
     };
     let run = handshake_shell_window::run(loop_config, host.clone());
+    // A loop startup error may bypass LoopEnding.
+    app.record_device_losses(true);
     app.outcome(run, host.report())
 }
 
@@ -357,14 +364,31 @@ struct Counts {
     claims_peak: u64,
 }
 
+#[derive(Default)]
+struct DeviceLossNotifications(AtomicU64);
+
+impl OwnerDiagnostics for DeviceLossNotifications {
+    fn record(&self, event: OwnerEvent) {
+        if matches!(event, OwnerEvent::VulkanDeviceLost { .. }) {
+            // One notification per strictly increasing generation of this program's sole GPU owner.
+            self.0.fetch_add(1, Ordering::Release);
+        }
+    }
+}
+
 struct ProgramApp {
     config: Config,
     origin: Instant,
     watcher: Box<dyn ShutdownWatcher>,
     ring: RefCell<Option<DiagRingWriterV2>>,
-    shutdown_recorder: TypedRecorder,
-    heartbeat: RefCell<Option<ShellHeartbeat<Option<DiagRingWriterV2>>>>,
+    recorder: TypedRecorder,
+    owner_diagnostics: Arc<DeviceLossNotifications>,
+    device_loss_ring: RefCell<Option<DeviceLossRing>>,
+    device_loss_notice_requested: Cell<bool>,
+    recorded_device_losses: Cell<Option<u64>>,
+    heartbeat: RefCell<Option<ShellHeartbeat<RingHeartbeat>>>,
     access: RefCell<Accessibility>,
+    access_ready: Arc<AtomicBool>,
     input: RefCell<InputTracker>,
     notice: RefCell<Option<WakeLane>>,
     tick: RefCell<Option<WakeLane>>,
@@ -412,6 +436,7 @@ impl ProgramApp {
             end_after,
             plan,
         } = config;
+        let origin = Instant::now();
         Self {
             config: Config {
                 title,
@@ -421,12 +446,17 @@ impl ProgramApp {
                 placement,
                 end_after,
             },
-            origin: Instant::now(),
+            origin,
             watcher,
             ring: RefCell::new(ring),
-            shutdown_recorder: TypedRecorder::default(),
+            recorder: TypedRecorder::default(),
+            owner_diagnostics: Arc::new(DeviceLossNotifications::default()),
+            device_loss_ring: RefCell::new(None),
+            device_loss_notice_requested: Cell::new(false),
+            recorded_device_losses: Cell::new(Some(0)),
             heartbeat: RefCell::new(None),
             access: RefCell::new(Accessibility::new()),
+            access_ready: Arc::new(AtomicBool::new(false)),
             input: RefCell::new(InputTracker::new()),
             notice: RefCell::new(None),
             tick: RefCell::new(None),
@@ -500,23 +530,26 @@ impl ProgramApp {
         let control = shell.control();
         self.started.set(Some(Instant::now()));
         // The heartbeat first: a watcher must see the loop from its first turn.
-        let ring = self.ring.borrow_mut().take();
-        match ShellHeartbeat::open(control, self.origin, ring) {
+        let (sink, device_loss_ring) = RingHeartbeat::new(self.ring.borrow_mut().take());
+        match ShellHeartbeat::open(control, self.origin, sink) {
             Ok(heartbeat) => match heartbeat.start() {
-                Ok(()) => *self.heartbeat.borrow_mut() = Some(heartbeat),
+                Ok(()) => {
+                    *self.heartbeat.borrow_mut() = Some(heartbeat);
+                    *self.device_loss_ring.borrow_mut() = Some(device_loss_ring);
+                }
                 Err(_) => {
-                    *self.ring.borrow_mut() = heartbeat.into_sink();
+                    *self.ring.borrow_mut() = heartbeat.into_sink().into_ring();
                     self.fail(shell, ExitKind::HeartbeatRefused, "heartbeat.start_refused");
                     return;
                 }
             },
             Err((refused, sink)) => {
-                *self.ring.borrow_mut() = sink;
+                *self.ring.borrow_mut() = sink.into_ring();
                 self.fail(shell, ExitKind::HeartbeatRefused, refused.code());
                 return;
             }
         }
-        // Accessibility notices: a tool queues a request from its own thread, and the loop takes it.
+        // The notice lane services independent accessibility requests and device-loss observations.
         let (notice, tick) = match (control.open_wake_lane(), control.open_wake_lane()) {
             (Ok(notice), Ok(tick)) => (notice, tick),
             (Err(refused), _) | (_, Err(refused)) => {
@@ -525,13 +558,58 @@ impl ProgramApp {
             }
         };
         let waker = notice.waker();
+        let access_ready = self.access_ready.clone();
         self.access.borrow_mut().set_notifier(move || {
+            access_ready.store(true, Ordering::Release);
             let _ = waker.wake(NOTICE);
         });
         *self.notice.borrow_mut() = Some(notice);
         *self.tick.borrow_mut() = Some(tick);
+        self.record_device_losses(false);
         self.arm_tick();
         self.open_root(shell);
+    }
+
+    fn request_device_loss_notice(&self) {
+        let Some(recorded) = self.recorded_device_losses.get() else {
+            return;
+        };
+        if self.device_loss_notice_requested.get() || recorded == self.owner_diagnostics.0.load(Ordering::Acquire) {
+            return;
+        }
+        if let Some(lane) = self.notice.borrow().as_ref() {
+            self.device_loss_notice_requested.set(lane.request(NOTICE, Duration::ZERO).is_ok());
+        }
+    }
+
+    fn record_device_losses(&self, close: bool) {
+        let Some(previous) = self.recorded_device_losses.get() else {
+            return;
+        };
+        let observed = self.owner_diagnostics.0.load(Ordering::Acquire);
+        self.recorded_device_losses.set((!close).then_some(observed));
+        if previous == observed {
+            return;
+        }
+        // Bound each drain, including teardown. Retain the newest ordinal so the batch shows any gap.
+        let prefix_end = previous.saturating_add(DEVICE_LOSS_BATCH - 1).min(observed);
+        let latest = (prefix_end < observed).then_some(observed);
+        let mut thread = DefaultHasher::new();
+        std::thread::current().id().hash(&mut thread);
+        let thread_id = thread.finish();
+        let mut recording = self.recorder.lock_recording();
+        for sequence in (previous + 1..=prefix_end).chain(latest) {
+            let nanos = u64::try_from(self.origin.elapsed().as_nanos()).unwrap_or(u64::MAX);
+            let event = DiagEvent::vulkan_device_lost(thread_id, sequence, nanos);
+            recording.append_ordinary(event);
+            if let Some(ring) = self.device_loss_ring.borrow().as_ref() {
+                ring.publish(event);
+            } else if let (Some(ring), Some(event)) =
+                (self.ring.borrow().as_ref(), DiagEventV2::ordinary(event))
+            {
+                let _ = ring.write(event);
+            }
+        }
     }
 
     fn open_root(&self, shell: &Shell<'_>) {
@@ -774,8 +852,10 @@ impl ProgramApp {
             ended.beats = counters.beats;
             ended.overdue_beats = counters.overdue_beats;
             ended.present_stalls = counters.present_stalls;
-            *self.ring.borrow_mut() = heartbeat.into_sink();
+            *self.ring.borrow_mut() = heartbeat.into_sink().into_ring();
         }
+        self.device_loss_ring.borrow_mut().take();
+        self.record_device_losses(true);
         let present = shell.report();
         let run = shell.control().report();
         let ledger = shell.owner().counters();
@@ -801,7 +881,7 @@ impl ProgramApp {
                 nanos,
             );
             {
-                let mut recording = self.shutdown_recorder.lock_recording();
+                let mut recording = self.recorder.lock_recording();
                 recording.append_ordinary(marker);
                 if let Some(ring) = self.ring.borrow().as_ref() {
                     ended.ring_marked = DiagEventV2::ordinary(marker).is_some_and(|event| ring.write(event));
@@ -836,7 +916,9 @@ impl ProgramApp {
             present_stalls: ended.present_stalls,
             settled: ended.settled,
             ring_marked: ended.ring_marked,
-            shutdown_event: self.shutdown_recorder.snapshot_last_n(1).pop(),
+            shutdown_event: self.recorder.snapshot_last_n(1).pop().filter(|event| {
+                event.event_code == DiagEventCode::Shutdown.as_u16()
+            }),
             watcher: ended.watcher,
             windows: self.book.borrow().counts(),
             windows_closed_early: self
@@ -915,6 +997,7 @@ impl ShellApp for ProgramApp {
     fn on_wake(&self, shell: &Shell<'_>, wake: &DispatchedWake<'_>) {
         if let Some(heartbeat) = self.heartbeat.borrow().as_ref() {
             if heartbeat.on_wake(wake).is_some() {
+                self.request_device_loss_notice();
                 return;
             }
         }
@@ -924,7 +1007,11 @@ impl ShellApp for ProgramApp {
                 .is_some_and(|lane| lane.id() == wake.lane())
         };
         if on_lane(&self.notice) && wake.value() == NOTICE {
-            self.take_access_requests(shell.control());
+            self.device_loss_notice_requested.set(false);
+            if self.access_ready.swap(false, Ordering::AcqRel) {
+                self.take_access_requests(shell.control());
+            }
+            self.record_device_losses(false);
         } else if on_lane(&self.tick) && wake.value() == TICK {
             self.tick(shell);
         }

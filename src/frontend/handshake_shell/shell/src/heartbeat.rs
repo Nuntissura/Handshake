@@ -46,15 +46,19 @@
 
 use std::cell::Cell;
 use std::marker::PhantomData;
+use std::rc::{Rc, Weak};
 use std::time::Instant;
 
+use handshake_diag_ring::ring::DiagRingWriterV2;
+use handshake_diag_ring::schema::DiagEventV2;
+use handshake_diag_ring::DiagEvent;
 use handshake_shell_surface::{PresentWatch, Shell};
 use handshake_shell_window::{
     Control, DispatchedWake, Event, LaneId, WakeLane, WakeRefused as LaneRefused, WindowEvent,
     WindowKey,
 };
 use ui_heartbeat::{
-    EventLoopWake, Heartbeat, HeartbeatCounters, HeartbeatSink, ProcessClock, StartRefused,
+    EventLoopWake, Heartbeat, HeartbeatCounters, HeartbeatSink, PortToken, ProcessClock, StartRefused,
     UiHeartbeat, WakeOutcome, WakeRefused, WakeTicket,
 };
 
@@ -142,6 +146,48 @@ impl EventLoopWake for LaneWake {
     /// Only a wake of this lane carries a ticket; any other lane's, whatever its value, carries none.
     fn dispatched_ticket(&self, wake: &DispatchedWake<'_>) -> Option<WakeTicket> {
         (wake.lane() == self.lane.id()).then(|| WakeTicket::from_raw(wake.value()))
+    }
+}
+
+/// The sole owner of the V2 writer while the heartbeat is live.
+pub(crate) struct RingHeartbeat(Rc<Option<DiagRingWriterV2>>);
+
+/// Loop-thread access for the exact typed device-loss event.
+pub(crate) struct DeviceLossRing(Weak<Option<DiagRingWriterV2>>);
+
+impl RingHeartbeat {
+    pub(crate) fn new(ring: Option<DiagRingWriterV2>) -> (Self, DeviceLossRing) {
+        let ring = Rc::new(ring);
+        let device_loss = DeviceLossRing(Rc::downgrade(&ring));
+        (Self(ring), device_loss)
+    }
+
+    pub(crate) fn into_ring(self) -> Option<DiagRingWriterV2> {
+        Rc::into_inner(self.0).expect("the heartbeat owns the only strong writer reference")
+    }
+}
+
+impl HeartbeatSink for RingHeartbeat {
+    fn publish(&self, beat: Heartbeat, token: &PortToken) {
+        self.0.as_ref().publish(beat, token);
+    }
+
+    fn record(&self, event: DiagEvent, token: &PortToken) {
+        self.0.as_ref().record(event, token);
+    }
+}
+
+impl DeviceLossRing {
+    pub(crate) fn publish(&self, event: DiagEvent) {
+        let expected = DiagEvent::vulkan_device_lost(event.thread_id, event.sequence_id, event.timestamp_nanos);
+        if event != expected {
+            return;
+        }
+        if let Some(owner) = self.0.upgrade() {
+            if let (Some(ring), Some(event)) = (owner.as_ref(), DiagEventV2::ordinary(event)) {
+                let _ = ring.write(event);
+            }
+        }
     }
 }
 
