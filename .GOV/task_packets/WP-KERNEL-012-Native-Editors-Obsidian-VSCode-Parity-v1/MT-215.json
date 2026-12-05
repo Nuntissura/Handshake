@@ -3176,5 +3176,40 @@
         ]
       }
     }
+  },
+  "palmistry_bounded_uuid_source_proof_and_publish_grant_20261205": {
+    "source": "1ba10a1d408a32f0cd792782e86fa434d37c708a",
+    "tree": "2d2558b1c98ff3b256c7adad7123adff75457ae6",
+    "parent": "15c029176bff0962a8d41e5e3a1862e08f155776",
+    "writer": "/root/vulkan_current",
+    "independent_reader": "/root/native_lock_final_review",
+    "scope": "Publish exactly this reviewed single-file source commit by normal fast-forward to feat/WP-KERNEL-012. Independently fetch the new tip and reread the actual launcher manifest; no composition changes are part of this source publication.",
+    "lower": "The original owner tree and integration target check passed with the unchanged 1.23.3 launcher-owner lock. The production shell and native locks retain UUID 1.23.3. Standalone watcher lock unchanged.",
+    "upper": "Actual locked metadata matched the earlier independently reconciled resolution (87 lock packages / 160 edges, 69 x64 packages / 121 resolved normal and build edges). Compiled with genuine launcher and a single UUID 1.24.1.",
+    "compile": {
+      "path": "MT-215/uuid-bounded-source-compile-03",
+      "sha256": "eeb6380c8bd20fc00d1d93558a83c4d0f5a7b1803eb98bf1ac1ca3ba8ec839ac",
+      "retirement": "1fb0e6f41741df0394f9498e711f695b59e4c10ee72bd693b43a5a59863d0983",
+      "job": [
+        11,
+        0,
+        0
+      ],
+      "pe_sha256": "206ace78f65d9fc16c8e5e6ab256f85bc0a3b32189bfbeb706cabe47d93c3496"
+    },
+    "replay": {
+      "path": "MT-215/uuid-bounded-upper-replay-01",
+      "sha256": "5e9179c38ebcd28ff0f3b6db78dd883b608563d9c36efe1f309d3644e441b941",
+      "retirement": "94c378310eea6123273760e7f95dae432bbbf14538e5d964c35eeb0cb425894e",
+      "job": [
+        2,
+        0,
+        0
+      ],
+      "case": "tests::bounded_uuid_endpoint_preserves_signed_launch_identity_without_spawn",
+      "passed": 1,
+      "filtered": 0
+    },
+    "limit": "This is the bounded source-stage compatibility proof on the x64 binary running on the ARM64 host. Future MT212 composition-only adoption and real Palmistry watcher acceptance remain distinct."
   }
 }
