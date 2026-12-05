@@ -6366,5 +6366,24 @@
     },
     "timing": "Prepare and review off-tree while the exact MT-212 compiler and current-snapshot evidence are active. Apply only after the backend frozen worktree inputs are released and rechecked.",
     "remaining": "Physical x64 Vulkan owner loss, internal_diagnostics recording, Palmistry retention and mounted freeze/crash need distinct exact proof. Source application is neither runtime admission nor MT acceptance."
+  },
+  "vulkan_device_loss_code13_source_applied_20261205": {
+    "status": "VULKAN_OWNER_LOSS_CODE13_SOURCE_APPLIED_COMPILER_PROOF_OPEN",
+    "basis": "#/vulkan_device_loss_code13_live_handover_20261205",
+    "writer": "/root/gui",
+    "product_base": "af80ca0c0040dde25433600d44f24415e3221b9c",
+    "patch_sha256": "209ab579364fc0de47e00113283c1fad7c411dc1190dd60260fdeeb16a85eed8",
+    "applied": {
+      "src/frontend/handshake_shell/shell/src/heartbeat.rs": {
+        "before": "a1065a0f8c9fa4a6ad440f3743c0e05de35480d3",
+        "after": "d078b729583dc1e08d745ddfb4c401134a3be5e5"
+      },
+      "src/frontend/handshake_shell/shell/src/program.rs": {
+        "before": "5e4ec968241e59b60503fdf43c88a36f64454c74",
+        "after": "89106ab1a3e75e471ef2e24862edf202617b0967"
+      }
+    },
+    "verification": "The writer reconstructed both normalized postimages from every reviewed patch hunk. A second reader checked the live postimages, exact reverse applicability, scoped Git diff and empty index.",
+    "remaining": "Focused x64 compilation, runtime transfer of the typed owner event to internal diagnostics and Palmistry retention. A separate production startup and physical x64 Vulkan proof remains required."
   }
 }
