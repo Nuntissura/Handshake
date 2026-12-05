@@ -77,7 +77,7 @@
       "immutable_revision": "cd2acf846766b3af8ab36b2538369c269047ea28",
       "source_proof_ref": "MT-189.json#/validation/proof_records (MT189-STANDALONE-SOURCE-PASS-V1-20261205)",
       "independent_remote_reread_ref": "MT-198.json#/kg10_five_notes_source_pins_20261205",
-      "host_pin_status": "EXACT_NATIVE_PAIR_ALLOCATED"
+      "host_pin_status": "EXACT_NATIVE_PAIR_PUBLISHED"
     },
     "module_maintenance": {
       "source_contract_ref": "MT-189.json#/execution/module_maintenance",
@@ -89,10 +89,10 @@
       "maintainer": "01a14c72-1989-7ed2-aedc-326199f80ed4"
     },
     "ownership": "No host writer lease transfers from this future adoption contract. Bind exact historical writer handbacks/current guards and prospective paths before source START. Physical Primary retains manifest/lock/shared exports/Git/compiler custody until exact new disposition.",
-    "source_write_authorized": true,
+    "source_write_authorized": false,
     "start": "MT189 source PASS_V1 and independent immutable reread verified. The exact two-file native adoption in #/native_six_notes_sole_primary_allocation_20261205 is assigned. Further historical integration actions retain their original scope and owners.",
     "tests_or_compiler_authorized": false,
-    "git_execution_authorized": true,
+    "git_execution_authorized": false,
     "review": "Direct independent Codecheck of actual adapter/diff/dependency resolution before expensive Cargo; original independent runtime/native acceptance remains.",
     "rollback": "Prior immutable host dependency revision plus matching adapter implementation as one coherent reviewed rollback; no branch reset/reseed or abandoned source history."
   },
@@ -274,5 +274,14 @@
       "slot": "Matching marker and empty directory released in separate Windows shell call after read-only identity check."
     },
     "host_acceptance": "Original MT050/052/175/186 requirements remain. This source publication grants no build/test execution."
+  },
+  "native_six_notes_source_publication_20261205": {
+    "commit": "09b6645b970a697e674dfd5760bbeda24c987f0d",
+    "tree": "f7f798f2b3bc3388a7e717aa6e47426b0e682c28",
+    "parent": "f78abbb4ba0662f5f9623be809663fd35e4dd7bf",
+    "readback": "Orchestrator fetched the feature branch independently after the Primary's normal push and compared the full changed path list and old/new Git blob IDs to the grant. Exactly the two granted files match.",
+    "source_review": "#/native_six_notes_reviewed_pair_publication_20261205",
+    "git_custody": "Scope completed. No ongoing product or Git grant to the transient native resolver.",
+    "behavior": "MT050, MT052, MT175 and MT186 original acceptance remains separately owned."
   }
 }
