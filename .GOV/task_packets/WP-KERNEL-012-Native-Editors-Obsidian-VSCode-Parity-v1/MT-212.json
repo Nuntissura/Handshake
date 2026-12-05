@@ -40071,5 +40071,33 @@
     "minimum_free_bytes": 53687091200,
     "target_guard_bytes": 209000000000,
     "separate_windows_inspect_and_cleanup": true
+  },
+  "locus_parser_original_ac007_x64_pass_20261205": {
+    "basis": [
+      "#/locus_parser_ac007_source_allocation_20261205",
+      "#/locus_parser_owner_exact_x64_component_admission_v1"
+    ],
+    "status": "ORIGINAL_AC007_COMPONENT_PASS",
+    "product": "f78abbb4ba0662f5f9623be809663fd35e4dd7bf",
+    "tree": "7a5ab26f7656c7b3b06bbb29f2ffd01df3f246c6",
+    "case": "ac007_reuses_mt032_normalizer_and_mt034_machinery_no_duplicates",
+    "observed": "The original case verified reuse of normalization, search, encode, the canonical compatibility parser, typed model/serialization, navigation and chip identity.",
+    "evidence": {
+      "path": "MT-212/locus-parser-reexport-01/run-01",
+      "passed": 1,
+      "filtered": 37,
+      "seconds": 0.06,
+      "x64_executable": "cdad1152a0596ad27fafb6796f2fef22d8fc23c59e47faa2e7982501f4204d8e",
+      "result_sha256": "4bdd4ab9f56b3d86e3a5c9bb23b5a98fd1ed0a7ccb82496bb960eed80ce0edfc",
+      "retirement_sha256": "55fbe38c418aeff6ccb80316de4e655c9d72c70d108e3e97e73fa39236a3c483",
+      "job": {
+        "total": 8,
+        "active": 0,
+        "terminated": 0
+      },
+      "separate_slot_cleanup": true
+    },
+    "reviewer": "/root/locus_review_eval",
+    "limits": "AC007 original component only. Original MT068 includes further runtime, auth and app movement. MT212 direct-Vulkan and full independent verdict pending."
   }
 }
