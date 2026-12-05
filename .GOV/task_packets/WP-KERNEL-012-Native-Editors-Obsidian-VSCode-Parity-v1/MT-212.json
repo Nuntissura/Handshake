@@ -40980,5 +40980,43 @@
     },
     "decision": "Apply the reviewed V2 as one local child of the mounted Cancel checkpoint. Correct the actual RUN action and saved-only Swarm Board preference, bump the corpus to 2.0.34 and extend the existing workflow-specific test. V1 overstated native startup behavior and remains superseded.",
     "proof": "Source reader reconciled the three pre/postimages and real Native controls. Publication and the original operator_chat_launch_behaviors_have_manual_coverage result remain pending. A future mounted link must explicitly bind the composed revision; dependency metadata can be reused only with identical manifests and locks. No Cargo or replay grant."
+  },
+  "operator_chat_manual_checkpoint_and_cargo_inspection_20261205": {
+    "basis": [
+      "#/operator_chat_manual_run_route_source_allocation_20261205",
+      "#/routing_mounted_cancel_metadata_and_local_checkpoint_20261205"
+    ],
+    "local_product": {
+      "commit": "2a20baca5531460c6964c4d1b83b1d34ccb82bc3",
+      "tree": "59c24e120aab501de4752ed529fc2daa8aa94178",
+      "parent": "b0cd81254cd66f6cd19bd0b91954390d4a390eb7",
+      "published_base": "8849075e139549654f1c15780a5f4ecda0376ded",
+      "manual_version": "2.0.34",
+      "guide": "operator-chat-launch",
+      "test": "operator_chat_launch_behaviors_have_manual_coverage"
+    },
+    "result": "Independent review verified RUN > Open Operator Chat and its stable action ID. The Swarm Board checkbox saves a preference the native app does not apply at startup. V1 overstated this behavior. The revised original workflow assertion rejects both the old guide and V1. Only the canonical guide, corpus version and existing test changed. The Rust test has not executed.",
+    "composed_runner": {
+      "path": "MT-212/operator-chat-routing-mounted-cancel-01/mounted-cancel-composed-v1.py",
+      "sha256": "e821adc3841181354cf34d8c290847fcbeaa1fdb5fc913eb9795d5495d5da7b2",
+      "basis": "Exact original two-commit ancestry and blobs, matching manifests and generated lock, original x64 metadata from both resolve and locked views. Replay requires the new linked PE, original focused test, both log streams, private store and natural Job retirement. No build or runtime admission."
+    },
+    "cargo": {
+      "target_bytes": 203537099119,
+      "link_guard": 209000000000,
+      "link_growth_allowance": 16511460212,
+      "headroom_gap": 11048559331,
+      "manual_core_guard": 205000000000,
+      "manifest": "MT-212/operator-chat-routing-mounted-cancel-01/mounted-cancel-x64-object-spool-inspection-01.json",
+      "manifest_sha256": "c062ccd90ce5b8cd11ffcf60461a1f34cd16b2b66080809720aab15ebd832d49",
+      "comparison": "MT-212/operator-chat-routing-mounted-cancel-01/mounted-cancel-object-archive-byte-comparison-01.json",
+      "comparison_sha256": "3a1535ca3e985a7a1ecc9d3fef7c579af3e97cb7ea1d5628a1e2aef13dd7f04f",
+      "compared_objects": 2728,
+      "compared_bytes": 15368630288,
+      "retained_archives": 13,
+      "mismatches": 0,
+      "cleanup_performed": false
+    },
+    "remaining": "Exact-list cleanup approval, current identity/use recheck, focused x64 link and mounted Cancel runtime, owning manual selector and independent publication. Direct-Vulkan drawing requires MT-213 PASS and the two explicitly held Studio source lanes."
   }
 }
