@@ -39506,5 +39506,41 @@
     "minimum_free_bytes": 53687091200,
     "target_guard_bytes": 209000000000,
     "separate_windows_inspect_and_cleanup": true
+  },
+  "menu_save_dispatch_two_x64_component_pass_20261205": {
+    "basis": [
+      "#/eval10_20261128/egui_failures",
+      "#/menu_save_dispatch_remediation_source_allocation_20261205",
+      "#/menu_save_dispatch_two_x64_component_admission_v1"
+    ],
+    "status": "ORIGINAL_MENU_AND_PALETTE_SAVE_COMPONENT_PASS",
+    "candidate": "098d920aa1623736637eae935647f967c38a95ce",
+    "tree": "33d00237c89a52db81bfd18e3deb3d6149c8fc3c",
+    "cases": {
+      "filtered": 39,
+      "passed": 2,
+      "selected": [
+        "file_save_dispatches_editor_save_path",
+        "palette_save_live_row_click_reaches_active_rich_save_manager"
+      ]
+    },
+    "observed": "Both controls start with no SaveManager and enter the real owner-bound Saving state after the UI action.",
+    "environment": "x64 component test executable on Windows ARM64; current-thread UI fixture observes the dispatch before the transport is driven.",
+    "evaluator": "/root/save_component_evaluator",
+    "evidence": {
+      "phase": "MT-212/navigation-menu-save-owner-fixture-01/run-01",
+      "result_sha256": "995850698082c4cfb2a13f39717b0bf76af6c7d3b13dbde04c0fb0e965d7d5e7",
+      "retirement_sha256": "4469d29127b2d596dbde069329e1bea45f4a95c86f1bf9c4733da13c5149baec",
+      "priorities_sha256": "86aa6cf40876cc5935a8b98eb95bfa577ce6a78a54c8696aa138f636c0203ce1",
+      "image_sha256": "d2e65e731cdab1a1a2a5377dfbeecf0b8487ba336f49d6815ed56b88119a0ab2",
+      "job": {
+        "active": 0,
+        "members": [],
+        "terminated": 0,
+        "total": 8
+      },
+      "separate_inspection_and_slot_release": true
+    },
+    "remaining": "MT-099 authenticated save/reopen is distinct. At round freeze the WP Validator handles the changed MT-069 input under CX-VAL-009. The third eval10 EDITORS menu case was filtered out."
   }
 }
