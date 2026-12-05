@@ -40018,5 +40018,58 @@
     "decision": "The prior eval failed because the static test expected a direct canonical parser export. The native host now reexports the same canonical asset's legacy_native adapter. Match the complete source line for that reexport and retain the original registry, typed parser, normalization, model serialization, search and navigation assertions.",
     "case": "ac007_reuses_mt032_normalizer_and_mt034_machinery_no_duplicates",
     "limits": "Apply only after the concurrent six-file shell change returns product custody. Current native preimages and pinned sources must match. MT068's broader original acceptance remains open and current Vulkan presentation awaits MT213."
+  },
+  "locus_parser_owner_exact_x64_component_admission_v1": {
+    "scope": "MT-212 eval10 / original MT-068 Locus AC-007 parser ownership",
+    "candidate": {
+      "head": "f78abbb4ba0662f5f9623be809663fd35e4dd7bf",
+      "tree": "7a5ab26f7656c7b3b06bbb29f2ffd01df3f246c6",
+      "parent": "f8899102b5bf6f2ea184c2d1e65bbeeb50039136",
+      "images": {
+        "src/frontend/handshake_native/tests/test_locus_interop.rs": "a458969f18733f277dece2d2e9901b84ac08967c"
+      },
+      "manifest": "cafa3e85e7d26b2866906c8393444cfb2880dcf556c6c36f1f36e6f87edd5667",
+      "lock": "581a3b1114ca7c147d23059ffe73ced91c3321f3fe8a36cdf67758363a0faa19",
+      "test_patch_sha256": "ac9a5f26c32ba9cd0a13194ee1e13954f6ec604b2a8c0ca3a251a41991ae186f"
+    },
+    "slot_owner": "mt212-locus-parser-reexport-01",
+    "launcher_sha256": "860ba19d7b1d27a5873c17772512d5658088ffebb976fcfab0f94792f55ebf82",
+    "profile_sha256": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+    "profile_overlay_sha256": "9c70f1d687b6cbaedf4e45d06d6799288e9536854466c515386966db10a5d654",
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "test",
+      "--locked",
+      "--offline",
+      "--manifest-path",
+      "src/frontend/handshake_native/Cargo.toml",
+      "-j",
+      "1",
+      "--test",
+      "test_locus_interop",
+      "--message-format=json",
+      "--",
+      "ac007_reuses_mt032_normalizer_and_mt034_machinery_no_duplicates",
+      "--exact",
+      "--test-threads=1"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012",
+    "target": "MT-174/kb-phase02/target",
+    "phase": "MT-212/locus-parser-reexport-01/run-01",
+    "normal_priority": {
+      "cpu_class": 32,
+      "memory_priority": 5,
+      "effective_io_priority": 2
+    },
+    "cargo_launches": 1,
+    "runtime_cases": 1,
+    "exact_cases": [
+      "ac007_reuses_mt032_normalizer_and_mt034_machinery_no_duplicates"
+    ],
+    "private_desktop": true,
+    "natural_retirement": true,
+    "minimum_free_bytes": 53687091200,
+    "target_guard_bytes": 209000000000,
+    "separate_windows_inspect_and_cleanup": true
   }
 }
