@@ -283,5 +283,109 @@
     "source_review": "#/native_six_notes_reviewed_pair_publication_20261205",
     "git_custody": "Scope completed. No ongoing product or Git grant to the transient native resolver.",
     "behavior": "MT050, MT052, MT175 and MT186 original acceptance remains separately owned."
+  },
+  "native_notes_format_exact_x64_host_admission_v1": {
+    "scope": "MT-190 native Notes adoption / format_document_single_undo",
+    "candidate": {
+      "accepted_revision": "09b6645b970a697e674dfd5760bbeda24c987f0d",
+      "images": {
+        "src/frontend/handshake_native/Cargo.toml": "7e7a618cf8a9a9a597bec0992fee697b989a0fc8",
+        "src/frontend/handshake_native/Cargo.lock": "ddad5972331bd5a7f49872f3b90ff9c051d08acf",
+        "src/frontend/handshake_native/tests/test_formatting.rs": "3595844534868632b5b795fbbea868b17b3b5652"
+      }
+    },
+    "successor_scope": "Published Rust source only, identical native pair and original test. Full executed product and governance tips checked before and after.",
+    "slot_owner": "mt190-native-notes-format-01",
+    "launcher_sha256": "17259238cca21414fbb067013f3621c3b2a287f60b9eaa46451e7fdbd8c0c8f6",
+    "shared_runner_sha256": "64833c6d34451ec63efaedfae015156d146e651af378846e0ed738183e24ad6f",
+    "profile_sha256": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+    "profile_overlay_sha256": "9c70f1d687b6cbaedf4e45d06d6799288e9536854466c515386966db10a5d654",
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "test",
+      "--locked",
+      "--offline",
+      "--manifest-path",
+      "src/frontend/handshake_native/Cargo.toml",
+      "-j",
+      "1",
+      "--test",
+      "test_formatting",
+      "--message-format=json",
+      "--",
+      "format_document_single_undo",
+      "--exact",
+      "--test-threads=1"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012",
+    "target": "MT-174/kb-phase02/target",
+    "phase": "MT-190/native-notes-host-checks-01/format-01",
+    "normal_priority": {
+      "cpu_class": 32,
+      "memory_priority": 5,
+      "effective_io_priority": 2
+    },
+    "cargo_launches": 1,
+    "runtime_cases": 1,
+    "exact_cases": [
+      "format_document_single_undo"
+    ],
+    "private_desktop": true,
+    "natural_retirement": true,
+    "minimum_free_bytes": 53687091200,
+    "target_guard_bytes": 209000000000,
+    "separate_windows_inspect_and_cleanup": true
+  },
+  "native_notes_navigation_exact_x64_host_admission_v1": {
+    "scope": "MT-190 native Notes adoption / f8_dispatch_moves_caret_to_next_diagnostic_and_wraps",
+    "candidate": {
+      "accepted_revision": "09b6645b970a697e674dfd5760bbeda24c987f0d",
+      "images": {
+        "src/frontend/handshake_native/Cargo.toml": "7e7a618cf8a9a9a597bec0992fee697b989a0fc8",
+        "src/frontend/handshake_native/Cargo.lock": "ddad5972331bd5a7f49872f3b90ff9c051d08acf",
+        "src/frontend/handshake_native/tests/test_navigation.rs": "1f5fa64dded1bff082f27df29292b0a9e1a889e3"
+      }
+    },
+    "successor_scope": "Published Rust source only, identical native pair and original test. Full executed product and governance tips checked before and after.",
+    "slot_owner": "mt190-native-notes-navigation-01",
+    "launcher_sha256": "17259238cca21414fbb067013f3621c3b2a287f60b9eaa46451e7fdbd8c0c8f6",
+    "shared_runner_sha256": "64833c6d34451ec63efaedfae015156d146e651af378846e0ed738183e24ad6f",
+    "profile_sha256": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+    "profile_overlay_sha256": "9c70f1d687b6cbaedf4e45d06d6799288e9536854466c515386966db10a5d654",
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "test",
+      "--locked",
+      "--offline",
+      "--manifest-path",
+      "src/frontend/handshake_native/Cargo.toml",
+      "-j",
+      "1",
+      "--test",
+      "test_navigation",
+      "--message-format=json",
+      "--",
+      "f8_dispatch_moves_caret_to_next_diagnostic_and_wraps",
+      "--exact",
+      "--test-threads=1"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012",
+    "target": "MT-174/kb-phase02/target",
+    "phase": "MT-190/native-notes-host-checks-01/navigation-01",
+    "normal_priority": {
+      "cpu_class": 32,
+      "memory_priority": 5,
+      "effective_io_priority": 2
+    },
+    "cargo_launches": 1,
+    "runtime_cases": 1,
+    "exact_cases": [
+      "f8_dispatch_moves_caret_to_next_diagnostic_and_wraps"
+    ],
+    "private_desktop": true,
+    "natural_retirement": true,
+    "minimum_free_bytes": 53687091200,
+    "target_guard_bytes": 209000000000,
+    "separate_windows_inspect_and_cleanup": true
   }
 }
