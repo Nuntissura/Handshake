@@ -387,5 +387,47 @@
     "minimum_free_bytes": 53687091200,
     "target_guard_bytes": 209000000000,
     "separate_windows_inspect_and_cleanup": true
+  },
+  "native_six_notes_x64_original_host_component_results_20261205": {
+    "product": "09b6645b970a697e674dfd5760bbeda24c987f0d",
+    "evaluator": "/root/native_lock_final_review",
+    "scope": "Two original native x64 integration test cases ran on this Windows ARM64 host, on the newly adopted six-package pair. Warm target MT-174/kb-phase02/target.",
+    "results": [
+      {
+        "owner": "MT-050",
+        "case": "format_document_single_undo",
+        "passed": 1,
+        "filtered": 14,
+        "seconds": 0.19,
+        "observation": "One LSP whole-document edit produced one undo entry. Undo restored the entire buffer and consumed the entry.",
+        "path": "MT-190/native-notes-host-checks-01/format-01",
+        "result_sha256": "b7c10235bd222a415a7303ef00c2460ed6f74219f1c2e14b7b4d00d7266b661b",
+        "retirement_sha256": "58f4406c704485f650675e4bb1ffb521a04b806a1234d73ae8be13b7d1600991",
+        "job": [
+          17,
+          0,
+          0
+        ]
+      },
+      {
+        "owner": "MT-052",
+        "case": "f8_dispatch_moves_caret_to_next_diagnostic_and_wraps",
+        "passed": 1,
+        "filtered": 6,
+        "seconds": 0.18,
+        "observation": "The editor panel advanced through diagnostic lines 5, 10 and 20, wrapped to 5 and retained back history.",
+        "path": "MT-190/native-notes-host-checks-01/navigation-01",
+        "result_sha256": "43b6643d13e3ad5ccdf8312ecf60edaef1a206223e427af209159e0ca80acdc8",
+        "retirement_sha256": "67e74151d0dcec009e53d285a11e8fbb44ff43c321879276e21e5cf017d9ed88",
+        "job": [
+          8,
+          0,
+          0
+        ]
+      }
+    ],
+    "qualified": true,
+    "retirement": "Both original processes and Jobs retired naturally. Matching marker and empty directory separately inspected and released for each.",
+    "remaining": "MT175/186, original acceptance outside these two cases, and physical x64 proof remain open."
   }
 }
