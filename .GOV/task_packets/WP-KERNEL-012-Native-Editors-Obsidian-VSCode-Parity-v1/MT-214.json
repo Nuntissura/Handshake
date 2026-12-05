@@ -6508,5 +6508,55 @@
       }
     },
     "remaining": "Prove the Vulkan owner callback through the mounted shell and standalone Palmistry. This check grants compile evidence only. MT-212 and physical x64 Vulkan acceptance remain pending."
+  },
+  "vulkan_device_loss_code13_shutdown_guard_exact_replay_admission_v1": {
+    "status": "MT214_CODE13_EXACT_SHUTDOWN_SOURCE_GUARD_ADMITTED",
+    "basis": [
+      "#/s7_typed_recorder_two_cpu_source_checks_pass_20261129",
+      "#/vulkan_device_loss_code13_x64_compiled_publication_20261205"
+    ],
+    "candidate": "b12d9560820d8783184e16745dabecb43889df60",
+    "historical_test_source": "7ada6589c4a7890d0792d16c1903b5a4350d0ac2",
+    "scope": "One CPU source guard reading current shell. No GPU or Palmistry runtime.",
+    "argv": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target\\debug\\deps\\source_scan-df6c5d7677770a0b.exe",
+      "the_watcher_is_asked_only_inside_the_settled_check_after_the_ring_marker",
+      "--exact",
+      "--test-threads=1"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_shell\\shell",
+    "pe_sha256": "88537dd19e869bd551aa2a7bb2574c6e757c819a1948785040994fe694b1792d",
+    "dependency_file_sha256": "cd8b9c293a7174573926bdb1422a287584811f8806be5e75deada0ad406e0492",
+    "read_inputs": {
+      "src/frontend/handshake_shell/shell/src/authority.rs": "768782a4a5d82e05652ea6fa187ffa33bbaf5c5ac587b7ed52d10f8efc0fe4a3",
+      "src/frontend/handshake_shell/shell/src/heartbeat.rs": "d70f9269d7b642cae1eb1687e2bf63e566bd19f20adb465ebef54ae1f97fbe29",
+      "src/frontend/handshake_shell/shell/src/lib.rs": "ccbc4f0e304d25c492901cbb0f4b5329e4f978d31f68ea807af987835f32e8fb",
+      "src/frontend/handshake_shell/shell/src/main.rs": "d5074d7c9198556624d265354d629d13660ad2a940d07b9ff4530f1e78262e1c",
+      "src/frontend/handshake_shell/shell/src/outcome.rs": "b26216fde75101f34b53d8147c48cbc7af0de809ce0b85fbb6980b3eb7145f14",
+      "src/frontend/handshake_shell/shell/src/palmistry.rs": "edfa2c881bbdc93a556717b1a538c1827763fbf3694f10a6e28a663f16d70abf",
+      "src/frontend/handshake_shell/shell/src/program.rs": "c3eef88d42a582a3a9e54bee4aa8a67f8f8c2343f6f9eab970b427239a716439",
+      "src/frontend/handshake_shell/shell/src/shutdown.rs": "9a27d640e1e1135e893dcb043daceeb23e92db6ffd0dc0d527a73fd1651e8b9d",
+      "src/frontend/handshake_shell/shell/src/unavailable.rs": "a633d70bab9b68ad9a4669282982a84771d8a9d927fc11c76f553c97885ad2e7",
+      "src/frontend/handshake_shell/shell/src/watches.rs": "850fae6a41e634723c9dc3397f3656e640a93be04bb4a5165bb6b5919330fa88",
+      "src/frontend/handshake_shell/shell/src/windows.rs": "4b08e27e8e1c6794083eefb3f2fc774d738b240c1a4807a1e40059ab4c575ff1",
+      "src/frontend/handshake_shell/shell/tests/source_scan.rs": "4e0d14f8b14efdff77918bcbf5465e2429975ad6cecdeb8ddd8cb3fb7dde7302",
+      "src/frontend/handshake_shell/shell/Cargo.toml": "4c07a5b0233ed7befaaed588959c786d03cd61a2602937d87d20ffd06ec631f2",
+      "src/frontend/handshake_shell/window/tests/source/mod.rs": "cded8d837f52c9f8a56bacb25e0eef60d7dbe8ac618cb4778c50bae6ccc2dbc5",
+      "src/frontend/handshake_host_ports/ui_heartbeat/tests/support/limits.rs": "ca03281eabed681097d07f1cc2bdb6978252a1da98f86f664f0f72e6e1b8d2a5"
+    },
+    "runtime_cases": 1,
+    "cargo_builds": 0,
+    "source_guard_cli_limit_bytes_per_stream": 65536,
+    "source_guard_uses_private_desktop": false,
+    "quiet": "CREATE_NO_WINDOW; CPU source-only selector",
+    "phase": "MT-214/gui-agent/code13-shutdown-guard-01/run-01",
+    "slot_owner": "mt214-code13-shutdown-guard-01",
+    "slot_release": "separate_windows_shell_calls",
+    "source": "c2d30bf1292b53e52e12f92e382cdad08012314f2ea0beb79da1a58ef2928395",
+    "job_api": {
+      "path": "MT-218/private-runtime-adapter-prep-20261129/run-private-native-nextest.py",
+      "sha256": "adf007794801a2e43323bdb7dfda7466dd6ac52d1c6cb80c453bde1afc7d19c4"
+    },
+    "native_custody_helper_sha256": "6fd735c5224861d28180f463b8ebdfbad55d41a7d9279da5198df0e97fa23fbc"
   }
 }
