@@ -40099,5 +40099,23 @@
     },
     "reviewer": "/root/locus_review_eval",
     "limits": "AC007 original component only. Original MT068 includes further runtime, auth and app movement. MT212 direct-Vulkan and full independent verdict pending."
+  },
+  "outline_single_mount_source_allocation_20261205": {
+    "basis": [
+      "#/eval10_20261128/egui_failures",
+      "#/picotask_plan/items/54",
+      "MT-056.json#/scope/acceptance_criteria"
+    ],
+    "base": "09b6645b970a697e674dfd5760bbeda24c987f0d",
+    "file": "src/frontend/handshake_native/src/app.rs",
+    "preimage": "19d39de08ce62b179dc7b347b015223c0a4dad42",
+    "postimage": "3aa158f4b974112197b9ac493573d142afa4c1c4",
+    "patch": "MT-212/outline-single-mount-01/outline-single-mount.patch",
+    "sha256": "0ff4d7947c985fd7705bd11b6b8912ecc65fc1afa9d530070e4a2ede6c9e7ac5",
+    "primary": "/root/native_notes_primary",
+    "checker": "/root/outline_original_eval",
+    "failure": "The original mounted case found two visible enabled TreeItems with the same outline.heading.{block_id}. The command registered a docked pane and also replaced the launching Notes pane with an Outline tab.",
+    "decision": "Use the stable registered rich.outline as the sole view created by this command. Preserve the launching Notes pane, bind heading activation to the correct document and pane, and retain collapsed headings on repeated opens. Preserve existing layout snapshots.",
+    "scope": "Apply the sole reviewed hunk on the stated parent, commit and normally publish the same one-file product delta. No change to tests, saved user layouts or the six-package dependency pair. One genuine original x64 mounted test will be separately admitted."
   }
 }
