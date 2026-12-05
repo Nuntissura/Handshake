@@ -7456,5 +7456,31 @@
     "slot_protocol_sha256": "e4bd98e561da787b5956632f149e6e97db9f7428886dae6149d6176a55ed56cc",
     "remaining_repetition": 3,
     "resource_floor_bytes": 53687091200
+  },
+  "pt4_remaining_repetition_quiet_probe_failure_20261205": {
+    "basis": [
+      "#/pt4_two_repetitions_reuse_20261205",
+      "#/pt4_compatible_hold_remaining_repetition_v3"
+    ],
+    "artifact": "MT-214/gui-agent/pt4-compatible-hold-02/runtime-02",
+    "result_sha256": "4874dc8052ba98d50d68fc347ca93ac146e8609e7ea1421fd1d2a49711cf364d",
+    "release_sha256": "83dfa9ae1381ef1a76e293c8a7ef9cb88944ce903f0589a6860161e9ba6c9b6a",
+    "observed": {
+      "stage": "r3-multiwindow-1-wake",
+      "cases_started": 0,
+      "vulkaninfo_started": 0,
+      "child": "WindowsPowerShell.exe",
+      "child_pid": 62232,
+      "exit": 0,
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "priority_errors": [],
+      "quiet_unknown_pid": 62232,
+      "quiet_sample": "2026-12-05T11:53:37.154358Z"
+    },
+    "decision": "The priority observer identified the original wake-probe process on its own handle. A separate quiet observer classified the same process as unknown during retirement. Its sample rejected the hold before the GPU check. Preserve this failure and the two earlier qualified repetitions. Reuse an original retained process identity in both observers, retaining all quiet, exit, identity, live-query and cleanup checks, before another narrowly admitted attempt."
   }
 }
