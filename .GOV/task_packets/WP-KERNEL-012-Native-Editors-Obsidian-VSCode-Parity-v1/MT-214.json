@@ -6337,5 +6337,34 @@
       "strict_read_only_applicability": "git apply --check --index --whitespace=error-all returned 0 on both named pinned paths. Earlier patch and receipt bytes are preserved."
     },
     "remaining": "The patch is off-tree and has not been applied, built or run. Code 13 live publication requires a responsive loop and completion of real AccessKit work when pending. The terminal snapshot is a consumer cutoff. Actual path handover, runtime admission, code-13 publication and Palmistry retention, mounted freeze/crash, quiet native retirement, affected HBR checks and physical native x64 proof remain open."
+  },
+  "vulkan_device_loss_code13_live_handover_20261205": {
+    "status": "VULKAN_DEVICE_LOSS_CODE13_TWO_FILE_HANDOVER_ADMITTED_AFTER_FROZEN_MT212_PROOF",
+    "basis": [
+      "#/vulkan_device_loss_prospective_source_scope_20261201",
+      "#/vulkan_device_loss_off_tree_static_review_20261201",
+      "MT-215.json#/waitfree_remediation_20261126",
+      "packet.json#/operator_adaptive_delivery_delegation_20261014/operator_absence_full_control_20261016",
+      "HBR-HOST-005",
+      "HBR-HOST-006"
+    ],
+    "operator_direction": "Continue the Vulkan work in parallel while MT-212 takes first call on the build disk.",
+    "candidate": {
+      "observed_product_commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+      "expected_source_preimages": {
+        "src/frontend/handshake_shell/shell/src/program.rs": "5e4ec968241e59b60503fdf43c88a36f64454c74",
+        "src/frontend/handshake_shell/shell/src/heartbeat.rs": "a1065a0f8c9fa4a6ad440f3743c0e05de35480d3"
+      },
+      "patch": "MT-197/ac197-8-owner-diagnostics-patch-20261201-03/owner-diagnostics-code13.patch",
+      "sha256": "209ab579364fc0de47e00113283c1fad7c411dc1190dd60260fdeeb16a85eed8"
+    },
+    "single_writer": "/root/gui",
+    "handover": "MT-214 shell paths only. MT-215 prior heartbeat contribution is preserved. Independent review found no active exact MT-215 file hold. Recheck both preimage blobs and absence of overlapping actor before applying.",
+    "independent_review": {
+      "reviewer": "/root/checker",
+      "result": "Strict applicability and static guarded custody accepted. One loop-owned ring, bounded coalescing, owner teardown then final code-13 snapshot before marker and signed acknowledgement."
+    },
+    "timing": "Prepare and review off-tree while the exact MT-212 compiler and current-snapshot evidence are active. Apply only after the backend frozen worktree inputs are released and rechecked.",
+    "remaining": "Physical x64 Vulkan owner loss, internal_diagnostics recording, Palmistry retention and mounted freeze/crash need distinct exact proof. Source application is neither runtime admission nor MT acceptance."
   }
 }
