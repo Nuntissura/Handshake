@@ -943,5 +943,87 @@
     },
     "remaining": "Other KG-10 assets remain open. The native host and five dependent Notes packages exchange the same TextBuffer type. A coordinated host adoption is needed. The standalone Notes find/replace package is an existing consumer of only the buffer and cursor APIs.",
     "studio": "KG-04 and KG-05 need the missing KG-01 UI package. packet.json#/operator_takeover_decisions_20261128/studio retains the two named Studio lanes. No host substitute or Studio release."
+  },
+  "kg10_five_notes_source_pins_20261205": {
+    "basis": [
+      "#/kg10_toolkit_free_text_published_20261205",
+      "MT-189.json#/notes_source_extension_20261018"
+    ],
+    "status": "PUBLISHED_COMPONENTS_INDEPENDENTLY_REREAD",
+    "origin": "https://github.com/Nuntissura/assets",
+    "branch": "codex/handpick",
+    "text_revision": "cd2acf846766b3af8ab36b2538369c269047ea28",
+    "text_default_features": false,
+    "packages": [
+      {
+        "package": "handshake_find_replace",
+        "revision": "cf676f2422aedcfef1e213f3a18118ad4f8c441a",
+        "tree": "1d9d0212ab8e35e18e7a0dc27697c0311b3b753f",
+        "tests_passed": 16,
+        "git_blobs": {
+          "Cargo.lock": "35c7158a505dbaff8ac7aef6634cc1c9d7e2d40a",
+          "Cargo.toml": "738d63938abffbe18a40e147487ed762dd45d081"
+        }
+      },
+      {
+        "package": "handshake_diff_merge",
+        "revision": "7e6c64c529575b69ea3f30bc5bab42a133e5ee66",
+        "tree": "d20d10aa16fca4a420abf42db82ce32000c63fc2",
+        "tests_passed": 13,
+        "git_blobs": {
+          "Cargo.lock": "7c284cd7b6177deb60393695c9f4303cd7bb48d8",
+          "Cargo.toml": "e3d499d0d86ff3f21f7f0571ff5963529fd5782a"
+        }
+      },
+      {
+        "package": "handshake_code_structure",
+        "revision": "a7938150463bf4d62e2830fb3c2fa08eb63a4875",
+        "tree": "a0fd70fd4d926807a7d8dd48e35bce921c2dc571",
+        "tests_passed": 38,
+        "git_blobs": {
+          "Cargo.lock": "f23150a1b6c4b9fbebe37da465fce410fae31c6b",
+          "Cargo.toml": "266370e1ea9807950ee2cae26460cac54162b45b"
+        }
+      },
+      {
+        "package": "handshake_rename",
+        "revision": "6992220ed3668b754baee488fb2d22500f2aa35d",
+        "tree": "46ea4f7b086fa0480fe79c30143fbf322b434f86",
+        "tests_passed": 6,
+        "git_blobs": {
+          "Cargo.lock": "49eef4b247ef62eac1dfc727280278503aeec1e2",
+          "Cargo.toml": "582cf66f00c6bf205c07efce5a8233bf9b0784dc"
+        }
+      },
+      {
+        "package": "handshake_gutter",
+        "revision": "3cf0d8f010bf2b3003f703342faf2dfac5006b22",
+        "tree": "685df84969039da72f3f22272533a58d91c46eea",
+        "tests_passed": 11,
+        "git_blobs": {
+          "Cargo.lock": "772c6f9776c842595d0d526c055db207235cedea",
+          "Cargo.toml": "5e5888ad1b0073d348fd4526b3ddfd63b88bdc75"
+        }
+      }
+    ],
+    "verification": "Each GitHub commit/tree and both manifest/lock Git blob identities were checked. Each manifest selects the same full text revision with default features disabled. Each lock resolves exactly one text package to that revision.",
+    "render": {
+      "original_test": "render_contract_gpu",
+      "passed": 1,
+      "adapter": "Microsoft Basic Render Driver / Dx12 / CPU",
+      "observations": [
+        "Original diagnostic tooltip",
+        "Fold click and breakpoint click as separate actions",
+        "Wrapped continuation has no markers or click outputs"
+      ],
+      "captures": {
+        "gutter-result.json": "3728f75479386f64ae5b8a381128e1320073b70118d121a4910d548ccac0e3a9",
+        "gutter-base.png": "3ee0d5fd6cedcd4537ce83d064cbd948d1ed4a69a4dfac1dc8da4aa7a308b849",
+        "gutter-hover.png": "07b33a840040c8eb40ae890e2452ace785b0e08cb02e9cbd9f0edaf682fa06c3",
+        "gutter-actions.png": "1efad512e32763424944c1816f139be09a3db1a62b412a8d4485a20b67d7e661"
+      },
+      "source_evidence": ".assets/.local/notes-text-identity-20261205-01/gutter/candidate-gpu-01"
+    },
+    "scope": "Original legacy Gutter rendering and source dependencies only. MT-189 verdict, MT-190 native adoption, Kumihimo view, physical x64 and MT-213 remain outstanding. Asset inventory has 208 unrelated parity findings."
   }
 }

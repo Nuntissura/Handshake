@@ -39615,5 +39615,38 @@
     "exact_cases": [
       "editors_menu_renders_node_id_98_and_dispatches_real_commands"
     ]
+  },
+  "editors_menu_pointer_exact_x64_red_20261205": {
+    "basis": [
+      "#/eval10_20261128",
+      "#/editors_menu_real_commands_exact_x64_replay_admission_v1"
+    ],
+    "status": "ORIGINAL_CASE_REPRODUCED",
+    "product": "098d920aa1623736637eae935647f967c38a95ce",
+    "case": "editors_menu_renders_node_id_98_and_dispatches_real_commands",
+    "actual": "Original fixed node ID assertion completed. After pointer click, the tree had menu-editors but no menu.editors.outline. The test stopped before exercising later dispatch assertions.",
+    "result": {
+      "exit": 101,
+      "passed": 0,
+      "failed": 1,
+      "filtered": 40,
+      "seconds": 0.4,
+      "cargo_launches": 0
+    },
+    "evidence": {
+      "path": "MT-212/editors-menu-real-commands-replay-01/replay",
+      "sha256": {
+        "result.json": "1e26bbc61676afe320052cc8b953816d4ab62b700818da059c46ee7384b867d4",
+        "slot-release-ready.json": "ad62afab546e5aab0c39d7abbf2718a71a6076e86886548ddbf3a02d8b38ed59",
+        "stdout.log": "cb55e7b11694683bb07c930972ceb2b597e4f51b9a6f7b793a75a7c876b5a9c5",
+        "stderr.log": "4d8dda44544712b7ca42563453aff66e39ec059d45817b76e7c71e576d7a1949"
+      }
+    },
+    "job": {
+      "total": 2,
+      "active": 0,
+      "terminated": 0,
+      "matching_slot_released_in_separate_shell_call": true
+    }
   }
 }
