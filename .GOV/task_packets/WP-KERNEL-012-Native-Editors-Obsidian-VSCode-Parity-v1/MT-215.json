@@ -1928,5 +1928,18 @@
       "Keep old shell and Native runtime verdicts on their exact original binaries until affected input requalification. MT-216 standalone and held watcher require path-pin comparison before reuse."
     ],
     "disposition": "Source design recorded only. No product mutation, Cargo launch, runtime admission, or MT status change from this record."
+  },
+  "palmistry_bounded_uuid_single_source_rebind_20261205": {
+    "basis": "#/s8_palmistry_uuid_bounded_standalone_source_decision_20261201",
+    "predecessor": "15c029176bff0962a8d41e5e3a1862e08f155776",
+    "writer": "/root/vulkan_current",
+    "independent_source_checker": "/root/native_lock_final_review",
+    "scope": "Once the original source writer's named assignment is confirmed inactive, rebind the single existing Palmistry launcher manifest pico to this GUI writer. Apply exactly the frozen patch and make one local single-path commit on the published feature branch predecessor. Keep this commit local for the original independently reviewed two-stage proof.",
+    "file": "src/frontend/handshake_host_ports/palmistry_launch/Cargo.toml",
+    "preimage": "1bebc712af9784d538af75d79f7d4d445882c77d",
+    "postimage": "3860630bdec46acdbc46b5360694941fa93d1686",
+    "patch_sha256": "9eede64b0670540c4abe63697916bd10b7ec3f1c256cf8ad9cd99d75084bdfcc",
+    "decision": "The standalone launcher accepts UUID 1.23.3 through 1.24.1 with the existing v4 feature. Production native, shell and owner locks still select 1.23.3. Preserve the independently published native six-source pair, the standalone watcher and composition locks.",
+    "limits": "New scoped compiler and replay admissions are required. No push until the original source proof and independent verdict pass. A later separate MT212 composition-only adoption is required."
   }
 }
