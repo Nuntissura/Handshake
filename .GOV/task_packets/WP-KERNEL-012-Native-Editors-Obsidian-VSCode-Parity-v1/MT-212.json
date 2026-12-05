@@ -41571,5 +41571,43 @@
       "link": "a707b952afe2417d39cc8d11fc54e6e1b1adc7fba8e32ac3667484a05d62206c",
       "replay": "d45753266c68b826fcad6a9a5907cb3e995c6de34ebaf558e504d1405d09b201"
     }
+  },
+  "routing_mounted_cancel_prepared_outbox_source_allocation_20261205": {
+    "basis": [
+      "#/operator_mt212_cache_and_kumihimo_two_lane_release_20261205 (packet.json)",
+      "#/mounted_cancel_composed_x64_link_v2",
+      "#/mounted_cancel_composed_x64_replay_v3"
+    ],
+    "cleanup": {
+      "manifest_sha256": "c062ccd90ce5b8cd11ffcf60461a1f34cd16b2b66080809720aab15ebd832d49",
+      "receipt": "MT-212/operator-chat-routing-mounted-cancel-01/mounted-cancel-object-archive-approved-removal-01.json",
+      "sha256": "7d8b5dbd1a35528f179343c01579e61550fe3b75a9de09d36ff0771da1af47a5",
+      "removed_files": 2728,
+      "removed_bytes": 15368630288,
+      "retained_archive_pairs": 13
+    },
+    "compiled": {
+      "source": "2a20baca5531460c6964c4d1b83b1d34ccb82bc3",
+      "image": "c66ec70533c2e935b174b94d6a6941a675019787c832a2844057e522e0074ef1",
+      "link_result": "cc4ec0dc9755a5e2e48f4d5fd6780b2bd1e145f7ab124146773173439545f8eb",
+      "original_job": "439 total, zero active or terminated at natural release"
+    },
+    "failed_run": {
+      "result": "cf51a168d71df495e0cb2ad47ff49040a3c3696b214c20283316f85a95e459b4",
+      "release": "d45753266c68b826fcad6a9a5907cb3e995c6de34ebaf558e504d1405d09b201",
+      "observed": "One case failed before UI dispatch. The routing execution table was missing, and the outbox writer did not report clean retirement. Scratch removed; original Job 2/0/0. Underlying writer error was not captured."
+    },
+    "candidate_parent": "2a20baca5531460c6964c4d1b83b1d34ccb82bc3",
+    "writer": "/root/native_notes_primary",
+    "independent_reader": "/root/build_drain_inspect",
+    "patch": "MT-212/operator-chat-routing-mounted-cancel-01/mounted-cancel-v6-prepared-outbox.patch",
+    "sha256": "089f61dfc59a6153fc7702e7dd3753cf24a12ff00859f0e6f3cfcbd2d4106fd9",
+    "paths": {
+      "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics/mounted_cancel.rs": [
+        "ce87edf4294de0641797cc47252b28afbee60f7d",
+        "a0e7801eb0f3f21f7e46f598e8f947d8a540b9fb"
+      ]
+    },
+    "decision": "After the original manual proof releases its source/build window, apply the one reviewed fixture change: prepare the scoped outbox on the real private store before process-ledger initialization and pass that same outbox to the existing production service factory. Keep original mounted control, request, absence and teardown assertions. No repeat against the old executable; a changed-input link and runtime require separate admission."
   }
 }
