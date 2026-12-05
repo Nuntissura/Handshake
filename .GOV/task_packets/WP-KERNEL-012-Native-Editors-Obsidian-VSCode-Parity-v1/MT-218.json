@@ -2484,5 +2484,75 @@
     "owner": "/root/vulkan_current acting as sole Primary writer for the four-file application window while /root/native_notes_primary prepares MT212 off-tree",
     "action": "After release of the original MT214 Vulkan replay, apply the inspected patch to its matching published parent and create one scoped, local product commit. Use the existing focused runner to describe the actual candidate, then bind independent review and its separate four-test admission. Publish the exact candidate only after focused proof and independent readback.",
     "coverage": "Standalone generation and load ownership. Host adoption and original Native replacement, reset and shutdown evidence remain open."
+  },
+  "s2_layout_load_ownership_exact_standalone_proof_v1": {
+    "scope": "MT-218 standalone layout-load ownership",
+    "candidate": {
+      "commit": "8849075e139549654f1c15780a5f4ecda0376ded",
+      "tree": "0677df3756e06c15e1d37539335bb3ff628dd0b4",
+      "published_parent": "1d2d2a74c7017a387005d2d5d74f114848c9b9bd",
+      "patch_sha256": "6fb7c7e4bc25224e03de75a1d7b3008688b0965b800da490287a08f600368681",
+      "review_sha256": "7a2f20cc552b202dbea3d7f995332299eace45c8cd06cc35403188ed8a939691",
+      "tools": {
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe": "ddfbad20b31b918d3439d070945ec59bbfe037a6ec0ab5b584459e69c8b37d1b",
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\rustc.exe": "cf79cfd77b0a144c56a0a6af6bf10bcdf095a73718cd4bf2b9d4fe2d2cbded55",
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\rustdoc.exe": "0c6ccda72363b77afc177b2c9a75ced422e3b88c0930ec1aab552e83a40e381e",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostARM64\\x64\\link.exe": "9ddb99a5b2f6739701585a1c3228315b3180093814fd54c9d2d7b82a55f2134e",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostARM64\\x64\\cl.exe": "71b5252c224dc8729b7db863dde63ecff9d873a430799c51a6e371adb9015fa8",
+        "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.26100.0\\arm64\\rc.exe": "49cb21bf37cbcb6b4212b002d31bbc5b33a50cee0dd2fdfb1b7b6814ee62b5f5"
+      },
+      "configuration": {
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_app_state\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_app_state\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config.toml": "198cab865667ecea51e405d2f86f56366529cd907c4839144dff166f4ca29faf",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config": null,
+        "C:\\Projects\\.cargo\\config.toml": null,
+        "C:\\Projects\\.cargo\\config": null,
+        "C:\\.cargo\\config.toml": null,
+        "C:\\.cargo\\config": null,
+        "C:\\hsk-wp012-cargo\\config.toml": null,
+        "C:\\hsk-wp012-cargo\\config": null
+      }
+    },
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_app_state",
+    "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target",
+    "argv_by_role": {
+      "cargo": [
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+        "test",
+        "--locked",
+        "--offline",
+        "-j",
+        "1",
+        "-p",
+        "handshake_app_state_layout",
+        "--lib",
+        "--message-format=json",
+        "--",
+        "--test-threads=1"
+      ]
+    },
+    "slot_owner": "mt218-s2-layout-ownership-01",
+    "cases": [
+      "tests::current_completion_clears_during_shutdown_without_publishing",
+      "tests::overlap_does_not_stamp_the_project_or_advance_generation",
+      "tests::retired_load_cannot_clear_or_publish_during_replacement",
+      "tests::zero_is_a_current_generation_after_wrap"
+    ],
+    "launcher_sha256": "e4bd98e561da787b5956632f149e6e97db9f7428886dae6149d6176a55ed56cc",
+    "custody_runner_sha256": "f803f3582dab2b089c81069f5b9e4c391bccdfe43a521edcb2554bb9c15ed30a",
+    "x64_build_profile_sha256": "f21146263420f910b177dcc1106977a9ea5f602fec8b0695fd222516f17de699",
+    "start_free_gib": 20,
+    "observe_floor_gib": 15,
+    "natural_retirement": true,
+    "separate_inspection_and_release": true
   }
 }
