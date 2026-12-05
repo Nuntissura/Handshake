@@ -2646,5 +2646,356 @@
     "selected_graph": "All 69 selected identities, 119 normal and two build edges retain their endpoints, names and cfgs. The additional comparison against phase01 rejected only two feature sets. Restored wasm-bindgen-macro-support 0.2.126 requests visit, visit-mut, full and extra-traits on syn 2.0 rather than the syn 3.0 used by 0.2.130. The other three features are already requested on syn 2 by tracing-attributes. Thus syn 2.0.118 gains visit only, and syn 3.0.6 loses precisely those four features.",
     "decision": "Keep phase02 as a qualified Cargo seed output with a failed supervising verifier. Independently validate that exact source-derived delta and original whole-lock map before accepting locked readback. Reuse its exact scratch and lock for only locked metadata and one x64 no-run link, then a separately admitted prebuilt test.",
     "operations": "Original Job 2/0/0 and private desktop retired. Independent read-only slot/census and matching release completed in separate shells. No runtime or publication yet."
+  },
+  "s8_uuid_locked_upper_compile_admission_v3": {
+    "product": {
+      "predecessor": "15c029176bff0962a8d41e5e3a1862e08f155776",
+      "predecessor_tree": "90b40b06d88f9ea31bf0adced92ee85adf5a9477",
+      "local_commit": "1ba10a1d408a32f0cd792782e86fa434d37c708a",
+      "local_tree": "2d2558b1c98ff3b256c7adad7123adff75457ae6"
+    },
+    "product_index": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\handshake-desktop-main\\.git\\worktrees\\wtc-WP-KERNEL-012\\index",
+      "sha256": "813fc2cef716880c3f7de4d8f413ef8d06e85fadfe54929399f8e03cc9c3362d",
+      "stage_sha256": "dff260551ffd2b7282d74aa2e721560caeabc2f3b7acb3aae6f85c16f5d10745",
+      "flags_sha256": "a2870c161d98964b5c07fc90221c395eb1e81f6c038f9b40571479c15ca4e26f"
+    },
+    "protected_lock_sha256": {
+      "ports_lock": "5a216c8e672821e24278bf6c7f2fab82c8578d149d705f7252a522d09dd788ca",
+      "native_lock": "26e2f20478cccc6d52e74fcd138b855882dd9efe18bdc4b01b03b6bbaf273186",
+      "shell_lock": "9a92cd346c7cd85a271ef295e2dd4dd94ef021e2e3135cc1e250894fd31935d6",
+      "composition_lock": "22019a1e2ed7d2a7958e90c8bb7535a76d681ce9edead3fd3ffceefe228accf4"
+    },
+    "watcher_lock_sha256": "eddb85f70ec1f2a1d2cd3142d39ff2e778bfce4195075306ab4bfbefd281065a",
+    "local_dependency_sha256": {
+      "src/frontend/handshake_host_ports/palmistry_launch/Cargo.toml": "bb9b47f168ae8201a0d2fe2fa20f769f8d5be40953b317607e677ca0af47be29",
+      "src/frontend/handshake_host_ports/palmistry_launch/src/lib.rs": "7382116ea064275b2a32783e5c9227b6c25be3dbbbd1d5da104f623b1331d55a",
+      "src/frontend/handshake_host_ports/palmistry_launch/tests/test_toolkit_free.rs": "4a85019fdafb5bee7250798c70c7731a1f3a2ef5db214ae4f6c99ef3f3303934",
+      "src/frontend/handshake_host_ports/palmistry_launch/tests/test_two_hosts_argv.rs": "1c4d7be011893016c6e3042e8872e063362908fc895af14ecd41a8df731d3743",
+      "src/backend/handshake_runtime_instance/Cargo.toml": "d0225167fdd291215e244a9565d71367b10b5cdcb0ff13ed6f4ef6d93b9a2de1",
+      "src/backend/handshake_runtime_instance/src/lease.rs": "60b4493235d07838b0691334ad35e6c694f5a9bf7c7683c53555b0ce171c0fbe",
+      "src/backend/handshake_runtime_instance/src/lib.rs": "e7ab7e48fbd962e30e4e659d5900212d1f6a64f2769e57547b4da74447145637",
+      "src/backend/handshake_runtime_instance/src/process_identity.rs": "4e52c99d274cec40fa2aaa914c43eef1226980bdd6c522e5ba9c69decac4b9aa",
+      "src/frontend/handshake_native/diag_ring/Cargo.lock": "11dfa3cdb27678ee2b282627667f8b803b7abd82b158d17939eceffd85cf466f",
+      "src/frontend/handshake_native/diag_ring/Cargo.toml": "887661d6de99fcebbb9d2b0a2e74f5794d7eb7d50f034cb48610cc6e49021558",
+      "src/frontend/handshake_native/diag_ring/.cargo/config.toml": "3f52102d04acdc559dc82ef1e59a8a9be49466f37dc1337cd599f7675bdce33e",
+      "src/frontend/handshake_native/diag_ring/src/lib.rs": "dab6874fe0b23ee43031a88a6dd448a9b1a1dc191aceeed0a77440ceba130b25",
+      "src/frontend/handshake_native/diag_ring/src/ring.rs": "1aed60f44e22f0624b59df096ec8f6c1386063e02253330e1e7422d8a0b4a167",
+      "src/frontend/handshake_native/diag_ring/src/schema.rs": "018c83cfbba667b72d61bc9e18db8434255e9ecd9c9b609ccd5798d964d826f6",
+      "src/frontend/handshake_native/diag_ring/src/three_tier_evidence.rs": "a41b3841c4202dfe9c4d16d7240bfca85b91dddf17ddeef0dd708e96176c38fc",
+      "src/frontend/handshake_native/diag_ring/tests/test_ring_roundtrip.rs": "b59e7560f32418a5e915a43a405e20de99f1bcaae99cf5359e345118d471797e",
+      "src/frontend/handshake_native/diag_ring/tests/test_schema_allowlist.rs": "b7a1b3c9e566c8f6b8235a2ae1625fc6b3740bf34ce0c0599ace1a39d9cf0524",
+      "src/frontend/handshake_native/diag_ring/tests/test_seqlock_torn_read.rs": "fc54fb585bc390f7412f81f9304e88b5fe8a752fddedd55835faae749bf0e4a2",
+      "src/frontend/handshake_native/diag_ring/tests/test_three_tier_evidence.rs": "395cd5fd128ac0eef791163b8549df024bbdbab545230b1bea56a48315545a4f",
+      "src/frontend/palmistry_control_protocol/Cargo.toml": "6d04788d5454102cca45fb262fab0973b0b76cc9dc86a1480b3b22a99e0d5986",
+      "src/frontend/palmistry_control_protocol/src/lib.rs": "2a9cb5ab9c7e43ecc9a68dce535d49a9483bb09ddb5c1e0572b2406d772941c0"
+    },
+    "cargo_config_sha256": {
+      "C:\\.cargo\\config": null,
+      "C:\\.cargo\\config.toml": null,
+      "C:\\hsk-wp012-cargo\\config": null,
+      "C:\\hsk-wp012-cargo\\config.toml": null,
+      "C:\\Projects\\.cargo\\config": null,
+      "C:\\Projects\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config.toml": "198cab865667ecea51e405d2f86f56366529cd907c4839144dff166f4ca29faf",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\.cargo\\config.toml": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_host_ports\\.cargo\\config": null,
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_host_ports\\.cargo\\config.toml": null
+    },
+    "commands": {
+      "upper_locked_resolution": [
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+        "metadata",
+        "--locked",
+        "--offline",
+        "--format-version",
+        "1",
+        "--filter-platform",
+        "x86_64-pc-windows-msvc",
+        "--manifest-path",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\palmistry-uuid-bounded-source-prep-01\\upper-endpoint-probe-run-02\\Cargo.toml"
+      ],
+      "upper_libtest_link": [
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+        "test",
+        "--locked",
+        "--offline",
+        "--manifest-path",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\palmistry-uuid-bounded-source-prep-01\\upper-endpoint-probe-run-02\\Cargo.toml",
+        "-p",
+        "palmistry-launch-uuid-compat-probe",
+        "--lib",
+        "--no-run",
+        "-j",
+        "1",
+        "--message-format=json"
+      ]
+    },
+    "reviewed_build_units": {
+      "bytemuck_derive@1.10.2:proc-macro": {
+        "manifest_sha256": "c2683761caf8e89c5e5fbab992dc469da82a83af7b68d9d5fb2fade979c26bda",
+        "entry": "src/lib.rs",
+        "entry_sha256": "8c79ffd8844d057a132d647d09f3123a3494e5eee948ca375bec306bce3dda94"
+      },
+      "curve25519-dalek@5.0.0:build": {
+        "manifest_sha256": "a11061e5d76b2a9696bbd5eb3ef4002fe3d1a402db82100c729bb75fb2bd4367",
+        "entry": "build.rs",
+        "entry_sha256": "f13e2e0acd42c676532e115850473120531beec43439b335e1753a2f026f3713"
+      },
+      "curve25519-dalek-derive@0.1.1:proc-macro": {
+        "manifest_sha256": "60d2093fbabea9e72ad1350ae4a616ae56b2592742a64d2bd679a749f7a6bb4d",
+        "entry": "src/lib.rs",
+        "entry_sha256": "fb56c338b6294eb1cfc91c3561c2cb01a5a56305dbf0957d5c34fa8927f23895"
+      },
+      "doctest-file@1.1.1:proc-macro": {
+        "manifest_sha256": "06f628a3a82d431389470fc95c9b8dbd5822bdfadd6d6ffcebf78f3b30528708",
+        "entry": "src/lib.rs",
+        "entry_sha256": "8dc1204024e4ef6479531b3d459d7bc04d9458de6e20f51b97d5a2f65663faf4"
+      },
+      "generic-array@0.14.7:build": {
+        "manifest_sha256": "4b5daed75505275d11f4854dd9172f910da61d9856ca2936d95e2e6e0c9040e4",
+        "entry": "build.rs",
+        "entry_sha256": "08fa30c4a2c1ad24fe5f987e721dfb20131f45ea5b5dc3e836dcf88a8e33248c"
+      },
+      "getrandom@0.3.4:build": {
+        "manifest_sha256": "5fd1d61c342777480822b8f8259a7bd8cbf6c2486a3d389b2d5b235f667a7952",
+        "entry": "build.rs",
+        "entry_sha256": "d542c9c3bbc2f64a26c758eac8af16178aab52464bdd8bf0b9a767ba87665021"
+      },
+      "getrandom@0.4.3:build": {
+        "manifest_sha256": "4f107fe4ceacee71d0068cfbbc69554b3d8523a1fcbb99b17e9fa0d008961ff9",
+        "entry": "build.rs",
+        "entry_sha256": "662faa06d7b2a9c5bea2c17a127a90e00b9f9b31105b0360da516e47cf816e95"
+      },
+      "libc@0.2.186:build": {
+        "manifest_sha256": "9a45433b9dc5f1dcd397062608a320c2ab472319e79566ea4646dfff3ca67821",
+        "entry": "build.rs",
+        "entry_sha256": "4b348c53d0a0cd0067ef9887b50f60a1fffdc5d00dda5c0e27fae6aa0ce3dee8"
+      },
+      "proc-macro2@1.0.106:build": {
+        "manifest_sha256": "7408af188c9656c1c2a6012f61026df0e2dfc0275e0edf1e01f1d59b3e39c194",
+        "entry": "build.rs",
+        "entry_sha256": "baeb20b52f6b536be8657a566591a507bb2e34a45cf8baa42b135510a0c3c729"
+      },
+      "quote@1.0.45:build": {
+        "manifest_sha256": "baa198cfd5e82e453e6b8d9bd5435b7a79289edf86f276fc578ee726d39cc870",
+        "entry": "build.rs",
+        "entry_sha256": "cd6808c02e476b09a520105e2c6f6d325cccb1ecd542cbbcc836a0ae6f6fb0f1"
+      },
+      "rustversion@1.0.22:build": {
+        "manifest_sha256": "ade3eabd64736b133a21383837d080194cd7369e32f3970e84c66fd1f035016e",
+        "entry": "build/build.rs",
+        "entry_sha256": "6d869d2230fa9c4f8ae0df956b06438a070df276649135d4309f56eac72ddbe3"
+      },
+      "rustversion@1.0.22:proc-macro": {
+        "manifest_sha256": "ade3eabd64736b133a21383837d080194cd7369e32f3970e84c66fd1f035016e",
+        "entry": "src/lib.rs",
+        "entry_sha256": "9743823cef6d980c6d5a4b991e099c0f5feaa0a467b8375bcd59aba23f629335"
+      },
+      "serde@1.0.229:build": {
+        "manifest_sha256": "6883caefd46e86eb15d22d3a6d274ad304c5e7934ab70eb58d81b7c4a29ef9db",
+        "entry": "build.rs",
+        "entry_sha256": "e2ea6a7a82f5404c3e28cb055883c737ee7903367a10206fbb47b75c009f0eb3"
+      },
+      "serde_core@1.0.229:build": {
+        "manifest_sha256": "c6049e170e4f7c2b48749fefab59db583bfac4e466cde6d0c53e4f49bc5044f7",
+        "entry": "build.rs",
+        "entry_sha256": "7bc6b1eec8913ff4cd8e4b9b92cd04a82a4f38beb30a0b73a64c1e6e49f07b5f"
+      },
+      "serde_derive@1.0.229:proc-macro": {
+        "manifest_sha256": "d2581160ffa61baa386f882e08b0db20051dc3c782a82268d6473998b61c926e",
+        "entry": "src/lib.rs",
+        "entry_sha256": "9c8efaaaad77caa41178ca4316bff1ccbb7a864673d88639d258b7c5619a4ad4"
+      },
+      "serde_json@1.0.151:build": {
+        "manifest_sha256": "00b920255c320a278bf25b962b491263a19d8c90e12e4a91c1d823db71eabb2f",
+        "entry": "build.rs",
+        "entry_sha256": "a681e754be844c7dbef957f5d2d00b01f37c5dca160ef1055a8d8f975697a881"
+      },
+      "thiserror@2.0.21:build": {
+        "manifest_sha256": "4ab1fdd3cba041dbaa5b813dff268978a93b1542dcc31935fb903772cc700a47",
+        "entry": "build.rs",
+        "entry_sha256": "ccc38283604f99237ad2333bbe395259e29fdf2ff4e04a60a95de9e4499c09a3"
+      },
+      "thiserror-impl@2.0.21:proc-macro": {
+        "manifest_sha256": "cc5e3660d65270da1302d5b24cbefb50b4993b258d344a9ac9b4b69a612aa27f",
+        "entry": "src/lib.rs",
+        "entry_sha256": "c1ba27791c3c9124517c3df66da113a7b6c5e1292c6bb05847223343000647b1"
+      },
+      "tracing-attributes@0.1.31:proc-macro": {
+        "manifest_sha256": "646214905e4c61a54c111ba9b16834c692fda2969be6f2cdb190a910ab1f2a51",
+        "entry": "src/lib.rs",
+        "entry_sha256": "635bb0d42e3ca670ef6a2dda49c131db9c65e7229d82129600358991917b7efd"
+      },
+      "valuable@0.1.1:build": {
+        "manifest_sha256": "c53c978c9d732571df8431fa37ad9820563b5fb8aeb7d62ada311b1f09a7080b",
+        "entry": "build.rs",
+        "entry_sha256": "eb0a00e69154c13315daa09ad07a48d4c9c07ed8178402ba3723be824781e309"
+      },
+      "wit-bindgen@0.57.1:build": {
+        "manifest_sha256": "bb7fe08cf7f552712e29c7373c058d5fe74d650f954c2462e523e40fee273f9f",
+        "entry": "build.rs",
+        "entry_sha256": "99b4276049457d3ea1d304277d66b0ff1abba0b9b1f5d60a5e25bdd3fd897a91"
+      },
+      "zerocopy@0.8.52:build": {
+        "manifest_sha256": "14010fdbcc510c7980e87a9b70859a92a1e7a50c1d61248b461784492d85f3fd",
+        "entry": "build.rs",
+        "entry_sha256": "916639a8cc523f6b7551c946706f551b24352cd50c84a2284ca313798bc77ee5"
+      },
+      "zerocopy-derive@0.8.52:proc-macro": {
+        "manifest_sha256": "c95bb3fb28b9307cbd508e8d10d0574181235073548a0be566d29d5af1d9ea5a",
+        "entry": "src/lib.rs",
+        "entry_sha256": "3e5927977bfb6b04e4ea3f9aa048b7b669b61d2a3036d039eda57e7ec5d8bedb"
+      },
+      "zmij@1.0.21:build": {
+        "manifest_sha256": "08f0f39b8b92d1a11c99d7dcf149455d8430f850cdd67d9b19091b919ca59c85",
+        "entry": "build.rs",
+        "entry_sha256": "13201b550236a9ff2186b5303c77341d3b0874989fdaf39613a7452e4ce57817"
+      }
+    },
+    "msvc_overlay_pins": {
+      "bootstrap_environment": {
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "PROGRAMFILES": "C:\\Program Files",
+        "PROGRAMFILES(X86)": "C:\\Program Files (x86)",
+        "PROGRAMDATA": "C:\\ProgramData",
+        "PROGRAMW6432": "C:\\Program Files"
+      },
+      "registry_pins": [
+        {
+          "hive": "HKLM",
+          "view": "KEY_WOW64_64KEY",
+          "key": "SOFTWARE\\Wow6432Node\\Microsoft\\Microsoft SDKs\\Windows\\v10.0",
+          "value_name": "InstallationFolder",
+          "type": "REG_SZ",
+          "value": "C:\\Program Files (x86)\\Windows Kits\\10\\"
+        },
+        {
+          "hive": "HKLM",
+          "view": "KEY_WOW64_64KEY",
+          "key": "SOFTWARE\\Wow6432Node\\Microsoft\\Windows Kits\\Installed Roots",
+          "value_name": "KitsRoot10",
+          "type": "REG_SZ",
+          "value": "C:\\Program Files (x86)\\Windows Kits\\10\\"
+        }
+      ],
+      "native_file_sha256": {
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\cl.exe": "71b5252c224dc8729b7db863dde63ecff9d873a430799c51a6e371adb9015fa8",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\lib.exe": "1fb20195a9ac6deee2aace5d0f175210ba1d2bc0e2be798145ef2f7da87f20df",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\link.exe": "9ddb99a5b2f6739701585a1c3228315b3180093814fd54c9d2d7b82a55f2134e",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\mspdbcore.dll": "b1fce9d5ded332804b980bfbbea6d49862d623cab776261f0f08f4441d362913",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostarm64\\x64\\mspdbsrv.exe": "f20bce6f3f7308afe59e4da000cdaf5d298cd81fd0a844f423611f055c17e227",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64\\msvcrt.lib": "07670951a39739b6d1b50421ae61707ef23c8dff50cdf35f99408711478f3a7c",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64\\vcruntime.lib": "1acbd98b43a4be8373e25c65dcae4412f36f6111d6b64e47e4a2a97a1d16b27b",
+        "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.26100.0\\arm64\\rc.exe": "49cb21bf37cbcb6b4212b002d31bbc5b33a50cee0dd2fdfb1b7b6814ee62b5f5",
+        "C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\10.0.26100.0\\um\\x64\\kernel32.Lib": "341c7d56125a03b458e4d5093e4c79b33123ccfdfd610fe236937b8e6f3134bb",
+        "C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\10.0.26100.0\\ucrt\\x64\\ucrt.lib": "7ef4eac926bf597d2f243f16cdfed7e0db22cb3ca34a1d7e088a84c994a03d66"
+      },
+      "gui_profile": {
+        "path": "MT-214/gui-agent/s7-typed-recorder-check-20261129/profile.json",
+        "sha256": "5e1b95d9abad3ee3e10f1389033c5c5b8b94d1130cf419418674b94c7ea4ed8f"
+      },
+      "product_cargo_config_sha256": "198cab865667ecea51e405d2f86f56366529cd907c4839144dff166f4ca29faf",
+      "overlay_sha256": "84df4c377a3d94a8d6d351a5ba9aab04085cc1cc921ae7fcafeea96722932792",
+      "verification_sha256": "704395cd8756757edab28024f711b8627e6a895bbc1d78ecb9e47523fb09ce01"
+    },
+    "msvc_link_environment_sha256": "84df4c377a3d94a8d6d351a5ba9aab04085cc1cc921ae7fcafeea96722932792",
+    "candidate": {
+      "predecessor": "15c029176bff0962a8d41e5e3a1862e08f155776",
+      "predecessor_tree": "90b40b06d88f9ea31bf0adced92ee85adf5a9477",
+      "local_commit": "1ba10a1d408a32f0cd792782e86fa434d37c708a",
+      "local_tree": "2d2558b1c98ff3b256c7adad7123adff75457ae6"
+    },
+    "launcher_sha256": "3d2fb1727bab357573fb0c37db2d4c2655a581bfab08b408617376a34bc12863",
+    "stage": "compile",
+    "phase": "MT-215/uuid-bounded-source-compile-03",
+    "slot_owner": "mt215-uuid-bounded-source-compile-03",
+    "source_freeze_sha256": "049fe1841e3f1b65a593c9746d548a4b17165513e4edcf12b4b5ce022d1a34fa",
+    "validation_helper_sha256": "e5e7e83b5e1f48f8ac8ea966925b3ecf8b95da1aa03c4992bcb5abfee5079177",
+    "governor_sha256": "77fe4c45a3c499f506bd1e129788c47171c8cbf1b404796dea4eb5c50888f96a",
+    "minimum_free_bytes": 53687091200,
+    "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target",
+    "normal_priority": {
+      "cpu_class": 32,
+      "effective_io_priority": 2,
+      "memory_priority": 5
+    },
+    "private_desktop": true,
+    "separate_windows_inspect_and_cleanup": true,
+    "cargo_invocations": 2,
+    "runtime_cases": 0,
+    "predecessor_launcher_sha256": "e0c67e9f080b0e7f4f4e7b03cda093a2bd5952d5a88246eb5724d2e3d1501f42",
+    "carried_proof": {
+      "lower_roles": [
+        "lower_tree",
+        "lower_conformance_check"
+      ],
+      "original_error": "Upper lock selected an unreviewed pin, root or UUID",
+      "proof_sha256": {
+        "result.json": "7c91f73a3bc2d13fcfb651592fbac30507f2889bc2c18847c55c7ad376fedd4f",
+        "slot-release-ready.json": "e172cc3d71979fcfdc14cc193de246e968462a94f98be95e42147857523b74cf",
+        "lower_tree/slot-release-ready.json": "e15bec3fbdf0bfe3f91e31efed985d43d702e5c7db6ba6521402525ad485d2fa",
+        "lower_tree.stdout.log": "3704d99b2c6a1e467118553c28618eee78bd852f49234816597bf1f3598a26cd",
+        "lower_tree.command.json": "054bc21b1557e84bbe8b0549e8becdd352ec630996326839bb6a6f600e96261b",
+        "lower_conformance_check/slot-release-ready.json": "be413c47bc3013615b3235fe6f7d014c1d7ebc9d7e7cc9c72a5c14ce08cae837",
+        "lower_conformance_check.stdout.log": "ffc1cee6765bee45585bfb96111349baed3ee729782258efe2ca4d96dff44a65",
+        "lower_conformance_check.command.json": "d57cbd765864ee530930971df18478c64d3fd2b2313d37057bf87b0a73018e5d",
+        "lower_conformance_check.compiler-events.json": "7c2e65f4282d521fa2ab18f29a8a4a611e5f1412310d65173c34de10e19b0ba6",
+        "upper_seed_resolution.stdout.log": "e8f1750c6769a21e9693cfe3097570fc21272cfe39beddffb5aa9cea7b1a8118",
+        "upper_seed_resolution.command.json": "41dc01c4c37dfd19fa03096dbb189fa2a428eef6cdee5505dd2dcea0ebe706eb",
+        "upper_seed_resolution/slot-release-ready.json": "065034ff702f5a09f897d1fafda2ee25736dfbbdf394442dd7725b4edb11e9f5"
+      }
+    },
+    "restored_archives": {
+      "js-sys-0.3.103.crate": "53b44bfcdb3f8d5837a46dae1ca9660a837176eee74a28b229bc626816589102",
+      "wasm-bindgen-0.2.126.crate": "4b067c0c11094aef6b7a801c1e34a26affafdf3d051dba08456b868789aaf9a4",
+      "wasm-bindgen-macro-0.2.126.crate": "167ce5e579f6bcf889c4f7175a8a5a585de84e8ff93976ce393efa5f2837aab1",
+      "wasm-bindgen-macro-support-0.2.126.crate": "f3997c7839262f4ef12cf90b818d6340c18e80f263f1a94bf157d0ec4420380e",
+      "wasm-bindgen-shared-0.2.126.crate": "dc1b4cb0cc549fcf58d7dfc081778139b3d283a081644e833e84682ad71cea24"
+    },
+    "upper_workspace": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-215\\palmistry-uuid-bounded-source-prep-01\\upper-endpoint-probe-run-02",
+    "optional_edges_manifest_sha256": {
+      "futures-util@0.3.32": "154c37245e36982072655c79b83a9ba932a263824228ef6ddbd15cf1e4f47153",
+      "getrandom@0.3.4": "5fd1d61c342777480822b8f8259a7bd8cbf6c2486a3d389b2d5b235f667a7952",
+      "tracing-core@0.1.36": "610cf318865f1d349164f4420b53b49b2b3662b6938c2e730873371eb92e050e"
+    },
+    "carried_upper_seed": {
+      "upper_seed_qualified_for_reuse": true,
+      "previous_run_qualified": false,
+      "upper_seed_proof_sha256": {
+        "result.json": "e7de7599e466404e9dd89bce2670036967ce777dffcd39de63e1c0b43658b79b",
+        "slot-release-ready.json": "e204078c50acf85168fafbd0deacbc9731d9de4e9a2e318357f97adee4479704",
+        "upper_seed_resolution.stdout.log": "7ce4aabf308b4eda85eb661dbc28d73702cf968d35a71ebab53a7ff8283e2e0c",
+        "upper_seed_resolution.command.json": "89ae4e171424321b2ad3e287f93dfda03d3068b075f947e5ae75c5eb866acac7",
+        "upper_seed_resolution.graph-proof.json": "030b8756a9dd90bbcc8a3e3285a30102bd0352eb0bb956f117fab8de89664728",
+        "upper_seed_resolution/slot-release-ready.json": "d14a294cad82ca6d18b47c85bbde686601c04c3d0e039e4fa5c3698758f653b4",
+        "upper_seed_resolution/priorities.json": "e23c49b910bfe0a131fadcc1000f69f982b6c5ebd21d2bd91154dcf7adcb4262",
+        "upper_seed_resolution/census-before.json": "a22d9ab828509cc9e3a8eb971c73051118ecb578947d9ed83bf2e0d562c304c9"
+      },
+      "upper_lock_sha256": "b0e36a476a3b748edf9825f2fbc7b2e5341f07f92a1f14dfb2865b3adbe08663",
+      "whole_lock_edge_map_sha256": "236a1651405a06d61467f46a4cc15af39ff859ae1f5404445a7f73fbfa04dd8c",
+      "filtered_edge_map_sha256": "2e416ee8946162da736a2c70f8c735e45be7c47f3bc6b3ea020f96402358af41",
+      "macro_support_archive_manifest_pins": {
+        "0.2.126": [
+          "f3997c7839262f4ef12cf90b818d6340c18e80f263f1a94bf157d0ec4420380e",
+          "d082298cff86a201af404d9ff5f60d798518bcedf873df755989c9d7ec1e0d87",
+          "2.0"
+        ],
+        "0.2.130": [
+          "2ca4b54280e455bd831e33a6b8e734baf432fe63fbc35c42ac14ce67a043a53a",
+          "5651833507accf1c759fa0723265a47f89f963f06843bba7a743be09448570e2",
+          "3.0"
+        ]
+      }
+    }
   }
 }
