@@ -39451,5 +39451,60 @@
     ],
     "repair": "Remove the manually installed SaveManagers with unbound document owners. Drive the actual FILE and palette controls on a fresh Notes pane and let normal invoke_editor_save create/bind its own owner and enter Saving. Hold transport progression for these component observations using a current-thread runtime.",
     "limits": "Allocate this file to active MT-212 for the named eval10 remediations only. Original MT-069 input is affected; at round freeze the WP Validator applies CX-VAL-009. Historical MT-069 verdict and MT-099 durable persistence, current Vulkan or platform acceptance remain separate."
+  },
+  "menu_save_dispatch_two_x64_component_admission_v1": {
+    "scope": "MT-212 eval10 / original MT-069 Save entry",
+    "candidate": {
+      "head": "098d920aa1623736637eae935647f967c38a95ce",
+      "tree": "33d00237c89a52db81bfd18e3deb3d6149c8fc3c",
+      "parent": "8e4d2a93b668457ea3fee65bc6828eabc40fa939",
+      "images": {
+        "src/frontend/handshake_native/tests/test_menu_wireup.rs": "01a560e04b54946d0158a15e574e0d84fa32afba"
+      },
+      "manifest": "cafa3e85e7d26b2866906c8393444cfb2880dcf556c6c36f1f36e6f87edd5667",
+      "lock": "581a3b1114ca7c147d23059ffe73ced91c3321f3fe8a36cdf67758363a0faa19",
+      "fixture_patch_sha256": "088b25d4db32160b3965a5914d5c6cabf19d9d48fce216da477526cb4baa736f"
+    },
+    "slot_owner": "mt212-original-menu-save-dispatch-01",
+    "launcher_sha256": "8107cfdee1a72ec3f1dfc259561360d4a2012dcabe70013232c03fddb935201d",
+    "profile_sha256": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+    "profile_overlay_sha256": "9c70f1d687b6cbaedf4e45d06d6799288e9536854466c515386966db10a5d654",
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "test",
+      "--locked",
+      "--offline",
+      "--manifest-path",
+      "src/frontend/handshake_native/Cargo.toml",
+      "-j",
+      "1",
+      "--test",
+      "test_menu_wireup",
+      "--message-format=json",
+      "--",
+      "file_save_dispatches_editor_save_path",
+      "palette_save_live_row_click_reaches_active_rich_save_manager",
+      "--exact",
+      "--test-threads=1"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012",
+    "target": "MT-174/kb-phase02/target",
+    "phase": "MT-212/navigation-menu-save-owner-fixture-01/run-01",
+    "normal_priority": {
+      "cpu_class": 32,
+      "memory_priority": 5,
+      "effective_io_priority": 2
+    },
+    "cargo_launches": 1,
+    "runtime_cases": 2,
+    "exact_cases": [
+      "file_save_dispatches_editor_save_path",
+      "palette_save_live_row_click_reaches_active_rich_save_manager"
+    ],
+    "private_desktop": true,
+    "natural_retirement": true,
+    "minimum_free_bytes": 53687091200,
+    "target_guard_bytes": 209000000000,
+    "separate_windows_inspect_and_cleanup": true
   }
 }
