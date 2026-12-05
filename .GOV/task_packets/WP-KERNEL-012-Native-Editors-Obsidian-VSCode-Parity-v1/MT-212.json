@@ -41170,5 +41170,406 @@
       "retirement": "The original fixture settles requests, retires routing owners, logs out its issued session, rechecks its credential, retires its store and removes its empty scratch directory. Failure propagates to the test."
     },
     "replay_launcher_sha256": "ae4877eaf9b4b0e49d49524285028a583552050a6a632151b86c1c3eccc4b4c8"
+  },
+  "operator_chat_manual_owning_core_x64_v5": {
+    "scope": "MT-212 canonical Core UserManual launch guide",
+    "candidate": {
+      "head": "2a20baca5531460c6964c4d1b83b1d34ccb82bc3",
+      "tree": "59c24e120aab501de4752ed529fc2daa8aa94178",
+      "manual_patch": "c02d1a760a3d3d977a032d99ee857d4d6b32990ccfeed93e0ba561319c5e1252",
+      "blobs": {
+        "src/backend/handshake_core/src/user_manual/seed.rs": "fee5ed6d6f9224870f088bf49acb365e213dbb2f",
+        "src/backend/handshake_core/src/user_manual/mod.rs": "95ed90fa488a60f02a4ee53263a52cd93188f171",
+        "src/backend/handshake_core/tests/user_manual_behavior_coverage_tests.rs": "6b1a6ed1c3183e2b78acb81f0f9746f34448b541",
+        "src/backend/handshake_core/Cargo.lock": "a3a5c0fae327e59a0c50bbcb0c054edded96aa33",
+        "src/backend/handshake_core/Cargo.toml": "067ef2df55f9c0323b0a5b0d051e5f263ace1d7e"
+      }
+    },
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012",
+    "argv_by_role": {
+      "cargo": [
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+        "test",
+        "--locked",
+        "--offline",
+        "--manifest-path",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\backend\\handshake_core\\Cargo.toml",
+        "--features",
+        "app-runtime,surreal-test-support,test-utils",
+        "-j",
+        "1",
+        "--test",
+        "user_manual_behavior_coverage_tests",
+        "--message-format=json",
+        "operator_chat_launch_behaviors_have_manual_coverage",
+        "--",
+        "--exact",
+        "--nocapture",
+        "--test-threads=1"
+      ]
+    },
+    "slot_owner": "mt212-manual-core-coverage-05",
+    "owning_bins": [
+      "abliterate",
+      "capability_registry_workflow",
+      "cwd-probe",
+      "focus-audit-probe",
+      "handshake",
+      "handshake-swarm",
+      "handshake_core",
+      "hsk-warm-agent",
+      "hsk-warm-agent-package",
+      "model_manual_md_gen",
+      "mt249_code_intelligence_fixture",
+      "mt250_workspace_search_fixture",
+      "mt253_source_control_fixture",
+      "mt254_debug_session_fixture",
+      "mt261_loom_canvas_fixture",
+      "mt262_block_collection_views_fixture",
+      "peft_train"
+    ],
+    "profile": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+    "profile_overlay": "9c70f1d687b6cbaedf4e45d06d6799288e9536854466c515386966db10a5d654",
+    "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target",
+    "target_guard_bytes": 209000000000,
+    "target_cap_bytes": 210000000000,
+    "disk_guard_bytes": 55000000000,
+    "growth_reference_bytes": 3627271168,
+    "target_guard_source": "WP-KERNEL-012-orchestrator-handoff-20261128.json#/build/targets/backend_builder",
+    "sizing_reference": {
+      "bin_pairs": {
+        "abliterate": {
+          "exe": {
+            "id": [
+              11834495326706388,
+              4785074604651714
+            ],
+            "bytes": 72890880
+          },
+          "pdb": {
+            "id": [
+              11834495326706388,
+              5066549580928768
+            ],
+            "bytes": 397996032
+          }
+        },
+        "capability_registry_workflow": {
+          "exe": {
+            "id": [
+              11834495326706388,
+              4785074604649563
+            ],
+            "bytes": 90194944
+          },
+          "pdb": {
+            "id": [
+              11834495326706388,
+              3659174697806942
+            ],
+            "bytes": 450105344
+          }
+        },
+        "cwd-probe": {
+          "exe": {
+            "id": [
+              11834495326706388,
+              4503599627938719
+            ],
+            "bytes": 138752
+          },
+          "pdb": {
+            "id": [
+              11834495326706388,
+              4785074604649450
+            ],
+            "bytes": 1323008
+          }
+        },
+        "focus-audit-probe": {
+          "exe": {
+            "id": [
+              11834495326706388,
+              3096224744387820
+            ],
+            "bytes": 72301568
+          },
+          "pdb": {
+            "id": [
+              11834495326706388,
+              2533274790966509
+            ],
+            "bytes": 397217792
+          }
+        },
+        "handshake": {
+          "exe": {
+            "id": [
+              11834495326706388,
+              7036874418336868
+            ],
+            "bytes": 73162240
+          },
+          "pdb": {
+            "id": [
+              11834495326706388,
+              3377699721098460
+            ],
+            "bytes": 397766656
+          }
+        },
+        "handshake-swarm": {
+          "exe": {
+            "id": [
+              11834495326706388,
+              4222124651228229
+            ],
+            "bytes": 78024192
+          },
+          "pdb": {
+            "id": [
+              11834495326706388,
+              4785074604649547
+            ],
+            "bytes": 411324416
+          }
+        },
+        "handshake_core": {
+          "exe": {
+            "id": [
+              11834495326706388,
+              2814749767674980
+            ],
+            "bytes": 397782528
+          },
+          "pdb": {
+            "id": [
+              11834495326706388,
+              4503599627938928
+            ],
+            "bytes": 1621544960
+          }
+        },
+        "hsk-warm-agent": {
+          "exe": {
+            "id": [
+              11834495326706388,
+              1688849860834561
+            ],
+            "bytes": 79998976
+          },
+          "pdb": {
+            "id": [
+              11834495326706388,
+              1125899907413250
+            ],
+            "bytes": 417632256
+          }
+        },
+        "hsk-warm-agent-package": {
+          "exe": {
+            "id": [
+              11834495326706388,
+              3659174697806932
+            ],
+            "bytes": 72229888
+          },
+          "pdb": {
+            "id": [
+              11834495326706388,
+              2814749767674979
+            ],
+            "bytes": 396079104
+          }
+        },
+        "model_manual_md_gen": {
+          "exe": {
+            "id": [
+              11834495326706388,
+              2814749767677124
+            ],
+            "bytes": 71429120
+          },
+          "pdb": {
+            "id": [
+              11834495326706388,
+              3096224744387787
+            ],
+            "bytes": 393760768
+          }
+        },
+        "mt249_code_intelligence_fixture": {
+          "exe": {
+            "id": [
+              11834495326706388,
+              1407374884123937
+            ],
+            "bytes": 325455360
+          },
+          "pdb": {
+            "id": [
+              11834495326706388,
+              844424930702626
+            ],
+            "bytes": 1244065792
+          }
+        },
+        "mt250_workspace_search_fixture": {
+          "exe": {
+            "id": [
+              11834495326706388,
+              2251799814255861
+            ],
+            "bytes": 325520384
+          },
+          "pdb": {
+            "id": [
+              11834495326706388,
+              1970324837545206
+            ],
+            "bytes": 1244246016
+          }
+        },
+        "mt253_source_control_fixture": {
+          "exe": {
+            "id": [
+              11834495326706388,
+              1688849860834591
+            ],
+            "bytes": 325570048
+          },
+          "pdb": {
+            "id": [
+              11834495326706388,
+              1125899907413280
+            ],
+            "bytes": 1244532736
+          }
+        },
+        "mt254_debug_session_fixture": {
+          "exe": {
+            "id": [
+              11834495326706388,
+              3659174697809126
+            ],
+            "bytes": 325635072
+          },
+          "pdb": {
+            "id": [
+              11834495326706388,
+              4503599627941096
+            ],
+            "bytes": 1244934144
+          }
+        },
+        "mt261_loom_canvas_fixture": {
+          "exe": {
+            "id": [
+              11834495326706388,
+              3377699721098479
+            ],
+            "bytes": 325579776
+          },
+          "pdb": {
+            "id": [
+              11834495326706388,
+              2533274790966519
+            ],
+            "bytes": 1244508160
+          }
+        },
+        "mt262_block_collection_views_fixture": {
+          "exe": {
+            "id": [
+              11834495326706388,
+              1407374884123913
+            ],
+            "bytes": 325642240
+          },
+          "pdb": {
+            "id": [
+              11834495326706388,
+              1407374884123914
+            ],
+            "bytes": 1244729344
+          }
+        },
+        "peft_train": {
+          "exe": {
+            "id": [
+              11834495326706388,
+              2251799814255813
+            ],
+            "bytes": 77090816
+          },
+          "pdb": {
+            "id": [
+              11834495326706388,
+              2814749767677182
+            ],
+            "bytes": 407982080
+          }
+        }
+      },
+      "core_pair": 3410825970,
+      "integration_test_pair": 1600770560,
+      "existing_bin_pair_bytes": 15798395392,
+      "single_link_scratch_reference": 2019327488,
+      "historical_link": {
+        "source": "af80ca0c0040dde25433600d44f24415e3221b9c",
+        "result": "739cb54edbf96942e331f8ef455c06ca76e430da04e0907c41d991c81743d939",
+        "image": {
+          "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\atelier_pose_tests-7bb209bf4510b895.exe",
+          "sha256": "edef29f1189acc30ce308332a683ef397a9e708f652919d649a103b5e2b162ba",
+          "size_bytes": 329900544,
+          "mtime_ns": 1796446630551621600,
+          "machine": "0x8664",
+          "metadata": {
+            "binary-id": "handshake_core::atelier_pose_tests",
+            "binary-name": "atelier_pose_tests",
+            "kind": "test",
+            "build-platform": "target",
+            "package-id": "path+file:///C:/Projects/LLM%20Projects/handshake-desktop/wtc-WP-KERNEL-012/src/backend/handshake_core#0.1.0"
+          },
+          "compiled_fixture_case": "atelier_source_image_bytes_fail_closed_for_owner",
+          "listing_sha256": "a7d0f382cb6906551965cdc0a232119c55b6508fd8fa2d830a8ba3baab80d04d"
+        },
+        "start": 199847584875,
+        "peak": 201503364457,
+        "end": 199854757995
+      },
+      "core_fingerprint": 15138034963059148831,
+      "prior_file_id_sizes": {
+        "libhandshake_core-c05232b05a246599.rlib": [
+          844424930702576,
+          3057385456
+        ],
+        "libhandshake_core-c05232b05a246599.rmeta": [
+          1688849860834472,
+          353440514
+        ],
+        "atelier_pose_tests-7bb209bf4510b895.exe": [
+          1407374884121641,
+          329900544
+        ],
+        "atelier_pose_tests-7bb209bf4510b895.pdb": [
+          1407374884121642,
+          1270870016
+        ]
+      },
+      "previous_core_peak_growth": 1655779582,
+      "previous_core_net_growth": 7173120
+    },
+    "launcher_sha256": "20ddad115861ebe562c06585d2223fdb620bfc22e1d6954eb502d5720ef15bd8",
+    "composed_custody_sha256": "e821adc3841181354cf34d8c290847fcbeaa1fdb5fc913eb9795d5495d5da7b2",
+    "selector": "operator_chat_launch_behaviors_have_manual_coverage",
+    "cargo_launches": 1,
+    "runtime_cases": 1,
+    "natural_retirement": true,
+    "separate_windows_inspect_and_cleanup": true,
+    "previous_releases": {
+      "link": "a707b952afe2417d39cc8d11fc54e6e1b1adc7fba8e32ac3667484a05d62206c",
+      "replay": "d45753266c68b826fcad6a9a5907cb3e995c6de34ebaf558e504d1405d09b201"
+    }
   }
 }
