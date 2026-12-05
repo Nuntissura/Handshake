@@ -2272,5 +2272,30 @@
     "separate_windows_inspect_and_cleanup": true,
     "cargo_invocations": 5,
     "runtime_cases": 0
+  },
+  "palmistry_isolated_upper_resolution_recovery_20261205": {
+    "source": "1ba10a1d408a32f0cd792782e86fa434d37c708a",
+    "prior": "MT-215/uuid-bounded-source-compile-01",
+    "result_sha256": "7c91f73a3bc2d13fcfb651592fbac30507f2889bc2c18847c55c7ad376fedd4f",
+    "retirement_sha256": "e172cc3d71979fcfdc14cc193de246e968462a94f98be95e42147857523b74cf",
+    "prior_state": "Lower owning Cargo tree and test check passed. Upper seed resolution exited 0 but selected five unreviewed newer Wasm versions. Its original validator failed before the upper locked query and link. All eight Job processes retired naturally. Matching slot inspected and separately released.",
+    "failed_lock_sha256": "ca11cbaed220d15888fb3210d00e85cd391650e1e6954e9e06a313d277eab3ea",
+    "seed_sha256": "5a216c8e672821e24278bf6c7f2fab82c8578d149d705f7252a522d09dd788ca",
+    "owners": {
+      "gui": "/root/vulkan_current",
+      "independent": "/root/native_lock_final_review",
+      "cache": "ORCHESTRATOR"
+    },
+    "cache": "Add only the five absent .crate archives from the user Cargo registry cache into the matching private index cache by exclusive copy. Their checksums must match the original seed and the local sparse index. Preserve both homes and all existing files.",
+    "files": [
+      "js-sys-0.3.103.crate",
+      "wasm-bindgen-0.2.126.crate",
+      "wasm-bindgen-macro-0.2.126.crate",
+      "wasm-bindgen-macro-support-0.2.126.crate",
+      "wasm-bindgen-shared-0.2.126.crate"
+    ],
+    "bytes": 279105,
+    "upper_expected": "Outside the probe root and UUID 1.24.1 keep earlier package identities and all required edges, including old wasm-bindgen→once_cell and macro-support→syn. Isolated features prune only optional edges on futures-util (io, sink, memchr), getrandom@0.3.4 (wasm js deps), and tracing-core (valuable), and the three now-unreferenced package nodes. Verify independently with source manifests and actual resolved metadata, including normal and build edges.",
+    "next": "Reuse the two green lower commands. A separately admitted upper seed/locked metadata/link sequence in a fresh sibling scratch and a separate prebuilt replay remain necessary."
   }
 }
