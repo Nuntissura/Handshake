@@ -29,9 +29,9 @@
     "pin_policy": "Original in-flight WP012896f4e15/v02.206 and all adopted amendments/source-WP pins/acceptance/history remain. New source/adoption work follows explicitly adopted current module lifecycle; no old verdict rewritten."
   },
   "lifecycle": {
-    "status": "BLOCKED",
-    "blocked_on": "MT-189",
-    "claimed_by": null,
+    "status": "READY",
+    "blocked_on": null,
+    "claimed_by": "/root/native_notes_primary",
     "completed_by": null,
     "validator_verdict": null
   },
@@ -74,10 +74,10 @@
       "source_mt": "MT-189",
       "canonical_repository": "https://github.com/Nuntissura/assets.git",
       "canonical_path": "handshake_text_mechanics",
-      "immutable_revision": null,
-      "source_proof_ref": null,
-      "independent_remote_reread_ref": null,
-      "host_pin_status": "HELD_UNTIL_SOURCE_PREDECESSORS"
+      "immutable_revision": "cd2acf846766b3af8ab36b2538369c269047ea28",
+      "source_proof_ref": "MT-189.json#/validation/proof_records (MT189-STANDALONE-SOURCE-PASS-V1-20261205)",
+      "independent_remote_reread_ref": "MT-198.json#/kg10_five_notes_source_pins_20261205",
+      "host_pin_status": "EXACT_NATIVE_PAIR_ALLOCATED"
     },
     "module_maintenance": {
       "source_contract_ref": "MT-189.json#/execution/module_maintenance",
@@ -89,8 +89,8 @@
       "maintainer": "01a14c72-1989-7ed2-aedc-326199f80ed4"
     },
     "ownership": "No host writer lease transfers from this future adoption contract. Bind exact historical writer handbacks/current guards and prospective paths before source START. Physical Primary retains manifest/lock/shared exports/Git/compiler custody until exact new disposition.",
-    "source_write_authorized": false,
-    "start": "HELD until source proof/publication/independent immutable remote reread and exact host pin/adapter custody are resolved. Root records exact binding once real; do not fabricate pin, acceptance or early host adoption.",
+    "source_write_authorized": true,
+    "start": "MT189 source PASS_V1 and independent immutable reread verified. The exact two-file native adoption in #/native_six_notes_sole_primary_allocation_20261205 is assigned. Further historical integration actions retain their original scope and owners.",
     "tests_or_compiler_authorized": false,
     "git_execution_authorized": false,
     "review": "Direct independent Codecheck of actual adapter/diff/dependency resolution before expensive Cargo; original independent runtime/native acceptance remains.",
@@ -160,5 +160,37 @@
     ],
     "refactor_exposure": "medium: The host consumes the pinned asset through the same editor adapters; only the paint and input adapters move to the Vulkan shell. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus the code editor Kumihimo pane, HANDSHAKE-TEXT-MECHANICS-ASSET-001. Egui-bound today: app.rs, main.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25).",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "native_six_notes_sole_primary_allocation_20261205": {
+    "basis": [
+      "#/execution/ownership",
+      "MT-212.json#/picotask_plan/items/35",
+      "MT-212.json#/picotask_plan/items/43",
+      "MT-215.json#/operator_decision_20261127_s8_phase_b/custody_record",
+      "packet.json#/operator_takeover_direction_20261125",
+      "packet.json#/operator_adaptive_delivery_delegation_20261014/operator_absence_full_control_20261016"
+    ],
+    "scope": "Native dependency-only adoption of the six independently qualified source pins. No Vulkan drawing.",
+    "primary": "/root/native_notes_primary",
+    "codecheck": "/root/notes_adoption_compiler",
+    "adversarial_review": "/root/native_lock_authority",
+    "source_validator": "/root/notes_source_verdict",
+    "product_base": "f78abbb4ba0662f5f9623be809663fd35e4dd7bf",
+    "paths": {
+      "src/frontend/handshake_native/Cargo.toml": {
+        "pre": "364ce00a9b7aae661e4357cb5cef5919df1c3605",
+        "post": "7e7a618cf8a9a9a597bec0992fee697b989a0fc8"
+      },
+      "src/frontend/handshake_native/Cargo.lock": {
+        "pre": "dbc19e52e687508991ea77cd1de8a7c6f99127cc",
+        "projected": "ddad5972331bd5a7f49872f3b90ff9c051d08acf"
+      }
+    },
+    "manifest_patch": "MT-190/native-notes-source-resolution-01/native-six-pins.patch",
+    "manifest_patch_sha256": "de3b6ec62dd2ba1763d4c51c869d2d42e86c9202fcef724c9f8813c37185204a",
+    "condition": "One named prospective lock generation supersedes the historical MT212 native generator only for this two-file work. S8 is over. Current Primary and GUI sources had returned; tracked product clean; no Cargo, rustc or slot observed. All existing claims remain. The standing named rule applies again after this operation.",
+    "actions": "Apply exactly six immutable revision replacements to the manifest. Under published separate run admission, the same Primary runs Cargo online against the existing canonical cache to generate the native lock. Independently compare all 629 package records and the one TextBuffer identity, preserving ecolor on the host. Scoped product publication follows actual review of the generated pair.",
+    "composition": "Separate MT212 Palmistry composition lock adoption is gated by MT215's bounded UUID source publication. No composition changes here.",
+    "proof": "Host acceptance remains under original MT050/052/175/186 requirements. No new blanket compiler authorization."
   }
 }
