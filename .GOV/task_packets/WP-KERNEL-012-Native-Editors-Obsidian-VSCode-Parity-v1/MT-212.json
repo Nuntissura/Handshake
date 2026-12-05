@@ -39795,5 +39795,70 @@
     "writer": "/root/menu_bounds_coder",
     "evaluator": "/root/menu_visibility_eval",
     "allocation": "One reversible 20-line test overlay. Inspect all original test assertions; exercise them after observing the actual accessible enabled retry button, status and menu layers in the same 800 by 600 frame. Keep the product commit, index, FEMS interactions and original event sequence fixed. Apply and reverse against only the exact matching images and verify the original bytes after the result and natural retirement. Separate bounded run admission."
+  },
+  "editors_menu_visible_retry_exact_x64_admission_v1": {
+    "status": "EXACT_X64_EDITORS_AND_RETRY_PROOF_ADMITTED",
+    "scope": "MT-212 original mounted Editors pointer and concurrently visible enabled FEMS retry",
+    "candidate": {
+      "head": "ffdfca1de3a6d7bd3270386de02db721ace8ba40",
+      "tree": "1c16621f729734fe95553fc8e38d4b314ba456d8",
+      "parent": "098d920aa1623736637eae935647f967c38a95ce",
+      "images": {
+        "src/frontend/handshake_native/src/app.rs": "19d39de08ce62b179dc7b347b015223c0a4dad42",
+        "src/frontend/handshake_native/tests/test_menu_wireup.rs": "01a560e04b54946d0158a15e574e0d84fa32afba"
+      },
+      "overlay": {
+        "path": "src/frontend/handshake_native/tests/test_menu_wireup.rs",
+        "postblob": "73485f68f1c22e07b2152c5badf44b98c39b589a",
+        "patch_sha256": "70eb94594282a8c6f2c316b56f2cfdd1575a91c2b7ea2cbb98aac03d7c7e77c2"
+      },
+      "manifest": "cafa3e85e7d26b2866906c8393444cfb2880dcf556c6c36f1f36e6f87edd5667",
+      "lock": "581a3b1114ca7c147d23059ffe73ced91c3321f3fe8a36cdf67758363a0faa19"
+    },
+    "launcher_sha256": "b930ae8772587b7cd09f44f3ba5ed9d1585e1640d3cbbcead589f77f91bddf11",
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "test",
+      "--locked",
+      "--offline",
+      "--manifest-path",
+      "src/frontend/handshake_native/Cargo.toml",
+      "-j",
+      "1",
+      "--test",
+      "test_menu_wireup",
+      "--message-format=json",
+      "--",
+      "editors_menu_renders_node_id_98_and_dispatches_real_commands",
+      "--exact",
+      "--nocapture",
+      "--test-threads=1"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012",
+    "phase": "MT-212/editors-menu-visible-retry-01/link",
+    "slot_owner": "mt212-editors-menu-visible-retry-01",
+    "target": "MT-174/kb-phase02/target",
+    "target_cap_bytes": 210000000000,
+    "target_guard_bytes": 209000000000,
+    "minimum_free_bytes": 53687091200,
+    "drain_report_seconds": 90,
+    "runtime_cases": 1,
+    "cargo_launches": 1,
+    "private_desktop": true,
+    "no_force_after_launch": true,
+    "slot_release": "separate_windows_shell_calls",
+    "profile_sha256": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+    "profile_overlay_sha256": "9c70f1d687b6cbaedf4e45d06d6799288e9536854466c515386966db10a5d654",
+    "link": null,
+    "normal_priority": {
+      "cpu_class": 32,
+      "effective_io_priority": 2,
+      "memory_priority": 5
+    },
+    "exact_cases": [
+      "editors_menu_renders_node_id_98_and_dispatches_real_commands"
+    ],
+    "retained_original_sha256": "d2e65e731cdab1a1a2a5377dfbeecf0b8487ba336f49d6815ed56b88119a0ab2",
+    "retained_diagnostic_sha256": "bdefad48b0de3b8bdbf5a6c2e6b129903afaba94e3af30304b8f2d6c40b2609c"
   }
 }
