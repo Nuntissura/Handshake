@@ -40620,5 +40620,40 @@
     "target_guard_bytes": 209000000000,
     "pixel_mode": "headless",
     "marker_dir": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-212\\notes-draft-fixture-replay-01\\v4-mounted-01\\markers\\mt212-draft-reopen-v4-fixture_mounted-01"
+  },
+  "notes_draft_original_second_open_x64_pass_20261205": {
+    "basis": [
+      "#/notes_draft_first_request_fixture_failure_20261205",
+      "#/notes_draft_reopen_v4_fixture_mounted_headless_x64_admission_v1",
+      "#/notes_draft_three_save_orderings_pass_20261205"
+    ],
+    "pico": "GUI-WP012-rich-save",
+    "source": "1c817943dff0814684bd4c69e1aa631598249ffc",
+    "fix": "476abbe1e1b357b067de20fd3a3e911cff740a89",
+    "test": "draft_recovery_banner_restores_draft_through_mounted_pane_on_second_open",
+    "test_body_sha256": "2534c5fb41bcf43e0556660e423e4a1d69b20fa4fdd018e88610cb4333deb07b",
+    "artifact": "MT-212/notes-draft-fixture-replay-01/v4-mounted-01",
+    "pe_sha256": "8e1656dbfbd87df187f46be67c8b92ffbb7f51bc5fe7bc63f96f08fc34d9f5b8",
+    "observed": "The first open returned no draft. The second open displayed the staged persisted draft and both Restore/Discard controls. The original AccessKit Restore action replaced the mounted editor content without issuing a canonical save. The case body is byte-identical across eval10, the prior reproducer, V4 and the fixture correction.",
+    "case_counts": {
+      "passed": 1,
+      "failed": 0,
+      "filtered": 13,
+      "seconds": 0.93
+    },
+    "scope": "The final one of the seven distinct eval10 Locus/menu/Notes regressions has a passing original check at its repair revision. This fixture uses the real mounted Native UI and an isolated mock backend. The actual managed Notes service, Vulkan migration and physical x64 acceptance remain separate.",
+    "result_sha256": "02539d1a6e9583b4439f6c6b1115d4f7fc553366577d8c4bfffd97c066415ba6",
+    "retirement_sha256": "71cfc19839f2c538d8a90fe05fb615638d4b52e2e6d8f2d61281ae3d31b8555c",
+    "runtime": {
+      "host": "Windows ARM64",
+      "target": "Windows x86_64-pc-windows-msvc",
+      "cargo_exit": 0,
+      "run_qualified": true,
+      "job_total": 9,
+      "job_active": 0,
+      "job_terminated": 0,
+      "quiet_errors": 0
+    },
+    "evaluator": "/root/outline_original_eval"
   }
 }
