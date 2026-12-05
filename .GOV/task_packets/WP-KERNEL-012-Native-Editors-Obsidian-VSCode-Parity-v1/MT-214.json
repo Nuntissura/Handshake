@@ -7208,5 +7208,37 @@
       ]
     },
     "runtime_cases": 9
+  },
+  "pt4_two_repetitions_gpu_observer_failure_20261205": {
+    "basis": [
+      "#/pt4_compatible_hold_x64_link_v2",
+      "#/pt4_compatible_hold_local_vulkan_replay_v2"
+    ],
+    "source": "1d2d2a74c7017a387005d2d5d74f114848c9b9bd",
+    "location": "MT-214/gui-agent/pt4-compatible-hold-02",
+    "link": {
+      "result_sha256": "e58bf5d94c349927ad2ea4def22f279216068c5cfffdc0a49973b49e0a138777",
+      "release_sha256": "5714f7f7ca496590e037d5bb625c3fdd408849208952e27270b742580beb28d4",
+      "multiwindow_sha256": "f0563deceb13b18dae40f508bd22d996a1092cfd2347ebd42760cc4d8a3dad49",
+      "shell_program_sha256": "0a237225d50b48e1e383498baedcaa75a65904030b4771c48f73a2c8130f976f",
+      "owned_job": {
+        "total": 14,
+        "active": 0,
+        "terminated": 0
+      }
+    },
+    "runtime": {
+      "qualified": false,
+      "repetitions_completed": 2,
+      "original_cases_passed": 6,
+      "original_cases_failed": 0,
+      "original_cases_not_started": 3,
+      "platform": "Windows ARM64 host executing Windows x64 binaries on the Qualcomm Vulkan adapter",
+      "result_sha256": "a93cf3c70d228297cac24f6788c3eb3edb48cc84281cf8607c4b9fce532ef180",
+      "release_sha256": "849b557974bf4c1138a1443f6be5adc612227dc2a4750679a0436564fb04568d",
+      "failure": "The third repetition's first vulkaninfo returned 0 and the expected device UUID. Its priority observer recorded [WinError 5] Access is denied and rejected the run before the next test was created.",
+      "custody": "All twenty launched jobs have original retirement records. Last job 2 total, 0 active, 0 terminated. Matching slot released after separate inspection."
+    },
+    "action": "Retain both linked images and the bounded partial observations. Repair the identified observer defect before a separately admitted compatible hold. Three consecutive full repetitions and independent runtime verdict remain due."
   }
 }
