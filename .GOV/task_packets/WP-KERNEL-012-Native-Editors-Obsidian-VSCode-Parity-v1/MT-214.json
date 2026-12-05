@@ -6811,5 +6811,113 @@
     },
     "slot": "Matching marker and empty directory released in a separate shell call after read-only inspection.",
     "scope": "E7-F6 native accessibility lifetime regression only. Physical x64/Vulkan and Studio presentation requirements remain open."
+  },
+  "pt4_compatible_hold_x64_link_v2": {
+    "scope": "MT-214 PT-4 compatible hold",
+    "candidate": {
+      "proof_source": "1ba10a1d408a32f0cd792782e86fa434d37c708a",
+      "git_objects": {
+        "src/frontend/handshake_shell": "2e442229679dec52521e224e07f2c86c9a1cfcc6",
+        "src/frontend/handshake_internal_diagnostics": "d99e84c902e732d7a5fca4e2fd5c9c14cb79d2bd",
+        "src/frontend/handshake_native/diag_ring": "82bf8a3d53cf85696ee2678ab8a107dd9195b25e",
+        "src/frontend/handshake_native/vulkan-renderer": "b1ba60aac7a883a218d78661df93b9227b8955ea",
+        "src/frontend/handshake_host_ports/ui_heartbeat": "a748c399d1ae5ae3d472e058378ad8a55de745fa",
+        "src/frontend/handshake_host_ports/palmistry_launch": "1574b7e92e88642cd11ab3f6e3e5029e3598a879",
+        "src/frontend/palmistry_control_protocol": "c5b2d2dc634b8e82eb816dcd5a9d670772bbf04c",
+        "src/backend/handshake_runtime_instance": "630dc1c9af3f00b5951af1fb091f71ebb1a4f5af"
+      },
+      "shell_lock_sha256": "9a92cd346c7cd85a271ef295e2dd4dd94ef021e2e3135cc1e250894fd31935d6",
+      "cargo_configuration": {
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_shell\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_shell\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config.toml": "198cab865667ecea51e405d2f86f56366529cd907c4839144dff166f4ca29faf",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\.cargo\\config.toml": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config": null,
+        "C:\\Projects\\LLM Projects\\.cargo\\config.toml": null,
+        "C:\\Projects\\.cargo\\config": null,
+        "C:\\Projects\\.cargo\\config.toml": null,
+        "C:\\.cargo\\config": null,
+        "C:\\.cargo\\config.toml": null,
+        "C:\\hsk-wp012-cargo\\config": null,
+        "C:\\hsk-wp012-cargo\\config.toml": null
+      },
+      "tools": {
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe": "ddfbad20b31b918d3439d070945ec59bbfe037a6ec0ab5b584459e69c8b37d1b",
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\rustc.exe": "cf79cfd77b0a144c56a0a6af6bf10bcdf095a73718cd4bf2b9d4fe2d2cbded55",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostARM64\\x64\\cl.exe": "71b5252c224dc8729b7db863dde63ecff9d873a430799c51a6e371adb9015fa8",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostARM64\\x64\\link.exe": "9ddb99a5b2f6739701585a1c3228315b3180093814fd54c9d2d7b82a55f2134e",
+        "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.26100.0\\arm64\\rc.exe": "49cb21bf37cbcb6b4212b002d31bbc5b33a50cee0dd2fdfb1b7b6814ee62b5f5"
+      }
+    },
+    "argv_by_role": {
+      "cargo": [
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+        "test",
+        "--locked",
+        "--offline",
+        "--no-run",
+        "-j",
+        "1",
+        "-p",
+        "handshake_shell",
+        "--test",
+        "multiwindow",
+        "--test",
+        "shell_program",
+        "--message-format=json"
+      ]
+    },
+    "slot_owner": "mt214-pt4-compatible-link-02",
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_shell",
+    "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target",
+    "launcher_sha256": "f803f3582dab2b089c81069f5b9e4c391bccdfe43a521edcb2554bb9c15ed30a",
+    "gui_profile_sha256": "f21146263420f910b177dcc1106977a9ea5f602fec8b0695fd222516f17de699",
+    "prior_runtime_donors": {
+      "verify-recovery.py": "ca1882771ea974a8ff860fca14c7e3cc9a9e0622395230cf732e7a0deb9f871e",
+      "replay_shell_program.py": "c8bc1220effadad9018d6e0dd87470d3b88d24d35beb8a23c96e5e791ac38d78",
+      "verify-palmistry-uuid.py": "2ab62d27709c5030bc1a5df9af3fa38f009106da2de933b7ce64a563e02f6544"
+    },
+    "retained_handle_observer_sha256": "42b9fb29c1351901aa4f72c15becedb87e595ff1043aa30c52169b6f98675802",
+    "gpu_gate_system_pins": {
+      "System32/vulkaninfo.exe": "3b1e913f8019bd8e169a51a95c49f79cdcf9fdcf3cf10f2a55503df4c812edbf",
+      "System32/WindowsPowerShell/v1.0/powershell.exe": "24cb64fe85c94518efae8acda65e7ef5ce979f02d025f0bdbd22935472645532",
+      "System32/conhost.exe": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239"
+    },
+    "gpu_env": {
+      "HANDSHAKE_REQUIRE_VULKAN_GPU": "1",
+      "HANDSHAKE_GPU_SCREENSHOT": "0",
+      "VK_LOADER_DRIVERS_DISABLE": "dzn_icd*"
+    },
+    "gpu_uuid": "43510000-0700-0000-00d6-70000a0300d6",
+    "normal_priority": {
+      "cpu_class": 32,
+      "effective_io_priority": 2,
+      "memory_priority": 5
+    },
+    "runtime_mode": "Fresh original gpu_env::run_child PE, one exact case per process, outer collector owns drain and private cache",
+    "case_child_only_env": {
+      "HANDSHAKE_VULKAN_TEST_PROCESS": "1"
+    },
+    "monotonic_deadlines_seconds": {
+      "readiness": 15,
+      "gate_to_case": 15,
+      "original_child": 120,
+      "outer": 245
+    },
+    "minimum_free_bytes": 53687091200,
+    "separate_windows_inspect_and_cleanup": true,
+    "natural_retirement": true,
+    "private_desktop": true,
+    "link": null,
+    "cargo_launches": 1,
+    "repetitions": 0,
+    "exact_cases": {},
+    "runtime_cases": 0
   }
 }
