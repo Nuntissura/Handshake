@@ -40894,5 +40894,59 @@
     "runtime_cases": 0,
     "natural_retirement": true,
     "separate_windows_inspect_and_cleanup": true
+  },
+  "routing_mounted_cancel_metadata_and_local_checkpoint_20261205": {
+    "basis": [
+      "#/routing_mounted_cancel_source_allocation_20261205",
+      "#/mounted_cancel_x64_metadata_v1"
+    ],
+    "local_source": {
+      "commit": "b0cd81254cd66f6cd19bd0b91954390d4a390eb7",
+      "tree": "25966cb8ef05af443d62cb941cfbf922632f6c9e",
+      "parent": "8849075e139549654f1c15780a5f4ecda0376ded",
+      "changed_paths": 6,
+      "publication": "Pending focused compilation and runtime."
+    },
+    "lock": {
+      "path": "src/frontend/handshake_native_composition_tests/Cargo.lock",
+      "git_blob": "72971f26e44a5cb51a5090895e3de0378bb402e1",
+      "raw_sha256": "43c35272806a595c0c30e6b08b2bab0523db01b5efb924212d4037aac579128d",
+      "packages": 1076,
+      "edges": 3651,
+      "added_packages": 17,
+      "baseline_packages_removed": 0
+    },
+    "metadata": {
+      "artifact": "MT-212/operator-chat-routing-mounted-cancel-01/metadata-01",
+      "x64_nodes": 851,
+      "prior_nodes_retained": 847,
+      "added_x64_nodes": 4,
+      "metadata_sha256": "7eeaeea732e858f69aec90c3d375b616788805ff8a350615367910bcbf520774",
+      "result_sha256": "a6149f5c70063d071eb8517f15eb3d56aa14dc4d929b8d86362ff3e580f52f3f",
+      "release_sha256": "6f097581736ccb7aa50a24e8363523b1617b9be35116b469821403927698b9f9",
+      "jobs": [
+        {
+          "total": 6,
+          "active": 0,
+          "terminated": 0
+        },
+        {
+          "total": 5,
+          "active": 0,
+          "terminated": 0
+        }
+      ]
+    },
+    "independent_reader": "/root/build_drain_inspect",
+    "result": "Offline resolution and locked readback yielded identical Windows x64 metadata. Keyring is selected through Core's real OS-keychain feature. Existing Notes, Palmistry, TextBuffer, package checksums and edges remain intact.",
+    "compile_constraint": {
+      "artifact": "MT-212/operator-chat-routing-mounted-cancel-01/mounted-cancel-x64-resource-01.json",
+      "headroom_bytes": 5462900881,
+      "reference_duckdb_cpp_bytes": 6918525297,
+      "inspected_removal_list": "MT-212/operator-chat-routing-mounted-cancel-01/mounted-cancel-x64-object-spool-inspection-01.json",
+      "list_sha256": "c062ccd90ce5b8cd11ffcf60461a1f34cd16b2b66080809720aab15ebd832d49",
+      "approval": "Requested for 2728 named loose object files, with exact byte verification and ownership recheck before action. No removal or compile."
+    },
+    "outstanding": "Actual mounted authenticated request and isolated credential, store and process retirement still need the single live case. No runtime, physical x64 or MT verdict."
   }
 }
