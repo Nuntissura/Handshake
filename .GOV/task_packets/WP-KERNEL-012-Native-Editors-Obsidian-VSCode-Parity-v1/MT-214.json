@@ -6793,5 +6793,23 @@
     "private_desktop": true,
     "natural_retirement": true,
     "separate_windows_inspect_and_cleanup": true
+  },
+  "accessible_attach_after_show_hide_x64_pass_20261205": {
+    "source": "f8899102b5bf6f2ea184c2d1e65bbeeb50039136",
+    "admission": "#/late_accessibility_attach_exact_x64_private_admission_v1",
+    "test": "show_and_hide_before_event_delivery_refuses_both_existing_and_late_hubs",
+    "observation": "A real hidden-desktop Windows HWND was shown then hidden before event delivery. Both the existing and the newly created accessibility hub returned AlreadyShown. The x64 binary ran on the Windows ARM64 host.",
+    "passed": 1,
+    "filtered": 0,
+    "run": "MT-214/gui-agent/late-accessibility-attach-01/run-01",
+    "result_sha256": "428f70e8db6e6ebc15012569f13a2c722532efd6792ee22a9189c71a727226d9",
+    "retirement_sha256": "b73d777b9f6658b41ccb75c60f5abb42a61b2480e9c3f46fdf964dc2afd00d9b",
+    "job": {
+      "total": 8,
+      "active": 0,
+      "terminated": 0
+    },
+    "slot": "Matching marker and empty directory released in a separate shell call after read-only inspection.",
+    "scope": "E7-F6 native accessibility lifetime regression only. Physical x64/Vulkan and Studio presentation requirements remain open."
   }
 }
