@@ -6470,5 +6470,43 @@
     "maximum_log_bytes_per_stream": 33554432,
     "slot_release": "separate_windows_shell_calls",
     "scope": "Implementer compile-only. No formal validation submission, runtime or physical x64 proof."
+  },
+  "vulkan_device_loss_code13_x64_compiled_publication_20261205": {
+    "status": "VULKAN_OWNER_LOSS_CODE13_X64_COMPILED_AND_PUBLISHED",
+    "basis": [
+      "#/vulkan_device_loss_code13_source_applied_20261205",
+      "#/vulkan_device_loss_code13_exact_x64_check_admission_v1"
+    ],
+    "product": {
+      "commit": "b12d9560820d8783184e16745dabecb43889df60",
+      "tree": "5efe615b84af54607b509ad8393eaf042d9499a1",
+      "paths": {
+        "src/frontend/handshake_shell/shell/src/heartbeat.rs": "d078b729583dc1e08d745ddfb4c401134a3be5e5",
+        "src/frontend/handshake_shell/shell/src/program.rs": "89106ab1a3e75e471ef2e24862edf202617b0967"
+      }
+    },
+    "check": {
+      "cargo_exit": 0,
+      "profile": "Retained MT-214 GUI target, locked offline, x86_64-pc-windows-msvc, one job, shell_program and source_scan",
+      "runtime_cases": 0,
+      "inputs_unchanged": true,
+      "slot_released": true,
+      "separate_windows_inspect_and_release": true
+    },
+    "retirement": {
+      "total": 5,
+      "active": 0,
+      "terminated": 0,
+      "drain_timed_out": false
+    },
+    "proof": {
+      "run": "MT-214/gui-agent/code13-x64-check-01/run-01",
+      "hashes": {
+        "result.json": "ec642f59689296b2dd9421e869e0ed58d3a9817bce9813998e5e8539773a8d6f",
+        "stderr.log": "9ebe244575877741295bcc68cb9e3549c19ac88a0b74c1a0a822714ba3d3e521",
+        "slot-release-ready.json": "06115401877c179acb5d2b76416445cf9c78f82c7c981fb725e7cd148761ba4f"
+      }
+    },
+    "remaining": "Prove the Vulkan owner callback through the mounted shell and standalone Palmistry. This check grants compile evidence only. MT-212 and physical x64 Vulkan acceptance remain pending."
   }
 }
