@@ -4615,5 +4615,67 @@
       "path": "C:\\Windows\\System32\\conhost.exe",
       "sha256": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239"
     }
+  },
+  "ckc_mt043_source_image_owner_error_exact_private_replay_pass_20261205": {
+    "status": "CKC_MT043_OWNER_ERROR_X64_PRIVATE_REPLAY_PASS_SLOT_RELEASED",
+    "basis": [
+      "#/ckc_mt043_source_image_owner_error_exact_private_replay_admission_v1",
+      "#/ckc_mt043_source_image_owner_error_exact_x64_link_closed_20261205"
+    ],
+    "admission_commit": "093377933b27fddbf73e6f4de60ff3224b0087c9",
+    "product": {
+      "commit": "af80ca0c0040dde25433600d44f24415e3221b9c",
+      "tree": "1e66389f9c6443930224c8e878ef79bf0acf5cba"
+    },
+    "binary_sha256": "edef29f1189acc30ce308332a683ef397a9e708f652919d649a103b5e2b162ba",
+    "case": "atelier_source_image_bytes_fail_closed_for_owner",
+    "counts": {
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 24
+    },
+    "exit": 0,
+    "cargo_builds": 0,
+    "coverage": {
+      "authenticated_aggregate_api": "Five separate account-owned PNGs each first returned the original bytes using the registered route. Each case then asserted the exact status, fixed JSON error and absence of success-only headers.",
+      "invalid_artifact_binding": 400,
+      "malformed_digest": 400,
+      "missing_payload": 404,
+      "catalog_digest_mismatch": 500,
+      "payload_digest_mismatch": 500
+    },
+    "retirement": {
+      "outcome": "natural_exact_owned_retirement",
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "private_desktop_retired": true,
+      "quiet_unchanged": true,
+      "processes": {
+        "roles": {
+          "33668": "exact_libtest",
+          "47480": "system32_console"
+        },
+        "retired": [
+          33668,
+          47480
+        ],
+        "unresolved": []
+      },
+      "matching_slot_released_in_separate_shell_after_readback": true
+    },
+    "proof": {
+      "artifact": "MT-171/ckc-mt043-owner-error-private-replay-01/run-01",
+      "files": {
+        "result.json": "ca3803e6448f55346b0aedc0ac765795a8b16bf4af433aefc088c1b042eeeb74",
+        "libtest-verdict.json": "442181e5f055cb8d92719250ec5fe010e5560041a34a47f121e8da52a54972cf",
+        "slot-release-ready.json": "058f007efccc8245e04562e9dd014efa8ce5d56169b5f16c30afd3401ee8e127"
+      }
+    },
+    "completed_utc": "2026-12-05T06:17:51.864464+00:00"
   }
 }
