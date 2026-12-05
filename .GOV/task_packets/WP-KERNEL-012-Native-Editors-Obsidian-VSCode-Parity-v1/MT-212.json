@@ -40655,5 +40655,95 @@
       "quiet_errors": 0
     },
     "evaluator": "/root/outline_original_eval"
+  },
+  "composition_palmistry_notes_lock_only_admission_v1": {
+    "candidate": {
+      "head": "1c817943dff0814684bd4c69e1aa631598249ffc",
+      "tree": "684f8f9a153762d90f7ab0c5674014f31368d749",
+      "standalone_source": "1ba10a1d408a32f0cd792782e86fa434d37c708a",
+      "frozen_blobs": {
+        "src/frontend/handshake_native_composition_tests/Cargo.toml": "68e1a74fb749cb6d6acf4fe1064cb662ac63b018",
+        "src/frontend/handshake_native_composition_tests/Cargo.lock": "70743b413d8ff8676c465cd25e62d3d22403e689",
+        "src/frontend/handshake_native/Cargo.toml": "7e7a618cf8a9a9a597bec0992fee697b989a0fc8",
+        "src/frontend/handshake_native/Cargo.lock": "ddad5972331bd5a7f49872f3b90ff9c051d08acf",
+        "src/frontend/handshake_host_ports/palmistry_launch/Cargo.toml": "3860630bdec46acdbc46b5360694941fa93d1686",
+        "src/frontend/handshake_host_ports/Cargo.lock": "f0ea5cfdc58fa47f3a9758bc493c96ef6a66b62e",
+        "src/frontend/handshake_shell/Cargo.lock": "2419301d8a1e3168c815c508cb506291eaf079a6",
+        "src/frontend/palmistry/Cargo.lock": "e324343a04216253b29a2d6f328c8ef2e7fd85c3",
+        ".cargo/config.toml": "4afa8ff51b1311497740450c5eb42153997a3114"
+      },
+      "cargo_input_tree_sha256": "fa1b5b5468ba5894a7ee10ae35e3152a10314740df2331c3b7d7b3c0b75e649d"
+    },
+    "standalone_evidence": {
+      "publication_record": "palmistry_bounded_uuid_source_publication_20261205",
+      "publication_record_sha256": "49c47eceb56d79bfdad42c202c238a919d29729aa56d830375c68f26a1eb8717",
+      "compile": {
+        "phase": "uuid-bounded-source-compile-03",
+        "result_sha256": "eeb6380c8bd20fc00d1d93558a83c4d0f5a7b1803eb98bf1ac1ca3ba8ec839ac",
+        "retirement_sha256": "1fb0e6f41741df0394f9498e711f695b59e4c10ee72bd693b43a5a59863d0983"
+      },
+      "replay": {
+        "phase": "uuid-bounded-upper-replay-01",
+        "result_sha256": "5e9179c38ebcd28ff0f3b6db78dd883b608563d9c36efe1f309d3644e441b941",
+        "retirement_sha256": "94c378310eea6123273760e7f95dae432bbbf14538e5d964c35eeb0cb425894e"
+      }
+    },
+    "owner": "/root/native_notes_primary",
+    "slot_owner": "mt212-composition-palmistry-lock-adoption-01",
+    "phase": "MT-212/composition-palmistry-lock-adoption-01/run-01",
+    "profile": {
+      "cpu_class": 32,
+      "effective_io_priority": 2,
+      "memory_priority": 5
+    },
+    "private_desktop": true,
+    "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target",
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_native_composition_tests",
+    "cargo_home": "C:\\hsk-wp012-cargo",
+    "commands": {
+      "resolve": [
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+        "metadata",
+        "--offline",
+        "--format-version",
+        "1",
+        "--filter-platform",
+        "x86_64-pc-windows-msvc",
+        "--manifest-path",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_native_composition_tests\\Cargo.toml"
+      ],
+      "locked": [
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+        "metadata",
+        "--locked",
+        "--offline",
+        "--format-version",
+        "1",
+        "--filter-platform",
+        "x86_64-pc-windows-msvc",
+        "--manifest-path",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\frontend\\handshake_native_composition_tests\\Cargo.toml"
+      ]
+    },
+    "generated_locks": [
+      "src/frontend/handshake_native_composition_tests/Cargo.lock"
+    ],
+    "cargo_invocations": 2,
+    "builds": 0,
+    "tests": 0,
+    "network": false,
+    "minimum_free_bytes": 53687091200,
+    "separate_windows_inspect_and_cleanup": true,
+    "expected": {
+      "package_ids": 1059,
+      "edges": 3599,
+      "graph_sha256": "71214fa7e4720d63a9b3ce74c2cdd7cc2ad78414da74c91e5ede51fcb352a218"
+    },
+    "original_native_recovery": {
+      "qualified_gutter_source_sha256": "02f020d0111bebc6377fb2924aa39cba11487371081efd4a1b330c53660ca934",
+      "process_information_primitives_sha256": "9651ee63c20952780499f90407178375965b8141af3d09509262a8be0704f914"
+    },
+    "supervisor_sha256": "fb10c4d743ed6297d1bfd11d48626d713698cb87a08dce266f37c587fd2c41b1",
+    "matrix_sha256": "3381c9ac03454f9a3bfb5795dc636a963644163f7c0494a6f3bdc8655a6342d8"
   }
 }
