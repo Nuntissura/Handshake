@@ -593,6 +593,178 @@ async fn atelier_source_image_bytes_respect_account_visibility() {
 }
 
 #[tokio::test]
+async fn atelier_source_image_bytes_fail_closed_for_owner() {
+    use account_session_support::AccountFixture;
+    use axum::{
+        body::{to_bytes, Body},
+        http::{header, Request, StatusCode},
+    };
+    use handshake_core::api::{atelier as atelier_api, routes};
+    use handshake_core::storage::artifacts::remove_file_artifact;
+    use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
+    use tower::ServiceExt;
+
+    enum Fault {
+        Catalog(&'static str, TestMutationValue),
+        MissingPayload,
+        CorruptedPayload,
+    }
+
+    struct OwnedArtifact(Uuid);
+
+    impl Drop for OwnedArtifact {
+        fn drop(&mut self) {
+            if let Err(error) =
+                remove_file_artifact(shared_workspace_root(), ArtifactLayer::L1, self.0)
+            {
+                if std::thread::panicking() {
+                    eprintln!("could not remove owned source-image fixture: {error}");
+                } else {
+                    panic!("could not remove owned source-image fixture: {error}");
+                }
+            }
+        }
+    }
+
+    let (store, harness) = connected_store().await;
+    let state = app_state(&harness);
+    let owner = AccountFixture::install(&harness.storage).await;
+    let owner_headers = owner.headers();
+    let router = routes(state.clone());
+    let media_table = harness
+        .storage
+        .test_inspector()
+        .table_selector("atelier_media_asset")
+        .await
+        .expect("select media catalog table");
+    let mutator = harness.storage.test_mutator();
+    let cases = [
+        (
+            "invalid artifact binding",
+            Fault::Catalog(
+                "artifact_ref",
+                TestMutationValue::string("artifact://invalid-binding"),
+            ),
+            StatusCode::BAD_REQUEST,
+            br#"{"error":"bad_request"}"#.as_slice(),
+        ),
+        (
+            "malformed digest",
+            Fault::Catalog(
+                "content_hash",
+                TestMutationValue::string("not-a-sha256-digest"),
+            ),
+            StatusCode::BAD_REQUEST,
+            br#"{"error":"bad_request"}"#.as_slice(),
+        ),
+        (
+            "missing payload",
+            Fault::MissingPayload,
+            StatusCode::NOT_FOUND,
+            br#"{"error":"not_found"}"#.as_slice(),
+        ),
+        (
+            "catalog digest differs from manifest",
+            Fault::Catalog("content_hash", TestMutationValue::string("0".repeat(64))),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            br#"{"error":"db_error"}"#.as_slice(),
+        ),
+        (
+            "payload digest differs from manifest",
+            Fault::CorruptedPayload,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            br#"{"error":"db_error"}"#.as_slice(),
+        ),
+    ];
+
+    for (index, (case, fault, status, expected_body)) in cases.into_iter().enumerate() {
+        let mut png = Vec::new();
+        PngEncoder::new(&mut png)
+            .write_image(&[index as u8, 94, 151, 255], 1, 1, ExtendedColorType::Rgba8)
+            .expect("encode distinct fixture PNG");
+        let artifact = shared_media_artifact(&png);
+        let _owned_artifact = OwnedArtifact(artifact_id_from_payload_ref(&artifact.artifact_ref));
+        let asset = atelier_api::with_account_session(&state, &owner_headers, async {
+            store
+                .materialize_media_asset(&NewMediaAsset {
+                    content_hash: artifact.content_hash.clone(),
+                    mime: "image/png".to_owned(),
+                    byte_len: artifact.byte_len,
+                    source_provenance: Some("mt-043 source image owner errors".to_owned()),
+                    artifact_ref: artifact.artifact_ref.clone(),
+                })
+                .await
+        })
+        .await
+        .expect("authorize owner fixture seed")
+        .expect("seed independent account-owned media catalog row");
+
+        let fetch = || {
+            let mut request =
+                Request::get(format!("/atelier/media-assets/{}/bytes", asset.asset_id))
+                    .body(Body::empty())
+                    .expect("build owner source-image request");
+            request.headers_mut().extend(owner_headers.clone());
+            router.clone().oneshot(request)
+        };
+        let original = fetch().await.expect("dispatch baseline owner request");
+        assert_eq!(original.status(), StatusCode::OK, "{case} baseline");
+        let body_limit = 64 * 1024;
+        let original = to_bytes(original.into_body(), body_limit)
+            .await
+            .expect("collect baseline source-image bytes");
+        assert_eq!(original.as_ref(), png.as_slice(), "{case} baseline bytes");
+
+        match fault {
+            Fault::Catalog(field, value) => mutator
+                .update_row(
+                    &media_table,
+                    asset.asset_id,
+                    &[TestFieldMutation::new(
+                        media_table
+                            .field(field)
+                            .expect("select media catalog field"),
+                        value,
+                    )],
+                )
+                .await
+                .expect("change only the selected fixture catalog value"),
+            Fault::MissingPayload => std::fs::remove_file(&artifact.payload_path)
+                .expect("remove only the selected fixture payload"),
+            Fault::CorruptedPayload => {
+                *png.last_mut().expect("nonempty fixture PNG") ^= 1;
+                std::fs::write(&artifact.payload_path, &png)
+                    .expect("change only the selected payload without changing its size");
+            }
+        }
+
+        let response = fetch().await.expect("dispatch faulted owner request");
+        assert_eq!(response.status(), status, "{case}");
+        let headers = response.headers();
+        assert_eq!(headers[header::CONTENT_TYPE], "application/json", "{case}");
+        for name in [
+            "etag",
+            "x-hsk-artifact-ref",
+            "x-hsk-content-sha256",
+            "cache-control",
+        ] {
+            assert!(!headers.contains_key(name), "{case}: unexpected {name}");
+        }
+        if let Some(length) = headers.get(header::CONTENT_LENGTH) {
+            assert_eq!(
+                length.as_bytes(),
+                expected_body.len().to_string().as_bytes(),
+                "{case}"
+            );
+        }
+        let body = to_bytes(response.into_body(), body_limit)
+            .await
+            .expect("collect fixed source-image error body");
+        assert_eq!(body.as_ref(), expected_body, "{case}");
+    }
+}
+
+#[tokio::test]
 async fn atelier_pose_rig_ingest_idempotency_and_roundtrip() {
     let (store, harness) = connected_store().await;
     let character = fresh_character(&store).await;
