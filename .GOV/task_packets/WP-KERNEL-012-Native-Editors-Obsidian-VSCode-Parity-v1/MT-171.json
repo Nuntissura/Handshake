@@ -4497,5 +4497,123 @@
       "observed_separate_inspection_and_cleanup": true
     },
     "next": "Admit one quiet private replay from the exact published x64 PE. No Cargo in replay. Preserve separate mounted Vulkan acceptance."
+  },
+  "ckc_mt043_source_image_owner_error_exact_private_replay_admission_v1": {
+    "status": "CKC_MT043_OWNER_ERROR_X64_PRIVATE_REPLAY_ADMITTED",
+    "runtime_authorized": true,
+    "runtime_cases": 1,
+    "cargo_builds": 0,
+    "launcher_sha256": "7fadf75c10cc532ca6fd598244a246148288f04af523b5c803ae36b0feea50a7",
+    "phase": "MT-171/ckc-mt043-owner-error-private-replay-01/run-01",
+    "slot_owner_prefix": "mt171-ckc-mt043-owner-error-private-replay-01",
+    "candidate": {
+      "commit": "af80ca0c0040dde25433600d44f24415e3221b9c",
+      "tree": "1e66389f9c6443930224c8e878ef79bf0acf5cba"
+    },
+    "source_snapshot": {
+      "commit": "af80ca0c0040dde25433600d44f24415e3221b9c",
+      "tree": "1e66389f9c6443930224c8e878ef79bf0acf5cba",
+      "status": [
+        "?? .gameplan-active"
+      ],
+      "blobs": {
+        "src/backend/handshake_core/src/api/atelier.rs": "220eca3d3d8c58c0d625daf9ecb632b356f8ba1e",
+        "src/backend/handshake_core/tests/atelier_pose_tests.rs": "e989b1f9ada409ed4955d777de1538a4a7375513"
+      }
+    },
+    "source_binding_sha256": "b1eccc6e0da5cc720ccd1c633084bb0e766f47abeb4c9517c0e25f3c867ffc3c",
+    "image": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\atelier_pose_tests-7bb209bf4510b895.exe",
+      "sha256": "edef29f1189acc30ce308332a683ef397a9e708f652919d649a103b5e2b162ba",
+      "size_bytes": 329900544,
+      "mtime_ns": 1796446630551621600,
+      "machine": "0x8664",
+      "metadata": {
+        "binary-id": "handshake_core::atelier_pose_tests",
+        "binary-name": "atelier_pose_tests",
+        "kind": "test",
+        "build-platform": "target",
+        "package-id": "path+file:///C:/Projects/LLM%20Projects/handshake-desktop/wtc-WP-KERNEL-012/src/backend/handshake_core#0.1.0"
+      },
+      "compiled_fixture_case": "atelier_source_image_bytes_fail_closed_for_owner",
+      "listing_sha256": "a7d0f382cb6906551965cdc0a232119c55b6508fd8fa2d830a8ba3baab80d04d",
+      "case_offset": 230834824
+    },
+    "argv": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\atelier_pose_tests-7bb209bf4510b895.exe",
+      "atelier_source_image_bytes_fail_closed_for_owner",
+      "--exact",
+      "--nocapture",
+      "--test-threads=1"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\backend\\handshake_core",
+    "environment": {
+      "SYSTEMROOT": "C:\\Windows",
+      "SYSTEMDRIVE": "C:",
+      "PATH": "C:\\Windows\\System32;C:\\Windows",
+      "TMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-171\\ckc-mt043-owner-error-private-replay-01\\run-01\\t",
+      "TEMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-171\\ckc-mt043-owner-error-private-replay-01\\run-01\\t",
+      "TMPDIR": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-171\\ckc-mt043-owner-error-private-replay-01\\run-01\\t",
+      "USERPROFILE": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-171\\ckc-mt043-owner-error-private-replay-01\\run-01\\profile",
+      "APPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-171\\ckc-mt043-owner-error-private-replay-01\\run-01\\profile\\roaming",
+      "LOCALAPPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-171\\ckc-mt043-owner-error-private-replay-01\\run-01\\profile\\local",
+      "RUST_MIN_STACK": "33554432"
+    },
+    "compile_release_proof": {
+      "ckc_mt043_source_image_owner_error_exact_x64_link_closed_20261205": {
+        "status": "CKC_MT043_OWNER_ERROR_X64_LINKED_SLOT_RELEASED",
+        "basis": [
+          "#/ckc_mt043_source_image_owner_error_exact_native_check_closed_20261205",
+          "#/ckc_mt043_source_image_owner_error_exact_x64_link_admission_v1"
+        ],
+        "product": {
+          "commit": "af80ca0c0040dde25433600d44f24415e3221b9c",
+          "tree": "1e66389f9c6443930224c8e878ef79bf0acf5cba",
+          "fixture_blob": "e989b1f9ada409ed4955d777de1538a4a7375513"
+        },
+        "image": {
+          "machine": "0x8664",
+          "sha256": "edef29f1189acc30ce308332a683ef397a9e708f652919d649a103b5e2b162ba",
+          "bytes": 329900544,
+          "fixture": "atelier_source_image_bytes_fail_closed_for_owner",
+          "independently_observed_selector_offset": 230834824
+        },
+        "link": {
+          "artifact_root": "MT-171/ckc-mt043-owner-error-x64-link-01/run-01",
+          "hashes": {
+            "link-result.json": "739cb54edbf96942e331f8ef455c06ca76e430da04e0907c41d991c81743d939",
+            "result.json": "c9f5afbb38bca1bd965ff54957fd4d74ac351937d06c020ef070c13d353f780f",
+            "slot-release-ready.json": "1612ca31c9857276512f23ad784c6d6e1b81ad744286e31ff701a8a599f7e61b"
+          },
+          "nextest_exit": 0,
+          "runtime_cases": 0,
+          "inputs_unchanged": true
+        },
+        "retirement": {
+          "drain_timed_out": true,
+          "retired_naturally": true,
+          "total": 57,
+          "active": 0,
+          "terminated": 0,
+          "slot_released": true,
+          "runner_pid": 39040,
+          "nextest_pid": 38000,
+          "last_owned_pid": 49096,
+          "observed_separate_inspection_and_cleanup": true
+        },
+        "next": "Admit one quiet private replay from the exact published x64 PE. No Cargo in replay. Preserve separate mounted Vulkan acceptance."
+      }
+    },
+    "libtest": {
+      "selected": 1,
+      "passed": 1,
+      "filtered": 24,
+      "exit": 0
+    },
+    "slot_release": "separate_windows_shell_calls",
+    "allowed_system_image_if_observed": {
+      "path": "C:\\Windows\\System32\\conhost.exe",
+      "sha256": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239"
+    }
   }
 }
