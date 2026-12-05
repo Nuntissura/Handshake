@@ -41803,5 +41803,39 @@
     },
     "previous_launcher_sha256": "e821adc3841181354cf34d8c290847fcbeaa1fdb5fc913eb9795d5495d5da7b2",
     "replay_launcher_sha256": "ae4877eaf9b4b0e49d49524285028a583552050a6a632151b86c1c3eccc4b4c8"
+  },
+  "routing_mounted_cancel_box_service_source_20261206": {
+    "basis": [
+      "#/mounted_cancel_prepared_outbox_x64_replay_v4",
+      "#/picotask_plan/items/2",
+      "MT-172.json#/execution/allowed_write_paths"
+    ],
+    "writer": "/root/native_notes_primary",
+    "checker": "/root/build_drain_inspect",
+    "candidate_parent": "eb1a9daf8afd73bc8b6d2c6067ff4b2ca78a5d90",
+    "patch": "MT-212/operator-chat-routing-mounted-cancel-01/mounted-cancel-v7-box-owner-future.patch",
+    "sha256": "f77a438dd700cefbbf73e5c0b28af00307742bb4fb69484019da8c4e1d35d1db",
+    "paths": {
+      "src/backend/handshake_core/src/api/operator_chat.rs": [
+        "0717ccf56dcb2e1ad22b4862cf0c39a8f54cdd83",
+        "f246cad8a6546c44cfbccf9e71263ded0461d697"
+      ]
+    },
+    "failed_run": {
+      "result": "8c3ed38fdae3edd016be83f5fa6862e1f24ca678d9b49912977dcfe69cb24c73",
+      "release": "a91e96f790fb1b3dcac32af6f23e77a3320035a456c422c6184dcefda02e3f98",
+      "error": "AMD64 process 0xC00000FD on the named worker. No completed assertion or fault PC. Original Job 2/0/0.",
+      "image": "d4bb32bcea9b80e48ec2c0d37b8f269183a71cfec94fd7f9f2b358f4358e4102",
+      "old_scratch": "MT-212/mounted-cancel-7e336331-04ed-4e3d-babf-81d66f1dd4ff",
+      "cleanup": "The interrupted fixture's store and possible credential are preserved for owner-scoped recovery. Original logout unverified."
+    },
+    "analysis": {
+      "artifact": "MT-212/operator-chat-routing-mounted-cancel-01/replay-04-static-frames-v1.json",
+      "sha256": "2514b34cc9b102743b566e6ab2a47f499b373440bdbebcba93586d8e290530c9",
+      "four_nested_stack_frames_bytes": 46667872,
+      "stack_bytes": 33554432
+    },
+    "decision": "Apply the single reviewed change at the scoped Cancel handler's operation argument. Box the original service future before the existing authorization scopes wrap it. Preserve authority checks, polling, error mapping, disposal, deadline and all original backend and GUI assertions.",
+    "next_proof": "Use the existing target for a changed-input x64 link after actual asset compiler handback. Compare the new matching PE/PDB frames and run the original case at 32 MiB. The optional 128 MiB diagnostic did not run. Distinguish the old scratch identity from the new fixture and require its original retirement."
   }
 }
