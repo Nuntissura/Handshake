@@ -891,5 +891,28 @@
     ],
     "not_changed": "lifecycle status, verdicts, existing acceptance wording, pins, claims, allocations and recorded history are unchanged",
     "next_actor": "asset dev leader (Chat thread) for KG-01..KG-05 first, then KG-06..KG-11; host adopts only published pins"
+  },
+  "kg03_paragraph_bidi_canonical_readback_20261205": {
+    "status": "KG03_PARAGRAPH_BIDI_PUBLISHED_IN_TEXT_MECHANICS",
+    "basis": "#/standalone_source_gaps_20261125/rows/2",
+    "asset": "HANDSHAKE-TEXT-MECHANICS-ASSET-001",
+    "canonical": {
+      "origin": "https://github.com/Nuntissura/assets",
+      "branch": "codex/handpick",
+      "commit": "a2329dd2a2ad33153878a2c5b51622662c56389b",
+      "tree": "e075fded04b66d3f34f221a899de7a298e4ed80d",
+      "verified_blobs": {
+        "handshake_text_mechanics/src/text_intl/bidi.rs": "033203dfc480e5986555b6b765efed98e7e00291",
+        "handshake_text_mechanics/src/text_intl/mod.rs": "5e8dcb86b49af4e844d846a8ebb073be4ed14227",
+        "handshake_text_mechanics/tests/paragraph_bidi.rs": "eb5a7b5953d759f3773dead509cc893e5afe373d"
+      }
+    },
+    "delivery": "text_intl::reorder_paragraphs returns ReorderedParagraph per Unicode bidi paragraph, with its original global UTF-8 content and separator ranges and visual runs. The existing reorder_line API remains available.",
+    "owner_checks": {
+      "source_thread": "01a17374-1d96-7e02-9aea-77b0f62f20dc",
+      "reported": "The owning asset suite passed 148 unit and six integration tests. Catalog and isolated publication checks passed."
+    },
+    "consumer_readback": "Handshake directly read the canonical branch tip, commit and tree, fetched each source, export and test blob at the immutable revision via the GitHub contents API and independently recomputed its Git object identity.",
+    "remaining": "KG-03 still requires the integrated Kumihimo text port and its shaping, fallback, caret/hit/selection, virtual rows and accessibility behavior. Distinct host adoption and the MT-213 production draw gate remain pending."
   }
 }
