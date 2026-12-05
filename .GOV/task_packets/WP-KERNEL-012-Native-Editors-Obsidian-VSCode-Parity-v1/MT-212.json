@@ -41638,5 +41638,93 @@
     },
     "runner": "Cargo exited normally. The desktop update interrupted final observation with one compiler child in the Job. Its exit cause and final Job counters are unknown. Two full later process inventories reconciled all current processes to independent prelaunch roots. A separate Windows call released only the verified original marker and empty slot.",
     "disposition": "Independent evaluator reproduced the selector and build-output checks from the original output and PE. Reuse this product result. The interrupted run has no final supervision verdict. MT-212 and the full manual GUI row remain open."
+  },
+  "mounted_cancel_prepared_outbox_x64_link_v3": {
+    "scope": "MT-212 mounted authenticated Cancel",
+    "owner": "/root/native_notes_primary",
+    "candidate": {
+      "inputs": {
+        "head": "eb1a9daf8afd73bc8b6d2c6067ff4b2ca78a5d90",
+        "images": {
+          "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics.rs": "ebde2fdb48466c1d0b4d566ac328c3507824ca116239f88cc08c4d17aa7c9e80",
+          "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics/mounted_cancel.rs": "29d9975354510d69a3803ad892327ed8c7cf7de504a49b8eedc9c7b8e35dbc4c",
+          "src/frontend/handshake_native/src/backend_client.rs": "49f685029047ae6172137890de1097a2dea1b7b94c976449bfbabed3604e8c4b",
+          "src/frontend/handshake_native_composition_tests/Cargo.toml": "9664a846ff221f4221ff5e55fbd111dd2d36bf3887f7a5cb8b47071546e5d07e",
+          "src/frontend/handshake_native_composition_tests/tests/test_operator_chat_mounted_cancel.rs": "f85f2dc3b1977eccf81b4eaea848d3b51535a8c66474443001e0ce37960038e7"
+        },
+        "manual_blobs": {
+          "src/backend/handshake_core/src/user_manual/mod.rs": "95ed90fa488a60f02a4ee53263a52cd93188f171",
+          "src/backend/handshake_core/src/user_manual/seed.rs": "fee5ed6d6f9224870f088bf49acb365e213dbb2f",
+          "src/backend/handshake_core/tests/user_manual_behavior_coverage_tests.rs": "6b1a6ed1c3183e2b78acb81f0f9746f34448b541"
+        },
+        "manual_key": "operator_chat_manual_run_route_source_allocation_20261205",
+        "manual_patch_sha256": "c02d1a760a3d3d977a032d99ee857d4d6b32990ccfeed93e0ba561319c5e1252",
+        "metadata_sha256": "7eeaeea732e858f69aec90c3d375b616788805ff8a350615367910bcbf520774",
+        "mounted_parent": "b0cd81254cd66f6cd19bd0b91954390d4a390eb7",
+        "patch_sha256": "a1ab9da998a8a168b98134dab58d1d490ad197dc6b0e92a46a7650d16e58dc57",
+        "protected": {
+          "src/frontend/handshake_host_ports/Cargo.lock": "f0ea5cfdc58fa47f3a9758bc493c96ef6a66b62e",
+          "src/frontend/handshake_native/Cargo.lock": "ddad5972331bd5a7f49872f3b90ff9c051d08acf",
+          "src/frontend/handshake_shell/Cargo.lock": "2419301d8a1e3168c815c508cb506291eaf079a6",
+          "src/frontend/palmistry/Cargo.lock": "e324343a04216253b29a2d6f328c8ef2e7fd85c3"
+        },
+        "source_key": "routing_mounted_cancel_source_allocation_20261205",
+        "tree": "cab2f5c4b43b20305d9091b569d67fc9f8efd7f6",
+        "fixture_parent": "2a20baca5531460c6964c4d1b83b1d34ccb82bc3",
+        "fixture_source_key": "routing_mounted_cancel_prepared_outbox_source_allocation_20261205",
+        "fixture_patch_sha256": "089f61dfc59a6153fc7702e7dd3753cf24a12ff00859f0e6f3cfcbd2d4106fd9"
+      },
+      "seed_or_generated_lock_sha256_lf": "43c35272806a595c0c30e6b08b2bab0523db01b5efb924212d4037aac579128d"
+    },
+    "slot_owner": "mt212-mounted-cancel-link-03",
+    "argv_by_role": {
+      "cargo": [
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+        "test",
+        "--locked",
+        "--offline",
+        "--manifest-path",
+        "src/frontend/handshake_native_composition_tests/Cargo.toml",
+        "--package",
+        "handshake_native_composition_tests",
+        "--features",
+        "mounted-routing-cancel",
+        "--test",
+        "test_operator_chat_mounted_cancel",
+        "--no-run",
+        "-j",
+        "1",
+        "--message-format=json"
+      ]
+    },
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012",
+    "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target",
+    "phase": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-212\\operator-chat-routing-mounted-cancel-01\\link-03",
+    "profile": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+    "profile_overlay": "9c70f1d687b6cbaedf4e45d06d6799288e9536854466c515386966db10a5d654",
+    "launcher_sha256": "032bed6e4d661fb5e4224ec590069f6199b6e61b2560a64bccf58602dc2ae6c0",
+    "graph_checker_sha256": "610e1c695aa4f4bb36ebdab7a8549160d073716e2cabb39f5409f5869eb24a6d",
+    "custody_sha256": "e4bd98e561da787b5956632f149e6e97db9f7428886dae6149d6176a55ed56cc",
+    "normal_priority": {
+      "cpu_class": 32,
+      "memory_priority": 5,
+      "effective_io_priority": 2
+    },
+    "target_guard_bytes": 209000000000,
+    "minimum_free_bytes": 53687091200,
+    "compile_allowance_bytes": 3281109038,
+    "store_root": null,
+    "cargo_launches": 1,
+    "runtime_cases": 0,
+    "natural_retirement": true,
+    "separate_windows_inspect_and_cleanup": true,
+    "previous_launcher_sha256": "e821adc3841181354cf34d8c290847fcbeaa1fdb5fc913eb9795d5495d5da7b2",
+    "replay_launcher_sha256": "ae4877eaf9b4b0e49d49524285028a583552050a6a632151b86c1c3eccc4b4c8",
+    "base_launcher_sha256": "cbe9b29348b7f9fb38b78b14d3d87d7f5f909a36c3242f0ec35cf7f613daaedb",
+    "preserved_failed_image": {
+      "sha256": "c66ec70533c2e935b174b94d6a6941a675019787c832a2844057e522e0074ef1",
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-212\\operator-chat-routing-mounted-cancel-01\\link-03\\cargo\\failed-v5.exe"
+    },
+    "cache_reference_sha256": "bc2d14e06c4b58757065525e9d30b7f8693b2a203a74cdabb20b93882813f9a6"
   }
 }
