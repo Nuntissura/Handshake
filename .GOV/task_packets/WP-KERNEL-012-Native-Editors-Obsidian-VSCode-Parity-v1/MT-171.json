@@ -4454,5 +4454,48 @@
     "maximum_log_bytes_per_stream": 33554432,
     "slot_release": "separate_windows_shell_calls",
     "memory_telemetry_only": true
+  },
+  "ckc_mt043_source_image_owner_error_exact_x64_link_closed_20261205": {
+    "status": "CKC_MT043_OWNER_ERROR_X64_LINKED_SLOT_RELEASED",
+    "basis": [
+      "#/ckc_mt043_source_image_owner_error_exact_native_check_closed_20261205",
+      "#/ckc_mt043_source_image_owner_error_exact_x64_link_admission_v1"
+    ],
+    "product": {
+      "commit": "af80ca0c0040dde25433600d44f24415e3221b9c",
+      "tree": "1e66389f9c6443930224c8e878ef79bf0acf5cba",
+      "fixture_blob": "e989b1f9ada409ed4955d777de1538a4a7375513"
+    },
+    "image": {
+      "machine": "0x8664",
+      "sha256": "edef29f1189acc30ce308332a683ef397a9e708f652919d649a103b5e2b162ba",
+      "bytes": 329900544,
+      "fixture": "atelier_source_image_bytes_fail_closed_for_owner",
+      "independently_observed_selector_offset": 230834824
+    },
+    "link": {
+      "artifact_root": "MT-171/ckc-mt043-owner-error-x64-link-01/run-01",
+      "hashes": {
+        "link-result.json": "739cb54edbf96942e331f8ef455c06ca76e430da04e0907c41d991c81743d939",
+        "result.json": "c9f5afbb38bca1bd965ff54957fd4d74ac351937d06c020ef070c13d353f780f",
+        "slot-release-ready.json": "1612ca31c9857276512f23ad784c6d6e1b81ad744286e31ff701a8a599f7e61b"
+      },
+      "nextest_exit": 0,
+      "runtime_cases": 0,
+      "inputs_unchanged": true
+    },
+    "retirement": {
+      "drain_timed_out": true,
+      "retired_naturally": true,
+      "total": 57,
+      "active": 0,
+      "terminated": 0,
+      "slot_released": true,
+      "runner_pid": 39040,
+      "nextest_pid": 38000,
+      "last_owned_pid": 49096,
+      "observed_separate_inspection_and_cleanup": true
+    },
+    "next": "Admit one quiet private replay from the exact published x64 PE. No Cargo in replay. Preserve separate mounted Vulkan acceptance."
   }
 }
