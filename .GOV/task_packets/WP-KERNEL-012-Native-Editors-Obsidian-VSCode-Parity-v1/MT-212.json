@@ -39666,5 +39666,69 @@
     "evaluator": "/root/save_component_evaluator",
     "source_actions": "Apply the exact reviewed overlay. Following completed process retirement restore the same file only when it matches the diagnostic Git blob. Keep product HEAD/index fixed. Check exact original bytes, other tracked files and status before and after.",
     "bounds": "Original pointer sequence, viewport and assertions retained. Cargo and runtime start only under the separate exact evaluator admission; one named case, one warm build. Keep original executable available as evidence."
+  },
+  "editors_menu_pointer_bounds_exact_x64_overlay_admission_v1": {
+    "status": "MT212_EXACT_NATIVE_X64_POINTER_DIAGNOSTIC_ADMITTED",
+    "scope": "MT-212 diagnostic observation of original Editors-menu pointer",
+    "candidate": {
+      "fixture_patch_sha256": "088b25d4db32160b3965a5914d5c6cabf19d9d48fce216da477526cb4baa736f",
+      "head": "098d920aa1623736637eae935647f967c38a95ce",
+      "images": {
+        "src/frontend/handshake_native/tests/test_menu_wireup.rs": "01a560e04b54946d0158a15e574e0d84fa32afba"
+      },
+      "lock": "581a3b1114ca7c147d23059ffe73ced91c3321f3fe8a36cdf67758363a0faa19",
+      "manifest": "cafa3e85e7d26b2866906c8393444cfb2880dcf556c6c36f1f36e6f87edd5667",
+      "parent": "8e4d2a93b668457ea3fee65bc6828eabc40fa939",
+      "tree": "33d00237c89a52db81bfd18e3deb3d6149c8fc3c",
+      "overlay": {
+        "source": "src/frontend/handshake_native/tests/test_menu_wireup.rs",
+        "postblob": "ff4b22a7d5fa78c29fb6c4ad2e193ce4a15dc1fa",
+        "patch_sha256": "5173ac7bb6535c17beb882c89f68af5c274e97f77b7e6094aa8ea62beeea98a8"
+      }
+    },
+    "launcher_sha256": "045458906cdbd7260c94757c6028a7ce1e2822045790579f2e3561e41241c753",
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "test",
+      "--locked",
+      "--offline",
+      "--manifest-path",
+      "src/frontend/handshake_native/Cargo.toml",
+      "-j",
+      "1",
+      "--test",
+      "test_menu_wireup",
+      "--message-format=json",
+      "--",
+      "editors_menu_renders_node_id_98_and_dispatches_real_commands",
+      "--exact",
+      "--nocapture",
+      "--test-threads=1"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012",
+    "phase": "MT-212/editors-menu-hit-diagnostic-01/link",
+    "slot_owner": "mt212-editors-menu-hit-diagnostic-01",
+    "target": "MT-174/kb-phase02/target",
+    "target_cap_bytes": 210000000000,
+    "target_guard_bytes": 209000000000,
+    "minimum_free_bytes": 53687091200,
+    "drain_report_seconds": 90,
+    "runtime_cases": 1,
+    "cargo_launches": 1,
+    "private_desktop": true,
+    "no_force_after_launch": true,
+    "slot_release": "separate_windows_shell_calls",
+    "profile_sha256": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+    "profile_overlay_sha256": "9c70f1d687b6cbaedf4e45d06d6799288e9536854466c515386966db10a5d654",
+    "link": null,
+    "normal_priority": {
+      "cpu_class": 32,
+      "effective_io_priority": 2,
+      "memory_priority": 5
+    },
+    "exact_cases": [
+      "editors_menu_renders_node_id_98_and_dispatches_real_commands"
+    ],
+    "retained_original_sha256": "d2e65e731cdab1a1a2a5377dfbeecf0b8487ba336f49d6815ed56b88119a0ab2"
   }
 }
