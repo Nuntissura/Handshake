@@ -1505,5 +1505,55 @@
     ],
     "refactor_exposure": "low: handshake_text_mechanics: standalone text buffer, cursor, Unicode layout and formatting mechanics, no egui core dependency. Proof is the asset's own tests only, never product acceptance (HBR-HOST-001). Its Vulkan layout consumer is the code editor text layer adopted in MT-190. Its acceptance forbids an egui core dependency, which matches pure Vulkan.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "recovered_original_source_behavior_20261205": {
+    "basis": [
+      "#/validation",
+      "#/notes_source_extension_20261018/owning_find_diff_behavior_units_20261018",
+      "#/notes_kit_grouping_correction_20261018",
+      "MT-198.json#/kg10_five_notes_source_pins_20261205"
+    ],
+    "status": "ORIGINAL_INDEPENDENT_EXECUTIONS_RECOVERED",
+    "owner": "01a14c66-e01c-7551-9ee0-b913f2d6b277",
+    "original_behavior": [
+      {
+        "package": "handshake_text_mechanics",
+        "passed": 148,
+        "evidence": "MT-189/iv-source/original-behavior-20261020/remediation-1",
+        "result_sha256": "7a1956b4a4b13183b03a6302e3c22d46c0d1e4fc0436893f8a9da85d1fef0f38",
+        "stdout_sha256": "892fdc700ca836420f2347bcd063d64d9decfd8fb6cfe1537aace393d98cc3ef"
+      },
+      {
+        "package": "handshake_code_structure",
+        "passed": 38,
+        "evidence": "MT-189/phase2-notes-source-primary/code-structure/owning-behavior-20261020",
+        "result_sha256": "04331e94205ebecc2fb190cd9252b4e00ac8e96cc7521925e36e08c006e0dbfc",
+        "stdout_sha256": "d2676929fb959aa002c09ffce3fbcccc8a0f7c77e0a91c4caf3649ea2e5633f9"
+      },
+      {
+        "package": "handshake_rename",
+        "passed": 6,
+        "evidence": "MT-189/phase2-notes-source-primary/rename/owning-behavior-20261020",
+        "result_sha256": "01e0355b890e7f4317198b072d357c6305412b7b9f4044a2495e9b3fa2c24d88",
+        "stdout_sha256": "1c530f0cf5fe89dd62902b68ce37275f7b5718f76e0d637d2016bcd1dfcbe810"
+      },
+      {
+        "package": "handshake_gutter",
+        "passed": 11,
+        "evidence": "MT-189/phase2-notes-source-primary/gutter/owning-behavior-20261020",
+        "result_sha256": "cc696d0b50d2c7c8348d09b2f66cffaced2212dc5071e7d26936659a2d6e328d",
+        "stdout_sha256": "b4643bb20f8f096ae1306a944a75afcd81d0cb29bd5a96db49f036f5536c2eca"
+      },
+      {
+        "package": "handshake_lsp_wire",
+        "passed": 2,
+        "evidence": "MT-189/phase2-notes-source-primary/lsp-wire/owning-behavior-20261020",
+        "result_sha256": "a53ae6ad13ffe86cfb5836aae4cc24647aae4392dd167246e0ea099521e5447c",
+        "stdout_sha256": "280408ec855bff35322423251ff135855c54a454db2965421482b2595e10d8e1"
+      }
+    ],
+    "other_components": "Existing independent Find 16 and Diff 13 verdicts are preserved. Wire's two protocol cases do not establish host framing behavior.",
+    "qualification": "The October 20 original text run actually exited zero with 148 passes. Its compiler_floor list was empty. These receipts supersede the earlier statement that its behavior run had never executed. Whole MT acceptance remains with the assigned independent source validator.",
+    "open": "Canonical Notes kit membership at 3cf0d8f omits its existing text-mechanics component required by WP012-NOTES-KIT-002/004. The canonical source owner is reconciling its logical membership. The original source, CASE histories and host adoption remain separate."
   }
 }
