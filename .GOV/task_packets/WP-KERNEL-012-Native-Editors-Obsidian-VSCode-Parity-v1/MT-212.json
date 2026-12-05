@@ -39426,5 +39426,30 @@
       "marker_release": "Separate read-only identity checks and matching-marker/empty-directory release on both stages."
     },
     "remaining": "The component injects replies at the pane transport boundary. Original authenticated routed GUI and MT-213 production Vulkan and physical x64 acceptance remain open."
+  },
+  "menu_save_dispatch_remediation_source_allocation_20261205": {
+    "basis": [
+      "#/eval10_20261128/egui_failures",
+      "#/picotask_plan/items/73",
+      "MT-069.json#/scope/allowed_paths",
+      "MT-069.json#/scope/acceptance_criteria",
+      "CX-EXEC-012",
+      "CX-VAL-009"
+    ],
+    "kind": "NAMED_TWO_CASE_REMEDIATION",
+    "candidate_base": "8e4d2a93b668457ea3fee65bc6828eabc40fa939",
+    "path": "src/frontend/handshake_native/tests/test_menu_wireup.rs",
+    "preimage": "fe58cf7ccc88544f23c29d494ab3d5f4e33f7268",
+    "postimage": "01a560e04b54946d0158a15e574e0d84fa32afba",
+    "patch": "MT-212/navigation-menu-save-owner-fixture-01/test_menu_wireup.patch",
+    "sha256": "088b25d4db32160b3965a5914d5c6cabf19d9d48fce216da477526cb4baa736f",
+    "writer": "/root/mt212_original_ui",
+    "reviewer": "/root/save_route_review",
+    "selectors": [
+      "file_save_dispatches_editor_save_path",
+      "palette_save_live_row_click_reaches_active_rich_save_manager"
+    ],
+    "repair": "Remove the manually installed SaveManagers with unbound document owners. Drive the actual FILE and palette controls on a fresh Notes pane and let normal invoke_editor_save create/bind its own owner and enter Saving. Hold transport progression for these component observations using a current-thread runtime.",
+    "limits": "Allocate this file to active MT-212 for the named eval10 remediations only. Original MT-069 input is affected; at round freeze the WP Validator applies CX-VAL-009. Historical MT-069 verdict and MT-099 durable persistence, current Vulkan or platform acceptance remain separate."
   }
 }
