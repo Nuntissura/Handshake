@@ -8032,6 +8032,6 @@
       "quiet_samples": 41
     },
     "independent_evaluator": "/root/mutation_eval",
-    "remaining": "Physical native Windows x64, other PT-5 causal failure cases and final MT acceptance remain separate."
+    "remaining": "PT-5 already has five accepted historical causal reproductions under e9_pt4_pt6_remaining_proof_20261128. Physical native Windows x64 and the final MT verdict remain open."
   }
 }
