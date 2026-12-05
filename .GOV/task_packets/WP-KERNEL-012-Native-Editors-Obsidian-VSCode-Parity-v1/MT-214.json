@@ -8033,5 +8033,37 @@
     },
     "independent_evaluator": "/root/mutation_eval",
     "remaining": "PT-5 already has five accepted historical causal reproductions under e9_pt4_pt6_remaining_proof_20261128. Physical native Windows x64 and the final MT verdict remain open."
+  },
+  "s5_live_surface_capture_overflow_source_20261205": {
+    "basis": [
+      "MT-215.json#/closure_unit/materialized_acceptance (AC215-5 and AC215-9)",
+      "#/execution/allowed_write_paths"
+    ],
+    "observed_at": "eb1a9daf8afd73bc8b6d2c6067ff4b2ca78a5d90",
+    "writer": "/root/native_notes_primary",
+    "gui_author": "/root/gui_palmistry",
+    "checker": "/root/build_drain_inspect",
+    "patch": "MT-215/overlapping-capture-01/preserve-outstanding-capture-v2.patch",
+    "sha256": "8e7215ed591a4b8216b982ab9d3ba8368d8cdb63fce1e100d19d6bcb3beaa07d",
+    "blobs": {
+      "src/frontend/handshake_shell/window/src/command.rs": [
+        "bfb34dbd266f82005a91019a3b1000de1e1cd11d",
+        "6a34b6f2ad3f42935477bfee1d887a2bbfc438b0"
+      ],
+      "src/frontend/handshake_shell/surface/src/host.rs": [
+        "1f20261322df7a142abb42884cefdd3650ef7284",
+        "4e9c11bb1a8bed8defd8c46b08ae03d49eb68c31"
+      ],
+      "src/frontend/handshake_shell/surface/src/shell.rs": [
+        "0b7d29a122035aa010a13b6420d9c4ee225e32dd",
+        "7fcad6c0f13c4d494130ddad0127f767e599111f"
+      ],
+      "src/frontend/handshake_shell/surface/tests/frame_loop.rs": [
+        "eee051b63161d444756f4b356feef8b616082702",
+        "3d7b7f46b7aa4d4db52bdd556d40fe2ca575f154"
+      ]
+    },
+    "decision": "Reject overlapping capture requests on the same live surface and preserve the original result. Schedule a frame before marking a new capture wanted. Keep existing surface-loss handling and public entry points. The existing signed standalone Palmistry shutdown event is already covered by MT-214 S7/P8b.",
+    "scope": "Source candidate for the next compatible one-writer GUI window after the mounted MT-212 proof. Check the original preimages before application. The original presented-frame test with two refusal assertions requires a separately admitted runtime. S5 identity, permission binding and two-host parity are still open."
   }
 }
