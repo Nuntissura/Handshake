@@ -39225,5 +39225,19 @@
       "MT-213 genuine Vulkan host, canonical Kumihimo S4 assets and production GPU authorization"
     ],
     "status_effect": "Backend owner-error companion satisfied. MT-212 aggregate and original mounted GUI verdicts remain pending."
+  },
+  "routing_original_control_proof_decision_20261205": {
+    "pico": "GUI-WP012-172-ROUTING",
+    "decision": "REJECT_BACKEND_ONLY_PROOF_AND_AMBIENT_ENDPOINT",
+    "candidate": "b12d9560820d8783184e16745dabecb43889df60",
+    "reviewers": [
+      "/root/guard_checker",
+      "/root/eval_after_link"
+    ],
+    "artifact": "MT-212/operator-chat-routing-missing-cancel-04/owner-mounted.patch",
+    "sha256": "0c21c41427b21d5662c3ba09e151ad8c9bdae673a2e28a3032fbcc7043d17331",
+    "reason": "The mounted backend alone cannot drive the native routing control or read its visible outcome. Multiple backend errors share launch_failed_closed. An ambient localhost service or a different login does not identify the client and backend as belonging to this run.",
+    "required": "Drive the existing routing control and read its pending and returned state on the same owned client and backend. Keep the existing six-wave backend proof.",
+    "effect": "No source application, Cargo run or change to the original verdict."
   }
 }
