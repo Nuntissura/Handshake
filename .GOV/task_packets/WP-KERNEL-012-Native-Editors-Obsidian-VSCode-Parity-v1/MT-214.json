@@ -8000,5 +8000,38 @@
     "separate_windows_inspect_and_cleanup": true,
     "natural_retirement": true,
     "private_desktop": true
+  },
+  "pt4_me_current_mutation_verified_20261205": {
+    "basis": [
+      "#/pt4_surface_and_s7_shell_pair_affected_input_reuse_20261201",
+      "#/pt4_three_repetitions_local_vulkan_verified_20261205",
+      "#/pt4_me_two_case_mutant_link_v1",
+      "#/pt4_me_two_original_negative_cases_v1"
+    ],
+    "source": "8849075e139549654f1c15780a5f4ecda0376ded",
+    "artifact": "MT-214/gui-agent/pt4-me-01",
+    "variant_sha256": "a745fb66d2b52dd0434b21f47327792aa6767cc70717dd5f3420e8444f82dd52",
+    "image_sha256": "7db8f19d366c8417fa3cacf68d6dbef8c6516a29dc791def9612c3b366eab371",
+    "link": {
+      "result": "1b0ff5436bd49ed53c59baa63d6ff9552f31a2c75a83c4f5bfec360025b984dc",
+      "release": "7f16d2ed6d4d66f215dfa303b7e5de9d6b7c76f202fd88f913e5c1e8f0d3cce7",
+      "fresh": 111,
+      "rebuilt": 14,
+      "job": {
+        "total": 22,
+        "active": 0,
+        "terminated": 0
+      }
+    },
+    "runtime": {
+      "result": "ce4db086083fd48427679d37b2ea0d5fe5f81ff4cb4f5262263b044cd2fd7028",
+      "release": "a1be02bb60576f111b06d5ee1f31100b4777f28e378efe0363113527131f2c76",
+      "expected_failures_observed": 2,
+      "disposition": "Both original assertions reached the deliberately altered shutdown path. Each returned shutdown_unsettled (8), settled=false, ring_marked=false, watcher=not_asked, one successful present and no device loss. All six Jobs retired naturally. The original owner marker was inspected and released in separate Windows shell calls.",
+      "platform": "Windows x64 image running on ARM64, Qualcomm Adreno X2-85 Vulkan.",
+      "quiet_samples": 41
+    },
+    "independent_evaluator": "/root/mutation_eval",
+    "remaining": "Physical native Windows x64, other PT-5 causal failure cases and final MT acceptance remain separate."
   }
 }
