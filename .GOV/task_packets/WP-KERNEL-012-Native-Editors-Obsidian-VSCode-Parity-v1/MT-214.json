@@ -6674,5 +6674,42 @@
     "private_desktop": true,
     "natural_retirement": true,
     "separate_windows_inspect_and_cleanup": true
+  },
+  "multiwindow_rebind_survivors_component_pass_20261205": {
+    "basis": [
+      "#/slice6_multiwindow_loss_20261127",
+      "#/recovery_surviving_windows_source_allocation_20261205",
+      "#/multiwindow_rebind_survivors_exact_x64_component_admission_v1"
+    ],
+    "status": "RECOVERY_COMPONENT_PASS",
+    "candidate": "8e4d2a93b668457ea3fee65bc6828eabc40fa939",
+    "tree": "4e005de96975dc4cce4e044c2a9520b08969ec94",
+    "cases": {
+      "filtered": 40,
+      "passed": 2,
+      "selected": [
+        "host::loss::tests::window_retries_propagate_device_loss_during_surface_recreation",
+        "recovery::tests::window_retries_preserve_only_surfaces_on_the_current_device"
+      ]
+    },
+    "observed": "Recovery reports the still-usable windows across per-window retry and refusal. Device loss during surface recreation propagates its generation to the recovery owner.",
+    "environment": "x64 component test binary on Windows ARM64; no GPU adapter or visible desktop required for these cases.",
+    "evaluator": "/root/vulkan_final_evaluator",
+    "evidence": {
+      "phase": "MT-214/gui-agent/multiwindow-rebind-survivors-01/run-01",
+      "result_sha256": "152375af82e428bba9bc5eb36afc4a9f8c9e24bd8944aac9ae66ffaa84881680",
+      "retirement_sha256": "1cfa65efec333a41a48865bb3fca23a4a9a7df47094692a518a4aef3f05d9a9b",
+      "priorities_sha256": "144c3c82ac7b8ced9947fc82e334a2f038ff0881ff657e527f07b4f7b18eb343",
+      "image_sha256": "e40d204737805b621c18235093869e0ece81c7db3d8d2934bcc8daa841fc379a",
+      "job": {
+        "active": 0,
+        "members": [],
+        "terminated": 0,
+        "total": 5
+      },
+      "slot_released": true,
+      "release": "Read-only identity and member inspection, then separate matching-marker and empty-directory cleanup."
+    },
+    "remaining": "The physical x64 live Vulkan device loss, redraw and signed Palmistry observation are separate original gates."
   }
 }
