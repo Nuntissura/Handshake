@@ -2554,5 +2554,33 @@
     "observe_floor_gib": 15,
     "natural_retirement": true,
     "separate_inspection_and_release": true
+  },
+  "s2_layout_load_ownership_standalone_published_20261205": {
+    "basis": [
+      "#/s2_layout_load_ownership_source_allocation_20261205",
+      "#/s2_layout_load_ownership_exact_standalone_proof_v1"
+    ],
+    "commit": "8849075e139549654f1c15780a5f4ecda0376ded",
+    "tree": "0677df3756e06c15e1d37539335bb3ff628dd0b4",
+    "parent": "1d2d2a74c7017a387005d2d5d74f114848c9b9bd",
+    "package": "handshake_app_state_layout",
+    "artifact": "MT-218/s2-layout-load-ownership-proof-01/run-01",
+    "passes": 4,
+    "failed": 0,
+    "ignored": 0,
+    "filtered": 0,
+    "pe_amd64_sha256": "999db83aed4bcce706dffef551d2fc4ca62c77baeb9f5ac53115923f0b2c3b0b",
+    "result_sha256": "1bce32de72e485529ba66e24bab7a5566c9bb4da7c1949066bd61311c869c943",
+    "retirement_sha256": "9f2dbc291ccd01d77d167682704daefeb20225b70e322341075832729c038505",
+    "release_sha256": "184b2f8535cf7df3299faec5c67e033943c2e16d5493004823d280e630e0d5a1",
+    "job": {
+      "total": 6,
+      "active": 0,
+      "terminated": 0
+    },
+    "readback": "Original four expected cases, PE machine and hash, frozen four-file patch and natural owned retirement verified by independent reviewer. Published commit, tree and all four Git blobs reconciled with direct origin.",
+    "source_author": "/root/vulkan_current",
+    "independent_reader": "/root/build_drain_inspect",
+    "next": "Actual adoption in the host, original replacement/reset/shutdown proof and final MT verdict remain separate."
   }
 }
