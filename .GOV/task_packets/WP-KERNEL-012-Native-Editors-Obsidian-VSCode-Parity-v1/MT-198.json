@@ -1083,5 +1083,21 @@
       "adapter_tests_sha256": "a257838ae110507fd33898d8e0a067c87a94cfa1db8dd8b15858a7c54298e253"
     },
     "integration": "Import core and adapter from the same Git revision when both types are used. Existing Host and Notes pins retain their original scope. KG-01 is required for a real Kumihimo view."
+  },
+  "kg11_renderer_client_port_owner_readback_20261205": {
+    "basis": "#/standalone_source_gaps_20261125/rows/10",
+    "row": "KG-11",
+    "owner": "HSK-STUDIO-RENDER-GPU-ASSET-001; MT-203 G203-A3 assigns the typed client port to the renderer asset's Studio lead allocation.",
+    "inspected": {
+      "canonical": "ca217afd087141a46e00b33f8bb452244a142dda",
+      "studio": "d32d0574a827b9bc71eb38e0149b84b1ced36a7a",
+      "root": "handshake-studio-assets/crates/hsk-studio-render-gpu",
+      "client_file_sha256": "a6e0adf86256bafad9fc36d5702ce4d0b0e0efadc6d54040eeb2a34c19d27b5f",
+      "manifest_file_sha256": "1ca4fc17599eb6c1d1e11f299c098bb5fde34a095b3106ba0eaedd6eb7222b2e",
+      "branch_checked": "Fresh GitHub origin refs and matching source files read independently by the asset lead and orchestrator."
+    },
+    "finding": "Only the separately published Studio renderer contains src/client.rs. Its GpuClientPort trait uses domain types, but the package unconditionally links wgpu 27.0.1 and its grant carries a private DeviceLease. The canonical renderer package does not publish that API in a toolkit-free crate.",
+    "decision": "Keep the distinct Studio pane interface and Kumihimo FrameStore in their existing roles. The registered client-port owner must bind a compatible extraction to a real consumer under its source scope; the standing Studio pause remains. Keep KG-11 open. No duplicate Host interface or GPU lease issued.",
+    "scope": "The client-contract lane SMB-GPU-CLIENT-PORT-1 is distinct from SMB-UI-TREE-1 and SMB-VK-UI-PASS-1. This source read grants no release, implementation, physical-x64 proof or production device capability."
   }
 }
