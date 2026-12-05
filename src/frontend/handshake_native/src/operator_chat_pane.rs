@@ -383,6 +383,7 @@ impl PendingRouting {
             || execution.run_id.trim().is_empty()
             || self.run_id.as_ref().is_some_and(|run| run != &execution.run_id)
             || execution.event_ledger_event_id.trim().is_empty()
+            || execution.event_ledger_seq <= 0
         { return None; }
         Some(execution)
     }

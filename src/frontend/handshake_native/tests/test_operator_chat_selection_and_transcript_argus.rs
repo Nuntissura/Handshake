@@ -15,7 +15,8 @@ use handshake_native::operator_chat_pane::{
     OperatorChatModelInventory, OperatorChatModelRow, OperatorChatRoutingAction,
     OperatorChatSessionRow, OperatorChatSubagentRow, RoutingCell, SelectionCell, TranscriptCell,
     TranscriptRow, FOLDER_PICKER_AUTHOR_ID, LAUNCH_AUTHOR_ID, LAUNCH_STATUS_AUTHOR_ID,
-    PROMPT_INPUT_AUTHOR_ID, REFRESH_MODELS_AUTHOR_ID,
+    PROMPT_INPUT_AUTHOR_ID, REFRESH_MODELS_AUTHOR_ID, ROUTING_CANCEL_AUTHOR_ID,
+    ROUTING_REQUEST_AUTHOR_ID, ROUTING_STATUS_AUTHOR_ID,
 };
 use handshake_native::pane_registry::PaneType;
 
@@ -663,6 +664,7 @@ struct DeferredLaunchBackend {
     selection_audits: Mutex<Vec<(OperatorChatLaunchSelection, SelectionCell)>>,
     launches: Mutex<Vec<(OperatorChatLaunchSelection, LaunchCell)>>,
     transcript_calls: Mutex<Vec<String>>,
+    pending_routing: Mutex<Option<RoutingCell>>,
 }
 
 impl OperatorChatBackend for DeferredLaunchBackend {
@@ -692,8 +694,57 @@ impl OperatorChatBackend for DeferredLaunchBackend {
         self.transcript_calls.lock().expect("transcript calls").push(run.to_owned());
         *cell.lock().expect("transcript cell") = Some(Ok(Vec::new()));
     }
-    fn routing_action(&self, _: OperatorChatRoutingAction, _: String, cell: RoutingCell) {
-        *cell.lock().expect("routing cell") = Some(Err(handshake_native::backend_client::OperatorChatRoutingFailure::TransportUncertain));
+    fn routing_action(&self, action: OperatorChatRoutingAction, _: String, cell: RoutingCell) {
+        assert_eq!(action, OperatorChatRoutingAction::Cancel);
+        assert!(self.pending_routing.lock().unwrap().replace(cell).is_none());
+    }
+}
+
+#[test]
+fn routing_cancel_displays_only_positive_ledger_sequences() {
+    let backend = Arc::new(DeferredLaunchBackend::default());
+    let mut app = HandshakeApp::with_health(HealthDisplayState::Ok(HealthInfo {
+        status: "ok".to_owned(), db_status: "ok".to_owned(), migration_version: Some(1),
+    }));
+    app.set_pane_factory(PaneType::OperatorChatLaunch,
+        Box::new(OperatorChatLaunchPaneFactory::with_backend(backend.clone())));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1440.0, 900.0))
+        .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+    harness.run();
+    node_by_author(&harness, "menu-run").click();
+    harness.run();
+    node_by_author(&harness, "menu.models.operator-chat").click();
+    harness.run();
+    node_by_author(&harness, ROUTING_REQUEST_AUTHOR_ID).focus();
+    harness.run();
+    node_by_author(&harness, ROUTING_REQUEST_AUTHOR_ID)
+        .type_text(r#"{"execution_id":"component-execution","reason":"cancel"}"#);
+    harness.run();
+
+    for (revision, sequence) in [(1, 0), (2, 1), (3, -1)] {
+        node_by_author(&harness, ROUTING_CANCEL_AUTHOR_ID).click_accesskit();
+        harness.run_steps(2);
+        let cell = backend.pending_routing.lock().unwrap().take().expect("cancel dispatched");
+        let pending = node_by_author(&harness, ROUTING_STATUS_AUTHOR_ID).accesskit_node().label().unwrap();
+        assert!(pending.contains("Cancel execution pending for execution component-execution"), "{pending}");
+
+        *cell.lock().unwrap() = Some(Ok(serde_json::json!({
+            "schema_id": "hsk.model_lane_routing_execution@5",
+            "execution_id": "component-execution", "run_id": "component-run",
+            "status": "cancelled", "revision": revision,
+            "event_ledger_event_id": format!("component-event-{revision}"), "event_ledger_seq": sequence,
+        })));
+        harness.run();
+        let status = node_by_author(&harness, ROUTING_STATUS_AUTHOR_ID).accesskit_node().label().unwrap();
+        assert_eq!(status.contains("Routing response is invalid"), sequence <= 0, "{status}");
+        assert_eq!(status.contains("last readback:"), revision >= 2, "{status}");
+        if revision >= 2 {
+            assert!(status.contains("revision 2. EventLedger component-event-2 (sequence 1)"), "{status}");
+        }
+        if sequence <= 0 {
+            assert!(!status.contains(&format!("component-event-{revision}")), "{status}");
+        }
     }
 }
 
