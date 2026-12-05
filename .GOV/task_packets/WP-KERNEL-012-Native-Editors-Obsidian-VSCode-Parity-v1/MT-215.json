@@ -2630,5 +2630,21 @@
       "getrandom@0.3.4": "5fd1d61c342777480822b8f8259a7bd8cbf6c2486a3d389b2d5b235f667a7952",
       "tracing-core@0.1.36": "610cf318865f1d349164f4420b53b49b2b3662b6938c2e730873371eb92e050e"
     }
+  },
+  "palmistry_upper_exact_features_disposition_20261205": {
+    "basis": "#/palmistry_isolated_upper_resolution_recovery_20261205",
+    "reviewers": [
+      "/root/native_lock_final_review",
+      "/root/vulkan_current"
+    ],
+    "phase": "MT-215/uuid-bounded-source-compile-02",
+    "result_sha256": "e7de7599e466404e9dd89bce2670036967ce777dffcd39de63e1c0b43658b79b",
+    "retirement_sha256": "e204078c50acf85168fafbd0deacbc9731d9de4e9a2e318357f97adee4479704",
+    "generated_lock_sha256": "b0e36a476a3b748edf9825f2fbc7b2e5341f07f92a1f14dfb2865b3adbe08663",
+    "actual_seed_metadata_sha256": "7ce4aabf308b4eda85eb661dbc28d73702cf968d35a71ebab53a7ff8283e2e0c",
+    "lock_graph": "87 package identities, 160 edges, matching the independently derived graph. The only seed version upgraded is UUID 1.23.3 to 1.24.1.",
+    "selected_graph": "All 69 selected identities, 119 normal and two build edges retain their endpoints, names and cfgs. The additional comparison against phase01 rejected only two feature sets. Restored wasm-bindgen-macro-support 0.2.126 requests visit, visit-mut, full and extra-traits on syn 2.0 rather than the syn 3.0 used by 0.2.130. The other three features are already requested on syn 2 by tracing-attributes. Thus syn 2.0.118 gains visit only, and syn 3.0.6 loses precisely those four features.",
+    "decision": "Keep phase02 as a qualified Cargo seed output with a failed supervising verifier. Independently validate that exact source-derived delta and original whole-lock map before accepting locked readback. Reuse its exact scratch and lock for only locked metadata and one x64 no-run link, then a separately admitted prebuilt test.",
+    "operations": "Original Job 2/0/0 and private desktop retired. Independent read-only slot/census and matching release completed in separate shells. No runtime or publication yet."
   }
 }
