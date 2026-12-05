@@ -4285,5 +4285,53 @@
     "independent_review": "Scoped static acceptance. Strict read-only git apply check passed and the reconstructed postimage matched. Exact owned UUID leaf, existing gated cleanup API, no global environment or shared root mutation.",
     "next": "Apply only the reviewed patch. Verify the result against the postimage and close the one-file writer hold before separate focused compiler admission.",
     "limits": "No compile, runtime, staging, commit, push or slot action within this source application. Retain all original MT-212 native acceptance and historical proofs."
+  },
+  "ckc_mt043_source_image_owner_error_exact_native_check_admission_v1": {
+    "status": "CKC_MT043_OWNER_ERROR_EXACT_NATIVE_CHECK_ADMITTED",
+    "compile_authorized": true,
+    "runtime_cases": 0,
+    "source_lease_commit": "078630153d1b9a051438df81f9fd9bfd99b329b8",
+    "base_commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+    "base_tree": "e5e7447470c37b9c8238aca0fbf268af665d5ff5",
+    "source_images_git_lf_raw": {
+      "src/backend/handshake_core/src/api/atelier.rs": [
+        "220eca3d3d8c58c0d625daf9ecb632b356f8ba1e",
+        "08596622da01911e0a75f2ed72ad00ace5280f76822eacdc13afb1aac7e39710",
+        "8753ff3e02deb0b402dc5b4f35780eddc6b9cc8e65708854fd19af8ac59f1e89"
+      ],
+      "src/backend/handshake_core/tests/atelier_pose_tests.rs": [
+        "e989b1f9ada409ed4955d777de1538a4a7375513",
+        "8a500b6adaef3a41bc852c78b409e3e07e243f6a94d1267bb21b9390c00c3335",
+        "e3f9c378cef741be5db9c7dcb43cbf4c51e821f3d362f7856a2b0e7ea84c7555"
+      ]
+    },
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "check",
+      "--locked",
+      "--offline",
+      "-j",
+      "1",
+      "--manifest-path",
+      "src/backend/handshake_core/Cargo.toml",
+      "--features",
+      "app-runtime,surreal-test-support,test-utils",
+      "--test",
+      "atelier_pose_tests"
+    ],
+    "cwd_relative_to_product": ".",
+    "target_relative_to_wp": "MT-174/kb-phase02/target",
+    "phase_relative_to_wp": "MT-171/ckc-mt043-owner-error-native-check-01/run-01",
+    "slot_owner": "mt171-ckc-mt043-owner-error-native-check-01",
+    "launcher_sha256": "de3c45e1e3f142579333fc8aee5498b1655000afa4ed1f116fa9058baf1d83ab",
+    "cap_bytes": 210000000000,
+    "stop_target_bytes": 209000000000,
+    "minimum_free_bytes": 15000000000,
+    "sample_seconds": 15,
+    "drain_report_seconds": 30,
+    "maximum_log_bytes_per_stream": 33554432,
+    "source_binding_sha256": "88428d80b2e7e4bc2331d4303da5c980ac8193d4eb8740326fac2af361b7e076",
+    "source_lease_key": "ckc_mt043_source_image_owner_error_cleanup_application_20261205",
+    "slot_release": "separate_windows_shell_calls"
   }
 }
