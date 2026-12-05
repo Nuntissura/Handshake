@@ -6385,5 +6385,90 @@
     },
     "verification": "The writer reconstructed both normalized postimages from every reviewed patch hunk. A second reader checked the live postimages, exact reverse applicability, scoped Git diff and empty index.",
     "remaining": "Focused x64 compilation, runtime transfer of the typed owner event to internal diagnostics and Palmistry retention. A separate production startup and physical x64 Vulkan proof remains required."
+  },
+  "vulkan_device_loss_code13_exact_x64_check_admission_v1": {
+    "status": "MT214_CODE13_EXACT_X64_COMPILE_ADMITTED",
+    "basis": [
+      "#/vulkan_device_loss_code13_live_handover_20261205",
+      "#/vulkan_device_loss_code13_source_applied_20261205"
+    ],
+    "compile_authorized": true,
+    "runtime_cases": 0,
+    "source": {
+      "refs": [
+        "af80ca0c0040dde25433600d44f24415e3221b9c",
+        "1e66389f9c6443930224c8e878ef79bf0acf5cba"
+      ],
+      "status": [
+        " M src/frontend/handshake_shell/shell/src/heartbeat.rs",
+        " M src/frontend/handshake_shell/shell/src/program.rs",
+        "?? .gameplan-active"
+      ],
+      "configs": {
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\.cargo\\config.toml": "198cab865667ecea51e405d2f86f56366529cd907c4839144dff166f4ca29faf"
+      },
+      "sources": {
+        ".gameplan-active": "b2ad665e8afa5cd1c44145c4082ae6afeaba2738106169f033270cbaeae5c8be",
+        "rust-toolchain.toml": "c21bf5332cb4de77dd5fee388926a4122801016da78b3594747eee6f7cf259de",
+        "src/frontend/handshake_shell/Cargo.toml": "9a05044f97b74e87f5f5b8bc43de49429b5f0720879d110db662f099960b8912",
+        "src/frontend/handshake_shell/Cargo.lock": "9a92cd346c7cd85a271ef295e2dd4dd94ef021e2e3135cc1e250894fd31935d6",
+        "src/frontend/handshake_shell/shell/Cargo.toml": "4c07a5b0233ed7befaaed588959c786d03cd61a2602937d87d20ffd06ec631f2",
+        "src/frontend/handshake_shell/shell/tests/shell_program.rs": "dd1bca6088923bb035bec69c6213078c2a4d6258edce12e65e08c0894231af2a",
+        "src/frontend/handshake_shell/shell/tests/source_scan.rs": "4e0d14f8b14efdff77918bcbf5465e2429975ad6cecdeb8ddd8cb3fb7dde7302"
+      },
+      "index_sha256": "1fa9edf630dd54d7c71772b64ee41e0e15e11eca690e887f7da62ffaa814ab79",
+      "diff_sha256": "3d273c6a832705ab119c9118985bfce26b94c257858b27571330e45770e90d79"
+    },
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "check",
+      "--locked",
+      "--offline",
+      "-j",
+      "1",
+      "-p",
+      "handshake_shell",
+      "--test",
+      "shell_program",
+      "--test",
+      "source_scan"
+    ],
+    "cwd_relative_to_product": "src/frontend/handshake_shell",
+    "target_relative_to_wp": "MT-214/gui-agent/target",
+    "build_environment": {
+      "CARGO_HOME": "C:\\hsk-wp012-cargo",
+      "CARGO_TARGET_DIR": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\target",
+      "CARGO_PROFILE_DEV_DEBUG": "line-tables-only",
+      "CARGO_PROFILE_TEST_DEBUG": "line-tables-only",
+      "CARGO_INCREMENTAL": "0",
+      "RUSTUP_TOOLCHAIN": "1.97.1-x86_64-pc-windows-msvc",
+      "RUSTC": "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\rustc.exe",
+      "TMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\code13-x64-check-01\\run-01\\tmp",
+      "TEMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\code13-x64-check-01\\run-01\\tmp",
+      "HANDSHAKE_ARTIFACTS_ROOT": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts",
+      "TMPDIR": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-214\\gui-agent\\code13-x64-check-01\\run-01\\tmp"
+    },
+    "msvc_tools": {
+      "cl.exe": "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostARM64\\x64\\cl.exe",
+      "link.exe": "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostARM64\\x64\\link.exe",
+      "lib.exe": "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostARM64\\x64\\lib.exe",
+      "rc.exe": "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.26100.0\\\\arm64\\rc.exe"
+    },
+    "launcher_priority": {
+      "cpu": 32,
+      "memory": 5,
+      "io_effective": 2
+    },
+    "gui_precedent_profile_sha256": "f21146263420f910b177dcc1106977a9ea5f602fec8b0695fd222516f17de699",
+    "patch_sha256": "209ab579364fc0de47e00113283c1fad7c411dc1190dd60260fdeeb16a85eed8",
+    "launcher_sha256": "f6fff877062411e7adbc6ad06e6078cfc74ecf26a412421a1b9f599293780063",
+    "slot_owner": "mt214-code13-x64-check-01",
+    "phase_relative_to_wp": "MT-214/gui-agent/code13-x64-check-01/run-01",
+    "minimum_free_bytes": 53687091200,
+    "sample_seconds": 15,
+    "drain_report_seconds": 30,
+    "maximum_log_bytes_per_stream": 33554432,
+    "slot_release": "separate_windows_shell_calls",
+    "scope": "Implementer compile-only. No formal validation submission, runtime or physical x64 proof."
   }
 }
