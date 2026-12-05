@@ -1915,7 +1915,7 @@ dependencies = [
 [[package]]
 name = "handshake_code_structure"
 version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=ff373410b87114c077fc6a5b11cc8be7eafb811d#ff373410b87114c077fc6a5b11cc8be7eafb811d"
+source = "git+https://github.com/Nuntissura/assets.git?rev=a7938150463bf4d62e2830fb3c2fa08eb63a4875#a7938150463bf4d62e2830fb3c2fa08eb63a4875"
 dependencies = [
  "handshake_text_mechanics",
  "tree-sitter",
@@ -1948,7 +1948,7 @@ dependencies = [
 [[package]]
 name = "handshake_diff_merge"
 version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=ff373410b87114c077fc6a5b11cc8be7eafb811d#ff373410b87114c077fc6a5b11cc8be7eafb811d"
+source = "git+https://github.com/Nuntissura/assets.git?rev=7e6c64c529575b69ea3f30bc5bab42a133e5ee66#7e6c64c529575b69ea3f30bc5bab42a133e5ee66"
 dependencies = [
  "handshake_text_mechanics",
  "serde_json",
@@ -1967,7 +1967,7 @@ dependencies = [
 [[package]]
 name = "handshake_find_replace"
 version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=ff373410b87114c077fc6a5b11cc8be7eafb811d#ff373410b87114c077fc6a5b11cc8be7eafb811d"
+source = "git+https://github.com/Nuntissura/assets.git?rev=cf676f2422aedcfef1e213f3a18118ad4f8c441a#cf676f2422aedcfef1e213f3a18118ad4f8c441a"
 dependencies = [
  "handshake_text_mechanics",
  "regex",
@@ -1983,7 +1983,7 @@ dependencies = [
 [[package]]
 name = "handshake_gutter"
 version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=ff373410b87114c077fc6a5b11cc8be7eafb811d#ff373410b87114c077fc6a5b11cc8be7eafb811d"
+source = "git+https://github.com/Nuntissura/assets.git?rev=3cf0d8f010bf2b3003f703342faf2dfac5006b22#3cf0d8f010bf2b3003f703342faf2dfac5006b22"
 dependencies = [
  "egui",
  "handshake_text_mechanics",
@@ -2011,7 +2011,7 @@ dependencies = [
 [[package]]
 name = "handshake_rename"
 version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=ff373410b87114c077fc6a5b11cc8be7eafb811d#ff373410b87114c077fc6a5b11cc8be7eafb811d"
+source = "git+https://github.com/Nuntissura/assets.git?rev=6992220ed3668b754baee488fb2d22500f2aa35d#6992220ed3668b754baee488fb2d22500f2aa35d"
 dependencies = [
  "handshake_text_mechanics",
  "lsp-types",
@@ -2070,7 +2070,7 @@ dependencies = [
 [[package]]
 name = "handshake_text_mechanics"
 version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=9339227c05a813600db1fa4cdb71b9b9988d5992#9339227c05a813600db1fa4cdb71b9b9988d5992"
+source = "git+https://github.com/Nuntissura/assets.git?rev=cd2acf846766b3af8ab36b2538369c269047ea28#cd2acf846766b3af8ab36b2538369c269047ea28"
 dependencies = [
  "ecolor",
  "ropey",

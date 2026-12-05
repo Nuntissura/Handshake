@@ -119,17 +119,17 @@ kumihimo-layout-json = { git = "https://github.com/Nuntissura/assets.git", rev =
 kumihimo-egui = { git = "https://github.com/Nuntissura/assets.git", rev = "8eadc5b57dc20d96bf29340f835505ad8ff7cbc8", version = "=0.2.0", default-features = false, features = ["native-eframe"] }
 handshake-account-activation = { path = "../../shared/handshake_account_activation" }
 handshake_folder_tree = { path = "../handshake_folder_tree" }
-handshake_code_structure = { git = "https://github.com/Nuntissura/assets.git", rev = "ff373410b87114c077fc6a5b11cc8be7eafb811d" }
-handshake_diff_merge = { git = "https://github.com/Nuntissura/assets.git", rev = "ff373410b87114c077fc6a5b11cc8be7eafb811d" }
-handshake_find_replace = { git = "https://github.com/Nuntissura/assets.git", rev = "ff373410b87114c077fc6a5b11cc8be7eafb811d" }
-handshake_rename = { git = "https://github.com/Nuntissura/assets.git", rev = "ff373410b87114c077fc6a5b11cc8be7eafb811d" }
-handshake_gutter = { git = "https://github.com/Nuntissura/assets.git", rev = "ff373410b87114c077fc6a5b11cc8be7eafb811d" }
+handshake_code_structure = { git = "https://github.com/Nuntissura/assets.git", rev = "a7938150463bf4d62e2830fb3c2fa08eb63a4875" }
+handshake_diff_merge = { git = "https://github.com/Nuntissura/assets.git", rev = "7e6c64c529575b69ea3f30bc5bab42a133e5ee66" }
+handshake_find_replace = { git = "https://github.com/Nuntissura/assets.git", rev = "cf676f2422aedcfef1e213f3a18118ad4f8c441a" }
+handshake_rename = { git = "https://github.com/Nuntissura/assets.git", rev = "6992220ed3668b754baee488fb2d22500f2aa35d" }
+handshake_gutter = { git = "https://github.com/Nuntissura/assets.git", rev = "3cf0d8f010bf2b3003f703342faf2dfac5006b22" }
 handshake_lsp_wire = { git = "https://github.com/Nuntissura/assets.git", rev = "61d2481b1a01d7f1d400633e983e3244662db436" }
 handshake_runtime_instance = { path = "../../backend/handshake_runtime_instance" }
 handshake_rich_document_model = { git = "https://github.com/Nuntissura/assets.git", rev = "e75e34ff69ef799c805b8c3f65fbc103953318aa" }
 handshake_wikilink_semantics = { git = "https://github.com/Nuntissura/assets.git", rev = "21279c68ba618fa4c387bf30344f96b6cefc96c7" }
 handshake_rich_formatting = { git = "https://github.com/Nuntissura/assets.git", rev = "a4e8825d91eb07fab1db73adbf4bc36cd6adf934" }
-handshake_text_mechanics = { git = "https://github.com/Nuntissura/assets.git", rev = "9339227c05a813600db1fa4cdb71b9b9988d5992" }
+handshake_text_mechanics = { git = "https://github.com/Nuntissura/assets.git", rev = "cd2acf846766b3af8ab36b2538369c269047ea28" }
 handshake_asset_resolver = { path = "../handshake_asset_resolver" }
 handshake_embed_views = { path = "../handshake_embed_views" }
 handshake_internal_diagnostics = { path = "../handshake_internal_diagnostics" }
