@@ -3965,5 +3965,210 @@
       62808
     ],
     "original_wrapper_status": "INCOMPLETE"
+  },
+  "ckc_mt043_source_image_stack32m_private_replay_admission_v1": {
+    "status": "CKC_MT043_SOURCE_IMAGE_STACK32M_PRIVATE_REPLAY_ADMITTED",
+    "runtime_authorized": true,
+    "runtime_cases": 1,
+    "cargo_builds": 0,
+    "launcher_sha256": "caaa8d02ae6a227e177a8e00e0a4650b7b0eb7327b6dd3330205749953094de6",
+    "phase": "MT-171/ckc-mt043-source-image-private-runtime-04/run-01",
+    "slot_owner_prefix": "mt171-ckc-mt043-source-image-private-runtime-04",
+    "candidate": {
+      "commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+      "tree": "e5e7447470c37b9c8238aca0fbf268af665d5ff5"
+    },
+    "source_snapshot": {
+      "commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+      "tree": "e5e7447470c37b9c8238aca0fbf268af665d5ff5",
+      "status": [
+        "?? .gameplan-active"
+      ],
+      "blobs": {
+        "src/backend/handshake_core/src/api/atelier.rs": "220eca3d3d8c58c0d625daf9ecb632b356f8ba1e",
+        "src/backend/handshake_core/tests/atelier_pose_tests.rs": "f84b3dca8f17f4860435545408682c14f35422e8"
+      }
+    },
+    "image": {
+      "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\atelier_pose_tests-7bb209bf4510b895.exe",
+      "sha256": "0e66a8c2266a7ebc294f83ff2c5c0962cbae272ca72d2802ca23a3db42c65c06",
+      "size_bytes": 329854464,
+      "mtime_ns": 1796371198406287900,
+      "machine": "0x8664",
+      "case_offset": 230798536
+    },
+    "argv": [
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\atelier_pose_tests-7bb209bf4510b895.exe",
+      "atelier_source_image_bytes_respect_account_visibility",
+      "--exact",
+      "--nocapture",
+      "--test-threads=1"
+    ],
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\backend\\handshake_core",
+    "environment": {
+      "SYSTEMROOT": "C:\\Windows",
+      "SYSTEMDRIVE": "C:",
+      "PATH": "C:\\Windows\\System32;C:\\Windows",
+      "TMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-171\\ckc-mt043-source-image-private-runtime-04\\run-01\\t",
+      "TEMP": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-171\\ckc-mt043-source-image-private-runtime-04\\run-01\\t",
+      "TMPDIR": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-171\\ckc-mt043-source-image-private-runtime-04\\run-01\\t",
+      "USERPROFILE": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-171\\ckc-mt043-source-image-private-runtime-04\\run-01\\profile",
+      "APPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-171\\ckc-mt043-source-image-private-runtime-04\\run-01\\profile\\roaming",
+      "LOCALAPPDATA": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-171\\ckc-mt043-source-image-private-runtime-04\\run-01\\profile\\local",
+      "RUST_MIN_STACK": "33554432"
+    },
+    "compile_release_proof": {
+      "ckc_mt043_source_image_changed_host_x64_late_link_witness_20261204": {
+        "status": "CKC_MT043_SOURCE_IMAGE_EXACT_X64_LINK_WITNESS_LATE_NATURAL_RETIREMENT",
+        "basis": [
+          "#/ckc_mt043_source_image_changed_host_link_admission_v1",
+          "#/ckc_mt043_source_image_changed_host_link_zero_held_for_exit_20261204",
+          "MT-214.json#/s7_p8ac_x64_palmistry_live_link_verified_20261130",
+          "MT-218.json#/layout_roundtrip_exact_linked_image_recovered_20261129"
+        ],
+        "candidate": {
+          "commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+          "tree": "e5e7447470c37b9c8238aca0fbf268af665d5ff5"
+        },
+        "link_result_sha256": "7b1e229d353e51e65cc68fea3fef84c67884f781ea1805430ed2cbb5dba7e95e",
+        "custody_result_sha256": "9f929cee3017ba8c6647cafb48f5e57b487a6349a3e37dd79d8c57fa02e80aae",
+        "held_slot_proof_sha256": "337517b923cd259097c57cf1e205721c0be202a14e7b7005aa17fe7f0ad55cd2",
+        "helper_terminal_proof_sha256": "b92e91a7f8e26db2d7c2076b430fcf46d6cfcf5c291d28094c2fec66771bbf7f",
+        "timeout_report_sha256": "3dab908f185f5c1fc4d37159d4ac1f1d0b939d910fea9a16b15ac9ac51a84d8a",
+        "listing_sha256": "a7d0f382cb6906551965cdc0a232119c55b6508fd8fa2d830a8ba3baab80d04d",
+        "observed": {
+          "nextest_exit": 0,
+          "runtime_cases": 0,
+          "natural_retirement": true,
+          "slot_released": true,
+          "original_drain_timed_out": true
+        },
+        "original_outcomes": {
+          "link_status": "LINK_UNQUALIFIED",
+          "custody_status": "INCOMPLETE",
+          "cargo_exit_observed_separately": false
+        },
+        "retirement": {
+          "job": {
+            "total": 50,
+            "active": 0,
+            "terminated": 0
+          },
+          "owned_helper_same_handle_exit": 0,
+          "streams_complete_eof": true,
+          "slot_and_waiters_absent": true,
+          "inputs_unchanged": true
+        },
+        "resources": {
+          "samples": 236,
+          "target_peak_bytes": 200544268819,
+          "minimum_disk_free_bytes": 75255156736,
+          "minimum_sampled_commit_free_bytes": 28045070336,
+          "resource_stop": false
+        },
+        "independent_evaluator": "/root/mt212_posekit_changed_host_final_eval",
+        "limits": "Separate corroborated compile witness. Preserve original unqualified and incomplete wrapper outcomes due to the timed observation. Only one subsequently admitted prebuilt private test may consume this PE. Vulkan, physical x64 and MT-212 acceptance are open.",
+        "image": {
+          "path": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target\\debug\\deps\\atelier_pose_tests-7bb209bf4510b895.exe",
+          "sha256": "0e66a8c2266a7ebc294f83ff2c5c0962cbae272ca72d2802ca23a3db42c65c06",
+          "size_bytes": 329854464,
+          "mtime_ns": 1796371198406287900,
+          "machine": "0x8664",
+          "case_offset": 230798536
+        }
+      }
+    },
+    "original_link_outcomes": {
+      "link_status": "LINK_UNQUALIFIED",
+      "custody_status": "INCOMPLETE",
+      "nextest_exit": 0,
+      "drain_timed_out": true
+    },
+    "runtime_retry_proof": {
+      "ckc_mt043_source_image_private_replay_stack_overflow_20261204": {
+        "status": "CKC_MT043_SOURCE_IMAGE_PRIVATE_REPLAY_STACK_OVERFLOW",
+        "basis": [
+          "#/ckc_mt043_source_image_changed_host_late_link_private_replay_admission_v1",
+          "CX-984-016",
+          "CX-984-017"
+        ],
+        "candidate": {
+          "commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+          "tree": "e5e7447470c37b9c8238aca0fbf268af665d5ff5"
+        },
+        "admission_commit": "9526dad7acccd4049bb6ffb5ada24f6340a197c3",
+        "phase": "MT-171/ckc-mt043-source-image-private-runtime-03/run-01",
+        "result_sha256": "351cad214a32fc7e1f151cba47477f83c74f300646a4bc3a6115f4e20f1e72bd",
+        "libtest_verdict_sha256": "7f2c523dba8c7471df9ec2da18da50867cf183a60d38dee174373b251410d2ce",
+        "launch_sha256": "aa86ee5f037e32ec54475d218d70a3c6e81b1ef4cd967ed3e5ad8dcc972107de",
+        "marker_sha256": "1a689326254c7b946fda1bf225159538dcf48f0d873c4c8344fd0da91addc305",
+        "observed": {
+          "exit_code": 3221225725,
+          "selected": 1,
+          "test_verdict_observed": false,
+          "job": {
+            "total": 2,
+            "active": 0,
+            "terminated": 0
+          },
+          "private_desktop_retired": true,
+          "quiet_unchanged": true,
+          "original_slot_released": false
+        },
+        "original_capture": "Both pipes reached EOF and closed. Stdout ended on a partial test line, so the wrapper correctly recorded INCOMPLETE with no libtest result and retained its marker.",
+        "slot_identity": {
+          "physical_wp_relative": ".build-slot",
+          "slot_device": "11834495326706388",
+          "slot_inode": "5629499534608341",
+          "marker_inode": "7318349394906724",
+          "owner": "mt171-ckc-mt043-source-image-private-runtime-03 2026-12-04T08:38:37.812730+00:00 pid=62808",
+          "observed_processes": [
+            41468,
+            37332,
+            62808
+          ],
+          "all_absent": true,
+          "only_marker_present": true,
+          "waiters_absent": true
+        },
+        "independent_evaluator": "/root/mt212_posekit_replay_eval",
+        "next": "Release only this already-retired runtime's exact matching marker and empty slot in a separately verified Windows action. Preserve original INCOMPLETE and all runtime evidence. Independently review and separately admit one replay of this same case and PE with per-child RUST_MIN_STACK=33554432, matching the prior Windows backend private replay profile. Do not change product source, Cargo, host memory or global environment. No dump, debugger, force or execution involving the earlier separately held mounted CRDT diagnostic."
+      },
+      "ckc_mt043_source_image_stack_overflow_slot_reconciled_20261204": {
+        "status": "CKC_MT043_SOURCE_IMAGE_STACK_OVERFLOW_OWNED_SLOT_RECONCILED",
+        "candidate": {
+          "commit": "d045575b4fb020b33e9f7732b806e8f961f4bc19",
+          "tree": "e5e7447470c37b9c8238aca0fbf268af665d5ff5"
+        },
+        "original_failure_key": "ckc_mt043_source_image_private_replay_stack_overflow_20261204",
+        "original_result_sha256": "351cad214a32fc7e1f151cba47477f83c74f300646a4bc3a6115f4e20f1e72bd",
+        "marker_sha256": "1a689326254c7b946fda1bf225159538dcf48f0d873c4c8344fd0da91addc305",
+        "observed": {
+          "exact_marker_removed": true,
+          "slot_absent": true,
+          "waiters_absent": true,
+          "all_owned_processes_absent": true,
+          "original_result_preserved": true
+        },
+        "independent_readback_utc": "2026-12-05T03:12:24.6896493Z",
+        "release_method": "Windows SendToRecycleBin for the verified slot directory and its sole marker. The Shell Recycle Bin view independently confirmed the exact original path and the live original path was absent.",
+        "original_owned_pids": [
+          41468,
+          37332,
+          62808
+        ],
+        "original_wrapper_status": "INCOMPLETE"
+      }
+    },
+    "libtest": {
+      "selected": 1,
+      "passed": 1,
+      "filtered": 23,
+      "exit": 0
+    },
+    "allowed_system_image_if_observed": {
+      "path": "C:\\Windows\\System32\\conhost.exe",
+      "sha256": "951d593fbe8ecce3496a4049054fc2b14fa0bf37e293b3a524a957e6e6f54239"
+    }
   }
 }
