@@ -4589,9 +4589,9 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  and verifies `owner.spawn_depth == parent.spawn_depth + 1`; the client cannot \
                  supply or override the parent. Unregistered, inactive, missing, or inconsistent \
                  lineage returns `invalid_owner_session` before launch. \
-                 4. The Settings Swarm section has a persisted Operator Chat default-open checkbox; \
-                 when enabled, startup navigation opens the Operator Chat pane through the same \
-                 runtime tab path as the MODELS menu. \
+                 4. Open RUN > Open Operator Chat (`menu.models.operator-chat`). \
+                 Settings > Swarm > Open Swarm Board on launch saves the Swarm Board preference. \
+                 The native app does not apply it at startup. \
                  5. The operator selects a folder/worktree; that path is plumbed \
                  `SpawnRequest.working_dir -> CliBridgeConfig.working_dir` so the CLI subprocess \
                  truly runs in that directory. \

@@ -686,6 +686,26 @@ async fn operator_chat_launch_behaviors_have_manual_coverage() {
         .iter()
         .find(|page| page.slug == "operator-chat-launch")
         .expect("operator-chat-launch manual page exists");
+    let launch_workflow = operator_chat_page.body["sections"]
+        .as_array()
+        .expect("Operator Chat page has sections")
+        .iter()
+        .find(|section| {
+            section["section_kind"] == "workflows"
+                && section["title"] == "Pick a model + folder, launch, and watch the transcript"
+        })
+        .and_then(|section| section["body_md"].as_str())
+        .expect("Operator Chat launch workflow exists");
+    assert!(
+        launch_workflow.contains("RUN > Open Operator Chat (`menu.models.operator-chat`)")
+            && launch_workflow.contains(
+                "Settings > Swarm > Open Swarm Board on launch saves the Swarm Board preference."
+            )
+            && launch_workflow.contains("The native app does not apply it at startup.")
+            && !launch_workflow.contains("Operator Chat default-open checkbox")
+            && !launch_workflow.contains("MODELS menu"),
+        "launch workflow must identify the RUN action and explain the saved Swarm Board preference"
+    );
     let operator_chat_body = operator_chat_page.body.to_string();
     assert!(
         operator_chat_body.contains("operator-chat.model.<lane>.<provider>.<model>"),
