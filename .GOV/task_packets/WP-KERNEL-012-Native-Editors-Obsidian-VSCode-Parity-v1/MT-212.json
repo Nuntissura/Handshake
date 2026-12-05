@@ -39996,5 +39996,27 @@
     },
     "initial_link": "Warm Cargo compiled on ARM64, x64 target, and the original test passed, but kernel HEAD changed for an unrelated MT189 commit. Its same-tip wrapper rejected the first run. Reused the verified exact PE and obtained a separately admitted independent same-tip replay.",
     "limits": "All three original menu regressions have passed. Original acceptance beyond these cases, the remaining MT212 rows, physical x64 and direct Vulkan remain open."
+  },
+  "locus_parser_ac007_source_allocation_20261205": {
+    "basis": [
+      "#/eval10_20261128/egui_failures",
+      "#/picotask_plan/items/72",
+      "MT-068.json#/scope/acceptance_criteria"
+    ],
+    "status": "ORIGINAL_AC007_SOURCE_REMEDIATION_ALLOCATED",
+    "reference": "ffdfca1de3a6d7bd3270386de02db721ace8ba40",
+    "path": "src/frontend/handshake_native/tests/test_locus_interop.rs",
+    "preimage": "a3aec276ad810bb832ba45c8ef67631f4a5e0707",
+    "postimage": "a458969f18733f277dece2d2e9901b84ac08967c",
+    "patch": "MT-212/locus-parser-reexport-01/locus-parser-reexport.patch",
+    "sha256": "ac9a5f26c32ba9cd0a13194ee1e13954f6ec604b2a8c0ca3a251a41991ae186f",
+    "pinned_parser": "21279c68ba618fa4c387bf30344f96b6cefc96c7",
+    "native_export_blob": "41ad6fc3fb01ee2e54c2d939b9644a199e51e599",
+    "native_model_blob": "38fddadc6fd7aa4e35d624cc38eda8bbae3dfc76",
+    "author": "/root/locus_parser_coder",
+    "reviewer": "/root/locus_review_eval",
+    "decision": "The prior eval failed because the static test expected a direct canonical parser export. The native host now reexports the same canonical asset's legacy_native adapter. Match the complete source line for that reexport and retain the original registry, typed parser, normalization, model serialization, search and navigation assertions.",
+    "case": "ac007_reuses_mt032_normalizer_and_mt034_machinery_no_duplicates",
+    "limits": "Apply only after the concurrent six-file shell change returns product custody. Current native preimages and pinned sources must match. MT068's broader original acceptance remains open and current Vulkan presentation awaits MT213."
   }
 }
