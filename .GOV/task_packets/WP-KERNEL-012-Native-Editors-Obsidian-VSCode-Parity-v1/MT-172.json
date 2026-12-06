@@ -2623,7 +2623,7 @@
   },
   "lifecycle": {
     "status": "BLOCKED",
-    "blocked_on": "union-02 on e797072a recorded (r172_union02_e797072a_20261206): Row8, R172-16/17/18/21-row2/26 pass. Open: R172-19 G02, R172-20, R172-24, R172-25 (specialist diagnoses running); then one batched fix, build, union-03; independent WP Validator verdict.",
+    "blocked_on": "Fix rounds after union-02 recorded (r172_fix_rounds_after_union02_20261206). Product HEAD 113f76dd: fence and stack fixed; Row8 pass. Open: cloud schema state not readable (AuthorityDenied cloud schema metadata) blocking R172-24/R172-25/cloud tests; then union-03 and independent WP Validator verdict.",
     "depends_on": [],
     "blocks": [],
     "active": true,
@@ -2631,7 +2631,7 @@
     "claimed_by": "KERNEL_BUILDER_PHASE02_IMPORT_OWNER",
     "claimed_at_utc": "2026-10-10T05:29:10.632262+00:00",
     "completed_by": null,
-    "next_actor": "Host lead: batched fixes from r07 diag-* diagnoses, one -j 6 build in r07\\t, union-03 limited to failing items plus regression guards."
+    "next_actor": "Host lead: runtime specialist fix for cloud schema state, repin if schema changes, one build in r07\\t, union-03 (independent WP Validator)."
   },
   "scope": {
     "summary": "Reconcile WP1-owned core import paths",
@@ -30647,5 +30647,141 @@
       "r07/diag-stack-01"
     ],
     "mt_status": "MT-172 not PASS: R172-19 G02, R172-20, R172-24 and R172-25 product failures open (11 cases, all product per CX-VAL-006); next: one batched fix from the r07 diag-* diagnoses, one build, union-03 on failing items plus regression guards; independent WP Validator verdict."
+  },
+  "r172_fix_rounds_after_union02_20261206": {
+    "recorded_on": "2026-12-06",
+    "after_record": "r172_union02_e797072a_20261206",
+    "specialist_diagnoses": [
+      {
+        "id": "DX-172-CONTEXT-COORDINATION-SUBJECT-SCOPE-01",
+        "ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/diag-envelope-01/diagnosis.json",
+        "sha256": "2889deaaa17752b2683ab6650f5f227358076b0bf8e91d564b727a01e0d75955",
+        "finding": "fn::wp012_context_coordination_envelope() received $kind NONE; fix: pass $kind/$subject explicitly (b74c9f39)"
+      },
+      {
+        "id": "DX-172-CLOUD-HARNESS-RECORD-USER-02",
+        "ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/diag-cloudharness-02/diagnosis.json",
+        "sha256": "6abbe84311c9ac746909647ee2c10fac87420e8e7074955691ea1499590ffd89",
+        "finding": "cloud harness must run as authenticated record user; scoped grant-launch route needs Workspace Create record-user authority (4f5f8d4a, 6a4ac2d9)"
+      },
+      {
+        "id": "diag-companion-route-01",
+        "ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/diag-companion-route-01/diagnosis.json",
+        "sha256": "bf6f92805ed702664c24f324e70148f5ae5a0aa6321da5a2c140cdeb071cf6bc",
+        "finding": "R172-25 companion Owner needs full Owner capability set (504de974); legacy revoke route returns 403 resource_scope_unavailable (f2ff6aa7)"
+      },
+      {
+        "id": "MT-172/r07/diag-stack-01",
+        "ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/diag-stack-01/diagnosis.json",
+        "sha256": "f7798c2693a88531f265a9630bab7b50b17cfa2a12b979957d952e1045e88845",
+        "finding": "R172-20/R172-25 live-launch bodies overflow default stack; large-stack runner (38f4b4c1), Box::pin scope wrappers (95729299)"
+      },
+      {
+        "id": "DX-172-FN-ISOLATED-VARS-01",
+        "ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/diag-fnvars-01/inventory.json",
+        "sha256": "157aab124235a0f316386b4f7611e5cb12f26b09899e5c2309fe6cf34ca53b60",
+        "finding": "custom functions relied on ambient bindings; 107 functions get explicit params (9a677a3f)"
+      },
+      {
+        "id": "diag-fence-02",
+        "ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/diag-fence-02/diagnosis.json",
+        "sha256": "271423e4cd3340c821ccd3d223065eca97ec08999c9503d73e8fd03f94ad6e3a",
+        "finding": "hypothesis: field-masked token_hash WHERE predicate yields 0-row fence UPDATE; fix 297866a8 applied; hypothesis disproven at runtime (fence still 0 rows), superseded by dbg-fence-03"
+      },
+      {
+        "id": "dbg-fence-03",
+        "ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/dbg-fence-03/report.json",
+        "sha256": "f58ee79d337d8a89f8c09e5aff691604505150d183ba3ff1c1fdddc723149617",
+        "finding": "runtime-proven (instrumented runs): fence WHERE drops record-user-masked candidate checks + admitted_at VALUE clause $before defect (e0b515bb); same defect in validated_admission_at VALUE fixed by 2cc5537b"
+      }
+    ],
+    "product_commits": {
+      "branch": "feat/WP-KERNEL-012",
+      "worktree": "wtc-native-editors-v1",
+      "range": "e797072a..113f76dd",
+      "verified_with": "git log --oneline e797072a..HEAD",
+      "commits": {
+        "b74c9f39": "context-coordination envelope: explicit $kind/$subject",
+        "4f5f8d4a": "scoped cloud grant-launch route runs under Workspace Create record-user authority (product change, Operator standing out-of-scope waiver)",
+        "6a4ac2d9": "cloud harness runs as authenticated record user + reader-only assertion; CX-MM-007 not required there per Master Spec 04-llm-infrastructure.md:1702/:1979",
+        "504de974": "R172-25 companion Owner holds the full Owner capability set",
+        "f2ff6aa7": "legacy cloud revoke route expects 403 resource_scope_unavailable",
+        "38f4b4c1": "large-stack runner for R172-20/R172-25 live launch",
+        "963220e5": "repin PRODUCTION INFO after b74c9f39",
+        "9a677a3f": "DX-172-FN-ISOLATED-VARS-01: 107 custom functions take formerly ambient bindings as explicit params",
+        "e085f6b5": "repin BASE and PRODUCTION INFO",
+        "297866a8": "drop field-masked token_hash WHERE predicate from context coordination UPDATEs (diag-fence-02)",
+        "63a2e95a": "cloud harness installs production module schemas (Model Lane then Cloud Model Lane)",
+        "95729299": "Box::pin inner futures in authority scope wrappers (product change, standing waiver)",
+        "e0b515bb": "fence WHERE drops record-user-masked candidate checks + admitted_at VALUE clause (dbg-fence-03)",
+        "2cc5537b": "validated_admission_at VALUE clause reads only its own old value and the new row",
+        "113f76dd": "repin PRODUCTION 90e5f47a.../4596 fields/937 indexes, BASE fd763e7d..."
+      }
+    },
+    "probe_evidence": {
+      "on_113f76dd": {
+        "round": "MT-172/r07/probe-06",
+        "pin": {
+          "result": "pass",
+          "selector": "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+          "ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/probe-06/pin/stdout.log"
+        },
+        "Row8": {
+          "result": "pass",
+          "selector": "storage::surreal::resource_authority::producer_authority_tests::member_redemption_permit_preserves_four_nested_objects",
+          "duration_s": 25,
+          "ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/probe-06/row8/stdout.log"
+        },
+        "cloud_and_scope": {
+          "result": "fail",
+          "cases": [
+            "c1 cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_eventledger_evidence",
+            "c2 cloud_http_launch_enforces_cross_account_and_delegated_audience_scope",
+            "c3 cloud_lane_rejects_missing_expired_mismatched_revoked_and_unscoped_consent_before_provider_call",
+            "c4 cloud_projection_and_consent_receipts_persist_and_replay",
+            "s1 two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority",
+            "l1 model_lane_scoped_revoke_without_workspace_update_authority_is_denied_without_writes",
+            "comp swarm_orchestration::model_lane::revocation_purpose_tests::cloud_consent_revocation_requires_its_own_purpose_in_same_workspace_update"
+          ]
+        }
+      },
+      "earlier": {
+        "R172-20 crdt": {
+          "result": "pass",
+          "selector": "mounted_crdt_push_is_removed_when_owner_deletes_workspace",
+          "runner": "large-stack",
+          "duration_s": 150,
+          "ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/probe-02/crdt/stdout.log"
+        },
+        "route": {
+          "result": "pass",
+          "selector": "operator_chat_single_run_cloud_routes_are_shipped_rust_handlers",
+          "ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/probe-02/route/stdout.log"
+        }
+      }
+    },
+    "open": {
+      "cloud_schema_state": "cloud writes fail ModelLaneError::AuthorityDenied(\"cloud schema metadata was not administratively prepared\") at src/swarm_orchestration/model_lane.rs:1005; string present in probe-06 c1, c4, s1, l1, comp stderr.log; runtime specialist dispatched",
+      "likely_downstream_UNVERIFIED": [
+        "c2 provider-never-called assertion",
+        "c3 CX-MM-007 assertion"
+      ]
+    },
+    "corrections_to_earlier_records": [
+      {
+        "record": "r172_lost_draft_rebuild_20261206",
+        "path": "accepted_contract.R172-24.regression_list",
+        "entry": "operator_chat_single_run_cloud_routes_are_shipped_rust_handlers",
+        "correction": "expected result is 403 resource_scope_unavailable from the untouched legacy route, not 503 (f2ff6aa7, diag-companion-route-01)"
+      },
+      {
+        "record": "r172_lost_draft_rebuild_20261206",
+        "path": "spec_ref rebuild-01/spec.json (R172-25 companion)",
+        "correction": "the spec companion Owner needs the 7-entry Owner capability set (504de974, diag-companion-route-01)"
+      }
+    ],
+    "host_lead_notes": [
+      "probe-04 cloud failures were infrastructure: probe folder names exceeded MAX_PATH; re-run in probe-05 with short names"
+    ]
   }
 }
