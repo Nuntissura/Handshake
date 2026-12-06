@@ -30097,5 +30097,31 @@
       "Invocation profile: restore RUST_MIN_STACK=33554432"
     ],
     "result": "No PASS. MT-172 stays BLOCKED with diagnosis; the remaining confirm run applies only after a pushed fix."
+  },
+  "r172_21_row8_before_after_permission_diagnosis_20261206": {
+    "diagnosis_id": "DX-172-ROW8-BEFORE-AFTER-PERMS-01",
+    "basis": [
+      "#/r172_21_row8_durable_stage_desktop_x64_probe_20261206"
+    ],
+    "cause": "member_enrollments FOR update gates use $before/$after, which surrealdb-core 3.2.0 leaves unbound in table permissions; every user UPDATE is denied.",
+    "evidence": [
+      "surrealdb-core-3.2.0 src/doc/check.rs:455-470 evaluates table permission predicates with Some(doc) only",
+      "surrealdb-core-3.2.0 src/doc/event.rs:103-104 binds $before/$after only for events",
+      "product schema.surql:7556 member_enrollments FOR update WHERE fn::wp012_member_vault_update($before,$after) OR recipient_consume($before,$after) OR revoke_update($before,$after)",
+      "CREATE gate (schema.surql:7554-7555) uses $this, so reserve commits; first UPDATE (ORIGINAL_VAULT_CAS, resource_authority.rs:8691-8695) is denied; original_invitation_writer.rs:507-509,419 maps it to Stop::Unknown: joined, no delivery, no deadline - matches durable_stage=reserved",
+      "Precedent: MT120 replaced $before/$after table gates with current-row gates plus guard events (schema.rs:391-417)"
+    ],
+    "verified_by": "Coding agent read-only analysis; host lead independently re-read check.rs, event.rs and schema.surql:7550-7558",
+    "distinct_from": [
+      "#/r172_21_row8_last_durable_step_diagnosis_20261206"
+    ],
+    "related_defects_uninspected": [
+      "member_enrollment_redemption_permits FOR update (schema.surql:8220)",
+      "recipient_consume/revoke clauses",
+      "second clauses of local_accounts/principals/access_spaces update rules"
+    ],
+    "proposed_fix": "Replace $before/$after table update gates on member_enrollments (and the related tables) with current-row gates, keep the existing wp012_member_vault_phase_guard event as the transition check (MT120 pattern); bump schema revision or re-pin EXPECTED_SCHEMA_INFO_SHA256 and catalog pins after BASE/FINAL engine INFO measurement.",
+    "why_not_implemented": "Authorization-policy change plus schema pins that require a running-engine measurement; implementers may not run anything (CX-EXEC-014). Operator decision required.",
+    "attempts": "No fix attempt spent; confirm run remains unused."
   }
 }
