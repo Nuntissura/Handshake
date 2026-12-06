@@ -30160,5 +30160,53 @@
     ],
     "probe_plan": "One rerun of the unchanged 240c51c2 binary sampling process CPU time every 2s around the vault put: busy CPU => host too slow, fix = rebuild with optimized dependencies (profile.dev.package.\"*\".opt-level=2) as host profile; idle CPU => bind blocked, capture a dump.",
     "leftovers": "Credential Manager entries from this and earlier runs remain (names only recorded by diagnostician); removal needs Operator approval for entries not created by the current run."
+  },
+  "r172_21_row8_confirm03_verdict_20261206": {
+    "candidate": "240c51c2ba3c5d9138ea7b7f64eb8667c309f954",
+    "run": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/confirm-03",
+    "binary": "handshake_core-c913f3d4e092f6a2.exe",
+    "host_profile": {
+      "dependency_opt_level": "profile.dev.package.\"*\".opt-level=2 (handshake_core unoptimized)",
+      "HANDSHAKE_TEST_SURREAL_SYNC": "never",
+      "RUST_MIN_STACK": "33554432",
+      "basis": "DX-172-ROW8-BIND-DEADLINE-01; probe-01 cpu_samples showed the debug build CPU-bound past the unchanged 60s production deadline"
+    },
+    "probe": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/probe-01 (240c51c2 debug binary; ~1 core busy through the deadline; bind not blocked)",
+    "result": "1 case FAILED in 24.36s; durable_stage=write_started deadline_exceeded=false; four nested comparisons not reached",
+    "independent_verdict": {
+      "decision": "failed",
+      "failure_kind": "product",
+      "failure_class": "MT172-ROW8-WRITER-JOIN-NO-ORIGINAL-AT-WRITE_STARTED",
+      "resolved": "DX-172-ROW8-BIND-DEADLINE-01",
+      "host_profile_valid": true
+    },
+    "counters": {
+      "fix_budget_failed_verdicts": "3 of 3 -> fix_budget_exhausted",
+      "same_class": "1",
+      "infrastructure": "confirm-01 only"
+    },
+    "operator_decision": {
+      "recorded_at": "2026-12-06",
+      "quote": "continue finishing mt 172 untill finished, resolve blockers and promblems, dont do large proofs and tests, keep momentum going; you have waivers for out of scope work ... decide for me",
+      "effect": "Operator authorizes continued fix rounds on MT-172 beyond fix_budget_exhausted; specialist deliberation on repeated failures."
+    }
+  },
+  "r172_21_row8_space_key_diagnosis_20261206": {
+    "diagnosis_id": "DX-172-ROW8-SPACE-KEY-CREATE-GATE-01",
+    "cause": "bind_original staging creates access_spaces as record user; space_key PERMISSIONS NONE reverts the value, the table create gate wp012_member_space_shape fails silently, then the activation guard throws HSK-ENROLLMENT-PHASE-DENIED.",
+    "confidence": "~80% failing step, ~75% first failure",
+    "evidence": [
+      "Credential Manager: invitation credential for op 01a24a4a-1c80-7dd3-b032-ea2d1e11133e written 07:38:33.25Z (vault put succeeded)",
+      "confirm-03 store member_enrollments row: vault_issue_state=write_started, revision 3, status preparing, no bound row, no staged targets",
+      "schema.surql:5975 space_key PERMISSIONS NONE without create gate; account_key/principal_key have member create gates at :5898-5900 and :5942-5944",
+      "surrealdb-core 3.2.0 doc/create.rs:34-38 field processing precedes table create check; doc/field.rs:693-698 Permission::None reverts silently; dbs/iterator.rs:1278 Ignore skips record",
+      "fn::wp012_member_activate finds 0 access_spaces (schema.surql:7749-7753), guard throws at :7896",
+      "writer swallows AccountError into Stop::Unknown (original_invitation_writer.rs:409-420)"
+    ],
+    "distinct_from": [
+      "DX-172-ROW8-BEFORE-AFTER-PERMS-01",
+      "DX-172-ROW8-BIND-DEADLINE-01"
+    ],
+    "fix_plan": "space_key create gate per account_key/principal_key pattern + inverse fragment + upgrade span; sweep remaining row 8 write paths for the same defect class; surface the writer's real error category in the row 8 diagnostic; repin and re-measure."
   }
 }
