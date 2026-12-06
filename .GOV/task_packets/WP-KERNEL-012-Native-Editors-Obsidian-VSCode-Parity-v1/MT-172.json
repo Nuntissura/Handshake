@@ -2623,7 +2623,7 @@
   },
   "lifecycle": {
     "status": "BLOCKED",
-    "blocked_on": "Core Round42 GREEN on f776f494e; independently measured BASE/FINAL pins and fresh/reopen, genuine native authorization/publication and consumed runtime/native independent acceptance remain unproven; accepted0/5.",
+    "blocked_on": "Row8 original invitation writer stops durably at reserved (desktop x64 probe 2026-12-06): fix the reserved->preparing claim transition after ORIGINAL_VAULT_RESERVE; diagnostic probe budget spent.",
     "depends_on": [],
     "blocks": [],
     "active": true,
@@ -2631,7 +2631,7 @@
     "claimed_by": "KERNEL_BUILDER_PHASE02_IMPORT_OWNER",
     "claimed_at_utc": "2026-10-10T05:29:10.632262+00:00",
     "completed_by": null,
-    "next_actor": "Independent Review exact MT139 observation on f776f after fresh admission; measured pins then exact fresh/reopen; no unchanged core rerun"
+    "next_actor": "Implementer: one-file fix of the reserved->preparing transition per #/r172_21_row8_durable_stage_desktop_x64_probe_20261206, then one confirm run with RUST_MIN_STACK=33554432 and independent verdict"
   },
   "scope": {
     "summary": "Reconcile WP1-owned core import paths",
@@ -30055,5 +30055,47 @@
     "growth_bytes": 2671507340,
     "launcher_sha256": "094aad5c6df4d131ae4b3b603e9c576f335163c43dbf92ebe757a490afb361b4",
     "runtime_cases": 0
+  },
+  "r172_21_row8_durable_stage_desktop_x64_probe_20261206": {
+    "basis": [
+      "#/r172_21_row8_durable_stage_fixture_source_20261206",
+      "#/r172_21_row8_durable_stage_fixture_x64_lib_link06_20261206",
+      "#/attempt_budget"
+    ],
+    "host": "Physical Windows x64 desktop (Operator test window 2026-12-06)",
+    "candidate": {
+      "head": "2e869bd90d3ae76545e481eace8b27a509cec13f"
+    },
+    "owner": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07",
+    "build": {
+      "command": "cargo +1.97.1 test --no-run --locked --lib --features app-runtime,surreal-test-support,test-utils (CARGO_INCREMENTAL=0, line-tables-only, default jobs)",
+      "attempt1": "infrastructure: libduckdb-sys cl.exe C1083, header paths 263-272 chars > MAX_PATH under the long owner name; no test ran",
+      "attempt2": "exit 0 in 13m04s after shortening owner to r07 and target to t",
+      "binary_sha256_file": "r07/run-01/exe.sha256"
+    },
+    "run01": "infrastructure: HANDSHAKE_ARTIFACTS_ROOT unset; storage/tests.rs:47 refused before the test body; no attempt spent",
+    "run02": {
+      "env": "HANDSHAKE_ARTIFACTS_ROOT=root; HANDSHAKE_SURREAL_TEST_STORE_ROOT=r07/run-02/store; data/TMP under run-02; RUST_MIN_STACK NOT set (deviation from recorded 33554432 profile)",
+      "stderr_sha256": "d8846068be3b535f68d0de8f6cc94fa7efda690d889454e62b6e4c90f613024d",
+      "stdout_sha256": "eae8a69fea49ff9df2ba764d1f398d474e701e6fbb46a5e282487db25595870b",
+      "seconds": 59,
+      "evidence": [
+        "row 8 proof body failed; original fixture remains under owned teardown",
+        "row 8 joined invitation writer durable_stage=reserved deadline_exceeded=false",
+        "thread 'tokio-rt-worker' has overflowed its stack (teardown, after the diagnostic)"
+      ]
+    },
+    "independent_review": {
+      "decision": "failed",
+      "failure_kind": "product",
+      "finding": "ORIGINAL_VAULT_RESERVE committed (vault_issue_state=reserved, resource_authority.rs:8691 called ~8877); no later durable transition (preparing claim, write_started, bound); deadline not exceeded. Four nested comparisons (producer_authority_tests.rs:1460-1463) not reached; body returned at ~1395 because delivery is None. Reproduces replays 03/04 and narrows them to the reserved->preparing claim transition.",
+      "secondary_infrastructure": "Teardown stack overflow from missing RUST_MIN_STACK (run_case builds new_multi_thread without thread_stack_size, producer_authority_tests.rs:905); libtest verdict line and owned teardown incomplete; run-02/store retained as evidence.",
+      "budget": "This run spent the single remaining changed diagnostic probe. Further attempts without a fix: blocked_with_diagnosis."
+    },
+    "next_fix_targets": [
+      "Writer reserved -> preparing claim transition after ORIGINAL_VAULT_RESERVE (resource_authority.rs ~8877-8910, claim query ~8697)",
+      "Invocation profile: restore RUST_MIN_STACK=33554432"
+    ],
+    "result": "No PASS. MT-172 stays BLOCKED with diagnosis; the remaining confirm run applies only after a pushed fix."
   }
 }
