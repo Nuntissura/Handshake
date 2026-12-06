@@ -162,6 +162,32 @@ impl MemberPermitCase {
         }
     }
 
+    async fn durable_invitation_stage(storage: &SurrealStorage, operation: Uuid) -> &'static str {
+        #[derive(surrealdb::types::SurrealValue)]
+        struct Stage { vault_issue_state: Option<String> }
+
+        let lookup = OriginalVaultLookup {
+            enrollment: RecordId::new("member_enrollments", operation.to_string()),
+        };
+        let read = storage.test_admin_query_bound(
+            "SELECT vault_issue_state FROM $enrollment;".into(), lookup,
+        );
+        let Ok(Ok(response)) = tokio::time::timeout(BOUND, read).await else { return "unreadable"; };
+        let rows = super::super::decode_query_values::<Stage>(response, 0);
+        match rows.as_deref() {
+            Ok([]) => "absent",
+            Ok([row]) => match row.vault_issue_state.as_deref() {
+                Some("reserved") => "reserved",
+                Some("preparing") => "preparing",
+                Some("write_started") => "write_started",
+                Some("bound") => "bound",
+                _ => "unsupported",
+            },
+            Ok(_) => "unsupported",
+            Err(_) => "unreadable",
+        }
+    }
+
     async fn cleanup(&self, storage: &SurrealStorage) -> TestResult<Option<&'static str>> {
         let (invitation_settled, delivery_join_failed, login, exchange) = tokio::join!(
             self.invitations.drain(),
@@ -183,7 +209,7 @@ impl MemberPermitCase {
             if let (Some(ticket), None, false) = (&self.ticket, &self.delivery, installation_started) {
                 let observation = ticket.drain().await.observation;
                 let original = ticket.original();
-                let failure = match observation {
+                let failure = match &observation {
                     CustodyObservation::Unknown { worker: Some(worker), admission_failure: None }
                         if worker.joined && worker.worker_finished_at.is_some() =>
                     {
@@ -199,6 +225,13 @@ impl MemberPermitCase {
                 if failure.is_some()
                     && !storage.transaction_settlement_pending(original.intent.operation_id)
                 {
+                    if let CustodyObservation::Unknown { worker: Some(worker), .. } = &observation {
+                        use std::io::Write;
+                        let stage = Self::durable_invitation_stage(storage, original.intent.operation_id).await;
+                        let _ = writeln!(std::io::stderr(),
+                            "row 8 joined invitation writer durable_stage={stage} deadline_exceeded={}",
+                            worker.deadline_exceeded);
+                    }
                     return Ok(failure);
                 }
             }
