@@ -242,8 +242,14 @@ pub(crate) fn test_engine_runtime() -> &'static tokio::runtime::Runtime {
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("handshake-test-store-engine")
-            // MT-164 remediation_v1: 10 MiB stack for recursive SurrealDB 3.2.0 evaluation.
-            .thread_stack_size(10 * 1024 * 1024)
+            // MT-164 remediation_v1: at least 10 MiB stack for recursive SurrealDB 3.2.0
+            // evaluation; a larger valid RUST_MIN_STACK raises it (MT-172 R172-20).
+            .thread_stack_size(
+                std::env::var("RUST_MIN_STACK")
+                    .ok()
+                    .and_then(|value| value.trim().parse::<usize>().ok())
+                    .map_or(10 * 1024 * 1024, |requested| requested.max(10 * 1024 * 1024)),
+            )
             .enable_all()
             .build()
             .expect("build the embedded-test store engine runtime")
