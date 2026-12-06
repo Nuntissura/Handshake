@@ -42165,5 +42165,64 @@
     "cargo_compiles": 0,
     "minimum_free_bytes": 53687091200,
     "target_guard_bytes": 209000000000
+  },
+  "layout_load_ownership_composition_metadata_v2": {
+    "scope": "MT-218 host layout ownership additive Native and composition locks",
+    "owner": "/root/native_notes_primary",
+    "slot_owner": "mt218-layout-composition-lock-02",
+    "phase": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-218\\s2-native-layout-load-adoption-01\\composition-02",
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012",
+    "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target",
+    "cargo_home": "C:/hsk-wp012-cargo",
+    "candidate": {
+      "head": "ccad5cdaed3d340fad600e59f1614c4aebff9103",
+      "tree": "918019dac119831ff6d0348303581b3908af9b1a",
+      "source_key": "layout_load_ownership_host_release_20261206",
+      "source_patch": "5ab316fb9b41f7327f04c4221c2ee7101e6310a7b7f82486f30c663b45dfd8e0",
+      "paths": {
+        "src/frontend/handshake_native/src/app.rs": [
+          "a93efde379f366a887b1a37aaada121bf595b962",
+          "c765e53d3648a76775998a4f458886b63d90963f"
+        ],
+        "src/frontend/handshake_native/Cargo.toml": [
+          "7e7a618cf8a9a9a597bec0992fee697b989a0fc8",
+          "2e8263a4dafd48a9f60020b70b38d5b717219f71"
+        ],
+        "src/frontend/handshake_native/Cargo.lock": [
+          "ddad5972331bd5a7f49872f3b90ff9c051d08acf",
+          "Cargo generated"
+        ],
+        "src/frontend/handshake_native_composition_tests/Cargo.lock": [
+          "72971f26e44a5cb51a5090895e3de0378bb402e1",
+          "Cargo generated"
+        ]
+      },
+      "layout_tree": "6038a644f9780d786f9ca48f9bf37a0bebf45889"
+    },
+    "argv_by_role": {
+      "composition": [
+        "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+        "metadata",
+        "--offline",
+        "--format-version",
+        "1",
+        "--filter-platform",
+        "x86_64-pc-windows-msvc",
+        "--manifest-path",
+        "src/frontend/handshake_native_composition_tests/Cargo.toml"
+      ]
+    },
+    "normal_priority": {
+      "cpu_class": 32,
+      "memory_priority": 5,
+      "effective_io_priority": 2
+    },
+    "launcher_sha256": "36d83dd262ea0e913d10459aac8238888322a016fc059e5146c571756bde5223",
+    "custody_supervisor_sha256": "032bed6e4d661fb5e4224ec590069f6199b6e61b2560a64bccf58602dc2ae6c0",
+    "cargo_compiles": 0,
+    "minimum_free_bytes": 53687091200,
+    "target_guard_bytes": 209000000000,
+    "original_native_lock_sha256": "e87db46340f20be9fac5161f50335f848964f2daf8232bae0fe654eda2e4ab0c",
+    "original_native_metadata_sha256": "e00be1f36275eda71af7cb96796798f949e369f33cf44f2cb3c92a76e0b6535a"
   }
 }
