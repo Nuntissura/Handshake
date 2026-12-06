@@ -12,6 +12,8 @@ mod account_session_support;
 #[cfg(feature = "runtime-full")]
 #[allow(dead_code)]
 mod user_manual_support;
+#[allow(dead_code)]
+mod large_stack_support;
 
 use handshake_core::kernel::crdt::actor_site::{KnowledgeActorIdV1, KnowledgeActorKind};
 use handshake_core::kernel::crdt::agent_lease::{
@@ -1023,8 +1025,17 @@ mod mt_079_recovery_receipt {
 }
 
 #[cfg(feature = "runtime-full")]
-#[tokio::test]
-async fn mounted_crdt_push_is_removed_when_owner_deletes_workspace() {
+#[test]
+fn mounted_crdt_push_is_removed_when_owner_deletes_workspace() {
+    large_stack_support::run_on_large_stack(
+        "mounted_crdt_push_is_removed_when_owner_deletes_workspace",
+        large_stack_support::Flavor::CurrentThread,
+        mounted_crdt_push_is_removed_when_owner_deletes_workspace_body,
+    );
+}
+
+#[cfg(feature = "runtime-full")]
+async fn mounted_crdt_push_is_removed_when_owner_deletes_workspace_body() {
     use base64::Engine;
     use handshake_core::api::{knowledge_crdt, knowledge_documents, workspaces};
     use handshake_core::kernel::crdt::actor_site::derive_knowledge_site_id;

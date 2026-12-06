@@ -16,6 +16,8 @@
 //! observable rather than asserted.
 
 mod account_session_support;
+#[allow(dead_code)]
+mod large_stack_support;
 mod surreal_test_store_support;
 
 use std::collections::HashMap;
@@ -770,8 +772,16 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
 /// behaviour for a live launch". A foreign context switch must not retarget or
 /// terminate a live launch, and an authorized revocation must terminate it
 /// without mutating its immutable original attribution.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch() {
+#[test]
+fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch() {
+    large_stack_support::run_on_large_stack(
+        "model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch",
+        large_stack_support::Flavor::MultiThread { worker_threads: 2 },
+        model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch_body,
+    );
+}
+
+async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch_body() {
     use handshake_core::api::{
         account_scope::ProductLocalResourceScope, operator_chat, workspaces,
     };
