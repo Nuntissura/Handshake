@@ -9640,23 +9640,28 @@ fn member_recipient_denied() -> ResourceAuthorityError {
     ResourceAuthorityError::InvalidInput("invitation denied")
 }
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
+// Distinct static stage literal; still the same InvalidInput denial class.
+fn member_recipient_denied_at(stage: &'static str) -> ResourceAuthorityError {
+    ResourceAuthorityError::InvalidInput(stage)
+}
+#[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 fn member_recipient_decode<T: SurrealValue>(object: RecipientObject) -> Result<T, ResourceAuthorityError> {
-    T::from_value(RecipientValue::Object(object)).map_err(|_| member_recipient_denied())
+    T::from_value(RecipientValue::Object(object)).map_err(|_| member_recipient_denied_at("invitation denied: snapshot decode"))
 }
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 fn member_recipient_single<T>(rows: Vec<T>) -> Result<T, ResourceAuthorityError> {
     let mut rows = rows;
-    if rows.len() != 1 { return Err(member_recipient_denied()); }
+    if rows.len() != 1 { return Err(member_recipient_denied_at("invitation denied: row cardinality")); }
     rows.pop().ok_or_else(member_recipient_denied)
 }
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 fn member_recipient_revision(object: &RecipientObject) -> Result<i64, ResourceAuthorityError> {
     let value = object.get("credential_revision").ok_or_else(member_recipient_denied)?.clone();
-    i64::from_value(value).map_err(|_| member_recipient_denied())
+    i64::from_value(value).map_err(|_| member_recipient_denied_at("invitation denied: prior revision decode"))
 }
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 fn member_recipient_deadline(deadline: RecipientInstant) -> Result<(), ResourceAuthorityError> {
-    if RecipientInstant::now() >= deadline { return Err(member_recipient_denied()); }
+    if RecipientInstant::now() >= deadline { return Err(member_recipient_denied_at("invitation denied: deadline")); }
     Ok(())
 }
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
@@ -9665,15 +9670,15 @@ fn member_recipient_require_identity(
 ) -> Result<(), ResourceAuthorityError> {
     if identity.access != access || identity.jwt_access != access
         || &identity.original != original || identity.jwt_original != surrealdb::types::ToSql::to_sql(original)
-        || identity.jti.trim().is_empty() { return Err(member_recipient_denied()); }
+        || identity.jti.trim().is_empty() { return Err(member_recipient_denied_at("invitation denied: recipient identity")); }
     Ok(())
 }
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 impl MemberRecipientPrepared {
     fn permit_binding(&self, identity: &MemberRecipientIdentity) -> Result<MemberRecipientPermitBinding, ResourceAuthorityError> {
         member_recipient_require_identity(identity, &self.original.enrollment, "member_enrollment_recipient")?;
-        self.proof.require_same_descriptor(&self.descriptor).map_err(|_| member_recipient_denied())?;
-        if self.proof.operation_id() != self.descriptor.operation_id() { return Err(member_recipient_denied()); }
+        self.proof.require_same_descriptor(&self.descriptor).map_err(|_| member_recipient_denied_at("invitation denied: proof descriptor"))?;
+        if self.proof.operation_id() != self.descriptor.operation_id() { return Err(member_recipient_denied_at("invitation denied: proof operation")); }
         Ok(MemberRecipientPermitBinding {
             permit: RecordId::new("member_enrollment_redemption_permits", self.attempt_id.to_string()),
             attempt: self.attempt_id.to_string(), key_id: self.credential.key_id().to_owned(),
@@ -9694,13 +9699,13 @@ impl MemberRecipientPrepared {
         if !snapshot.complete || row.status != "consumed"
             || row.redemption_attempt_id.as_deref() != Some(binding.attempt.as_str())
             || row.password_verifier.as_deref() != Some(self.password_verifier.as_str())
-            || row.consumed_at.is_none() { return Err(member_recipient_denied()); }
+            || row.consumed_at.is_none() { return Err(member_recipient_denied_at("invitation denied: final consumed row")); }
         let mut expected_original = self.canonical_original.clone();
         for field in ["status", "password_verifier", "redemption_attempt_id", "consumed_at"] {
             let value = snapshot.original.get(field).ok_or_else(member_recipient_denied)?.clone();
             expected_original.insert(field, value);
         }
-        if expected_original != snapshot.original { return Err(member_recipient_denied()); }
+        if expected_original != snapshot.original { return Err(member_recipient_denied_at("invitation denied: final original")); }
         for (before, after, status, account) in [
             (&self.account_before, &snapshot.account, "enabled", true),
             (&self.principal_before, &snapshot.principal, "enabled", false),
@@ -9709,25 +9714,25 @@ impl MemberRecipientPrepared {
             let mut expected = before.clone();
             expected.insert("status", status);
             let old_nonce = before.get("authorization_touch_nonce").cloned().unwrap_or(0_i64.into_value());
-            let old_nonce = i64::from_value(old_nonce).map_err(|_| member_recipient_denied())?;
+            let old_nonce = i64::from_value(old_nonce).map_err(|_| member_recipient_denied_at("invitation denied: final nonce decode"))?;
             expected.insert("authorization_touch_nonce", old_nonce.checked_add(1).ok_or_else(member_recipient_denied)?);
             let updated = after.get("updated_at").ok_or_else(member_recipient_denied)?.clone();
-            if Datetime::from_value(updated.clone()).is_err() { return Err(member_recipient_denied()); }
+            if Datetime::from_value(updated.clone()).is_err() { return Err(member_recipient_denied_at("invitation denied: final updated_at")); }
             expected.insert("updated_at", updated);
             if account {
                 expected.insert("password_verifier", self.password_verifier.clone());
                 expected.insert("credential_revision", self.prior_revision.checked_add(1).ok_or_else(member_recipient_denied)?);
             }
-            if &expected != after { return Err(member_recipient_denied()); }
+            if &expected != after { return Err(member_recipient_denied_at("invitation denied: final target")); }
         }
         let mut expected_permit = match binding.clone().into_value() {
             RecipientValue::Object(value) => value,
-            _ => return Err(member_recipient_denied()),
+            _ => return Err(member_recipient_denied_at("invitation denied: final permit encode")),
         };
         expected_permit.remove("permit");
         expected_permit.insert("id", binding.permit.clone());
         expected_permit.insert("state", "consumed");
-        if expected_permit != snapshot.permit { return Err(member_recipient_denied()); }
+        if expected_permit != snapshot.permit { return Err(member_recipient_denied_at("invitation denied: final permit")); }
         Ok(())
     }
 }
@@ -9738,7 +9743,7 @@ impl SurrealStorage {
         original: &RecordId, access: &'static str,
     ) -> Result<MemberRecipientIdentity, ResourceAuthorityError> {
         if !matches!(access, "member_enrollment_recipient_inspection" | "member_enrollment_recipient_installer" | "member_enrollment_recipient")
-            || credential.key_id() != "member-enrollment-recipient-v1" { return Err(member_recipient_denied()); }
+            || credential.key_id() != "member-enrollment-recipient-v1" { return Err(member_recipient_denied_at("invitation denied: signin access or key")); }
         let params = credential.with_signin_secret(|secret| MemberRecipientSignin {
             original: original.clone(), key_id: credential.key_id().to_owned(), secret_hex: secret.to_owned(),
         });
@@ -9758,7 +9763,7 @@ impl SurrealStorage {
         presented: zeroize::Zeroizing<String>, password: String, deadline: RecipientInstant,
     ) -> Result<RecipientArc<MemberRecipientPrepared>, ResourceAuthorityError> {
         member_recipient_deadline(deadline)?;
-        if attempt_id.is_nil() || attempt_id == descriptor.operation_id() { return Err(member_recipient_denied()); }
+        if attempt_id.is_nil() || attempt_id == descriptor.operation_id() { return Err(member_recipient_denied_at("invitation denied: attempt id")); }
         let plan = enrollment::prepare_enrollment_plan(&descriptor);
         let original = MemberEnrollmentBindings::original(&plan)?;
         let storage = self.clone();
@@ -9779,12 +9784,15 @@ impl SurrealStorage {
         member_recipient_deadline(deadline)?;
         let bound_row: MemberVaultStageRow = member_recipient_decode(read.original.clone())?;
         let canonical = bound_row.require_bound_original(&descriptor, &original)?;
-        if !read.staged || canonical.status != "active" || canonical.password_verifier.is_some()
+        if !read.staged {
+            return Err(member_recipient_denied_at("invitation denied: staged predicate false"));
+        }
+        if canonical.status != "active" || canonical.password_verifier.is_some()
             || canonical.redemption_attempt_id.is_some() || canonical.consumed_at.is_some() {
-            return Err(member_recipient_denied());
+            return Err(member_recipient_denied_at("invitation denied: original status"));
         }
         let prior_revision = member_recipient_revision(&read.account)?;
-        if prior_revision != 0 { return Err(member_recipient_denied()); }
+        if prior_revision != 0 { return Err(member_recipient_denied_at("invitation denied: prior revision")); }
         let crypto_row = recipient_crypto::OriginalInvitationRow {
             operation_id: descriptor.operation_id(), descriptor_hex: &canonical.descriptor_hex,
             descriptor_sha256: &canonical.descriptor_sha256,
@@ -9795,9 +9803,9 @@ impl SurrealStorage {
             status: &canonical.status,
         };
         let binding = recipient_crypto::bind_original(&descriptor, &crypto_row, &bound_row.vault_reference)
-            .map_err(|_| member_recipient_denied())?;
+            .map_err(|_| member_recipient_denied_at("invitation denied: crypto bind"))?;
         let proof = recipient_crypto::verify_presented(&binding, presented.as_str(), "identity_enrollment", descriptor.operation_id())
-            .map_err(|_| member_recipient_denied())?.into_owned();
+            .map_err(|_| member_recipient_denied_at("invitation denied: crypto verify"))?.into_owned();
         drop(presented);
         let password_verifier = super::local_accounts::new_password_verifier(password).await?;
         member_recipient_deadline(deadline)?;
@@ -9835,33 +9843,33 @@ impl<'borrow, 'engine> MemberEnrollmentRedemptionPermit<'borrow, 'engine> {
         storage: &'borrow SurrealStorage, tx: &'borrow super::SurrealTransactionContext<'engine>,
         prepared: &'borrow RecipientArc<MemberRecipientPrepared>,
     ) -> Result<Self, ResourceAuthorityError> {
-        prepared.proof.require_same_descriptor(&prepared.descriptor).map_err(|_| member_recipient_denied())?;
+        prepared.proof.require_same_descriptor(&prepared.descriptor).map_err(|_| member_recipient_denied_at("invitation denied: proof descriptor"))?;
         let identity = MEMBER_RECIPIENT_PHYSICAL.try_with(|physical| {
             if !std::sync::Arc::ptr_eq(&physical.storage.inner, &storage.inner)
                 || !std::sync::Arc::ptr_eq(&prepared.storage.inner, &storage.inner)
                 || !RecipientArc::ptr_eq(&physical.prepared, prepared)
-                || !std::ptr::eq(tx.transaction, physical.transaction.as_ref()) { return Err(member_recipient_denied()); }
+                || !std::ptr::eq(tx.transaction, physical.transaction.as_ref()) { return Err(member_recipient_denied_at("invitation denied: physical scope")); }
             member_recipient_require_identity(&physical.identity, &prepared.original.enrollment, "member_enrollment_recipient")?;
             Ok(physical.identity.clone())
-        }).map_err(|_| member_recipient_denied())??;
+        }).map_err(|_| member_recipient_denied_at("invitation denied: physical scope"))??;
         let binding = prepared.permit_binding(&identity)?;
         let permit = Self { storage, transaction: tx, prepared, identity, binding };
         permit.require_same_physical(tx).await?;
         Ok(permit)
     }
     async fn require_same_physical(&self, tx: &super::SurrealTransactionContext<'_>) -> Result<(), ResourceAuthorityError> {
-        if !std::ptr::eq(tx, self.transaction) { return Err(member_recipient_denied()); }
+        if !std::ptr::eq(tx, self.transaction) { return Err(member_recipient_denied_at("invitation denied: physical transaction")); }
         MEMBER_RECIPIENT_PHYSICAL.try_with(|physical| {
             if !RecipientArc::ptr_eq(&physical.prepared, self.prepared)
                 || !std::sync::Arc::ptr_eq(&physical.storage.inner, &self.storage.inner)
                 || !std::ptr::eq(tx.transaction, physical.transaction.as_ref())
-                || physical.identity != self.identity { return Err(member_recipient_denied()); }
+                || physical.identity != self.identity { return Err(member_recipient_denied_at("invitation denied: physical identity")); }
             Ok(())
-        }).map_err(|_| member_recipient_denied())??;
+        }).map_err(|_| member_recipient_denied_at("invitation denied: physical scope"))??;
         let identity = member_recipient_single(tx.query_values_at::<MemberRecipientIdentity, _>(
             MEMBER_RECIPIENT_IDENTITY, (), 0,
         ).await?)?;
-        if identity != self.identity { return Err(member_recipient_denied()); }
+        if identity != self.identity { return Err(member_recipient_denied_at("invitation denied: transaction identity")); }
         Ok(())
     }
     async fn lookup(
@@ -9883,7 +9891,7 @@ impl<'borrow, 'engine> MemberEnrollmentRedemptionPermit<'borrow, 'engine> {
         ).await?)?;
         if !snapshot.staged || snapshot.original != self.prepared.canonical_original
             || snapshot.account != self.prepared.account_before || snapshot.principal != self.prepared.principal_before
-            || snapshot.space != self.prepared.space_before { return Err(member_recipient_denied()); }
+            || snapshot.space != self.prepared.space_before { return Err(member_recipient_denied_at("invitation denied: first redemption snapshot")); }
         Ok(())
     }
 }
@@ -9898,16 +9906,16 @@ impl SurrealStorage {
         binding: &MemberRecipientPermitBinding,
     ) -> Result<(), ResourceAuthorityError> {
         member_recipient_deadline(prepared.deadline)?;
-        prepared.proof.require_same_descriptor(&prepared.descriptor).map_err(|_| member_recipient_denied())?;
+        prepared.proof.require_same_descriptor(&prepared.descriptor).map_err(|_| member_recipient_denied_at("invitation denied: proof descriptor"))?;
         if binding.attempt != prepared.attempt_id.to_string() || binding.original != prepared.canonical_original
             || binding.phc != prepared.password_verifier || binding.prior_revision != prepared.prior_revision {
-            return Err(member_recipient_denied());
+            return Err(member_recipient_denied_at("invitation denied: permit binding"));
         }
         self.member_recipient_signin(installer, &prepared.credential,
             &prepared.original.enrollment, "member_enrollment_recipient_installer").await?;
         member_recipient_deadline(prepared.deadline)?;
         let RecipientValue::Object(mut content) = binding.clone().into_value() else {
-            return Err(member_recipient_denied());
+            return Err(member_recipient_denied_at("invitation denied: permit content encode"));
         };
         content.remove("permit");
         content.insert("state", "prepared");
@@ -9916,7 +9924,7 @@ impl SurrealStorage {
             .await.map_err(SurrealStorageError::from)?;
         let actual: RecipientObject = member_recipient_single(super::decode_query_values(response, 0)?)?;
         content.insert("id", binding.permit.clone());
-        if actual != content { return Err(member_recipient_denied()); }
+        if actual != content { return Err(member_recipient_denied_at("invitation denied: permit readback")); }
         // Permit is durable one-attempt admission, not a new invitation/session/grant.
         // A failure/unknown here never authorizes another CREATE or another attempt.
         Ok(())
@@ -9931,7 +9939,7 @@ impl SurrealStorage {
         if row.status == "consumed" {
             if row.redemption_attempt_id.as_deref() != Some(permit.binding.attempt.as_str())
                 || row.password_verifier.as_deref() != Some(p.password_verifier.as_str())
-                || row.consumed_at.is_none() { return Err(member_recipient_denied()); }
+                || row.consumed_at.is_none() { return Err(member_recipient_denied_at("invitation denied: same attempt consumed row")); }
             let final_row = member_recipient_single(tx.query_values_at::<MemberRecipientFinalSnapshot, _>(
                 MEMBER_RECIPIENT_FINAL, permit.binding.clone(), 1,
             ).await?)?;
@@ -9954,7 +9962,7 @@ impl SurrealStorage {
         p.original.require_original(&claimed)?;
         if claimed.status != "consumed" || claimed.password_verifier.as_deref() != Some(p.password_verifier.as_str())
             || claimed.redemption_attempt_id.as_deref() != Some(permit.binding.attempt.as_str())
-            || claimed.consumed_at.is_none() { return Err(member_recipient_denied()); }
+            || claimed.consumed_at.is_none() { return Err(member_recipient_denied_at("invitation denied: consume readback")); }
         permit.require_same_physical(tx).await?;
         member_recipient_deadline(p.deadline)?;
         let accounts: Vec<RecipientObject> = tx.query_values_at(

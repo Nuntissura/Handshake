@@ -253,6 +253,7 @@ mod original_invitation_writer {
         // Read-only diagnostic view of the retained whole Account result list:
         // the 1-based step count and the LAST step's error, if it was an error.
         // Grants nothing and exposes no candidate, lookup or put result.
+        #[cfg(any(test, feature = "surreal-test-support"))]
         pub(crate) fn inspect_last_account_error<R>(
             &self, inspect: impl FnOnce(usize, &(dyn Error + Send + Sync + 'static)) -> R,
         ) -> Option<R> {

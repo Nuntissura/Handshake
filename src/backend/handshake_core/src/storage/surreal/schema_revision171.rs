@@ -286,7 +286,28 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
 "#),
         ]),
     ),
-    // DX-172-ROW8-BEFORE-AFTER-PERMS-01: staged target keys are member-creatable (space_key)
+    // DX-172-ROW8-RECIPIENT-VISIBILITY: the matching recipient reads its issuer's workspace
+    // external id and administration lifetime (recipient_metadata('resource')).
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_member_parent_metadata(",
+        Inverse::Fragments(&[
+            (r#"    IF $access IN ['member_enrollment_recipient_inspection', 'member_enrollment_recipient_installer', 'member_enrollment_recipient'] {
+        RETURN $r.resource_kind = 'workspace' AND fn::wp012_member_recipient_metadata('resource', $r.id);
+    };
+    IF !fn::mt109_live_session()"#,
+             r#"    IF !fn::mt109_live_session()"#),
+        ]),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE account_administration_lifetime ON TABLE protected_resources
+",
+        Inverse::Fragments(&[
+            (r#"            fn::wp012_member_recipient_metadata('resource', $this.id)
+            OR fn::mt109_has_grant('account_administration', $this.external_resource_id, 'create', 'account.identity.enroll')"#,
+             r#"            fn::mt109_has_grant('account_administration', $this.external_resource_id, 'create', 'account.identity.enroll')"#),
+        ]),
+    ),
+    // DX-172-ROW8-SPACE-KEY-CREATE-GATE-01: staged target keys are member-creatable (space_key)
     // and readable by the matching recipient so permit snapshots equal canonical rows.
     (
         "DEFINE FIELD OVERWRITE account_key ON TABLE local_accounts ",
@@ -298,7 +319,7 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
     (
         "DEFINE FIELD OVERWRITE principal_key ON TABLE principals ",
         Inverse::Fragments(&[
-            (r#"    PERMISSIONS FOR select WHERE fn::wp012_member_target_metadata('principal', $this) OR ($access IN ['member_enrollment_recipient_inspection', 'member_enrollment_recipient_installer', 'member_enrollment_recipient'] AND fn::wp012_member_recipient_actor(fn::wp012_member_recipient_auth_row()) AND id = $auth.principal_id AND member_enrollment_origin = $auth.id)"#,
+            (r#"    PERMISSIONS FOR select WHERE fn::wp012_member_target_metadata('principal', $this) OR ($access IN ['member_enrollment_recipient_inspection', 'member_enrollment_recipient_installer', 'member_enrollment_recipient'] AND fn::wp012_member_recipient_actor(fn::wp012_member_recipient_auth_row()) AND id = $auth.principal_id AND member_enrollment_origin = $auth.id) OR fn::wp012_member_recipient_metadata('principal', id)"#,
              r#"    PERMISSIONS FOR select WHERE fn::wp012_member_target_metadata('principal', $this)"#),
         ]),
     ),

@@ -39,10 +39,13 @@ pub const SCHEMA_REVISION: i64 = 172;
 // DX-172-ROW8-SPACE-KEY-CREATE-GATE-01 re-pin: MT-172 r07 measure-02 (previous BASE
 // 0b0736c18dd2930eee62818b8897ddb368b827533befcddaa16e01883f2dd201, previous FINAL
 // 733ac6ce0fdf120a4a09143b7ef082c0cc72e6247177b73ea071b8542f6bc981).
+// Round 3 re-pin: MT-172 r07 measure-03 (previous BASE
+// d1aecca9e22f2bcd086b21cd4b157e7bfe46bef27d7047db579592479506cdbc, previous FINAL
+// cda59df274413f3a72c5b024b710fa57ccf996b69ed07f08430021ec915cd49e).
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> =
-    Some(("cda59df274413f3a72c5b024b710fa57ccf996b69ed07f08430021ec915cd49e", 4596, 937));
+    Some(("9ade9be599bbd322f391289803f24985624fd84fd619293145a33406d1eddd8f", 4596, 937));
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("d1aecca9e22f2bcd086b21cd4b157e7bfe46bef27d7047db579592479506cdbc");
+    Some("c77c6d843b39700b1211ec32ba1a34e0dfc018fee31a3c097a2fbc6f2c5fa68c");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
@@ -4827,9 +4830,12 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // 326c1f838869d8bcc635caf1c333d2266324e66f5912b070412e6859d0751c53); sha256 of schema.surql.
 // Round 2 re-pin: staged target keys are member-creatable (space_key) and recipient-readable
 // (previous value 56a277bf42f2f88c16ed936950ba848319ea6b4718f523ebf0b66c0150e2d14d, commit 240c51c2).
+// Round 3 re-pin: the matching recipient reads its issuer workspace external id, administration
+// lifetime and issuer principal key (previous value
+// 242879f6c2fcab0f078e5100fc9ab3e2c1373c74ba2420e06be77a3a7c2b5b6f, commit d40193b9).
 // DECLARATIVE_SCHEMA_CATALOG_SHA256 is unchanged (no definition added, removed or renamed).
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "242879f6c2fcab0f078e5100fc9ab3e2c1373c74ba2420e06be77a3a7c2b5b6f";
+    "b2aa50a71f9c2f35721e6ff265e5d6c831f67ae16db8c83f57f36040787b44a9";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -14792,7 +14798,7 @@ mod tests {
             .filter(|(identity, statement)| former.get(identity) != Some(statement))
             .map(|(identity, statement)| (identity, (statement, 0)))
             .collect();
-        assert_eq!(changed.len(), if production { 120 } else { 58 });
+        assert_eq!(changed.len(), if production { 122 } else { 60 });
         for fragment in fragments {
             for declaration in schema_declaration_occurrences(fragment).into_iter()
                 .filter(|declaration| declaration.overwrite)

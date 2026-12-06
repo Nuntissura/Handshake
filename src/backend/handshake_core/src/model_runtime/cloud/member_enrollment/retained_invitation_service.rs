@@ -359,6 +359,7 @@ mod retained_invitation_service {
 
         // Read-only diagnostic view: the accepted worker's Stop reason and its
         // last Account step error. No retry, mutation or secret material.
+        #[cfg(any(test, feature = "surreal-test-support"))]
         pub(crate) fn inspect_writer_failure<R>(
             &self,
             inspect: impl FnOnce(Option<Stop>, Option<(usize, &(dyn std::error::Error + Send + Sync + 'static))>) -> R,

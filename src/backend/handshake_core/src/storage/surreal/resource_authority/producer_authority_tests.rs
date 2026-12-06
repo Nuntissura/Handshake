@@ -330,6 +330,12 @@ fn writer_failure_category(
     let Some((step, error)) = account else {
         return format!("writer_stop={stop} account_step=none");
     };
+    format!("writer_stop={stop} account_step={step} {}", error_category(error))
+}
+
+// Content-free category for any retained row 8 error: error type, static
+// InvalidInput/fault literal and any schema THROW code (HSK-*) in its chain.
+fn error_category(error: &(dyn std::error::Error + 'static)) -> String {
     let kind = if let Some(io) = error.downcast_ref::<std::io::Error>() {
         if io.kind() == std::io::ErrorKind::InvalidData {
             format!("account_fault:{io}")
@@ -362,8 +368,7 @@ fn writer_failure_category(
         }
         current = level.source();
     }
-    format!("writer_stop={stop} account_step={step} account_error={kind} schema_code={}",
-        code.as_deref().unwrap_or("none"))
+    format!("account_error={kind} schema_code={}", code.as_deref().unwrap_or("none"))
 }
 
 async fn read_member_permits(storage: &SurrealStorage, original: RecordId, permit: RecordId) -> TestResult<Vec<RecipientObject>> {
@@ -1466,7 +1471,7 @@ fn member_redemption_permit_preserves_four_nested_objects() -> TestResult {
             credential, attempt, delivery.descriptor().clone(),
             zeroize::Zeroizing::new(delivery.recipient_token().to_owned()),
             format!("isolated-member-{}", Uuid::now_v7()), deadline.into_std(),
-        ).await.map_err(|_| "row 8 genuine recipient preparation failed")?;
+        ).await.map_err(|error| format!("row 8 genuine recipient preparation failed: {}", error_category(&error)))?;
         drop(delivery);
         let original = prepared.original.enrollment.clone();
         let permit = RecordId::new("member_enrollment_redemption_permits", attempt.to_string());
@@ -1498,8 +1503,8 @@ fn member_redemption_permit_preserves_four_nested_objects() -> TestResult {
                 outcome.map(|()| binding)
             }.await;
             Ok(result)
-        })).await.map_err(|_| "row 8 original installer lease failed")?
-            .map_err(|_| "row 8 authenticated permit installation failed")?;
+        })).await.map_err(|error| format!("row 8 original installer lease failed: {}", error_category(&error)))?
+            .map_err(|error| format!("row 8 authenticated permit installation failed: {}", error_category(&error)))?;
         let rows = read_member_permits(&storage, original.clone(), permit).await?;
         let [row] = rows.as_slice() else {
             return Err("row 8 durable permit was not unique".into());
