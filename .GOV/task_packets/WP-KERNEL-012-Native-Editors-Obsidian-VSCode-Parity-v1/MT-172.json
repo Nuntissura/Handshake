@@ -29989,5 +29989,25 @@
     "actor": "/root/native_notes_primary",
     "review": "/root/transcript_result_eval",
     "authority": "Source-only draft in the one allocated fixture; no new run or reprioritization of MT-212. A changed-case admission must satisfy the existing attempt budget."
+  },
+  "r172_21_row8_durable_stage_fixture_source_20261206": {
+    "basis": [
+      "#/r172_21_row8_last_durable_step_diagnosis_20261206",
+      "#/attempt_budget",
+      "#/execution/allowed_write_paths"
+    ],
+    "source_parent": "73f5ace719e195a0cebe2396471fe122fd1a1ddc",
+    "path": "src/backend/handshake_core/src/storage/surreal/resource_authority/producer_authority_tests.rs",
+    "blobs": [
+      "b65eaa37296fa44eb06976f7b869cd51584c24ec",
+      "5fa14b3d32999a64e9384a2d9279e3b0c1ace8df"
+    ],
+    "patch": "MT-172/r172-21-row8-last-durable-step-source-01/joined-writer-durable-stage.patch",
+    "patch_sha256": "672bb159347acdc985c727e882320aca5b226c93edf78efa63698bfe0e84d446",
+    "checker": "/root/transcript_result_eval",
+    "writer": "/root/native_notes_primary",
+    "change": "Read only the fixed enrollment-state column for the test fixture operation after the worker joined and its transaction settled, with bounded query time. Emit one fixed stage and deadline boolean on the original failure. Preserve the four comparisons and cleanup.",
+    "attempts": "Replay 01 timed out without a libtest verdict. Replays 02 and 03 failed, and replay 04 checked a changed production input following diagnosis and failed. One changed diagnostic probe remains. Its exact build, output capture and isolated invocation must be bound before launch. No automatic repeat or confirmation.",
+    "grant": "Apply the reviewed one-file source correction after the published MT-212 candidate. This record admits no run."
   }
 }
