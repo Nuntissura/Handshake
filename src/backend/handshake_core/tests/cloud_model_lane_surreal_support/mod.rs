@@ -10,7 +10,8 @@ use handshake_core::swarm_orchestration::model_lane::{
 };
 use handshake_core::swarm_orchestration::resource_scope::{
     AccessSpaceRef, AccountBoundAuthority, ActorPrincipalId, AuthenticatedSessionRef,
-    OwnerAccountId, ResourceAccessContext, ResourceScope, WorkspaceScopeRef,
+    ExactResourceScopeAttribution, OwnerAccountId, ResourceAccessContext,
+    ResourceAccessLifecycleRegistry, ResourceScope, WorkspaceScopeRef,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -43,7 +44,7 @@ impl Harness {
         .expect("open isolated embedded SurrealDB");
         let scope = exact_scope(slug);
         let store = ModelLaneStore::new_surreal_cloud_authority_only(
-            ResourceAccessContext::for_account(scope.clone()),
+            active_access(scope.clone()),
             storage.clone(),
         )
         .await
@@ -58,7 +59,7 @@ impl Harness {
 
     pub async fn store_for_scope(&self, scope: ResourceScope) -> ModelLaneStore {
         ModelLaneStore::new_surreal_cloud_authority_only(
-            ResourceAccessContext::for_account(scope),
+            active_access(scope),
             self.storage.clone(),
         )
         .await
@@ -72,6 +73,18 @@ impl Harness {
             .expect("close isolated embedded SurrealDB");
         std::fs::remove_dir_all(&self.root).expect("remove owned isolated MT-006 test root");
     }
+}
+
+/// Lifecycle-bearing account context: protected boundaries reject the lifecycle-less
+/// `for_account` constructor with `ScopeDenied::LifecycleUnknown`.
+fn active_access(scope: ResourceScope) -> ResourceAccessContext {
+    let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope)
+        .expect("MT-006 harness requires an exact five-field scope");
+    let lifecycle = ResourceAccessLifecycleRegistry::new();
+    lifecycle
+        .register_active(exact)
+        .expect("register active MT-006 resource context");
+    ResourceAccessContext::for_account_with_lifecycle(scope, lifecycle)
 }
 
 pub fn exact_scope(slug: &str) -> ResourceScope {
