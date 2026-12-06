@@ -18035,3 +18035,733 @@ mod protected_parameter_guard_tests {
         assert!(violations.is_empty(), "protected SurrealDB parameter names:\n{}", violations.join("\n"));
     }
 }
+
+#[cfg(test)]
+mod schema_writer_field_guard_tests {
+    //! R172-26 SC-5 schema-versus-writer guard: database code must not write a field (or table) the
+    //! composed production schema does not define, because SCHEMAFULL tables reject such writes only
+    //! at run time. Pure static scan, modeled on `protected_parameter_guard_tests`.
+    //!
+    //! Defined fields come from `production_schema_sources()` through `production_declaration_headers`
+    //! (first path segment of every DEFINE FIELD name, plus the implicit id/in/out). Writers are the
+    //! create, upsert, update, insert-into and relate statements in every `.rs` and `.surql` file
+    //! under this crate's `src` whose table is a literal (`t`, `t:id`, or `type::record('t', ..)`)
+    //! and whose data clause is literal: a SET list, a CONTENT/MERGE/REPLACE object, the trailing
+    //! literal object of `object::extend(..)`, or an insert object. Only top-level keys are checked.
+    //!
+    //! Documented limits: statements whose table is a variable, whose clause is a bound value
+    //! (CONTENT $x, MERGE $x, insert of $rows) or that have no data clause are counted as unchecked
+    //! and printed in the failure message only; they never fail the guard. The other direction (a
+    //! required field that a writer never sets) is not checked.
+    use super::{production_declaration_headers, production_schema_sources};
+    use regex::Regex;
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::path::{Path, PathBuf};
+
+    /// Writes of fields the composed schema does not define. Only predecessor-reconstruction
+    /// constants and tests that DEFINE the field in the same query may be listed; production
+    /// writers may not. (path, table, field, exact count)
+    const HISTORICAL_OR_LOCAL_SCHEMA_WRITES: &[(&str, &str, &str, usize)] = &[
+        // PREDECESSOR_KNOWLEDGE_SCHEMA_REGISTRY_SEED rebuilds the predecessor row that the revision
+        // upgrade removes; an upgrade test first runs its own DEFINE FIELD migration_file.
+        ("src/storage/surreal/schema.rs", "knowledge_schema_registry", "migration_file", 2),
+    ];
+    /// Literal writes to tables outside the composed catalog: DuckDB SQL (not SurrealDB) and
+    /// test-store probe or sentinel tables. (path, table, exact count)
+    const NON_CATALOG_TABLE_WRITES: &[(&str, &str, usize)] = &[
+        ("src/api/loom.rs", "c1_workspace_delete_probe", 1), // test DEFINEs the probe table in the same query
+        ("src/api/workspaces.rs", "c1_workspace_delete_probe", 1), // test DEFINEs the probe table in the same query
+        ("src/flight_recorder/duckdb.rs", "events", 1), // DuckDB SQL
+        ("src/role_mailbox.rs", "role_mailbox_messages", 1), // DuckDB SQL
+        ("src/storage/surreal/schema.rs", "preexisting", 2), // upgrade-test sentinel on a test store
+        ("src/storage/surreal/test_inspector.rs", "mt024_scope_sentinel", 1), // inspector sentinel
+        ("src/storage/tests.rs", "sync_probe", 1), // test-store durability probe
+    ];
+    const IMPLICIT_FIELDS: [&str; 3] = ["id", "in", "out"];
+    const SET_TERMINATORS: &[&str] = &["WHERE", "RETURN", "TIMEOUT", "PARALLEL", "END", "ELSE", "ON", "UNSET"];
+    const UNDEFINED_TABLE: &str = "<undefined table>";
+    const VIEW_WRITE: &str = "<write to view>";
+    /// Prototype count at dbd797b3 was 505 (spec sketch); a static mirror of this extractor counted 524.
+    /// Pinned conservatively pending the first run of this test; re-pin on intentional removals.
+    const CHECKED_STATEMENT_FLOOR: usize = 480;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum TableMode {
+        Schemafull,
+        View,
+        Other,
+    }
+
+    struct Catalog {
+        fields: BTreeMap<String, BTreeSet<String>>,
+        modes: BTreeMap<String, TableMode>,
+    }
+
+    fn catalog() -> Catalog {
+        let mut fields: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut modes = BTreeMap::new();
+        for (source_name, source) in production_schema_sources() {
+            let headers = production_declaration_headers(source)
+                .unwrap_or_else(|error| panic!("schema source {source_name}: {error}"));
+            for header in headers {
+                let tokens: Vec<&str> = header.split_whitespace().map(|token| token.trim_end_matches(';')).collect();
+                if tokens.len() < 3 || tokens[0] != "DEFINE" {
+                    continue;
+                }
+                let mut rest = &tokens[2..];
+                if rest.starts_with(&["OVERWRITE"]) {
+                    rest = &rest[1..];
+                } else if rest.starts_with(&["IF", "NOT", "EXISTS"]) {
+                    rest = &rest[3..];
+                }
+                let Some(name) = rest.first().copied() else { continue };
+                match tokens[1] {
+                    "TABLE" => {
+                        let mode = if rest.contains(&"AS") {
+                            TableMode::View
+                        } else if rest.contains(&"SCHEMAFULL") {
+                            TableMode::Schemafull
+                        } else {
+                            TableMode::Other
+                        };
+                        modes.insert(name.to_owned(), mode);
+                    }
+                    "FIELD" => {
+                        let table = if rest.get(2) == Some(&"TABLE") { rest.get(3) } else { rest.get(2) };
+                        let table = table.unwrap_or_else(|| panic!("field declaration without table: {header}"));
+                        let first = name.split(|c: char| c == '.' || c == '[').next().unwrap_or(name);
+                        fields.entry((*table).to_owned()).or_default().insert(first.to_owned());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Catalog { fields, modes }
+    }
+
+    fn line_of(text: &str, offset: usize) -> usize {
+        text[..offset].matches('\n').count() + 1
+    }
+
+    fn is_ident_byte(byte: u8) -> bool {
+        byte.is_ascii_alphanumeric() || byte == b'_'
+    }
+
+    /// End of the ASCII identifier starting at `start`, if one starts there.
+    fn ident_end(b: &[u8], start: usize) -> Option<usize> {
+        let first = *b.get(start)?;
+        if !(first.is_ascii_alphabetic() || first == b'_') {
+            return None;
+        }
+        let mut end = start + 1;
+        while end < b.len() && is_ident_byte(b[end]) {
+            end += 1;
+        }
+        Some(end)
+    }
+
+    fn is_ident(text: &str) -> bool {
+        ident_end(text.as_bytes(), 0) == Some(text.len())
+    }
+
+    fn find(b: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
+        let last = b.len().checked_sub(needle.len())?;
+        (from..=last).find(|&index| b[index..].starts_with(needle))
+    }
+
+    /// Skips whitespace, including Rust string escapes (`\n`, `\t`) and line continuations.
+    fn skip_ws(b: &[u8], mut i: usize) -> usize {
+        while i < b.len() {
+            match b[i] {
+                b' ' | b'\t' | b'\r' | b'\n' => i += 1,
+                b'\\' if matches!(b.get(i + 1), Some(b'n' | b't' | b'r' | b'\r' | b'\n')) => i += 2,
+                _ => break,
+            }
+        }
+        i
+    }
+
+    /// Index just past a string literal starting at `i` ('..', "..", `..` or Rust-escaped \"..\").
+    fn string_end(b: &[u8], i: usize) -> Option<usize> {
+        if b[i..].starts_with(b"\\\"") {
+            return find(b, i + 2, b"\\\"").map(|end| end + 2);
+        }
+        let quote = b[i];
+        if !matches!(quote, b'\'' | b'"' | b'`') {
+            return None;
+        }
+        let mut j = i + 1;
+        while j < b.len() {
+            if b[j] == b'\\' {
+                j += 2;
+                continue;
+            }
+            if b[j] == quote {
+                return Some(j + 1);
+            }
+            j += 1;
+        }
+        None
+    }
+
+    /// Index just past the bracket matching the opener at `open`; `{{ .. }}` is a format! escape.
+    fn closing(b: &[u8], open: usize) -> Option<usize> {
+        let doubled = b[open..].starts_with(b"{{");
+        let mut depth = 0i32;
+        let mut i = open;
+        while i < b.len() {
+            if doubled && b[i..].starts_with(b"{{") {
+                depth += 1;
+                i += 2;
+                continue;
+            }
+            if doubled && b[i..].starts_with(b"}}") {
+                depth -= 1;
+                i += 2;
+                if depth == 0 {
+                    return Some(i);
+                }
+                continue;
+            }
+            if let Some(end) = string_end(b, i) {
+                i = end;
+                continue;
+            }
+            match b[i] {
+                b'{' | b'(' | b'[' => depth += 1,
+                b'}' | b')' | b']' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(i + 1);
+                    }
+                    if depth < 0 {
+                        return None;
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        None
+    }
+
+    /// Start offsets of the top-level comma-separated entries in `b[start..end]`.
+    fn entries(b: &[u8], start: usize, end: usize) -> Vec<usize> {
+        let mut starts = vec![start];
+        let mut depth = 0i32;
+        let mut i = start;
+        while i < end {
+            if b[i..].starts_with(b"{{") || b[i..].starts_with(b"}}") {
+                depth += if b[i] == b'{' { 1 } else { -1 };
+                i += 2;
+                continue;
+            }
+            if let Some(after) = string_end(b, i) {
+                i = after;
+                continue;
+            }
+            match b[i] {
+                b'{' | b'(' | b'[' => depth += 1,
+                b'}' | b')' | b']' => depth -= 1,
+                b',' if depth == 0 => starts.push(i + 1),
+                _ => {}
+            }
+            i += 1;
+        }
+        starts
+    }
+
+    #[derive(Clone, Copy)]
+    enum Separator {
+        /// Object entry `key: value`.
+        Colon,
+        /// SET entry `path = value`, `path += value` or `path -= value`.
+        Assign,
+    }
+
+    /// The key an entry starting at `i` writes, if the entry has the separator's shape.
+    fn entry_key(text: &str, i: usize, end: usize, separator: Separator) -> Option<String> {
+        let b = text.as_bytes();
+        let i = skip_ws(b, i);
+        if i >= end {
+            return None;
+        }
+        let (key, mut j) = match string_end(b, i) {
+            Some(close) => (
+                text[i..close]
+                    .trim_matches('\\')
+                    .trim_matches(|c: char| matches!(c, '\'' | '"' | '`'))
+                    .trim_matches('\\')
+                    .to_owned(),
+                close,
+            ),
+            None => {
+                let close = ident_end(b, i)?;
+                (text[i..close].to_owned(), close)
+            }
+        };
+        j = skip_ws(b, j);
+        match separator {
+            Separator::Colon => (b[j..].starts_with(b":") && !b[j..].starts_with(b"::")).then_some(key),
+            Separator::Assign => {
+                while j < end && (is_ident_byte(b[j]) || matches!(b[j], b'.' | b'[' | b']' | b'*')) {
+                    j += 1;
+                }
+                j = skip_ws(b, j);
+                let rest = &b[j..];
+                (rest.starts_with(b"=") || rest.starts_with(b"+=") || rest.starts_with(b"-=")).then_some(key)
+            }
+        }
+    }
+
+    /// Top-level keys of the object literal opening at `open`.
+    fn object_keys(text: &str, open: usize) -> Option<Vec<String>> {
+        let b = text.as_bytes();
+        let close = closing(b, open)?;
+        let width = if b[open..].starts_with(b"{{") { 2 } else { 1 };
+        let inner_end = close - width;
+        Some(
+            entries(b, open + width, inner_end)
+                .into_iter()
+                .filter_map(|entry| entry_key(text, entry, inner_end, Separator::Colon))
+                .collect(),
+        )
+    }
+
+    /// End of a SET list: `;`, a terminator keyword or an unbalanced closer at depth 0, or the end
+    /// of the enclosing Rust string.
+    fn set_end(text: &str, mut i: usize) -> usize {
+        let b = text.as_bytes();
+        let mut depth = 0i32;
+        while i < b.len() {
+            if b[i..].starts_with(b"{{") || b[i..].starts_with(b"}}") {
+                depth += if b[i] == b'{' { 1 } else { -1 };
+                if depth < 0 {
+                    return i;
+                }
+                i += 2;
+                continue;
+            }
+            if b[i..].starts_with(b"\\\"") {
+                i = find(b, i + 2, b"\\\"").map_or(b.len(), |end| end + 2);
+                continue;
+            }
+            match b[i] {
+                b'"' => return i,
+                b'\'' | b'`' => {
+                    i = string_end(b, i).unwrap_or(b.len());
+                    continue;
+                }
+                b'{' | b'(' | b'[' => depth += 1,
+                b'}' | b')' | b']' => {
+                    depth -= 1;
+                    if depth < 0 {
+                        return i;
+                    }
+                }
+                b';' if depth == 0 => return i,
+                byte if depth == 0 && is_ident_byte(byte) && (i == 0 || !is_ident_byte(b[i - 1])) => {
+                    if let Some(end) = ident_end(b, i) {
+                        if SET_TERMINATORS.contains(&&text[i..end]) {
+                            return i;
+                        }
+                        i = end;
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        b.len()
+    }
+
+    fn set_keys(text: &str, i: usize) -> Vec<String> {
+        let end = set_end(text, i);
+        entries(text.as_bytes(), i, end)
+            .into_iter()
+            .filter_map(|entry| entry_key(text, entry, end, Separator::Assign))
+            .collect()
+    }
+
+    /// A quoted literal table name at `i` and the index after its closing quote.
+    fn literal_quoted(text: &str, i: usize) -> Option<(String, usize)> {
+        let b = text.as_bytes();
+        for quote in [&b"\\\""[..], &b"'"[..], &b"\""[..]] {
+            if b[i..].starts_with(quote) {
+                let close = find(b, i + quote.len(), quote)?;
+                let name = &text[i + quote.len()..close];
+                return is_ident(name).then(|| (name.to_owned(), close + quote.len()));
+            }
+        }
+        None
+    }
+
+    enum Target {
+        /// Literal table name and the index after the target expression.
+        Literal(String, usize),
+        /// `$variable` or `type::record($table, ..)` target.
+        Dynamic,
+        /// Not a write target (prose, keywords, other syntax).
+        Absent,
+    }
+
+    fn skip_ascii_whitespace(b: &[u8], mut i: usize) -> usize {
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        i
+    }
+
+    fn target(text: &str, i: usize) -> Target {
+        let b = text.as_bytes();
+        let mut i = i;
+        if b[i..].starts_with(b"ONLY") && b.get(i + 4).is_some_and(|byte| byte.is_ascii_whitespace()) {
+            i = skip_ascii_whitespace(b, i + 4);
+        }
+        for prefix in [&b"type::record("[..], &b"type::thing("[..], &b"type::table("[..]] {
+            if b[i..].starts_with(prefix) {
+                let open = i + prefix.len() - 1;
+                let after = skip_ascii_whitespace(b, open + 1);
+                return match (literal_quoted(text, after), closing(b, open)) {
+                    (Some((table, _)), Some(close)) => Target::Literal(table, close),
+                    _ => Target::Dynamic,
+                };
+            }
+        }
+        if b[i..].starts_with(b"$") {
+            return Target::Dynamic;
+        }
+        let Some(table_end) = ident_end(b, i) else { return Target::Absent };
+        let table = text[i..table_end].to_owned();
+        let mut j = table_end;
+        if b[j..].starts_with(b":") && !b[j..].starts_with(b"::") {
+            j += 1;
+            let mut depth = 0i32;
+            while j < b.len() {
+                if b[j..].starts_with("\u{27e8}".as_bytes()) {
+                    depth += 1;
+                    j += 3;
+                    continue;
+                }
+                if b[j..].starts_with("\u{27e9}".as_bytes()) {
+                    if depth == 0 {
+                        break;
+                    }
+                    depth -= 1;
+                    j += 3;
+                    continue;
+                }
+                match b[j] {
+                    b'[' | b'(' | b'{' => depth += 1,
+                    b']' | b')' | b'}' => {
+                        if depth == 0 {
+                            break;
+                        }
+                        depth -= 1;
+                    }
+                    b' ' | b'\t' | b'\r' | b'\n' | b';' | b',' | b'\\' | b'"' if depth == 0 => break,
+                    _ => {}
+                }
+                j += 1;
+            }
+        }
+        Target::Literal(table, j)
+    }
+
+    /// Edge table of `RELATE from->edge->to` and the index after the `to` expression.
+    fn relate_target(text: &str, i: usize) -> Target {
+        let b = text.as_bytes();
+        let window = b.len().min(i + 300);
+        let Some(arrow) = find(&b[..window], i, b"->") else { return Target::Absent };
+        let Some(edge_end) = ident_end(b, arrow + 2) else { return Target::Absent };
+        if !b[edge_end..].starts_with(b"->") {
+            return Target::Absent;
+        }
+        let edge = text[arrow + 2..edge_end].to_owned();
+        match target(text, edge_end + 2) {
+            Target::Literal(_, after) => Target::Literal(edge, after),
+            _ => Target::Literal(edge, edge_end + 2),
+        }
+    }
+
+    /// Data clause after a target: its kind and, when literal, the top-level keys it writes.
+    fn clause(text: &str, i: usize) -> (&'static str, Option<Vec<String>>) {
+        let b = text.as_bytes();
+        let i = skip_ws(b, i);
+        let Some(word_end) = ident_end(b, i) else { return ("NO_LITERAL_CLAUSE", None) };
+        let word = &text[i..word_end];
+        let j = skip_ws(b, word_end);
+        let (kind, bound) = match word {
+            "SET" => return ("SET", Some(set_keys(text, j))),
+            "CONTENT" => ("CONTENT", "CONTENT_BOUND"),
+            "REPLACE" => ("REPLACE", "CONTENT_BOUND"),
+            "MERGE" => ("MERGE", "MERGE_BOUND"),
+            _ => return ("NO_LITERAL_CLAUSE", None),
+        };
+        if b[j..].starts_with(b"{") {
+            return match object_keys(text, j) {
+                Some(keys) => (kind, Some(keys)),
+                None => (bound, None),
+            };
+        }
+        if b[j..].starts_with(b"object::extend(") {
+            let open = j + "object::extend".len();
+            if let Some(close) = closing(b, open) {
+                let mut last_byte = close - 2;
+                while last_byte > open && matches!(b[last_byte], b' ' | b'\t' | b'\r' | b'\n' | b'\\') {
+                    last_byte -= 1;
+                }
+                if b[last_byte] == b'}' {
+                    let arguments = entries(b, open + 1, close - 1);
+                    let last = skip_ws(b, *arguments.last().expect("at least one argument"));
+                    if b[last..].starts_with(b"{") {
+                        if let Some(keys) = object_keys(text, last) {
+                            return (kind, Some(keys));
+                        }
+                    }
+                }
+            }
+        }
+        (bound, None)
+    }
+
+    struct Finding {
+        relative: String,
+        line: usize,
+        table: String,
+        field: String,
+    }
+
+    #[derive(Default)]
+    struct ScanResult {
+        checked: usize,
+        findings: Vec<Finding>,
+        unchecked: Vec<String>,
+    }
+
+    fn statement_rule() -> Regex {
+        Regex::new(r"\b(CREATE|UPSERT|UPDATE|INSERT\s+(?:IGNORE\s+)?INTO|RELATE)\s+").expect("guard pattern compiles")
+    }
+
+    fn scan(rule: &Regex, catalog: &Catalog, relative: &str, text: &str, result: &mut ScanResult) {
+        let b = text.as_bytes();
+        for found in rule.captures_iter(text) {
+            let whole = found.get(0).expect("match");
+            let keyword = &found[1];
+            let line = line_of(text, whole.start());
+            if keyword == "UPDATE" && b[..whole.start()].trim_ascii_end().ends_with(b"KEY") {
+                continue; // INSERT .. ON DUPLICATE KEY UPDATE
+            }
+            let write_target = if keyword == "RELATE" { relate_target(text, whole.end()) } else { target(text, whole.end()) };
+            let (table, after) = match write_target {
+                Target::Literal(table, after) => (table, after),
+                Target::Dynamic => {
+                    result.unchecked.push(format!("{relative}:{line}: VARIABLE_TABLE"));
+                    continue;
+                }
+                Target::Absent => continue,
+            };
+            let (kind, keys) = if keyword.starts_with("INSERT") {
+                let j = skip_ws(b, after);
+                if b[j..].starts_with(b"{") {
+                    ("INSERT", object_keys(text, j))
+                } else {
+                    ("NO_LITERAL_CLAUSE", None)
+                }
+            } else {
+                clause(text, after)
+            };
+            let Some(keys) = keys else {
+                if catalog.modes.contains_key(&table) {
+                    result.unchecked.push(format!("{relative}:{line}: {table} {kind}"));
+                }
+                continue;
+            };
+            result.checked += 1;
+            let mut report = |field: &str| {
+                result.findings.push(Finding {
+                    relative: relative.to_owned(),
+                    line,
+                    table: table.clone(),
+                    field: field.to_owned(),
+                });
+            };
+            match catalog.modes.get(&table) {
+                None => report(UNDEFINED_TABLE),
+                Some(TableMode::View) => report(VIEW_WRITE),
+                Some(TableMode::Schemafull | TableMode::Other) => {
+                    let defined = catalog.fields.get(&table);
+                    for key in keys {
+                        let known = IMPLICIT_FIELDS.contains(&key.as_str())
+                            || defined.is_some_and(|fields| fields.contains(&key));
+                        if !known {
+                            report(&key);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn sources(directory: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(directory) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if path.is_dir() {
+                if name != "target" && name != "node_modules" && !name.starts_with('.') {
+                    sources(&path, out);
+                }
+            } else if name.ends_with(".rs") || name.ends_with(".surql") {
+                out.push(path);
+            }
+        }
+    }
+
+    fn probe(rule: &Regex, catalog: &Catalog, text: &str) -> ScanResult {
+        let mut result = ScanResult::default();
+        scan(rule, catalog, "src/sc5_probe.rs", text, &mut result);
+        result
+    }
+
+    fn pairs(result: &ScanResult) -> Vec<(String, String)> {
+        result.findings.iter().map(|finding| (finding.table.clone(), finding.field.clone())).collect()
+    }
+
+    fn pair(table: &str, field: &str) -> Vec<(String, String)> {
+        vec![(table.to_owned(), field.to_owned())]
+    }
+
+    #[test]
+    fn guard_rules_flag_each_undefined_field_write_shape() {
+        let rule = statement_rule();
+        let catalog = catalog();
+        // Every probe splits its write keyword with concat! so the real scan never sees a write here.
+        let set = probe(&rule, &catalog, concat!("CRE", "ATE workspaces SET name = 1, sc5_probe_field = 2 WHERE true;"));
+        assert_eq!(pairs(&set), pair("workspaces", "sc5_probe_field"));
+        assert_eq!(set.checked, 1);
+
+        let content = probe(&rule, &catalog, concat!(
+            "CRE", "ATE type::record('kernel_event_ledger', $id) CONTENT { wsids: [], sc5_probe_field: 1, payload: { inner: 1 } };"
+        ));
+        assert_eq!(pairs(&content), pair("kernel_event_ledger", "sc5_probe_field"));
+
+        let extend = probe(&rule, &catalog, concat!(
+            "CRE", "ATE kernel_event_ledger CONTENT object::extend({ sc5_leading_literal: 1 }, $base, { payload: 1, sc5_probe_field: 2 });"
+        ));
+        assert_eq!(pairs(&extend), pair("kernel_event_ledger", "sc5_probe_field"));
+
+        let merge = probe(&rule, &catalog, concat!("UPD", "ATE local_accounts MERGE { status: 'x', sc5_probe_field: 1 };"));
+        assert_eq!(pairs(&merge), pair("local_accounts", "sc5_probe_field"));
+
+        let insert = probe(&rule, &catalog, concat!("INS", "ERT INTO kernel_event_ledger { payload: 1, sc5_probe_field: 2 };"));
+        assert_eq!(pairs(&insert), pair("kernel_event_ledger", "sc5_probe_field"));
+
+        let relate = probe(&rule, &catalog, concat!(
+            "REL", "ATE workspaces:a->kernel_event_ledger->workspaces:b CONTENT { payload: 1, sc5_probe_field: 2 };"
+        ));
+        assert_eq!(pairs(&relate), pair("kernel_event_ledger", "sc5_probe_field"));
+
+        let values = probe(&rule, &catalog, concat!(
+            "CRE", "ATE kernel_event_ledger:x CONTENT { aggregate_id: workspaces:abc, payload: 'a: b, sc5_in_string: c' };\n",
+            "UPS", "ERT workspaces:abc SET name = 'x, sc5_in_string = 1', last_actor_id = workspaces:abc;"
+        ));
+        assert!(values.findings.is_empty(), "values flagged as keys: {:?}", pairs(&values));
+        assert_eq!(values.checked, 2);
+
+        let undefined = probe(&rule, &catalog, concat!("CRE", "ATE sc5_probe_table SET value = 1;"));
+        assert_eq!(pairs(&undefined), pair("sc5_probe_table", UNDEFINED_TABLE));
+
+        let view = probe(&rule, &catalog, concat!("CRE", "ATE replay_candidates SET value = 1;"));
+        assert_eq!(pairs(&view), pair("replay_candidates", VIEW_WRITE));
+
+        let clean = probe(&rule, &catalog, concat!(
+            "CRE", "ATE workspaces:w SET id = workspaces:w, name = 'n', updated_at = time::now();\n",
+            "REL", "ATE workspaces:a->kernel_event_ledger->workspaces:b SET in = workspaces:a, out = workspaces:b, payload = {};\n",
+            "UPD", "ATE kernel_event_ledger CONTENT $bound;"
+        ));
+        assert!(clean.findings.is_empty(), "clean probe flagged: {:?}", pairs(&clean));
+        assert_eq!(clean.checked, 2);
+        assert_eq!(clean.unchecked.len(), 1, "bound CONTENT is unchecked, not a failure");
+    }
+
+    #[test]
+    fn database_writers_only_write_fields_the_composed_schema_defines() {
+        let rule = statement_rule();
+        let catalog = catalog();
+        let schemafull = catalog.modes.values().filter(|mode| **mode == TableMode::Schemafull).count();
+        assert!(schemafull >= 300, "composed catalog lists only {schemafull} SCHEMAFULL tables");
+        let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        sources(&crate_root.join("src"), &mut files);
+        assert!(files.len() > 500, "scan found only {} crate sources", files.len());
+        let mut result = ScanResult::default();
+        for path in &files {
+            let relative = path
+                .strip_prefix(crate_root)
+                .expect("source under the crate root")
+                .to_string_lossy()
+                .replace('\\', "/");
+            let text = String::from_utf8_lossy(&std::fs::read(path).expect("read crate source")).into_owned();
+            scan(&rule, &catalog, &relative, &text, &mut result);
+        }
+        assert!(
+            result.checked >= CHECKED_STATEMENT_FLOOR,
+            "only {} literal writes checked (floor {CHECKED_STATEMENT_FLOOR}); the extractor lost coverage",
+            result.checked
+        );
+
+        let mut field_counts: BTreeMap<(String, String, String), Vec<usize>> = BTreeMap::new();
+        let mut table_counts: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
+        for finding in &result.findings {
+            if finding.field == UNDEFINED_TABLE {
+                table_counts.entry((finding.relative.clone(), finding.table.clone())).or_default().push(finding.line);
+            } else {
+                field_counts
+                    .entry((finding.relative.clone(), finding.table.clone(), finding.field.clone()))
+                    .or_default()
+                    .push(finding.line);
+            }
+        }
+        let mut violations = Vec::new();
+        for ((relative, table, field), lines) in &field_counts {
+            let allowed = HISTORICAL_OR_LOCAL_SCHEMA_WRITES
+                .iter()
+                .find(|(path, t, f, _)| path == relative && t == table && f == field)
+                .map(|(_, _, _, count)| *count);
+            if allowed != Some(lines.len()) {
+                let detail = if field == VIEW_WRITE { field.clone() } else { format!("undefined field {field}") };
+                violations.push(format!("{relative}:{lines:?}: {table}: {detail} (allowlisted {allowed:?})"));
+            }
+        }
+        for (relative, table, field, count) in HISTORICAL_OR_LOCAL_SCHEMA_WRITES {
+            let key = ((*relative).to_owned(), (*table).to_owned(), (*field).to_owned());
+            if !field_counts.contains_key(&key) {
+                violations.push(format!("{relative}: stale allowlist entry {table}.{field} x{count}: remove it"));
+            }
+        }
+        for ((relative, table), lines) in &table_counts {
+            let allowed = NON_CATALOG_TABLE_WRITES
+                .iter()
+                .find(|(path, t, _)| path == relative && t == table)
+                .map(|(_, _, count)| *count);
+            if allowed != Some(lines.len()) {
+                violations.push(format!("{relative}:{lines:?}: write to {table}: {UNDEFINED_TABLE} (allowlisted {allowed:?})"));
+            }
+        }
+        for (relative, table, count) in NON_CATALOG_TABLE_WRITES {
+            if !table_counts.contains_key(&((*relative).to_owned(), (*table).to_owned())) {
+                violations.push(format!("{relative}: stale allowlist entry {table} x{count}: remove it"));
+            }
+        }
+        assert!(
+            violations.is_empty(),
+            "database writes of undefined schema fields:\n{}\n\n{} literal writes checked; {} unchecked (variable table, bound or no data clause; not failures):\n{}",
+            violations.join("\n"),
+            result.checked,
+            result.unchecked.len(),
+            result.unchecked.join("\n")
+        );
+    }
+}
