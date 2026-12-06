@@ -30123,5 +30123,42 @@
     "proposed_fix": "Replace $before/$after table update gates on member_enrollments (and the related tables) with current-row gates, keep the existing wp012_member_vault_phase_guard event as the transition check (MT120 pattern); bump schema revision or re-pin EXPECTED_SCHEMA_INFO_SHA256 and catalog pins after BASE/FINAL engine INFO measurement.",
     "why_not_implemented": "Authorization-policy change plus schema pins that require a running-engine measurement; implementers may not run anything (CX-EXEC-014). Operator decision required.",
     "attempts": "No fix attempt spent; confirm run remains unused."
+  },
+  "r172_21_row8_confirm02_verdict_20261206": {
+    "candidate": "240c51c2ba3c5d9138ea7b7f64eb8667c309f954",
+    "run": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/confirm-02",
+    "host_profile": {
+      "HANDSHAKE_TEST_SURREAL_SYNC": "never (declared for this SATA-HDD host under CX-HOST-001; confirm-01 stalled in the fresh index bootstrap with the default sync and is infrastructure, no attempt spent)",
+      "RUST_MIN_STACK": "33554432"
+    },
+    "result": "1 case, FAILED in 87.89s; durable_stage=write_started deadline_exceeded=true; returned at producer_authority_tests.rs:1396; four nested comparisons not reached",
+    "independent_verdict": {
+      "decision": "failed",
+      "failure_kind": "product",
+      "failure_class": "MT172-ROW8-WRITER-STALL-AFTER-WRITE_STARTED",
+      "finding": "DX-172-ROW8-BEFORE-AFTER-PERMS-01 fixed: claim_preparation and mark_write_started now commit"
+    },
+    "counters": {
+      "fix_budget_failed_verdicts": "2 of 3",
+      "same_class": "1 of 2",
+      "infrastructure": "confirm-01 only"
+    },
+    "code_review": "240c51c2 independent static review passed (no looser gate; guard THROW aborts write; 18 inverse fragments byte-exact)"
+  },
+  "r172_21_row8_writer_deadline_diagnosis_20261206": {
+    "diagnosis_id": "DX-172-ROW8-BIND-DEADLINE-01",
+    "cause": "Original writer spends ~46s of its 60s production deadline before vault put on this debug-build host; bind_original then cannot finish before the deadline.",
+    "confidence": "~75% host-too-slow vs ~20% bind blocking (lock/semaphore local_accounts.rs:60)",
+    "evidence": [
+      "vault is real Windows Credential Manager (secrets_vault.rs:179-277, keyring windows-native); put succeeded at 07:04:37+46s per credential metadata",
+      "deadline = Source030 cap issued_at+60s (resource_authority.rs:9476-9492, 8426-8438), production policy, not to be raised",
+      "bind_original runs CAS bound + stage_member_enrollment_callback + fence + readback under with_operation_deadline (resource_authority.rs:8836-9002)",
+      "deadline_exceeded=true requires finish after deadline (original_invitation_writer.rs:227-229), so bind was still running at the deadline"
+    ],
+    "distinct_from": [
+      "DX-172-ROW8-BEFORE-AFTER-PERMS-01"
+    ],
+    "probe_plan": "One rerun of the unchanged 240c51c2 binary sampling process CPU time every 2s around the vault put: busy CPU => host too slow, fix = rebuild with optimized dependencies (profile.dev.package.\"*\".opt-level=2) as host profile; idle CPU => bind blocked, capture a dump.",
+    "leftovers": "Credential Manager entries from this and earlier runs remain (names only recorded by diagnostician); removal needs Operator approval for entries not created by the current run."
   }
 }
