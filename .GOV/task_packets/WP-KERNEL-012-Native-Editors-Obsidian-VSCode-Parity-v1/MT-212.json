@@ -42460,5 +42460,49 @@
     "source_bundle": "wp-kernel-012-fc65b62a-to-73f5ace7.bundle",
     "review": "Distinct archive reader verified the 21 entries, including the x64 application, embedded-database backend, Palmistry, native Argus and frame-loop test executables, font assets, notices and four-commit source bundle.",
     "result": "Developer transfer is ready for its scoped checks with destination-local inputs. Both original build processes and matching slots retired. No destination execution, production installer or final physical x64 Vulkan, IME or authenticated GUI verdict is claimed. MT-212 remains pending."
+  },
+  "desktop_x64_intake_20261206": {
+    "recorded_at_utc": "2026-12-06",
+    "recorded_by": "Handshake host lead (Claude Code, Windows x64 desktop)",
+    "basis": [
+      "#/operator_chat_x64_developer_transfer_20261206",
+      "WP-KERNEL-012-orchestrator-handoff-20261206.json#/transfer"
+    ],
+    "branches": {
+      "gov_kernel": "4366e24a3ff5189306f248309506102da11b732b",
+      "feat/WP-KERNEL-012": "2e869bd90d3ae76545e481eace8b27a509cec13f",
+      "method": "Both desktop branches were strictly behind origin with no local-only commits; fast-forwarded and matched the published checkpoints."
+    },
+    "archive": {
+      "path": "MT-212/operator-chat-prebuilt-paths-01/handshake-mt212-windows-x64-developer-73f5ace7.zip",
+      "bytes": 172711333,
+      "sha256": "290406c440472803259ed12a2f7a508c0cce482766c9db9178802bfa7a98f328",
+      "extracted": "MT-212/operator-chat-prebuilt-paths-01/package",
+      "manifest_files_verified": 20,
+      "mismatches": 0,
+      "source_bundle": "Not applied; 73f5ace7 is already an ancestor of feat/WP-KERNEL-012."
+    },
+    "host": {
+      "gpu": "NVIDIA GeForce RTX 3090, driver 32.0.16.2101",
+      "vulkan_loader": "system vulkan-1.dll and vulkaninfo present; adapter capability not yet probed",
+      "toolchain": "rustup 1.97.1-x86_64-pc-windows-msvc installed; cargo-nextest on PATH",
+      "warm_core_target": "absent on this desktop; no MT-174/kb-phase02/target"
+    },
+    "checks_not_run": [
+      {
+        "check": "tests/frame_loop.exe an_idle_window_submits_nothing_and_one_damage_presents_one_frame",
+        "blocker": "The manifest capture_witness_mode collector MT-214/gui-agent/pt4-compatible-hold-02/pt4.py exists only in the ARM artifact root and was not transferred. Without a destination-bound collector, HSK_SHELL_CAPTURE cannot be distinguished from an unsupported surface; a run would be UNVERIFIED for readback. Run also waits for the Operator's test window."
+      },
+      {
+        "check": "tests/test_argus_production_socket_live_surfaces.exe operator_chat_live_argus_docked_and_detached_launch_transcript (with positive Refresh)",
+        "blocker": "No admitted destination private fixture exists on this desktop (account, sole workspace, governed session, no-OS subagent inventory row, Core on 127.0.0.1:37501). Needs Operator-provided fixture and the Operator's interactive test window."
+      },
+      {
+        "check": "AC213-2 Operator-typed real OS IME pass",
+        "blocker": "Requires the Operator at the keyboard; also gated by S4."
+      }
+    ],
+    "s4": "Still blocked: KG-03 text/composition and KG-05 theme/metrics/icons/motion unpublished (MT-213.json#/s4_canonical_kumihimo_two_lane_publication_20261206).",
+    "result": "Destination intake verified. No desktop execution, no Cargo build, no verdict. MT-212 remains PENDING."
   }
 }
