@@ -10,7 +10,7 @@ use handshake_core::capabilities::CapabilityRegistry;
 use handshake_core::storage::surreal::resource_authority::{
     AuthorizationRequest, ResourceAction, ResourceKind,
 };
-use handshake_core::storage::surreal::{SurrealDatabase, SurrealStorage};
+use handshake_core::storage::surreal::{bootstrap_production_schemas, SurrealDatabase, SurrealStorage};
 use handshake_core::swarm_orchestration::model_lane::{
     CloudExportDelegation, LaunchAuthority, ModelLaneCloudConsentReceiptStatus,
     ModelLaneCloudConsentScope, ModelLaneCloudExportPosture, ModelLaneCloudProjectionPlanStatus,
@@ -88,6 +88,11 @@ impl Harness {
             .await
             .expect("allocate isolated bootstrapped MT-006 SurrealDB scope");
         let storage = isolated.storage().clone();
+        // Production composition: Model Lane schema, then Cloud Model Lane schema
+        // (install_production_module_schemas), before any account or business write.
+        bootstrap_production_schemas(&storage)
+            .await
+            .expect("bootstrap canonical production schemas");
         let account = AccountFixture::install(&storage).await;
         let capabilities = Arc::new(CapabilityRegistry::new());
         let bootstrap = AccountBootstrapState::new(
@@ -216,6 +221,11 @@ async fn context_for(
     )
     .await
     .expect("authorize Workspace Update");
+    // Same post-authorization reconcile as the navigation/context-bundle fixtures; on an
+    // already-production store it returns at the production report and reinstalls no module schema.
+    bootstrap_production_schemas(storage)
+        .await
+        .expect("administratively reconcile fixture metadata before business operations");
     CloudContext {
         scope,
         store,
