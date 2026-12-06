@@ -1678,5 +1678,21 @@
     ],
     "decision": "For S4, compare the same display list on the CPU and a distinct R8G8B8A8_UNORM offscreen attachment with transfer-source readback. Supply real leased-device limits and optimal-tiling RGBA8 capabilities including attachment blending for the asset's recipe. The existing allocation query checks image usage. The device open path checks and enables dynamic rendering. Use the actual claim, typed Recording transitions and retained DeviceLease for command recording and retirement. Recheck the public binding against the independently published asset revision before consumer implementation.",
     "publication": "The two asset lanes are under independent validation. These source hashes identify unpublished inputs. S4, physical x64 and MT-212 acceptance remain open."
+  },
+  "s4_canonical_kumihimo_two_lane_publication_20261206": {
+    "basis": [
+      "#/execution/start_precondition",
+      "#/s4_borrowed_recorder_host_binding_20261205",
+      "packet.json#/operator_mt212_cache_and_kumihimo_two_lane_release_20261205"
+    ],
+    "canonical_revision": "022f055d401bcaa8f13ee4e084c87ebaaccdb877",
+    "tree": "562b9b6598681a46c9a46e9454e631781b194abd",
+    "verified": "Independent asset evaluator reread the published candidate. Orchestrator checked origin/codex/handpick and inspected the matching immutable tree for kumihimo-ui, hsk-studio-ui-text, and the borrowed Vulkan recorder.",
+    "released_lanes": [
+      "SMB-UI-TREE-1",
+      "SMB-VK-UI-PASS-1"
+    ],
+    "result": "Both lanes passed. On Windows ARM64 the x64 borrowed test produced identical CPU and Adreno output over seven atlas passes. Five original legacy renderer cases passed. The Vulkan validation layer was absent.",
+    "remaining": "KG-03 paragraph editing, IME and fallback; KG-04 host ID policy; KG-05 host theme, metrics, icons and motion. The existing MT-213 S4 precondition, host ownership, physical x64 and operator-typed IME criteria still apply. The other Studio lanes stay paused."
   }
 }
