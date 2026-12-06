@@ -42433,5 +42433,32 @@
       "free_floor_bytes": 53687091200
     },
     "binding_sha256": "6bc3dca8fad6d3fffb5c040922743e2f05a898764318848be8e06724e3f2de7f"
+  },
+  "operator_chat_x64_developer_transfer_20261206": {
+    "product_commit": "73f5ace719e195a0cebe2396471fe122fd1a1ddc",
+    "product_tree": "89877135fc59eda735d026afdf3e85c93916e776",
+    "branch": "origin/feat/WP-KERNEL-012",
+    "root": "MT-212/operator-chat-prebuilt-paths-01",
+    "compile_only": [
+      {
+        "phase": "native-compile-01",
+        "result_sha256": "4b613ea1c32c64ee058a007a9b558c29d2ca8f7328b2b63d00cf0e0df19d91be",
+        "slot_release_sha256": "51126c1db2162738191ce641cc31ca03be4f4e8dcef9f7a4c3df31892163ccef"
+      },
+      {
+        "phase": "surface-compile-01",
+        "result_sha256": "a5800e8dec40c3dbc48c957af59b3fa6db5ae48768d9502f6b6fef4583d00af0",
+        "slot_release_sha256": "0e28b6349f4577b7268ce8b48b544a9f265beb847733e32902c83e87a6c361d4"
+      }
+    ],
+    "archive": {
+      "file": "handshake-mt212-windows-x64-developer-73f5ace7.zip",
+      "bytes": 172711333,
+      "sha256": "290406c440472803259ed12a2f7a508c0cce482766c9db9178802bfa7a98f328",
+      "entries": 21
+    },
+    "source_bundle": "wp-kernel-012-fc65b62a-to-73f5ace7.bundle",
+    "review": "Distinct archive reader verified the 21 entries, including the x64 application, embedded-database backend, Palmistry, native Argus and frame-loop test executables, font assets, notices and four-commit source bundle.",
+    "result": "Developer transfer is ready for its scoped checks with destination-local inputs. Both original build processes and matching slots retired. No destination execution, production installer or final physical x64 Vulkan, IME or authenticated GUI verdict is claimed. MT-212 remains pending."
   }
 }
