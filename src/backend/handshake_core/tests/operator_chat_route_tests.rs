@@ -315,8 +315,13 @@ async fn operator_chat_single_run_cloud_routes_are_shipped_rust_handlers() {
         .expect("SingleRun revoke route request");
     assert_eq!(
         revoke.status().as_u16(),
-        503,
-        "registered Rust revoke handler fails closed when coordinator is unwired"
+        403,
+        "registered legacy Rust revoke handler denies before any coordinator availability check"
+    );
+    let revoke_body: serde_json::Value = revoke.json().await.expect("revoke denial json");
+    assert_eq!(
+        revoke_body["error"], "resource_scope_unavailable",
+        "the generic legacy revoke route requires the scoped product router"
     );
     server.abort();
 }
