@@ -1615,6 +1615,10 @@ THEN {
         "DEFINE FIELD OVERWRITE admitted_at ON model_lane_context_coordination ",
         Inverse::Previous("DEFINE FIELD OVERWRITE admitted_at ON model_lane_context_coordination TYPE datetime\n    VALUE IF $before = NONE OR (($before.state = 'released' OR $before.deadline <= time::now()) AND $this.state = 'held') {\n        time::now()\n    } ELSE { $before.admitted_at };"),
     ),
+    (
+        "DEFINE FIELD OVERWRITE validated_admission_at ON model_lane_context_coordination ",
+        Inverse::Previous("DEFINE FIELD OVERWRITE validated_admission_at ON model_lane_context_coordination TYPE option<datetime>\n    VALUE IF $before = NONE OR $this.generation != $before.generation { NONE }\n        ELSE IF $before.validated_admission_at = NONE AND $value != NONE { time::now() }\n        ELSE { $before.validated_admission_at };"),
+    ),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_cloud_revocation_cleanup_witness(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_cloud_revocation_cleanup_event(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_cloud_revocation_cleanup_transition(", Inverse::Added),

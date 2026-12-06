@@ -316,9 +316,9 @@ DEFINE FIELD OVERWRITE token_proof ON model_lane_context_coordination TYPE optio
 DEFINE FIELD OVERWRITE admitted_at ON model_lane_context_coordination TYPE datetime
     VALUE IF $before = NONE OR $value != $before { time::now() } ELSE { $before };
 DEFINE FIELD OVERWRITE validated_admission_at ON model_lane_context_coordination TYPE option<datetime>
-    VALUE IF $before = NONE OR $this.generation != $before.generation { NONE }
-        ELSE IF $before.validated_admission_at = NONE AND $value != NONE { time::now() }
-        ELSE { $before.validated_admission_at };
+    VALUE IF $value = NONE AND ($before = NONE OR $this.admitted_at > $before) { NONE }
+        ELSE IF $before = NONE { time::now() }
+        ELSE { $before };
 DEFINE FIELD OVERWRITE deadline ON model_lane_context_coordination TYPE datetime;
 DEFINE FIELD OVERWRITE released_at ON model_lane_context_coordination TYPE option<datetime>
     VALUE IF $this.state = 'released' { time::now() } ELSE { NONE };
