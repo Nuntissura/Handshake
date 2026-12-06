@@ -2623,7 +2623,7 @@
   },
   "lifecycle": {
     "status": "BLOCKED",
-    "blocked_on": "Row8 original invitation writer stops durably at reserved (desktop x64 probe 2026-12-06): fix the reserved->preparing claim transition after ORIGINAL_VAULT_RESERVE; diagnostic probe budget spent.",
+    "blocked_on": "Row8 passed on c74e173a (r172_21_row8_pass_c74e173a_20261206). Remaining: re-proof of R172-16/17/18/21-row2 and compile on the final candidate after the schema diff; open R172-19 G02, R172-20 crdt lease stack overflow, R172-24, R172-25 three cases + wrong-purpose companion, R172-26 SC-5; independent WP Validator verdict.",
     "depends_on": [],
     "blocks": [],
     "active": true,
@@ -2631,7 +2631,7 @@
     "claimed_by": "KERNEL_BUILDER_PHASE02_IMPORT_OWNER",
     "claimed_at_utc": "2026-10-10T05:29:10.632262+00:00",
     "completed_by": null,
-    "next_actor": "Implementer: one-file fix of the reserved->preparing transition per #/r172_21_row8_durable_stage_desktop_x64_probe_20261206, then one confirm run with RUST_MIN_STACK=33554432 and independent verdict"
+    "next_actor": "Host lead: one union round (lib + affected integration targets) on the final candidate; specialist fixes for R172-19/20/24/25/26; then WP Validator verdict."
   },
   "scope": {
     "summary": "Reconcile WP1-owned core import paths",
@@ -30208,5 +30208,55 @@
       "DX-172-ROW8-BIND-DEADLINE-01"
     ],
     "fix_plan": "space_key create gate per account_key/principal_key pattern + inverse fragment + upgrade span; sweep remaining row 8 write paths for the same defect class; surface the writer's real error category in the row 8 diagnostic; repin and re-measure."
+  },
+  "r172_21_row8_pass_c74e173a_20261206": {
+    "candidate": "c74e173af5226cd279f649f6c979d1655a23f55e",
+    "fix_commits": [
+      {
+        "sha": "240c51c2ba3c5d9138ea7b7f64eb8667c309f954",
+        "diagnosis": "DX-172-ROW8-BEFORE-AFTER-PERMS-01",
+        "review": "passed"
+      },
+      {
+        "sha": "d40193b994e4af394ab4fa53b3cb14995701c543",
+        "diagnosis": "DX-172-ROW8-SPACE-KEY-CREATE-GATE-01",
+        "review": "passed"
+      },
+      {
+        "sha": "c74e173af5226cd279f649f6c979d1655a23f55e",
+        "diagnosis": "round-3 recipient-hidden fields on MEMBER_RECIPIENT_INITIAL (external_resource_id, account_administration_lifetime, principal_key)",
+        "review": "passed (non-blocking: reads also cover member_enrollment_recipient_installer; principal_key disjunct also covers the recipient's own principal)"
+      }
+    ],
+    "run": {
+      "results_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/confirm-05",
+      "binary_sha256": "426b767c3e47e07051116b753891c70897c9c83b37cb54a36dd8e5e2d0fc1c84",
+      "started_at": "2026-12-06T08:45:51Z",
+      "completed_at": "2026-12-06T08:46:26Z",
+      "result": "test result: ok. 1 passed; 0 failed; 2607 filtered out; finished in 33.93s"
+    },
+    "host_profile": {
+      "dependency_opt_level": "2 (handshake_core unoptimized)",
+      "HANDSHAKE_TEST_SURREAL_SYNC": "never",
+      "RUST_MIN_STACK": "33554432"
+    },
+    "independent_verdict": {
+      "decision": "passed",
+      "case": "storage::surreal::resource_authority::producer_authority_tests::member_redemption_permit_preserves_four_nested_objects",
+      "evidence": "four unconditional nested-object asserts at producer_authority_tests.rs:1516-1519 held; stderr only schema bootstrap noise"
+    },
+    "intermediate_runs": [
+      "r07/confirm-04 on d40193b9: original writer completed; failed at genuine recipient preparation"
+    ],
+    "waiver_files": {
+      "basis": "Operator standing waiver 2026-12-06 for out-of-scope work needed to unblock MT-172 (HBR-STOP-005)",
+      "files": [
+        "src/backend/handshake_core/src/model_runtime/cloud/member_enrollment/original_invitation_writer.rs",
+        "src/backend/handshake_core/src/model_runtime/cloud/member_enrollment/retained_invitation_service.rs",
+        "src/backend/handshake_core/src/storage/surreal/resource_authority.rs"
+      ]
+    },
+    "reproof_required_by_diff": "2e869bd9..c74e173a touched schema.surql, schema.rs, schema_revision171.rs, resource_authority.rs, producer_authority_tests.rs, original_invitation_writer.rs, retained_invitation_service.rs: R172-16 core (31) and crash safety (12), R172-17 (15), R172-18 (7), R172-21 row2 and compile results need re-proof on the final candidate; R172-23 reusable.",
+    "mt_status": "Row8 case passed; MT-172 not yet PASS (PT001-PT041 open; R172-19/20/24/25/26 open)."
   }
 }
