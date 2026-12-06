@@ -2623,7 +2623,7 @@
   },
   "lifecycle": {
     "status": "BLOCKED",
-    "blocked_on": "Row8 passed on c74e173a (r172_21_row8_pass_c74e173a_20261206). Remaining: re-proof of R172-16/17/18/21-row2 and compile on the final candidate after the schema diff; open R172-19 G02, R172-20 crdt lease stack overflow, R172-24, R172-25 three cases + wrong-purpose companion, R172-26 SC-5; independent WP Validator verdict.",
+    "blocked_on": "union-01 on dbd797b3 recorded (r172_union01_dbd797b3_20261206). Open: R172-25 product failure ScopeDenied(LifecycleUnknown) under diagnosis; coding batch for rebuilt R172-24/25/26 + LF fix; rebuild and union-02 with a longer per-test limit for the 6 timeouts and 5 CRLF cases; independent WP Validator verdict.",
     "depends_on": [],
     "blocks": [],
     "active": true,
@@ -2631,7 +2631,7 @@
     "claimed_by": "KERNEL_BUILDER_PHASE02_IMPORT_OWNER",
     "claimed_at_utc": "2026-10-10T05:29:10.632262+00:00",
     "completed_by": null,
-    "next_actor": "Host lead: one union round (lib + affected integration targets) on the final candidate; specialist fixes for R172-19/20/24/25/26; then WP Validator verdict."
+    "next_actor": "Host lead: land LifecycleUnknown fix + rebuilt R172-24/25/26 in one batch, one -j 6 build in r07\\t, union-02 (independent WP Validator)."
   },
   "scope": {
     "summary": "Reconcile WP1-owned core import paths",
@@ -30258,5 +30258,158 @@
     },
     "reproof_required_by_diff": "2e869bd9..c74e173a touched schema.surql, schema.rs, schema_revision171.rs, resource_authority.rs, producer_authority_tests.rs, original_invitation_writer.rs, retained_invitation_service.rs: R172-16 core (31) and crash safety (12), R172-17 (15), R172-18 (7), R172-21 row2 and compile results need re-proof on the final candidate; R172-23 reusable.",
     "mt_status": "Row8 case passed; MT-172 not yet PASS (PT001-PT041 open; R172-19/20/24/25/26 open)."
+  },
+  "r172_union01_dbd797b3_20261206": {
+    "round": "MT-172/r07/union-01",
+    "candidate": "dbd797b38edc91ed34dbc13c37bee668e645571b",
+    "results_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/union-01/results.json",
+    "results_sha256": "dc9f131a1791bebe7c40a091cbb2c18fe571755cd28f2b28faf9d4a247316bca",
+    "started_at": "2026-12-06T09:28:01.636383+00:00",
+    "completed_at": "2026-12-06T11:24:27.004669+00:00",
+    "classification_by": "WP_VALIDATOR (independent)",
+    "counts": {
+      "cases": 72,
+      "pass": 59,
+      "fail": 7,
+      "timeout": 6
+    },
+    "missing_selectors": [],
+    "items": [
+      {
+        "item": "Row8",
+        "cases": 1,
+        "pass": 1,
+        "result": "pass",
+        "selector": "storage::surreal::resource_authority::producer_authority_tests::member_redemption_permit_preserves_four_nested_objects"
+      },
+      {
+        "item": "R172-16 core",
+        "cases": 31,
+        "pass": 26,
+        "fail": 5,
+        "failure_class": "infrastructure (checkout_crlf_include_str_pin_mismatch)",
+        "result": "inconclusive",
+        "failed_selectors": [
+          "storage::surreal::schema::tests::revision166_upgrade::exact_first_pin_tuple_and_complete_declaration_delta_are_preserved",
+          "storage::surreal::schema::tests::revision166_upgrade::revision_166_first_pin_upgrade_preserves_data_and_restarts_current",
+          "storage::surreal::schema::tests::revision166_upgrade::revision_166_first_pin_mixed_catalog_is_rejected_without_mutation",
+          "storage::surreal::schema::tests::revision166_upgrade::revision_166_first_pin_mixed_source_tuple_is_rejected_without_mutation",
+          "storage::surreal::schema::tests::revision_166_first_pin_info_matches_historical_catalog"
+        ],
+        "evidence": "core.autocrlf=true produced CRLF working copies of Cargo.lock and tests/fixtures/schema_revision_166_first_pin.json, hashed via include_str!; CR-stripped (LF) worktree bytes equal the HEAD blob and the pinned hash; binary built from a CRLF checkout, not the commit bytes."
+      },
+      {
+        "item": "R172-16 crash safety",
+        "cases": 12,
+        "pass": 12,
+        "result": "pass",
+        "binary": "surreal_test_store_crash_safety_tests"
+      },
+      {
+        "item": "R172-17",
+        "cases": 15,
+        "pass": 15,
+        "result": "pass",
+        "binary": "worktree_vm_registry_surreal_tests"
+      },
+      {
+        "item": "R172-18",
+        "cases": 7,
+        "pass": 5,
+        "timeout": 2,
+        "result": "inconclusive",
+        "binary": "user_manual_knowledge_surreal_tests",
+        "timeout_selectors": [
+          "same_workspace_manual_entity_collision_is_denied_without_disclosure",
+          "stale_predecessor_race_rejects_changed_and_identical_targets_without_mutation"
+        ]
+      },
+      {
+        "item": "R172-21 row2",
+        "cases": 1,
+        "timeout": 1,
+        "result": "inconclusive",
+        "binary": "operator_chat_capture_tests",
+        "timeout_selectors": [
+          "r172_21_row_2_job_admission_persists_canonical_creation_basis"
+        ]
+      },
+      {
+        "item": "R172-19 G02",
+        "cases": 1,
+        "timeout": 1,
+        "result": "inconclusive",
+        "binary": "model_lane_navigation_surreal_tests",
+        "timeout_selectors": [
+          "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field"
+        ]
+      },
+      {
+        "item": "R172-20",
+        "cases": 1,
+        "timeout": 1,
+        "result": "inconclusive",
+        "binary": "knowledge_crdt_lease_recovery_tests",
+        "timeout_selectors": [
+          "mounted_crdt_push_is_removed_when_owner_deletes_workspace"
+        ]
+      },
+      {
+        "item": "R172-25",
+        "cases": 3,
+        "fail": 2,
+        "timeout": 1,
+        "result": "failed",
+        "failure_class": "product (CX-VAL-006)",
+        "failed_selectors": [
+          "cloud_model_lane_policy_surreal_tests::cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_eventledger_evidence",
+          "model_lane_cloud_consent_scope_surreal_tests::two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority"
+        ],
+        "evidence": "first record_cloud_projection_plan after Harness::create returns ScopeDenied(LifecycleUnknown); deterministic product error, no host or harness signal.",
+        "timeout_selectors": [
+          "model_lane_launch_surreal_tests::model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch"
+        ]
+      }
+    ],
+    "timeouts": {
+      "limit_s": 300,
+      "count": 6,
+      "failure_class": "infrastructure",
+      "evidence": "killed at 300 s (exit 124) with no panic or assertion output on this HDD host; sibling durable cases took 243-296 s; product correctness not established.",
+      "remedy": "rerun with a larger per-test limit"
+    },
+    "validator_deviation": "Per-test environment and timeout wrapper applied from the host-lead brief (CX-VAL-007 note).",
+    "mt_status": "MT-172 not PASS: R172-25 product failure open; R172-16 core 5 CRLF cases and 6 timeouts inconclusive."
+  },
+  "r172_lost_draft_rebuild_20261206": {
+    "decided_on": "2026-12-06",
+    "operator_statement": [
+      "unblock it or rebuild it, this is thrown away",
+      "or treat it as thrown away"
+    ],
+    "lost_drafts": [
+      "r172-25 wrong-purpose companion draft-02 patch",
+      "rev172-plan-20261127/plan.json",
+      "schema-writer-audit-20261125/repair-spec.json"
+    ],
+    "decision": "Host lead, under the Operator's delegated authority: rebuild from MT-172 records and current source; the rebuild spec is accepted as contract.",
+    "spec_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/rebuild-01/spec.json",
+    "spec_sha256": "d01e5c0276d1b9c6e93693f2b12ae5d4a93b998dccb1b65100704878afa3faae",
+    "accepted_contract": {
+      "R172-26": "SC-5 guard module schema_writer_field_guard_tests in schema.rs: static scan of database writers versus the composed schema; allowlist knowledge_schema_registry.migration_file (x2).",
+      "R172-25": "wrong-purpose companion swarm_orchestration::model_lane::revocation_purpose_tests::cloud_consent_revocation_requires_its_own_purpose_in_same_workspace_update",
+      "R172-24": {
+        "regression_list": [
+          "lib + 4 binaries compile",
+          "live-launch case",
+          "operator_chat_single_run_cloud_routes_are_shipped_rust_handlers",
+          "cloud revocation policy case",
+          "cloud_http_launch_enforces_cross_account_and_delegated_audience_scope",
+          "R172-25 wrong-purpose companion"
+        ],
+        "new_negative_test": "scoped revoke without Workspace Update authority is denied with no rows written"
+      },
+      "line_endings": ".gitattributes eol=lf for the include_str!-hashed files"
+    }
   }
 }
