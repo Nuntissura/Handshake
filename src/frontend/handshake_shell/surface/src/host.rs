@@ -551,12 +551,16 @@ impl Core {
             .arm(Need::Poll, Instant::now() + delay);
     }
 
-    pub(crate) fn want_capture(&self, key: WindowKey) -> Result<(), Refusal> {
+    pub(crate) fn want_capture(&self, control: &Control, key: WindowKey) -> Result<(), Refusal> {
         let slot = self.slot(key).ok_or(Refusal::UnknownWindow)?;
         let mut slot = slot.borrow_mut();
         if slot.closing || !slot.has_surface() {
             return Err(Refusal::UnknownWindow);
         }
+        if !matches!(slot.capture, Capture::None) {
+            return Err(Refusal::CaptureOutstanding);
+        }
+        control.request_frame(key)?;
         slot.capture = Capture::Wanted;
         Ok(())
     }

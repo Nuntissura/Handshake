@@ -29,7 +29,7 @@ use handshake_shell_surface::{
 };
 use handshake_shell_window::{
     CommandSource, DispatchedWake, Display, Event, FrameCause, LogicalSize, LoopConfig,
-    PhysicalPosition, Placement, RunReport, ShellHost, WakeLane, WindowClass, WindowCommand,
+    PhysicalPosition, Placement, Refusal, RunReport, ShellHost, WakeLane, WindowClass, WindowCommand,
     WindowEvent, WindowKey, WindowSpec,
 };
 use handshake_vulkan_renderer::ModuleId;
@@ -461,11 +461,15 @@ fn an_idle_window_submits_nothing_and_one_damage_presents_one_frame() {
                 true
             }),
             step("capture the next presented frame", |shell, app| {
-                shell.capture_next(app.window(0)).expect("capture asked for");
+                let window = app.window(0);
+                shell.capture_next(window).expect("capture asked for");
+                assert_eq!(shell.capture_next(window), Err(Refusal::CaptureOutstanding));
                 true
             }),
             step("the presented frame reads back texel for texel", |shell, app| {
-                match shell.take_capture(app.window(0)) {
+                let window = app.window(0);
+                assert_eq!(shell.capture_next(window), Err(Refusal::CaptureOutstanding));
+                match shell.take_capture(window) {
                     None => false,
                     Some(Ok(readback)) => {
                         CAPTURED.store(true, Ordering::Release);

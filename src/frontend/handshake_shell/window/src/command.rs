@@ -151,6 +151,8 @@ pub enum Refusal {
     UnknownMonitor,
     /// That frame is not outstanding.
     UnknownFrame,
+    /// The window already has a requested capture or an unread capture result.
+    CaptureOutstanding,
     /// Too many windows.
     WindowLimit,
     /// The size or position cannot be used.
@@ -182,6 +184,7 @@ impl Refusal {
             Self::UnknownWindow => "window.unknown",
             Self::UnknownMonitor => "window.unknown_monitor",
             Self::UnknownFrame => "window.unknown_frame",
+            Self::CaptureOutstanding => "window.capture_outstanding",
             Self::WindowLimit => "window.limit",
             Self::InvalidGeometry => "window.invalid_geometry",
             Self::NotAtNormalSize => "window.not_at_normal_size",

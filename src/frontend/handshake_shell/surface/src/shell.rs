@@ -296,10 +296,12 @@ impl<'a> Shell<'a> {
     ///
     /// # Errors
     ///
-    /// [`Refusal::UnknownWindow`] for a window without a surface.
+    /// [`Refusal::UnknownWindow`] for a window without a surface. [`Refusal::CaptureOutstanding`]
+    /// while a capture is requested or pending on its current surface, or the window has an unread result.
     pub fn capture_next(&self, window: WindowKey) -> Result<(), Refusal> {
-        self.core.want_capture(window)?;
-        self.damage(window)
+        self.core.want_capture(self.control, window)?;
+        self.core.publish(self.control, window);
+        Ok(())
     }
 
     /// The capture of `window`, once it is there. Taken out.
