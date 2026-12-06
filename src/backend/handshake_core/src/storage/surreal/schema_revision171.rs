@@ -716,6 +716,91 @@ const MODEL_LANE_DECLARATIONS: &[(&str, Inverse)] = &[
         ]),
     ),
     (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_candidate(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_candidate($row: object, $resource: record<protected_resources>, $grant: record<resource_grants>, $capability: string, $action: string, $purpose: string) {
+    RETURN fn::wp012_context_coordination_envelope($row, $resource, $grant, $capability, $action, $purpose, $subject_kind, $subject_id);
+};"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_candidate_is_holder(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_candidate_is_holder($row: object, $grant: record<resource_grants>, $capability: string, $action: string, $purpose: string) {
+    RETURN $grant = $row.authority_grant_id AND $grant.resource_id = $row.authority_resource_id
+        AND $row.authority_subject_kind = $subject_kind AND $row.authority_subject_id = $subject_id
+        AND $capability = $row.authority_capability_id
+        AND $action = $row.authority_action AND $purpose = $row.authority_purpose
+        AND fn::wp012_context_coordination_holder($row);
+};"#),
+    ),
+    (
+        "DEFINE TABLE OVERWRITE model_lane_context_coordination ",
+        Inverse::Previous(r#"DEFINE TABLE OVERWRITE model_lane_context_coordination SCHEMAFULL
+    PERMISSIONS FOR select WHERE fn::wp012_context_coordination_candidate($this, type::record('protected_resources', $resource_id), type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose)
+    FOR create WHERE fn::wp012_context_coordination_candidate($this, type::record('protected_resources', $resource_id), type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose) AND fn::wp012_context_coordination_candidate_is_holder($this, type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose) AND state = 'held'
+        AND generation = 1 AND revision = 1 AND admitted_at <= time::now()
+        AND deadline > admitted_at AND deadline <= admitted_at + 5m AND released_at = NONE
+        AND token_proof = NONE AND validated_admission_at = NONE
+    FOR update WHERE fn::wp012_context_coordination_candidate($this, type::record('protected_resources', $resource_id), type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose)
+    FOR delete NONE;"#),
+    ),
+    (
+        "DEFINE EVENT OVERWRITE wp012_context_coordination_transition ",
+        Inverse::Previous(r#"DEFINE EVENT OVERWRITE wp012_context_coordination_transition ON model_lane_context_coordination
+WHEN $event = 'UPDATE'
+THEN {
+    IF !fn::wp012_context_coordination_domain($before) OR !fn::wp012_context_coordination_candidate($after, type::record('protected_resources', $resource_id), type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose) OR !fn::wp012_context_coordination_candidate_is_holder($after, type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose)
+        OR $before.id != $after.id OR $before.domain_key != $after.domain_key
+        OR $before.domain_kind != $after.domain_kind OR $before.domain_id != $after.domain_id
+        OR $before.run_id != $after.run_id OR $before.canonical_run != $after.canonical_run
+        OR $before.canonical_lane != $after.canonical_lane OR $before.owner_account_id != $after.owner_account_id
+        OR $before.actor_principal_id != $after.actor_principal_id OR $before.authenticated_session_id != $after.authenticated_session_id
+        OR $before.access_space_id != $after.access_space_id OR $before.workspace_id != $after.workspace_id
+        OR $before.canonical_workspace != $after.canonical_workspace
+        OR $before.authority_session_id != $after.authority_session_id OR $after.revision != $before.revision + 1
+        OR $after.token_hash = $before.token_hash { THROW 'HSK-403-CONTEXT-COORDINATION'; };
+    IF $before.generation = $after.generation AND $before.validated_admission_at != $after.validated_admission_at {
+        IF $before.state != 'held' OR $after.state != 'held' OR $before.deadline <= time::now()
+            OR $before.validated_admission_at != NONE OR $after.validated_admission_at = NONE
+            OR $before.domain_kind != 'workspace' OR $before.authority_purpose != 'guarded_message'
+            OR $before.generation != $after.generation { THROW 'HSK-403-CONTEXT-ADMISSION'; };
+        LET $covering = SELECT * FROM knowledge_crdt_agent_lane_leases WHERE owner_account_id = $before.owner_account_id
+            AND actor_principal_id = $before.actor_principal_id AND authenticated_session_id = $before.authenticated_session_id
+            AND access_space_id = $before.access_space_id AND workspace_id = $before.workspace_id
+            AND claimed_at_utc <= $after.validated_admission_at AND expires_at_utc > $after.validated_admission_at
+            AND released_at_utc = NONE AND expired_at_utc = NONE
+            AND ((scope_kind = 'workspace' AND scope_id = $before.workspace_id)
+                OR (scope_kind = 'document' AND document_id = $admission_document_id
+                    AND crdt_document_id = $admission_crdt_document_id AND scope_id = $admission_crdt_document_id));
+        IF array::len($covering) != 1 OR !fn::wp012_model_lane_crdt_lease_identity($covering[0]) {
+            THROW 'HSK-403-CONTEXT-ADMISSION';
+        };
+    };
+    IF $before.state = 'held' AND $before.deadline > time::now() {
+        IF !fn::wp012_context_coordination_holder($before)
+            OR $before.authority_resource_id != $after.authority_resource_id
+            OR $before.authority_subject_kind != $after.authority_subject_kind
+            OR $before.authority_subject_id != $after.authority_subject_id
+            OR $before.authority_grant_id != $after.authority_grant_id
+            OR $before.authority_capability_id != $after.authority_capability_id
+            OR $before.authority_action != $after.authority_action OR $before.authority_purpose != $after.authority_purpose
+            OR $after.holder_operation_id != $before.holder_operation_id OR $after.generation != $before.generation
+            OR $after.admitted_at != $before.admitted_at OR $after.token_proof = NONE
+            OR crypto::sha256($after.token_proof) != $before.token_hash
+            OR !($after.state IN ['held', 'released'])
+            OR ($after.state = 'held' AND ($after.deadline <= time::now() OR $after.deadline > time::now() + 5m OR $after.released_at != NONE))
+            OR ($after.state = 'released' AND ($after.deadline != $before.deadline OR $after.released_at = NONE OR $after.released_at > time::now())) {
+            THROW 'HSK-403-CONTEXT-COORDINATION';
+        };
+    } ELSE {
+        IF $after.state != 'held' OR $after.generation != $before.generation + 1
+            OR $after.holder_operation_id = $before.holder_operation_id OR $after.token_proof != NONE
+            OR $after.admitted_at > time::now() OR $after.deadline <= time::now()
+            OR $after.deadline > time::now() + 5m OR $after.released_at != NONE {
+            THROW 'HSK-403-CONTEXT-COORDINATION';
+        };
+    };
+};"#),
+    ),
+    (
         "DEFINE FIELD OVERWRITE authority_purpose ON model_lane_context_coordination ",
         Inverse::Previous("DEFINE FIELD OVERWRITE authority_purpose ON model_lane_context_coordination TYPE 'consume' | 'recovery_execute' | 'artifact_binding' | 'handoff' | 'guarded_message' | 'document_claim' | 'workspace_claim' | 'index_run_claim' | 'lease_renew' | 'lease_release' | 'lease_expiry' | 'crdt_update' | 'crdt_snapshot' | 'proposal_record' | 'proposal_decide' | 'proposal_apply' | 'cloud_projection_plan' | 'cloud_consent_receipt' | 'cloud_run' | 'cloud_lane' | 'cloud_consent_denial' | 'recovery_checkpoint_record';"),
     ),

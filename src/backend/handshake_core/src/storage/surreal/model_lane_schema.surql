@@ -264,28 +264,28 @@ DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_envelope($row: object, 
         AND fn::wp012_model_lane_original_grant($resource, $grant, $capability, $action)
         AND ($kind != 'workspace' OR fn::mt109_has_workspace_access($row.workspace_id, $action, $capability));
 };
-DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_candidate($row: object, $resource: record<protected_resources>, $grant: record<resource_grants>, $capability: string, $action: string, $purpose: string) {
-    RETURN fn::wp012_context_coordination_envelope($row, $resource, $grant, $capability, $action, $purpose, $subject_kind, $subject_id);
+DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_candidate($row: object, $resource: record<protected_resources>, $grant: record<resource_grants>, $capability: string, $action: string, $purpose: string, $kind: string, $subject: string) {
+    RETURN fn::wp012_context_coordination_envelope($row, $resource, $grant, $capability, $action, $purpose, $kind, $subject);
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_holder($row: object) {
     RETURN fn::wp012_context_coordination_envelope($row, $row.authority_resource_id, $row.authority_grant_id,
         $row.authority_capability_id, $row.authority_action, $row.authority_purpose,
         $row.authority_subject_kind, $row.authority_subject_id);
 };
-DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_candidate_is_holder($row: object, $grant: record<resource_grants>, $capability: string, $action: string, $purpose: string) {
+DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_candidate_is_holder($row: object, $grant: record<resource_grants>, $capability: string, $action: string, $purpose: string, $kind: string, $subject: string) {
     RETURN $grant = $row.authority_grant_id AND $grant.resource_id = $row.authority_resource_id
-        AND $row.authority_subject_kind = $subject_kind AND $row.authority_subject_id = $subject_id
+        AND $row.authority_subject_kind = $kind AND $row.authority_subject_id = $subject
         AND $capability = $row.authority_capability_id
         AND $action = $row.authority_action AND $purpose = $row.authority_purpose
         AND fn::wp012_context_coordination_holder($row);
 };
 DEFINE TABLE OVERWRITE model_lane_context_coordination SCHEMAFULL
-    PERMISSIONS FOR select WHERE fn::wp012_context_coordination_candidate($this, type::record('protected_resources', $resource_id), type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose)
-    FOR create WHERE fn::wp012_context_coordination_candidate($this, type::record('protected_resources', $resource_id), type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose) AND fn::wp012_context_coordination_candidate_is_holder($this, type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose) AND state = 'held'
+    PERMISSIONS FOR select WHERE fn::wp012_context_coordination_candidate($this, type::record('protected_resources', $resource_id), type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose, $subject_kind, $subject_id)
+    FOR create WHERE fn::wp012_context_coordination_candidate($this, type::record('protected_resources', $resource_id), type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose, $subject_kind, $subject_id) AND fn::wp012_context_coordination_candidate_is_holder($this, type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose, $subject_kind, $subject_id) AND state = 'held'
         AND generation = 1 AND revision = 1 AND admitted_at <= time::now()
         AND deadline > admitted_at AND deadline <= admitted_at + 5m AND released_at = NONE
         AND token_proof = NONE AND validated_admission_at = NONE
-    FOR update WHERE fn::wp012_context_coordination_candidate($this, type::record('protected_resources', $resource_id), type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose)
+    FOR update WHERE fn::wp012_context_coordination_candidate($this, type::record('protected_resources', $resource_id), type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose, $subject_kind, $subject_id)
     FOR delete NONE;
 DEFINE FIELD OVERWRITE domain_key ON model_lane_context_coordination TYPE string ASSERT $value = record::id($this.id);
 DEFINE FIELD OVERWRITE domain_kind ON model_lane_context_coordination TYPE 'run' | 'lane' | 'workspace';
@@ -329,7 +329,7 @@ DEFINE INDEX OVERWRITE model_lane_context_coordination_domain ON model_lane_cont
 DEFINE EVENT OVERWRITE wp012_context_coordination_transition ON model_lane_context_coordination
 WHEN $event = 'UPDATE'
 THEN {
-    IF !fn::wp012_context_coordination_domain($before) OR !fn::wp012_context_coordination_candidate($after, type::record('protected_resources', $resource_id), type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose) OR !fn::wp012_context_coordination_candidate_is_holder($after, type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose)
+    IF !fn::wp012_context_coordination_domain($before) OR !fn::wp012_context_coordination_candidate($after, type::record('protected_resources', $resource_id), type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose, $subject_kind, $subject_id) OR !fn::wp012_context_coordination_candidate_is_holder($after, type::record('resource_grants', $grant_id), $capability_id, $coordination_action, $coordination_purpose, $subject_kind, $subject_id)
         OR $before.id != $after.id OR $before.domain_key != $after.domain_key
         OR $before.domain_kind != $after.domain_kind OR $before.domain_id != $after.domain_id
         OR $before.run_id != $after.run_id OR $before.canonical_run != $after.canonical_run
