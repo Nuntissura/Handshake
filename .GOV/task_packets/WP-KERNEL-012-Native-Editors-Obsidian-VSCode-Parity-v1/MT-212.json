@@ -42224,5 +42224,19 @@
     "target_guard_bytes": 209000000000,
     "original_native_lock_sha256": "e87db46340f20be9fac5161f50335f848964f2daf8232bae0fe654eda2e4ab0c",
     "original_native_metadata_sha256": "e00be1f36275eda71af7cb96796798f949e369f33cf44f2cb3c92a76e0b6535a"
+  },
+  "operator_chat_transcript_refresh_source_20261206": {
+    "pico": "GUI-WP012-172-CHAT",
+    "basis": [
+      "#/picotask_plan/items/0/actions",
+      "#/execution/source_allocation",
+      "#/user_manual_obligation"
+    ],
+    "product_commit": "19f17b9a4180d6c0b4ba92677d4cf9569e77a2f8",
+    "patch": "MT-212/operator-chat-transcript-refresh-01/transcript-refresh-v1.patch",
+    "patch_sha256": "61c130b1a13f3ce7ea19213702306245b8700a5b406e1f9cd1b9d2ff66566f65",
+    "source_review": "/root/build_drain_inspect reviewed same-run snapshot replacement, retries, sign-out, AccessKit, and the existing 250ms heartbeat for both docked and detached views.",
+    "change": "Refresh transcript retrieves later turns for the accepted run without relaunching it. A failed refresh retains the last readable snapshot. The operator-chat-launch guide and original coverage assertion describe that action in manual 2.0.35.",
+    "verification": "Source reviewed and locally committed. The changed existing native case and manual assertion are unrun on this change. Preserve prior checks with unchanged inputs and share the existing authenticated GUI pass with refresh. MT-212 verdict remains pending."
   }
 }
