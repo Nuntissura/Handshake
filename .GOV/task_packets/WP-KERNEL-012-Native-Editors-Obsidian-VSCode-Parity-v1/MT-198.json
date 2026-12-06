@@ -1099,5 +1099,18 @@
     "finding": "Only the separately published Studio renderer contains src/client.rs. Its GpuClientPort trait uses domain types, but the package unconditionally links wgpu 27.0.1 and its grant carries a private DeviceLease. The canonical renderer package does not publish that API in a toolkit-free crate.",
     "decision": "Keep the distinct Studio pane interface and Kumihimo FrameStore in their existing roles. The registered client-port owner must bind a compatible extraction to a real consumer under its source scope; the standing Studio pause remains. Keep KG-11 open. No duplicate Host interface or GPU lease issued.",
     "scope": "The client-contract lane SMB-GPU-CLIENT-PORT-1 is distinct from SMB-UI-TREE-1 and SMB-VK-UI-PASS-1. This source read grants no release, implementation, physical-x64 proof or production device capability."
+  },
+  "kumihimo_author_id_policy_publication_20261206": {
+    "gap": "KG-04",
+    "basis": [
+      "#/standalone_source_gaps_20261125",
+      "MT-213.json#/s4_canonical_kumihimo_two_lane_publication_20261206"
+    ],
+    "revision": "95daa7d352ec9ceebe31513f351bff0132712953",
+    "tree": "b2fbee9553eaebe6bf11db66204b745624b02767",
+    "parent": "cfc49bed45b723a2dee9e7546489bb85269fa2b6",
+    "api": "kumihimo_ui::semantic::AuthorIdPolicy, Panel::update_with_author_ids, Panel::semantic",
+    "result": "Independent canonical readback passed. The UI package check and its existing tree target passed 15/15 with seven new policy cases. Handshake checked the origin reference, tree and three API definitions. Host adoption and real Handshake ID coverage remain open.",
+    "next": "Adopt UI, Vulkan and optional text adapter at the same eventual qualified revision. KG-03 text and KG-05 theme and motion still gate S4."
   }
 }
