@@ -2623,7 +2623,7 @@
   },
   "lifecycle": {
     "status": "BLOCKED",
-    "blocked_on": "Fix rounds after union-02 recorded (r172_fix_rounds_after_union02_20261206). Product HEAD 113f76dd: fence and stack fixed; Row8 pass. Open: cloud schema state not readable (AuthorityDenied cloud schema metadata) blocking R172-24/R172-25/cloud tests; then union-03 and independent WP Validator verdict.",
+    "blocked_on": "Session close 2026-12-06 (r172_session_close_analysis_20261206): product c4ee8638; fence, stack, function-binding, VALUE-clause and string::join defects fixed; Row8 + SC-5 guard pass. Open: companion replay AuthorityDenied at model_lane.rs:19057; cloud/scope/launch probes not yet run on c4ee8638; union-03; independent verdicts. Paused for Operator machine use.",
     "depends_on": [],
     "blocks": [],
     "active": true,
@@ -2631,7 +2631,7 @@
     "claimed_by": "KERNEL_BUILDER_PHASE02_IMPORT_OWNER",
     "claimed_at_utc": "2026-10-10T05:29:10.632262+00:00",
     "completed_by": null,
-    "next_actor": "Host lead: runtime specialist fix for cloud schema state, repin if schema changes, one build in r07\\t, union-03 (independent WP Validator)."
+    "next_actor": "Host lead (next session): runtime-diagnose companion replay denial, run cloud/scope/launch probes on c4ee8638, then union-03 (independent WP Validator)."
   },
   "scope": {
     "summary": "Reconcile WP1-owned core import paths",
@@ -30783,5 +30783,102 @@
     "host_lead_notes": [
       "probe-04 cloud failures were infrastructure: probe folder names exceeded MAX_PATH; re-run in probe-05 with short names"
     ]
+  },
+  "r172_session_close_analysis_20261206": {
+    "record_id": "r172_session_close_analysis_20261206",
+    "date": "2026-12-06",
+    "product_head": "c4ee8638 on feat/WP-KERNEL-012 (verified: git -C wtc-native-editors-v1 log --oneline -5)",
+    "commits_since_113f76dd": [
+      {
+        "commit": "5dcae1bc",
+        "summary": "cloud schema_state read via query_values_at; fn::wp012_cloud_authority_create uses array::join",
+        "runtime_proof": "r07\\dbg-fence-03\\report-cs.json",
+        "runtime_proof_sha256": "3295898e356317ab862525aabd136d74a975452db49cd941e65067178defa818"
+      },
+      {
+        "commit": "c4c425dc",
+        "summary": "DX-172-STRING-JOIN-01: 44 live array-first string::join -> array::join; revision-171 entries +8; counts 272/89, pre-Argus 205/88; GENERATED_SURREALQL_SHA256 96989e87..."
+      },
+      {
+        "commit": "c4ee8638",
+        "summary": "repin BASE 81d00020e55c606819c8585235995ffdb0ecd1ab5cd9d0247bd75ca99e58e248, PRODUCTION f07528adb529ec25b577c3708fd2fc7a8d2b74450d2ba6833dd9fb8685c6e4ca; 4596 fields, 937 indexes",
+        "measurement": "r07\\measure-07"
+      }
+    ],
+    "host_lead_decisions": [
+      {
+        "id": "DX-172-STRING-JOIN-01",
+        "decision": "fix all live sites; no backfill for existing stores",
+        "rationale": "affected UNIQUE-indexed keys proposal_identity_key and active_scope_key could hold at most one row per table under the bug; revision 172 unreleased",
+        "follow_up": "open a follow-up item if a released store is ever found holding the constant key sha256(\"\\u0000\")=6e340b9c..."
+      }
+    ],
+    "probe_evidence": {
+      "product_head": "c4ee8638",
+      "probe_root": "r07\\probe-07",
+      "build_log": "r07\\build-tests-12.log",
+      "results": [
+        {
+          "probe": "schema pin",
+          "result": "PASS"
+        },
+        {
+          "probe": "R172-26 SC-5 guard database_writers_only_write_fields_the_composed_schema_defines",
+          "result": "PASS"
+        },
+        {
+          "probe": "Row8 member_redemption_permit_preserves_four_nested_objects",
+          "result": "PASS",
+          "duration": "25 s"
+        },
+        {
+          "probe": "R172-25 companion",
+          "result": "FAIL",
+          "detail": "passes the projection-plan commit (former fence/schema-state/authority-create blockers cleared); fails later at src\\swarm_orchestration\\model_lane.rs:19057 \"replay the consent authority: AuthorityDenied(\\\"cloud launch requires exact writable owner, Principal, authenticated session, AccessSpace, and workspace authority\\\")\"",
+          "diagnosis": "NOT_DIAGNOSED"
+        },
+        {
+          "probe": "cloud policy c1-c4, scope s1, launch l1",
+          "result": "NOT_RUN",
+          "detail": "host-lead script defect: unbound $4 under set -u; infrastructure, no product evidence (probe folders contain no stdout/stderr logs)"
+        }
+      ]
+    },
+    "root_cause_analysis": [
+      "Masked-defect chain: each failure stopped the test before the next defect; R172-19 G02 and the R172-25 cloud cases had never run past these points (no recorded pass), so every fix exposed the next bug.",
+      "Wrong mental model of SurrealDB 3.2.0 semantics, proven at runtime 2026-12-06: (a) custom function bodies run isolated, query bindings read inside a fn body are NONE (fixed b74c9f39, 9a677a3f); (b) UPDATE/SELECT WHERE runs as the record user on the permission-reduced document, so select-masked fields (token_hash, external_resource_id) read NONE in WHERE while table PERMISSIONS and events run unmasked (297866a8, e0b515bb); (c) in a field VALUE clause $before is the field's own old value, not the row (e0b515bb, 2cc5537b); (d) string::join takes the delimiter first, so string::join([parts], sep) returns sep (5dcae1bc, c4c425dc); (e) a bare SDK select sends no bindings, hiding rows whose select permission needs $wp012_original_* (5dcae1bc). None had an executable probe, so code was written against the wrong model across the schema.",
+      "Slow feedback loop: 17-32 min builds on the HDD, 2-5 min per durable integration case, 2-3 h union rounds; every .surql change needs pin measurement plus a second build.",
+      "Static diagnosis failed twice on the fence (diag-fence-02 disproven); runtime instrumentation (dbg-fence-03) found it in one round: runtime probes, not code reading, are the effective method for this defect class.",
+      "Infrastructure noise consumed rounds: CRLF include_str hashes, MAX_PATH probe folders, paging file (os error 1455), 300 s timeouts, test-thread stack size, lost old-machine drafts."
+    ],
+    "recommendations_status": "high ROI for the next session; not yet authorized as work",
+    "recommendations": [
+      {
+        "id": "R1",
+        "text": "SurrealDB 3.2.0 semantics probe tests (mem engine, lib group, seconds): one test per behaviour (a)-(e) so a regression or wrong assumption fails in seconds."
+      },
+      {
+        "id": "R2",
+        "text": "Extend the R172-26 static guard: flag array-first string::join, $before.<field> inside VALUE clauses, non-parameter variables in fn bodies, and WHERE predicates on select-NONE fields."
+      },
+      {
+        "id": "R3",
+        "text": "Prefer fast lib-level repros (the companion reproduces cloud paths in ~12 s vs ~150 s integration) before integration rounds."
+      },
+      {
+        "id": "R4",
+        "text": "union-03 only after the remaining cloud probes pass; keep 900 s per-test limit and short run-folder names."
+      }
+    ],
+    "remaining_to_mt_pass": [
+      "diagnose companion replay AuthorityDenied (model_lane.rs:19057)",
+      "run cloud c1-c4, scope s1 and launch l1 probes",
+      "fix",
+      "union-03 (independent WP Validator, ~80 cases, 2-3 h)",
+      "WP Validator MT verdict",
+      "picotask acceptance",
+      "Integration Validator for the WP"
+    ],
+    "operator_state": "paused for Operator machine use; no builds or test runs in this bookkeeping pass"
   }
 }
