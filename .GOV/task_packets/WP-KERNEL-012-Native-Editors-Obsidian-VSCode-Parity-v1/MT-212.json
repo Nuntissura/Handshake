@@ -42063,5 +42063,39 @@
     },
     "prior_interrupted_fixture": "Preserved separately; original logout unverified.",
     "remaining": "Use existing real-app interaction to check positive owner fields and lifecycle/recovery/authority on the eventual pinned GUI. Reuse this negative case and the existing owner tests. Overall verdict pending."
+  },
+  "layout_load_ownership_host_release_20261206": {
+    "basis": [
+      "#/vulkan_direct_routing_20261125",
+      "MT-218.json#/execution/start_precondition",
+      "MT-218.json#/s2_layout_load_ownership_standalone_published_20261205",
+      "packet.json#/operator_takeover_direction_20261125"
+    ],
+    "source_package": "handshake_app_state_layout",
+    "source_revision": "8849075e139549654f1c15780a5f4ecda0376ded",
+    "writer": "/root/native_notes_primary",
+    "author": "/root/gui_palmistry",
+    "checker": "/root/build_drain_inspect",
+    "patch": "MT-218/s2-native-layout-load-adoption-01/native-layout-load-ownership.patch",
+    "sha256": "5ab316fb9b41f7327f04c4221c2ee7101e6310a7b7f82486f30c663b45dfd8e0",
+    "exact_writes": {
+      "src/frontend/handshake_native/src/app.rs": [
+        "a93efde379f366a887b1a37aaada121bf595b962",
+        "c765e53d3648a76775998a4f458886b63d90963f"
+      ],
+      "src/frontend/handshake_native/Cargo.toml": [
+        "7e7a618cf8a9a9a597bec0992fee697b989a0fc8",
+        "2e8263a4dafd48a9f60020b70b38d5b717219f71"
+      ],
+      "src/frontend/handshake_native/Cargo.lock": [
+        "ddad5972331bd5a7f49872f3b90ff9c051d08acf",
+        "Cargo generated"
+      ],
+      "src/frontend/handshake_native_composition_tests/Cargo.lock": [
+        "72971f26e44a5cb51a5090895e3de0378bb402e1",
+        "Cargo generated"
+      ]
+    },
+    "decision": "Release the four exact paths to one named writer for MT-218 adoption. Reuse the published dependency-free layout owner in both native construction paths and preserve the host publication gate, reset and shutdown behavior. Generate only the local 0.1.0 package and handshake-native dependency edge in both owning locks. Reuse the standalone proof and existing stale-worker/reset/shutdown selectors in compatible host validation."
   }
 }
