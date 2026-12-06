@@ -225,9 +225,12 @@ impl CloudModelLaneStore {
         self.storage
             .with_data_operation(|database| {
                 Box::pin(async move {
-                    database
-                        .select_one("model_lane_cloud_schema_state", "primary")
-                        .await
+                    // The select permission reads the $wp012_original_* bindings that
+                    // query_values_at appends; a bare SDK select binds none and sees no row.
+                    let rows = database.query_values_at::<CloudModelLaneSchemaState, _>(
+                        "SELECT schema_version, schema_revision, apply_state FROM model_lane_cloud_schema_state:primary;",
+                        surrealdb::types::Value::None, 0).await?;
+                    Ok(rows.into_iter().next())
                 })
             })
             .await

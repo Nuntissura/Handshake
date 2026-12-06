@@ -68,7 +68,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_authority_create($row: object, $wp012_
         OR ($row.kind = 'consent_receipt' AND $wp012_original_purpose != 'cloud_consent_receipt')
         OR ($row.kind IN ['cloud_run', 'cloud_lane'] AND $row.kind != $wp012_original_purpose)
         OR !fn::wp012_context_coordination_fence($row, 'workspace', $row.workspace_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences) { RETURN false; };
-    LET $key = crypto::sha256(string::join(['handshake.model-lane.cloud-authority.v1', $row.kind, $row.idempotency_key, $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
+    LET $key = crypto::sha256(array::join(['handshake.model-lane.cloud-authority.v1', $row.kind, $row.idempotency_key, $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
     IF record::id($row.id) != $key { RETURN false; };
     LET $ledger = (SELECT * FROM ONLY $row.receipt_id);
     LET $record = encoding::json::decode($row.record_json);
