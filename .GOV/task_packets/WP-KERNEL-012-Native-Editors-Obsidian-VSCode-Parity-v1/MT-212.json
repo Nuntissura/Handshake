@@ -42036,5 +42036,32 @@
         1688849860826589
       ]
     }
+  },
+  "routing_mounted_cancel_ordinary_x64_pass_20261206": {
+    "pico": "GUI-WP012-172-ROUTING",
+    "basis": [
+      "#/routing_mounted_cancel_box_service_source_20261206",
+      "#/mounted_cancel_boxed_x64_replay_v1"
+    ],
+    "product_commit": "fc65b62ace8cdd3f2b96347fa60faf9d04d11fd2",
+    "tree": "09d4c36bf14812639368189068a848104fba43fc",
+    "component": "Authenticated, mounted Cancel for an absent execution. The original handler returned HTTP 500 and the visible state remained unconfirmed. The test checked absence of persisted execution and receipt mutation and retired its new fixture.",
+    "case": "mounted_cancel_for_an_absent_execution_shows_an_unconfirmed_owner_response",
+    "passed": 1,
+    "failed": 0,
+    "filtered": 0,
+    "seconds": 57.27,
+    "worker_stack_bytes": 33554432,
+    "host": "Windows x64 executable on Windows ARM64",
+    "evidence_root": "MT-212/operator-chat-routing-mounted-cancel-01/replay-06",
+    "result_sha256": "dded4005ef6ca413b68e49fb4ffba88087510d1596dd1049b3a98d09cd9e89e0",
+    "release_sha256": "2323e1a8b15a636a3abb4622a73bedde2327b597ca2a1b5161bc5e34cd004a30",
+    "job": {
+      "total": 2,
+      "active": 0,
+      "terminated": 0
+    },
+    "prior_interrupted_fixture": "Preserved separately; original logout unverified.",
+    "remaining": "Use existing real-app interaction to check positive owner fields and lifecycle/recovery/authority on the eventual pinned GUI. Reuse this negative case and the existing owner tests. Overall verdict pending."
   }
 }
