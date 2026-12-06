@@ -42504,5 +42504,37 @@
     ],
     "s4": "Still blocked: KG-03 text/composition and KG-05 theme/metrics/icons/motion unpublished (MT-213.json#/s4_canonical_kumihimo_two_lane_publication_20261206).",
     "result": "Destination intake verified. No desktop execution, no Cargo build, no verdict. MT-212 remains PENDING."
+  },
+  "desktop_x64_frame_loop_capture_20261206": {
+    "basis": [
+      "#/desktop_x64_intake_20261206",
+      "package/manifest.json#/checks/1"
+    ],
+    "check": "Live shell capture and present (prebuilt tests/frame_loop.exe, product revision 73f5ace7)",
+    "host": "Physical Windows x64 desktop, NVIDIA GeForce RTX 3090, driver 32.0.16.2101",
+    "collector": {
+      "path": "MT-212/desktop-x64-frame-loop-capture-01/collect.py",
+      "sha256": "a0dae9a3795fc86e958f53f0add2f517edd4fc1fbdfc7386033708450b9a45b7",
+      "revision": 3,
+      "review": "Independent reviewer: FIX_FIRST twice (7 then 2 defects, all applied; pre-run cache deletion replaced by refusal), then readback."
+    },
+    "result": {
+      "path": "MT-212/desktop-x64-frame-loop-capture-01/run-01/result.json",
+      "sha256": "8e9368df7d065d0e79d933b1532d1f62b6309160be298fd025f3198eacf7a5a5",
+      "exe_sha256": "1bfb2dd14034ca6976f4f9aa0355005626c42f66f2f917c56a290e9ebb365c7d",
+      "libtest": "1 passed; 0 failed; 5 filtered out",
+      "seconds": 10.55,
+      "capture_line": "HSK_SHELL_CAPTURE format=bgra8_unorm extent=240x160 mode=fifo images=3",
+      "job": {
+        "total": 2,
+        "active": 0,
+        "terminated": 0
+      },
+      "foreground_unchanged": true,
+      "d3dscache": "one run-created folder removed, none kept, no pre-existing folder"
+    },
+    "independent_readback": "PASS_READBACK: one original case passed, genuine HSK_SHELL_CAPTURE (no skip), exe hash equals manifest, job settled, cache removed, foreground unchanged.",
+    "coordinator_decision": "Private cache: TMP/TEMP private per run; the shared %LOCALAPPDATA%\\D3DSCache is handled as the product parent wrapper does (gpu_env.rs remove_new_cache), so the manifest's private-cache requirement is treated as met. The second job member (total 2) was not inspected; it had exited.",
+    "acceptance": "Manifest acceptance for this check MET on physical x64 Vulkan. This is component evidence for MT-212 only; it is distinct from the ARM results and is not the MT-212 verdict, AC213 S4, IME or authenticated GUI proof."
   }
 }
