@@ -357,6 +357,27 @@ mod retained_invitation_service {
             }
         }
 
+        // Read-only diagnostic view: the accepted worker's Stop reason and its
+        // last Account step error. No retry, mutation or secret material.
+        pub(crate) fn inspect_writer_failure<R>(
+            &self,
+            inspect: impl FnOnce(Option<Stop>, Option<(usize, &(dyn std::error::Error + Send + Sync + 'static))>) -> R,
+        ) -> Option<R> {
+            let access = match &*retained_lock(&self.entry.admission) {
+                Admission::Accepted(access) => access.clone(),
+                _ => return None,
+            };
+            let stop = access.stopped_reason();
+            let mut inspect = Some(inspect);
+            let observed = access.inspect_last_account_error(|step, error| {
+                (inspect.take().expect("single inspection"))(stop, Some((step, error)))
+            });
+            match observed {
+                Some(value) => Some(value),
+                None => inspect.take().map(|inspect| inspect(stop, None)),
+            }
+        }
+
         pub(crate) fn request_cancel(&self) {
             let access = match &*retained_lock(&self.entry.admission) {
                 Admission::Accepted(access) => Some(access.clone()),

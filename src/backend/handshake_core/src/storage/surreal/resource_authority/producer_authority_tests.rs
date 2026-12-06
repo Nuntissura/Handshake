@@ -228,8 +228,10 @@ impl MemberPermitCase {
                     if let CustodyObservation::Unknown { worker: Some(worker), .. } = &observation {
                         use std::io::Write;
                         let stage = Self::durable_invitation_stage(storage, original.intent.operation_id).await;
+                        let writer = ticket.inspect_writer_failure(writer_failure_category)
+                            .unwrap_or_else(|| "unobserved".to_owned());
                         let _ = writeln!(std::io::stderr(),
-                            "row 8 joined invitation writer durable_stage={stage} deadline_exceeded={}",
+                            "row 8 joined invitation writer durable_stage={stage} deadline_exceeded={} {writer}",
                             worker.deadline_exceeded);
                     }
                     return Ok(failure);
@@ -306,6 +308,62 @@ fn permit_matches(row: &RecipientObject, binding: &MemberRecipientPermitBinding)
 struct MemberPermitSelector {
     original: RecordId,
     permit: RecordId,
+}
+
+// Content-free row 8 writer category: Stop variant, failing Account step count,
+// error type, static fault literal and any schema THROW code (HSK-*). Never
+// renders record ids, tokens, descriptors or engine message bodies.
+fn writer_failure_category(
+    stop: Option<crate::model_runtime::cloud::member_enrollment::Stop>,
+    account: Option<(usize, &(dyn std::error::Error + Send + Sync + 'static))>,
+) -> String {
+    use crate::model_runtime::cloud::member_enrollment::Stop;
+    let stop = match stop {
+        None => "none",
+        Some(Stop::InvalidOriginal) => "invalid_original",
+        Some(Stop::Conflict) => "conflict",
+        Some(Stop::Unknown) => "unknown",
+        Some(Stop::CancelledOrExpired) => "cancelled_or_expired",
+        Some(Stop::LockUnavailable) => "lock_unavailable",
+        Some(Stop::EntropyUnavailable) => "entropy_unavailable",
+    };
+    let Some((step, error)) = account else {
+        return format!("writer_stop={stop} account_step=none");
+    };
+    let kind = if let Some(io) = error.downcast_ref::<std::io::Error>() {
+        if io.kind() == std::io::ErrorKind::InvalidData {
+            format!("account_fault:{io}")
+        } else {
+            "io".to_owned()
+        }
+    } else if let Some(authority) = error.downcast_ref::<ResourceAuthorityError>() {
+        match authority {
+            ResourceAuthorityError::Storage(_) => "resource_authority:storage".to_owned(),
+            ResourceAuthorityError::InvalidInput(reason) => format!("resource_authority:invalid_input:{reason}"),
+            ResourceAuthorityError::Denied { .. } => "resource_authority:denied".to_owned(),
+            ResourceAuthorityError::Entropy(_) => "resource_authority:entropy".to_owned(),
+        }
+    } else if error.downcast_ref::<SurrealStorageError>().is_some() {
+        "storage".to_owned()
+    } else if error.downcast_ref::<OriginalAccountDeadlineError>().is_some() {
+        "deadline".to_owned()
+    } else {
+        "other".to_owned()
+    };
+    let mut code = None;
+    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let (None, Some(level)) = (code.as_ref(), current) {
+        let text = level.to_string();
+        if let Some(start) = text.find("HSK-") {
+            let token: String = text[start..].chars()
+                .take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '-')
+                .collect();
+            code = Some(token);
+        }
+        current = level.source();
+    }
+    format!("writer_stop={stop} account_step={step} account_error={kind} schema_code={}",
+        code.as_deref().unwrap_or("none"))
 }
 
 async fn read_member_permits(storage: &SurrealStorage, original: RecordId, permit: RecordId) -> TestResult<Vec<RecipientObject>> {

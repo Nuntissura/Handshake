@@ -286,6 +286,31 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
 "#),
         ]),
     ),
+    // DX-172-ROW8-BEFORE-AFTER-PERMS-01: staged target keys are member-creatable (space_key)
+    // and readable by the matching recipient so permit snapshots equal canonical rows.
+    (
+        "DEFINE FIELD OVERWRITE account_key ON TABLE local_accounts ",
+        Inverse::Fragments(&[
+            (r#"    PERMISSIONS FOR select WHERE fn::wp012_member_target_metadata('account', $this) OR ($access IN ['member_enrollment_recipient_inspection', 'member_enrollment_recipient_installer', 'member_enrollment_recipient'] AND fn::wp012_member_recipient_actor(fn::wp012_member_recipient_auth_row()) AND id = $auth.account_id AND member_enrollment_origin = $auth.id)"#,
+             r#"    PERMISSIONS FOR select WHERE fn::wp012_member_target_metadata('account', $this)"#),
+        ]),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE principal_key ON TABLE principals ",
+        Inverse::Fragments(&[
+            (r#"    PERMISSIONS FOR select WHERE fn::wp012_member_target_metadata('principal', $this) OR ($access IN ['member_enrollment_recipient_inspection', 'member_enrollment_recipient_installer', 'member_enrollment_recipient'] AND fn::wp012_member_recipient_actor(fn::wp012_member_recipient_auth_row()) AND id = $auth.principal_id AND member_enrollment_origin = $auth.id)"#,
+             r#"    PERMISSIONS FOR select WHERE fn::wp012_member_target_metadata('principal', $this)"#),
+        ]),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE space_key ON TABLE access_spaces ",
+        Inverse::Fragments(&[
+            (r#"DEFINE FIELD OVERWRITE space_key ON TABLE access_spaces TYPE string ASSERT string::len($value) > 0
+    PERMISSIONS FOR select WHERE fn::wp012_member_target_metadata('space', $this) OR ($access IN ['member_enrollment_recipient_inspection', 'member_enrollment_recipient_installer', 'member_enrollment_recipient'] AND fn::wp012_member_recipient_actor(fn::wp012_member_recipient_auth_row()) AND id = $auth.access_space_id AND member_enrollment_origin = $auth.id)
+    FOR create WHERE fn::wp012_member_target_create('space', $this) FOR update NONE;"#,
+             r#"DEFINE FIELD OVERWRITE space_key ON TABLE access_spaces TYPE string ASSERT string::len($value) > 0 PERMISSIONS NONE;"#),
+        ]),
+    ),
     // DX-172-ROW8-BEFORE-AFTER-PERMS-01: a non-session record auth (member recipient) is not a
     // live session; return false instead of a record<authenticated_sessions> coercion error.
     (

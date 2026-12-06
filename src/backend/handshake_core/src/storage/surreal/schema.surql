@@ -5896,7 +5896,7 @@ DEFINE TABLE OVERWRITE local_accounts TYPE NORMAL SCHEMAFULL
   PERMISSIONS FOR select WHERE ((id = $auth.account_id) OR fn::wp012_member_target_metadata('account', $this)) OR (fn::wp012_member_redemption_identity_read('account', $this) OR fn::wp012_member_revoke_metadata('account', id)) FOR create WHERE fn::wp012_member_target_create('account', $this) FOR update WHERE ($access = 'member_enrollment_recipient' AND record::tb($auth.id) = 'member_enrollments' AND id = $auth.account_id AND member_enrollment_origin = $auth.id) OR (fn::mt109_live_session() AND id = $auth.account_id) FOR delete NONE;
 
 DEFINE FIELD OVERWRITE account_key ON TABLE local_accounts TYPE string ASSERT string::len($value) > 0
-    PERMISSIONS FOR select WHERE fn::wp012_member_target_metadata('account', $this)
+    PERMISSIONS FOR select WHERE fn::wp012_member_target_metadata('account', $this) OR ($access IN ['member_enrollment_recipient_inspection', 'member_enrollment_recipient_installer', 'member_enrollment_recipient'] AND fn::wp012_member_recipient_actor(fn::wp012_member_recipient_auth_row()) AND id = $auth.account_id AND member_enrollment_origin = $auth.id)
     FOR create WHERE fn::wp012_member_target_create('account', $this) FOR update NONE;
 
 DEFINE FIELD OVERWRITE account_role ON TABLE local_accounts TYPE string ASSERT $value IN ['Owner', 'Admin', 'Member'];
@@ -5940,7 +5940,7 @@ DEFINE TABLE OVERWRITE principals TYPE NORMAL SCHEMAFULL
   PERMISSIONS FOR select WHERE ((id = $auth.principal_id) OR fn::wp012_member_target_metadata('principal', $this)) OR (fn::wp012_member_redemption_identity_read('principal', $this) OR fn::wp012_member_revoke_metadata('principal', id)) FOR create WHERE fn::wp012_member_target_create('principal', $this) FOR update WHERE ($access = 'member_enrollment_recipient' AND record::tb($auth.id) = 'member_enrollments' AND id = $auth.principal_id AND member_enrollment_origin = $auth.id) OR (fn::mt109_live_session() AND id = $auth.principal_id) FOR delete NONE;
 
 DEFINE FIELD OVERWRITE principal_key ON TABLE principals TYPE string ASSERT string::len($value) > 0
-    PERMISSIONS FOR select WHERE fn::wp012_member_target_metadata('principal', $this)
+    PERMISSIONS FOR select WHERE fn::wp012_member_target_metadata('principal', $this) OR ($access IN ['member_enrollment_recipient_inspection', 'member_enrollment_recipient_installer', 'member_enrollment_recipient'] AND fn::wp012_member_recipient_actor(fn::wp012_member_recipient_auth_row()) AND id = $auth.principal_id AND member_enrollment_origin = $auth.id)
     FOR create WHERE fn::wp012_member_target_create('principal', $this) FOR update NONE;
 
 DEFINE FIELD OVERWRITE account_id ON TABLE principals TYPE record<local_accounts>;
@@ -5972,7 +5972,9 @@ DEFINE INDEX OVERWRITE principals_account_idx ON TABLE principals FIELDS account
 DEFINE TABLE OVERWRITE access_spaces TYPE NORMAL SCHEMAFULL
   PERMISSIONS FOR select WHERE ((account_id = $auth.account_id AND id = $auth.access_space_id) OR fn::wp012_member_target_metadata('space', $this)) OR (fn::wp012_member_redemption_identity_read('space', $this) OR fn::wp012_member_revoke_metadata('space', id)) FOR create WHERE fn::wp012_member_target_create('space', $this) FOR update WHERE ($access = 'member_enrollment_recipient' AND record::tb($auth.id) = 'member_enrollments' AND id = $auth.access_space_id AND member_enrollment_origin = $auth.id) OR (fn::mt109_live_session() AND id = $auth.access_space_id) FOR delete NONE;
 
-DEFINE FIELD OVERWRITE space_key ON TABLE access_spaces TYPE string ASSERT string::len($value) > 0 PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE space_key ON TABLE access_spaces TYPE string ASSERT string::len($value) > 0
+    PERMISSIONS FOR select WHERE fn::wp012_member_target_metadata('space', $this) OR ($access IN ['member_enrollment_recipient_inspection', 'member_enrollment_recipient_installer', 'member_enrollment_recipient'] AND fn::wp012_member_recipient_actor(fn::wp012_member_recipient_auth_row()) AND id = $auth.access_space_id AND member_enrollment_origin = $auth.id)
+    FOR create WHERE fn::wp012_member_target_create('space', $this) FOR update NONE;
 
 DEFINE FIELD OVERWRITE account_id ON TABLE access_spaces TYPE record<local_accounts>;
 

@@ -249,6 +249,20 @@ mod original_invitation_writer {
                 WorkerOutcome::Recovered(_) => None,
             }
         }
+
+        // Read-only diagnostic view of the retained whole Account result list:
+        // the 1-based step count and the LAST step's error, if it was an error.
+        // Grants nothing and exposes no candidate, lookup or put result.
+        pub(crate) fn inspect_last_account_error<R>(
+            &self, inspect: impl FnOnce(usize, &(dyn Error + Send + Sync + 'static)) -> R,
+        ) -> Option<R> {
+            let completion = lock(&self.0.completion);
+            let results = &completion.attempt.as_ref()?.account_results;
+            match results.last()? {
+                Err(error) => Some(inspect(results.len(), error.as_ref())),
+                Ok(_) => None,
+            }
+        }
     }
 
     // Dedicated production-vault namespace and stable existing lock directory
