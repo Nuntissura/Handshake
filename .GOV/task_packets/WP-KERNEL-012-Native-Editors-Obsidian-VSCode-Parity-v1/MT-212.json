@@ -42267,5 +42267,47 @@
     "setup_sha256": "77fe4c45a3c499f506bd1e129788c47171c8cbf1b404796dea4eb5c50888f96a",
     "runner_sha256": "f803f3582dab2b089c81069f5b9e4c391bccdfe43a521edcb2554bb9c15ed30a",
     "rule": "One normal Cargo invocation following actual compiler handback and current build-slot and gameplan checks. Use existing build and slot machinery. A valid run executes exactly the named test once. Retain the matching slot through natural retirement, inspect and release in separate Windows calls."
+  },
+  "operator_chat_transcript_refresh_manual_case_20261206": {
+    "basis": [
+      "#/operator_chat_transcript_refresh_source_20261206",
+      "#/operator_chat_manual_owning_core_x64_v5"
+    ],
+    "source": "19f17b9a4180d6c0b4ba92677d4cf9569e77a2f8",
+    "tree": "5062d1192ca0ff0f01022371a276db073711a359",
+    "owner": "/root/native_notes_primary",
+    "slot_owner": "mt212-transcript-manual-case-01",
+    "phase": "MT-212/operator-chat-transcript-refresh-01/manual-case-01",
+    "target": "MT-174/kb-phase02/target",
+    "tool": "ddfbad20b31b918d3439d070945ec59bbfe037a6ec0ab5b584459e69c8b37d1b",
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "test",
+      "--locked",
+      "--offline",
+      "--manifest-path",
+      "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012\\src\\backend\\handshake_core\\Cargo.toml",
+      "--features",
+      "app-runtime,surreal-test-support,test-utils",
+      "-j",
+      "1",
+      "--test",
+      "user_manual_behavior_coverage_tests",
+      "--message-format=json",
+      "operator_chat_launch_behaviors_have_manual_coverage",
+      "--",
+      "--exact",
+      "--nocapture",
+      "--test-threads=1"
+    ],
+    "setup_sha256": "77fe4c45a3c499f506bd1e129788c47171c8cbf1b404796dea4eb5c50888f96a",
+    "runner_sha256": "f803f3582dab2b089c81069f5b9e4c391bccdfe43a521edcb2554bb9c15ed30a",
+    "selector": "operator_chat_launch_behaviors_have_manual_coverage",
+    "profile": "61cf1b2ae4889684c6f8403f1d60ad9d651b36a1e77ccdeded5fd6b99e8e082e",
+    "profile_overlay": "9c70f1d687b6cbaedf4e45d06d6799288e9536854466c515386966db10a5d654",
+    "target_guard_bytes": 209000000000,
+    "target_cap_bytes": 210000000000,
+    "disk_guard_bytes": 55000000000,
+    "rule": "One run of the changed owning manual 2.0.35 assertion using the existing Core feature set, warm cache and x64 test profile after the preceding slot release and current resource check. Retain the slot through natural retirement, inspect and release in separate Windows shell calls. No duplicate manual suite."
   }
 }
