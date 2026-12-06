@@ -62,21 +62,22 @@ pub(crate) fn capture_account_authority() -> Option<CapturedAccountAuthority> {
 }
 
 /// Runs `operation` under a previously captured account authority; without one it runs as is.
-pub(crate) async fn with_captured_account_authority<T>(
+/// The operation is boxed once so debug poll frames hold a pointer (MT-172 r07 diag-stack-01).
+pub(crate) fn with_captured_account_authority<T>(
     storage: &SurrealStorage,
     captured: Option<CapturedAccountAuthority>,
     operation: impl std::future::Future<Output = T>,
-) -> T {
+) -> impl std::future::Future<Output = T> {
+    use futures::future::Either;
+    let operation = Box::pin(operation);
     match captured {
-        None => operation.await,
+        None => Either::Left(operation),
         Some(CapturedAccountAuthority { scope, receipt, registry }) => {
-            let work = async move {
-                match receipt {
-                    Some(receipt) => storage.with_record_user_scope(scope, LOOM_SESSION_RECEIPT.scope(receipt, operation)).await,
-                    None => storage.with_record_user_scope(scope, operation).await,
-                }
+            let work = match receipt {
+                Some(receipt) => Either::Left(storage.with_record_user_scope(scope, LOOM_SESSION_RECEIPT.scope(receipt, operation))),
+                None => Either::Right(storage.with_record_user_scope(scope, operation)),
             };
-            super::with_captured_capability_registry(registry, work).await
+            Either::Right(super::with_captured_capability_registry(registry, work))
         }
     }
 }

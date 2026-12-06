@@ -1254,22 +1254,24 @@ pub(crate) struct ModelLaneOperationSubject {
     pub(crate) external_id: String,
 }
 
-pub(crate) async fn with_model_lane_subject<T>(
+// Stack: each scope wrapper boxes its operation so a debug poll frame holds a
+// pointer, not the nested state machine (MT-172 r07 diag-stack-01).
+pub(crate) fn with_model_lane_subject<T>(
     subject: ModelLaneOperationSubject,
     operation: impl Future<Output = T>,
-) -> T {
-    MODEL_LANE_OPERATION_SUBJECT.scope(subject, operation).await
+) -> impl Future<Output = T> {
+    MODEL_LANE_OPERATION_SUBJECT.scope(subject, Box::pin(operation))
 }
 
 pub(crate) fn current_model_lane_subject() -> Option<ModelLaneOperationSubject> {
     MODEL_LANE_OPERATION_SUBJECT.try_with(Clone::clone).ok()
 }
 
-pub(crate) async fn with_model_lane_operation<T>(
+pub(crate) fn with_model_lane_operation<T>(
     purpose: model_lane::ContextCoordinationPurpose,
     operation: impl Future<Output = T>,
-) -> T {
-    MODEL_LANE_OPERATION_PURPOSE.scope(purpose, operation).await
+) -> impl Future<Output = T> {
+    MODEL_LANE_OPERATION_PURPOSE.scope(purpose, Box::pin(operation))
 }
 
 // Detached callers preserve absence as well as the actual original authority.
@@ -1282,18 +1284,18 @@ pub(crate) struct CapturedModelLaneOperation {
     routing: Option<Arc<resource_authority::RoutingOriginalSources>>,
 }
 
-pub(crate) async fn with_configured_capability_registry<T>(
+pub(crate) fn with_configured_capability_registry<T>(
     registry: Arc<crate::capabilities::CapabilityRegistry>,
     operation: impl Future<Output = T>,
-) -> T {
-    with_captured_capability_registry(Some(registry), operation).await
+) -> impl Future<Output = T> {
+    with_captured_capability_registry(Some(registry), operation)
 }
 
-pub(crate) async fn with_captured_capability_registry<T>(
+pub(crate) fn with_captured_capability_registry<T>(
     registry: Option<Arc<crate::capabilities::CapabilityRegistry>>,
     operation: impl Future<Output = T>,
-) -> T {
-    CONFIGURED_CAPABILITY_REGISTRY.scope(registry, operation).await
+) -> impl Future<Output = T> {
+    CONFIGURED_CAPABILITY_REGISTRY.scope(registry, Box::pin(operation))
 }
 
 pub(crate) fn configured_capability_registry() -> Option<Arc<crate::capabilities::CapabilityRegistry>> {
@@ -1310,12 +1312,13 @@ pub(crate) fn capture_model_lane_operation() -> CapturedModelLaneOperation {
     }
 }
 
-pub(crate) async fn with_captured_model_lane_operation<T>(
+pub(crate) fn with_captured_model_lane_operation<T>(
     storage: &SurrealStorage,
     captured: CapturedModelLaneOperation,
     operation: impl Future<Output = T>,
-) -> T {
+) -> impl Future<Output = T> {
     let CapturedModelLaneOperation { account, registry, subject, purpose, routing } = captured;
+    let operation = Box::pin(operation);
     let work = async move {
         let work = async move {
             if let Some(purpose) = purpose {
@@ -1328,7 +1331,7 @@ pub(crate) async fn with_captured_model_lane_operation<T>(
     };
     with_captured_capability_registry(registry,
         event_ledger::with_captured_account_authority(storage, account,
-            resource_authority::with_captured_routing_original_sources(routing, work))).await
+            resource_authority::with_captured_routing_original_sources(routing, work)))
 }
 
 fn original_operation_bindings(mut bindings: surrealdb::types::Value) -> surrealdb::types::Value {
@@ -2471,12 +2474,12 @@ impl SurrealStorage {
         })
     }
 
-    pub(crate) async fn with_record_user_scope<T>(
+    pub(crate) fn with_record_user_scope<T>(
         &self,
         scope: resource_authority::RecordUserScope,
         operation: impl Future<Output = T>,
-    ) -> T {
-        RECORD_USER_SCOPE.scope(scope, operation).await
+    ) -> impl Future<Output = T> {
+        RECORD_USER_SCOPE.scope(scope, Box::pin(operation))
     }
 
     /// Returns the feature-gated, read-only test inspection facade.
@@ -2662,7 +2665,7 @@ impl SurrealStorage {
         let captured = capture_model_lane_operation();
         let resource_authorization = RESOURCE_ACCESS_AUTHORIZATION.try_with(Clone::clone).ok();
         // The worker owns the gate independently of the requesting HTTP future.
-        tokio::spawn(async move {
+        tokio::spawn(Box::pin(async move {
             let operation_id = uuid::Uuid::now_v7();
             let mut changed = storage.inner.authority_pending_changed.subscribe();
             if let Some(operation_id) = storage.pending_authority_mutation() {
@@ -2685,7 +2688,7 @@ impl SurrealStorage {
             }
             let submitted = Arc::new(AtomicU8::new(0));
             let work = with_captured_model_lane_operation(&storage, captured,
-                AUTHORITY_MUTATION_SUBMITTED.scope(submitted.clone(), operation(storage.clone())));
+                AUTHORITY_MUTATION_SUBMITTED.scope(submitted.clone(), Box::pin(operation(storage.clone()))));
             let result = std::panic::AssertUnwindSafe(async {
                 if let Some(authority) = resource_authorization {
                     RESOURCE_ACCESS_AUTHORIZATION.scope(authority, work).await
@@ -2708,7 +2711,7 @@ impl SurrealStorage {
                 Ok(result) => Ok(result),
                 Err(_) => Err(SurrealStorageError::TransactionCallbackPanicked),
             }
-        }).await.map_err(|error| SurrealStorageError::TransactionWorker(error.to_string()))?
+        })).await.map_err(|error| SurrealStorageError::TransactionWorker(error.to_string()))?
     }
 
     pub async fn open_default() -> Result<Self, SurrealStorageError> {

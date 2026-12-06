@@ -106,7 +106,7 @@ impl AuthenticatedModelLaneTestOperation {
         operation: F,
     ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<T>
     where F: std::future::Future<Output = crate::swarm_orchestration::model_lane::ModelLaneResult<T>> {
-        crate::storage::surreal::with_configured_capability_registry(registry, self.run(operation)).await
+        crate::storage::surreal::with_configured_capability_registry(registry, Box::pin(self.run(Box::pin(operation)))).await
     }
 
     pub async fn run_source_read_with_configured_registry<T, F>(
@@ -139,7 +139,7 @@ impl AuthenticatedModelLaneTestOperation {
             kind: self.request.resource_kind, external_id: self.request.external_resource_id.clone(),
         };
         self.storage.with_record_user_scope(scope,
-            crate::storage::surreal::with_model_lane_subject(subject, operation)).await
+            crate::storage::surreal::with_model_lane_subject(subject, Box::pin(operation))).await
     }
 }
 

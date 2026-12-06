@@ -349,7 +349,7 @@ async fn scoped_execute_routing_lifecycle(
     request: Json<OperatorChatRoutingLifecycleRequest>,
 ) -> Result<Json<Value>, ApiError> {
     require_operator_chat_exact_scope(&state, scope.exact())?;
-    execute_routing_lifecycle(state, headers, request).await
+    Box::pin(execute_routing_lifecycle(state, headers, request)).await
 }
 
 async fn scoped_recover_routing_lifecycle(
@@ -359,7 +359,7 @@ async fn scoped_recover_routing_lifecycle(
     request: Json<OperatorChatRoutingLifecycleRequest>,
 ) -> Result<Json<Value>, ApiError> {
     require_operator_chat_exact_scope(&state, scope.exact())?;
-    recover_routing_lifecycle(state, headers, request).await
+    Box::pin(recover_routing_lifecycle(state, headers, request)).await
 }
 
 async fn scoped_complete_routing_authority(
@@ -369,7 +369,7 @@ async fn scoped_complete_routing_authority(
     request: Json<OperatorChatRoutingAuthorityRequest>,
 ) -> Result<Json<Value>, ApiError> {
     require_operator_chat_exact_scope(&state, scope.exact())?;
-    complete_routing_authority(state, headers, request).await
+    Box::pin(complete_routing_authority(state, headers, request)).await
 }
 
 async fn scoped_cancel_routing_lifecycle(
@@ -534,7 +534,7 @@ async fn scoped_launch_single_run_cloud_consent(
         &state,
         &headers,
         crate::storage::surreal::resource_authority::ResourceAction::Create,
-        service.launch_single_run_cloud_consent_scoped(request.0, scope.exact()),
+        Box::pin(service.launch_single_run_cloud_consent_scoped(request.0, scope.exact())),
     ).await?;
     Ok(Json(
         serde_json::to_value(launched).unwrap_or_else(|_| json!({})),
@@ -553,12 +553,12 @@ async fn scoped_revoke_single_run_cloud_consent(
         &state,
         &headers,
         crate::storage::surreal::resource_authority::ResourceAction::Update,
-        service.revoke_single_run_cloud_consent_scoped(
+        Box::pin(service.revoke_single_run_cloud_consent_scoped(
             &request.consent_receipt_id,
             &request.revoked_by_ref,
             &request.reason,
             scope.exact(),
-        ),
+        )),
     ).await?;
     Ok(Json(json!({
         "consent_receipt_id": request.consent_receipt_id,
@@ -731,7 +731,7 @@ async fn execute_routing_lifecycle(
     let service = routing_service(&state)?;
     let batch = with_routing_request_authority(&state, &headers,
         crate::storage::surreal::resource_authority::ResourceAction::Create,
-        service.execute_routing_lifecycle(request)).await?;
+        Box::pin(service.execute_routing_lifecycle(request))).await?;
     Ok(Json(
         serde_json::to_value(batch).unwrap_or_else(|_| json!({})),
     ))
@@ -745,7 +745,7 @@ async fn recover_routing_lifecycle(
     let service = routing_service(&state)?;
     let batch = with_routing_request_authority(&state, &headers,
         crate::storage::surreal::resource_authority::ResourceAction::Update,
-        service.recover_routing_lifecycle(request)).await?;
+        Box::pin(service.recover_routing_lifecycle(request))).await?;
     Ok(Json(
         serde_json::to_value(batch).unwrap_or_else(|_| json!({})),
     ))

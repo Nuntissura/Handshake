@@ -2762,14 +2762,15 @@ impl OperatorChatLaunchService {
         let store = self.coordinator.model_lane_store().ok_or_else(||
             OperatorChatError::Invalid("routing lifecycle requires its scoped ModelLaneStore".into()))?;
         let storage = store.surreal_storage();
-        let sources = storage.capture_routing_lifecycle_sources(&store, request.context.run_id.clone(),
-            request.execution_id.clone(), request.selecting_decision_id.clone(), request.context.initial_input_ref.clone()).await
+        let sources = Box::pin(storage.capture_routing_lifecycle_sources(&store, request.context.run_id.clone(),
+            request.execution_id.clone(), request.selecting_decision_id.clone(), request.context.initial_input_ref.clone())).await
             .map_err(ModelLaneError::from)?;
-        crate::storage::surreal::resource_authority::with_routing_original_sources(sources.clone(), async {
+        // Boxed: large debug state machines stay on the heap (MT-172 r07 diag-stack-01).
+        crate::storage::surreal::resource_authority::with_routing_original_sources(sources.clone(), Box::pin(async {
             sources.revalidate().await.map_err(ModelLaneError::from)?;
-            let launches = self.routing_launches(&request).await?;
-            let initial = self.coordinator.begin_routing_lifecycle(&request.execution_id, &request.selecting_decision_id,
-                &request.authority, request.context).await?;
+            let launches = Box::pin(self.routing_launches(&request)).await?;
+            let initial = Box::pin(self.coordinator.begin_routing_lifecycle(&request.execution_id, &request.selecting_decision_id,
+                &request.authority, request.context)).await?;
             let continuation_error = |error: String| OperatorChatError::Swarm(SwarmError::LedgerFailed(format!(
                 "routing initial execution committed at {}; continuation failed: {error}", initial.event_ledger_event_id)));
             let transition = sources.transition_sources().await.map_err(|error| continuation_error(error.to_string()))?;
@@ -2778,7 +2779,7 @@ impl OperatorChatLaunchService {
                     self.coordinator.recover_routing_execution(&request.execution_id, launches))).await;
             transition.revalidate().await.map_err(|error| continuation_error(error.to_string()))?;
             result.map_err(|error| continuation_error(error.to_string()))
-        }).await
+        })).await
     }
 
     pub async fn recover_routing_lifecycle(
@@ -2810,7 +2811,8 @@ impl OperatorChatLaunchService {
             )
         })?;
         let storage = &bootstrap.surreal;
-        let capture = storage
+        // Boxed: large debug state machines stay on the heap (MT-172 r07 diag-stack-01).
+        let capture = Box::pin(storage
             .capture_routing_authority_transaction(
                 bootstrap,
                 authentication,
@@ -2818,11 +2820,11 @@ impl OperatorChatLaunchService {
                 &request.execution_id,
                 &request.stage_id,
                 &request.message_id,
-            )
+            ))
             .await?;
         let continuation = capture.continuation_sources();
-        let read = storage.read_owned_routing_authority_capture(capture).await?;
-        let finalization = storage.finalize_operator_routing_authority_capture(read).await?;
+        let read = Box::pin(storage.read_owned_routing_authority_capture(capture)).await?;
+        let finalization = Box::pin(storage.finalize_operator_routing_authority_capture(read)).await?;
         let prepared = storage.prepare_owned_routing_authority_capture(finalization)?;
         let launches = match self.routing_launches_from_canonical_run(
             &request.routing_request,
@@ -2839,13 +2841,13 @@ impl OperatorChatLaunchService {
         let completed = storage.with_record_user_scope(continuation.original_scope(),
             crate::storage::surreal::with_configured_capability_registry(continuation.registry(),
                 crate::storage::surreal::resource_authority::with_routing_original_sources(continuation.clone(),
-                    self.coordinator.complete_authority_and_resume_routing_lifecycle(
+                    Box::pin(self.coordinator.complete_authority_and_resume_routing_lifecycle(
                 prepared.into_permit(),
                 &request.execution_id,
                 &request.stage_id,
                 &request.message_id,
                 launches,
-            )))).await
+            ))))).await
             .map_err(|error| match error {
                 super::coordinator::RoutingAuthorityCompletionError::AcknowledgementCommitted { event_id, operation_id, error } =>
                     OperatorChatError::AcknowledgementCommitted { event_id, operation_id, error },

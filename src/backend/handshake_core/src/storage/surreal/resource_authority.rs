@@ -339,26 +339,29 @@ pub(crate) fn current_routing_original_sources() -> Option<std::sync::Arc<Routin
     ROUTING_ORIGINAL_SOURCES.try_with(Clone::clone).ok().flatten()
 }
 
-pub(crate) async fn with_routing_original_sources<T>(
+// Scope wrappers box their operation so debug poll frames hold a pointer (MT-172 r07 diag-stack-01).
+pub(crate) fn with_routing_original_sources<T>(
     sources: std::sync::Arc<RoutingOriginalSources>, operation: impl std::future::Future<Output = T>,
-) -> T {
-    with_captured_routing_original_sources(Some(sources), operation).await
+) -> impl std::future::Future<Output = T> {
+    with_captured_routing_original_sources(Some(sources), operation)
 }
 
-pub(crate) async fn with_captured_routing_original_sources<T>(
+pub(crate) fn with_captured_routing_original_sources<T>(
     sources: Option<std::sync::Arc<RoutingOriginalSources>>, operation: impl std::future::Future<Output = T>,
-) -> T {
-    ROUTING_ORIGINAL_SOURCES.scope(sources, operation).await
+) -> impl std::future::Future<Output = T> {
+    ROUTING_ORIGINAL_SOURCES.scope(sources, Box::pin(operation))
 }
 
-async fn with_role_routing_context<T>(
+fn with_role_routing_context<T>(
     sources: Option<std::sync::Arc<RoutingOriginalSources>>, operation: impl std::future::Future<Output = T>,
-) -> T {
+) -> impl std::future::Future<Output = T> {
+    use futures::future::Either;
+    let operation = Box::pin(operation);
     if let Some(sources) = sources {
-        super::with_configured_capability_registry(sources.registry(),
+        Either::Left(super::with_configured_capability_registry(sources.registry(),
             with_routing_original_sources(sources,
-                super::with_model_lane_operation(super::ContextCoordinationPurpose::RoutingTransition, operation))).await
-    } else { operation.await }
+                super::with_model_lane_operation(super::ContextCoordinationPurpose::RoutingTransition, operation))))
+    } else { Either::Right(operation) }
 }
 
 impl RoutingOriginalSources {
