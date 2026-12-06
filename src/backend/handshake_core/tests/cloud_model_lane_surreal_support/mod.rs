@@ -1,19 +1,33 @@
-use std::path::PathBuf;
+use std::future::Future;
+use std::sync::Arc;
 
-use handshake_core::storage::surreal::{SurrealStorage, SurrealStorageConfig};
+#[path = "../account_session_support/mod.rs"]
+pub mod account_session_support;
+
+use account_session_support::{AccountFixture, OwnerSession};
+use handshake_core::api::workspaces;
+use handshake_core::capabilities::CapabilityRegistry;
+use handshake_core::storage::surreal::resource_authority::{
+    AuthorizationRequest, ResourceAction, ResourceKind,
+};
+use handshake_core::storage::surreal::{SurrealDatabase, SurrealStorage};
 use handshake_core::swarm_orchestration::model_lane::{
     CloudExportDelegation, LaunchAuthority, ModelLaneCloudConsentReceiptStatus,
     ModelLaneCloudConsentScope, ModelLaneCloudExportPosture, ModelLaneCloudProjectionPlanStatus,
     ModelLaneCloudRetentionPolicy, ModelLaneKind, ModelLaneLocusBinding, ModelLaneProviderKind,
-    ModelLaneRecoveryState, ModelLaneStatus, ModelLaneStore, NewModelLane,
+    ModelLaneRecoveryState, ModelLaneResult, ModelLaneStatus, ModelLaneStore, NewModelLane,
     NewModelLaneCloudConsentReceipt, NewModelLaneCloudProjectionPlan, RuntimeBinding,
 };
 use handshake_core::swarm_orchestration::resource_scope::{
     AccessSpaceRef, AccountBoundAuthority, ActorPrincipalId, AuthenticatedSessionRef,
-    ExactResourceScopeAttribution, OwnerAccountId, ResourceAccessContext,
-    ResourceAccessLifecycleRegistry, ResourceScope, WorkspaceScopeRef,
+    ExactResourceScopeAttribution, OwnerAccountId, ResourceAccessContext, ResourceScope,
+    WorkspaceScopeRef,
 };
+use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation;
+use handshake_core::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
+use handshake_core::AccountBootstrapState;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 pub const WP_ID: &str = "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1";
@@ -22,69 +36,226 @@ const TASK_BOARD_ID: &str = "task-board://wp-1";
 const OWNER: &str = "KERNEL_BUILDER-MT006";
 const MANUAL: &str = "usermanual://model-lane-cloud-projection-consent#launch";
 
+/// One authenticated record-user context: an exact five-field scope built from a real
+/// account/principal/session/access space and a workspace created through `POST /workspaces`,
+/// registered ACTIVE on the storage's own lifecycle, plus Workspace Create and Update operations
+/// that re-authorize the session and install the task-local record-user scope per call.
+pub struct CloudContext {
+    pub scope: ResourceScope,
+    pub store: ModelLaneStore,
+    create: AuthenticatedModelLaneTestOperation,
+    update: AuthenticatedModelLaneTestOperation,
+    capabilities: Arc<CapabilityRegistry>,
+}
+
+impl CloudContext {
+    /// Workspace Create / fs.write: ProjectionPlan, ConsentReceipt, cloud lane, denial publication.
+    pub async fn as_create<T>(
+        &self,
+        operation: impl Future<Output = ModelLaneResult<T>>,
+    ) -> ModelLaneResult<T> {
+        self.create
+            .run_with_configured_registry(self.capabilities.clone(), operation)
+            .await
+    }
+
+    /// Workspace Update / fs.write: CloudConsentRevocation.
+    pub async fn as_update<T>(
+        &self,
+        operation: impl Future<Output = ModelLaneResult<T>>,
+    ) -> ModelLaneResult<T> {
+        self.update
+            .run_with_configured_registry(self.capabilities.clone(), operation)
+            .await
+    }
+}
+
 pub struct Harness {
-    pub root: PathBuf,
     pub storage: SurrealStorage,
+    pub capabilities: Arc<CapabilityRegistry>,
+    pub bootstrap: AccountBootstrapState,
+    pub ctx: CloudContext,
     pub store: ModelLaneStore,
     pub scope: ResourceScope,
+    isolated: IsolatedSurrealTestStore,
+    /// Last: dropping it restores the binding env and releases `NATIVE_BINDING_ENV_LOCK`.
+    pub account: AccountFixture,
 }
 
 impl Harness {
     pub async fn create(slug: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "handshake-mt006-surreal-{slug}-{}",
-            Uuid::now_v7().simple()
-        ));
-        std::fs::create_dir_all(&root).expect("create isolated MT-006 SurrealDB root");
-        let storage = SurrealStorage::open(
-            SurrealStorageConfig::for_data_dir(&root)
-                .expect("construct isolated embedded SurrealDB config"),
-        )
-        .await
-        .expect("open isolated embedded SurrealDB");
-        let scope = exact_scope(slug);
-        let store = ModelLaneStore::new_surreal_cloud_authority_only(
-            active_access(scope.clone()),
+        let isolated = IsolatedSurrealTestStore::create()
+            .await
+            .expect("allocate isolated bootstrapped MT-006 SurrealDB scope");
+        let storage = isolated.storage().clone();
+        let account = AccountFixture::install(&storage).await;
+        let capabilities = Arc::new(CapabilityRegistry::new());
+        let bootstrap = AccountBootstrapState::new(
+            Arc::new(SurrealDatabase::new(storage.clone())),
             storage.clone(),
-        )
-        .await
-        .expect("bootstrap MT-006 SurrealDB authority schema");
+            capabilities.clone(),
+        );
+        let ctx = context_for(&storage, &bootstrap, &capabilities, &account.owner, slug).await;
+        let (store, scope) = (ctx.store.clone(), ctx.scope.clone());
         Self {
-            root,
             storage,
+            capabilities,
+            bootstrap,
+            ctx,
             store,
             scope,
+            isolated,
+            account,
         }
     }
 
-    pub async fn store_for_scope(&self, scope: ResourceScope) -> ModelLaneStore {
-        ModelLaneStore::new_surreal_cloud_authority_only(
-            active_access(scope),
-            self.storage.clone(),
+    pub async fn as_create<T>(
+        &self,
+        operation: impl Future<Output = ModelLaneResult<T>>,
+    ) -> ModelLaneResult<T> {
+        self.ctx.as_create(operation).await
+    }
+
+    pub async fn as_update<T>(
+        &self,
+        operation: impl Future<Output = ModelLaneResult<T>>,
+    ) -> ModelLaneResult<T> {
+        self.ctx.as_update(operation).await
+    }
+
+    /// Context switch: the same authenticated Owner in a second owned workspace.
+    pub async fn switched_context(&self, slug: &str) -> CloudContext {
+        context_for(
+            &self.storage,
+            &self.bootstrap,
+            &self.capabilities,
+            &self.account.owner,
+            slug,
         )
         .await
-        .expect("bind second exact scope to the same embedded database")
+    }
+
+    /// A second account bound to the already-installed native binding. Never call
+    /// `AccountFixture::install` again in one test: the binding lock is already held.
+    pub async fn second_account_context(&self, slug: &str) -> CloudContext {
+        let owner = OwnerSession::provision(&self.storage, self.account.binding_token()).await;
+        context_for(&self.storage, &self.bootstrap, &self.capabilities, &owner, slug).await
     }
 
     pub async fn close(self) {
-        self.storage
-            .shutdown()
+        let Self {
+            storage,
+            capabilities,
+            bootstrap,
+            ctx,
+            store,
+            scope,
+            isolated,
+            account,
+        } = self;
+        drop((storage, capabilities, bootstrap, ctx, store, scope));
+        isolated
+            .shutdown_and_cleanup()
             .await
-            .expect("close isolated embedded SurrealDB");
-        std::fs::remove_dir_all(&self.root).expect("remove owned isolated MT-006 test root");
+            .expect("close and remove isolated MT-006 SurrealDB scope");
+        drop(account);
     }
 }
 
-/// Lifecycle-bearing account context: protected boundaries reject the lifecycle-less
-/// `for_account` constructor with `ScopeDenied::LifecycleUnknown`.
-fn active_access(scope: ResourceScope) -> ResourceAccessContext {
+async fn context_for(
+    storage: &SurrealStorage,
+    bootstrap: &AccountBootstrapState,
+    capabilities: &Arc<CapabilityRegistry>,
+    owner: &OwnerSession,
+    slug: &str,
+) -> CloudContext {
+    let workspace_id = create_workspace(bootstrap, owner, slug).await;
+    let scope = ResourceScope::new(
+        OwnerAccountId::from_uuid(Uuid::parse_str(&owner.account_id).expect("owner UUID")),
+        ActorPrincipalId::from_uuid(Uuid::parse_str(&owner.principal_id).expect("principal UUID")),
+    )
+    .with_session(AuthenticatedSessionRef::from_uuid(
+        Uuid::parse_str(&owner.session_id).expect("session UUID"),
+    ))
+    .with_access_space(AccessSpaceRef::from_uuid(
+        Uuid::parse_str(&owner.access_space_id).expect("access space UUID"),
+    ))
+    .with_workspace(WorkspaceScopeRef::new(workspace_id.clone()).expect("created workspace"));
     let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope)
         .expect("MT-006 harness requires an exact five-field scope");
-    let lifecycle = ResourceAccessLifecycleRegistry::new();
+    let lifecycle = storage.resource_access_lifecycle();
     lifecycle
-        .register_active(exact)
+        .register_active(exact.clone())
         .expect("register active MT-006 resource context");
-    ResourceAccessContext::for_account_with_lifecycle(scope, lifecycle)
+    let store = ModelLaneStore::new_surreal_cloud_authority_only(
+        ResourceAccessContext::for_account_with_lifecycle(scope.clone(), lifecycle),
+        storage.clone(),
+    )
+    .await
+    .expect("bootstrap MT-006 SurrealDB authority schema");
+    let channel = hex::encode(Sha256::digest(owner.channel_binding_token.as_bytes()));
+    let request = |action: ResourceAction, capability: &str| AuthorizationRequest {
+        session_token: owner.session_token.clone(),
+        channel_binding_hash: Some(channel.clone()),
+        capability_id: capability.to_owned(),
+        resource_kind: ResourceKind::Workspace,
+        external_resource_id: workspace_id.clone(),
+        action,
+    };
+    let create = AuthenticatedModelLaneTestOperation::authorize(
+        storage.clone(),
+        request(ResourceAction::Create, "fs.write"),
+        exact.clone(),
+    )
+    .await
+    .expect("authorize Workspace Create");
+    let update = AuthenticatedModelLaneTestOperation::authorize(
+        storage.clone(),
+        request(ResourceAction::Update, "fs.write"),
+        exact,
+    )
+    .await
+    .expect("authorize Workspace Update");
+    CloudContext {
+        scope,
+        store,
+        create,
+        update,
+        capabilities: capabilities.clone(),
+    }
+}
+
+async fn create_workspace(
+    bootstrap: &AccountBootstrapState,
+    owner: &OwnerSession,
+    slug: &str,
+) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind MT-006 workspace listener");
+    let addr = listener.local_addr().expect("workspace listener addr");
+    let app = workspaces::bootstrap_routes(bootstrap.clone());
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app)
+            .await
+            .expect("workspace route server");
+    });
+    let response = owner
+        .apply(reqwest::Client::new().post(format!("http://{addr}/workspaces")))
+        .json(&json!({ "name": format!("mt006-{slug}") }))
+        .send()
+        .await
+        .expect("POST /workspaces");
+    let status = response.status();
+    let body: serde_json::Value = response.json().await.expect("workspace JSON");
+    server.abort();
+    let _ = server.await;
+    assert_eq!(
+        status,
+        reqwest::StatusCode::CREATED,
+        "owner workspace create: {body}"
+    );
+    body["id"].as_str().expect("workspace id").to_owned()
 }
 
 pub fn exact_scope(slug: &str) -> ResourceScope {

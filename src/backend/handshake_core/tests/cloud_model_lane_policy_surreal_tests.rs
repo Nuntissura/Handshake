@@ -120,24 +120,22 @@ async fn cloud_projection_and_consent_receipts_persist_and_replay() {
     );
     let (valid_from, valid_until) = valid_window();
     let plan = harness
-        .store
-        .record_cloud_projection_plan(projection(
+        .as_create(harness.store.record_cloud_projection_plan(projection(
             "run-surreal-ok",
             "lane-surreal-ok",
             &harness.scope,
-        ))
+        )))
         .await
         .expect("persist projection in embedded SurrealDB");
     let receipt = harness
-        .store
-        .record_cloud_consent_receipt(receipt(
+        .as_create(harness.store.record_cloud_consent_receipt(receipt(
             "run-surreal-ok",
             "lane-surreal-ok",
             &plan.projection_plan_hash,
             &harness.scope,
             &valid_from,
             &valid_until,
-        ))
+        )))
         .await
         .expect("persist consent in embedded SurrealDB");
     assert!(!plan.event_ledger_event_id.is_empty());
@@ -160,35 +158,31 @@ async fn cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_e
     let harness = Harness::create("revoke").await;
     let (valid_from, valid_until) = valid_window();
     let plan = harness
-        .store
-        .record_cloud_projection_plan(projection("run-revoke", "lane-revoke", &harness.scope))
+        .as_create(harness.store.record_cloud_projection_plan(projection("run-revoke", "lane-revoke", &harness.scope)))
         .await
         .expect("persist projection");
     harness
-        .store
-        .record_cloud_consent_receipt(receipt(
+        .as_create(harness.store.record_cloud_consent_receipt(receipt(
             "run-revoke",
             "lane-revoke",
             &plan.projection_plan_hash,
             &harness.scope,
             &valid_from,
             &valid_until,
-        ))
+        )))
         .await
         .expect("persist consent");
     harness
-        .store
-        .record_lane(cloud_lane("run-revoke", "lane-revoke"))
+        .as_create(harness.store.record_lane(cloud_lane("run-revoke", "lane-revoke")))
         .await
         .expect("valid cloud lane uses embedded SurrealDB without a relational fallback");
 
     let cancelled = harness
-        .store
-        .test_commit_cloud_consent_revocation(
+        .as_update(harness.store.test_commit_cloud_consent_revocation(
             "cloud-consent-receipt://run-revoke/lane-revoke",
             "operator-action://mt006/revoke",
             "operator withdrew cloud export",
-        )
+        ))
         .await
         .expect("revoke and terminate cloud lane in embedded SurrealDB");
     assert_eq!(cancelled.len(), 1);
@@ -206,29 +200,32 @@ async fn cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_e
     );
     assert!(!replay.consent_receipts[0].approved);
     let error = harness
-        .store
-        .record_lane(cloud_lane("run-revoke", "lane-revoke"))
+        .as_create(harness.store.record_lane(cloud_lane("run-revoke", "lane-revoke")))
         .await
         .expect_err("revoked authority cannot relaunch");
     assert!(error.to_string().contains("CX-MM-007"));
 
-    let switched_scope = exact_scope("revoke-context-switch");
-    let switched_store = harness.store_for_scope(switched_scope).await;
+    let switched = harness.switched_context("revoke-context-switch").await;
+    let switched_store = &switched.store;
     let switched_replay = switched_store
         .replay_cloud_consent_authority("run-revoke")
         .await
         .expect("a context switch observes no foreign authority rows");
     assert!(switched_replay.projection_plans.is_empty());
     assert!(switched_replay.consent_receipts.is_empty());
-    let switched_revoke = switched_store
-        .test_commit_cloud_consent_revocation(
+    let switched_revoke = switched
+        .as_update(switched_store.test_commit_cloud_consent_revocation(
             "cloud-consent-receipt://run-revoke/lane-revoke",
             "operator-action://mt006/cross-scope-revoke",
             "cross-scope revocation attempt",
-        )
+        ))
         .await
         .expect_err("a switched resource scope cannot revoke another account's receipt");
-    assert!(switched_revoke.to_string().contains("CX-MM-007"));
+    assert!(
+        switched_revoke.to_string().contains("CX-MM-007"),
+        "{switched_revoke}"
+    );
+    drop(switched);
     harness.close().await;
 }
 
@@ -237,60 +234,53 @@ async fn cloud_lane_rejects_missing_expired_mismatched_revoked_and_unscoped_cons
 ) {
     let harness = Harness::create("fail-closed").await;
     let missing = harness
-        .store
-        .record_lane(cloud_lane("run-missing", "lane-missing"))
+        .as_create(harness.store.record_lane(cloud_lane("run-missing", "lane-missing")))
         .await
         .expect_err("synthetic refs cannot authorize a cloud lane");
     assert!(missing.to_string().contains("CX-MM-007"));
 
     let (expired_from, expired_until) = expired_window();
     let plan = harness
-        .store
-        .record_cloud_projection_plan(projection("run-expired", "lane-expired", &harness.scope))
+        .as_create(harness.store.record_cloud_projection_plan(projection("run-expired", "lane-expired", &harness.scope)))
         .await
         .expect("persist expired fixture projection");
     harness
-        .store
-        .record_cloud_consent_receipt(receipt(
+        .as_create(harness.store.record_cloud_consent_receipt(receipt(
             "run-expired",
             "lane-expired",
             &plan.projection_plan_hash,
             &harness.scope,
             &expired_from,
             &expired_until,
-        ))
+        )))
         .await
         .expect("expired receipt remains durable evidence");
     let expired = harness
-        .store
-        .record_lane(cloud_lane("run-expired", "lane-expired"))
+        .as_create(harness.store.record_lane(cloud_lane("run-expired", "lane-expired")))
         .await
         .expect_err("expired receipt fails closed");
     assert!(expired.to_string().contains("CX-MM-007"));
 
     let (valid_from, valid_until) = valid_window();
     let mismatch_plan = harness
-        .store
-        .record_cloud_projection_plan(projection("run-mismatch", "lane-mismatch", &harness.scope))
+        .as_create(harness.store.record_cloud_projection_plan(projection("run-mismatch", "lane-mismatch", &harness.scope)))
         .await
         .expect("persist mismatch fixture projection");
     harness
-        .store
-        .record_cloud_consent_receipt(receipt(
+        .as_create(harness.store.record_cloud_consent_receipt(receipt(
             "run-mismatch",
             "lane-mismatch",
             &mismatch_plan.projection_plan_hash,
             &harness.scope,
             &valid_from,
             &valid_until,
-        ))
+        )))
         .await
         .expect("persist mismatch fixture consent");
     let mut mismatched = cloud_lane("run-mismatch", "lane-mismatch");
     mismatched.model_id = Some("model://dexterity/byok_cloud/other".into());
     let mismatch = harness
-        .store
-        .record_lane(mismatched)
+        .as_create(harness.store.record_lane(mismatched))
         .await
         .expect_err("model mismatch fails closed");
     assert!(
@@ -299,34 +289,30 @@ async fn cloud_lane_rejects_missing_expired_mismatched_revoked_and_unscoped_cons
     );
 
     let revoke_plan = harness
-        .store
-        .record_cloud_projection_plan(projection("run-revoked", "lane-revoked", &harness.scope))
+        .as_create(harness.store.record_cloud_projection_plan(projection("run-revoked", "lane-revoked", &harness.scope)))
         .await
         .expect("persist revocation fixture projection");
     harness
-        .store
-        .record_cloud_consent_receipt(receipt(
+        .as_create(harness.store.record_cloud_consent_receipt(receipt(
             "run-revoked",
             "lane-revoked",
             &revoke_plan.projection_plan_hash,
             &harness.scope,
             &valid_from,
             &valid_until,
-        ))
+        )))
         .await
         .expect("persist revocation fixture consent");
     harness
-        .store
-        .test_commit_cloud_consent_revocation(
+        .as_update(harness.store.test_commit_cloud_consent_revocation(
             "cloud-consent-receipt://run-revoked/lane-revoked",
             "operator-action://mt006/fail-closed-revoke",
             "revoked before launch",
-        )
+        ))
         .await
         .expect("revoke before cloud launch");
     let revoked = harness
-        .store
-        .record_lane(cloud_lane("run-revoked", "lane-revoked"))
+        .as_create(harness.store.record_lane(cloud_lane("run-revoked", "lane-revoked")))
         .await
         .expect_err("revoked receipt fails closed");
     assert!(revoked.to_string().contains("CX-MM-007"));
@@ -347,7 +333,15 @@ async fn cloud_lane_rejects_missing_expired_mismatched_revoked_and_unscoped_cons
         .await
         .expect_err("unscoped cloud authority fails before opening storage or calling a provider");
     assert!(matches!(&unscoped, ModelLaneError::AuthorityDenied(_)));
-    assert!(unscoped.to_string().contains("CX-MM-007"));
+    // Master Spec 4.3.9 binds CX-MM-007 to a cloud lane launched without a valid
+    // ProjectionPlan/ConsentReceipt; this is the earlier write-scope denial of the
+    // ProjectionPlan record itself, so it carries the exact-scope authority reason.
+    assert!(
+        unscoped.to_string().contains(
+            "requires exact owner, Principal, authenticated session, AccessSpace, and workspace authority"
+        ),
+        "{unscoped}"
+    );
     harness.close().await;
 }
 
@@ -374,7 +368,9 @@ async fn cloud_http_launch_enforces_cross_account_and_delegated_audience_scope()
         ModelCatalog::empty(),
         Arc::new(NoEgressRecorder),
     ));
-    let state = OperatorChatState::production().with_launch_service(service);
+    let state = OperatorChatState::production()
+        .with_launch_service(service)
+        .with_account_bootstrap(harness.bootstrap.clone());
     let (base, server) = start_scoped_server(state, exact).await;
 
     let (valid_from, valid_until) = valid_window();
@@ -428,10 +424,11 @@ async fn cloud_http_launch_enforces_cross_account_and_delegated_audience_scope()
     assert!(empty.projection_plans.is_empty());
     assert!(empty.consent_receipts.is_empty());
 
-    let matching_scope = client
-        .post(format!(
+    let matching_scope = harness
+        .account
+        .apply(client.post(format!(
             "{base}/operator-chat/cloud/single-run/grant-launch"
-        ))
+        )))
         .json(&request)
         .send()
         .await
