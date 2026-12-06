@@ -1215,12 +1215,19 @@ fn operator_chat_live_argus_docked_and_detached_launch_transcript() {
         );
     }
 
-    let worktree = std::fs::canonicalize(
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.."),
-    )
-    .expect("resolve the production Handshake worktree")
-    .to_string_lossy()
-    .into_owned();
+    let worktree = std::env::var_os("HANDSHAKE_REPO_ROOT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.."));
+    assert!(
+        worktree.is_absolute() && worktree.is_dir(),
+        "set HANDSHAKE_REPO_ROOT to the absolute path of the production proof worktree: {}",
+        worktree.display()
+    );
+    let worktree = worktree
+        .canonicalize()
+        .expect("resolve the production Handshake worktree")
+        .to_string_lossy()
+        .into_owned();
     let worktree_node = require_node(&root, WORKTREE_SELECTION_AUTHOR_ID);
     assert!(
         node_supports(worktree_node, "SetValue"),

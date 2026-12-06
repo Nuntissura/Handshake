@@ -1446,7 +1446,15 @@ impl LiveApp {
         std::fs::create_dir_all(&tmp).expect("create isolated LOCALAPPDATA");
         let binding_path = tmp.join("handshake").join("swarm_mcp_binding.json");
 
-        let mut command = Command::new(env!("CARGO_BIN_EXE_handshake-native"));
+        let native_exe = std::env::var_os("HANDSHAKE_NATIVE_EXE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_handshake-native")));
+        assert!(
+            native_exe.is_absolute() && native_exe.is_file(),
+            "set HANDSHAKE_NATIVE_EXE to the absolute path of the admitted handshake-native executable: {}",
+            native_exe.display()
+        );
+        let mut command = Command::new(native_exe);
         command
             .env("LOCALAPPDATA", &tmp)
             .env("HANDSHAKE_DIAGNOSTICS_DIR", &diagnostics_dir)
