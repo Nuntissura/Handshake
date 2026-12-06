@@ -2623,7 +2623,7 @@
   },
   "lifecycle": {
     "status": "BLOCKED",
-    "blocked_on": "union-01 on dbd797b3 recorded (r172_union01_dbd797b3_20261206). Open: R172-25 product failure ScopeDenied(LifecycleUnknown) under diagnosis; coding batch for rebuilt R172-24/25/26 + LF fix; rebuild and union-02 with a longer per-test limit for the 6 timeouts and 5 CRLF cases; independent WP Validator verdict.",
+    "blocked_on": "union-02 on e797072a recorded (r172_union02_e797072a_20261206): Row8, R172-16/17/18/21-row2/26 pass. Open: R172-19 G02, R172-20, R172-24, R172-25 (specialist diagnoses running); then one batched fix, build, union-03; independent WP Validator verdict.",
     "depends_on": [],
     "blocks": [],
     "active": true,
@@ -2631,7 +2631,7 @@
     "claimed_by": "KERNEL_BUILDER_PHASE02_IMPORT_OWNER",
     "claimed_at_utc": "2026-10-10T05:29:10.632262+00:00",
     "completed_by": null,
-    "next_actor": "Host lead: land LifecycleUnknown fix + rebuilt R172-24/25/26 in one batch, one -j 6 build in r07\\t, union-02 (independent WP Validator)."
+    "next_actor": "Host lead: batched fixes from r07 diag-* diagnoses, one -j 6 build in r07\\t, union-03 limited to failing items plus regression guards."
   },
   "scope": {
     "summary": "Reconcile WP1-owned core import paths",
@@ -30411,5 +30411,241 @@
       },
       "line_endings": ".gitattributes eol=lf for the include_str!-hashed files"
     }
+  },
+  "r172_union02_e797072a_20261206": {
+    "round": "MT-172/r07/union-02",
+    "candidate": "e797072a92c764c2b2990ef09f0415619b296750",
+    "product_commits": {
+      "b2089753": ".gitattributes eol=lf for include_str!-hashed files",
+      "b73b69ca": "R172-26 SC-5 guard",
+      "b9465312": "R172-25 wrong-purpose companion",
+      "f711b9e1": "cloud test harness lifecycle (out-of-scope test change under waiver WP012-MT172-OUTSCOPE-TEST-WAIVER-20261127)",
+      "e797072a": "R172-24 scoped-revoke negative test"
+    },
+    "results_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/union-02/results.json",
+    "results_sha256": "cc5ec066e21fbcef3f8598cbb569772ac108b2e34f08e2a43d65ed607be3a73a",
+    "build_log_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/build-tests-03.log",
+    "started_at": "2026-12-06T11:52:39.864375+00:00",
+    "completed_at": "2026-12-06T13:49:26.809851+00:00",
+    "tree_clean": true,
+    "classification_by": "WP_VALIDATOR (independent)",
+    "counts": {
+      "cases": 80,
+      "pass": 69,
+      "fail": 11,
+      "timeout": 0
+    },
+    "per_test_limit_s": 900,
+    "env_profile": {
+      "RUST_MIN_STACK": "33554432",
+      "HANDSHAKE_ARTIFACTS_ROOT": "D:\\Projects\\LLM projects\\Handshake\\Handshake Worktrees\\Handshake_Artifacts",
+      "HANDSHAKE_SURREAL_TEST_STORE_ROOT": "<case>/store",
+      "HANDSHAKE_DATA_DIR": "<case>/data",
+      "TMP/TEMP": "<case>/tmp",
+      "HANDSHAKE_TEST_SURREAL_SYNC": "never (lib group only)"
+    },
+    "missing_selectors": [],
+    "items": [
+      {
+        "item": "Row8",
+        "cases": 1,
+        "pass": 1,
+        "result": "pass",
+        "selector": "storage::surreal::resource_authority::producer_authority_tests::member_redemption_permit_preserves_four_nested_objects"
+      },
+      {
+        "item": "R172-16 core",
+        "cases": 31,
+        "pass": 31,
+        "result": "pass",
+        "binary": "handshake_core (lib)",
+        "note": "the 5 union-01 CRLF include_str! cases pass after b2089753 (.gitattributes eol=lf)"
+      },
+      {
+        "item": "R172-16 crash safety",
+        "cases": 12,
+        "pass": 12,
+        "result": "pass",
+        "binary": "surreal_test_store_crash_safety_tests"
+      },
+      {
+        "item": "R172-17",
+        "cases": 15,
+        "pass": 15,
+        "result": "pass",
+        "binary": "worktree_vm_registry_surreal_tests"
+      },
+      {
+        "item": "R172-18",
+        "cases": 7,
+        "pass": 7,
+        "result": "pass",
+        "binary": "user_manual_knowledge_surreal_tests"
+      },
+      {
+        "item": "R172-21 row2",
+        "cases": 1,
+        "pass": 1,
+        "result": "pass",
+        "binary": "operator_chat_capture_tests",
+        "selector": "r172_21_row_2_job_admission_persists_canonical_creation_basis"
+      },
+      {
+        "item": "R172-26",
+        "cases": 2,
+        "pass": 2,
+        "result": "pass",
+        "binary": "handshake_core (lib)",
+        "selectors": [
+          "storage::surreal::schema::schema_writer_field_guard_tests::guard_rules_flag_each_undefined_field_write_shape",
+          "storage::surreal::schema::schema_writer_field_guard_tests::database_writers_only_write_fields_the_composed_schema_defines"
+        ],
+        "checked_statement_count": "not printed by the test (no count line in stdout/stderr)"
+      },
+      {
+        "item": "R172-19 G02",
+        "cases": 1,
+        "pass": 0,
+        "fail": 1,
+        "result": "failed",
+        "failure_class": "product (CX-VAL-006)",
+        "failed": [
+          {
+            "selector": "model_lane_navigation_surreal_tests::navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+            "case": "nav/1",
+            "evidence": "tests\\model_lane_navigation_surreal_tests.rs:360:34 'actual authenticated CRDT producer chain: Surreal(Database(... fn::wp012_context_coordination_envelope() ... `$kind`: Expected `string` but found `NONE`))' after 294 s; fn::wp012_context_coordination_envelope `$kind` NONE: caller fn::wp012_context_coordination_candidate passes outer-scope $subject_kind/$subject_id (src/storage/surreal/model_lane_schema.surql:268); union-01 was TIMEOUT at 300 s"
+          }
+        ],
+        "cause": "fn::wp012_context_coordination_envelope called with $kind NONE (expected string)",
+        "diagnosis_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/diag-envelope-01"
+      },
+      {
+        "item": "R172-20",
+        "cases": 1,
+        "pass": 0,
+        "fail": 1,
+        "result": "failed",
+        "failure_class": "product (CX-VAL-006)",
+        "failed": [
+          {
+            "selector": "knowledge_crdt_lease_recovery_tests::mounted_crdt_push_is_removed_when_owner_deletes_workspace",
+            "case": "crdt/1",
+            "evidence": "stderr: \"thread 'mounted_crdt_push_is_removed_when_owner_deletes_workspace' has overflowed its stack\" after 279.6 s with RUST_MIN_STACK=33554432 (host profile); exit 127; union-01 was TIMEOUT at 300 s"
+          }
+        ],
+        "cause": "stack overflow at RUST_MIN_STACK=32 MiB after 279.6 s (union-01: timeout at 300 s)",
+        "diagnosis_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/diag-stack-01"
+      },
+      {
+        "item": "R172-24",
+        "cases": 3,
+        "pass": 0,
+        "fail": 3,
+        "result": "failed",
+        "failure_class": "product (CX-VAL-006)",
+        "failed": [
+          {
+            "selector": "model_lane_launch_surreal_tests::model_lane_scoped_revoke_without_workspace_update_authority_is_denied_without_writes",
+            "case": "launch/1",
+            "evidence": "tests\\model_lane_launch_surreal_tests.rs:2202:10 'record MT-003 cloud ProjectionPlan authority: Surreal(Database(... Incorrect arguments for function fn::wp012_context_coordination_envelope(). Failed to coerce argument `$kind`: Expected `string` but found `NONE`))'; fn::wp012_context_coordination_envelope `$kind` NONE: caller fn::wp012_context_coordination_candidate passes outer-scope $subject_kind/$subject_id (src/storage/surreal/model_lane_schema.surql:268)"
+          },
+          {
+            "selector": "operator_chat_route_tests::operator_chat_single_run_cloud_routes_are_shipped_rust_handlers",
+            "case": "route/1",
+            "evidence": "tests\\operator_chat_route_tests.rs:316:5 assertion left==right failed: 'registered Rust revoke handler fails closed when coordinator is unwired' left: 403 right: 503"
+          },
+          {
+            "selector": "cloud_model_lane_policy_surreal_tests::cloud_http_launch_enforces_cross_account_and_delegated_audience_scope",
+            "case": "cloud/1",
+            "evidence": "tests\\cloud_model_lane_policy_surreal_tests.rs:440:5 'assertion failed: calls.load(Ordering::SeqCst) > 0' - matching-scope grant-launch returned 500 (line 439 passed) without reaching the no-egress provider factory"
+          }
+        ],
+        "cause": "new scoped-revoke negative test: envelope $kind NONE in setup; route test 403 vs expected 503 for unwired coordinator; cloud_http grant-launch 500 before provider call",
+        "diagnosis_refs": [
+          "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/diag-envelope-01",
+          "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/diag-companion-route-01"
+        ]
+      },
+      {
+        "item": "R172-25",
+        "cases": 4,
+        "pass": 0,
+        "fail": 4,
+        "result": "failed",
+        "failure_class": "product (CX-VAL-006)",
+        "failed": [
+          {
+            "selector": "swarm_orchestration::model_lane::revocation_purpose_tests::cloud_consent_revocation_requires_its_own_purpose_in_same_workspace_update",
+            "case": "lib/35",
+            "evidence": "deterministic (3/3 incl. rerun/lib35-1, lib35-2). panicked at src\\swarm_orchestration\\model_lane.rs:18868:10: 'create the owned Workspace with its creator grant: Storage(TransactionSettlementPending {..})'; preceded by 'HSK_FIRST_OWNER_WORKSPACE_CLAIM_QUERY stage=response statement=7 kind=thrown' (FIRST_OWNER_WORKSPACE_CREATE, src/storage/surreal/workspaces.rs:1497; 0-based statement 7 = fr_grant CREATE THROW 'HSK-403-PROTECTED-RESOURCE'). Fixture setup fails before the R172-25 assertion is reached."
+          },
+          {
+            "selector": "model_lane_launch_surreal_tests::model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch",
+            "case": "launch/2",
+            "evidence": "stderr: \"thread 'model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch' has overflowed its stack\" after 310.2 s with RUST_MIN_STACK=33554432; exit 127; union-01 was TIMEOUT at 300 s"
+          },
+          {
+            "selector": "cloud_model_lane_policy_surreal_tests::cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_eventledger_evidence",
+            "case": "cloud/4",
+            "evidence": "tests\\cloud_model_lane_policy_surreal_tests.rs:166:10 'persist projection: Surreal(TransactionAuthorityRequired)' (union-01: ScopeDenied(LifecycleUnknown); harness change f711b9e1 moved the failure, did not fix it)"
+          },
+          {
+            "selector": "model_lane_cloud_consent_scope_surreal_tests::two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority",
+            "case": "scope/1",
+            "evidence": "tests\\model_lane_cloud_consent_scope_surreal_tests.rs:15:10 'owner A persists projection: Surreal(TransactionAuthorityRequired)' (union-01: ScopeDenied(LifecycleUnknown))"
+          }
+        ],
+        "cause": "companion setup TransactionSettlementPending from first-owner Workspace create (3/3 incl. 2 reruns); live launch stack overflow at 32 MiB; cloud revocation + scope cases now TransactionAuthorityRequired (union-01: ScopeDenied(LifecycleUnknown)) - harness fix f711b9e1 moved the failure; second failure on the same item -> specialist review",
+        "reruns": [
+          {
+            "case": "lib/35",
+            "path": "D:\\Projects\\LLM projects\\Handshake\\Handshake Worktrees\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r07\\union-02\\rerun\\lib35-1",
+            "exit": 101,
+            "outcome": "fail, identical panic (model_lane.rs:18868:10, claim statement 7 thrown)"
+          },
+          {
+            "case": "lib/35",
+            "path": "D:\\Projects\\LLM projects\\Handshake\\Handshake Worktrees\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r07\\union-02\\rerun\\lib35-2",
+            "exit": 101,
+            "outcome": "fail, identical panic (model_lane.rs:18868:10, claim statement 7 thrown)"
+          }
+        ],
+        "diagnosis_refs": [
+          "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/diag-companion-route-01",
+          "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/diag-stack-01",
+          "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/diag-cloudharness-02"
+        ]
+      },
+      {
+        "item": "other cloud regression tests",
+        "cases": 2,
+        "pass": 0,
+        "fail": 2,
+        "result": "failed",
+        "failure_class": "product (CX-VAL-006)",
+        "failed": [
+          {
+            "selector": "cloud_model_lane_policy_surreal_tests::cloud_lane_rejects_missing_expired_mismatched_revoked_and_unscoped_consent_before_provider_call",
+            "case": "cloud/2",
+            "evidence": "tests\\cloud_model_lane_policy_surreal_tests.rs:244:5 'assertion failed: missing.to_string().contains(\"CX-MM-007\")' (record_lane of synthetic-ref cloud lane errs with a different error)"
+          },
+          {
+            "selector": "cloud_model_lane_policy_surreal_tests::cloud_projection_and_consent_receipts_persist_and_replay",
+            "case": "cloud/3",
+            "evidence": "tests\\cloud_model_lane_policy_surreal_tests.rs:130:10 'persist projection in embedded SurrealDB: Surreal(TransactionAuthorityRequired)'"
+          }
+        ],
+        "binary": "cloud_model_lane_policy_surreal_tests",
+        "cause": "TransactionAuthorityRequired on persist projection; CX-MM-007 assertion (record_lane of synthetic-ref cloud lane returns a different error)",
+        "diagnosis_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/diag-cloudharness-02"
+      }
+    ],
+    "specialist_diagnoses_dispatched": [
+      "r07/diag-envelope-01",
+      "r07/diag-cloudharness-02",
+      "r07/diag-companion-route-01",
+      "r07/diag-stack-01"
+    ],
+    "mt_status": "MT-172 not PASS: R172-19 G02, R172-20, R172-24 and R172-25 product failures open (11 cases, all product per CX-VAL-006); next: one batched fix from the r07 diag-* diagnoses, one build, union-03 on failing items plus regression guards; independent WP Validator verdict."
   }
 }
