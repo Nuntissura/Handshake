@@ -1611,6 +1611,10 @@ THEN {
         "DEFINE FIELD OVERWRITE authority_purpose ON model_lane_context_coordination ",
         Inverse::Previous("DEFINE FIELD OVERWRITE authority_purpose ON model_lane_context_coordination TYPE 'consume' | 'recovery_execute' | 'artifact_binding' | 'handoff' | 'guarded_message' | 'document_claim' | 'workspace_claim' | 'index_run_claim' | 'lease_renew' | 'lease_release' | 'lease_expiry' | 'crdt_update' | 'crdt_snapshot' | 'proposal_record' | 'proposal_decide' | 'proposal_apply' | 'cloud_projection_plan' | 'cloud_consent_receipt' | 'cloud_run' | 'cloud_lane' | 'cloud_consent_denial' | 'recovery_checkpoint_record';"),
     ),
+    (
+        "DEFINE FIELD OVERWRITE admitted_at ON model_lane_context_coordination ",
+        Inverse::Previous("DEFINE FIELD OVERWRITE admitted_at ON model_lane_context_coordination TYPE datetime\n    VALUE IF $before = NONE OR (($before.state = 'released' OR $before.deadline <= time::now()) AND $this.state = 'held') {\n        time::now()\n    } ELSE { $before.admitted_at };"),
+    ),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_cloud_revocation_cleanup_witness(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_cloud_revocation_cleanup_event(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_cloud_revocation_cleanup_transition(", Inverse::Added),

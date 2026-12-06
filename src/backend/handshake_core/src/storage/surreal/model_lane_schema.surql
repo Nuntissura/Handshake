@@ -314,9 +314,7 @@ DEFINE FIELD OVERWRITE revision ON model_lane_context_coordination TYPE int ASSE
 DEFINE FIELD OVERWRITE token_hash ON model_lane_context_coordination TYPE string ASSERT string::len($value) = 64 PERMISSIONS FOR select NONE;
 DEFINE FIELD OVERWRITE token_proof ON model_lane_context_coordination TYPE option<string> PERMISSIONS FOR select NONE;
 DEFINE FIELD OVERWRITE admitted_at ON model_lane_context_coordination TYPE datetime
-    VALUE IF $before = NONE OR (($before.state = 'released' OR $before.deadline <= time::now()) AND $this.state = 'held') {
-        time::now()
-    } ELSE { $before.admitted_at };
+    VALUE IF $before = NONE OR $value != $before { time::now() } ELSE { $before };
 DEFINE FIELD OVERWRITE validated_admission_at ON model_lane_context_coordination TYPE option<datetime>
     VALUE IF $before = NONE OR $this.generation != $before.generation { NONE }
         ELSE IF $before.validated_admission_at = NONE AND $value != NONE { time::now() }
