@@ -6,7 +6,7 @@ use surrealdb::types::SurrealValue;
 
 const SCHEMA: &str = include_str!("cloud_model_lane_schema.surql");
 pub(super) const SCHEMA_STATE: &str = "\
-DEFINE TABLE OVERWRITE model_lane_cloud_schema_state SCHEMAFULL PERMISSIONS FOR select WHERE record::id($this.id) = 'primary' AND schema_version = 'mt006-cloud-authority-v1' AND schema_revision = 1 AND apply_state = 'complete' AND fn::wp012_cloud_schema_access() FOR create, update, delete NONE;\
+DEFINE TABLE OVERWRITE model_lane_cloud_schema_state SCHEMAFULL PERMISSIONS FOR select WHERE record::id($this.id) = 'primary' AND schema_version = 'mt006-cloud-authority-v1' AND schema_revision = 1 AND apply_state = 'complete' AND fn::wp012_cloud_schema_access($wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) FOR create, update, delete NONE;\
 DEFINE FIELD IF NOT EXISTS schema_version ON model_lane_cloud_schema_state TYPE string;\
 DEFINE FIELD IF NOT EXISTS schema_revision ON model_lane_cloud_schema_state TYPE int;\
 DEFINE FIELD IF NOT EXISTS apply_state ON model_lane_cloud_schema_state TYPE string;";

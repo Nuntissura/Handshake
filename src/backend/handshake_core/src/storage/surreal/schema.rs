@@ -3171,7 +3171,6 @@ const PRE_ARGUS_CURRENT_BASE_HEADERS: &[&str] = &[
     "DEFINE FIELD OVERWRITE created_at ON TABLE blocks",
     "DEFINE FIELD OVERWRITE updated_at ON TABLE blocks",
     "DEFINE TABLE OVERWRITE kernel_event_ledger ",
-    "DEFINE TABLE OVERWRITE kernel_process_lifecycle ",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_membership(",
     "DEFINE TABLE OVERWRITE fems_memory_packs ",
     "DEFINE FIELD OVERWRITE pack ON TABLE fems_memory_packs",
@@ -3235,12 +3234,7 @@ const PRE_ARGUS_CURRENT_BASE_HEADERS: &[&str] = &[
 ];
 const PRE_ARGUS_CURRENT_MODEL_LANE_HEADERS: &[&str] = &[
     "DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_envelope(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_original_operation(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_canonical_record_identity(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_match(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_message_lane_input(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_source_input(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_source_input_access(",
     "DEFINE FIELD OVERWRITE navigation_source_input.failstate_code ON model_lane_authority",
     "DEFINE FIELD OVERWRITE navigation_source_input.error_code ON model_lane_authority",
     "DEFINE FIELD OVERWRITE navigation_source_input.mt_status_id ON model_lane_authority",
@@ -3259,36 +3253,14 @@ const PRE_ARGUS_CURRENT_MODEL_LANE_HEADERS: &[&str] = &[
     "DEFINE FIELD OVERWRITE navigation_source_input.artifact.content_hash ON model_lane_authority",
     "DEFINE FIELD OVERWRITE navigation_source_input.artifact.payload_json ON model_lane_authority",
     "DEFINE FIELD OVERWRITE navigation_source_input.artifact.source_event_seq ON model_lane_authority",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_runs(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_metadata_access(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_metadata(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_block_metadata_access(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_document_metadata_access(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_document_links(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_artifact_metadata_access(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_artifact_metadata(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_artifact_publications(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_raw_access(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_packs(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_consulted_grant(",
-    "DEFINE FIELD OVERWRITE grant_version ON TABLE resource_grants",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_record_identity(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_consumption_identity(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_read_authority(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_source_identity(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_read_authority_snapshot(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_consumption_authority(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_target_capture(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_consume(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_creation_read_snapshots(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_create(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_ledger_create(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_access(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_identity(",
-    "DEFINE TABLE OVERWRITE model_lane_recovery_order ",
     "DEFINE EVENT OVERWRITE model_lane_recovery_order_fence ON TABLE model_lane_recovery_order",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_dependency_access(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_lease_access(",
 ];
 const PRE_ARGUS_CURRENT_PALMISTRY_HEADERS: &[&str] = &[
     "DEFINE TABLE OVERWRITE palmistry_durable_verifier ",
@@ -3427,7 +3399,7 @@ fn pre_argus_current_upgrade_statements(production: bool) -> String {
         }
         for (start, end) in spans { result.push_str(&source[start..end]); result.push('\n'); count += 1; }
     }
-    assert_eq!(count, if production { 236 } else { 89 });
+    assert_eq!(count, if production { 208 } else { 88 });
     for continuation in [
         member_enrollment_upgrade_statements(),
         revision166::upgrade_statements(production),
@@ -4833,9 +4805,12 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // Round 3 re-pin: the matching recipient reads its issuer workspace external id, administration
 // lifetime and issuer principal key (previous value
 // 242879f6c2fcab0f078e5100fc9ab3e2c1373c74ba2420e06be77a3a7c2b5b6f, commit d40193b9).
+// DX-172-FN-ISOLATED-VARS-01 re-pin: functions take formerly ambient bindings as explicit `any`
+// parameters (previous value b2aa50a71f9c2f35721e6ff265e5d6c831f67ae16db8c83f57f36040787b44a9,
+// commit 963220e5); sha256 of the LF schema.surql bytes.
 // DECLARATIVE_SCHEMA_CATALOG_SHA256 is unchanged (no definition added, removed or renamed).
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "b2aa50a71f9c2f35721e6ff265e5d6c831f67ae16db8c83f57f36040787b44a9";
+    "2f703af0839a009c4db74c95d61b9abcc8f68426916989df3307ceabf4b999bc";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -9733,9 +9708,11 @@ async fn upgrade_pre_member_enrollment(
     let generated = if production { production_generated_sha256() } else { GENERATED_SURREALQL_SHA256.to_owned() };
     // DX-172-ROW8-BEFORE-AFTER-PERMS-01: pre-member stores do not replay the PRE_ARGUS shared
     // cohort, so re-emit the changed canonical live-session guard here.
+    // DX-172-FN-ISOLATED-VARS-01: likewise re-emit the shared and model-registry declarations
+    // whose function calls now pass the formerly ambient bindings explicitly.
     let schema_delta = revision168::append_upgrade_statements(format!(
-        "{}\n{}{}\n", member_enrollment_upgrade_statements(), routing_receipt_upgrade_statements(),
-        schema_function_definition("mt109_live_session"),
+        "{}\n{}{}\n{}", member_enrollment_upgrade_statements(), routing_receipt_upgrade_statements(),
+        schema_function_definition("mt109_live_session"), revision171::pre_member_reemission(production),
     ));
     let upgrade = format!(r#"
 BEGIN TRANSACTION;
@@ -13731,7 +13708,7 @@ mod tests {
             SCHEMA[start..end].starts_with(r###"DEFINE EVENT OVERWRITE engine_profile_session_origin_guard ON TABLE model_sessions
     WHEN $event IN ['CREATE', 'UPDATE'] AND ($after.engine_profile_binding != NONE OR $before.engine_profile_binding != NONE) THEN {
         IF ($event = 'CREATE' AND $after.state != 'CREATED')
-            OR $after.job_id != NONE OR !fn::wp012_engine_profile_session($after, true)
+            OR $after.job_id != NONE OR !fn::wp012_engine_profile_session($after, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
             OR ($event = 'UPDATE' AND ($before.engine_profile_binding != $after.engine_profile_binding
                 OR $before.model_id != $after.model_id OR $before.backend != $after.backend
                 OR $before.wp_id != $after.wp_id OR $before.mt_id != $after.mt_id
@@ -13745,12 +13722,12 @@ mod tests {
             (("kernel_event_ledger", "payload"), (r###"DEFINE FIELD OVERWRITE payload ON TABLE kernel_event_ledger TYPE object FLEXIBLE PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_recovery_head_only != true);"###, r###"DEFINE FIELD OVERWRITE payload.* ON TABLE kernel_event_ledger TYPE any PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_recovery_head_only != true);"###)),
             (("blocks", "derived_content"), (r###"DEFINE FIELD OVERWRITE derived_content ON TABLE blocks TYPE object FLEXIBLE DEFAULT {} PERMISSIONS FOR select NONE;"###, r###"DEFINE FIELD OVERWRITE derived_content.* ON TABLE blocks TYPE any PERMISSIONS FOR select NONE;"###)),
             (("fems_memory_packs", "pack"), (r###"DEFINE FIELD OVERWRITE pack ON TABLE fems_memory_packs TYPE object FLEXIBLE
-    PERMISSIONS FOR select WHERE $wp012_original_purpose != 'navigation_read' OR fn::wp012_model_lane_navigation_memory_raw_access($this, { owner_account_id: record::id($auth.account_id), actor_principal_id: record::id($auth.principal_id), authenticated_session_id: record::id($auth.id), access_space_id: record::id($auth.access_space_id), workspace_id: $wp012_original_workspace }, $navigation_selection);"###, r###"DEFINE FIELD OVERWRITE pack.* ON TABLE fems_memory_packs TYPE any
-    PERMISSIONS FOR select WHERE $wp012_original_purpose != 'navigation_read' OR fn::wp012_model_lane_navigation_memory_raw_access($this, { owner_account_id: record::id($auth.account_id), actor_principal_id: record::id($auth.principal_id), authenticated_session_id: record::id($auth.id), access_space_id: record::id($auth.access_space_id), workspace_id: $wp012_original_workspace }, $navigation_selection);"###)),
+    PERMISSIONS FOR select WHERE $wp012_original_purpose != 'navigation_read' OR fn::wp012_model_lane_navigation_memory_raw_access($this, { owner_account_id: record::id($auth.account_id), actor_principal_id: record::id($auth.principal_id), authenticated_session_id: record::id($auth.id), access_space_id: record::id($auth.access_space_id), workspace_id: $wp012_original_workspace }, $navigation_selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);"###, r###"DEFINE FIELD OVERWRITE pack.* ON TABLE fems_memory_packs TYPE any
+    PERMISSIONS FOR select WHERE $wp012_original_purpose != 'navigation_read' OR fn::wp012_model_lane_navigation_memory_raw_access($this, { owner_account_id: record::id($auth.account_id), actor_principal_id: record::id($auth.principal_id), authenticated_session_id: record::id($auth.id), access_space_id: record::id($auth.access_space_id), workspace_id: $wp012_original_workspace }, $navigation_selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);"###)),
             (("fems_memory_packs", "navigation_memory_source_membership"), (r###"DEFINE FIELD OVERWRITE navigation_memory_source_membership ON TABLE fems_memory_packs TYPE array<object> FLEXIBLE
     VALUE fn::wp012_model_lane_navigation_memory_membership($this.pack)
     ASSERT $value = fn::wp012_model_lane_navigation_memory_membership($this.pack)
-    PERMISSIONS FOR select WHERE fn::wp012_model_lane_navigation_memory_metadata_access($this);"###, r###"DEFINE FIELD OVERWRITE navigation_memory_source_membership.*.* ON TABLE fems_memory_packs TYPE any PERMISSIONS FOR select WHERE fn::wp012_model_lane_navigation_memory_metadata_access($this);"###)),
+    PERMISSIONS FOR select WHERE fn::wp012_model_lane_navigation_memory_metadata_access($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);"###, r###"DEFINE FIELD OVERWRITE navigation_memory_source_membership.*.* ON TABLE fems_memory_packs TYPE any PERMISSIONS FOR select WHERE fn::wp012_model_lane_navigation_memory_metadata_access($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);"###)),
         ]);
         let mut seen_producer_bound_roots = BTreeSet::new();
         let mut seen_guarded_roots = BTreeSet::new();
@@ -14798,7 +14775,7 @@ mod tests {
             .filter(|(identity, statement)| former.get(identity) != Some(statement))
             .map(|(identity, statement)| (identity, (statement, 0)))
             .collect();
-        assert_eq!(changed.len(), if production { 126 } else { 60 });
+        assert_eq!(changed.len(), if production { 262 } else { 87 });
         for fragment in fragments {
             for declaration in schema_declaration_occurrences(fragment).into_iter()
                 .filter(|declaration| declaration.overwrite)
@@ -14983,8 +14960,8 @@ mod tests {
                 Some(historical) if historical.starts_with(MODEL_SESSIONS) => {
                     assert!(declarations.next().is_none());
                     assert!(resolved_tables.insert(MODEL_SESSIONS));
-                    let profile_read = " OR fn::wp012_engine_profile_session($this, false)";
-                    let profile_write = " OR fn::wp012_engine_profile_session($this, true)";
+                    let profile_read = " OR fn::wp012_engine_profile_session($this, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)";
+                    let profile_write = " OR fn::wp012_engine_profile_session($this, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)";
                     assert_eq!(model_sessions.matches(profile_read).count(), 1);
                     assert_eq!(model_sessions.matches(profile_write).count(), 1);
                     assert_eq!(

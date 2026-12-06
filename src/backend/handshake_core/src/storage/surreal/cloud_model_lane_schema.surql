@@ -1,14 +1,14 @@
-DEFINE FUNCTION OVERWRITE fn::wp012_cloud_schema_access() {
+DEFINE FUNCTION OVERWRITE fn::wp012_cloud_schema_access($wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any) {
     LET $scope = { owner_account_id: record::id($auth.account_id), actor_principal_id: record::id($auth.principal_id), authenticated_session_id: record::id($auth.id), access_space_id: record::id($auth.access_space_id), workspace_id: $wp012_original_workspace };
-    RETURN fn::wp012_model_lane_original_operation($scope)
+    RETURN fn::wp012_model_lane_original_operation($scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
         AND (($wp012_original_action = 'read' AND $wp012_original_purpose = 'source_read')
             OR ($wp012_original_action = 'create' AND $wp012_original_purpose IN ['cloud_projection_plan', 'cloud_consent_receipt', 'cloud_run', 'cloud_lane', 'cloud_consent_denial'])
             OR ($wp012_original_subject_kind = 'workspace' AND $wp012_original_action = 'update' AND $wp012_original_purpose = 'cloud_consent_revocation'));
 };
 
-DEFINE FUNCTION OVERWRITE fn::wp012_cloud_source_access($row: object) {
+DEFINE FUNCTION OVERWRITE fn::wp012_cloud_source_access($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any) {
     IF $row.kind NOT IN ['projection_plan', 'consent_receipt', 'cloud_run', 'cloud_lane', 'consent_denial', 'consent_revocation', 'lane_terminal']
-        OR !fn::wp012_model_lane_original_operation($row) { RETURN false; };
+        OR !fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) { RETURN false; };
     LET $revocation = $row.kind IN ['consent_revocation', 'lane_terminal'];
     RETURN ($wp012_original_action = 'read' AND $wp012_original_purpose = 'source_read')
         OR (!$revocation AND $wp012_original_action = 'create' AND $wp012_original_purpose IN ['cloud_projection_plan', 'cloud_consent_receipt', 'cloud_run', 'cloud_lane', 'cloud_consent_denial'])
@@ -16,17 +16,17 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_source_access($row: object) {
         OR ($row.kind IN ['projection_plan', 'consent_receipt', 'cloud_lane', 'consent_revocation', 'lane_terminal']
             AND $wp012_original_subject_kind = 'workspace' AND $wp012_original_action = 'update' AND $wp012_original_purpose = 'cloud_consent_revocation');
 };
-DEFINE FUNCTION OVERWRITE fn::wp012_cloud_receipt_create($row: object) {
+DEFINE FUNCTION OVERWRITE fn::wp012_cloud_receipt_create($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any) {
     LET $scoped = object::extend($row, { kind: $row.aggregate_kind });
     LET $revocation = $row.aggregate_kind IN ['consent_revocation', 'lane_terminal'];
-    IF !fn::wp012_cloud_source_access($scoped)
+    IF !fn::wp012_cloud_source_access($scoped, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
         OR (!$revocation AND $wp012_original_action != 'create')
         OR ($revocation AND ($wp012_original_action != 'update' OR $wp012_original_purpose != 'cloud_consent_revocation'))
         OR ($row.aggregate_kind = 'consent_denial' AND $wp012_original_purpose != 'cloud_consent_denial')
         OR ($row.aggregate_kind = 'projection_plan' AND $wp012_original_purpose != 'cloud_projection_plan')
         OR ($row.aggregate_kind = 'consent_receipt' AND $wp012_original_purpose != 'cloud_consent_receipt')
         OR ($row.aggregate_kind IN ['cloud_run', 'cloud_lane'] AND $row.aggregate_kind != $wp012_original_purpose)
-        OR !fn::wp012_context_coordination_fence($row, 'workspace', $row.workspace_id)
+        OR !fn::wp012_context_coordination_fence($row, 'workspace', $row.workspace_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)
         OR $row.authority_resource_id != type::record('protected_resources', $wp012_original_resource)
         OR $row.authority_grant_id != type::record('resource_grants', $wp012_original_grant)
         OR $row.authority_session_id != $auth.id OR $row.authority_action != $wp012_original_action
@@ -58,16 +58,16 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_receipt_create($row: object) {
                 AND type::is_string($record.consent_receipt_ref) AND string::trim($record.consent_receipt_ref) != ''
                 AND $payload.consent_receipt_id = $record.consent_receipt_ref));
 };
-DEFINE FUNCTION OVERWRITE fn::wp012_cloud_authority_create($row: object) {
+DEFINE FUNCTION OVERWRITE fn::wp012_cloud_authority_create($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any) {
     LET $revocation = $row.kind IN ['consent_revocation', 'lane_terminal'];
-    IF !fn::wp012_cloud_source_access($row)
+    IF !fn::wp012_cloud_source_access($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
         OR (!$revocation AND $wp012_original_action != 'create')
         OR ($revocation AND ($wp012_original_action != 'update' OR $wp012_original_purpose != 'cloud_consent_revocation'))
         OR ($row.kind = 'consent_denial' AND $wp012_original_purpose != 'cloud_consent_denial')
         OR ($row.kind = 'projection_plan' AND $wp012_original_purpose != 'cloud_projection_plan')
         OR ($row.kind = 'consent_receipt' AND $wp012_original_purpose != 'cloud_consent_receipt')
         OR ($row.kind IN ['cloud_run', 'cloud_lane'] AND $row.kind != $wp012_original_purpose)
-        OR !fn::wp012_context_coordination_fence($row, 'workspace', $row.workspace_id) { RETURN false; };
+        OR !fn::wp012_context_coordination_fence($row, 'workspace', $row.workspace_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences) { RETURN false; };
     LET $key = crypto::sha256(string::join(['handshake.model-lane.cloud-authority.v1', $row.kind, $row.idempotency_key, $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
     IF record::id($row.id) != $key { RETURN false; };
     LET $ledger = (SELECT * FROM ONLY $row.receipt_id);
@@ -75,7 +75,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_authority_create($row: object) {
     RETURN $ledger != NONE AND $row.event_id = $ledger.event_id AND $row.event_seq = $ledger.event_seq
         AND $row.kind = $ledger.aggregate_kind AND $row.aggregate_id = $ledger.aggregate_id AND $row.run_id = $ledger.run_id
         AND $row.event_payload_json = $ledger.payload_json AND $ledger.payload_hash = crypto::sha256($ledger.payload_json)
-        AND fn::wp012_cloud_record_identity($row, $record) AND $record = encoding::json::decode($ledger.payload_json).record
+        AND fn::wp012_cloud_record_identity($row, $record, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) AND $record = encoding::json::decode($ledger.payload_json).record
         AND (($row.kind IN ['cloud_lane', 'lane_terminal'] AND $row.idempotency_key = string::concat('model-lane:', $record.run_id, ':', $record.lane_id))
             OR ($row.kind NOT IN ['cloud_lane', 'lane_terminal'] AND $row.idempotency_key = $record.idempotency_key))
         AND $row.owner_account_id = $ledger.owner_account_id AND $row.actor_principal_id = $ledger.actor_principal_id
@@ -87,8 +87,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_authority_create($row: object) {
 };
 -- Only the original authenticated cloud operations may publish these immutable rows.
 DEFINE TABLE OVERWRITE model_lane_cloud_authority SCHEMAFULL
-    PERMISSIONS FOR select WHERE fn::wp012_cloud_authority_read($this)
-    FOR create WHERE fn::wp012_cloud_authority_create($this)
+    PERMISSIONS FOR select WHERE fn::wp012_cloud_authority_read($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $expected_last_event_seq)
+    FOR create WHERE fn::wp012_cloud_authority_create($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)
     FOR update, delete NONE;
 DEFINE FIELD IF NOT EXISTS kind ON model_lane_cloud_authority TYPE string;
 DEFINE FIELD IF NOT EXISTS aggregate_id ON model_lane_cloud_authority TYPE string;
@@ -110,9 +110,9 @@ DEFINE INDEX IF NOT EXISTS model_lane_cloud_authority_run_scope ON model_lane_cl
 DEFINE INDEX IF NOT EXISTS model_lane_cloud_authority_consent_scope ON model_lane_cloud_authority FIELDS kind, consent_receipt_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id;
 
 DEFINE TABLE OVERWRITE model_lane_cloud_event_ledger SCHEMAFULL
-    PERMISSIONS FOR select WHERE fn::wp012_cloud_source_access(object::extend($this, { kind: $this.aggregate_kind }))
-        OR fn::wp012_cloud_checkpoint_dependency_read(object::extend($this, { kind: $this.aggregate_kind }))
-    FOR create WHERE fn::wp012_cloud_receipt_create($this)
+    PERMISSIONS FOR select WHERE fn::wp012_cloud_source_access(object::extend($this, { kind: $this.aggregate_kind }), $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
+        OR fn::wp012_cloud_checkpoint_dependency_read(object::extend($this, { kind: $this.aggregate_kind }), $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $expected_last_event_seq)
+    FOR create WHERE fn::wp012_cloud_receipt_create($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)
     FOR update, delete NONE;
 DEFINE FIELD IF NOT EXISTS aggregate_kind ON model_lane_cloud_event_ledger TYPE string;
 DEFINE FIELD IF NOT EXISTS aggregate_id ON model_lane_cloud_event_ledger TYPE string;
@@ -150,7 +150,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_attribution($scope: object, $row: obje
         AND $scope.actor_principal_id = $row.actor_principal_id AND $scope.authenticated_session = $row.authenticated_session_id
         AND $scope.access_space = $row.access_space_id AND $scope.workspace = $row.workspace_id;
 };
-DEFINE FUNCTION OVERWRITE fn::wp012_cloud_record_identity($row: object, $record: object) {
+DEFINE FUNCTION OVERWRITE fn::wp012_cloud_record_identity($row: object, $record: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any) {
     IF $record.run_id != $row.run_id OR $record.event_ledger_event_id != $row.event_id
         OR $record.event_ledger_seq != $row.event_seq OR string::trim($record.event_ledger_stream_id) = ''
         OR ($row.kind IN ['projection_plan', 'consent_receipt', 'consent_revocation'] AND ($record.event_stream_version != $row.event_seq OR $record.transaction_seq != $row.event_seq)) { RETURN false; };
@@ -194,7 +194,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_record_identity($row: object, $record:
             AND $valid_from < $valid_until AND $valid_from <= time::now()
             AND ($valid_until > time::now()
                 OR ($wp012_original_subject_kind = 'workspace' AND $wp012_original_action = 'update'
-                    AND $wp012_original_purpose = 'cloud_consent_revocation' AND fn::wp012_model_lane_original_operation($row)));
+                    AND $wp012_original_purpose = 'cloud_consent_revocation' AND fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)));
     };
     IF $row.kind IN ['cloud_run', 'cloud_lane'] {
         LET $consents = SELECT * FROM model_lane_cloud_authority WHERE kind = 'consent_receipt' AND aggregate_id = $record.consent_receipt_ref
@@ -222,8 +222,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_record_identity($row: object, $record:
     RETURN $row.kind = 'consent_denial' AND $record.lane_id = $row.aggregate_id
         AND $record.provider_call_attempted = false AND $record.partial_authority_state_created = false;
 };
-DEFINE FUNCTION OVERWRITE fn::wp012_cloud_checkpoint_dependency_read($row: object) {
-    IF $row.kind != 'consent_denial' OR !fn::wp012_model_lane_original_operation($row)
+DEFINE FUNCTION OVERWRITE fn::wp012_cloud_checkpoint_dependency_read($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $expected_last_event_seq: any) {
+    IF $row.kind != 'consent_denial' OR !fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
         OR $wp012_original_subject_kind != 'workspace' { RETURN false; };
     IF !(($wp012_original_purpose = 'recovery_checkpoint_record' AND $wp012_original_action = 'create')
         OR ($wp012_original_purpose = 'recovery_execute' AND $wp012_original_action = 'update'
@@ -232,9 +232,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_checkpoint_dependency_read($row: objec
         AND type::is_int($expected_last_event_seq) AND $row.event_seq > $expected_last_event_seq {
         RETURN false;
     };
-    IF !fn::wp012_context_coordination_fence($row, 'workspace', $row.workspace_id)
-        OR !fn::wp012_context_coordination_fence($row, 'run', $row.run_id)
-        OR !fn::wp012_context_coordination_fence($row, 'lane', $row.aggregate_id) {
+    IF !fn::wp012_context_coordination_fence($row, 'workspace', $row.workspace_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)
+        OR !fn::wp012_context_coordination_fence($row, 'run', $row.run_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)
+        OR !fn::wp012_context_coordination_fence($row, 'lane', $row.aggregate_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences) {
         THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE';
     };
     LET $lanes = SELECT * FROM model_lane_authority WHERE record_kind = 'lane'
@@ -257,15 +257,15 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_checkpoint_denial_membership(
     $run_id: string, $event_ledger_stream_id: string, $expected_last_event_seq: int, $checkpoint_id: string,
     $owner_account_id: string, $actor_principal_id: string, $authenticated_session_id: string,
     $access_space_id: string, $workspace_id: string
-) {
+, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any) {
     LET $scope = { owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id,
         authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
     IF $wp012_original_subject_kind != 'workspace' OR $wp012_original_action != 'create'
         OR $wp012_original_purpose != 'recovery_checkpoint_record'
-        OR !fn::wp012_model_lane_original_operation($scope) OR $expected_last_event_seq <= 0
+        OR !fn::wp012_model_lane_original_operation($scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) OR $expected_last_event_seq <= 0
         OR string::trim($run_id) = '' OR string::trim($event_ledger_stream_id) = '' OR string::trim($checkpoint_id) = ''
-        OR !fn::wp012_context_coordination_fence($scope, 'workspace', $workspace_id)
-        OR !fn::wp012_context_coordination_fence($scope, 'run', $run_id) {
+        OR !fn::wp012_context_coordination_fence($scope, 'workspace', $workspace_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)
+        OR !fn::wp012_context_coordination_fence($scope, 'run', $run_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences) {
         THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE';
     };
     LET $ledgers = SELECT * FROM model_lane_cloud_event_ledger WHERE aggregate_kind = 'consent_denial'
@@ -274,7 +274,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_checkpoint_denial_membership(
         AND workspace_id = $workspace_id AND event_seq <= $expected_last_event_seq ORDER BY event_seq ASC, event_id ASC;
     LET $receipts = array::map($ledgers, |$ledger| {
         LET $candidate = object::extend($ledger, { kind: $ledger.aggregate_kind });
-        IF !fn::wp012_cloud_checkpoint_dependency_read($candidate) {
+        IF !fn::wp012_cloud_checkpoint_dependency_read($candidate, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $expected_last_event_seq) {
             THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE';
         };
         LET $payload = encoding::json::decode($ledger.payload_json);
@@ -300,7 +300,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_checkpoint_denial_membership(
         IF $authority.receipt_id != $ledger.id OR $authority.aggregate_id != $ledger.aggregate_id
             OR $authority.event_seq != $ledger.event_seq OR $authority.event_payload_json != $ledger.payload_json
             OR encoding::json::decode($authority.record_json) != $record
-            OR !fn::wp012_cloud_authority_read($authority) {
+            OR !fn::wp012_cloud_authority_read($authority, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $expected_last_event_seq) {
             THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE';
         };
         RETURN { event_id: $ledger.event_id, event_seq: $ledger.event_seq, payload_hash: $ledger.payload_hash,
@@ -318,11 +318,11 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_checkpoint_denial_membership(
         receipts: $receipts };
 };
 
-DEFINE FUNCTION OVERWRITE fn::wp012_cloud_authority_read($row: object) {
-    IF !(fn::wp012_cloud_source_access($row) OR fn::wp012_cloud_checkpoint_dependency_read($row)) { RETURN false; };
+DEFINE FUNCTION OVERWRITE fn::wp012_cloud_authority_read($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $expected_last_event_seq: any) {
+    IF !(fn::wp012_cloud_source_access($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) OR fn::wp012_cloud_checkpoint_dependency_read($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $expected_last_event_seq)) { RETURN false; };
     LET $record = encoding::json::decode($row.record_json);
     LET $ledger = (SELECT * FROM ONLY $row.receipt_id);
-    RETURN fn::wp012_cloud_record_identity($row, $record) AND $ledger != NONE
+    RETURN fn::wp012_cloud_record_identity($row, $record, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) AND $ledger != NONE
         AND $ledger.aggregate_kind = $row.kind AND $ledger.aggregate_id = $row.aggregate_id AND $ledger.run_id = $row.run_id
         AND $ledger.event_id = $row.event_id AND $ledger.event_seq = $row.event_seq
         AND $ledger.payload_json = $row.event_payload_json AND $ledger.payload_hash = crypto::sha256($ledger.payload_json)

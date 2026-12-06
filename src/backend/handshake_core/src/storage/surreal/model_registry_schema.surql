@@ -1,6 +1,6 @@
 -- Native registry operations retain their issued request, rather than acquiring
 -- read/write authority from matching workspace strings or a different grant.
-DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_request($scope: object, $write: bool) {
+DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_request($scope: object, $write: bool, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any) {
     IF !fn::wp012_exact_loom_scope($scope.owner_account_id, $scope.actor_principal_id,
             $scope.authenticated_session_id, $scope.access_space_id, $scope.workspace_id)
         OR $wp012_original_session != $scope.authenticated_session_id
@@ -25,7 +25,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_request($scope: object, $writ
         AND fn::mt109_has_workspace_access($scope.workspace_id, $wp012_original_action, $wp012_original_capability);
 };
 
-DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_active_payload($payload: object, $event: string, $validate_target: bool) {
+DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_active_payload($payload: object, $event: string, $validate_target: bool, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any) {
     IF array::sort(object::keys($payload)) != ['access_space_id', 'action', 'actor_principal_id',
             'authenticated_session_id', 'mutation_fingerprint', 'owner_account_id', 'previous_artifact_sha256',
             'previous_selection_revision', 'purpose', 'reason', 'runtime_role', 'schema_id', 'selection_revision',
@@ -37,7 +37,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_active_payload($payload: obje
         OR string::len($payload.target_artifact_sha256) != 64 OR string::len($payload.mutation_fingerprint) != 64
         OR !type::is_string($payload.reason) OR string::trim($payload.reason) = '' { RETURN false; };
     IF $validate_target {
-        IF !fn::wp012_model_registry_request($payload, false) { RETURN false; };
+        IF !fn::wp012_model_registry_request($payload, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action) { RETURN false; };
         LET $targets = SELECT runtime_role, lifecycle_state FROM model_runtime_registry
             WHERE owner_account_id = $payload.owner_account_id AND actor_principal_id = $payload.actor_principal_id
             AND authenticated_session_id = $payload.authenticated_session_id AND access_space_id = $payload.access_space_id
@@ -58,7 +58,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_active_payload($payload: obje
     };
 };
 
-DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_active_event($event: object, $row: object) {
+DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_active_event($event: object, $row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any) {
     RETURN $event.event_id = record::id($event.id)
         AND $event.kernel_task_run_id = 'MODELREG-ACTIVE-' + $event.payload.mutation_fingerprint
         AND $event.session_run_id = $row.authenticated_session_id
@@ -80,18 +80,18 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_active_event($event: object, 
         AND $event.authority_capability_id = 'fs.write' AND $event.authority_action IN ['create', 'update']
         AND $event.wsids = [record::id($row.workspace_id)]
         AND $event.payload_hash = crypto::sha256(encoding::json::encode($event.payload))
-        AND fn::wp012_model_registry_active_payload($event.payload, $event.event_type, false);
+        AND fn::wp012_model_registry_active_payload($event.payload, $event.event_type, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action);
 };
 
-DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_active_row($row: object) {
+DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_active_row($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any) {
     LET $key = 'MRAS-' + crypto::sha256(string::join([$row.owner_account_id, $row.actor_principal_id,
         $row.authenticated_session_id, $row.access_space_id, record::id($row.workspace_id), $row.purpose], '\u0000'));
     LET $created = (SELECT * FROM ONLY $row.selection_created_event_id);
     LET $latest = (SELECT * FROM ONLY $row.selection_updated_event_id);
     RETURN $row.selection_id = $key AND record::id($row.id) = $key
-        AND fn::wp012_model_registry_active_event($created, $row)
-        AND fn::wp012_model_registry_active_event($latest, $row)
-        AND fn::wp012_model_registry_active_payload($latest.payload, $latest.event_type, true)
+        AND fn::wp012_model_registry_active_event($created, $row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
+        AND fn::wp012_model_registry_active_event($latest, $row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
+        AND fn::wp012_model_registry_active_payload($latest.payload, $latest.event_type, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
         AND $created.event_type = 'MODEL_RUNTIME_SELECTION_RECORDED' AND $created.payload.selection_revision = 1
         AND $latest.payload.selection_revision = $row.selection_revision
         AND $latest.payload.target_artifact_sha256 = $row.artifact_sha256
@@ -107,11 +107,11 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_active_row($row: object) {
 
 -- This is read authority for actual model-owned lifecycle rows. No process
 -- control or lifecycle write permission is added.
-DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_process_read($row: object) {
+DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_process_read($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any) {
     IF !(($wp012_original_action = 'read' AND $wp012_original_capability = 'fs.read')
             OR ($wp012_original_action = 'update' AND $wp012_original_capability = 'fs.write'
                 AND $auth.principal_id.actor_kind = 'operator'))
-        OR !fn::wp012_model_registry_request($row, false)
+        OR !fn::wp012_model_registry_request($row, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
         OR $row.process_uuid = NONE OR record::id($row.id) != <string>$row.process_uuid
         OR string::len($row.model_artifact_sha256) != 64
         OR $row.owner_runtime_instance_id = NONE OR string::trim($row.owner_host_scope_id) = ''
@@ -146,7 +146,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_optional($actual: any, $expec
     RETURN IF $expected = NONE { $actual = NONE OR $actual = NULL } ELSE { RETURN $actual = $expected; };
 };
 
-DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_process_receipt_read($event: object) {
+DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_process_receipt_read($event: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any) {
     IF $event.source_component != 'process_ledger' OR $event.aggregate_type != 'process_ownership'
         OR $event.event_version != 'hsk.process_ownership@1' OR $event.event_type NOT IN ['PROCESS_START', 'PROCESS_STOP']
         OR $event.event_id != record::id($event.id)
@@ -154,7 +154,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_process_receipt_read($event: 
         OR $event.idempotency_key != 'process-lifecycle:' + $event.aggregate_id + (IF $event.event_type = 'PROCESS_START' { ':START' } ELSE { ':STOP' })
         OR $event.payload_hash != crypto::sha256(encoding::json::encode($event.payload)) { RETURN false; };
     LET $rows = SELECT * FROM type::record('kernel_process_lifecycle', $event.aggregate_id);
-    IF array::len($rows) != 1 OR !fn::wp012_model_registry_process_read($rows[0]) { RETURN false; };
+    IF array::len($rows) != 1 OR !fn::wp012_model_registry_process_read($rows[0], $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action) { RETURN false; };
     LET $row = $rows[0];
     LET $owner = { runtime_instance_id: <string>$row.owner_runtime_instance_id, host_scope_id: $row.owner_host_scope_id,
         lease_schema_id: $row.owner_lease_schema_id, lease_protocol: $row.owner_lease_protocol,
@@ -287,13 +287,13 @@ DEFINE TABLE OVERWRITE model_runtime_registry SCHEMAFULL PERMISSIONS
         AND fn::wp012_model_registry_registration_row($this)
         AND (fn::mt109_has_workspace_access(record::id(workspace_id), 'read', 'fs.read')
             OR ($wp012_original_action IN ['create', 'update'] AND $wp012_original_capability = 'fs.write'
-                AND fn::wp012_model_registry_request(object::extend($this, { workspace_id: record::id(workspace_id) }), true)))
+                AND fn::wp012_model_registry_request(object::extend($this, { workspace_id: record::id(workspace_id) }), true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)))
     FOR create WHERE $wp012_original_action = 'create' AND $wp012_original_capability = 'fs.write'
-        AND fn::wp012_model_registry_request(object::extend($this, { workspace_id: record::id(workspace_id) }), true)
+        AND fn::wp012_model_registry_request(object::extend($this, { workspace_id: record::id(workspace_id) }), true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
         AND selection_revision = 1 AND fn::wp012_model_registry_registration_row($this)
         AND selection_created_event_id.payload.base_model_tag = base_model_tag
         AND selection_created_event_id.payload.last_observed_by = last_observed_by
-    FOR update WHERE fn::wp012_model_registry_request(object::extend($this, { workspace_id: record::id(workspace_id) }), true)
+    FOR update WHERE fn::wp012_model_registry_request(object::extend($this, { workspace_id: record::id(workspace_id) }), true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
         AND ($wp012_original_action = 'create' OR ($wp012_original_action = 'update' AND $auth.principal_id.actor_kind = 'operator'))
         AND fn::wp012_model_registry_registration_row($this)
     FOR delete NONE;
@@ -337,10 +337,10 @@ DEFINE INDEX OVERWRITE idx_model_runtime_registry_created_receipt ON TABLE model
 DEFINE INDEX OVERWRITE idx_model_runtime_registry_updated_receipt ON TABLE model_runtime_registry FIELDS selection_updated_event_id;
 
 DEFINE TABLE OVERWRITE model_runtime_active_selection SCHEMAFULL PERMISSIONS
-    FOR select WHERE fn::wp012_model_registry_request(object::extend($this, { workspace_id: record::id(workspace_id) }), false)
-        AND fn::wp012_model_registry_active_row($this)
-    FOR create, update WHERE fn::wp012_model_registry_request(object::extend($this, { workspace_id: record::id(workspace_id) }), true)
-        AND fn::wp012_model_registry_active_row($this)
+    FOR select WHERE fn::wp012_model_registry_request(object::extend($this, { workspace_id: record::id(workspace_id) }), false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
+        AND fn::wp012_model_registry_active_row($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
+    FOR create, update WHERE fn::wp012_model_registry_request(object::extend($this, { workspace_id: record::id(workspace_id) }), true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
+        AND fn::wp012_model_registry_active_row($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
     FOR delete NONE;
 DEFINE FIELD OVERWRITE selection_id ON TABLE model_runtime_active_selection TYPE string ASSERT $value = record::id($this.id);
 DEFINE FIELD OVERWRITE schema_id ON TABLE model_runtime_active_selection TYPE 'hsk.model_runtime.active_selection@1';
@@ -454,7 +454,7 @@ DEFINE EVENT OVERWRITE model_runtime_active_selection_transition_guard
 ON TABLE model_runtime_active_selection
 WHEN $event IN ['CREATE', 'UPDATE']
 THEN {
-    IF !fn::wp012_model_registry_active_row($after) { THROW 'MODEL_RUNTIME_ACTIVE_SELECTION_RECEIPT_INVALID'; };
+    IF !fn::wp012_model_registry_active_row($after, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action) { THROW 'MODEL_RUNTIME_ACTIVE_SELECTION_RECEIPT_INVALID'; };
     IF $event = 'CREATE' {
         IF $after.selection_revision != 1 { THROW 'MODEL_RUNTIME_ACTIVE_SELECTION_INITIAL_REVISION_INVALID'; };
     } ELSE {

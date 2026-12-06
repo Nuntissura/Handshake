@@ -619,7 +619,7 @@ async fn navigation_artifact_snapshot(
     }
     let scope = navigation_artifact_scope(exact);
     let membership: Vec<serde_json::Value> = transaction.query_values_at(
-        "RETURN [fn::wp012_model_lane_navigation_memory_metadata({ owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id }, $navigation_selection)];",
+        "RETURN [fn::wp012_model_lane_navigation_memory_metadata({ owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id }, $navigation_selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)];",
         original_bindings.clone(), 0,
     ).await?;
     let [memory] = membership.as_slice() else {
@@ -627,7 +627,7 @@ async fn navigation_artifact_snapshot(
     };
     if !navigation_artifact_source_member(memory, source)? { return Ok(None); }
     let metadata: Vec<ArtifactPublicationLocator> = transaction.query_values_at(
-        "RETURN fn::wp012_model_lane_navigation_memory_artifact_metadata({ owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id }, $navigation_selection);",
+        "RETURN fn::wp012_model_lane_navigation_memory_artifact_metadata({ owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id }, $navigation_selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);",
         original_bindings.clone(), 0,
     ).await?;
     let matches: Vec<_> = metadata.iter().filter(|row| row.artifact_id == source_id).collect();
@@ -640,7 +640,7 @@ async fn navigation_artifact_snapshot(
         return Err(ResourceAuthorityError::InvalidInput("artifact publication metadata scope differs"));
     }
     let publications: Vec<ArtifactPublicationRow> = transaction.query_values_at(
-        "RETURN fn::wp012_model_lane_navigation_memory_artifact_publications({ owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id }, $navigation_selection);",
+        "RETURN fn::wp012_model_lane_navigation_memory_artifact_publications({ owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id }, $navigation_selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);",
         original_bindings.clone(), 0,
     ).await?;
     let matches: Vec<_> = publications.iter().filter(|row| row.artifact_id == source_id).collect();
