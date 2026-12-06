@@ -286,6 +286,144 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
 "#),
         ]),
     ),
+    // DX-172-ROW8-BEFORE-AFTER-PERMS-01: a non-session record auth (member recipient) is not a
+    // live session; return false instead of a record<authenticated_sessions> coercion error.
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt109_live_session(",
+        Inverse::Fragments(&[
+            (r#"    IF $auth = NONE OR !type::is_record($auth.id, 'authenticated_sessions') { RETURN false; };"#,
+             r#"    IF $auth = NONE { RETURN false; };"#),
+        ]),
+    ),
+    // DX-172-ROW8-BEFORE-AFTER-PERMS-01: table and field update gates use current-row ($this)
+    // predicates; the existing guard events keep the $before/$after transition checks.
+    (
+        "DEFINE TABLE OVERWRITE local_accounts ",
+        Inverse::Fragments(&[
+            (r#"  PERMISSIONS FOR select WHERE ((id = $auth.account_id) OR fn::wp012_member_target_metadata('account', $this)) OR (fn::wp012_member_redemption_identity_read('account', $this) OR fn::wp012_member_revoke_metadata('account', id)) FOR create WHERE fn::wp012_member_target_create('account', $this) FOR update WHERE ($access = 'member_enrollment_recipient' AND record::tb($auth.id) = 'member_enrollments' AND id = $auth.account_id AND member_enrollment_origin = $auth.id) OR (fn::mt109_live_session() AND id = $auth.account_id) FOR delete NONE;"#,
+             r#"  PERMISSIONS FOR select WHERE ((id = $auth.account_id) OR fn::wp012_member_target_metadata('account', $this)) OR (fn::wp012_member_redemption_identity_read('account', $this) OR fn::wp012_member_revoke_metadata('account', id)) FOR create WHERE fn::wp012_member_target_create('account', $this) FOR update WHERE (fn::mt109_live_session() AND id = $auth.account_id) OR fn::wp012_member_redemption_identity_update('account', $before, $after) FOR delete NONE;"#),
+        ]),
+    ),
+    (
+        "DEFINE TABLE OVERWRITE principals ",
+        Inverse::Fragments(&[
+            (r#"  PERMISSIONS FOR select WHERE ((id = $auth.principal_id) OR fn::wp012_member_target_metadata('principal', $this)) OR (fn::wp012_member_redemption_identity_read('principal', $this) OR fn::wp012_member_revoke_metadata('principal', id)) FOR create WHERE fn::wp012_member_target_create('principal', $this) FOR update WHERE ($access = 'member_enrollment_recipient' AND record::tb($auth.id) = 'member_enrollments' AND id = $auth.principal_id AND member_enrollment_origin = $auth.id) OR (fn::mt109_live_session() AND id = $auth.principal_id) FOR delete NONE;"#,
+             r#"  PERMISSIONS FOR select WHERE ((id = $auth.principal_id) OR fn::wp012_member_target_metadata('principal', $this)) OR (fn::wp012_member_redemption_identity_read('principal', $this) OR fn::wp012_member_revoke_metadata('principal', id)) FOR create WHERE fn::wp012_member_target_create('principal', $this) FOR update WHERE (fn::mt109_live_session() AND id = $auth.principal_id) OR fn::wp012_member_redemption_identity_update('principal', $before, $after) FOR delete NONE;"#),
+        ]),
+    ),
+    (
+        "DEFINE TABLE OVERWRITE access_spaces ",
+        Inverse::Fragments(&[
+            (r#"  PERMISSIONS FOR select WHERE ((account_id = $auth.account_id AND id = $auth.access_space_id) OR fn::wp012_member_target_metadata('space', $this)) OR (fn::wp012_member_redemption_identity_read('space', $this) OR fn::wp012_member_revoke_metadata('space', id)) FOR create WHERE fn::wp012_member_target_create('space', $this) FOR update WHERE ($access = 'member_enrollment_recipient' AND record::tb($auth.id) = 'member_enrollments' AND id = $auth.access_space_id AND member_enrollment_origin = $auth.id) OR (fn::mt109_live_session() AND id = $auth.access_space_id) FOR delete NONE;"#,
+             r#"  PERMISSIONS FOR select WHERE ((account_id = $auth.account_id AND id = $auth.access_space_id) OR fn::wp012_member_target_metadata('space', $this)) OR (fn::wp012_member_redemption_identity_read('space', $this) OR fn::wp012_member_revoke_metadata('space', id)) FOR create WHERE fn::wp012_member_target_create('space', $this) FOR update WHERE (fn::mt109_live_session() AND id = $auth.access_space_id) OR fn::wp012_member_redemption_identity_update('space', $before, $after) FOR delete NONE;"#),
+        ]),
+    ),
+    (
+        "DEFINE EVENT OVERWRITE mt109_local_account_authorization_touch ON TABLE local_accounts
+",
+        Inverse::Fragments(&[
+            (r#"        OR $before.password_verifier != $after.password_verifier
+        OR $access = 'member_enrollment_recipient') AND !fn::wp012_member_redemption_identity_update('account', $before, $after) {"#,
+             r#"        OR $before.password_verifier != $after.password_verifier) AND !fn::wp012_member_redemption_identity_update('account', $before, $after) {"#),
+        ]),
+    ),
+    (
+        "DEFINE EVENT OVERWRITE mt109_principal_authorization_touch ON TABLE principals
+",
+        Inverse::Fragments(&[
+            (r#"        OR $before.updated_at != $after.updated_at
+        OR $access = 'member_enrollment_recipient') AND !fn::wp012_member_redemption_identity_update('principal', $before, $after) {"#,
+             r#"        OR $before.updated_at != $after.updated_at) AND !fn::wp012_member_redemption_identity_update('principal', $before, $after) {"#),
+        ]),
+    ),
+    (
+        "DEFINE EVENT OVERWRITE mt109_access_space_authorization_touch ON TABLE access_spaces
+",
+        Inverse::Fragments(&[
+            (r#"        OR $before.updated_at != $after.updated_at
+        OR $access = 'member_enrollment_recipient') AND !fn::wp012_member_redemption_identity_update('space', $before, $after) {"#,
+             r#"        OR $before.updated_at != $after.updated_at) AND !fn::wp012_member_redemption_identity_update('space', $before, $after) {"#),
+        ]),
+    ),
+    (
+        "DEFINE TABLE OVERWRITE member_enrollments ",
+        Inverse::Fragments(&[
+            (r#"    FOR update WHERE ($access = 'member_enrollment_recipient' AND fn::wp012_member_recipient_actor($this)) OR fn::wp012_member_vault_current($this) OR fn::wp012_member_revoke_read($this)"#,
+             r#"    FOR update WHERE fn::wp012_member_vault_update($before, $after) OR fn::wp012_member_recipient_consume($before, $after) OR fn::wp012_member_revoke_update($before, $after)"#),
+        ]),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE token_digest ON TABLE member_enrollments ",
+        Inverse::Fragments(&[
+            (r#"    FOR create WHERE fn::wp012_member_vault_current($this) FOR update WHERE ($access = 'member_enrollment_recipient' AND fn::wp012_member_recipient_actor($this)) OR fn::wp012_member_vault_current($this);"#,
+             r#"    FOR create WHERE fn::wp012_member_vault_current($this) FOR update WHERE fn::wp012_member_vault_current($this) OR fn::wp012_member_recipient_consume($before, $after);"#),
+        ]),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE status ON TABLE member_enrollments ",
+        Inverse::Fragments(&[
+            (r#"    FOR update WHERE ($access = 'member_enrollment_recipient' AND fn::wp012_member_recipient_actor($this)) OR fn::wp012_member_vault_current($this) OR fn::wp012_member_revoke_read($this);"#,
+             r#"    FOR update WHERE fn::wp012_member_vault_update($before,$after)
+        OR fn::wp012_member_recipient_consume($before,$after) OR fn::wp012_member_revoke_update($before,$after);"#),
+        ]),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE password_verifier ON TABLE member_enrollments ",
+        Inverse::Fragments(&[
+            (r#"DEFINE FIELD OVERWRITE password_verifier ON TABLE member_enrollments TYPE option<string> PERMISSIONS FOR select WHERE fn::wp012_member_recipient_actor($this) FOR create NONE FOR update WHERE ($access = 'member_enrollment_recipient' AND fn::wp012_member_recipient_actor($this));"#,
+             r#"DEFINE FIELD OVERWRITE password_verifier ON TABLE member_enrollments TYPE option<string> PERMISSIONS FOR select WHERE fn::wp012_member_recipient_actor($this) FOR create NONE FOR update WHERE fn::wp012_member_recipient_consume($before, $after);"#),
+        ]),
+    ),
+    (
+        "DEFINE EVENT OVERWRITE wp012_member_vault_phase_guard ON TABLE member_enrollments
+",
+        Inverse::Fragments(&[
+            (r#"        IF $event = 'DELETE' OR (!fn::wp012_member_recipient_consume($before, $after) AND !fn::wp012_member_vault_update($before, $after) AND !fn::wp012_member_revoke_update($before, $after)) {"#,
+             r#"        IF $event = 'DELETE' OR (!fn::wp012_member_vault_update($before, $after) AND !fn::wp012_member_recipient_consume($before, $after) AND !fn::wp012_member_revoke_update($before, $after)) {"#),
+        ]),
+    ),
+    (
+        "DEFINE TABLE OVERWRITE member_enrollment_redemption_permits ",
+        Inverse::Fragments(&[
+            (r#"    FOR update WHERE $access = 'member_enrollment_recipient' AND fn::wp012_member_recipient_permit_read($this) FOR delete NONE;"#,
+             r#"    FOR update WHERE fn::wp012_member_recipient_permit_update($before, $after) FOR delete NONE;"#),
+        ]),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE revocation_request_id ON TABLE member_enrollments ",
+        Inverse::Fragments(&[
+            (r#"    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE $this.status = 'revoked' AND fn::wp012_member_revoke_read($this);"#,
+             r#"    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE fn::wp012_member_revoke_update($before,$after);"#),
+        ]),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE revocation_request_hex ON TABLE member_enrollments ",
+        Inverse::Fragments(&[
+            (r#"    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE $this.status = 'revoked' AND fn::wp012_member_revoke_read($this);"#,
+             r#"    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE fn::wp012_member_revoke_update($before,$after);"#),
+        ]),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE revocation_source ON TABLE member_enrollments ",
+        Inverse::Fragments(&[
+            (r#"    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE $this.status = 'revoked' AND fn::wp012_member_revoke_read($this);"#,
+             r#"    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE fn::wp012_member_revoke_update($before,$after);"#),
+        ]),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE revoker_credential_revision ON TABLE member_enrollments ",
+        Inverse::Fragments(&[
+            (r#"    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE $this.status = 'revoked' AND fn::wp012_member_revoke_read($this);"#,
+             r#"    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE fn::wp012_member_revoke_update($before,$after);"#),
+        ]),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE revoked_at ON TABLE member_enrollments ",
+        Inverse::Fragments(&[
+            (r#"    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE $this.status = 'revoked' AND fn::wp012_member_revoke_read($this);"#,
+             r#"    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE fn::wp012_member_revoke_update($before,$after);"#),
+        ]),
+    ),
 ];
 
 const LOOM_SEARCH_DECLARATIONS: &[(&str, Inverse)] = &[

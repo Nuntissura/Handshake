@@ -32,10 +32,14 @@ pub const SCHEMA_VERSION: &str = "wp-kernel-012-surreal-v1";
 pub const SCHEMA_REVISION: i64 = 172;
 
 // Enroll these pins only after independent BASE and FINAL engine INFO measurement.
+// DX-172-ROW8-BEFORE-AFTER-PERMS-01 re-pin: measured by
+// mt139_current_schema_info_pin_matches_fresh_mem_catalog (MT-172 r07 measure-01; previous BASE
+// c820cdf1c9f593d6a7850119b505ea811c30a2d9bcd70ff36362f0f25003f134, previous FINAL
+// 381ff118e13d8a6ec72a592af809b1268f41f2c07018d9772fb49331df3970d5).
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> =
-    Some(("381ff118e13d8a6ec72a592af809b1268f41f2c07018d9772fb49331df3970d5", 4596, 937));
+    Some(("733ac6ce0fdf120a4a09143b7ef082c0cc72e6247177b73ea071b8542f6bc981", 4596, 937));
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("c820cdf1c9f593d6a7850119b505ea811c30a2d9bcd70ff36362f0f25003f134");
+    Some("0b0736c18dd2930eee62818b8897ddb368b827533befcddaa16e01883f2dd201");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
@@ -4813,8 +4817,13 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // Live INFO, shared/module catalog ownership and compatible reopen lineage remain unmeasured.
 // MT-174 engine-profile declarations: exact source/catalog pins include five functions,
 // one authored field and one event. Live INFO and compatible reopen remain unmeasured.
+// DX-172-ROW8-BEFORE-AFTER-PERMS-01 re-pin (revision 172, re-pinned in place): member update
+// gates use current-row predicates and fn::mt109_live_session returns false for a
+// non-session record auth (previous value
+// 326c1f838869d8bcc635caf1c333d2266324e66f5912b070412e6859d0751c53); sha256 of schema.surql.
+// DECLARATIVE_SCHEMA_CATALOG_SHA256 is unchanged (no definition added, removed or renamed).
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "326c1f838869d8bcc635caf1c333d2266324e66f5912b070412e6859d0751c53";
+    "56a277bf42f2f88c16ed936950ba848319ea6b4718f523ebf0b66c0150e2d14d";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -9710,8 +9719,11 @@ async fn upgrade_pre_member_enrollment(
     }
     let source = if production { production_source_sha256() } else { SCHEMA_LINEAGE_SHA256.to_owned() };
     let generated = if production { production_generated_sha256() } else { GENERATED_SURREALQL_SHA256.to_owned() };
+    // DX-172-ROW8-BEFORE-AFTER-PERMS-01: pre-member stores do not replay the PRE_ARGUS shared
+    // cohort, so re-emit the changed canonical live-session guard here.
     let schema_delta = revision168::append_upgrade_statements(format!(
-        "{}\n{}", member_enrollment_upgrade_statements(), routing_receipt_upgrade_statements(),
+        "{}\n{}{}\n", member_enrollment_upgrade_statements(), routing_receipt_upgrade_statements(),
+        schema_function_definition("mt109_live_session"),
     ));
     let upgrade = format!(r#"
 BEGIN TRANSACTION;
@@ -14774,7 +14786,7 @@ mod tests {
             .filter(|(identity, statement)| former.get(identity) != Some(statement))
             .map(|(identity, statement)| (identity, (statement, 0)))
             .collect();
-        assert_eq!(changed.len(), if production { 99 } else { 37 });
+        assert_eq!(changed.len(), if production { 117 } else { 55 });
         for fragment in fragments {
             for declaration in schema_declaration_occurrences(fragment).into_iter()
                 .filter(|declaration| declaration.overwrite)

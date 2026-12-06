@@ -5893,7 +5893,7 @@ DEFINE INDEX OVERWRITE ix_kb003_promotion_receipts_decision ON TABLE kb003_promo
 
 -- MT109_AUTHORITY_BEGIN
 DEFINE TABLE OVERWRITE local_accounts TYPE NORMAL SCHEMAFULL
-  PERMISSIONS FOR select WHERE ((id = $auth.account_id) OR fn::wp012_member_target_metadata('account', $this)) OR (fn::wp012_member_redemption_identity_read('account', $this) OR fn::wp012_member_revoke_metadata('account', id)) FOR create WHERE fn::wp012_member_target_create('account', $this) FOR update WHERE (fn::mt109_live_session() AND id = $auth.account_id) OR fn::wp012_member_redemption_identity_update('account', $before, $after) FOR delete NONE;
+  PERMISSIONS FOR select WHERE ((id = $auth.account_id) OR fn::wp012_member_target_metadata('account', $this)) OR (fn::wp012_member_redemption_identity_read('account', $this) OR fn::wp012_member_revoke_metadata('account', id)) FOR create WHERE fn::wp012_member_target_create('account', $this) FOR update WHERE ($access = 'member_enrollment_recipient' AND record::tb($auth.id) = 'member_enrollments' AND id = $auth.account_id AND member_enrollment_origin = $auth.id) OR (fn::mt109_live_session() AND id = $auth.account_id) FOR delete NONE;
 
 DEFINE FIELD OVERWRITE account_key ON TABLE local_accounts TYPE string ASSERT string::len($value) > 0
     PERMISSIONS FOR select WHERE fn::wp012_member_target_metadata('account', $this)
@@ -5937,7 +5937,7 @@ DEFINE FIELD OVERWRITE created_at ON TABLE local_account_setup TYPE datetime;
 -- LOCAL_ACCOUNT_SETUP_END
 
 DEFINE TABLE OVERWRITE principals TYPE NORMAL SCHEMAFULL
-  PERMISSIONS FOR select WHERE ((id = $auth.principal_id) OR fn::wp012_member_target_metadata('principal', $this)) OR (fn::wp012_member_redemption_identity_read('principal', $this) OR fn::wp012_member_revoke_metadata('principal', id)) FOR create WHERE fn::wp012_member_target_create('principal', $this) FOR update WHERE (fn::mt109_live_session() AND id = $auth.principal_id) OR fn::wp012_member_redemption_identity_update('principal', $before, $after) FOR delete NONE;
+  PERMISSIONS FOR select WHERE ((id = $auth.principal_id) OR fn::wp012_member_target_metadata('principal', $this)) OR (fn::wp012_member_redemption_identity_read('principal', $this) OR fn::wp012_member_revoke_metadata('principal', id)) FOR create WHERE fn::wp012_member_target_create('principal', $this) FOR update WHERE ($access = 'member_enrollment_recipient' AND record::tb($auth.id) = 'member_enrollments' AND id = $auth.principal_id AND member_enrollment_origin = $auth.id) OR (fn::mt109_live_session() AND id = $auth.principal_id) FOR delete NONE;
 
 DEFINE FIELD OVERWRITE principal_key ON TABLE principals TYPE string ASSERT string::len($value) > 0
     PERMISSIONS FOR select WHERE fn::wp012_member_target_metadata('principal', $this)
@@ -5970,7 +5970,7 @@ DEFINE INDEX OVERWRITE principals_principal_key_unique ON TABLE principals FIELD
 DEFINE INDEX OVERWRITE principals_account_idx ON TABLE principals FIELDS account_id;
 
 DEFINE TABLE OVERWRITE access_spaces TYPE NORMAL SCHEMAFULL
-  PERMISSIONS FOR select WHERE ((account_id = $auth.account_id AND id = $auth.access_space_id) OR fn::wp012_member_target_metadata('space', $this)) OR (fn::wp012_member_redemption_identity_read('space', $this) OR fn::wp012_member_revoke_metadata('space', id)) FOR create WHERE fn::wp012_member_target_create('space', $this) FOR update WHERE (fn::mt109_live_session() AND id = $auth.access_space_id) OR fn::wp012_member_redemption_identity_update('space', $before, $after) FOR delete NONE;
+  PERMISSIONS FOR select WHERE ((account_id = $auth.account_id AND id = $auth.access_space_id) OR fn::wp012_member_target_metadata('space', $this)) OR (fn::wp012_member_redemption_identity_read('space', $this) OR fn::wp012_member_revoke_metadata('space', id)) FOR create WHERE fn::wp012_member_target_create('space', $this) FOR update WHERE ($access = 'member_enrollment_recipient' AND record::tb($auth.id) = 'member_enrollments' AND id = $auth.access_space_id AND member_enrollment_origin = $auth.id) OR (fn::mt109_live_session() AND id = $auth.access_space_id) FOR delete NONE;
 
 DEFINE FIELD OVERWRITE space_key ON TABLE access_spaces TYPE string ASSERT string::len($value) > 0 PERMISSIONS NONE;
 
@@ -6154,7 +6154,8 @@ THEN {
         OR $before.policy_version != $after.policy_version
         OR $before.created_at != $after.created_at
         OR $before.updated_at != $after.updated_at
-        OR $before.password_verifier != $after.password_verifier) AND !fn::wp012_member_redemption_identity_update('account', $before, $after) {
+        OR $before.password_verifier != $after.password_verifier
+        OR $access = 'member_enrollment_recipient') AND !fn::wp012_member_redemption_identity_update('account', $before, $after) {
         THROW 'HSK-403-PROTECTED-RESOURCE';
     };
 };
@@ -6173,7 +6174,8 @@ THEN {
         OR $before.revocation_epoch != $after.revocation_epoch
         OR $before.policy_version != $after.policy_version
         OR $before.created_at != $after.created_at
-        OR $before.updated_at != $after.updated_at) AND !fn::wp012_member_redemption_identity_update('principal', $before, $after) {
+        OR $before.updated_at != $after.updated_at
+        OR $access = 'member_enrollment_recipient') AND !fn::wp012_member_redemption_identity_update('principal', $before, $after) {
         THROW 'HSK-403-PROTECTED-RESOURCE';
     };
 };
@@ -6188,7 +6190,8 @@ THEN {
         OR $before.revocation_epoch != $after.revocation_epoch
         OR $before.policy_version != $after.policy_version
         OR $before.created_at != $after.created_at
-        OR $before.updated_at != $after.updated_at) AND !fn::wp012_member_redemption_identity_update('space', $before, $after) {
+        OR $before.updated_at != $after.updated_at
+        OR $access = 'member_enrollment_recipient') AND !fn::wp012_member_redemption_identity_update('space', $before, $after) {
         THROW 'HSK-403-PROTECTED-RESOURCE';
     };
 };
@@ -6412,7 +6415,7 @@ DEFINE FUNCTION OVERWRITE fn::mt109_session_live($session: record<authenticated_
 };
 
 DEFINE FUNCTION OVERWRITE fn::mt109_live_session() {
-    IF $auth = NONE { RETURN false; };
+    IF $auth = NONE OR !type::is_record($auth.id, 'authenticated_sessions') { RETURN false; };
     RETURN fn::mt109_session_live($auth.id);
 };
 
@@ -7553,7 +7556,7 @@ DEFINE TABLE OVERWRITE member_enrollments TYPE NORMAL SCHEMAFULL
     PERMISSIONS FOR select WHERE fn::wp012_member_original_read($this) OR fn::wp012_member_recipient_actor($this) OR fn::wp012_member_revoke_read($this)
     FOR create WHERE vault_issue_state = 'reserved' AND vault_issue_revision = 1
         AND status = 'preparing' AND fn::wp012_member_vault_current($this)
-    FOR update WHERE fn::wp012_member_vault_update($before, $after) OR fn::wp012_member_recipient_consume($before, $after) OR fn::wp012_member_revoke_update($before, $after)
+    FOR update WHERE ($access = 'member_enrollment_recipient' AND fn::wp012_member_recipient_actor($this)) OR fn::wp012_member_vault_current($this) OR fn::wp012_member_revoke_read($this)
     FOR delete NONE;
 DEFINE FIELD OVERWRITE operation_id ON TABLE member_enrollments TYPE string READONLY ASSERT string::len($value) > 0;
 DEFINE FIELD OVERWRITE descriptor_hex ON TABLE member_enrollments TYPE option<string>
@@ -7567,16 +7570,15 @@ DEFINE FIELD OVERWRITE account_name ON TABLE member_enrollments TYPE string READ
 DEFINE FIELD OVERWRITE token_digest ON TABLE member_enrollments TYPE option<string>
     ASSERT $value = NONE OR fn::wp012_member_vault_digest($value)
     PERMISSIONS FOR select WHERE fn::wp012_member_original_read($this) OR fn::wp012_member_recipient_actor($this) OR fn::wp012_member_revoke_read($this)
-    FOR create WHERE fn::wp012_member_vault_current($this) FOR update WHERE fn::wp012_member_vault_current($this) OR fn::wp012_member_recipient_consume($before, $after);
+    FOR create WHERE fn::wp012_member_vault_current($this) FOR update WHERE ($access = 'member_enrollment_recipient' AND fn::wp012_member_recipient_actor($this)) OR fn::wp012_member_vault_current($this);
 DEFINE FIELD OVERWRITE purpose ON TABLE member_enrollments TYPE string READONLY ASSERT $value = 'identity_enrollment';
 DEFINE FIELD OVERWRITE issued_at ON TABLE member_enrollments TYPE datetime READONLY;
 DEFINE FIELD OVERWRITE expires_at ON TABLE member_enrollments TYPE datetime READONLY;
 DEFINE FIELD OVERWRITE status ON TABLE member_enrollments TYPE string
     ASSERT $value IN ['preparing','active','consumed','revoked']
     PERMISSIONS FOR select FULL FOR create WHERE fn::wp012_member_vault_current($this)
-    FOR update WHERE fn::wp012_member_vault_update($before,$after)
-        OR fn::wp012_member_recipient_consume($before,$after) OR fn::wp012_member_revoke_update($before,$after);
-DEFINE FIELD OVERWRITE password_verifier ON TABLE member_enrollments TYPE option<string> PERMISSIONS FOR select WHERE fn::wp012_member_recipient_actor($this) FOR create NONE FOR update WHERE fn::wp012_member_recipient_consume($before, $after);
+    FOR update WHERE ($access = 'member_enrollment_recipient' AND fn::wp012_member_recipient_actor($this)) OR fn::wp012_member_vault_current($this) OR fn::wp012_member_revoke_read($this);
+DEFINE FIELD OVERWRITE password_verifier ON TABLE member_enrollments TYPE option<string> PERMISSIONS FOR select WHERE fn::wp012_member_recipient_actor($this) FOR create NONE FOR update WHERE ($access = 'member_enrollment_recipient' AND fn::wp012_member_recipient_actor($this));
 DEFINE FIELD OVERWRITE redemption_attempt_id ON TABLE member_enrollments TYPE option<string>;
 DEFINE FIELD OVERWRITE consumed_at ON TABLE member_enrollments TYPE option<datetime>;
 DEFINE INDEX OVERWRITE member_enrollments_operation_unique ON TABLE member_enrollments FIELDS operation_id UNIQUE;
@@ -7890,7 +7892,7 @@ THEN {
         IF $after.vault_issue_state != 'reserved' OR $after.vault_issue_revision != 1
             OR !fn::wp012_member_vault_current($after) { THROW 'HSK-ENROLLMENT-RESERVE-DENIED'; };
     } ELSE {
-        IF $event = 'DELETE' OR (!fn::wp012_member_vault_update($before, $after) AND !fn::wp012_member_recipient_consume($before, $after) AND !fn::wp012_member_revoke_update($before, $after)) {
+        IF $event = 'DELETE' OR (!fn::wp012_member_recipient_consume($before, $after) AND !fn::wp012_member_vault_update($before, $after) AND !fn::wp012_member_revoke_update($before, $after)) {
             THROW 'HSK-ENROLLMENT-PHASE-DENIED';
         };
     };
@@ -8217,7 +8219,7 @@ THEN {
 DEFINE TABLE OVERWRITE member_enrollment_redemption_permits TYPE NORMAL SCHEMAFULL
     PERMISSIONS FOR select WHERE fn::wp012_member_recipient_permit_read($this)
     FOR create WHERE fn::wp012_member_recipient_permit_create($this)
-    FOR update WHERE fn::wp012_member_recipient_permit_update($before, $after) FOR delete NONE;
+    FOR update WHERE $access = 'member_enrollment_recipient' AND fn::wp012_member_recipient_permit_read($this) FOR delete NONE;
 DEFINE FIELD OVERWRITE original ON TABLE member_enrollment_redemption_permits TYPE object FLEXIBLE;
 DEFINE FIELD OVERWRITE account_before ON TABLE member_enrollment_redemption_permits TYPE object FLEXIBLE;
 DEFINE FIELD OVERWRITE principal_before ON TABLE member_enrollment_redemption_permits TYPE object FLEXIBLE;
@@ -8327,17 +8329,17 @@ DEFINE FUNCTION OVERWRITE fn::wp012_member_revoke_receipt($event: object, $write
 };
 DEFINE FIELD OVERWRITE revocation_request_id ON TABLE member_enrollments TYPE option<string>
     ASSERT $value = NONE OR fn::wp012_member_vault_uuid($value)
-    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE fn::wp012_member_revoke_update($before,$after);
+    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE $this.status = 'revoked' AND fn::wp012_member_revoke_read($this);
 DEFINE FIELD OVERWRITE revocation_request_hex ON TABLE member_enrollments TYPE option<string>
     ASSERT $value = NONE OR fn::wp012_member_vault_hex($value)
-    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE fn::wp012_member_revoke_update($before,$after);
+    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE $this.status = 'revoked' AND fn::wp012_member_revoke_read($this);
 DEFINE FIELD OVERWRITE revocation_source ON TABLE member_enrollments TYPE option<object> FLEXIBLE
-    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE fn::wp012_member_revoke_update($before,$after);
+    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE $this.status = 'revoked' AND fn::wp012_member_revoke_read($this);
 DEFINE FIELD OVERWRITE revocation_source.* ON TABLE member_enrollments TYPE any;
 DEFINE FIELD OVERWRITE revoker_credential_revision ON TABLE member_enrollments TYPE option<int>
-    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE fn::wp012_member_revoke_update($before,$after);
+    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE $this.status = 'revoked' AND fn::wp012_member_revoke_read($this);
 DEFINE FIELD OVERWRITE revoked_at ON TABLE member_enrollments TYPE option<datetime>
-    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE fn::wp012_member_revoke_update($before,$after);
+    PERMISSIONS FOR select FULL FOR create NONE FOR update WHERE $this.status = 'revoked' AND fn::wp012_member_revoke_read($this);
 DEFINE FIELD OVERWRITE member_login_binding ON TABLE session_exchange_credentials
  TYPE option<object> FLEXIBLE PERMISSIONS NONE;
 DEFINE FUNCTION OVERWRITE fn::wp012_member_login_binding_current($b: object) {
