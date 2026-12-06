@@ -18843,7 +18843,20 @@ mod revocation_purpose_tests {
             "{:x}",
             Sha256::digest(format!("r172-25-binding-{}", Uuid::now_v7()).as_bytes())
         );
-        let capabilities = ["fs.read", "fs.write"].map(str::to_owned).to_vec();
+        // Same Owner set as tests/account_session_support OWNER_CAPABILITIES: the first-Owner Workspace
+        // create also mints the flight_recorder creator grant (fr.*), which fn::mt120_creator_grant only
+        // admits when the session and principal hold every granted capability.
+        let capabilities = [
+            "fs.read",
+            "fs.write",
+            "fr.read",
+            "fr.ingest.runtime_chat",
+            "fr.ingest.native_editor",
+            "memory.read",
+            "memory.propose",
+        ]
+        .map(str::to_owned)
+        .to_vec();
         let principal = storage
             .provision_principal(
                 &key,
