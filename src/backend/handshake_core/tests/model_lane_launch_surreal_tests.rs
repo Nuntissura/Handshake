@@ -1410,6 +1410,346 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
     harness.cleanup().await;
 }
 
+/// R172-24: the scoped revoke route runs only under the request's own Workspace Update authority.
+/// The exact owner context is mounted and a committed consent exists, but a request that does not
+/// carry that authority (no credentials, an unknown session, or a channel binding that is not the
+/// live one) receives only the constant protected-resource denial and writes nothing. A final
+/// request with the owner's genuine credentials is the counterfactual: the same route then writes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn model_lane_scoped_revoke_without_workspace_update_authority_is_denied_without_writes() {
+    use handshake_core::api::{account_scope::ProductLocalResourceScope, operator_chat, workspaces};
+    use handshake_core::capabilities::CapabilityRegistry;
+    use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use handshake_core::process_ledger::{drain_and_join_ledger_writer, LedgerDrainJoinOutcome};
+    use handshake_core::storage::surreal::{
+        resource_authority::{AuthorizationRequest, ResourceAction, ResourceKind},
+        SurrealDatabase, SurrealProcessLedgerStore, SurrealSwarmOutboxStore,
+    };
+    use handshake_core::swarm_orchestration::events::DurableSwarmFrBridge;
+    use handshake_core::swarm_orchestration::operator_chat::OperatorChatLaunchService;
+    use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation;
+    use handshake_core::AccountBootstrapState;
+    use sha2::{Digest, Sha256};
+    use uuid::Uuid;
+
+    let isolated = IsolatedSurrealTestStore::create()
+        .await
+        .expect("own scoped-revoke denial store");
+    let storage = isolated.storage().clone();
+    let account = account_session_support::AccountFixture::install(&storage).await;
+    let capabilities = Arc::new(CapabilityRegistry::new());
+    let bootstrap = AccountBootstrapState::new(
+        Arc::new(SurrealDatabase::new(storage.clone())),
+        storage.clone(),
+        capabilities.clone(),
+    );
+    let workspace = cancellation_proof_post(
+        &workspaces::bootstrap_routes(bootstrap.clone()),
+        &account,
+        "/workspaces",
+        json!({"name": "Isolated scoped revoke denial"}),
+        axum::http::StatusCode::CREATED,
+    )
+    .await;
+    let workspace_id = workspace["id"]
+        .as_str()
+        .expect("workspace producer returned canonical ID");
+    let scope = ResourceScope::new(
+        OwnerAccountId::from_uuid(Uuid::parse_str(&account.account_id).expect("owner UUID")),
+        ActorPrincipalId::from_uuid(Uuid::parse_str(&account.principal_id).expect("actor UUID")),
+    )
+    .with_session(AuthenticatedSessionRef::from_uuid(
+        Uuid::parse_str(&account.session_id).expect("session UUID"),
+    ))
+    .with_access_space(AccessSpaceRef::from_uuid(
+        Uuid::parse_str(&account.access_space_id).expect("access space UUID"),
+    ))
+    .with_workspace(WorkspaceScopeRef::new(workspace_id).expect("created workspace"));
+    let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope)
+        .expect("complete native account workspace scope");
+    // Active lifecycle, so a denial cannot come from the lifecycle gate.
+    let lifecycle = storage.resource_access_lifecycle();
+    register_active_context(&lifecycle, &scope);
+    let store =
+        ModelLaneStore::new_scoped_with_lifecycle(storage.clone(), scope.clone(), lifecycle.clone());
+    let create = AuthenticatedModelLaneTestOperation::authorize(
+        storage.clone(),
+        AuthorizationRequest {
+            session_token: account.session_token.clone(),
+            channel_binding_hash: Some(hex::encode(Sha256::digest(
+                account.binding_token().as_bytes(),
+            ))),
+            capability_id: "fs.write".to_owned(),
+            resource_kind: ResourceKind::Workspace,
+            external_resource_id: workspace_id.to_owned(),
+            action: ResourceAction::Create,
+        },
+        exact.clone(),
+    )
+    .await
+    .expect("authorize canonical workspace Create");
+    let harness = Harness {
+        isolated,
+        storage,
+        scope,
+        exact: exact.clone(),
+        lifecycle,
+        store,
+    };
+
+    let ledger_store = Arc::new(SurrealProcessLedgerStore::new(harness.storage.clone()));
+    let (ledger, ledger_writer) = LedgerBatcher::spawn(
+        ledger_store.clone(),
+        Arc::new(NoopOverflowSink),
+        LedgerBatcherConfig::default(),
+    );
+    let outbox = SurrealSwarmOutboxStore::new_exact(harness.storage.clone(), exact.clone());
+    outbox
+        .prepare()
+        .await
+        .expect("prepare scoped durable outbox");
+    let (bridge, outbox_drain) = DurableSwarmFrBridge::spawn_outbox_only(outbox.clone(), 32);
+    let vault = Arc::new(InMemorySecretsVault::default());
+    let vault_key = "r172-24-isolated-provider";
+    vault
+        .put(vault_key, "inert test credential")
+        .expect("initialize isolated vault");
+    let cloud_builds = Arc::new(AtomicUsize::new(0));
+    let provider_calls = Arc::new(AtomicUsize::new(0));
+    let cloud = CloudLaneFactoryConfig {
+        openai: Some(Arc::new(NoEgressCloudBuilder::new(
+            ProviderKind::ByokCloud,
+            vault,
+            vault_key,
+            cloud_builds.clone(),
+            provider_calls.clone(),
+        ))),
+        ..CloudLaneFactoryConfig::unconfigured()
+    };
+    let coordinator = Arc::new(build_production_swarm_coordinator(
+        ledger.clone(),
+        cloud,
+        harness.store.clone(),
+        Some(2),
+        Uuid::now_v7(),
+        move |event| bridge.emit(event),
+    ));
+    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+    let service = Arc::new(OperatorChatLaunchService::new(
+        coordinator.clone(),
+        None::<Arc<handshake_core::model_runtime::ModelCatalog>>,
+        recorder.clone(),
+    ));
+    let router = operator_chat::scoped_routes(
+        operator_chat::OperatorChatState::production()
+            .with_account_bootstrap(bootstrap.clone())
+            .with_launch_service(service.clone())
+            .with_recorder(recorder.clone()),
+    )
+    .layer(axum::Extension(
+        ProductLocalResourceScope::from_exact(exact.clone())
+            .expect("mount the exact owner context"),
+    ))
+    .layer(axum::Extension(harness.lifecycle.clone()));
+
+    // A committed consent the route would revoke if it ran.
+    let idx = 0usize;
+    let raw = launch_request(
+        DexterityLaunchAdapterKind::ByokCloudOpenAi,
+        idx,
+        ModelLaneStatus::Ready,
+    );
+    let normalized = DexterityLaunchAdapterRegistry::standard()
+        .normalize(raw)
+        .expect("cloud launch normalizes");
+    let spawn = spawn_request_for_adapter(
+        DexterityLaunchAdapterKind::ByokCloudOpenAi,
+        idx,
+        spawn_contract_from_normalized(&normalized),
+    );
+    let receipt_id = spawn
+        .dexterity_launch
+        .as_ref()
+        .and_then(|contract| contract.consent_receipt_ref.clone())
+        .expect("cloud launch has a consent receipt");
+    create
+        .run_with_configured_registry(capabilities.clone(), async {
+            seed_cloud_launch_authority(
+                &harness.store,
+                &spawn,
+                &DexterityLaunchAdapterKind::ByokCloudOpenAi,
+                idx,
+            )
+            .await;
+            Ok(())
+        })
+        .await
+        .expect("seed the consent under Workspace Create");
+
+    let before = scoped_revoke_witness_rows(&harness).await;
+    assert!(
+        !before[0].1.is_empty(),
+        "the seed committed cloud authority rows"
+    );
+    let revocation_path = "/operator-chat/cloud/single-run/revoke";
+    let body = json!({
+        "consent_receipt_id": receipt_id,
+        "revoked_by_ref": "operator://mt172/r172-24-unauthorized-revoke",
+        "reason": "R172-24 scoped revoke without Workspace Update authority",
+    });
+    let mut unknown_session = account.headers();
+    unknown_session.insert(
+        account_session_support::SESSION_TOKEN_HEADER,
+        hex::encode(Sha256::digest(Uuid::now_v7().as_bytes()))
+            .parse()
+            .expect("unknown session token header"),
+    );
+    let mut foreign_binding = account.headers();
+    foreign_binding.insert(
+        account_session_support::CHANNEL_BINDING_TOKEN_HEADER,
+        hex::encode(Sha256::digest(Uuid::now_v7().as_bytes()))
+            .parse()
+            .expect("foreign channel binding header"),
+    );
+    for (label, headers) in [
+        ("no credentials", reqwest::header::HeaderMap::new()),
+        ("unknown session", unknown_session),
+        ("foreign channel binding", foreign_binding),
+    ] {
+        let denied =
+            scoped_revoke_post(&router, headers, revocation_path, body.clone()).await;
+        assert_eq!(
+            denied,
+            (
+                axum::http::StatusCode::FORBIDDEN,
+                json!({"error": "HSK-403-PROTECTED-RESOURCE"})
+            ),
+            "{label}: a revoke without Workspace Update authority receives only the constant denial"
+        );
+        assert_eq!(
+            scoped_revoke_witness_rows(&harness).await,
+            before,
+            "{label}: a denied revoke writes no cloud authority, cloud event or kernel EventLedger row"
+        );
+    }
+    assert_eq!(provider_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(cloud_builds.load(Ordering::SeqCst), 0);
+
+    // Counterfactual: the owner's genuine Workspace Update authority reaches the same writer.
+    let accepted = cancellation_proof_post(
+        &router,
+        &account,
+        revocation_path,
+        body.clone(),
+        axum::http::StatusCode::OK,
+    )
+    .await;
+    assert_eq!(accepted["consent_receipt_id"], receipt_id);
+    let after_authorized = scoped_revoke_witness_rows(&harness).await;
+    assert_ne!(
+        after_authorized, before,
+        "the authorized revoke writes, so the unchanged rows above are a real denial"
+    );
+    assert!(
+        after_authorized[0]
+            .1
+            .iter()
+            .any(|row| row.values.get("kind").and_then(|kind| kind.as_str())
+                == Some("consent_revocation")),
+        "the authorized revoke committed its consent revocation row"
+    );
+
+    drop(router);
+    drop(service);
+    drop(coordinator);
+    let shutdown_wait = Duration::from_secs(5);
+    let _ = outbox_drain.drain_and_join(shutdown_wait).await;
+    assert!(
+        outbox_drain.drain_and_join(shutdown_wait).await,
+        "the owned outbox task handle must be retired"
+    );
+    assert!(matches!(
+        drain_and_join_ledger_writer(&ledger, ledger_writer, shutdown_wait).await,
+        LedgerDrainJoinOutcome::Flushed | LedgerDrainJoinOutcome::AlreadyDrained,
+    ));
+    drop(outbox_drain);
+    drop(outbox);
+    drop(ledger);
+    drop(ledger_store);
+    drop(create);
+    harness
+        .storage
+        .revoke_session(&account.session_id)
+        .await
+        .expect("revoke isolated Owner");
+    drop(account);
+    harness.cleanup().await;
+}
+
+/// Sends a scoped request with exactly `headers` (no implicit credentials) and returns status + JSON.
+async fn scoped_revoke_post(
+    router: &axum::Router,
+    headers: reqwest::header::HeaderMap,
+    path: &str,
+    body: serde_json::Value,
+) -> (axum::http::StatusCode, serde_json::Value) {
+    use axum::body::{to_bytes, Body};
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    let mut request = Request::post(path)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .expect("build owned local JSON request");
+    request.headers_mut().extend(headers);
+    let response = router
+        .clone()
+        .oneshot(request)
+        .await
+        .expect("dispatch mounted local route");
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 128 * 1024)
+        .await
+        .expect("bounded local response");
+    (status, serde_json::from_slice(&body).expect("local route JSON"))
+}
+
+/// Every row of the tables a cloud consent revocation writes, in record-id order, read as root
+/// through the test inspector: cloud authority, cloud event ledger, kernel EventLedger.
+async fn scoped_revoke_witness_rows(
+    harness: &Harness,
+) -> Vec<(&'static str, Vec<handshake_core::storage::surreal::ProjectedRow>)> {
+    let inspector = harness.inspector();
+    let mut snapshot = Vec::new();
+    for table in [
+        "model_lane_cloud_authority",
+        "model_lane_cloud_event_ledger",
+        "kernel_event_ledger",
+    ] {
+        let selector = inspector
+            .table_selector(table)
+            .await
+            .unwrap_or_else(|error| panic!("{table} is in the catalog: {error}"));
+        let fields = inspector
+            .table_catalog(table)
+            .await
+            .unwrap_or_else(|error| panic!("{table} catalog: {error}"))
+            .fields
+            .iter()
+            .filter_map(|field| selector.field(&field.name).ok())
+            .collect::<Vec<_>>();
+        let mut rows = inspector
+            .project(&selector, &fields, RowFilter::All)
+            .await
+            .unwrap_or_else(|error| panic!("read every {table} row: {error}"));
+        rows.sort_by_key(|row| {
+            serde_json::to_string(&row.record_id).expect("record identity serializes")
+        });
+        snapshot.push((table, rows));
+    }
+    snapshot
+}
+
 async fn cancellation_proof_post(
     router: &axum::Router,
     account: &account_session_support::OwnerSession,
