@@ -10,6 +10,7 @@ use std::io::Write as _;
 use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
+use handshake_app_state_layout::LayoutLoadOwnership;
 
 use crate::accessibility::{self, ChromeWidget};
 use crate::atelier_side_panel::AtelierSidePanel;
@@ -6175,17 +6176,8 @@ pub struct HandshakeApp {
     /// already uses) and delivers here, so a dead backend degrades (the seeded default stays visible) and
     /// never freezes. `(project_id, result)` so a stale delivery for a since-switched project is ignored.
     layout_load_cell: Arc<Mutex<Option<LayoutLoadResult>>>,
-    /// WP-KERNEL-012 MT-088: the CURRENT layout-load generation is in flight. Prevents a second
-    /// overlapping load for that generation; endpoint replacement can retire it without waiting.
-    layout_load_in_flight: Arc<std::sync::atomic::AtomicBool>,
-    /// Ownership generation for layout loads. Endpoint/manager replacement retires every earlier
-    /// generation under `layout_publication_gate`, so a constructor-started worker cannot publish into
-    /// the replacement lifecycle or clear the replacement worker's in-flight flag when it exits.
-    layout_load_generation: Arc<std::sync::atomic::AtomicU64>,
-    /// Last generation that legitimately cleared the shared layout-load in-flight flag. This mirrors
-    /// ownership publication for deterministic runtime diagnostics/tests: a retired worker must never
-    /// move this marker backward after a replacement generation settles.
-    layout_last_cleared_generation: Arc<std::sync::atomic::AtomicU64>,
+    /// Layout load ownership shared with the worker under the host publication gate.
+    layout_load_ownership: Arc<LayoutLoadOwnership>,
     /// Test-only control state for a deterministic old-generation-completes-last publication race.
     /// Production never arms it, so the worker pays one false atomic swap and continues immediately.
     layout_load_publication_pause: Arc<LayoutLoadPublicationPause>,
@@ -8500,9 +8492,7 @@ impl HandshakeApp {
             // `GET` never freezes the frame loop (the 2026-06-26 freeze fix). `backend_down` starts false
             // (assume reachable until the first `/health` result settles it — no spurious "recovered").
             layout_load_cell: Arc::new(Mutex::new(None)),
-            layout_load_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            layout_load_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            layout_last_cleared_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            layout_load_ownership: Arc::new(LayoutLoadOwnership::default()),
             layout_load_publication_pause: Arc::new(LayoutLoadPublicationPause::default()),
             backend_down: false,
             // MT-088: the ctor already fired ONE `/health` poll above; arm the next re-probe so a
@@ -13542,9 +13532,7 @@ impl HandshakeApp {
             // as the production ctor. The headless shell wires a `NullLayoutTransport` (load -> Ok(None)),
             // so a load resolves instantly to "keep default" with no network and never marks backend_down.
             layout_load_cell: Arc::new(Mutex::new(None)),
-            layout_load_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            layout_load_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            layout_last_cleared_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            layout_load_ownership: Arc::new(LayoutLoadOwnership::default()),
             layout_load_publication_pause: Arc::new(LayoutLoadPublicationPause::default()),
             backend_down: false,
             // Headless/test shell: no runtime to spawn a `/health` re-probe on, so none is armed (the
@@ -36698,10 +36686,7 @@ impl HandshakeApp {
         let _publication_guard = publication_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.layout_load_generation
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.layout_load_in_flight
-            .store(false, std::sync::atomic::Ordering::SeqCst);
+        self.layout_load_ownership.retire_under_gate();
         match self.layout_load_cell.lock() {
             Ok(mut slot) => *slot = None,
             Err(poisoned) => *poisoned.into_inner() = None,
@@ -37092,14 +37077,7 @@ impl HandshakeApp {
     /// unchanged; the concrete layout snapshot remains the publication-level companion assertion.
     #[doc(hidden)]
     pub fn layout_load_ownership_for_test(&self) -> (u64, u64, bool) {
-        (
-            self.layout_load_generation
-                .load(std::sync::atomic::Ordering::SeqCst),
-            self.layout_last_cleared_generation
-                .load(std::sync::atomic::Ordering::SeqCst),
-            self.layout_load_in_flight
-                .load(std::sync::atomic::Ordering::SeqCst),
-        )
+        self.layout_load_ownership.snapshot()
     }
 
     /// Arm the next real layout-load worker to pause after its transport result is complete but before
@@ -37447,18 +37425,12 @@ impl HandshakeApp {
         // Guard against an overlapping load (e.g. a rapid double project switch): if one is already in
         // flight, leave `loaded_project_id` unchanged so the newer active project triggers a fresh load
         // once the current owner lands. Marking the unclaimed project as loaded here would lose it.
-        if self
-            .layout_load_in_flight
-            .swap(true, std::sync::atomic::Ordering::SeqCst)
-        {
+        let ownership = Arc::clone(&self.layout_load_ownership);
+        let Some(generation) = ownership.try_claim(|| {
+            self.loaded_project_id = Some(project_id.to_owned());
+        }) else {
             return;
-        }
-        // Mark loaded only after this generation owns the in-flight flag, preventing per-frame respawn.
-        self.loaded_project_id = Some(project_id.to_owned());
-        let generation = self
-            .layout_load_generation
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-            .wrapping_add(1);
+        };
         // Claim the deterministic test seam at generation creation. Claiming it after `mgr.load` would
         // let whichever concurrent generation completed first consume the process-wide arm, making the
         // supposedly targeted generation race depend on socket timing.
@@ -37469,9 +37441,6 @@ impl HandshakeApp {
         let project = project_id.to_owned();
         let manager = self.layout_manager.clone();
         let cell = self.layout_load_cell.clone();
-        let in_flight = self.layout_load_in_flight.clone();
-        let current_generation = self.layout_load_generation.clone();
-        let last_cleared_generation = self.layout_last_cleared_generation.clone();
         let publication_pause = Arc::clone(&self.layout_load_publication_pause);
         let shutdown = self.layout_shutdown.clone();
         let publication_gate = self.layout_publication_gate.clone();
@@ -37498,7 +37467,7 @@ impl HandshakeApp {
             if pause_before_publication {
                 publication_pause
                     .paused_generation
-                    .store(generation, std::sync::atomic::Ordering::SeqCst);
+                    .store(generation.as_u64(), std::sync::atomic::Ordering::SeqCst);
                 while !publication_pause
                     .release
                     .load(std::sync::atomic::Ordering::SeqCst)
@@ -37516,15 +37485,8 @@ impl HandshakeApp {
                 let _publication_guard = publication_gate
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
-                let owns_generation =
-                    current_generation.load(std::sync::atomic::Ordering::SeqCst) == generation;
-                if owns_generation {
-                    // The generation that owns `in_flight` clears it while serialized against endpoint
-                    // retirement. A retired worker must not clear a newer worker's ownership flag.
-                    in_flight.store(false, std::sync::atomic::Ordering::SeqCst);
-                    last_cleared_generation.store(generation, std::sync::atomic::Ordering::SeqCst);
-                }
-                if owns_generation && !shutdown.load(std::sync::atomic::Ordering::SeqCst) {
+                let completion = ownership.complete_under_gate(generation);
+                if completion.may_publish(|| shutdown.load(std::sync::atomic::Ordering::SeqCst)) {
                     let mut slot = match cell.lock() {
                         Ok(g) => g,
                         Err(poisoned) => poisoned.into_inner(),
@@ -37748,9 +37710,7 @@ impl HandshakeApp {
         //     flight. `spawn_layout_load` marks `loaded_project_id` immediately so this does not re-spawn
         //     every frame; the worker delivers into the cell for (a) next frame.
         if self.loaded_project_id.as_deref() != Some(self.active_project_id.as_str())
-            && !self
-                .layout_load_in_flight
-                .load(std::sync::atomic::Ordering::SeqCst)
+            && !self.layout_load_ownership.is_in_flight()
         {
             let project = self.active_project_id.clone();
             self.spawn_layout_load(&project);

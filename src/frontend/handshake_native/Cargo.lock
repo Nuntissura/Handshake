@@ -1809,6 +1809,7 @@ dependencies = [
  "handshake-diag-ring",
  "handshake-layout-snapshot",
  "handshake-workspace-activation",
+ "handshake_app_state_layout",
  "handshake_asset_resolver",
  "handshake_code_structure",
  "handshake_context_menu_egui",
@@ -1890,6 +1891,10 @@ version = "0.1.0"
 dependencies = [
  "uuid",
 ]
+
+[[package]]
+name = "handshake_app_state_layout"
+version = "0.1.0"
 
 [[package]]
 name = "handshake_asset_resolver"

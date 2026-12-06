@@ -139,6 +139,7 @@ handshake_signature_help = { git = "https://github.com/Nuntissura/assets.git", r
 palmistry-control-protocol = { path = "../palmistry_control_protocol" }
 palmistry_launch = { path = "../handshake_host_ports/palmistry_launch" }
 handshake-layout-snapshot = { path = "../layout_snapshot" }
+handshake_app_state_layout = { path = "../handshake_app_state/layout_state" }
 handshake-workspace-activation = { path = "workspace_activation" }
 
 hex = "0.4"
