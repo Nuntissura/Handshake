@@ -30009,5 +30009,51 @@
     "change": "Read only the fixed enrollment-state column for the test fixture operation after the worker joined and its transaction settled, with bounded query time. Emit one fixed stage and deadline boolean on the original failure. Preserve the four comparisons and cleanup.",
     "attempts": "Replay 01 timed out without a libtest verdict. Replays 02 and 03 failed, and replay 04 checked a changed production input following diagnosis and failed. One changed diagnostic probe remains. Its exact build, output capture and isolated invocation must be bound before launch. No automatic repeat or confirmation.",
     "grant": "Apply the reviewed one-file source correction after the published MT-212 candidate. This record admits no run."
+  },
+  "r172_21_row8_durable_stage_fixture_x64_lib_link06_20261206": {
+    "candidate": {
+      "head": "2e869bd90d3ae76545e481eace8b27a509cec13f",
+      "tree": "482e04b29b118eb7ce0682b902c6e57dddd35681"
+    },
+    "phase": "MT-172/r172-21-row8-last-durable-step-x64-lib-link-06",
+    "slot_owner": "mt172-row8-durable-link-06",
+    "cwd": "C:\\Projects\\LLM Projects\\handshake-desktop\\wtc-WP-KERNEL-012",
+    "target": "C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-174\\kb-phase02\\target",
+    "argv_by_role": {
+      "nextest": [
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\gov-runtime\\tools\\cargo-nextest\\0.9.146\\cargo-nextest.exe",
+        "nextest",
+        "list",
+        "--list-type",
+        "binaries-only",
+        "--message-format",
+        "json",
+        "--locked",
+        "--offline",
+        "--manifest-path",
+        "src/backend/handshake_core/Cargo.toml",
+        "--features",
+        "app-runtime,surreal-test-support,test-utils",
+        "--lib",
+        "--build-jobs",
+        "1",
+        "--config-file",
+        "C:\\Projects\\LLM Projects\\handshake-desktop\\wt-gov-kernel\\.GOV\\task_packets\\WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1\\WPV-nextest-core.toml",
+        "--tool-config-file",
+        "hsk-eval:C:\\Projects\\LLM Projects\\handshake-desktop\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r172-21-row8-last-durable-step-x64-lib-link-06\\nextest-store.toml"
+      ]
+    },
+    "original_profile": "0b4d9514b33a96d6ac80082b586a13a87053fc39cc675ef47df3a84f34577bca",
+    "limits": {
+      "MAX_TARGET": 209000000000,
+      "MIN_FREE_DISK": 15000000000,
+      "MIN_ENTRY_COMMIT": 34000000000,
+      "MIN_LIVE_COMMIT": 4000000000,
+      "DISK_PERIOD": 15,
+      "LIVE_PERIOD": 1.5
+    },
+    "growth_bytes": 2671507340,
+    "launcher_sha256": "094aad5c6df4d131ae4b3b603e9c576f335163c43dbf92ebe757a490afb361b4",
+    "runtime_cases": 0
   }
 }
