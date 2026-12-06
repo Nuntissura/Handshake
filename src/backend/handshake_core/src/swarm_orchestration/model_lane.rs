@@ -18563,3 +18563,488 @@ fn profile_admission_write<T: Serialize>(
         event_payload_json: scoped_surreal_event_payload(schema_id, record, scope)?,
     })
 }
+
+#[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
+mod revocation_purpose_tests {
+    //! R172-25 wrong-purpose companion. `CloudModelLaneStore::put_immutable` maps a consent revocation
+    //! to the `CloudConsentRevocation` purpose and must refuse it under any other purpose, even inside
+    //! a genuinely authenticated, same-storage protected transaction of the same Workspace Update.
+    //! The act runs through `with_authenticated_transaction` under the unrelated but admissible
+    //! `ProfileSessionWrite` purpose; `with_cloud_authority_transaction` is deliberately NOT used, because
+    //! it rejects `ProfileSessionWrite` before the callback and would make this a false positive.
+    use super::*;
+    use crate::capabilities::CapabilityRegistry;
+    use crate::storage::surreal::resource_authority::{AuthorizationRequest, ResourceAction, ResourceKind};
+    use crate::storage::surreal::{ContextCoordinationPurpose, ProjectedRow, RowFilter};
+    use crate::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation;
+    use futures::FutureExt;
+    use surrealdb::types::SurrealValue;
+
+    const RUN: &str = "r172-25-wrong-purpose-run";
+    const LANE: &str = "r172-25-wrong-purpose-lane";
+    const WP_ID: &str = "WP-KERNEL-012";
+    const MT_ID: &str = "MT-172";
+    const OWNER: &str = "KERNEL_BUILDER-MT172";
+    const MANUAL: &str = "usermanual://model-lane-cloud-projection-consent#launch";
+    const MODEL: &str = "model://dexterity/byok_cloud/gpt-4o-mini";
+    /// Reads the original-operation bindings the transaction facade injects into every query.
+    const PURPOSE_WITNESS: &str = "RETURN { purpose: $wp012_original_purpose, action: $wp012_original_action, \
+        workspace: $wp012_original_workspace, subject_kind: $wp012_original_subject_kind, \
+        subject_id: $wp012_original_subject_id };";
+    /// Every table a cloud consent revocation writes, plus the lane authority it would terminate.
+    const WITNESSED_TABLES: [&str; 4] = [
+        "model_lane_cloud_authority",
+        "model_lane_cloud_event_ledger",
+        "kernel_event_ledger",
+        "model_lane_authority",
+    ];
+
+    #[derive(Debug, SurrealValue)]
+    struct PurposeWitness {
+        purpose: Option<String>,
+        action: Option<String>,
+        workspace: Option<String>,
+        subject_kind: Option<String>,
+        subject_id: Option<String>,
+    }
+
+    fn projection_id() -> String {
+        format!("cloud-projection-plan://{RUN}/{LANE}")
+    }
+
+    fn receipt_id() -> String {
+        format!("cloud-consent-receipt://{RUN}/{LANE}")
+    }
+
+    fn model_session_id() -> String {
+        format!("model-session-{LANE}")
+    }
+
+    fn stream_id() -> String {
+        format!("mlane-stream-{RUN}")
+    }
+
+    fn sha(ch: char) -> String {
+        std::iter::repeat(ch).take(64).collect()
+    }
+
+    fn projection(scope: &ResourceScope) -> NewModelLaneCloudProjectionPlan {
+        NewModelLaneCloudProjectionPlan {
+            projection_plan_id: projection_id(),
+            run_id: RUN.into(),
+            trace_id: format!("trace-{RUN}"),
+            lane_id: Some(LANE.into()),
+            model_session_id: Some(model_session_id()),
+            provider_kind: Some("openai".into()),
+            requested_model_id: Some(MODEL.into()),
+            scope_hash: sha('a'),
+            source_artifact_refs: vec![format!("artifact-store://mt172/{RUN}/context.json")],
+            payload_artifact_ref: format!("artifact-store://mt172/{RUN}/payload.json"),
+            payload_sha256: sha('b'),
+            redaction_policy_ref: "redaction-policy://mt172/cloud-safe".into(),
+            redaction_summary: "local-only secrets excluded".into(),
+            retention_policy: ModelLaneCloudRetentionPolicy::NoTrainingEphemeral,
+            export_posture: ModelLaneCloudExportPosture::RedactedContextOnly,
+            provider_profile_ref: "provider-profile://mt172/openai".into(),
+            fan_out_targets: vec!["provider://openai/byok".into()],
+            export_delegation: CloudExportDelegation {
+                audience_refs: vec!["provider://openai/byok".into()],
+                source_scope: AccountBoundAuthority::from_scope(scope),
+                authorization_receipt_ref: None,
+            },
+            consent_scope: ModelLaneCloudConsentScope::SingleLane,
+            target_bindings: vec![],
+            status: ModelLaneCloudProjectionPlanStatus::Active,
+            event_ledger_stream_id: stream_id(),
+            work_packet_id: WP_ID.into(),
+            micro_task_id: MT_ID.into(),
+            task_board_id: "task-board://wp-kernel-012".into(),
+            owner_session: OWNER.into(),
+            idempotency_key: format!("idem-projection-{RUN}-{LANE}"),
+            created_at_utc: "2026-12-06T12:00:00Z".into(),
+            user_manual_behavior_ref: MANUAL.into(),
+            diagnostic_payload: json!({"storage_authority": "embedded_surrealdb"}),
+        }
+    }
+
+    fn receipt(scope: &ResourceScope, projection_hash: &str) -> NewModelLaneCloudConsentReceipt {
+        let now = chrono::Utc::now();
+        NewModelLaneCloudConsentReceipt {
+            consent_receipt_id: receipt_id(),
+            projection_plan_id: projection_id(),
+            projection_plan_hash: projection_hash.into(),
+            run_id: RUN.into(),
+            trace_id: format!("trace-{RUN}"),
+            lane_id: Some(LANE.into()),
+            model_session_id: Some(model_session_id()),
+            provider_kind: Some("openai".into()),
+            requested_model_id: Some(MODEL.into()),
+            scope_hash: sha('a'),
+            consent_scope: ModelLaneCloudConsentScope::SingleLane,
+            target_bindings: vec![],
+            retention_policy: ModelLaneCloudRetentionPolicy::NoTrainingEphemeral,
+            export_posture: ModelLaneCloudExportPosture::RedactedContextOnly,
+            fan_out_targets: vec!["provider://openai/byok".into()],
+            approved: true,
+            approver: AccountBoundAuthority::from_scope(scope),
+            approved_by_ref: "operator-action://mt172/wrong-purpose-approval".into(),
+            approved_at_utc: "2026-12-06T12:00:01Z".into(),
+            valid_from_utc: (now - chrono::Duration::minutes(5)).to_rfc3339(),
+            valid_until_utc: (now + chrono::Duration::hours(12)).to_rfc3339(),
+            revoked_at_utc: None,
+            revocation_ref: None,
+            revocation_input_hash: None,
+            status: ModelLaneCloudConsentReceiptStatus::Approved,
+            event_ledger_stream_id: stream_id(),
+            work_packet_id: WP_ID.into(),
+            micro_task_id: MT_ID.into(),
+            task_board_id: "task-board://wp-kernel-012".into(),
+            owner_session: OWNER.into(),
+            idempotency_key: format!("idem-consent-{RUN}-{LANE}"),
+            created_at_utc: "2026-12-06T12:00:02Z".into(),
+            user_manual_behavior_ref: MANUAL.into(),
+            diagnostic_payload: json!({"provider_call_attempted": false}),
+        }
+    }
+
+    fn cloud_lane() -> NewModelLane {
+        NewModelLane {
+            engine_profile: None,
+            lane_id: LANE.into(),
+            run_id: RUN.into(),
+            trace_id: format!("trace-{RUN}"),
+            lane_span_id: format!("span-{LANE}"),
+            event_ledger_stream_id: stream_id(),
+            kind: ModelLaneKind::CloudModel,
+            role: "cloud-review-lane".into(),
+            backend: "cloud_lane_openai".into(),
+            model_id: Some(MODEL.into()),
+            session_id: format!("session-{LANE}"),
+            model_session_id: model_session_id(),
+            adapter_id: "openai_byok".into(),
+            runtime_binding: RuntimeBinding::Cloud,
+            launch_authority: LaunchAuthority::CloudLane,
+            provider_kind: ModelLaneProviderKind::OpenAi,
+            capability_token_ids: vec!["capability://dexterity/cloud-generate".into()],
+            effective_capability_snapshot_ref: Some(format!("capability-snapshot://{LANE}")),
+            capability_negotiation_ref: Some(format!("capability-negotiation://{LANE}")),
+            provider_feature_profile_ref: Some("provider-profile://mt172/openai".into()),
+            requested_execution_policy_ref: Some(format!("execution-policy://requested/{LANE}")),
+            effective_execution_policy_ref: Some(format!("execution-policy://effective/{LANE}")),
+            projection_plan_ref: Some(projection_id()),
+            consent_receipt_ref: Some(receipt_id()),
+            tool_gate_decision_refs: vec!["toolgate://mt172/cloud-read-context".into()],
+            status: ModelLaneStatus::Ready,
+            recovery_state: ModelLaneRecoveryState::Restartable,
+            heartbeat_at_utc: Some("2026-12-06T12:01:00Z".into()),
+            lease_expires_at_utc: Some("2026-12-06T12:10:00Z".into()),
+            reclaim_after_utc: Some("2026-12-06T12:11:00Z".into()),
+            restart_generation: 0,
+            cancellation_ref: Some(format!("cancel-token://{LANE}")),
+            reclaim_policy_ref: Some("reclaim-policy://mt172/cloud".into()),
+            terminal_status_mapping_ref: Some("terminal-status://mt172/cloud".into()),
+            process_ownership_ref: Some(format!("process-ledger://{LANE}")),
+            no_os_process_reason_ref: None,
+            backpressure_ref: None,
+            loop_counter_ref: Some("loop-counter://mt172".into()),
+            last_runtime_status_ref: Some("runtime-status://cloud-ready".into()),
+            last_recovery_event_ref: None,
+            failstate_code: None,
+            startup_failure_ref: None,
+            reason_ref: None,
+            recovery_hint_ref: Some("usermanual://model-lane-cloud-projection-consent#recovery".into()),
+            work_packet_id: Some(WP_ID.into()),
+            micro_task_id: Some(MT_ID.into()),
+            task_board_id: Some("task-board://wp-kernel-012".into()),
+            owner_session: OWNER.into(),
+            locus_binding: Some(ModelLaneLocusBinding {
+                work_packet_id: WP_ID.into(),
+                micro_task_id: MT_ID.into(),
+                task_board_id: Some("task-board://wp-kernel-012".into()),
+                coordinator_session_id: format!("coordinator-session-{RUN}"),
+                session_id: format!("session-{LANE}"),
+                model_session_id: model_session_id(),
+                owner_session: OWNER.into(),
+                locus_binding_ref: format!("locus://wp-kernel-012/mt172/{RUN}/{LANE}"),
+            }),
+        }
+    }
+
+    /// Whole-table rows read through the test inspector (root), never through the guarded store.
+    async fn table_rows(storage: &SurrealStorage, table: &str) -> Vec<ProjectedRow> {
+        let inspector = storage.test_inspector();
+        let selector = inspector
+            .table_selector(table)
+            .await
+            .unwrap_or_else(|error| panic!("{table} is in the production catalog: {error}"));
+        let catalog = inspector
+            .table_catalog(table)
+            .await
+            .unwrap_or_else(|error| panic!("{table} catalog: {error}"));
+        let fields = catalog
+            .fields
+            .iter()
+            .filter_map(|field| selector.field(&field.name).ok())
+            .collect::<Vec<_>>();
+        let mut rows = inspector
+            .project(&selector, &fields, RowFilter::All)
+            .await
+            .unwrap_or_else(|error| panic!("read every {table} row: {error}"));
+        rows.sort_by_key(|row| serde_json::to_string(&row.record_id).expect("record identity serializes"));
+        rows
+    }
+
+    async fn witnessed_rows(storage: &SurrealStorage) -> Vec<(&'static str, Vec<ProjectedRow>)> {
+        let mut snapshot = Vec::new();
+        for table in WITNESSED_TABLES {
+            snapshot.push((table, table_rows(storage, table).await));
+        }
+        snapshot
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cloud_consent_revocation_requires_its_own_purpose_in_same_workspace_update() {
+        let backend = crate::storage::tests::embedded_test_backend()
+            .await
+            .expect("an isolated store with the full production schema composition");
+        let outcome = std::panic::AssertUnwindSafe(wrong_purpose_body(backend.storage.clone()))
+            .catch_unwind()
+            .await;
+        // Close before re-raising so a failed assertion cannot leave the store open.
+        let removed = backend.close_and_remove().await;
+        if let Err(panic) = outcome {
+            std::panic::resume_unwind(panic);
+        }
+        removed.expect("remove the isolated production-schema store");
+    }
+
+    async fn wrong_purpose_body(storage: SurrealStorage) {
+        // Dedicated schemas in production order before any seed (the draft-01 defect).
+        SurrealModelLaneStore::initialize(storage.clone())
+            .await
+            .expect("install the dedicated Model Lane schema");
+        bootstrap_cloud_model_lane_schema(&storage)
+            .await
+            .expect("install the dedicated Cloud Model Lane schema");
+
+        // A genuine Owner record user and its owned Workspace.
+        if !storage
+            .reconciliation_principal_is_provisioned()
+            .await
+            .expect("read reconciliation principal state")
+        {
+            storage
+                .provision_reconciliation_principal(&[], None)
+                .await
+                .expect("provision reconciliation principal");
+        }
+        let key = format!("r172-25-owner-{}", Uuid::now_v7());
+        let binding_hash = format!(
+            "{:x}",
+            Sha256::digest(format!("r172-25-binding-{}", Uuid::now_v7()).as_bytes())
+        );
+        let capabilities = ["fs.read", "fs.write"].map(str::to_owned).to_vec();
+        let principal = storage
+            .provision_principal(
+                &key,
+                &key,
+                "human_account",
+                &key,
+                "Operator",
+                &capabilities,
+                &key,
+                Some(&binding_hash),
+                std::time::Duration::from_secs(3600),
+            )
+            .await
+            .expect("provision the Owner principal and session");
+        let workspace = AuthenticatedModelLaneTestOperation::create_workspace(
+            &storage,
+            &principal.session.token,
+            &binding_hash,
+            crate::storage::NewWorkspace { name: format!("r172-25-{}", Uuid::now_v7()) },
+        )
+        .await
+        .expect("create the owned Workspace with its creator grant");
+        let uuid = |value: &str| Uuid::parse_str(value).expect("canonical UUID");
+        let scope = ResourceScope::new(
+            OwnerAccountId::from_uuid(uuid(&principal.identity.account_id)),
+            ActorPrincipalId::from_uuid(uuid(&principal.identity.principal_id)),
+        )
+        .with_session(AuthenticatedSessionRef::from_uuid(uuid(&principal.session.session_id)))
+        .with_access_space(AccessSpaceRef::from_uuid(uuid(&principal.identity.access_space_id)))
+        .with_workspace(WorkspaceScopeRef::new(workspace.id.clone()).expect("created workspace"));
+        let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope)
+            .expect("complete five-field scope");
+        let lifecycle = storage.resource_access_lifecycle();
+        lifecycle
+            .register_active(exact.clone())
+            .expect("register the active authenticated context");
+        let store = ModelLaneStore::new_scoped_with_lifecycle(storage.clone(), scope.clone(), lifecycle.clone());
+        let registry = Arc::new(CapabilityRegistry::new());
+        let request = |action, capability: &str| AuthorizationRequest {
+            session_token: principal.session.token.clone(),
+            channel_binding_hash: Some(binding_hash.clone()),
+            capability_id: capability.to_owned(),
+            resource_kind: ResourceKind::Workspace,
+            external_resource_id: workspace.id.clone(),
+            action,
+        };
+
+        // One committed consent and one covered lane through the genuine Create path.
+        let create = AuthenticatedModelLaneTestOperation::authorize(
+            storage.clone(),
+            request(ResourceAction::Create, "fs.write"),
+            exact.clone(),
+        )
+        .await
+        .expect("authorize the original Workspace Create");
+        let plan = create
+            .run_with_configured_registry(registry.clone(), store.record_cloud_projection_plan(projection(&scope)))
+            .await
+            .expect("commit the cloud projection plan");
+        create
+            .run_with_configured_registry(
+                registry.clone(),
+                store.record_cloud_consent_receipt(receipt(&scope, &plan.projection_plan_hash)),
+            )
+            .await
+            .expect("commit the approved consent");
+        create
+            .run_with_configured_registry(registry.clone(), store.record_lane(cloud_lane()))
+            .await
+            .expect("commit the covered cloud lane");
+
+        let update = AuthenticatedModelLaneTestOperation::authorize(
+            storage.clone(),
+            request(ResourceAction::Update, "fs.write"),
+            exact.clone(),
+        )
+        .await
+        .expect("authorize a genuine same-Workspace Update");
+        let before = witnessed_rows(&storage).await;
+        assert!(
+            before.iter().any(|(table, rows)| *table == "model_lane_cloud_authority" && !rows.is_empty()),
+            "the seed committed cloud authority rows"
+        );
+
+        let cloud_scope = cloud_model_lane_scope(&exact);
+        let revoked_at = chrono::Utc::now().to_rfc3339();
+        let revocation = json!({
+            "consent_receipt_id": receipt_id(),
+            "projection_plan_id": projection_id(),
+            "run_id": RUN,
+            "lane_id": LANE,
+            "approved": false,
+            "status": "revoked",
+            "revoked_at_utc": revoked_at,
+            "revocation_ref": "operator-action://mt172/wrong-purpose-revoke",
+            "reason": "R172-25 wrong-purpose companion",
+        });
+        let payload = json!({ "record": revocation.clone(), "consent_receipt_id": receipt_id(), "run_id": RUN });
+        let transaction_storage = storage.clone();
+        let outcome = update
+            .run_with_configured_registry(registry.clone(), async move {
+                // Captured inside the Workspace Update operation, before the transaction opens.
+                let expected = crate::storage::surreal::current_record_user_scope().ok_or_else(|| {
+                    ModelLaneError::AuthorityDenied("the Workspace Update installs a record-user scope".into())
+                })?;
+                let callback_storage = transaction_storage.clone();
+                crate::storage::surreal::with_model_lane_operation(
+                    ContextCoordinationPurpose::ProfileSessionWrite,
+                    transaction_storage.with_authenticated_transaction(Uuid::now_v7(), move |transaction| {
+                        Box::pin(async move {
+                            // (a) same protected SDK transaction, same storage, unchanged authority.
+                            transaction.require_authenticated_scope(&callback_storage, &expected)?;
+                            // (b) the bound original purpose and subject.
+                            let witness = transaction
+                                .query_first::<PurposeWitness, _>(PURPOSE_WITNESS, ())
+                                .await?
+                                .ok_or_else(|| {
+                                    ModelLaneError::IntegrityViolation("purpose witness returned no row".into())
+                                })?;
+                            // (c) the guard under the wrong purpose.
+                            let guard = CloudModelLaneStore::new(callback_storage.clone())
+                                .put_immutable(
+                                    CloudModelLaneRecordKind::ConsentRevocation,
+                                    &receipt_id(),
+                                    RUN,
+                                    Some(&projection_id()),
+                                    Some(&receipt_id()),
+                                    "r172-25-wrong-purpose-revocation",
+                                    revocation.to_string(),
+                                    format!("evt-model-lane-r172-25-{}", Uuid::now_v7()),
+                                    1,
+                                    payload.to_string(),
+                                    &cloud_scope,
+                                )
+                                .await
+                                .map(|_| ());
+                            // (e) Ok, so the controller commits the transaction.
+                            Ok::<_, ModelLaneError>((witness, guard))
+                        })
+                    }),
+                )
+                .await
+            })
+            .await;
+
+        let (witness, guard) =
+            outcome.expect("the same-Workspace Update transaction commits; the denial happens inside it");
+        assert_eq!(witness.purpose.as_deref(), Some("profile_session_write"), "bound purpose: {witness:?}");
+        assert_eq!(witness.action.as_deref(), Some("update"), "bound action: {witness:?}");
+        assert_eq!(witness.workspace.as_deref(), Some(workspace.id.as_str()), "bound workspace: {witness:?}");
+        assert_eq!(witness.subject_kind.as_deref(), Some("workspace"), "bound subject kind: {witness:?}");
+        assert_eq!(witness.subject_id.as_deref(), Some(workspace.id.as_str()), "bound subject: {witness:?}");
+        // (d) exactly the authority denial, not another error and not a write.
+        assert!(
+            matches!(guard, Err(SurrealStorageError::TransactionAuthorityRequired)),
+            "a consent revocation under ProfileSessionWrite must be refused: {guard:?}"
+        );
+
+        let after = witnessed_rows(&storage).await;
+        assert_eq!(after, before, "the refused revocation wrote nothing (full-row equality)");
+        for (table, rows) in &after {
+            if *table != "model_lane_cloud_authority" {
+                continue;
+            }
+            for row in rows {
+                let kind = row.values.get("kind").and_then(Value::as_str);
+                assert!(
+                    !matches!(kind, Some("consent_revocation" | "lane_terminal")),
+                    "no revocation or terminal row exists: {row:?}"
+                );
+            }
+        }
+        let lane_rows = after
+            .iter()
+            .filter(|(table, _)| *table == "model_lane_authority")
+            .flat_map(|(_, rows)| rows)
+            .filter(|row| {
+                row.values.get("record_kind").and_then(Value::as_str) == Some("lane")
+                    && row.values.get("aggregate_id").and_then(Value::as_str) == Some(LANE)
+            })
+            .count();
+        assert_eq!(lane_rows, 1, "the covered lane keeps its single committed row");
+
+        let read = AuthenticatedModelLaneTestOperation::authorize(
+            storage.clone(),
+            request(ResourceAction::Read, "fs.read"),
+            exact.clone(),
+        )
+        .await
+        .expect("authorize the original Workspace Read");
+        let reader = ModelLaneStore::new(
+            storage.clone(),
+            ResourceAccessContext::for_exact_reader_with_lifecycle(exact.clone(), lifecycle.clone()),
+        );
+        let replay = read
+            .run_with_configured_registry(registry.clone(), reader.replay_cloud_consent_authority(RUN))
+            .await
+            .expect("replay the consent authority");
+        assert_eq!(replay.consent_receipts.len(), 1);
+        assert_eq!(replay.consent_receipts[0].inner.consent_receipt_id, receipt_id());
+        assert_eq!(replay.consent_receipts[0].inner.status, ModelLaneCloudConsentReceiptStatus::Approved);
+        assert!(replay.consent_receipts[0].inner.approved, "the consent is still approved");
+    }
+}
