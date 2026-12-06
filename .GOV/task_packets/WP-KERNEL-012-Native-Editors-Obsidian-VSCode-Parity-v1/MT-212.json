@@ -42309,5 +42309,24 @@
     "target_cap_bytes": 210000000000,
     "disk_guard_bytes": 55000000000,
     "rule": "One run of the changed owning manual 2.0.35 assertion using the existing Core feature set, warm cache and x64 test profile after the preceding slot release and current resource check. Retain the slot through natural retirement, inspect and release in separate Windows shell calls. No duplicate manual suite."
+  },
+  "operator_chat_prebuilt_desktop_path_release_20261206": {
+    "basis": [
+      "#/picotask_plan/items/0/proof",
+      "MT-175.json#/execution/allowed_write_paths",
+      "MT-213.json#/closure_unit/materialized_acceptance"
+    ],
+    "product_parent": "19f17b9a4180d6c0b4ba92677d4cf9569e77a2f8",
+    "author": "/root/gui_palmistry",
+    "checker": "/root/transcript_result_eval",
+    "writer": "/root/native_notes_primary",
+    "files": [
+      "src/frontend/handshake_native/tests/argus_socket_support/live_socket.rs",
+      "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs"
+    ],
+    "patch": "MT-212/operator-chat-prebuilt-paths-01/argus-prebuilt-paths.patch",
+    "patch_sha256": "a810ebc52970c74c5819fb7f7e50e38cb9c23d95d2130448a36e899ab5f104e6",
+    "intent": "Run the original authenticated GUI check on a physical x64 desktop with the prebuilt Windows application. Use explicit HANDSHAKE_NATIVE_EXE and HANDSHAKE_REPO_ROOT paths, preserving ordinary Cargo defaults. The selected desktop binaries must match the admitted build and the destination provides its own fixture.",
+    "disposition": "Source review complete. Apply only after the current manual source hold ends. Reuse the original build and independent desktop workflow. Product packaging and desktop execution remain pending."
   }
 }
