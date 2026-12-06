@@ -525,14 +525,17 @@ async fn scoped_designate_validator_runner(
 async fn scoped_launch_single_run_cloud_consent(
     state: State<OperatorChatState>,
     scope: RequestAccountScope,
+    headers: HeaderMap,
     request: Json<OperatorChatSingleRunCloudLaunchRequest>,
 ) -> Result<Json<Value>, ApiError> {
     require_operator_chat_exact_scope(&state, scope.exact())?;
     let service = routing_service(&state)?;
-    let launched = service
-        .launch_single_run_cloud_consent_scoped(request.0, scope.exact())
-        .await
-        .map_err(launch_api_error)?;
+    let launched = with_routing_request_authority(
+        &state,
+        &headers,
+        crate::storage::surreal::resource_authority::ResourceAction::Create,
+        service.launch_single_run_cloud_consent_scoped(request.0, scope.exact()),
+    ).await?;
     Ok(Json(
         serde_json::to_value(launched).unwrap_or_else(|_| json!({})),
     ))
