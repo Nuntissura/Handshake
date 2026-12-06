@@ -29974,5 +29974,20 @@
     },
     "independent_evaluator": "/root/row8_evaluator",
     "disposition": "The exact case failed and preserves its owner-scoped runtime store. The two coarse flags match Replay03 and leave the first failing step unproven. This is terminal custody evidence and an exact case failure only. Do not retry unchanged or claim the four nested objects, an MT verdict, or physical x64 proof."
+  },
+  "r172_21_row8_last_durable_step_diagnosis_20261206": {
+    "basis": [
+      "#/attempt_budget",
+      "#/r172_21_row8_phase05_private_replay04_exact_test_failure_20261202",
+      "#/execution/allowed_write_paths"
+    ],
+    "source": "73f5ace719e195a0cebe2396471fe122fd1a1ddc",
+    "path": "src/backend/handshake_core/src/storage/surreal/resource_authority/producer_authority_tests.rs",
+    "preimage": "b65eaa37296fa44eb06976f7b869cd51584c24ec",
+    "diagnosis": "Replays 03 and 04 reported the same joined writer with no completed original. The fixture had no delivery and installation had not started. The four permit comparisons were never reached. The ticket returns an undifferentiated outcome for several writer operations; these runs do not establish which operation failed.",
+    "draft": "Use only the original test fixture, after existing writer join and transaction-settlement checks, to report its last durable enrollment state and existing deadline observation as fixed categories. Preserve original assertions, error result and cleanup. This distinguishes which part of the write completed, without claiming an internal cause.",
+    "actor": "/root/native_notes_primary",
+    "review": "/root/transcript_result_eval",
+    "authority": "Source-only draft in the one allocated fixture; no new run or reprioritization of MT-212. A changed-case admission must satisfy the existing attempt budget."
   }
 }
