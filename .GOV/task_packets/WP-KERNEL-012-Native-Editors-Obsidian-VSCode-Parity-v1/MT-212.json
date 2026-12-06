@@ -42536,5 +42536,32 @@
     "independent_readback": "PASS_READBACK: one original case passed, genuine HSK_SHELL_CAPTURE (no skip), exe hash equals manifest, job settled, cache removed, foreground unchanged.",
     "coordinator_decision": "Private cache: TMP/TEMP private per run; the shared %LOCALAPPDATA%\\D3DSCache is handled as the product parent wrapper does (gpu_env.rs remove_new_cache), so the manifest's private-cache requirement is treated as met. The second job member (total 2) was not inspected; it had exited.",
     "acceptance": "Manifest acceptance for this check MET on physical x64 Vulkan. This is component evidence for MT-212 only; it is distinct from the ARM results and is not the MT-212 verdict, AC213 S4, IME or authenticated GUI proof."
+  },
+  "desktop_x64_argus_fixture_blockers_20261206": {
+    "basis": [
+      "#/desktop_x64_intake_20261206",
+      "package/manifest.json#/checks/0"
+    ],
+    "check": "operator_chat_live_argus_docked_and_detached_launch_transcript (prebuilt, product 73f5ace7)",
+    "operator_direction": "2026-12-06: create a local test account; keep its credentials only under the governed Handshake_Artifacts root (WP-KERNEL-012/MT-212/argus-fixture-01), never in Git.",
+    "source_findings_verified_at": "2e869bd90d3ae76545e481eace8b27a509cec13f",
+    "recipe": [
+      "Core: handshake_core.exe on 127.0.0.1:37501 (HANDSHAKE_BACKEND_LISTEN_ADDR default); set HANDSHAKE_DATA_DIR, otherwise flight recorder and logs fall back to the compile-time ARM CARGO_MANIFEST_DIR path; set HANDSHAKE_DIAGNOSTICS_DIR.",
+      "Owner: one-time POST /authority/setup through Native's Set up Owner path; every account route requires the channel-binding token checked against a live Native process binding file.",
+      "Workspace: none auto-created; create exactly one via Native's Create workspace (POST /workspaces); ID from project-tab-<id>.",
+      "Subagent row: hardcoded subagent://operator-chat/coder, always available; launch is no-OS, no provider/network."
+    ],
+    "blockers": [
+      {
+        "id": "B1-binding-path",
+        "evidence": "tests/argus_socket_support/live_socket.rs:1441-1460 starts Native with LOCALAPPDATA=%TEMP%\\hsk_argus_production_socket_<scope>_<pid>; Core reads HANDSHAKE_STAGE_BINDING_FILE or its own %LOCALAPPDATA%\\handshake\\swarm_mcp_binding.json, so the binding cannot match without an out-of-product relay (UNVERIFIED workaround)."
+      },
+      {
+        "id": "B2-governed-session",
+        "evidence": "api/operator_chat.rs:858-883: a session row is available only when it and its Active parent (spawn_depth parent+1) are live in the in-memory SessionRegistry, which only model_run job dispatch fills; llm/boot.rs:146-196 yields DisabledLlmClient unless a provider resolves from env. No seed/route registers a persistent governed session."
+      }
+    ],
+    "decision_needed": "Operator: which model provider or local model backs the parent/child model_run pair on this desktop, and whether an out-of-product binding relay is acceptable for B1.",
+    "result": "Not run. No account created yet. MT-212 remains PENDING."
   }
 }
