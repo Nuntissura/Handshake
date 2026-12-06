@@ -42328,5 +42328,33 @@
     "patch_sha256": "a810ebc52970c74c5819fb7f7e50e38cb9c23d95d2130448a36e899ab5f104e6",
     "intent": "Run the original authenticated GUI check on a physical x64 desktop with the prebuilt Windows application. Use explicit HANDSHAKE_NATIVE_EXE and HANDSHAKE_REPO_ROOT paths, preserving ordinary Cargo defaults. The selected desktop binaries must match the admitted build and the destination provides its own fixture.",
     "disposition": "Source review complete. Apply only after the current manual source hold ends. Reuse the original build and independent desktop workflow. Product packaging and desktop execution remain pending."
+  },
+  "operator_chat_transcript_refresh_case_results_20261206": {
+    "source": "19f17b9a4180d6c0b4ba92677d4cf9569e77a2f8",
+    "basis": [
+      "#/operator_chat_transcript_refresh_native_case_20261206",
+      "#/operator_chat_transcript_refresh_manual_case_20261206"
+    ],
+    "root": "MT-212/operator-chat-transcript-refresh-01",
+    "outcomes": [
+      {
+        "phase": "native-libtest-01",
+        "passed": 1,
+        "filtered": 2017,
+        "owner": "mt212-transcript-native-libtest-01",
+        "result_sha256": "0e6caeed3fc3ef736df75bbb91f6f2a0359454bbb78626ad60ff5638938eb2bc",
+        "slot_release_sha256": "3e84b9f6a76fe444e1867b320c85bd902d302fb06027add33c80970da1b613ed"
+      },
+      {
+        "phase": "manual-case-01",
+        "passed": 1,
+        "filtered": 25,
+        "owner": "mt212-transcript-manual-case-01",
+        "result_sha256": "f25c49ab12ab5bbcfeb3aeb8bc36d3ddce6cf32200ff5b99438bcc00efb15485",
+        "slot_release_sha256": "c68e6c8446a3b96434ca01e4b718d5793c53e2db2ec14b41712cce4ed0360d11"
+      }
+    ],
+    "reviewer": "/root/transcript_result_eval",
+    "result": "On Windows x64-on-ARM, the existing mounted AccessKit case verified snapshot replacement, no duplicate rows, preserved rows after a failed read, stale-response rejection, and sign-out clearing with a test backend. The existing Core case verified the matching 2.0.35 workflow and action ID. The original authenticated GUI workflow and full MT-212 verdict remain open."
   }
 }
