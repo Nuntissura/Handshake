@@ -42238,5 +42238,34 @@
     "source_review": "/root/build_drain_inspect reviewed same-run snapshot replacement, retries, sign-out, AccessKit, and the existing 250ms heartbeat for both docked and detached views.",
     "change": "Refresh transcript retrieves later turns for the accepted run without relaunching it. A failed refresh retains the last readable snapshot. The operator-chat-launch guide and original coverage assertion describe that action in manual 2.0.35.",
     "verification": "Source reviewed and locally committed. The changed existing native case and manual assertion are unrun on this change. Preserve prior checks with unchanged inputs and share the existing authenticated GUI pass with refresh. MT-212 verdict remains pending."
+  },
+  "operator_chat_transcript_refresh_native_case_20261206": {
+    "basis": "#/operator_chat_transcript_refresh_source_20261206",
+    "source": "19f17b9a4180d6c0b4ba92677d4cf9569e77a2f8",
+    "tree": "5062d1192ca0ff0f01022371a276db073711a359",
+    "owner": "/root/native_notes_primary",
+    "slot_owner": "mt212-transcript-native-libtest-01",
+    "phase": "MT-212/operator-chat-transcript-refresh-01/native-libtest-01",
+    "target": "MT-174/kb-phase02/target",
+    "tool": "ddfbad20b31b918d3439d070945ec59bbfe037a6ec0ab5b584459e69c8b37d1b",
+    "argv": [
+      "C:\\Users\\iljas\\.rustup\\toolchains\\1.97.1-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+      "test",
+      "--locked",
+      "--offline",
+      "--manifest-path",
+      "src/frontend/handshake_native/Cargo.toml",
+      "-j",
+      "1",
+      "--lib",
+      "operator_chat_pane::client_safety_tests::argus_launch_acknowledges_only_dispatched_choice",
+      "--",
+      "--exact",
+      "--test-threads=1"
+    ],
+    "profile": "Existing x64 MSVC 1.97.1 x64-default Native test profile, shared cache, jobs=1, incremental=0, line-tables-only and RUST_MIN_STACK=33554432.",
+    "setup_sha256": "77fe4c45a3c499f506bd1e129788c47171c8cbf1b404796dea4eb5c50888f96a",
+    "runner_sha256": "f803f3582dab2b089c81069f5b9e4c391bccdfe43a521edcb2554bb9c15ed30a",
+    "rule": "One normal Cargo invocation following actual compiler handback and current build-slot and gameplan checks. Use existing build and slot machinery. A valid run executes exactly the named test once. Retain the matching slot through natural retirement, inspect and release in separate Windows calls."
   }
 }
