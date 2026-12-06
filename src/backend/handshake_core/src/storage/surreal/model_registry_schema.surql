@@ -84,7 +84,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_active_event($event: object, 
 };
 
 DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_active_row($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any) {
-    LET $key = 'MRAS-' + crypto::sha256(string::join([$row.owner_account_id, $row.actor_principal_id,
+    LET $key = 'MRAS-' + crypto::sha256(array::join([$row.owner_account_id, $row.actor_principal_id,
         $row.authenticated_session_id, $row.access_space_id, record::id($row.workspace_id), $row.purpose], '\u0000'));
     LET $created = (SELECT * FROM ONLY $row.selection_created_event_id);
     LET $latest = (SELECT * FROM ONLY $row.selection_updated_event_id);

@@ -493,7 +493,7 @@ const RECOVERY_MESSAGE_MEMBERSHIP_QUERY: &str = r####"IF true {
         OR array::len(array::distinct(array::map($readable, |$row| $row.event_id))) != array::len($readable)
         OR array::len(array::distinct(array::map($readable, |$row| $row.aggregate_id))) != array::len($readable) { THROW 'model-lane recovery required message membership denied'; };
     FOR $event IN $expected {
-        LET $key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'message', $event.aggregate_id,
+        LET $key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'message', $event.aggregate_id,
             $owner_account_id, $actor_principal_id, $authenticated_session_id, $access_space_id, $workspace_id], '\u0000'));
         LET $rows = array::filter($readable, |$row| $row.physical_id = $key AND $row.aggregate_id = $event.aggregate_id
             AND $row.run_id = $run_id AND $row.event_id = $event.event_id AND $row.event_seq = $event.event_sequence
@@ -572,7 +572,7 @@ IF $wp012_original_purpose != 'recovery_execute' OR $wp012_original_subject_kind
     };
     LET $candidates = array::distinct(array::concat(array::map($projections, |$row| $row.run_id), array::map($receipts, |$row| $row.aggregate_id)));
     FOR $candidate IN $candidates {
-        LET $key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'run', $candidate,
+        LET $key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'run', $candidate,
             $owner_account_id, $actor_principal_id, $authenticated_session_id, $access_space_id, $workspace_id], '\u0000'));
         LET $rows = array::filter($projections, |$row| $row.physical_id = $key AND $row.record_kind = 'run' AND $row.aggregate_id = $candidate AND $row.run_id = $candidate);
         LET $events = array::filter($receipts, |$event| $event.aggregate_id = $candidate AND $event.kernel_task_run_id = $candidate);
@@ -4297,7 +4297,7 @@ impl SurrealModelLaneStore {
                  event_ledger_event_id.payload_hash AS receipt_payload_hash \
                  FROM model_lane_authority WHERE record_kind = $record_kind \
                  AND aggregate_id = $aggregate_id AND run_id = $run_id \
-                 AND id = type::record('model_lane_authority', crypto::sha256(string::join(['handshake.model-lane.authority.v1', $record_kind, $aggregate_id, $owner_account_id, $actor_principal_id, $authenticated_session_id, $access_space_id, $workspace_id], '\\u0000'))) \
+                 AND id = type::record('model_lane_authority', crypto::sha256(array::join(['handshake.model-lane.authority.v1', $record_kind, $aggregate_id, $owner_account_id, $actor_principal_id, $authenticated_session_id, $access_space_id, $workspace_id], '\\u0000'))) \
                  AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id \
                  AND authenticated_session_id = $authenticated_session_id \
                  AND access_space_id = $access_space_id AND workspace_id = $workspace_id \

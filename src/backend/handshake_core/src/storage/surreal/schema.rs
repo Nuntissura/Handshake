@@ -3253,10 +3253,9 @@ const PRE_ARGUS_CURRENT_MODEL_LANE_HEADERS: &[&str] = &[
     "DEFINE FIELD OVERWRITE navigation_source_input.artifact.content_hash ON model_lane_authority",
     "DEFINE FIELD OVERWRITE navigation_source_input.artifact.payload_json ON model_lane_authority",
     "DEFINE FIELD OVERWRITE navigation_source_input.artifact.source_event_seq ON model_lane_authority",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_record_identity(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_consumption_identity(",
+    // DX-172-STRING-JOIN-01: the three role identity functions changed in revision 172 and
+    // are installed with the full model_lane source on this path.
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_read_authority(",
-    "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_source_identity(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_read_authority_snapshot(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_consumption_authority(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_creation_read_snapshots(",
@@ -3399,7 +3398,7 @@ fn pre_argus_current_upgrade_statements(production: bool) -> String {
         }
         for (start, end) in spans { result.push_str(&source[start..end]); result.push('\n'); count += 1; }
     }
-    assert_eq!(count, if production { 208 } else { 88 });
+    assert_eq!(count, if production { 205 } else { 88 });
     for continuation in [
         member_enrollment_upgrade_statements(),
         revision166::upgrade_statements(production),
@@ -4809,8 +4808,11 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // parameters (previous value b2aa50a71f9c2f35721e6ff265e5d6c831f67ae16db8c83f57f36040787b44a9,
 // commit 963220e5); sha256 of the LF schema.surql bytes.
 // DECLARATIVE_SCHEMA_CATALOG_SHA256 is unchanged (no definition added, removed or renamed).
+// DX-172-STRING-JOIN-01 re-pin: array-first string::join calls now use array::join (previous
+// value 2f703af0839a009c4db74c95d61b9abcc8f68426916989df3307ceabf4b999bc, commit 5dcae1bc);
+// sha256 of the LF schema.surql bytes.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "2f703af0839a009c4db74c95d61b9abcc8f68426916989df3307ceabf4b999bc";
+    "96989e8760415f33de33d51e1bf14c9ff9600e70930024e576173549c477d507";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -14775,7 +14777,7 @@ mod tests {
             .filter(|(identity, statement)| former.get(identity) != Some(statement))
             .map(|(identity, statement)| (identity, (statement, 0)))
             .collect();
-        assert_eq!(changed.len(), if production { 264 } else { 87 });
+        assert_eq!(changed.len(), if production { 272 } else { 89 });
         for fragment in fragments {
             for declaration in schema_declaration_occurrences(fragment).into_iter()
                 .filter(|declaration| declaration.overwrite)

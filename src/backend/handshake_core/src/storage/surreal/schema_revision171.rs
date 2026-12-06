@@ -77,6 +77,9 @@ const MEMBER_PRIOR_SHARED_HEADERS: &[&str] = &[
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_lease_receipt(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_receipt(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_receipt(",
+    // DX-172-STRING-JOIN-01: neither the pre-Argus nor the pre-member cohort replays these.
+    "DEFINE FIELD OVERWRITE proposal_id ON TABLE knowledge_crdt_ai_edit_proposals ",
+    "DEFINE FIELD OVERWRITE proposal_identity_key ON TABLE knowledge_crdt_ai_edit_proposals ",
 ];
 // Pre-member (revision 165) stores replay neither the PRE_ARGUS shared cohort nor the revision
 // 166 registry cohort, so these changed declarations are re-emitted explicitly on that path.
@@ -1273,6 +1276,16 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
     ASSERT encoding::json::decode($value).artifact_id = $this.artifact_id
         AND encoding::json::decode($value).classification = type::record('protected_resources', $this.artifact_resource_id).classification
     PERMISSIONS FOR select WHERE fn::wp012_artifact_publication_full_read($this);"#),
+    ),
+    // DX-172-STRING-JOIN-01: array-first string::join returned only the separator in
+    // SurrealDB 3.2.0; these declarations now use array::join.
+    (
+        "DEFINE FIELD OVERWRITE proposal_id ON TABLE knowledge_crdt_ai_edit_proposals ",
+        Inverse::Previous(r#"DEFINE FIELD OVERWRITE proposal_id ON TABLE knowledge_crdt_ai_edit_proposals TYPE string ASSERT IF $this.owner_account_id = NONE AND $this.actor_principal_id = NONE AND $this.authenticated_session_id = NONE AND $this.access_space_id = NONE { (record::id($this.id) = $value) } ELSE { $this.owner_account_id != NONE AND $this.actor_principal_id != NONE AND $this.authenticated_session_id != NONE AND $this.access_space_id != NONE AND string::trim($this.workspace_id) != '' AND record::id($this.id) = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'crdt_proposal', $value, $this.owner_account_id, $this.actor_principal_id, $this.authenticated_session_id, $this.access_space_id, $this.workspace_id], '\u0000')) };"#),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE proposal_identity_key ON TABLE knowledge_crdt_ai_edit_proposals ",
+        Inverse::Previous(r#"DEFINE FIELD OVERWRITE proposal_identity_key ON TABLE knowledge_crdt_ai_edit_proposals TYPE string VALUE IF $this.owner_account_id = NONE AND $this.actor_principal_id = NONE AND $this.authenticated_session_id = NONE AND $this.access_space_id = NONE { $this.proposal_id } ELSE { crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'crdt_proposal', $this.proposal_id, $this.owner_account_id, $this.actor_principal_id, $this.authenticated_session_id, $this.access_space_id, $this.workspace_id], '\u0000')) };"#),
     ),
 ];
 
@@ -4583,6 +4596,249 @@ THEN {
         AND $row.aggregate_id = $record.body.action.action_id AND $record.event.event_id = $row.event_id
         AND $record.event.event_seq = $row.event_sequence AND $record.event.transaction_seq = $row.event_sequence
         AND $record.event.stream_id = $row.session_run_id AND $row.session_run_id = 'role-authority:' + $record.body.run.run_id;
+};"#),
+    ),
+    // DX-172-STRING-JOIN-01: array-first string::join returned only the separator in
+    // SurrealDB 3.2.0; these declarations now use array::join.
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_record_identity(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_record_identity($row: object, $issuer: object) {
+    IF $row.record_kind NOT IN ['role_evidence', 'validator_designation']
+        OR $row.owner_account_id != $issuer.owner_account_id
+        OR $row.actor_principal_id != $issuer.actor_principal_id
+        OR $row.authenticated_session_id != $issuer.authenticated_session_id
+        OR $row.access_space_id != $issuer.access_space_id OR $row.workspace_id != $issuer.workspace_id { RETURN false; };
+    LET $record = encoding::json::decode($row.record_json);
+    LET $body = IF $row.record_kind = 'role_evidence' { $record.body } ELSE { $record.request };
+    LET $identity = IF $row.record_kind = 'role_evidence' { $body.action.idempotency_key } ELSE { $body.action.action_id };
+    IF !type::is_string($identity) OR string::trim($identity) = ''
+        OR $body.scope != $issuer OR $row.aggregate_id != $body.action.action_id
+        OR $row.idempotency_key != $body.action.idempotency_key OR $row.run_id != $body.run.run_id
+        OR record::id($row.id) != crypto::sha256(string::join([
+            'handshake.model-lane.authority.v1', $row.record_kind, $identity,
+            $issuer.owner_account_id, $issuer.actor_principal_id, $issuer.authenticated_session_id,
+            $issuer.access_space_id, $issuer.workspace_id], '\u0000')) { RETURN false; };
+    LET $ledger = $row.event_ledger_event_id;
+    IF $ledger = NONE OR $row.event_id != record::id($ledger) OR $ledger.event_id != $row.event_id
+        OR $row.event_seq <= 0 OR $row.event_seq != $ledger.event_sequence
+        OR $row.transaction_seq != $row.event_seq OR $row.event_stream_version != 1
+        OR $ledger.event_type != 'MODEL_LANE_AUTHORITY_RECORDED' OR $ledger.source_component != 'model_lane'
+        OR $ledger.aggregate_type != $row.record_kind OR $ledger.aggregate_id != $row.aggregate_id
+        OR $ledger.kernel_task_run_id != $row.run_id OR $ledger.idempotency_key != $row.event_id
+        OR $ledger.actor_kind != 'principal' OR $ledger.actor_id != $issuer.actor_principal_id
+        OR $ledger.owner_account_id != $issuer.owner_account_id
+        OR $ledger.actor_principal_id != $issuer.actor_principal_id
+        OR $ledger.authenticated_session_id != $issuer.authenticated_session_id
+        OR $ledger.access_space_id != $issuer.access_space_id OR $ledger.workspace_id != $issuer.workspace_id
+        OR $ledger.authority_session_id != type::record('authenticated_sessions', $issuer.authenticated_session_id)
+        OR $ledger.wsids != [$issuer.workspace_id]
+        OR $ledger.payload.record_kind != $row.record_kind OR $ledger.payload.run_id != $row.run_id
+        OR $ledger.payload.event_stream_version != $row.event_stream_version
+        OR $ledger.payload.event_payload_json != $row.record_json
+        OR $ledger.payload_hash != crypto::sha256($row.record_json) { RETURN false; };
+    IF $row.record_kind = 'role_evidence' {
+        RETURN $record.event.event_id = $row.event_id AND $record.event.event_seq = $row.event_seq
+            AND $record.event.transaction_seq = $row.transaction_seq
+            AND $record.event.stream_id = $ledger.session_run_id
+            AND $ledger.session_run_id = 'role-authority:' + $row.run_id;
+    };
+    RETURN $record.event_ledger_stream_id = $body.run.run_id AND $ledger.session_run_id = $body.run.run_id;
+};"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_consumption_identity(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_consumption_identity($row: object) {
+    IF $row.record_kind != 'role_evidence_consumption' { RETURN false; };
+    LET $body = encoding::json::decode($row.record_json);
+    LET $scope = $body.issuer_scope;
+    LET $operation = <string>$body.operation_id;
+    LET $key = crypto::sha256(string::join(['handshake.model-lane.authority.v1',
+        'role_evidence_consumption', $operation, $scope.owner_account_id, $scope.actor_principal_id,
+        $scope.authenticated_session_id, $scope.access_space_id, $scope.workspace_id], '\u0000'));
+    LET $ledger = $row.event_ledger_event_id;
+    RETURN $body.schema_id = 'handshake.role-evidence-consumption@1'
+        AND type::is_string($body.operation_id) AND string::is_uuid($operation)
+        AND $row.aggregate_id = $operation AND $row.idempotency_key = $operation
+        AND record::id($row.id) = $key AND $row.event_id = 'evt-' + $key
+        AND $row.owner_account_id = $scope.owner_account_id AND $row.actor_principal_id = $scope.actor_principal_id
+        AND $row.authenticated_session_id = $scope.authenticated_session_id
+        AND $row.access_space_id = $scope.access_space_id AND $row.workspace_id = $scope.workspace_id
+        AND $row.run_id = $body.run.run_id AND $row.event_seq > 0
+        AND $row.transaction_seq = $row.event_seq AND $row.event_stream_version = 1
+        AND $ledger != NONE AND record::id($ledger) = $row.event_id AND $ledger.event_id = $row.event_id
+        AND $ledger.event_sequence = $row.event_seq AND $ledger.event_version = 'kernel_event_v1'
+        AND $ledger.source_component = 'model_lane' AND $ledger.event_type = 'MODEL_LANE_AUTHORITY_RECORDED'
+        AND $ledger.aggregate_type = $row.record_kind AND $ledger.aggregate_id = $operation
+        AND $ledger.kernel_task_run_id = $row.run_id AND $ledger.idempotency_key = $row.event_id
+        AND $ledger.actor_kind = 'principal' AND $ledger.actor_id = $scope.actor_principal_id
+        AND $ledger.owner_account_id = $scope.owner_account_id AND $ledger.actor_principal_id = $scope.actor_principal_id
+        AND $ledger.authenticated_session_id = $scope.authenticated_session_id
+        AND $ledger.access_space_id = $scope.access_space_id AND $ledger.workspace_id = $scope.workspace_id
+        AND $ledger.authority_session_id = type::record('authenticated_sessions', $scope.authenticated_session_id)
+        AND $ledger.wsids = [$scope.workspace_id] AND $ledger.payload.record_kind = $row.record_kind
+        AND $ledger.payload.run_id = $row.run_id AND $ledger.payload.event_stream_version = 1
+        AND $ledger.payload.event_payload_json = $row.record_json
+        AND $ledger.payload_hash = crypto::sha256($row.record_json);
+};"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_source_identity(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_source_identity($row: object) {
+    IF $row.record_kind NOT IN ['context_artifact', 'message', 'lane']
+        OR !type::is_string($row.aggregate_id) OR string::trim($row.aggregate_id) = ''
+        OR !type::is_string($row.run_id) OR string::trim($row.run_id) = ''
+        OR !type::is_string($row.idempotency_key) OR string::trim($row.idempotency_key) = '' { RETURN false; };
+    LET $key = crypto::sha256(string::join([
+        'handshake.model-lane.authority.v1', $row.record_kind, $row.aggregate_id,
+        $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
+        $row.access_space_id, $row.workspace_id], '\u0000'));
+    IF record::id($row.id) != $key { RETURN false; };
+    LET $ledger = $row.event_ledger_event_id;
+    IF $ledger.authority_session_id != type::record('authenticated_sessions', $row.authenticated_session_id) { RETURN false; };
+    IF $ledger = NONE OR $row.event_id != record::id($ledger)
+        OR $ledger.event_id != $row.event_id OR $row.event_seq != $ledger.event_sequence
+        OR $row.transaction_seq != $row.event_seq OR $row.event_stream_version != 1
+        OR $ledger.source_component != 'model_lane'
+        OR !($ledger.event_type = 'MODEL_LANE_AUTHORITY_RECORDED' OR ($row.record_kind = 'message' AND $ledger.event_type = 'MODEL_LANE_MESSAGE_RECORDED'))
+        OR $ledger.aggregate_type != $row.record_kind OR $ledger.aggregate_id != $row.aggregate_id
+        OR $ledger.kernel_task_run_id != $row.run_id OR $ledger.payload.record_kind != $row.record_kind
+        OR $ledger.payload.run_id != $row.run_id OR $ledger.payload.event_stream_version != 1
+        OR $ledger.owner_account_id != $row.owner_account_id OR $ledger.actor_principal_id != $row.actor_principal_id
+        OR $ledger.authenticated_session_id != $row.authenticated_session_id OR $ledger.access_space_id != $row.access_space_id
+        OR $ledger.workspace_id != $row.workspace_id
+        OR crypto::sha256($ledger.payload.event_payload_json) != $ledger.payload_hash { RETURN false; };
+    LET $payload = encoding::json::decode($ledger.payload.event_payload_json);
+    LET $record = encoding::json::decode($row.record_json);
+    LET $body = IF $row.record_kind = 'message' { $record.inner } ELSE { $record };
+    RETURN $payload.dexterity_kernel = 'Dexterity' AND $payload.owner_account_id = $row.owner_account_id
+        AND $payload.actor_principal_id = $row.actor_principal_id
+        AND $payload.authenticated_session_id = $row.authenticated_session_id
+        AND $payload.access_space_id = $row.access_space_id AND $payload.workspace_id = $row.workspace_id
+        AND $payload.record = $record AND $body.run_id = $row.run_id
+        AND type::is_string($body.event_ledger_stream_id) AND string::trim($body.event_ledger_stream_id) != ''
+        AND $ledger.session_run_id = $body.event_ledger_stream_id;
+};"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_lease_identity(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_lease_identity($row: object) {
+    LET $key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'crdt_lease', $row.lease_id,
+        $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
+        $row.access_space_id, $row.workspace_id], '\u0000'));
+    LET $first = $row.recorded_event_id;
+    LET $last = $row.last_transition_event_id;
+    RETURN record::id($row.id) = $key AND $first != NONE AND $last != NONE
+        AND $first.source_component = 'model_lane_crdt' AND $last.source_component = 'model_lane_crdt'
+        AND $first.aggregate_type = 'knowledge_crdt_lease' AND $last.aggregate_type = 'knowledge_crdt_lease'
+        AND $first.aggregate_id = $row.lease_id AND $last.aggregate_id = $row.lease_id
+        AND $first.event_type = 'KNOWLEDGE_CRDT_LEASE_CLAIMED'
+        AND $last.event_type IN ['KNOWLEDGE_CRDT_LEASE_CLAIMED', 'KNOWLEDGE_CRDT_LEASE_RENEWED', 'KNOWLEDGE_CRDT_LEASE_RELEASED', 'KNOWLEDGE_CRDT_LEASE_EXPIRED']
+        AND $first.owner_account_id = $row.owner_account_id AND $last.owner_account_id = $row.owner_account_id
+        AND $first.actor_principal_id = $row.actor_principal_id AND $last.actor_principal_id = $row.actor_principal_id
+        AND $first.authenticated_session_id = $row.authenticated_session_id AND $last.authenticated_session_id = $row.authenticated_session_id
+        AND $first.access_space_id = $row.access_space_id AND $last.access_space_id = $row.access_space_id
+        AND $first.workspace_id = $row.workspace_id AND $last.workspace_id = $row.workspace_id
+        AND $first.actor_id = $row.actor_id AND $last.actor_id = $row.actor_id
+        AND $first.actor_kind = $row.actor_kind AND $last.actor_kind = $row.actor_kind
+        AND $first.correlation_id = $row.correlation_id AND $last.correlation_id = $row.correlation_id
+        AND $first.payload.lease_id = $row.lease_id AND $last.payload.lease_id = $row.lease_id
+        AND $first.payload.lane_id = $row.lane_id AND $first.payload.actor_id = $row.actor_id
+        AND $first.payload.session_id = $row.session_id
+        AND $first.payload.scope_kind = $row.scope_kind AND $first.payload.scope_id = $row.scope_id
+        AND ($row.scope_kind != 'document' OR ($first.payload.document_id = $row.document_id
+            AND $first.payload.crdt_document_id = $row.crdt_document_id))
+        AND $first.authority_resource_id = $row.authority_resource_id
+        AND $first.authority_grant_id = $row.authority_grant_id
+        AND $first.authority_action = $row.authority_action
+        AND $first.authority_capability_id = $row.authority_capability_id
+        AND $first.authority_session_id = type::record('authenticated_sessions', $row.authenticated_session_id)
+        AND $row.authority_grant_id.resource_id = $row.authority_resource_id
+        AND $row.authority_grant_id.account_id = type::record('local_accounts', $row.owner_account_id)
+        AND $row.authority_grant_id.principal_id = type::record('principals', $row.actor_principal_id)
+        AND $row.authority_grant_id.access_space_id = type::record('access_spaces', $row.access_space_id);
+};"#),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE active_scope_key ON knowledge_crdt_agent_lane_leases ",
+        Inverse::Previous(r#"DEFINE FIELD OVERWRITE active_scope_key ON knowledge_crdt_agent_lane_leases TYPE string
+    VALUE IF $this.owner_account_id = NONE AND $this.actor_principal_id = NONE AND $this.authenticated_session_id = NONE AND $this.access_space_id = NONE AND $this.workspace_id = NONE {
+        IF $this.released_at_utc = NONE { 'active:' + type::string($this.scope_kind) + ':' + $this.scope_id } ELSE { 'released:' + $this.lease_id }
+    } ELSE IF $this.released_at_utc = NONE AND $this.expired_at_utc = NONE {
+        crypto::sha256(string::join(['handshake.model-lane.crdt-lease.active.v1', $this.owner_account_id,
+            $this.actor_principal_id, $this.authenticated_session_id, $this.access_space_id, $this.workspace_id,
+            $this.scope_kind, $this.scope_id], '\u0000'))
+    } ELSE {
+        crypto::sha256(string::join(['handshake.model-lane.crdt-lease.closed.v1', $this.owner_account_id,
+            $this.actor_principal_id, $this.authenticated_session_id, $this.access_space_id, $this.workspace_id,
+            $this.lease_id], '\u0000'))
+    };"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_identity(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_identity($row: object) {
+    LET $key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'crdt_proposal', $row.proposal_id,
+        $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
+        $row.access_space_id, $row.workspace_id], '\u0000'));
+    LET $first = $row.recorded_event_id;
+    IF record::id($row.id) != $key OR $first = NONE
+        OR $first.source_component != 'model_lane_crdt' OR $first.aggregate_type != 'knowledge_crdt_ai_edit_proposal'
+        OR $first.aggregate_id != $row.proposal_id OR $first.event_type != 'AI_EDIT_PROPOSAL_RECORDED'
+        OR $first.owner_account_id != $row.owner_account_id OR $first.actor_principal_id != $row.actor_principal_id
+        OR $first.authenticated_session_id != $row.authenticated_session_id OR $first.access_space_id != $row.access_space_id
+        OR $first.workspace_id != $row.workspace_id OR $first.actor_id != $row.actor_id OR $first.actor_kind != $row.actor_kind
+        OR $first.session_run_id != $row.session_id OR $first.correlation_id != $row.correlation_id
+        OR $first.payload.proposal_id != $row.proposal_id OR $first.payload.document_id != $row.document_id
+        OR $first.payload.crdt_document_id != $row.crdt_document_id OR $first.payload.base_update_seq != $row.base_update_seq
+        OR $first.payload.base_state_vector != $row.base_state_vector OR $first.payload.proposed_diff != $row.proposed_diff
+        OR $first.payload.diff_sha256 != $row.diff_sha256 OR $first.payload.source_span_citations != $row.source_span_citations
+        OR $first.payload.lease_id != $row.lease_id.lease_id
+        OR crypto::sha256(encoding::json::encode($first.payload)) != $first.payload_hash
+        OR !fn::wp012_model_lane_crdt_lease_identity($row.lease_id) { RETURN false; };
+    IF $row.review_state = 'proposed' {
+        RETURN $row.decided_event_id = NONE AND $row.applied_event_id = NONE
+            AND $row.promotion_requested_event_id = NONE AND $row.promotion_accepted_event_id = NONE
+            AND $row.last_transition_event_id = $first.id AND $row.decided_by = NONE;
+    };
+    LET $decision = $row.decided_event_id;
+    IF $row.review_state NOT IN ['approved', 'rejected', 'promoted'] OR $decision = NONE
+        OR $decision.source_component != 'model_lane_crdt' OR $decision.aggregate_type != 'knowledge_crdt_ai_edit_proposal'
+        OR $decision.aggregate_id != $row.proposal_id OR $decision.event_type != 'AI_EDIT_PROPOSAL_DECIDED'
+        OR $decision.actor_kind != 'operator' OR $decision.actor_id != $row.decided_by
+        OR $decision.payload.review_state != IF $row.review_state = 'promoted' { 'approved' } ELSE { $row.review_state } OR $decision.payload.recorded_event_id != record::id($first)
+        OR $decision.payload.diff_sha256 != $row.diff_sha256
+        OR $decision.payload.reviewer_principal_id != $decision.actor_principal_id
+        OR $decision.payload.reviewer_authenticated_session_id != $decision.authenticated_session_id
+        OR $decision.payload.reviewer_resource_id != record::id($decision.authority_resource_id)
+        OR $decision.payload.reviewer_grant_id != record::id($decision.authority_grant_id)
+        OR $decision.payload.reviewer_action != $decision.authority_action
+        OR $decision.payload.reviewer_capability_id != $decision.authority_capability_id
+        OR $decision.owner_account_id != $row.owner_account_id OR $decision.actor_principal_id != $row.actor_principal_id
+        OR $decision.authenticated_session_id != $row.authenticated_session_id OR $decision.access_space_id != $row.access_space_id
+        OR $decision.workspace_id != $row.workspace_id OR $decision.session_run_id != $decision.authenticated_session_id
+        OR crypto::sha256(encoding::json::encode($decision.payload)) != $decision.payload_hash { RETURN false; };
+    IF $row.applied_event_id = NONE {
+        RETURN $row.review_state != 'promoted' AND $row.promotion_requested_event_id = NONE AND $row.promotion_accepted_event_id = NONE
+            AND $row.applied_update_id = NONE AND $row.applied_update_sha256 = NONE
+            AND $row.last_transition_event_id = $decision;
+    };
+    LET $apply = $row.applied_event_id;
+    RETURN $row.review_state IN ['approved', 'promoted'] AND $row.applied_update_sha256 = $row.diff_sha256
+        AND $apply.source_component = 'model_lane_crdt' AND $apply.aggregate_type = 'knowledge_crdt_ai_edit_proposal'
+        AND $apply.aggregate_id = $row.proposal_id AND $apply.event_type = 'AI_EDIT_PROPOSAL_DECIDED'
+        AND $apply.actor_id = $row.actor_id AND $apply.actor_kind = $row.actor_kind
+        AND $apply.owner_account_id = $row.owner_account_id AND $apply.actor_principal_id = $row.actor_principal_id
+        AND $apply.authenticated_session_id = $row.authenticated_session_id AND $apply.access_space_id = $row.access_space_id
+        AND $apply.workspace_id = $row.workspace_id AND $apply.session_run_id = $row.session_id
+        AND $apply.payload.applied_update_id = $row.applied_update_id
+        AND $apply.payload.applied_update_sha256 = $row.diff_sha256 AND $apply.payload.approved_diff_sha256 = $row.diff_sha256
+        AND $apply.payload.recorded_event_id = record::id($first)
+        AND $apply.payload.decided_event_id = record::id($decision)
+        AND $apply.payload.base_update_seq = $row.base_update_seq
+        AND $apply.payload.base_state_vector = $row.base_state_vector
+        AND (($row.review_state = 'approved' AND $row.last_transition_event_id = $apply
+                AND $row.promotion_requested_event_id = NONE AND $row.promotion_accepted_event_id = NONE)
+            OR ($row.review_state = 'promoted' AND fn::wp012_model_lane_promotion_identity($row)))
+        AND crypto::sha256(encoding::json::encode($apply.payload)) = $apply.payload_hash;
 };"#),
     ),
 ];

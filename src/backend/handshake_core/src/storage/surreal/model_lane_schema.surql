@@ -606,7 +606,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_admission($row: object, $wp0
     LET $lease = $covering[0];
     IF $record.inner.kind = 'proposal' AND ($binding.crdt_proposal_ref = NONE OR $binding.crdt_proposal_ref = NULL) { RETURN false; };
     IF $binding.crdt_proposal_ref != NONE AND $binding.crdt_proposal_ref != NULL {
-        LET $proposal_key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'crdt_proposal', $binding.crdt_proposal_ref,
+        LET $proposal_key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'crdt_proposal', $binding.crdt_proposal_ref,
             $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
             $row.access_space_id, $row.workspace_id], '\u0000'));
         LET $proposal = SELECT * FROM ONLY type::record('knowledge_crdt_ai_edit_proposals', $proposal_key);
@@ -618,7 +618,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_admission($row: object, $wp0
             OR $proposal.applied_update_sha256 != $proposal.diff_sha256
             OR $proposal.applied_event_id.payload.update_event_ledger_event_id != $binding.update_event_ledger_event_id
             OR !fn::wp012_model_lane_application_evidence($proposal,
-                (SELECT * FROM ONLY type::record('kernel_crdt_updates', crypto::sha256(string::join([
+                (SELECT * FROM ONLY type::record('kernel_crdt_updates', crypto::sha256(array::join([
                     'handshake.model-lane.authority.v1', 'crdt_update', $binding.update_id,
                     $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
                     $row.access_space_id, $row.workspace_id], '\u0000')))),
@@ -647,7 +647,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_canonical_record_identity($row: o
         OR !type::is_string($row.aggregate_id) OR string::trim($row.aggregate_id) = ''
         OR !type::is_string($row.run_id) OR string::trim($row.run_id) = ''
         OR !type::is_string($row.idempotency_key) OR string::trim($row.idempotency_key) = '' { RETURN false; };
-    LET $key = crypto::sha256(string::join(['handshake.model-lane.authority.v1',
+    LET $key = crypto::sha256(array::join(['handshake.model-lane.authority.v1',
         $row.record_kind, $row.aggregate_id, $row.owner_account_id, $row.actor_principal_id,
         $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
     LET $ledger = $row.event_ledger_event_id;
@@ -1501,7 +1501,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_crdt_receipt($row: obj
         LET $snapshot = $row.event_type = 'KNOWLEDGE_CRDT_SNAPSHOT_RECORDED';
         LET $kind = IF $snapshot { 'crdt_snapshot' } ELSE { 'crdt_update' };
         LET $identity = IF $snapshot { $row.payload.snapshot_id } ELSE { $row.payload.update_id };
-        LET $key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', $kind, $identity,
+        LET $key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', $kind, $identity,
             $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
             $row.access_space_id, $row.workspace_id], '\u0000'));
         LET $source = (SELECT * FROM ONLY type::record(IF $snapshot { 'kernel_crdt_snapshots' } ELSE { 'kernel_crdt_updates' }, $key));
@@ -1570,7 +1570,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_record_identity($row: object
     IF !type::is_string($identity) OR string::trim($identity) = ''
         OR $body.scope != $issuer OR $row.aggregate_id != $body.action.action_id
         OR $row.idempotency_key != $body.action.idempotency_key OR $row.run_id != $body.run.run_id
-        OR record::id($row.id) != crypto::sha256(string::join([
+        OR record::id($row.id) != crypto::sha256(array::join([
             'handshake.model-lane.authority.v1', $row.record_kind, $identity,
             $issuer.owner_account_id, $issuer.actor_principal_id, $issuer.authenticated_session_id,
             $issuer.access_space_id, $issuer.workspace_id], '\u0000')) { RETURN false; };
@@ -1606,7 +1606,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_consumption_identity($row: o
     LET $body = encoding::json::decode($row.record_json);
     LET $scope = $body.issuer_scope;
     LET $operation = <string>$body.operation_id;
-    LET $key = crypto::sha256(string::join(['handshake.model-lane.authority.v1',
+    LET $key = crypto::sha256(array::join(['handshake.model-lane.authority.v1',
         'role_evidence_consumption', $operation, $scope.owner_account_id, $scope.actor_principal_id,
         $scope.authenticated_session_id, $scope.access_space_id, $scope.workspace_id], '\u0000'));
     LET $ledger = $row.event_ledger_event_id;
@@ -1663,7 +1663,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_source_identity($row: object
         OR !type::is_string($row.aggregate_id) OR string::trim($row.aggregate_id) = ''
         OR !type::is_string($row.run_id) OR string::trim($row.run_id) = ''
         OR !type::is_string($row.idempotency_key) OR string::trim($row.idempotency_key) = '' { RETURN false; };
-    LET $key = crypto::sha256(string::join([
+    LET $key = crypto::sha256(array::join([
         'handshake.model-lane.authority.v1', $row.record_kind, $row.aggregate_id,
         $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
         $row.access_space_id, $row.workspace_id], '\u0000'));
@@ -1952,7 +1952,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_ledger_create($row: object, 
         ELSE IF $row.aggregate_type = 'validator_designation' { $body.action.action_id } ELSE { <string>$body.operation_id };
     IF $scope != $creation.issuer_scope OR !type::is_string($identity) OR string::trim($identity) = ''
         OR $row.kernel_task_run_id != $body.run.run_id
-        OR $creation.record_id != crypto::sha256(string::join([
+        OR $creation.record_id != crypto::sha256(array::join([
             'handshake.model-lane.authority.v1', $row.aggregate_type, $identity,
             $scope.owner_account_id, $scope.actor_principal_id, $scope.authenticated_session_id,
             $scope.access_space_id, $scope.workspace_id], '\u0000')) { RETURN false; };
@@ -2089,7 +2089,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_identity($row: object, $wp
     IF $wp012_original_purpose = 'recovery_execute' {
         IF $row.record_kind = 'recovery_checkpoint' {
             IF $row.run_id != $run_id OR !fn::wp012_model_lane_source_access($row, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
-            LET $key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'recovery_checkpoint',
+            LET $key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'recovery_checkpoint',
                 $row.aggregate_id, $row.owner_account_id, $row.actor_principal_id,
                 $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
             RETURN record::tb($row.id) = 'model_lane_authority' AND record::id($row.id) = $key
@@ -2107,7 +2107,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_identity($row: object, $wp
         OR !type::is_string($row.aggregate_id) OR string::trim($row.aggregate_id) = ''
         OR !type::is_string($row.run_id) OR string::trim($row.run_id) = ''
         OR !type::is_string($row.idempotency_key) OR string::trim($row.idempotency_key) = '' { RETURN false; };
-    LET $key = crypto::sha256(string::join([
+    LET $key = crypto::sha256(array::join([
         'handshake.model-lane.authority.v1', $row.record_kind, $row.aggregate_id,
         $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
         $row.access_space_id, $row.workspace_id], '\u0000'));
@@ -2230,7 +2230,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_validator_association_authority($write: bool
     LET $body = $record.association;
     LET $outer = encoding::json::decode($binding.outer_json);
     LET $payload = encoding::json::decode($outer.event_payload_json);
-    LET $key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'producer_association',
+    LET $key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'producer_association',
         $binding.operation_id, $original.owner_account_id, $original.actor_principal_id,
         $original.authenticated_session_id, $original.access_space_id, $original.workspace_id], '\u0000'));
     RETURN $binding.record_id = $key AND $body.format_version = 1
@@ -2394,7 +2394,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_revocation_cleanup_transition($before:
 DEFINE FUNCTION OVERWRITE fn::wp012_cloud_revocation_cleanup_projection($row: object, $operation: string, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $record_kind: any, $aggregate_id: any, $record_json: any, $event_id: any, $expected_event_stream_version: any, $expected_last_event_seq: any) {
     IF $row.record_kind != 'session_cleanup_receipt' OR $record_kind != $row.record_kind
         OR $aggregate_id != $row.aggregate_id OR $row.idempotency_key != string::concat('session-cleanup:', $row.aggregate_id)
-        OR record::id($row.id) != crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'session_cleanup_receipt',
+        OR record::id($row.id) != crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'session_cleanup_receipt',
             $row.aggregate_id, $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000')) { RETURN false; };
     LET $receipt = encoding::json::decode($row.record_json);
     IF !type::is_object($receipt) OR !fn::wp012_cloud_revocation_cleanup_witness($row, $row.run_id, $row.aggregate_id, $receipt, $row.event_seq, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $expected_last_event_seq)
@@ -2679,7 +2679,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_lease_subject($row: object, 
             AND ($row.scope_kind != 'workspace' OR $row.scope_id = $row.workspace_id));
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_lease_identity($row: object) {
-    LET $key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'crdt_lease', $row.lease_id,
+    LET $key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'crdt_lease', $row.lease_id,
         $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
         $row.access_space_id, $row.workspace_id], '\u0000'));
     LET $first = $row.recorded_event_id;
@@ -2743,7 +2743,7 @@ DEFINE TABLE OVERWRITE knowledge_crdt_agent_lane_leases SCHEMAFULL
         AND authority_subject_kind = $wp012_original_subject_kind AND authority_subject_id = $wp012_original_subject_id
     FOR update WHERE fn::wp012_model_lane_crdt_lease_access($this, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) AND fn::wp012_model_lane_crdt_lease_identity($this)
     FOR delete NONE;
-DEFINE FIELD OVERWRITE lease_id ON knowledge_crdt_agent_lane_leases TYPE string ASSERT IF $this.owner_account_id = NONE AND $this.actor_principal_id = NONE AND $this.authenticated_session_id = NONE AND $this.access_space_id = NONE AND $this.workspace_id = NONE { (record::id($this.id) = $value) } ELSE { $this.owner_account_id != NONE AND $this.actor_principal_id != NONE AND $this.authenticated_session_id != NONE AND $this.access_space_id != NONE AND $this.workspace_id != NONE AND $this.recorded_event_id != NONE AND $this.last_transition_event_id != NONE AND record::id($this.id) = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'crdt_lease', $value, $this.owner_account_id, $this.actor_principal_id, $this.authenticated_session_id, $this.access_space_id, $this.workspace_id], '\u0000')) };
+DEFINE FIELD OVERWRITE lease_id ON knowledge_crdt_agent_lane_leases TYPE string ASSERT IF $this.owner_account_id = NONE AND $this.actor_principal_id = NONE AND $this.authenticated_session_id = NONE AND $this.access_space_id = NONE AND $this.workspace_id = NONE { (record::id($this.id) = $value) } ELSE { $this.owner_account_id != NONE AND $this.actor_principal_id != NONE AND $this.authenticated_session_id != NONE AND $this.access_space_id != NONE AND $this.workspace_id != NONE AND $this.recorded_event_id != NONE AND $this.last_transition_event_id != NONE AND record::id($this.id) = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'crdt_lease', $value, $this.owner_account_id, $this.actor_principal_id, $this.authenticated_session_id, $this.access_space_id, $this.workspace_id], '\u0000')) };
 DEFINE FIELD OVERWRITE authority_resource_id ON knowledge_crdt_agent_lane_leases TYPE option<record<protected_resources>>;
 DEFINE FIELD OVERWRITE authority_grant_id ON knowledge_crdt_agent_lane_leases TYPE option<record<resource_grants>>;
 DEFINE FIELD OVERWRITE authority_capability_id ON knowledge_crdt_agent_lane_leases TYPE option<string>;
@@ -2818,11 +2818,11 @@ DEFINE FIELD OVERWRITE active_scope_key ON knowledge_crdt_agent_lane_leases TYPE
     VALUE IF $this.owner_account_id = NONE AND $this.actor_principal_id = NONE AND $this.authenticated_session_id = NONE AND $this.access_space_id = NONE AND $this.workspace_id = NONE {
         IF $this.released_at_utc = NONE { 'active:' + type::string($this.scope_kind) + ':' + $this.scope_id } ELSE { 'released:' + $this.lease_id }
     } ELSE IF $this.released_at_utc = NONE AND $this.expired_at_utc = NONE {
-        crypto::sha256(string::join(['handshake.model-lane.crdt-lease.active.v1', $this.owner_account_id,
+        crypto::sha256(array::join(['handshake.model-lane.crdt-lease.active.v1', $this.owner_account_id,
             $this.actor_principal_id, $this.authenticated_session_id, $this.access_space_id, $this.workspace_id,
             $this.scope_kind, $this.scope_id], '\u0000'))
     } ELSE {
-        crypto::sha256(string::join(['handshake.model-lane.crdt-lease.closed.v1', $this.owner_account_id,
+        crypto::sha256(array::join(['handshake.model-lane.crdt-lease.closed.v1', $this.owner_account_id,
             $this.actor_principal_id, $this.authenticated_session_id, $this.access_space_id, $this.workspace_id,
             $this.lease_id], '\u0000'))
     };
@@ -2885,7 +2885,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_promotion_identity($row: object) 
         AND $requested.payload.base_state_vector = $row.base_state_vector;
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_identity($row: object) {
-    LET $key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'crdt_proposal', $row.proposal_id,
+    LET $key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'crdt_proposal', $row.proposal_id,
         $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
         $row.access_space_id, $row.workspace_id], '\u0000'));
     LET $first = $row.recorded_event_id;
@@ -3088,7 +3088,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_profile_admission_origin_piece($row: object,
             AND $record.locus_binding.task_board_id = $record.task_board_id
             AND $record.locus_binding.owner_session = $record.owner_session;
     };
-    LET $run_key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'run', $row.run_id,
+    LET $run_key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'run', $row.run_id,
         $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
     LET $run_rows = SELECT * FROM type::record('model_lane_authority', $run_key);
     IF array::len($run_rows) != 1 OR !fn::wp012_model_lane_source_identity($run_rows[0], $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
@@ -3124,7 +3124,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_profile_admission_origin_piece($row: object,
             AND type::datetime($record.expires_at_utc) > time::now();
     };
     IF $row.record_kind != 'selection_audit' { RETURN false; };
-    LET $admission_key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'launch_admission', $row.run_id,
+    LET $admission_key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'launch_admission', $row.run_id,
         $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
     LET $admissions = SELECT record_json FROM type::record('model_lane_authority', $admission_key);
     IF array::len($admissions) != 1 { RETURN false; };
@@ -3152,7 +3152,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_profile_admission_current_head($origin: obje
 
 DEFINE FUNCTION OVERWRITE fn::wp012_profile_admission_transition_record($row: object, $write: bool, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     LET $record = encoding::json::decode($row.record_json);
-    LET $origin_key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'launch_admission', $record.run_id,
+    LET $origin_key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'launch_admission', $record.run_id,
         $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
     LET $origins = SELECT * FROM type::record('model_lane_authority', $origin_key);
     IF array::len($origins) != 1 OR !fn::wp012_model_lane_source_identity($origins[0], $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
@@ -3176,7 +3176,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_profile_admission_transition_record($row: ob
     IF $record.after.status = 'expired' { RETURN type::datetime($origin.expires_at_utc) <= time::now(); };
     IF $record.after.status = 'consumed' {
         IF type::datetime($origin.expires_at_utc) <= time::now() OR !fn::wp012_profile_admission_current_head($origin) { RETURN false; };
-        LET $audit_key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'selection_audit',
+        LET $audit_key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'selection_audit',
             string::concat('profile-selection:', $origin.run_id), $row.owner_account_id, $row.actor_principal_id,
             $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
         LET $audits = SELECT * FROM type::record('model_lane_authority', $audit_key);
@@ -3184,7 +3184,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_profile_admission_transition_record($row: ob
             AND fn::wp012_profile_admission_origin_piece($audits[0], $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     };
     IF $record.after.status = 'runtime_attached' {
-        LET $lane_key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'lane', $origin.planned_lane_id,
+        LET $lane_key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'lane', $origin.planned_lane_id,
             $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
         LET $lanes = SELECT * FROM type::record('model_lane_authority', $lane_key);
         IF array::len($lanes) != 1 OR !fn::wp012_model_lane_source_identity($lanes[0], $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
@@ -3233,14 +3233,14 @@ DEFINE EVENT OVERWRITE profile_admission_state_preimage_guard ON TABLE model_lan
     };
 
 DEFINE FUNCTION OVERWRITE fn::wp012_profile_checkpoint_runtime($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
-    LET $run_key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'run', $row.run_id,
+    LET $run_key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'run', $row.run_id,
         $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
     LET $runs = SELECT * FROM type::record('model_lane_authority', $run_key);
     IF array::len($runs) != 1 OR !fn::wp012_model_lane_canonical_record_identity($runs[0], $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
     LET $run = encoding::json::decode($runs[0].record_json);
     IF $run.engine_profile = NONE OR $run.engine_profile = NULL { RETURN true; };
     IF array::len($run.lane_ids) != 1 OR !fn::wp012_engine_profile_snapshot($run.engine_profile) { RETURN false; };
-    LET $transition_key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'launch_admission_transition',
+    LET $transition_key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'launch_admission_transition',
         string::concat($row.run_id, ':3'), $row.owner_account_id, $row.actor_principal_id,
         $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
     LET $transitions = SELECT * FROM type::record('model_lane_authority', $transition_key);
@@ -3249,7 +3249,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_profile_checkpoint_runtime($row: object, $wp
     IF $transition.run_id != $run.run_id OR $transition.engine_profile != $run.engine_profile
         OR $transition.before != {generation: 2, status: 'consumed'}
         OR $transition.after != {generation: 3, status: 'runtime_attached'} { RETURN false; };
-    LET $lane_key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'lane', $run.lane_ids[0],
+    LET $lane_key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'lane', $run.lane_ids[0],
         $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
     LET $lanes = SELECT * FROM type::record('model_lane_authority', $lane_key);
     IF array::len($lanes) != 1 OR !fn::wp012_model_lane_canonical_record_identity($lanes[0], $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
@@ -3554,7 +3554,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_source_identity($row: object, $wp012
     IF $row.record_kind != 'promotion_decision' { RETURN fn::wp012_model_lane_canonical_record_identity($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id); };
     LET $event = (SELECT * FROM ONLY $row.event_ledger_event_id);
     LET $record = encoding::json::decode($row.record_json);
-    RETURN record::id($row.id) = crypto::sha256(string::join([
+    RETURN record::id($row.id) = crypto::sha256(array::join([
         'handshake.model-lane.authority.v1', $row.record_kind, $row.aggregate_id,
         $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
         $row.access_space_id, $row.workspace_id], '\u0000'))
@@ -3852,7 +3852,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_run_attachment_identity($row: object, $wp012
         OR $event.owner_account_id != $row.owner_account_id OR $event.actor_principal_id != $row.actor_principal_id
         OR $event.authenticated_session_id != $row.authenticated_session_id
         OR $event.access_space_id != $row.access_space_id OR $event.workspace_id != $row.workspace_id
-        OR record::id($row.id) != crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'run', $row.aggregate_id,
+        OR record::id($row.id) != crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'run', $row.aggregate_id,
             $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000')) { RETURN false; };
     LET $payload = encoding::json::decode($event.payload.event_payload_json);
     LET $previous = SELECT * FROM ONLY type::record('kernel_event_ledger', $event.causation_id);
@@ -4131,7 +4131,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_promotion_identity($row: object, $wp012_orig
     };
     IF $row.record_kind NOT IN ['role_evidence_consumption', 'promotion_decision'] { RETURN fn::wp012_model_lane_canonical_record_identity($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id); };
     LET $event = SELECT * FROM ONLY $row.event_ledger_event_id;
-    LET $key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', $row.record_kind, $row.aggregate_id,
+    LET $key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', $row.record_kind, $row.aggregate_id,
         $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
     IF record::id($row.id) != $key OR $row.event_id != record::id($event.id) OR $row.event_seq != $event.event_sequence
         OR $row.event_stream_version != 1 OR $row.transaction_seq != $row.event_seq
@@ -4238,7 +4238,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_promotion_durable_decision($row: object, $pa
     LET $operation = $payload.promotion_consumption_operation_id;
     LET $event = $payload.promotion_consumption_event_id;
     IF !type::is_string($operation) OR !string::is_uuid($operation) OR !type::is_string($event) { RETURN false; };
-    LET $key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'role_evidence_consumption', $operation,
+    LET $key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'role_evidence_consumption', $operation,
         $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
     IF $event != 'evt-' + $key { RETURN false; };
     LET $rows = SELECT * FROM type::record('model_lane_authority', $key);
