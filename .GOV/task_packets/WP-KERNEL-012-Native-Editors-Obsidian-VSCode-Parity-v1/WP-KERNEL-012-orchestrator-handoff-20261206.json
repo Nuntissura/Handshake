@@ -1,0 +1,64 @@
+{
+  "schema_id": "hsk.phase_handoff@1",
+  "file_id": "WP-KERNEL-012-orchestrator-handoff-20261206",
+  "file_kind": "handoff",
+  "version": 1,
+  "wp_id": "WP-KERNEL-012",
+  "updated_at_utc": "2026-12-06",
+  "status": "PAUSED_FOR_SUCCESSOR",
+  "previous_handoff_ref": "WP-KERNEL-012-orchestrator-handoff-20261128.json",
+  "authority_precedence": "The current Codex, role protocols and WP/MT contracts govern. This handoff records evidence and coordination.",
+  "topology": {
+    "kernel_branch": "origin/gov_kernel",
+    "product_branch": "origin/feat/WP-KERNEL-012",
+    "product_checkpoint": "2e869bd90d3ae76545e481eace8b27a509cec13f",
+    "governance_checkpoint_before_handoff": "fa0998656bff793162403f45ab9d84ebdbaad2a5",
+    "startup": "Start Claude Code in the desktop's governance-kernel worktree. Read CLAUDE.md, the current Codex and role protocol, then resolve the worktree and artifact root on that machine. Verify both remote revisions before resuming.",
+    "machine_local": [
+      "The existing product .gameplan-active and the kernel gameplan.confirmations.yaml.tmp-44496 stay out of Git.",
+      "Rebind tool paths, profiles, available resources and slot ownership on the desktop. No ARM build admission or slot carries over."
+    ]
+  },
+  "lanes": {
+    "MT-212": {
+      "verdict": "PENDING",
+      "evidence": [
+        "MT-212.json#/routing_mounted_cancel_ordinary_x64_pass_20261206",
+        "MT-212.json#/operator_chat_transcript_refresh_case_results_20261206",
+        "MT-212.json#/operator_chat_x64_developer_transfer_20261206"
+      ],
+      "next": "Use the prebuilt developer package for applicable desktop checks during the operator's test window. Complete host S4 after the required published assets are ready. Keep the final physical x64 Vulkan, real OS IME and authenticated Operator Chat acceptance distinct from existing ARM results and test-backend checks. Reuse valid proof."
+    },
+    "MT-172": {
+      "verdict": null,
+      "evidence": [
+        "MT-172.json#/r172_21_row8_last_durable_step_diagnosis_20261206",
+        "MT-172.json#/r172_21_row8_durable_stage_fixture_source_20261206",
+        "MT-172.json#/r172_21_row8_durable_stage_fixture_x64_lib_link06_20261206"
+      ],
+      "next": "The focused fixture change was reviewed and pushed. Compile only the existing Core libtest and run its exact member_redemption_permit_preserves_four_nested_objects case once after desktop-specific admission. The ARM build did not start because its Windows commit headroom stayed below the 34 GB entry floor. No diagnostic attempt was spent. Keep the original assertion and independent verdict requirements."
+    },
+    "Vulkan": {
+      "evidence": [
+        "MT-213.json#/s4_canonical_kumihimo_two_lane_publication_20261206",
+        "MT-198.json#/kumihimo_author_id_policy_publication_20261206"
+      ],
+      "next": "The two released Studio lanes and KG-04 have validated canonical revisions. The asset owner continues KG-03 and KG-05 in Kumihimo. KG-05 palette and layout metrics passed source review; runtime proof and publication are pending. Keep the other Studio lanes paused. Use the same qualified asset revision for the UI, Vulkan and optional text adapter when the Host gate opens."
+    }
+  },
+  "transfer": {
+    "artifact_path_relative_to_handshake_artifacts": "WP-KERNEL-012/MT-212/operator-chat-prebuilt-paths-01/handshake-mt212-windows-x64-developer-73f5ace7.zip",
+    "artifact_bytes": 172711333,
+    "artifact_sha256": "290406c440472803259ed12a2f7a508c0cce482766c9db9178802bfa7a98f328",
+    "artifact_product_revision": "73f5ace719e195a0cebe2396471fe122fd1a1ddc",
+    "usage": "Copy this archive separately from Git. Read its manifest on the desktop. Its scoped checks use prebuilt x64 executables and require no Cargo build. The newer MT-172 fixture is on the product branch and needs its own focused compile. The archive carries neither an acceptance verdict nor credentials."
+  },
+  "pause_state": {
+    "destination_execution": "NOT_RUN",
+    "arm_build_state": "The matching build slot was empty at handoff. Keep the ARM authority and local proof artifacts available for review.",
+    "resource_rules": [
+      "One build per governed slot. Reuse a compatible target and use the smallest proof allowed by the contract.",
+      "Apply CX-984-015 through CX-984-017: retain the slot through natural retirement of all owned processes, then inspect read-only and release only the matching marker and empty directory in a separate Windows shell call."
+    ]
+  }
+}
