@@ -31,6 +31,7 @@ pub const FOLDER_PICKER_AUTHOR_ID: &str = WORKTREE_SELECTION_AUTHOR_ID;
 pub const PROMPT_INPUT_AUTHOR_ID: &str = "operator-chat.input.prompt";
 pub const LAUNCH_AUTHOR_ID: &str = "operator-chat.action.launch";
 pub const REFRESH_MODELS_AUTHOR_ID: &str = "operator-chat.action.refresh-models";
+pub const REFRESH_TRANSCRIPT_AUTHOR_ID: &str = "operator-chat.action.refresh-transcript";
 pub const LAUNCH_STATUS_AUTHOR_ID: &str = "operator-chat.launch.status";
 pub const TRANSCRIPT_AUTHOR_ID: &str = "operator-chat.transcript";
 pub const ERROR_AUTHOR_ID: &str = "operator-chat.error";
@@ -252,6 +253,52 @@ pub type SelectionCell = Arc<Mutex<Option<Result<(), String>>>>;
 /// One-slot cell the async transcript fetch delivers captured rows into (F8).
 pub type TranscriptCell = Arc<Mutex<Option<Result<Vec<TranscriptRow>, String>>>>;
 
+struct RunTranscript {
+    run_id: String,
+    rows: Vec<TranscriptRow>,
+}
+
+#[derive(Default)]
+struct Transcripts {
+    runs: Vec<RunTranscript>,
+    current: Option<usize>,
+    pending: Option<TranscriptCell>,
+}
+
+impl Transcripts {
+    fn select(&mut self, run_id: String) {
+        let index = self.runs.iter().position(|run| run.run_id == run_id).unwrap_or_else(|| {
+            self.runs.push(RunTranscript { run_id, rows: Vec::new() });
+            self.runs.len() - 1
+        });
+        self.current = Some(index);
+        self.pending = None;
+    }
+
+    fn request(&mut self) -> Option<(String, TranscriptCell)> {
+        if self.pending.is_some() {
+            return None;
+        }
+        let run = &self.runs[self.current?];
+        let cell = TranscriptCell::default();
+        self.pending = Some(cell.clone());
+        Some((run.run_id.clone(), cell))
+    }
+
+    fn drain(&mut self) -> Option<Result<(), String>> {
+        let reply = self.pending.as_ref()?.lock().ok()?.take()?;
+        self.pending = None;
+        let run = &mut self.runs[self.current?];
+        Some(reply.map(|rows| run.rows = rows))
+    }
+
+    fn rows(&self) -> impl Iterator<Item = &TranscriptRow> {
+        self.runs.iter().flat_map(|run| &run.rows)
+    }
+}
+
+const TRANSCRIPT_ERROR: &str = "Captured transcript could not be loaded from the backend.";
+
 /// The backend seam the Operator Chat pane drives. `OperatorChatClient` is the
 /// production HTTP implementation; tests inject a recording fake to prove the
 /// wiring (F6 selection audit, F8 transcript render) without a live backend.
@@ -413,7 +460,6 @@ struct PendingSelection {
 struct OperatorChatUiState {
     workspace_id: String,
     models_cell: ModelsCell,
-    transcript_cell: TranscriptCell,
     inventory: OperatorChatModelInventory,
     selected_model: String,
     selected: Option<OperatorChatLaunchSelection>,
@@ -421,7 +467,7 @@ struct OperatorChatUiState {
     folder: String,
     prompt: String,
     launch_status: Option<String>,
-    transcript: Vec<TranscriptRow>,
+    transcript: Transcripts,
     error: Option<String>,
     pending_models: bool,
     profile_inventory_stale: bool,
@@ -429,7 +475,6 @@ struct OperatorChatUiState {
     pending_launch: bool,
     pending_launch_request: Option<PendingLaunch>,
     local_candidate: Option<(OperatorChatLaunchSelection, String)>,
-    pending_transcript: bool,
     routing_request_json: String,
     routing_results: std::collections::BTreeMap<OperatorChatRoutingAction, RoutingExecutionProjection>,
     routing_errors: std::collections::BTreeMap<OperatorChatRoutingAction, String>,
@@ -708,11 +753,10 @@ impl OperatorChatLaunchPaneFactory {
     }
 
     fn drain_cells(&self) {
-        let (models_cell, launch_cell, transcript_cell, routing_cells) = {
+        let (models_cell, launch_cell, routing_cells) = {
             let Ok(state) = self.state.lock() else { return; };
             (state.models_cell.clone(),
              state.pending_launch_request.as_ref().map(|pending| pending.cell.clone()),
-             state.transcript_cell.clone(),
              state.pending_routing.iter().map(|pending| pending.cell.clone()).collect::<Vec<_>>())
         };
         self.drain_detached_launches(launch_cell.as_ref());
@@ -766,7 +810,7 @@ impl OperatorChatLaunchPaneFactory {
         }
         // A successful launch triggers a transcript fetch so the pane renders the
         // captured ModelLaneMessage rows (F8), not just a local echo.
-        let mut fetch_run: Option<String> = None;
+        let mut fetch = None;
         if let Some(cell) = launch_cell {
             let result = cell.lock().ok().and_then(|mut cell| cell.take());
             if let Some(result) = result {
@@ -807,7 +851,8 @@ impl OperatorChatLaunchPaneFactory {
                                             launched.run_id, launched.lane_id, launched.instance_id)
                                     });
                                     if accepted {
-                                        fetch_run = Some(launched.run_id.clone());
+                                        state.transcript.select(launched.run_id.clone());
+                                        fetch = state.transcript.request();
                                         if let Some(client) = &self.client {
                                             client.record_diagnostic_observation(
                                                 &launched.run_id, &launched.lane_id,
@@ -838,32 +883,15 @@ impl OperatorChatLaunchPaneFactory {
                 }
             }
         }
-        if let Some(run_id) = fetch_run {
-            if let Some(client) = &self.client {
-                if let Ok(mut state) = self.state.lock() {
-                    state.pending_transcript = true;
-                }
-                client.fetch_transcript(&run_id, transcript_cell.clone());
-            }
+        if let Some(request) = fetch {
+            self.fetch_transcript(request);
         }
-        // Drain fetched transcript rows: append each captured turn so it renders.
-        if let Ok(mut slot) = transcript_cell.lock() {
-            if let Some(result) = slot.take() {
-                if let Ok(mut state) = self.state.lock() {
-                    state.pending_transcript = false;
-                    match result {
-                        Ok(rows) => {
-                            for row in rows {
-                                state.transcript.push(row);
-                            }
-                        }
-                        Err(_) => {
-                            state.error = Some(
-                                "Captured transcript could not be loaded from the backend."
-                                    .to_owned(),
-                            )
-                        }
-                    }
+        if let Ok(mut state) = self.state.lock() {
+            if self.recovery_scope_is_active() {
+                match state.transcript.drain() {
+                    Some(Err(_)) => state.error = Some(TRANSCRIPT_ERROR.to_owned()),
+                    Some(Ok(())) if state.error.as_deref() == Some(TRANSCRIPT_ERROR) => state.error = None,
+                    _ => {}
                 }
             }
         }
@@ -921,6 +949,18 @@ impl OperatorChatLaunchPaneFactory {
         if let Some(client) = &self.client {
             client.record_selection(selection, working_dir, cell);
         }
+    }
+
+    fn fetch_transcript(&self, (run_id, cell): (String, TranscriptCell)) -> bool {
+        let Some(client) = self.client.as_ref().filter(|client| client.launch_recovery_scope_is_active()) else {
+            return false;
+        };
+        if !self.state.lock().is_ok_and(|state| state.transcript.pending.as_ref()
+            .is_some_and(|pending| Arc::ptr_eq(pending, &cell))) {
+            return false;
+        }
+        client.fetch_transcript(&run_id, cell);
+        true
     }
 
     fn refresh_models(&self) {
@@ -1110,6 +1150,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
         });
 
         let mut do_refresh = false;
+        let mut refresh_transcript = None;
         let mut do_launch = false;
         let mut routing_action = None;
         let mut select_model: Option<(OperatorChatLaunchSelection, String)> = None;
@@ -1421,11 +1462,21 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 node.set_author_id(TRANSCRIPT_AUTHOR_ID.to_owned());
                 node.set_label("Transcript".to_owned());
             });
-            ui.label("Transcript");
-            if state.transcript.is_empty() {
+            ui.horizontal(|ui| {
+                ui.label("Transcript");
+                let ready = scope_active && state.transcript.current.is_some() && state.transcript.pending.is_none();
+                ui.add_enabled_ui(ready, |ui| {
+                    if labelled_button(ui, REFRESH_TRANSCRIPT_AUTHOR_ID, "Refresh transcript") {
+                        refresh_transcript = state.transcript.request();
+                    }
+                });
+            });
+            if state.transcript.current.is_none() {
                 ui.label("No captured turns yet. Launch a session to capture the conversation, thought, and tool calls.");
+            } else if state.transcript.rows().next().is_none() {
+                ui.label("No captured turns yet.");
             }
-            for (index, row) in state.transcript.iter().enumerate() {
+            for (index, row) in state.transcript.rows().enumerate() {
                 let author = transcript_row_author_id_for(index, row.message_id.as_deref());
                 let resp = ui.label(format!("[{}] {}", row.role, row.text));
                 ui.ctx().accesskit_node_builder(resp.id, |node| {
@@ -1473,6 +1524,11 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
         if do_refresh {
             self.refresh_models();
         }
+        if let Some(request) = refresh_transcript {
+            if self.fetch_transcript(request) {
+                crate::mcp::argus::acknowledge_action_effect(ui.ctx(), REFRESH_TRANSCRIPT_AUTHOR_ID);
+            }
+        }
         if do_launch && self.launch() {
             crate::mcp::argus::acknowledge_action_effect(ui.ctx(), LAUNCH_AUTHOR_ID);
         }
@@ -1502,6 +1558,9 @@ mod client_safety_tests {
         struct Backend {
             selections: Mutex<Vec<SelectionCell>>,
             launches: Mutex<Vec<OperatorChatLaunchSelection>>,
+            launch_result: Mutex<Option<LaunchCell>>,
+            transcripts: Mutex<Vec<(String, TranscriptCell)>>,
+            signed_out: std::sync::atomic::AtomicBool,
         }
 
         impl OperatorChatBackend for Backend {
@@ -1524,13 +1583,18 @@ mod client_safety_tests {
                 _: &str,
                 _: &str,
                 _: &str,
-                _: LaunchCell,
+                cell: LaunchCell,
             ) {
                 self.launches.lock().unwrap().push(selection);
+                *self.launch_result.lock().unwrap() = Some(cell);
             }
 
-            fn fetch_transcript(&self, _: &str, _: TranscriptCell) {
-                panic!("no launch result supplied");
+            fn fetch_transcript(&self, run: &str, cell: TranscriptCell) {
+                self.transcripts.lock().unwrap().push((run.to_owned(), cell));
+            }
+
+            fn launch_recovery_scope_is_active(&self) -> bool {
+                !self.signed_out.load(std::sync::atomic::Ordering::SeqCst)
             }
 
             fn routing_action(&self, _: OperatorChatRoutingAction, _: String, _: RoutingCell) {
@@ -1654,6 +1718,57 @@ mod client_safety_tests {
             backend.launches.lock().unwrap().as_slice(),
             &[OperatorChatLaunchSelection::cli("replacement", "codex")],
         );
+
+        let accept = |run: &str| {
+            let cell = backend.launch_result.lock().unwrap().take().unwrap();
+            *cell.lock().unwrap() = Some(Ok(OperatorChatLaunched {
+                run_id: run.to_owned(), lane_id: "lane".to_owned(), instance_id: "instance".to_owned(),
+                ..Default::default()
+            }));
+            draw(Vec::new());
+        };
+        let request = |run: &str| {
+            let mut requests = backend.transcripts.lock().unwrap();
+            assert_eq!(requests.len(), 1);
+            let (id, reply) = requests.pop().unwrap();
+            assert_eq!(id, run);
+            reply
+        };
+        let row = |text: &str| TranscriptRow {
+            role: "assistant".to_owned(), text: text.to_owned(), message_id: None, ordered_index: None,
+        };
+        let visible = || factory.state.lock().unwrap().transcript.rows().map(|row| row.text.clone()).collect::<Vec<_>>();
+        let activate = |author: &str| {
+            let frame = draw(Vec::new());
+            draw(vec![egui::Event::AccessKitActionRequest(click(&frame, author))]);
+        };
+        accept("run-A");
+        *request("run-A").lock().unwrap() = Some(Ok(vec![row("first")]));
+        activate(REFRESH_TRANSCRIPT_AUTHOR_ID);
+        *request("run-A").lock().unwrap() = Some(Ok(vec![row("first"), row("second")]));
+        draw(Vec::new());
+        assert_eq!(visible(), ["first", "second"]);
+
+        activate(REFRESH_TRANSCRIPT_AUTHOR_ID);
+        *request("run-A").lock().unwrap() = Some(Err("offline".to_owned()));
+        draw(Vec::new());
+        assert_eq!(visible(), ["first", "second"]);
+        assert_eq!(factory.state.lock().unwrap().error.as_deref(), Some(TRANSCRIPT_ERROR));
+        activate(REFRESH_TRANSCRIPT_AUTHOR_ID);
+        let stale_a = request("run-A");
+        activate(LAUNCH_AUTHOR_ID);
+        accept("run-B");
+        *stale_a.lock().unwrap() = Some(Ok(vec![row("late A")]));
+        *request("run-B").lock().unwrap() = Some(Ok(vec![row("third")]));
+        draw(Vec::new());
+        assert_eq!(visible(), ["first", "second", "third"]);
+
+        activate(REFRESH_TRANSCRIPT_AUTHOR_ID);
+        let stale_scope = request("run-B");
+        backend.signed_out.store(true, std::sync::atomic::Ordering::SeqCst);
+        *stale_scope.lock().unwrap() = Some(Ok(vec![row("late after sign-out")]));
+        draw(Vec::new());
+        assert!(visible().is_empty());
     }
 
     #[test]

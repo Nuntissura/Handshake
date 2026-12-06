@@ -707,6 +707,7 @@ async fn operator_chat_launch_behaviors_have_manual_coverage() {
         "launch workflow must identify the RUN action and explain the saved Swarm Board preference"
     );
     let operator_chat_body = operator_chat_page.body.to_string();
+    assert!(launch_workflow.contains("Refresh transcript (`operator-chat.action.refresh-transcript`)"));
     assert!(
         operator_chat_body.contains("operator-chat.model.<lane>.<provider>.<model>"),
         "manual must document the actual Operator Chat model-row author_id prefix"

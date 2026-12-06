@@ -4601,7 +4601,8 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  normalizes via the Dexterity registry, and persists a no-OS ModelLaneRun/ModelLane; \
                  a missing ModelLaneStore fails closed. \
                  The operator's own prompt is persisted as a HUMAN_OPERATOR ModelLane message \
-                 (launch_authority=Operator, runtime_binding=HUMAN).",
+                 (launch_authority=Operator, runtime_binding=HUMAN). \
+                 After an accepted launch, choose Refresh transcript (`operator-chat.action.refresh-transcript`) to fetch the latest captured turns for that run.",
             ),
             section_with_json(
                 "workflows",
