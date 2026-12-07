@@ -4817,8 +4817,11 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // DX-172 dbg-12 re-pin: proposal receipts return false while their proposal row is absent
 // (previous c996aef1320f3dde5fbd871de6a484ee578dd14ab704041bf45f6f7e8d4d7473, commit f351057f);
 // sha256 of the LF schema.surql bytes.
+// DX-172 dbg-13 re-pin: account-scoped proposal event links rely on the unmasked proposal
+// identity instead of a record-user record::exists() (previous 7fe406fef23dcbe67761c73e4062ba45da833f6a6735b3e70c44474b51a6484e,
+// commit 4614ed6b); sha256 of the LF schema.surql bytes.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "7fe406fef23dcbe67761c73e4062ba45da833f6a6735b3e70c44474b51a6484e";
+    "551c0cd25f48ba6811cb455f68c69a87e4faceddb0d91f4f73595dbdda5c9bd7";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -14788,7 +14791,7 @@ mod tests {
             .filter(|(identity, statement)| former.get(identity) != Some(statement))
             .map(|(identity, statement)| (identity, (statement, 0)))
             .collect();
-        assert_eq!(changed.len(), if production { 273 } else { 90 });
+        assert_eq!(changed.len(), if production { 278 } else { 94 });
         for fragment in fragments {
             for declaration in schema_declaration_occurrences(fragment).into_iter()
                 .filter(|declaration| declaration.overwrite)

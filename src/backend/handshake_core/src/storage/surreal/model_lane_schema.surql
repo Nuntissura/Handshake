@@ -133,8 +133,8 @@ DEFINE INDEX IF NOT EXISTS model_lane_routing_extra_event_scope_replay ON model_
 -- SurrealDB proposal row; they are not a compatibility projection.
 DEFINE FIELD IF NOT EXISTS applied_update_id ON knowledge_crdt_ai_edit_proposals TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS applied_update_sha256 ON knowledge_crdt_ai_edit_proposals TYPE option<string>;
-DEFINE FIELD IF NOT EXISTS applied_event_id ON knowledge_crdt_ai_edit_proposals TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE REJECT;
-DEFINE FIELD OVERWRITE last_transition_event_id ON knowledge_crdt_ai_edit_proposals TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR (record::exists($value) AND $this.owner_account_id != NONE);
+DEFINE FIELD OVERWRITE applied_event_id ON knowledge_crdt_ai_edit_proposals TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR $this.owner_account_id != NONE OR record::exists($value) REFERENCE ON DELETE REJECT;
+DEFINE FIELD OVERWRITE last_transition_event_id ON knowledge_crdt_ai_edit_proposals TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR $this.owner_account_id != NONE;
 
 -- Every CRDT authority row is attributed directly to the same exact
 -- five-field ResourceScope used by ModelLane. Missing legacy attribution is

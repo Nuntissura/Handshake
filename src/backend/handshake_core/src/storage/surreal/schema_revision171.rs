@@ -80,6 +80,11 @@ const MEMBER_PRIOR_SHARED_HEADERS: &[&str] = &[
     // DX-172-STRING-JOIN-01: neither the pre-Argus nor the pre-member cohort replays these.
     "DEFINE FIELD OVERWRITE proposal_id ON TABLE knowledge_crdt_ai_edit_proposals ",
     "DEFINE FIELD OVERWRITE proposal_identity_key ON TABLE knowledge_crdt_ai_edit_proposals ",
+    // DX-172 dbg-13: account-scoped proposal links no longer use a record-user record::exists().
+    "DEFINE FIELD OVERWRITE recorded_event_id ON TABLE knowledge_crdt_ai_edit_proposals ",
+    "DEFINE FIELD OVERWRITE decided_event_id ON TABLE knowledge_crdt_ai_edit_proposals ",
+    "DEFINE FIELD OVERWRITE promotion_requested_event_id ON TABLE knowledge_crdt_ai_edit_proposals ",
+    "DEFINE FIELD OVERWRITE promotion_accepted_event_id ON TABLE knowledge_crdt_ai_edit_proposals ",
 ];
 // Pre-member (revision 165) stores replay neither the PRE_ARGUS shared cohort nor the revision
 // 166 registry cohort, so these changed declarations are re-emitted explicitly on that path.
@@ -283,6 +288,22 @@ fn unique_offset(source: &str, fragment: &str) -> Option<usize> {
 }
 
 const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
+    (
+        "DEFINE FIELD OVERWRITE recorded_event_id ON TABLE knowledge_crdt_ai_edit_proposals ",
+        Inverse::Previous("DEFINE FIELD OVERWRITE recorded_event_id ON TABLE knowledge_crdt_ai_edit_proposals TYPE record<kernel_event_ledger> ASSERT record::exists($value) REFERENCE ON DELETE REJECT;"),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE decided_event_id ON TABLE knowledge_crdt_ai_edit_proposals ",
+        Inverse::Previous("DEFINE FIELD OVERWRITE decided_event_id ON TABLE knowledge_crdt_ai_edit_proposals TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE REJECT;"),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE promotion_requested_event_id ON TABLE knowledge_crdt_ai_edit_proposals ",
+        Inverse::Previous("DEFINE FIELD OVERWRITE promotion_requested_event_id ON TABLE knowledge_crdt_ai_edit_proposals TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE REJECT;"),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE promotion_accepted_event_id ON TABLE knowledge_crdt_ai_edit_proposals ",
+        Inverse::Previous("DEFINE FIELD OVERWRITE promotion_accepted_event_id ON TABLE knowledge_crdt_ai_edit_proposals TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE REJECT;"),
+    ),
     (
         KERNEL_LEDGER_TABLE_HEADER,
         Inverse::Previous(r#"DEFINE TABLE OVERWRITE kernel_event_ledger SCHEMAFULL
@@ -1352,6 +1373,10 @@ const USER_MANUAL_DECLARATIONS: &[(&str, Inverse)] = &[
 ];
 
 const MODEL_LANE_DECLARATIONS: &[(&str, Inverse)] = &[
+    (
+        "DEFINE FIELD OVERWRITE applied_event_id ON knowledge_crdt_ai_edit_proposals ",
+        Inverse::Previous("DEFINE FIELD IF NOT EXISTS applied_event_id ON knowledge_crdt_ai_edit_proposals TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE REJECT;"),
+    ),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_key(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_operation(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_receipt(", Inverse::Added),
