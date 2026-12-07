@@ -411,6 +411,13 @@ impl SurrealStorage {
                 && delete_body.contains("RETURN BEFORE) != 1"),
             "workspace delete keeps the checked FEMS write-anchor race guard"
         );
+        // A commit conflict with a concurrent writer of this workspace (for example a mounted
+        // CRDT push) wrote nothing; replay it under the bounded MT-142 policy instead of
+        // surfacing it as a protected-resource denial.
+        super::retry::retry_transaction_conflicts(self, format!("workspace-delete:{workspace_id}"), || {
+        let (session, account, principal, space, resource, workspace, external, grant, anchor, delete_body) = (
+            session.clone(), account.clone(), principal.clone(), space.clone(), resource.clone(),
+            workspace.clone(), external.clone(), grant.clone(), anchor.clone(), delete_body.clone());
         self.with_record_user_scope(scope.clone(), self.with_data_operation(move |database| Box::pin(async move {
             let broker = database.client;
             let query = r#"
@@ -498,7 +505,8 @@ COMMIT TRANSACTION;
                 return Err(super::authority_mutation_error(error).into());
             }
             Ok(())
-        }))).await?;
+        })))
+        }).await?;
         super::authority_mutation_submitted();
         self.resource_access_lifecycle().invalidate_workspace(workspace_id)
             .map_err(|_| ResourceAuthorityError::InvalidInput("lifecycle authority unavailable"))?;
