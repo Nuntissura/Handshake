@@ -2623,7 +2623,7 @@
   },
   "lifecycle": {
     "status": "BLOCKED",
-    "blocked_on": "Session close 2026-12-06 (r172_session_close_analysis_20261206): product c4ee8638; fence, stack, function-binding, VALUE-clause and string::join defects fixed; Row8 + SC-5 guard pass. Open: companion replay AuthorityDenied at model_lane.rs:19057; cloud/scope/launch probes not yet run on c4ee8638; union-03; independent verdicts. Paused for Operator machine use.",
+    "blocked_on": "Cloud path fixed (r172_cloud_path_fixes_20261207): all 10 key probes pass on 1ce60ce9. union-03 (independent WP Validator, shared runner) in progress; then MT verdict, picotask acceptance, Integration Validator.",
     "depends_on": [],
     "blocks": [],
     "active": true,
@@ -2631,7 +2631,7 @@
     "claimed_by": "KERNEL_BUILDER_PHASE02_IMPORT_OWNER",
     "claimed_at_utc": "2026-10-10T05:29:10.632262+00:00",
     "completed_by": null,
-    "next_actor": "Host lead (next session): runtime-diagnose companion replay denial, run cloud/scope/launch probes on c4ee8638, then union-03 (independent WP Validator)."
+    "next_actor": "WP Validator: union-03 on 1ce60ce9; host lead records verdicts."
   },
   "scope": {
     "summary": "Reconcile WP1-owned core import paths",
@@ -30880,5 +30880,96 @@
       "Integration Validator for the WP"
     ],
     "operator_state": "paused for Operator machine use; no builds or test runs in this bookkeeping pass"
+  },
+  "r172_cloud_path_fixes_20261207": {
+    "recorded_at_utc": "2026-12-07",
+    "kind": "fix_round_and_probe_evidence",
+    "product_worktree": "wtc-native-editors-v1",
+    "product_range": "c4ee8638..1ce60ce9",
+    "product_head": "1ce60ce9049fb91138b4b29e8f9eda2f273e0c06",
+    "commits": [
+      {
+        "commit": "cc413cf0347f2c6a5173a8ae36cdb802096041d6",
+        "class": "test-only",
+        "diagnosis_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/dbg-cr-05/report.json",
+        "summary": "R172-25 companion replayed consent through a reader-only store; replay requires the exact writable scope like every other caller; companion passes (12 s)."
+      },
+      {
+        "commit": "52787a2726964da5b89a9f34f3e6c734da5a52dc",
+        "class": "product (standing waiver)",
+        "diagnosis_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/diag-c13-06/diagnosis.json",
+        "summary": "record_lane first-insert path writes the cloud_lane authority binding so revocation's list_consent_lanes finds covered lanes (spec 04-llm-infrastructure.md:1703); placed on first insert to keep restarts working."
+      },
+      {
+        "commit": "76ae79a499bdd6ff0ab42278bc336817751fec83",
+        "class": ".surql",
+        "diagnosis_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/diag-c13-06/diagnosis.json",
+        "summary": "fn::wp012_cloud_record_identity consent_receipt branch no longer compares validity window to time::now(); expired receipts persist and replay as evidence; expiry stays enforced at launch (CX-MM-007, Rust gate)."
+      },
+      {
+        "commit": "e58f3ffb3df6d9ec52c367995a20ebf636ee31eb",
+        "class": "repin",
+        "summary": "Routing successor INFO repin after 76ae79a4 (r07/measure-08): BASE 81d00020e55c606819c8585235995ffdb0ecd1ab5cd9d0247bd75ca99e58e248, PRODUCTION 6c0a238e1ef8093fe93ea172e8003d5540d2f3b00782829c199a3b0d06859161 (4596 fields, 937 indexes)."
+      },
+      {
+        "commit": "fd4b23ee4ec1687810b1af2bf86ff68848a8553f",
+        "class": ".surql + product",
+        "diagnosis_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/dbg-cl-07/report.json",
+        "summary": "Runtime-proven cause of the cloud_lane write denial: lane record stores provider_kind \"open_ai\" (serde snake_case of ModelLaneProviderKind) while consent receipts and Rust launch checks use as_str() \"openai\"; schema identity now maps 'open_ai'->'openai'; record_lane is the single cloud_lane writer (launch-path duplicate writes removed).",
+        "debt": "Canonicalise one provider-kind spelling at the storage boundary (serde rename vs as_str); follow-up item, not done."
+      },
+      {
+        "commit": "1ce60ce9049fb91138b4b29e8f9eda2f273e0c06",
+        "class": "repin",
+        "summary": "Routing successor INFO repin after fd4b23ee (r07/measure-09): BASE 81d00020e55c606819c8585235995ffdb0ecd1ab5cd9d0247bd75ca99e58e248, PRODUCTION eca21fad7d612a2de3a0f8f15c9c0c7f1e88f3d96fdf5fac7a449f83230613a5 (4596 fields, 937 indexes)."
+      }
+    ],
+    "report_sha256": {
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/dbg-cr-05/report.json": "602c60f8079dd98e02a2cca808acea954ae3616c69a744737c81b6bf6a6af851",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/diag-c13-06/diagnosis.json": "e505b248cbaaf8ba19d19a397494573a94be28e7e1e33d953549d08e073d6628",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/dbg-cl-07/report.json": "815613b0bd0877fa01357c27c11fa1e971372d2678de846aa58463c116acb5dd"
+    },
+    "probe_evidence": {
+      "probe_10_on_1ce60ce9": {
+        "folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/probe-10",
+        "plan_sha256": "390f5c3672b8ce8a888bf86f384afbc16e709616f131bb64d6f4f038605e5493",
+        "results_sha256": "9438e31775d8210fac53793d7ef0affdcf10a025da26c944468f0e1bc18022cb",
+        "completeness": {
+          "planned": 10,
+          "recorded": 10
+        },
+        "verdict": "ALL PASS",
+        "cases": {
+          "pin": "schema pin mt139_current_schema_info_pin_matches_fresh_mem_catalog: exit 0",
+          "g1": "R172-26 SC-5 field guard: exit 0",
+          "comp": "R172-25 companion cloud_consent_revocation_requires_its_own_purpose_in_same_workspace_update: exit 0",
+          "row8": "member_redemption_permit_preserves_four_nested_objects: exit 0",
+          "c1": "cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_eventledger_evidence: exit 0",
+          "c2": "cloud_http_launch_enforces_cross_account_and_delegated_audience_scope: exit 0",
+          "c3": "cloud_lane_rejects_missing_expired_mismatched_revoked_and_unscoped_consent_before_provider_call: exit 0",
+          "c4": "cloud_projection_and_consent_receipts_persist_and_replay: exit 0",
+          "s1": "two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority: exit 0",
+          "l1": "R172-24 model_lane_scoped_revoke_without_workspace_update_authority_is_denied_without_writes: exit 0"
+        }
+      },
+      "probe_08_on_c4ee8638": "c2/c4/s1/l1 pass, c1/c3 fail (fixed by 52787a27, 76ae79a4, fd4b23ee)."
+    },
+    "governance_tooling": {
+      "commit": "122e9ae798c48bafd37a8c29697cfb72ee3e374b",
+      "path": ".GOV/docs_repo/wp-studio-module-work/tools/lead/test_round.py",
+      "summary": "Shared probe/union runner: preflight (selector-in-list, MAX_PATH budget, artifact-root containment, env); one process per case; never aborts on one case; completeness check exit 3; self-test 44 checks; adversarial review 12 findings, 11 fixed.",
+      "rationale": "Host-lead script defects (MAX_PATH folder names, wrong selector key, set -u abort skipping 6 cases) recurred; Operator asked how to prevent them (2026-12-06)."
+    },
+    "stray_artifact_folders_deleted": {
+      "operator_approval": "2026-12-06: \"Approve deleting two stray artifact folders: 67 GB and 0.15 GB\"",
+      "targets": [
+        "Handshake Worktrees/Handshake (contained only _Artifacts from the August path-split bug)",
+        "wtc-native-editors-v1/src/backend/Handshake_Artifacts (untracked, ignored)"
+      ]
+    },
+    "notes": [
+      "probe-09 integration cases took 270-370 s vs ~20 s in probe-08; specialist could not reproduce (8 s); likely disk contention, UNVERIFIED."
+    ],
+    "next": "union-03 running (independent WP Validator via test_round.py, round folder r07/union-03)."
   }
 }
