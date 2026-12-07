@@ -191,10 +191,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_record_identity($row: object, $record:
             AND $record.target_bindings = $plan.target_bindings AND $record.export_posture = $plan.export_posture
             AND $record.retention_policy = $plan.retention_policy AND $record.fan_out_targets = $plan.fan_out_targets
             AND type::is_datetime($valid_from) AND type::is_datetime($valid_until)
-            AND $valid_from < $valid_until AND $valid_from <= time::now()
-            AND ($valid_until > time::now()
-                OR ($wp012_original_subject_kind = 'workspace' AND $wp012_original_action = 'update'
-                    AND $wp012_original_purpose = 'cloud_consent_revocation' AND fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)));
+            AND $valid_from < $valid_until;
     };
     IF $row.kind IN ['cloud_run', 'cloud_lane'] {
         LET $consents = SELECT * FROM model_lane_cloud_authority WHERE kind = 'consent_receipt' AND aggregate_id = $record.consent_receipt_ref
