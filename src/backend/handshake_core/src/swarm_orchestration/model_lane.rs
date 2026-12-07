@@ -3458,9 +3458,9 @@ impl ModelLaneStore {
             //
             // Written BEFORE the main lane is published so a cloud lane is never visible live
             // without its revocable binding; publishing first would leave a window in which a
-            // running lane cannot be revoked.
+            // running lane cannot be revoked. The cloud_lane binding itself has one writer:
+            // record_lane (first insert), which runs below before the live Lane row.
             self.record_cloud_run_surreal(records.0.clone()).await?;
-            self.record_cloud_lane_surreal(records.1.clone()).await?;
         }
         let stored_run = self
             .record_or_extend_run_surreal(records.0, &records.1)
@@ -3525,8 +3525,8 @@ impl ModelLaneStore {
             let check = cloud_launch_check_from_records(&records.0, &records.1);
             require_exact_cloud_launch_scope(&self.access)?;
             self.ensure_cloud_launch_authority_surreal(&check).await?;
-            self.record_cloud_lane_surreal(records.1.clone()).await?;
         }
+        // record_lane writes the revocable cloud_lane binding (single writer) before the live row.
         let lane = self.record_lane(records.1).await?;
         Ok((current, lane))
     }
@@ -4181,9 +4181,9 @@ impl ModelLaneStore {
         }
         if is_cloud_lane(&input) {
             // HBR-PRIV-006: revocation finds covered lanes only in model_lane_cloud_authority.
-            // Write the revocable binding before the live lane row, as the launch paths do;
-            // their earlier write makes this an idempotent re-put. First insert only: a restart
-            // keeps the generation-0 binding, and an immutable re-put of a changed body conflicts.
+            // This is the single writer of the revocable binding (the launch paths reach it via
+            // record_lane), before the live lane row. First insert only: a restart keeps the
+            // generation-0 binding, and an immutable re-put of a changed body conflicts.
             self.record_cloud_lane_surreal(input.clone()).await?;
         }
         let stored_input = SurrealStoredModelLane {
