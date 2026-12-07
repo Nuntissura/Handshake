@@ -19047,12 +19047,10 @@ mod revocation_purpose_tests {
         )
         .await
         .expect("authorize the original Workspace Read");
-        let reader = ModelLaneStore::new(
-            storage.clone(),
-            ResourceAccessContext::for_exact_reader_with_lifecycle(exact.clone(), lifecycle.clone()),
-        );
+        // Cloud replay requires the exact writable scope (require_exact_cloud_launch_scope),
+        // as every other replay caller uses; a reader-only context is denied by design.
         let replay = read
-            .run_with_configured_registry(registry.clone(), reader.replay_cloud_consent_authority(RUN))
+            .run_with_configured_registry(registry.clone(), store.replay_cloud_consent_authority(RUN))
             .await
             .expect("replay the consent authority");
         assert_eq!(replay.consent_receipts.len(), 1);
