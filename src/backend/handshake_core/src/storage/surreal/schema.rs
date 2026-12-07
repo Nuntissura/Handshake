@@ -43,7 +43,7 @@ pub const SCHEMA_REVISION: i64 = 172;
 // d1aecca9e22f2bcd086b21cd4b157e7bfe46bef27d7047db579592479506cdbc, previous FINAL
 // cda59df274413f3a72c5b024b710fa57ccf996b69ed07f08430021ec915cd49e).
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> =
-    Some(("e1eb861fa56a11c6054d45ea5d42d2b2a5294c248dbac3f0d1ed0894feecb2aa", 4596, 937));
+    Some(("91f7e8e6d3e321cc645f3dbfc9873f61bf743c63fce68888cff72e190bf14359", 4596, 937));
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
     Some("8968dbf2a9223b0f9e6c47ba77d6f809bea0161b7aec8593b64da56934b6ff4f");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
