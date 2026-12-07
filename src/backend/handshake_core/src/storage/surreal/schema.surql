@@ -9025,6 +9025,13 @@ DEFINE FIELD OVERWRITE event_ledger_event_id ON TABLE worktree_vm_bindings TYPE 
 DEFINE FIELD OVERWRITE event_ledger_event_type ON TABLE worktree_vm_bindings TYPE string;
 DEFINE FIELD OVERWRITE event_ledger_payload_hash ON TABLE worktree_vm_bindings TYPE string;
 DEFINE INDEX OVERWRITE worktree_vm_binding_id_unique ON TABLE worktree_vm_bindings FIELDS binding_id UNIQUE;
+DEFINE FUNCTION OVERWRITE fn::wp012_kernel_actor_kind($knowledge_kind: any) {
+    RETURN IF $knowledge_kind = 'operator' { 'operator' }
+        ELSE IF $knowledge_kind IN ['local_model', 'cloud_model'] { 'model_adapter' }
+        ELSE IF $knowledge_kind = 'validator' { 'validation_runner' }
+        ELSE IF $knowledge_kind = 'system' { 'system' }
+        ELSE { NONE };
+};
 -- WP012_REVISION_172_END
 
 COMMIT TRANSACTION;
@@ -9937,7 +9944,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_lease_receipt($row: object, 
     LET $lease = (SELECT * FROM ONLY type::record('knowledge_crdt_agent_lane_leases', $key));
     RETURN $row.event_sequence >= $lease.recorded_event_id.event_sequence
         AND $row.event_sequence <= $lease.last_transition_event_id.event_sequence
-        AND $row.actor_id = $lease.actor_id AND $row.actor_kind = $lease.actor_kind
+        AND $row.actor_id = $lease.actor_id AND $row.actor_kind = fn::wp012_kernel_actor_kind($lease.actor_kind)
         AND $row.correlation_id = $lease.correlation_id
         AND fn::wp012_model_lane_crdt_lease_access($lease, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
         AND fn::wp012_model_lane_crdt_lease_identity($lease);
@@ -9980,8 +9987,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_receipt($row: object, $w
         OR $row.authority_capability_id != $wp012_original_capability
         OR !fn::wp012_context_coordination_fence($row, 'workspace', $row.workspace_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences) { RETURN false; };
     IF $row.event_type = 'AI_EDIT_PROPOSAL_RECORDED' {
-        IF $wp012_original_purpose != 'proposal_record' OR $row.actor_kind NOT IN ['local_model', 'cloud_model']
-            OR $row.actor_kind != $row.payload.actor_kind OR $row.actor_id != $row.payload.actor_id
+        IF $wp012_original_purpose != 'proposal_record' OR $row.payload.actor_kind NOT IN ['local_model', 'cloud_model']
+            OR $row.actor_kind != fn::wp012_kernel_actor_kind($row.payload.actor_kind) OR $row.actor_id != $row.payload.actor_id
             OR $row.session_run_id != $row.payload.session_id OR !type::is_object($row.payload.proposed_diff)
             OR array::len($row.payload.source_span_citations) = 0 { RETURN false; };
         LET $covering = SELECT * FROM knowledge_crdt_agent_lane_leases WHERE owner_account_id = $row.owner_account_id
@@ -10003,7 +10010,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_receipt($row: object, $w
             AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
             AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id;
         RETURN fn::wp012_model_lane_source_identity($lane, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) AND $lane.run_id = $row.kernel_task_run_id
-            AND $body.session_id = $row.session_run_id AND $body.kind = $row.actor_kind
+            AND $body.session_id = $row.session_run_id AND $body.kind = $row.payload.actor_kind
             AND $body.locus_binding != NONE AND $body.locus_binding.session_id = $body.session_id
             AND $body.locus_binding.model_session_id = $body.model_session_id AND $body.locus_binding.owner_session = $body.owner_session
             AND array::len($bases) = 1 AND fn::wp012_model_lane_crdt_document_access($bases[0], false, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
@@ -10011,7 +10018,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_receipt($row: object, $w
             AND array::len(array::filter($row.payload.source_span_citations, |$citation| !type::is_string($citation) OR string::trim($citation) = '')) = 0
             AND fn::wp012_model_lane_crdt_lease_identity($covering[0])
             AND $covering[0].lease_id = $row.payload.lease_id AND $covering[0].actor_id = $row.actor_id
-            AND $covering[0].actor_kind = $row.actor_kind AND $covering[0].session_id = $row.session_run_id
+            AND $row.actor_kind = fn::wp012_kernel_actor_kind($covering[0].actor_kind) AND $covering[0].session_id = $row.session_run_id
             AND $covering[0].correlation_id = $row.correlation_id;
     };
     LET $source = SELECT * FROM ONLY type::record('knowledge_crdt_ai_edit_proposals', $key);
@@ -10082,7 +10089,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_receipt($row: object, $w
         AND crdt_document_id = $source.crdt_document_id;
     RETURN array::len($updates) = 1 AND fn::wp012_model_lane_application_evidence($source, $updates[0], $row)
         AND $wp012_original_purpose = 'proposal_apply' AND $source.review_state = 'approved'
-        AND $source.applied_update_id = NONE AND $row.actor_id = $source.actor_id AND $row.actor_kind = $source.actor_kind
+        AND $source.applied_update_id = NONE AND $row.actor_id = $source.actor_id AND $row.actor_kind = fn::wp012_kernel_actor_kind($source.actor_kind)
         AND $row.session_run_id = $source.session_id AND $row.correlation_id = $source.correlation_id
         AND $row.payload.approved_diff_sha256 = $source.diff_sha256
         AND $row.payload.applied_update_sha256 = $source.diff_sha256

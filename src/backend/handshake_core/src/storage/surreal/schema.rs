@@ -4811,8 +4811,11 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // DX-172-STRING-JOIN-01 re-pin: array-first string::join calls now use array::join (previous
 // value 2f703af0839a009c4db74c95d61b9abcc8f68426916989df3307ceabf4b999bc, commit 5dcae1bc);
 // sha256 of the LF schema.surql bytes.
+// DX-172-ACTOR-KIND-MAP-01 re-pin: ledger actor kinds are compared through the new
+// fn::wp012_kernel_actor_kind (previous value 96989e8760415f33de33d51e1bf14c9ff9600e70930024e576173549c477d507,
+// commit c4c425dc); sha256 of the LF schema.surql bytes.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "96989e8760415f33de33d51e1bf14c9ff9600e70930024e576173549c477d507";
+    "c996aef1320f3dde5fbd871de6a484ee578dd14ab704041bf45f6f7e8d4d7473";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -4839,8 +4842,11 @@ pub const GENERATED_SURREALQL_SHA256: &str =
 // MT-168 re-pin: catalog identities gained index:protected_resources:protected_resources_parent_idx
 // (previous 50d3244b292a63e7928a04ce9fc9f7c575580531f20167441b6e802cdfc27a8e); statically derived
 // with the compiled_schema_catalog_entries algorithm (reproduces the previous pin on the unchanged source).
+// DX-172-ACTOR-KIND-MAP-01 re-pin: catalog identities gained function:fn::wp012_kernel_actor_kind
+// (previous 229bc04f5c19a48ed29a8205b2a286b5b73ba898634c61d67d1dc516c18ec1fc); statically derived
+// with the compiled_schema_catalog_entries algorithm (reproduces the previous pin on the unchanged source).
 pub const DECLARATIVE_SCHEMA_CATALOG_SHA256: &str =
-    "229bc04f5c19a48ed29a8205b2a286b5b73ba898634c61d67d1dc516c18ec1fc";
+    "caf58439025291d2ced53e42690ffeafc0c3a50ca6f1a31cf102c2ff7a6d7f03";
 // MT-142 re-pin: the seed gained the rich_document_title_anchors registry row (63 rows).
 pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
     "64d0711c5273c6eb103c3d574b2f7ee98d9d0ebfd46e9c25ad65908b46573b75";
@@ -5317,7 +5323,8 @@ const ACCESS_DEFINITION_COUNT: usize = 4;
 // MT-158 re-pin: +1 function (fn::mt158_dependency_graph_scope).
 // MT-159: +2 functions (fn::mt159_locus_key_id, fn::mt159_locus_key_is_own).
 // MT-166: +1 function (fn::mt166_resource_select_grant).
-const FUNCTION_DEFINITION_COUNT: usize = 147;
+// DX-172-ACTOR-KIND-MAP-01: +1 function (fn::wp012_kernel_actor_kind).
+const FUNCTION_DEFINITION_COUNT: usize = 148;
 const SOURCE_TABLE_COUNT: usize = 310;
 const SOURCE_VIEW_COUNT: usize = 2;
 const SOURCE_NAMED_INDEX_COUNT: usize = 588;
@@ -7542,6 +7549,7 @@ const REVISION_172_SHARED_CATALOG_ADDITIONS: &[&str] = &[
     "field:worktree_vm_bindings:updated_at_unix_ms",
     "field:worktree_vm_bindings:workspace_id",
     "field:worktree_vm_bindings:worktree_id",
+    "function:fn::wp012_kernel_actor_kind",
     "index:worktree_vm_bindings:worktree_vm_binding_id_unique",
     "table:workspace_activation_outcome",
     "table:worktree_vm_bindings",
@@ -14777,7 +14785,7 @@ mod tests {
             .filter(|(identity, statement)| former.get(identity) != Some(statement))
             .map(|(identity, statement)| (identity, (statement, 0)))
             .collect();
-        assert_eq!(changed.len(), if production { 272 } else { 89 });
+        assert_eq!(changed.len(), if production { 273 } else { 90 });
         for fragment in fragments {
             for declaration in schema_declaration_occurrences(fragment).into_iter()
                 .filter(|declaration| declaration.overwrite)
@@ -14931,7 +14939,7 @@ mod tests {
             );
         }
         let marked = schema_declaration_occurrences(&SCHEMA[block_start..block_end]);
-        assert_eq!(marked.len(), 30);
+        assert_eq!(marked.len(), 31);
         for expected in marked {
             let mut definitions = emitted.iter().filter(|item| item.identity == expected.identity);
             assert_eq!(

@@ -2605,8 +2605,6 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_identity($row: obje
         OR !string::starts_with($row.actor_id, $row.actor_kind + ':') { RETURN false; };
     LET $key = fn::wp012_model_lane_crdt_document_key($row, $kind, $identity);
     IF record::id($row.id) != $key { RETURN false; };
-    LET $ledger_actor_kind = IF $row.actor_kind IN ['local_model', 'cloud_model'] { 'model_adapter' }
-        ELSE IF $row.actor_kind = 'validator' { 'validation_runner' } ELSE { $row.actor_kind };
     LET $ledger = $row.event_ledger_event_id;
     RETURN $ledger != NONE AND $ledger.source_component = 'model_lane_crdt'
         AND $ledger.aggregate_type = 'knowledge_crdt_document' AND $ledger.aggregate_id = $row.crdt_document_id
@@ -2615,7 +2613,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_identity($row: obje
         AND $ledger.authenticated_session_id = $row.authenticated_session_id
         AND $ledger.access_space_id = $row.access_space_id AND $ledger.workspace_id = $row.workspace_id
         AND $ledger.payload.document_id = $row.document_id AND $ledger.actor_id = $row.actor_id
-        AND $ledger.actor_kind = $ledger_actor_kind
+        AND $ledger.actor_kind = fn::wp012_kernel_actor_kind($row.actor_kind)
         AND $ledger.payload.crdt_document_id = $row.crdt_document_id
         AND $row.event_ledger_stream_id = string::concat('knowledge-crdt:', $row.crdt_document_id)
         AND (($snapshot AND $ledger.payload.snapshot_id = $row.snapshot_id
@@ -2696,7 +2694,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_lease_identity($row: object)
         AND $first.access_space_id = $row.access_space_id AND $last.access_space_id = $row.access_space_id
         AND $first.workspace_id = $row.workspace_id AND $last.workspace_id = $row.workspace_id
         AND $first.actor_id = $row.actor_id AND $last.actor_id = $row.actor_id
-        AND $first.actor_kind = $row.actor_kind AND $last.actor_kind = $row.actor_kind
+        AND $first.actor_kind = fn::wp012_kernel_actor_kind($row.actor_kind) AND $last.actor_kind = fn::wp012_kernel_actor_kind($row.actor_kind)
         AND $first.correlation_id = $row.correlation_id AND $last.correlation_id = $row.correlation_id
         AND $first.payload.lease_id = $row.lease_id AND $last.payload.lease_id = $row.lease_id
         AND $first.payload.lane_id = $row.lane_id AND $first.payload.actor_id = $row.actor_id
@@ -2894,7 +2892,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_identity($row: object) {
         OR $first.aggregate_id != $row.proposal_id OR $first.event_type != 'AI_EDIT_PROPOSAL_RECORDED'
         OR $first.owner_account_id != $row.owner_account_id OR $first.actor_principal_id != $row.actor_principal_id
         OR $first.authenticated_session_id != $row.authenticated_session_id OR $first.access_space_id != $row.access_space_id
-        OR $first.workspace_id != $row.workspace_id OR $first.actor_id != $row.actor_id OR $first.actor_kind != $row.actor_kind
+        OR $first.workspace_id != $row.workspace_id OR $first.actor_id != $row.actor_id OR $first.actor_kind != fn::wp012_kernel_actor_kind($row.actor_kind)
         OR $first.session_run_id != $row.session_id OR $first.correlation_id != $row.correlation_id
         OR $first.payload.proposal_id != $row.proposal_id OR $first.payload.document_id != $row.document_id
         OR $first.payload.crdt_document_id != $row.crdt_document_id OR $first.payload.base_update_seq != $row.base_update_seq
@@ -2934,7 +2932,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_identity($row: object) {
     RETURN $row.review_state IN ['approved', 'promoted'] AND $row.applied_update_sha256 = $row.diff_sha256
         AND $apply.source_component = 'model_lane_crdt' AND $apply.aggregate_type = 'knowledge_crdt_ai_edit_proposal'
         AND $apply.aggregate_id = $row.proposal_id AND $apply.event_type = 'AI_EDIT_PROPOSAL_DECIDED'
-        AND $apply.actor_id = $row.actor_id AND $apply.actor_kind = $row.actor_kind
+        AND $apply.actor_id = $row.actor_id AND $apply.actor_kind = fn::wp012_kernel_actor_kind($row.actor_kind)
         AND $apply.owner_account_id = $row.owner_account_id AND $apply.actor_principal_id = $row.actor_principal_id
         AND $apply.authenticated_session_id = $row.authenticated_session_id AND $apply.access_space_id = $row.access_space_id
         AND $apply.workspace_id = $row.workspace_id AND $apply.session_run_id = $row.session_id
