@@ -4820,8 +4820,10 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // DX-172 dbg-13 re-pin: account-scoped proposal event links rely on the unmasked proposal
 // identity instead of a record-user record::exists() (previous 7fe406fef23dcbe67761c73e4062ba45da833f6a6735b3e70c44474b51a6484e,
 // commit 4614ed6b); sha256 of the LF schema.surql bytes.
+// DX-172 dbg-15 re-pin: the proposal apply receipt reads payload.applied_update_id
+// (previous 551c0cd25f48ba6811cb455f68c69a87e4faceddb0d91f4f73595dbdda5c9bd7, commit 5f5dd6c8); sha256 of the LF schema.surql bytes.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "551c0cd25f48ba6811cb455f68c69a87e4faceddb0d91f4f73595dbdda5c9bd7";
+    "f99debe502fdca4272e2aac987d304f506e6e59e032e2f3148fd4c5357477661";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.

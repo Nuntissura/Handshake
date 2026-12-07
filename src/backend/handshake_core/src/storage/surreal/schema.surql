@@ -10086,7 +10086,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_receipt($row: object, $w
             AND $row.payload.reviewer_capability_id = $wp012_original_capability
             AND $row.payload.diff_sha256 = $source.diff_sha256;
     };
-    LET $updates = SELECT * FROM kernel_crdt_updates WHERE update_id = $row.payload.update_id
+    LET $updates = SELECT * FROM kernel_crdt_updates WHERE update_id = $row.payload.applied_update_id
         AND owner_account_id = $source.owner_account_id AND actor_principal_id = $source.actor_principal_id
         AND authenticated_session_id = $source.authenticated_session_id AND access_space_id = $source.access_space_id
         AND workspace_id = $source.workspace_id AND document_id = $source.document_id
