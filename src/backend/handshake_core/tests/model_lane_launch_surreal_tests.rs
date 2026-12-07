@@ -1110,8 +1110,10 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
         .expect("the original exact owner retains its launch audit record");
     assert_eq!(replay.run, running.run);
     assert_eq!(replay.lanes, running.lanes);
+    // Cloud consent replay requires the exact writable scope (require_exact_cloud_launch_scope);
+    // the reader-only store keeps covering the audit replays above and below.
     let consent = read
-        .run(exact_reader.replay_cloud_consent_authority(&contract.run_id))
+        .run(harness.store.replay_cloud_consent_authority(&contract.run_id))
         .await
         .expect("replay the revoked consent authority");
     assert_eq!(consent.consent_receipts.len(), 1);
