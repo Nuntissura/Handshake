@@ -4179,6 +4179,13 @@ impl ModelLaneStore {
                 })?;
             return surreal_lane_record(stored);
         }
+        if is_cloud_lane(&input) {
+            // HBR-PRIV-006: revocation finds covered lanes only in model_lane_cloud_authority.
+            // Write the revocable binding before the live lane row, as the launch paths do;
+            // their earlier write makes this an idempotent re-put. First insert only: a restart
+            // keeps the generation-0 binding, and an immutable re-put of a changed body conflicts.
+            self.record_cloud_lane_surreal(input.clone()).await?;
+        }
         let stored_input = SurrealStoredModelLane {
             model_stable_anchor: self.original_lane_anchor(&input),
             inner: input.clone(),
