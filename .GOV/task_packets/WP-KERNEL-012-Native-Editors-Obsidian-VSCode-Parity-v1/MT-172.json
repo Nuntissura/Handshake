@@ -2623,7 +2623,7 @@
   },
   "lifecycle": {
     "status": "BLOCKED",
-    "blocked_on": "Cloud path fixed (r172_cloud_path_fixes_20261207): all 10 key probes pass on 1ce60ce9. union-03 (independent WP Validator, shared runner) in progress; then MT verdict, picotask acceptance, Integration Validator.",
+    "blocked_on": "union-03 on 1ce60ce9 recorded (r172_union03_1ce60ce9_20261207): 78/80 pass. Open: R172-19 G02 (CRDT lease claim record NONE) and R172-25 live-launch replay (reader store); then targeted re-run of affected cases + regression guards, MT verdict, picotask acceptance, Integration Validator.",
     "depends_on": [],
     "blocks": [],
     "active": true,
@@ -2631,7 +2631,7 @@
     "claimed_by": "KERNEL_BUILDER_PHASE02_IMPORT_OWNER",
     "claimed_at_utc": "2026-10-10T05:29:10.632262+00:00",
     "completed_by": null,
-    "next_actor": "WP Validator: union-03 on 1ce60ce9; host lead records verdicts."
+    "next_actor": "Host lead: runtime specialist fixes for u76/u78, rebuild, targeted independent re-run via test_round.py; then WP Validator MT verdict."
   },
   "scope": {
     "summary": "Reconcile WP1-owned core import paths",
@@ -30971,5 +30971,233 @@
       "probe-09 integration cases took 270-370 s vs ~20 s in probe-08; specialist could not reproduce (8 s); likely disk contention, UNVERIFIED."
     ],
     "next": "union-03 running (independent WP Validator via test_round.py, round folder r07/union-03)."
+  },
+  "r172_union03_1ce60ce9_20261207": {
+    "recorded_at_utc": "2026-12-07",
+    "kind": "wp_validator_union_round",
+    "round": "MT-172/r07/union-03",
+    "after_record": "r172_cloud_path_fixes_20261207",
+    "candidate": "1ce60ce9049fb91138b4b29e8f9eda2f273e0c06",
+    "product_worktree": "wtc-native-editors-v1",
+    "tree_clean": true,
+    "tree_clean_basis": "clean before and after the round per WP_VALIDATOR; at recording time the worktree shows a later uncommitted edit to tests/model_lane_launch_surreal_tests.rs (post-round specialist work, not part of this candidate)",
+    "classification_by": "WP_VALIDATOR (independent)",
+    "runner": {
+      "path": ".GOV/docs_repo/wp-studio-module-work/tools/lead/test_round.py",
+      "sha256": "0c18b73639965d860ab28e8d9594305436dcb545d6547a37cc63b40fc5ae09a0",
+      "preflight": "OK",
+      "run_and_verify": "exit 0, complete=true",
+      "runner_error": 0,
+      "not_run": 0,
+      "timeout": 0,
+      "missing_case_ids": [],
+      "duplicate_case_ids": [],
+      "unplanned_case_ids": [],
+      "corrupt_progress_lines": 0
+    },
+    "plan_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/union-03/plan.json",
+    "plan_sha256": "6b9032da191ff616a33d74655a0712dfb10e2216424eff2231316617018f34c1",
+    "results_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/union-03/results.json",
+    "results_sha256": "1ac9a310d2d27c3804339f6090303ff8cb50e7ed02c76d17fc9995b027249e6d",
+    "build_log_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/build-tests-16.log",
+    "build_to_commit_link": "inferred from timestamps only (validator note): build 03:02-03:04 +0100 after HEAD commit 1ce60ce9 at 02:50:42 +0100",
+    "binaries_sha256": {
+      "handshake_core-c913f3d4e092f6a2.exe": "0dc5b77fbe010119b9a058bd5db67698f6038ca91718927f0398c02d965557c5",
+      "model_lane_launch_surreal_tests-ea445a0998aab091.exe": "bcebcc221e91c89f18b09c4f07601d241d513117b33c8dc7c597cdacea0040b7",
+      "operator_chat_route_tests-309bfcb7e37e11ef.exe": "23a7655fce72a55637bd73b7933c5b896787964a9bea5ed126621708469f3781",
+      "cloud_model_lane_policy_surreal_tests-a09e0e3d87faa21c.exe": "d6b7d2d898383c7a8e2ae35fa628e9f9d6e72a9f8241eb8d62ceb0424bf1aadc",
+      "surreal_test_store_crash_safety_tests-44f44f773a34f8f7.exe": "5d17e0f839a9893a66adec43700e50147a3ec38f8ac463e453e81b994ea57772",
+      "worktree_vm_registry_surreal_tests-c0f98ae24b794262.exe": "6441cd71fae7e2fd437d9f6aeed4ee239146e7ee9820bf465a39c554c58ae3a2",
+      "user_manual_knowledge_surreal_tests-098f0b643661ef1a.exe": "c5dc7d4c275020c5393ded4ad0758bd72d24d1ece316b28b2391b477c55670de",
+      "operator_chat_capture_tests-b94b7a72e5dea13b.exe": "469e4f9529b315690cd3c9c5ab4524c887f43a9ed4b5ac1cfee30561f3142279",
+      "model_lane_navigation_surreal_tests-558856f81efa4cf0.exe": "d3fe499fe25d4e89b60a45053d68af6a90f73b11ace4bf5bf1151ad9abd18daf",
+      "knowledge_crdt_lease_recovery_tests-35664999f2b15aa0.exe": "afda6eddbf43a989af4dc0b920cc085fb3f70bc09e2891b1438807ae9cba43de",
+      "model_lane_cloud_consent_scope_surreal_tests-82842bf289b7620b.exe": "c415ff29f06871534a208c803fd542c822121701a90862f0af96e7408b0627cb"
+    },
+    "started_at": "2026-12-07T02:23:55.795469+00:00",
+    "completed_at": "2026-12-07T03:40:04.215699+00:00",
+    "counts": {
+      "cases": 80,
+      "pass": 78,
+      "fail": 2,
+      "timeout": 0
+    },
+    "per_test_limit_s": 900,
+    "env_profile": {
+      "RUST_MIN_STACK": "33554432",
+      "HANDSHAKE_ARTIFACTS_ROOT": "D:\\Projects\\LLM projects\\Handshake\\Handshake Worktrees\\Handshake_Artifacts",
+      "HANDSHAKE_SURREAL_TEST_STORE_ROOT": "<case>/store",
+      "HANDSHAKE_DATA_DIR": "<case>/data",
+      "TMP/TEMP/TMPDIR": "<case>/tmp"
+    },
+    "env_note": "as union-02",
+    "items": [
+      {
+        "item": "Row8",
+        "cases": 1,
+        "pass": 1,
+        "result": "pass",
+        "case_ids": [
+          "u01"
+        ]
+      },
+      {
+        "item": "R172-16 core",
+        "cases": 31,
+        "pass": 31,
+        "result": "pass",
+        "binary": "handshake_core (lib)"
+      },
+      {
+        "item": "R172-16 crash safety",
+        "cases": 12,
+        "pass": 12,
+        "result": "pass",
+        "binary": "surreal_test_store_crash_safety_tests"
+      },
+      {
+        "item": "R172-17",
+        "cases": 15,
+        "pass": 15,
+        "result": "pass",
+        "binary": "worktree_vm_registry_surreal_tests"
+      },
+      {
+        "item": "R172-18",
+        "cases": 7,
+        "pass": 7,
+        "result": "pass",
+        "binary": "user_manual_knowledge_surreal_tests"
+      },
+      {
+        "item": "R172-20",
+        "cases": 1,
+        "pass": 1,
+        "result": "pass",
+        "newly_pass": true,
+        "case_ids": [
+          "u77"
+        ],
+        "selector": "knowledge_crdt_lease_recovery_tests::mounted_crdt_push_is_removed_when_owner_deletes_workspace"
+      },
+      {
+        "item": "R172-21 row2",
+        "cases": 1,
+        "pass": 1,
+        "result": "pass",
+        "case_ids": [
+          "u75"
+        ],
+        "selector": "operator_chat_capture_tests::r172_21_row_2_job_admission_persists_canonical_creation_basis"
+      },
+      {
+        "item": "R172-24",
+        "cases": 3,
+        "pass": 3,
+        "result": "pass",
+        "newly_pass": true,
+        "case_ids": [
+          "u36",
+          "u37",
+          "u38"
+        ],
+        "selectors": [
+          "model_lane_launch_surreal_tests::model_lane_scoped_revoke_without_workspace_update_authority_is_denied_without_writes",
+          "operator_chat_route_tests::operator_chat_single_run_cloud_routes_are_shipped_rust_handlers",
+          "cloud_model_lane_policy_surreal_tests::cloud_http_launch_enforces_cross_account_and_delegated_audience_scope"
+        ],
+        "note": "launch, route, cloud http all newly pass"
+      },
+      {
+        "item": "R172-25",
+        "cases": 4,
+        "pass": 3,
+        "fail": 1,
+        "result": "failed",
+        "failure_class": "product (CX-VAL-006)",
+        "passed": [
+          {
+            "case_id": "u35",
+            "role": "lib companion",
+            "selector": "swarm_orchestration::model_lane::revocation_purpose_tests::cloud_consent_revocation_requires_its_own_purpose_in_same_workspace_update"
+          },
+          {
+            "case_id": "u79",
+            "role": "cloud",
+            "selector": "cloud_model_lane_policy_surreal_tests::cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_eventledger_evidence",
+            "newly_pass": true
+          },
+          {
+            "case_id": "u80",
+            "role": "scope",
+            "selector": "model_lane_cloud_consent_scope_surreal_tests::two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority",
+            "newly_pass": true
+          }
+        ],
+        "failed": [
+          {
+            "case_id": "u78",
+            "case": "launch/2",
+            "selector": "model_lane_launch_surreal_tests::model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch",
+            "exit": 101,
+            "duration_s": 175.94,
+            "panic_at": "tests\\model_lane_launch_surreal_tests.rs:1116",
+            "evidence": "panicked at tests\\model_lane_launch_surreal_tests.rs:1116: replay the revoked consent authority: AuthorityDenied(\"cloud launch requires exact writable owner, Principal, authenticated session, AccessSpace, and workspace authority\")"
+          }
+        ],
+        "cause": "live launch replays revoked consent authority through exact_reader.replay_cloud_consent_authority (reader store) and is denied; same pattern as the companion fixed in cc413cf0",
+        "dispatched_to": "runtime specialist",
+        "debug_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/dbg-u-08/ (not yet present at recording time)"
+      },
+      {
+        "item": "R172-25 harness",
+        "cases": 2,
+        "pass": 2,
+        "result": "pass",
+        "newly_pass": true,
+        "case_ids": [
+          "u39",
+          "u40"
+        ],
+        "selectors": [
+          "cloud_model_lane_policy_surreal_tests::cloud_lane_rejects_missing_expired_mismatched_revoked_and_unscoped_consent_before_provider_call",
+          "cloud_model_lane_policy_surreal_tests::cloud_projection_and_consent_receipts_persist_and_replay"
+        ]
+      },
+      {
+        "item": "R172-26",
+        "cases": 2,
+        "pass": 2,
+        "result": "pass",
+        "case_ids": [
+          "u33",
+          "u34"
+        ]
+      },
+      {
+        "item": "R172-19 G02",
+        "cases": 1,
+        "pass": 0,
+        "fail": 1,
+        "result": "failed",
+        "failure_class": "product (CX-VAL-006)",
+        "failed": [
+          {
+            "case_id": "u76",
+            "case": "nav/1",
+            "selector": "model_lane_navigation_surreal_tests::navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+            "exit": 101,
+            "duration_s": 185.21,
+            "panic_at": "tests\\model_lane_navigation_surreal_tests.rs:360",
+            "evidence": "panicked at tests\\model_lane_navigation_surreal_tests.rs:360: actual authenticated CRDT producer chain: Surreal(Database(Error { code: -32000, message: \"Failed to deserialize field 'record' on type 'CrdtLeaseClaimResult': Expected object, got none\", details: Internal, cause: None }))"
+          }
+        ],
+        "cause": "claim_crdt_lease_atomic_fenced: CLAIM_CRDT_LEASE_QUERY statement 2 returns record NONE, CrdtLeaseClaimResult deserialization fails; later in the chain than union-02 (envelope $kind NONE)",
+        "dispatched_to": "runtime specialist",
+        "debug_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/dbg-u-08/ (not yet present at recording time)"
+      }
+    ],
+    "verdict": "not an MT verdict; 78/80 pass, 2 product failures open (u76, u78)",
+    "next": "runtime specialist fixes for u76/u78, rebuild, targeted independent re-run of affected cases + regression guards via test_round.py; then WP Validator MT verdict, picotask acceptance, Integration Validator"
   }
 }
