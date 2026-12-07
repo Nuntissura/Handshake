@@ -2900,7 +2900,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_identity($row: object) {
         OR $first.payload.diff_sha256 != $row.diff_sha256 OR $first.payload.source_span_citations != $row.source_span_citations
         OR $first.payload.lease_id != $row.lease_id.lease_id
         OR crypto::sha256(encoding::json::encode($first.payload)) != $first.payload_hash
-        OR !fn::wp012_model_lane_crdt_lease_identity($row.lease_id) { RETURN false; };
+        OR $row.lease_id = NONE OR !fn::wp012_model_lane_crdt_lease_identity((SELECT * FROM ONLY $row.lease_id)) { RETURN false; };
     IF $row.review_state = 'proposed' {
         RETURN $row.decided_event_id = NONE AND $row.applied_event_id = NONE
             AND $row.promotion_requested_event_id = NONE AND $row.promotion_accepted_event_id = NONE
