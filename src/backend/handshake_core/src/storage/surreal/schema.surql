@@ -9965,12 +9965,15 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_receipt($row: object, $w
         $row.access_space_id, $row.workspace_id], '\u0000'));
     IF !$write AND !$promotion {
         LET $source = SELECT * FROM ONLY type::record('knowledge_crdt_ai_edit_proposals', $key);
+        // The receipt is created before its proposal row; until that row exists it is not readable.
+        IF $source = NONE { RETURN false; };
         RETURN fn::wp012_model_lane_proposal_access($source, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
             AND fn::wp012_model_lane_proposal_identity($source)
             AND $row.id IN [$source.recorded_event_id, $source.decided_event_id, $source.applied_event_id];
     };
     IF !$write AND $promotion {
         LET $source = SELECT * FROM ONLY type::record('knowledge_crdt_ai_edit_proposals', $key);
+        IF $source = NONE { RETURN false; };
         IF $source.review_state = 'promoted' {
             RETURN fn::wp012_model_lane_proposal_access($source, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
                 AND fn::wp012_model_lane_proposal_identity($source)
@@ -10022,6 +10025,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_receipt($row: object, $w
             AND $covering[0].correlation_id = $row.correlation_id;
     };
     LET $source = SELECT * FROM ONLY type::record('knowledge_crdt_ai_edit_proposals', $key);
+    IF $source = NONE { RETURN false; };
     IF !fn::wp012_model_lane_proposal_access($source, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) OR !fn::wp012_model_lane_proposal_identity($source)
         OR $source.document_id != $row.payload.document_id OR $source.crdt_document_id != $row.payload.crdt_document_id
         OR record::id($source.recorded_event_id) != $row.payload.recorded_event_id { RETURN false; };

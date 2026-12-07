@@ -4814,8 +4814,11 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // DX-172-ACTOR-KIND-MAP-01 re-pin: ledger actor kinds are compared through the new
 // fn::wp012_kernel_actor_kind (previous value 96989e8760415f33de33d51e1bf14c9ff9600e70930024e576173549c477d507,
 // commit c4c425dc); sha256 of the LF schema.surql bytes.
+// DX-172 dbg-12 re-pin: proposal receipts return false while their proposal row is absent
+// (previous c996aef1320f3dde5fbd871de6a484ee578dd14ab704041bf45f6f7e8d4d7473, commit f351057f);
+// sha256 of the LF schema.surql bytes.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "c996aef1320f3dde5fbd871de6a484ee578dd14ab704041bf45f6f7e8d4d7473";
+    "7fe406fef23dcbe67761c73e4062ba45da833f6a6735b3e70c44474b51a6484e";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
