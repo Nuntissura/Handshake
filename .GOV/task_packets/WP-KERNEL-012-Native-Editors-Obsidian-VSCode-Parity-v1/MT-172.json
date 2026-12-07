@@ -2623,7 +2623,7 @@
   },
   "lifecycle": {
     "status": "BLOCKED",
-    "blocked_on": "union-03 on 1ce60ce9 recorded (r172_union03_1ce60ce9_20261207): 78/80 pass. Open: R172-19 G02 (CRDT lease claim record NONE) and R172-25 live-launch replay (reader store); then targeted re-run of affected cases + regression guards, MT verdict, picotask acceptance, Integration Validator.",
+    "blocked_on": "Paused 2026-12-07 at Operator request. Product HEAD 8f250765 (needs ROUTING_SUCCESSOR repin). All key cases pass except R172-19 G02 (three fixes pushed, unverified). Next: repin, build, targeted probes incl. G02 and CRDT regressions (base64 change), then union-04 via shared runner (independent WP Validator), MT verdict, picotask acceptance.",
     "depends_on": [],
     "blocks": [],
     "active": true,
@@ -2631,7 +2631,7 @@
     "claimed_by": "KERNEL_BUILDER_PHASE02_IMPORT_OWNER",
     "claimed_at_utc": "2026-10-10T05:29:10.632262+00:00",
     "completed_by": null,
-    "next_actor": "Host lead: runtime specialist fixes for u76/u78, rebuild, targeted independent re-run via test_round.py; then WP Validator MT verdict."
+    "next_actor": "Host lead on resume: repin after 8f250765, build in r07\t, probe G02 + regressions, then union-04."
   },
   "scope": {
     "summary": "Reconcile WP1-owned core import paths",
@@ -31199,5 +31199,117 @@
     ],
     "verdict": "not an MT verdict; 78/80 pass, 2 product failures open (u76, u78)",
     "next": "runtime specialist fixes for u76/u78, rebuild, targeted independent re-run of affected cases + regression guards via test_round.py; then WP Validator MT verdict, picotask acceptance, Integration Validator"
+  },
+  "r172_runtime_fix_chain_after_union03_20261207": {
+    "record_type": "runtime_fix_chain",
+    "recorded_at": "2026-12-07",
+    "product_worktree": "wtc-native-editors-v1",
+    "base_commit": "1ce60ce9",
+    "head_commit": "8f250765",
+    "commit_range_verified_by": "git -C wtc-native-editors-v1 log --oneline 1ce60ce9..HEAD (15 commits, HEAD 8f250765)",
+    "proof_basis": "Runtime-proven by the runtime specialist unless noted; this record is bookkeeping, not an independent verdict.",
+    "commits": [
+      {
+        "commit": "2bf24f19",
+        "kind": "test",
+        "summary": "u78 (R172-25) launch test replays cloud consent through the write-scoped store (same contract as cc413cf0)."
+      },
+      {
+        "commit": "f351057f",
+        "kind": "schema",
+        "decision": "DX-172-ACTOR-KIND-MAP-01",
+        "decided_by": "host lead",
+        "summary": "Option 1 chosen over comparing actor_id only: fn::wp012_kernel_actor_kind maps knowledge actor kinds to kernel kinds (operator->operator, local_model/cloud_model->model_adapter, validator->validation_runner, system->system, else NONE fail-closed) at 9 comparison sites. Root cause since 34fb6f34: every non-operator CRDT lease claim was denied."
+      },
+      {
+        "commit": "9b53b4e5",
+        "kind": "repin",
+        "summary": "Routing successor INFO repin after f351057f."
+      },
+      {
+        "commit": "8e04e243",
+        "kind": "product",
+        "summary": "Workspace delete uses bounded transaction-conflict retry ('Resource busy' under disk sync was mapped to 403); R172-20 regression fixed."
+      },
+      {
+        "commit": "ea1877ab",
+        "kind": "product",
+        "summary": "Guard record::id() over optional links (takeover/decided/applied/promotion) in lease/proposal projections."
+      },
+      {
+        "commit": "4614ed6b",
+        "kind": "surql",
+        "summary": "Proposal access returns false (not error) before the proposal row exists."
+      },
+      {
+        "commit": "06091307",
+        "kind": "repin",
+        "summary": "Routing successor INFO repin after 4614ed6b."
+      },
+      {
+        "commit": "5f5dd6c8",
+        "kind": "surql",
+        "summary": "Account-scoped proposal event links no longer use record-user record::exists(); integrity enforced by permission-off identity functions."
+      },
+      {
+        "commit": "8305ecdf",
+        "kind": "repin",
+        "summary": "Routing successor INFO repin after 5f5dd6c8."
+      },
+      {
+        "commit": "e7c25d3b",
+        "kind": "product",
+        "summary": "Cleanup-receipt event-link query fetches the ledger row once (about 25 per-field derefs each re-ran ledger read-permission functions; writes 2.6-4.2 s vs 5 s teardown limit -> 1.3-1.7 s). 5 s timeout unchanged (Master Spec sets no deadline). u78 PASS."
+      },
+      {
+        "commit": "6c57480f",
+        "kind": "surql",
+        "summary": "Proposal identity passes the lease row, not its record link."
+      },
+      {
+        "commit": "287dd8d2",
+        "kind": "repin",
+        "summary": "Routing successor INFO repin after 6c57480f."
+      },
+      {
+        "commit": "63b019c4",
+        "kind": "product",
+        "summary": "SurrealDB encoding::base64::encode defaults to unpadded; 9 CRDT byte read sites use encode(x, true) to match Rust padded decode."
+      },
+      {
+        "commit": "4ff56538",
+        "kind": "test_harness",
+        "summary": "Admissible CRDT posture message carries routing, promotion gate, Locus."
+      },
+      {
+        "commit": "8f250765",
+        "kind": "surql",
+        "summary": "Proposal apply receipt resolves update by payload.applied_update_id (was payload.update_id; apply ledger CREATE always denied).",
+        "runtime_proof": "NOT_RUN (paused before repin/build/probe)"
+      }
+    ],
+    "slowness_explained": "150-370 s integration runs are store setup with disk sync on (sync=never about 8 s); not a retry loop.",
+    "probe_status": {
+      "probe_14": {
+        "commit": "287dd8d2",
+        "result": "7/8 pass (pin, SC-5 guard, companion, Row8, l1, R172-20 crdt, u78); G02 failing then at base64 padding (fixed since in 63b019c4, unverified)."
+      },
+      "earlier": "probe-11/12/13 results in r07\\probe-1x."
+    },
+    "report_sha256": {
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/dbg-u-08/report.json": "e1b1991af1679fd804d42806b387e042bec41396a967819d28a9cba331daada7",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/dbg-u78-09/report.json": "1b4f5d450b030c1cad87065f96984717456a70de2b4fd581ab4ad5102ce87aad",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/dbg-12/report.json": "d3929dc5d0c40aec535b4840d9a736bf704e5d2606254a395f4eee71b512c353"
+    },
+    "report_files_missing": [
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/dbg-13/report.json",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/dbg-14/report.json",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/dbg-15/report.json"
+    ],
+    "process_note": "One ~1 h stall: specialist waited for a repin while host lead waited for the specialist. Rule adopted: any .surql commit -> specialist reports immediately -> host lead repins.",
+    "pause": "PAUSED 2026-12-07 at Operator request (machine needed). The repin + build + probe chain for 8f250765 was stopped during the lib build; nothing committed after 8f250765; product tree clean.",
+    "debt": [
+      "Canonical provider-kind spelling (open_ai vs openai) remains; schema maps it."
+    ]
   }
 }
