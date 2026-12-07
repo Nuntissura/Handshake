@@ -1177,7 +1177,7 @@ async fn build_surreal_admissible_crdt_posture_with_operations(
             micro_task_id: Some(locus.micro_task_id.clone()),
             task_board_id: locus.task_board_id.clone(),
             owner_session: owner_session.clone(),
-            locus_binding: Some(locus),
+            locus_binding: Some(locus.clone()),
         })).await?;
 
     let actor = KnowledgeActorIdV1::new(
@@ -1380,7 +1380,14 @@ async fn build_surreal_admissible_crdt_posture_with_operations(
         linked_span_contexts: vec![trace_id.clone()],
         from_lane_id: lane_id.clone(),
         to_lane: ModelLaneTarget::Coordinator,
-        routing: None,
+        // Message validation requires routing metadata; target the run coordinator.
+        routing: Some(crate::swarm_orchestration::model_lane::ModelLaneRoutingMetadata {
+            target_role: "coordinator".into(),
+            target_session: coordinator_session_id.clone(),
+            correlation_id: run_id.clone(),
+            requires_ack: false,
+            ack_for: None,
+        }),
         kind: ModelLaneMessageKind::Proposal,
         payload_ref: format!("artifact://mt018/{label}/proposal"),
         payload_sha256: "2".repeat(64),
@@ -1388,7 +1395,8 @@ async fn build_surreal_admissible_crdt_posture_with_operations(
         summary: "approved CRDT proposal bound to persisted Yjs v1 update".into(),
         authority: ModelLaneAuthority::PromotionCandidate,
         promotion_decision_id: None,
-        promotion_gate_ref: None,
+        // A PromotionCandidate message names its promotion gate (product convention).
+        promotion_gate_ref: Some(format!("promotion-gate://model-lane-message/message-mt018-{label}")),
         promotion_receipt_ref: None,
         validator_verdict_ref: None,
         operator_decision_ref: None,
@@ -1401,7 +1409,8 @@ async fn build_surreal_admissible_crdt_posture_with_operations(
         micro_task_id: Some("MT-018".into()),
         task_board_id: Some("task-board://wp-1".into()),
         owner_session,
-        locus_binding: None,
+        // Messages bind the same Locus as their run and lane.
+        locus_binding: Some(locus.clone()),
         idempotency_key: format!("mt018-message-{label}"),
         replay_order_key: format!("0003-{label}"),
         replay_after_event_ledger_seq: None,
