@@ -139,7 +139,11 @@ impl Harness {
         let body: Value = response.json().await.expect("canonical document response");
         server.abort();
         let _ = server.await;
-        assert_eq!(status, reqwest::StatusCode::CREATED, "actual document producer failed: {body}");
+        // POST /knowledge/documents answers 200 with `created: true` for a fresh document
+        // (api/knowledge_documents.rs create_document returns Json; no 201 contract in the spec).
+        assert_eq!(status, reqwest::StatusCode::OK, "actual document producer failed: {body}");
+        assert_eq!(body.get("created").and_then(Value::as_bool), Some(true),
+            "document producer must create a fresh document: {body}");
         let document_id = body["document"]["rich_document_id"].as_str().expect("canonical document ID").to_owned();
         let scope = ResourceScope::new(
             OwnerAccountId::from_uuid(uuid::Uuid::parse_str(&account.account_id).expect("account UUID")),
@@ -717,9 +721,17 @@ async fn n8_body() {
     storage.revoke_session(&account.session_id).await.expect("revoke the owner's persisted session");
     let resource_filter = || RowFilter::FieldEquals { field: resources.field("external_resource_id").unwrap(),
         value: ScalarValue::String(target_workspace.clone()) };
-    let resource_fields = [resources.field("lifecycle_state").unwrap(), resources.field("policy_version").unwrap()];
-    let before_resource = inspector.project(&resources, &resource_fields, resource_filter()).await.unwrap();
-    assert_eq!(before_resource.len(), 1);
+    // A workspace owns one protected_resources row per resource kind under the same
+    // external_resource_id (workspace, flight_recorder, memory_*); the workspace row is the one
+    // whose resource_kind is 'workspace'. Every row of the workspace is also asserted unchanged.
+    let resource_fields = [resources.field("resource_kind").unwrap(), resources.field("lifecycle_state").unwrap(),
+        resources.field("policy_version").unwrap()];
+    let workspace_kind = |rows: &[handshake_core::storage::surreal::ProjectedRow]| rows.iter()
+        .filter(|row| row.values.get("resource_kind") == Some(&json!("workspace"))).cloned().collect::<Vec<_>>();
+    let before_resources = inspector.project(&resources, &resource_fields, resource_filter()).await.unwrap();
+    let before_resource = workspace_kind(&before_resources);
+    assert_eq!(before_resource.len(), 1, "exactly one workspace-kind protected resource: {before_resources:?}");
+    assert_eq!(before_resource[0].values.get("lifecycle_state"), Some(&json!("active")));
     let before_ledger = inspector.row_count(&ledger, RowFilter::All).await.unwrap();
     let before_workspaces = inspector.row_count(&workspaces, RowFilter::All).await.unwrap();
     for attempt in 1..=2 {
@@ -729,8 +741,11 @@ async fn n8_body() {
         assert_eq!(inspector.row_count(&workspaces, present(&target_workspace)).await.unwrap(), 1,
             "N8 attempt {attempt}: workspace still present (no retry into success)");
         assert_eq!(inspector.row_count(&workspaces, RowFilter::All).await.unwrap(), before_workspaces);
-        assert_eq!(inspector.project(&resources, &resource_fields, resource_filter()).await.unwrap(), before_resource,
-            "N8 attempt {attempt}: protected resource unchanged");
+        let after_resources = inspector.project(&resources, &resource_fields, resource_filter()).await.unwrap();
+        assert_eq!(workspace_kind(&after_resources), before_resource,
+            "N8 attempt {attempt}: workspace protected resource unchanged");
+        assert_eq!(after_resources, before_resources,
+            "N8 attempt {attempt}: every protected resource of the workspace unchanged");
         assert_eq!(inspector.row_count(&ledger, RowFilter::All).await.unwrap(), before_ledger,
             "N8 attempt {attempt}: no kernel_event_ledger row");
     }
