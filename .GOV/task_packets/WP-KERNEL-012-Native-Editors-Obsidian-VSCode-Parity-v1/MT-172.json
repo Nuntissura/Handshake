@@ -31311,5 +31311,132 @@
     "debt": [
       "Canonical provider-kind spelling (open_ai vs openai) remains; schema maps it."
     ]
+  },
+  "r172_security_review_and_fixes_20261209": {
+    "record_type": "security_review_and_fix_chain",
+    "recorded_at": "2026-12-09",
+    "product_worktree": "wtc-native-editors-v1",
+    "base_commit": "8f250765",
+    "head_commit": "b2584b06",
+    "commit_range_verified_by": "git -C wtc-native-editors-v1 log 8f250765..b2584b06 (7 commits); remote verified with git ls-remote origin refs/heads/feat/WP-KERNEL-012 = b2584b06 (local origin/ tracking ref is stale and not authoritative)",
+    "proof_basis": "Commit list and diff inspected by host lead; test results are the implementer's runtime results, not an independent verdict. Independent review sec-review-02 dispatched on f4c26773..b2584b06.",
+    "security_incident": "A specialist removed the inline CRDT admission gate from GUARDED_MESSAGE_QUERY to make G02 pass. Host lead inspected the diff, ordered it restored, and imposed a hard boundary: never remove, bypass or weaken a permission, admission, fence, identity or consent check without explicit host-lead authorization; observation-only diagnostics, removed before commit.",
+    "sec_review_01": {
+      "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/sec-review-01/review.json",
+      "sha256": "04de1d007bb8398312a04a150daf3e6afb6b7952aa529358760e9d8c22a078c1",
+      "reviewed_head": "032c17b7",
+      "method": "static read, no binaries run",
+      "verdicts": {
+        "EQUIVALENT": [
+          "297866a8",
+          "e0b515bb",
+          "fd4b23ee",
+          "5f5dd6c8",
+          "4614ed6b",
+          "ea1877ab",
+          "e7c25d3b",
+          "f351057f",
+          "8e04e243",
+          "63b019c4",
+          "8f250765"
+        ],
+        "STRONGER": [
+          "2cc5537b (reacquire gap)",
+          "52787a27"
+        ],
+        "WEAKER": [
+          "76ae79a4 (consent validity window not enforced at cloud_run/cloud_lane write)"
+        ]
+      },
+      "option_b": "SAFE_WITH_CONDITIONS C1-C5; option C not required",
+      "also_found": "routing write branch could publish a CRDT-bound message"
+    },
+    "decision": {
+      "id": "DX-172-CRDT-ADMISSION-OPTION-B-01",
+      "decided_by": "host lead",
+      "summary": "Inline query gate cannot work in SurrealDB 3.2.0 (inline statements run as record user, masked fields read NONE). Admission authority moved into the unmasked create permission; query keeps a bindings/$auth-only pre-check (C2); exact-row THROW (C1); Rust refusal (C3); negative test with positive control (C4)."
+    },
+    "commits": [
+      {
+        "commit": "032c17b7",
+        "kind": "repin",
+        "summary": "Routing successor INFO repin after 8f250765."
+      },
+      {
+        "commit": "f4c26773",
+        "kind": "test",
+        "summary": "tests/mt172_security_negative_tests.rs: DB-level negatives N2 N3 N4 N6 N7 N8 (4 cases #[ignore] pending test hooks)."
+      },
+      {
+        "commit": "b502c214",
+        "kind": "surql+product",
+        "summary": "Option B C1-C5 and N1. Extra defect found once the gate stopped masking: crdt_admission built the proposal key from the full crdt-proposal:// ref (never found); now strips the prefix, denies malformed refs, checks proposal_id. G02-path fixes: receipts helper reads with SourceRead; NavigationAuthoritySnapshot.session_status Option; test-support registry seeding helper. Test seam MessageAdmissionTamper (test-utils only)."
+      },
+      {
+        "commit": "1f636c51",
+        "kind": "surql+product",
+        "summary": "Routing write branch refuses a CRDT-bound message (schema first statement + Rust caller). N9, N1f."
+      },
+      {
+        "commit": "912384e3",
+        "kind": "surql+product",
+        "summary": "cloud_run/cloud_lane create requires consent valid_from <= now < valid_until; receipts stay storable/readable after expiry; ensure_cloud_launch_authority_surreal runs inside the cloud_run transaction. N5. Fixes sec-review-01 WEAKER finding on 76ae79a4."
+      },
+      {
+        "commit": "b4fc5acb",
+        "kind": "surql",
+        "summary": "Reacquire branch asserts validated_admission_at = NONE (sec-review-01 2cc5537b gap)."
+      },
+      {
+        "commit": "b2584b06",
+        "kind": "repin",
+        "summary": "PRODUCTION 2155ae2bc964d0e56fc75fa3fa740582b7cc11b3a348bd07ba911c12a1353e94 (4596 fields, 937 indexes); BASE 9e5c1c3b unchanged."
+      }
+    ],
+    "sec_fix_02_report": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/sec-fix-02/report.json",
+      "sha256": "19bfbc8926d512c666de11040a66d558163b6db493cdb5594e407bb07ab14fe8",
+      "final_results_sha256": "a97d74a3c9aa21cf9db21fb5936f40e13f31b429e739a1505d511fad0a8c72b9"
+    },
+    "test_results_reported": {
+      "PASS": [
+        "schema pin",
+        "catalog",
+        "delta",
+        "revision 171 upgrade",
+        "N1 (6 defects denied, 0 rows; positive control)",
+        "N1f",
+        "N5 (expired, not-yet-valid, expiry race; positive control)",
+        "N9 (clause-level DB evaluation + position pin)",
+        "guarded_message_payload_binding_receipt_carries_its_workspace",
+        "companion",
+        "Row8",
+        "c1-c4",
+        "l1",
+        "R172-20",
+        "u78 (on rerun; first run failed in store cleanup, OS error 5)"
+      ],
+      "FAIL": [
+        "G02: last step owner navigation_by_message returns NotFound('navigation target')",
+        "N2 N3 N4(validated) N7 proposal N7 lease: test setup expects HTTP 201, route returns 200 created=true",
+        "N8 revoked session: test setup expects 1 protected_resources row, 7 share the workspace id"
+      ],
+      "IGNORED": [
+        "n4_message_bound_to_previous_generation_admission_is_denied",
+        "n6_proposal_with_dangling_event_link_is_denied_with_zero_rows",
+        "n8_conflict_then_revocation_replay_is_denied_and_workspace_remains",
+        "n2_n3_production_guard_paths_with_forged_proof"
+      ]
+    },
+    "open": [
+      "G02 navigation read (fix-03 dispatched)",
+      "N2-N8 setup bugs (fix-03 dispatched)",
+      "Payload binding under guarded_message: source_access denies the paired context_artifact write and record_message_with_payload_binding sets no purpose; with C1 it now THROWs. Production callers in operator_chat.rs; impact being measured (fix-03 task C) and analysed (sec-review-02).",
+      "Independent security review sec-review-02 of f4c26773..b2584b06"
+    ],
+    "debt": [
+      "Canonical provider-kind spelling (open_ai vs openai) remains; schema maps it.",
+      "Test hooks for the 4 ignored negative cases."
+    ]
   }
 }
