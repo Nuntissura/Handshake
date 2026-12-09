@@ -463,3 +463,180 @@ async fn cloud_http_launch_enforces_cross_account_and_delegated_audience_scope()
     server.abort();
     harness.close().await;
 }
+
+fn currency_cloud_run(run_id: &str, lane_id: &str) -> handshake_core::swarm_orchestration::model_lane::NewModelLaneRun {
+    let lane = cloud_lane(run_id, lane_id);
+    let locus = lane.locus_binding.clone().expect("fixture lane locus");
+    handshake_core::swarm_orchestration::model_lane::NewModelLaneRun {
+        engine_profile: None,
+        run_id: run_id.into(),
+        trace_id: lane.trace_id.clone(),
+        run_span_id: format!("span-run-{run_id}"),
+        coordinator_session_id: locus.coordinator_session_id.clone(),
+        routing_policy: "mixed_local_cloud_subagent".into(),
+        context_bundle_id: format!("context-{run_id}"),
+        lane_ids: vec![lane_id.into()],
+        event_ledger_stream_id: lane.event_ledger_stream_id.clone(),
+        artifact_namespace: format!("artifact://mt006/{run_id}"),
+        projection_plan_ref: lane.projection_plan_ref.clone(),
+        consent_receipt_ref: lane.consent_receipt_ref.clone(),
+        work_packet_id: lane.work_packet_id.clone(),
+        micro_task_id: lane.micro_task_id.clone(),
+        task_board_id: lane.task_board_id.clone(),
+        owner_session: lane.owner_session.clone(),
+        idempotency_key: format!("idem-run-{run_id}"),
+        replay_order_key: format!("0001-{run_id}"),
+        replay_after_event_ledger_seq: None,
+        recovery_state: lane.recovery_state,
+        failstate_code: None,
+        reason_ref: None,
+        recovery_hint_ref: lane.recovery_hint_ref.clone(),
+        locus_binding: Some(locus),
+        memory_pack_ref: format!("memory-pack://mt006/{run_id}"),
+        memory_pack_hash: "a".repeat(64),
+        determinism_mode: "strict".into(),
+        budget_summary_ref: format!("budget://mt006/{run_id}"),
+        selected_model_id: lane.model_id.clone(),
+        candidate_model_ids: vec![lane.model_id.clone().expect("fixture model")],
+        procedural_review_status: "approved".into(),
+        truncation_warning_ref: None,
+        rejection_reason_refs: Vec::new(),
+    }
+}
+
+/// Admin (unmasked) counts of the rows a cloud launch would write for one run:
+/// (cloud_run, cloud_lane, cloud ledger cloud_run/cloud_lane receipts, model-lane run/lane rows).
+async fn currency_kinds(
+    inspector: &handshake_core::storage::surreal::SurrealTestInspector,
+    table: &str,
+    kind_field: &str,
+    run_id: &str,
+) -> Vec<String> {
+    use handshake_core::storage::surreal::RowFilter;
+    let selector = inspector.table_selector(table).await.expect("inspect table");
+    let rows = inspector
+        .project(&selector, &[selector.field(kind_field).expect("kind field")], RowFilter::FieldEquals {
+            field: selector.field("run_id").expect("run_id field"),
+            value: run_id.into(),
+        })
+        .await
+        .expect("project rows as admin");
+    rows.into_iter()
+        .filter_map(|row| row.values.get(kind_field).and_then(|value| value.as_str().map(str::to_owned)))
+        .collect()
+}
+
+async fn currency_rows(harness: &Harness, run_id: &str) -> (usize, usize, usize, usize) {
+    let inspector = harness.storage.test_inspector();
+    let authority = currency_kinds(&inspector, "model_lane_cloud_authority", "kind", run_id).await;
+    let ledger = currency_kinds(&inspector, "model_lane_cloud_event_ledger", "aggregate_kind", run_id).await;
+    let lane_rows = currency_kinds(&inspector, "model_lane_authority", "record_kind", run_id).await;
+    let count = |rows: &[String], wanted: &[&str]| rows.iter().filter(|kind| wanted.contains(&kind.as_str())).count();
+    (
+        count(&authority, &["cloud_run"]),
+        count(&authority, &["cloud_lane"]),
+        count(&ledger, &["cloud_run", "cloud_lane"]),
+        count(&lane_rows, &["run", "lane"]),
+    )
+}
+
+/// sec-review-01 N5 (76ae79a4): consent receipts stay storable outside their validity
+/// window as evidence, but a cloud_run / cloud_lane is created only under a currently valid
+/// consent. The database create identity enforces it on its own (writers that skip the Rust
+/// launch check), the product launch path denies it, and a consent that expires between the
+/// launch check and the write leaves no cloud_run, cloud_lane, ledger or lane row.
+#[tokio::test]
+async fn cloud_run_and_lane_require_a_currently_valid_consent_without_rows() {
+    let harness = Harness::create("consent-currency").await;
+    let now = chrono::Utc::now();
+    let future = (
+        (now + chrono::Duration::hours(12)).to_rfc3339(),
+        (now + chrono::Duration::hours(24)).to_rfc3339(),
+    );
+    for (label, (valid_from, valid_until)) in [("expired", expired_window()), ("future", future)] {
+        let run_id = format!("run-currency-{label}");
+        let lane_id = format!("lane-currency-{label}");
+        let plan = harness
+            .as_create(harness.store.record_cloud_projection_plan(projection(&run_id, &lane_id, &harness.scope)))
+            .await
+            .expect("persist projection");
+        harness
+            .as_create(harness.store.record_cloud_consent_receipt(receipt(
+                &run_id, &lane_id, &plan.projection_plan_hash, &harness.scope, &valid_from, &valid_until,
+            )))
+            .await
+            .expect("a consent outside its window remains storable evidence");
+        let run = harness
+            .as_create(harness.store.test_record_cloud_run_without_launch_check(currency_cloud_run(&run_id, &lane_id)))
+            .await
+            .expect_err("the database refuses a cloud_run under a non-current consent");
+        let lane = harness
+            .as_create(harness.store.test_record_cloud_lane_without_launch_check(cloud_lane(&run_id, &lane_id)))
+            .await
+            .expect_err("the database refuses a cloud_lane under a non-current consent");
+        let launch = harness
+            .as_create(harness.store.record_lane(cloud_lane(&run_id, &lane_id)))
+            .await
+            .expect_err("the launch path refuses a non-current consent");
+        eprintln!("N5 {label}: run={run}; lane={lane}; launch={launch}");
+        assert!(launch.to_string().contains("CX-MM-007"), "{launch}");
+        assert_eq!(currency_rows(&harness, &run_id).await, (0, 0, 0, 0), "{label} consent wrote launch rows");
+    }
+
+    // Positive control in the same harness: a current consent admits both writes.
+    let (valid_from, valid_until) = valid_window();
+    let plan = harness
+        .as_create(harness.store.record_cloud_projection_plan(projection("run-currency-ok", "lane-currency-ok", &harness.scope)))
+        .await
+        .expect("persist projection");
+    harness
+        .as_create(harness.store.record_cloud_consent_receipt(receipt(
+            "run-currency-ok", "lane-currency-ok", &plan.projection_plan_hash, &harness.scope, &valid_from, &valid_until,
+        )))
+        .await
+        .expect("persist current consent");
+    harness
+        .as_create(harness.store.test_record_cloud_run_without_launch_check(currency_cloud_run("run-currency-ok", "lane-currency-ok")))
+        .await
+        .expect("positive control: cloud_run under a current consent");
+    harness
+        .as_create(harness.store.test_record_cloud_lane_without_launch_check(cloud_lane("run-currency-ok", "lane-currency-ok")))
+        .await
+        .expect("positive control: cloud_lane under a current consent");
+    assert_eq!(currency_rows(&harness, "run-currency-ok").await, (1, 1, 2, 0));
+
+    // Expiry between the launch check and the write.
+    let now = chrono::Utc::now();
+    let race_until = now + chrono::Duration::seconds(20);
+    let plan = harness
+        .as_create(harness.store.record_cloud_projection_plan(projection("run-currency-race", "lane-currency-race", &harness.scope)))
+        .await
+        .expect("persist projection");
+    harness
+        .as_create(harness.store.record_cloud_consent_receipt(receipt(
+            "run-currency-race", "lane-currency-race", &plan.projection_plan_hash, &harness.scope,
+            &(now - chrono::Duration::minutes(5)).to_rfc3339(), &race_until.to_rfc3339(),
+        )))
+        .await
+        .expect("persist briefly valid consent");
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let launch = harness.as_create(harness.store.test_record_prepared_launch_holding_receipt_fence(
+        (currency_cloud_run("run-currency-race", "lane-currency-race"), cloud_lane("run-currency-race", "lane-currency-race")),
+        entered.clone(),
+        release.clone(),
+    ));
+    let control = async {
+        if tokio::time::timeout(std::time::Duration::from_secs(120), entered.notified()).await.is_err() {
+            return;
+        }
+        let wait = (race_until - chrono::Utc::now()).to_std().unwrap_or_default() + std::time::Duration::from_secs(1);
+        tokio::time::sleep(wait).await;
+        release.notify_one();
+    };
+    let (raced, ()) = tokio::join!(launch, control);
+    let raced = raced.expect_err("a consent that expired after the launch check cannot authorize the write");
+    eprintln!("N5 race: {raced}");
+    assert_eq!(currency_rows(&harness, "run-currency-race").await, (0, 0, 0, 0), "expiry race wrote launch rows");
+    harness.close().await;
+}

@@ -3481,7 +3481,8 @@ impl ModelLaneStore {
             // without its revocable binding; publishing first would leave a window in which a
             // running lane cannot be revoked. The cloud_lane binding itself has one writer:
             // record_lane (first insert), which runs below before the live Lane row.
-            self.record_cloud_run_surreal(records.0.clone()).await?;
+            let check = cloud_launch_check_from_records(&records.0, &records.1);
+            self.record_cloud_run_surreal(records.0.clone(), check).await?;
         }
         let stored_run = self
             .record_or_extend_run_surreal(records.0, &records.1)
@@ -3570,7 +3571,7 @@ impl ModelLaneStore {
         // Recheck after the pause: a concurrent revocation that won during the
         // test fence must prevent the cloud lane write.
         self.ensure_cloud_launch_authority_surreal(&check).await?;
-        let stored_run = self.record_cloud_run_surreal(records.0).await?;
+        let stored_run = self.record_cloud_run_surreal(records.0, check).await?;
         let stored_lane = self.record_cloud_lane_surreal(records.1).await?;
         Ok((stored_run, stored_lane))
     }
@@ -9084,6 +9085,23 @@ impl ModelLaneStore {
     ) -> ModelLaneResult<ModelLaneRecord> {
         validate_lane(&input)?;
         self.ensure_cloud_launch_authority_surreal(&cloud_launch_check_from_lane(&input)).await?;
+        self.write_cloud_lane_record(input).await
+    }
+
+    /// Test-only: writes a cloud_lane authority without the Rust launch check so the
+    /// database create identity alone must enforce consent currency (sec-review-01 N5).
+    #[cfg(feature = "test-utils")]
+    pub async fn test_record_cloud_lane_without_launch_check(&self, input: NewModelLane) -> ModelLaneResult<ModelLaneRecord> {
+        let scope = self.surreal_write_scope("test_record_cloud_lane_without_launch_check")?;
+        let provider = self.provider().await?.clone();
+        let store = self.clone();
+        provider.with_cloud_authority_transaction(
+            crate::storage::surreal::ContextCoordinationPurpose::CloudLane, scope,
+            move || async move { validate_lane(&input)?; store.write_cloud_lane_record(input).await },
+        ).await
+    }
+
+    async fn write_cloud_lane_record(&self, input: NewModelLane) -> ModelLaneResult<ModelLaneRecord> {
         let exact_scope = require_exact_cloud_launch_scope(&self.access)?;
         let scope = cloud_model_lane_scope(&exact_scope);
         let event_id = Uuid::now_v7().to_string();
@@ -9133,21 +9151,49 @@ impl ModelLaneStore {
         Ok(stored_record)
     }
 
-    async fn record_cloud_run_surreal(&self, input: NewModelLaneRun) -> ModelLaneResult<ModelLaneRunRecord> {
+    async fn record_cloud_run_surreal(
+        &self, input: NewModelLaneRun, check: CloudLaunchAuthorityCheck,
+    ) -> ModelLaneResult<ModelLaneRunRecord> {
         let scope = self.surreal_write_scope("record_cloud_run_surreal")?;
         let provider = self.provider().await?.clone();
         let store = self.clone();
         provider.with_cloud_authority_transaction(
             crate::storage::surreal::ContextCoordinationPurpose::CloudRun, scope,
-            move || async move { store.record_cloud_run_surreal_in_transaction(input).await },
+            move || async move { store.record_cloud_run_surreal_in_transaction(input, check).await },
         ).await
     }
 
+    /// Consent currency is re-checked inside the cloud_run transaction, as the
+    /// cloud_lane writer does (sec-review-01 76ae79a4).
     async fn record_cloud_run_surreal_in_transaction(
         &self,
         input: NewModelLaneRun,
+        check: CloudLaunchAuthorityCheck,
     ) -> ModelLaneResult<ModelLaneRunRecord> {
         validate_run(&input)?;
+        if check.run_id != input.run_id {
+            return Err(ModelLaneError::AuthorityDenied(
+                "cloud run launch check names a different run".into(),
+            ));
+        }
+        self.ensure_cloud_launch_authority_surreal(&check).await?;
+        self.write_cloud_run_record(input).await
+    }
+
+    /// Test-only: writes a cloud_run authority without the Rust launch check so the
+    /// database create identity alone must enforce consent currency (sec-review-01 N5).
+    #[cfg(feature = "test-utils")]
+    pub async fn test_record_cloud_run_without_launch_check(&self, input: NewModelLaneRun) -> ModelLaneResult<ModelLaneRunRecord> {
+        let scope = self.surreal_write_scope("test_record_cloud_run_without_launch_check")?;
+        let provider = self.provider().await?.clone();
+        let store = self.clone();
+        provider.with_cloud_authority_transaction(
+            crate::storage::surreal::ContextCoordinationPurpose::CloudRun, scope,
+            move || async move { validate_run(&input)?; store.write_cloud_run_record(input).await },
+        ).await
+    }
+
+    async fn write_cloud_run_record(&self, input: NewModelLaneRun) -> ModelLaneResult<ModelLaneRunRecord> {
         let exact_scope = require_exact_cloud_launch_scope(&self.access)?;
         let scope = cloud_model_lane_scope(&exact_scope);
         let store = self.cloud_authority().await?;
