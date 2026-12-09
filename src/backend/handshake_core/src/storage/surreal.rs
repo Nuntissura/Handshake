@@ -109,7 +109,11 @@ pub use loom_search::{
     SurrealLoomSearchEvidence, SurrealLoomSearchStore,
 };
 #[cfg(feature = "test-utils")]
-pub use model_lane::{ContextCompletionTestControl, ContextCoordinationBusy, ContextCoordinationTestHolder, ContextAdmissionTestControl, ContextAdmissionTestObservation, observe_context_coordination_busy_for_test};
+pub use model_lane::{ContextCompletionTestControl, ContextCoordinationBusy, ContextCoordinationTestHolder, ContextAdmissionTestControl, ContextAdmissionTestObservation, MessageAdmissionTamper, observe_context_coordination_busy_for_test};
+#[cfg(feature = "test-utils")]
+pub(crate) use model_lane::{install_message_admission_tamper, message_admission_tamper};
+#[cfg(feature = "surreal-test-support")]
+pub use model_lane::reconcile_model_lane_schema_registry_for_test;
 #[cfg(all(feature = "surreal-test-support", feature = "runtime-full"))]
 pub(crate) use model_lane::SurrealRecoveryProjectionScopeObservationToken;
 pub(crate) use model_lane::{
@@ -1351,6 +1355,8 @@ fn original_operation_bindings(mut bindings: surrealdb::types::Value) -> surreal
             object.insert("wp012_original_subject_kind", subject.as_ref().map(|subject| subject.kind.as_str().to_owned()));
             object.insert("wp012_original_subject_id", subject.map(|subject| subject.external_id));
             let proofs = MODEL_LANE_CURRENT_GUARDS.try_with(|guards| guards.lock().expect("coordination guard state poisoned").iter().map(model_lane::ContextCoordinationGuard::proof).collect::<Vec<_>>()).unwrap_or_else(|_| MODEL_LANE_FENCES.try_with(Clone::clone).unwrap_or_default());
+            #[cfg(feature = "test-utils")]
+            let proofs = model_lane::tamper_fence_proofs_for_test(proofs);
             object.insert("wp012_fences", proofs.into_iter().map(model_lane::ContextFenceProof::into_binding).collect::<Vec<_>>());
         }
     }

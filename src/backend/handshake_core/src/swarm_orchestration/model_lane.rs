@@ -955,6 +955,15 @@ impl ModelLaneStore {
         Self::new_scoped_with_lifecycle(storage, scope, lifecycle)
     }
 
+    /// Installs (or clears with `None`) one admission defect for the next writes of
+    /// `message_id`; the DB must deny the write (sec-review-01 N1).
+    #[cfg(feature = "test-utils")]
+    pub fn test_install_message_admission_tamper(
+        &self, message_id: &str, tamper: Option<crate::storage::surreal::MessageAdmissionTamper>,
+    ) {
+        crate::storage::surreal::install_message_admission_tamper(message_id, tamper);
+    }
+
     #[cfg(feature = "test-utils")]
     pub async fn context_admission_test_control(&self) -> ModelLaneResult<crate::storage::surreal::ContextAdmissionTestControl> {
         self.access.require_lifecycle_active()?;
@@ -3032,11 +3041,16 @@ impl ModelLaneStore {
         max_rows: usize,
     ) -> ModelLaneResult<Vec<ModelLaneScopedAuthorityReceipt>> {
         let scope = self.surreal_read_scope("inspect scoped canonical authority receipts")?;
-        let rows = self
-            .provider()
-            .await?
-            .test_scoped_authority_receipts(run_id, max_rows, &scope)
-            .await?;
+        let provider = self.provider().await?;
+        let inspect = provider.test_scoped_authority_receipts(run_id, max_rows, &scope);
+        // A record-user inspection reads as an ordinary source read; without an operation
+        // purpose every model-lane read permission fails on the unset purpose.
+        let rows = if crate::storage::surreal::current_record_user_scope().is_some() {
+            crate::storage::surreal::with_model_lane_operation(
+                crate::storage::surreal::ContextCoordinationPurpose::SourceRead, inspect).await?
+        } else {
+            inspect.await?
+        };
         Ok(rows
             .into_iter()
             .map(|row| ModelLaneScopedAuthorityReceipt {
@@ -4255,13 +4269,31 @@ impl ModelLaneStore {
                 .await?;
             return Ok(existing);
         }
-        let authority = self
+        #[allow(unused_mut)]
+        let mut authority = self
             .validate_surreal_message_authority(&input, &scope)
             .await?;
+        #[cfg(feature = "test-utils")]
+        let tamper = crate::storage::surreal::message_admission_tamper(&input.message_id);
+        #[cfg(feature = "test-utils")]
+        if let Some(binding) = authority.crdt_binding.as_mut() {
+            use crate::storage::surreal::MessageAdmissionTamper as Tamper;
+            match tamper {
+                Some(Tamper::AdmittedAtPlusOneMs) => binding.lease_admitted_at_utc += chrono::Duration::milliseconds(1),
+                Some(Tamper::BindingLane) => binding.lane_id = format!("{}-foreign", binding.lane_id),
+                Some(Tamper::BindingRun) => binding.run_id = format!("{}-foreign", binding.run_id),
+                _ => {}
+            }
+        }
         let message_write = surreal_message_write(&input, authority.crdt_binding, &scope)?;
-        let (stored, payload_binding) = provider
-            .put_message_immutable_guarded(message_write, None, authority.guard, &scope)
-            .await?;
+        let put = provider.put_message_immutable_guarded(message_write, None, authority.guard, &scope);
+        #[cfg(feature = "test-utils")]
+        let (stored, payload_binding) = if tamper == Some(crate::storage::surreal::MessageAdmissionTamper::WrongPurpose) {
+            crate::storage::surreal::with_model_lane_operation(
+                crate::storage::surreal::ContextCoordinationPurpose::ArtifactBinding, put).await?
+        } else { put.await? };
+        #[cfg(not(feature = "test-utils"))]
+        let (stored, payload_binding) = put.await?;
         if payload_binding.is_some() {
             return Err(ModelLaneError::IntegrityViolation(
                 "single ModelLaneMessage write returned an unexpected payload binding".into(),

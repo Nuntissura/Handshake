@@ -606,10 +606,14 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_admission($row: object, $wp0
     LET $lease = $covering[0];
     IF $record.inner.kind = 'proposal' AND ($binding.crdt_proposal_ref = NONE OR $binding.crdt_proposal_ref = NULL) { RETURN false; };
     IF $binding.crdt_proposal_ref != NONE AND $binding.crdt_proposal_ref != NULL {
-        LET $proposal_key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'crdt_proposal', $binding.crdt_proposal_ref,
+        // The binding carries crdt-proposal://<proposal_id>; the row key is derived from the proposal id.
+        IF !type::is_string($binding.crdt_proposal_ref) OR !string::starts_with($binding.crdt_proposal_ref, 'crdt-proposal://') { RETURN false; };
+        LET $proposal_id = string::slice($binding.crdt_proposal_ref, 16);
+        LET $proposal_key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'crdt_proposal', $proposal_id,
             $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
             $row.access_space_id, $row.workspace_id], '\u0000'));
         LET $proposal = SELECT * FROM ONLY type::record('knowledge_crdt_ai_edit_proposals', $proposal_key);
+        IF $proposal = NONE OR $proposal.proposal_id != $proposal_id { RETURN false; };
         IF !fn::wp012_model_lane_proposal_identity($proposal) OR $proposal.review_state != 'approved'
             OR $proposal.document_id != $binding.document_id OR $proposal.crdt_document_id != $binding.crdt_document_id
             OR $proposal.actor_id != $binding.actor_id OR $proposal.actor_kind != $binding.actor_kind

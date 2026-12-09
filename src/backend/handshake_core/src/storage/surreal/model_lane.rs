@@ -63,7 +63,8 @@ IF array::len($existing_message) = 1 {\
       RETURN array::concat($existing_message, $existing_binding);\
     } ELSE { RETURN $existing_message; };\
   } ELSE {\
-    IF !fn::wp012_model_lane_crdt_admission({ record_json: $message_record_json, run_id: $message_run_id, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id }, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences) { THROW 'model-lane CRDT admission fence changed before publication'; };\
+    LET $crdt_bound = encoding::json::decode($message_record_json).crdt_authority_binding;\
+    IF $crdt_bound != NONE AND $crdt_bound != NULL AND ($auth = NONE OR !$has_crdt OR $wp012_original_purpose != 'guarded_message' OR $wp012_original_action != 'create') { THROW 'model-lane CRDT admission requires the original authenticated guarded message create'; };\
     LET $source = (SELECT VALUE id FROM type::record('model_lane_authority', $source_lane_record_id) WHERE record_kind = 'lane' AND record_json = $source_lane_record_json AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id);\
     LET $session_owners = (SELECT VALUE id FROM model_lane_authority WHERE record_kind = 'lane' AND ($source_session_term IN search_terms OR $source_model_session_term IN search_terms) AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id);\
     LET $promotion = IF $has_promotion { LET $hsk_rows = (SELECT VALUE id FROM type::record('model_lane_authority', $promotion_record_id) WHERE record_kind = 'promotion_decision' AND record_json = $promotion_record_json AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id); $hsk_rows } ELSE { [true] };\
@@ -76,10 +77,12 @@ IF array::len($existing_message) = 1 {\
     LET $message_ledger = CREATE type::record('kernel_event_ledger', $message_event_id) CONTENT { event_id: $message_event_id, event_version: 'kernel_event_v1', kernel_task_run_id: $message_run_id, session_run_id: IF $message_event_ledger_stream_id = NONE { $message_run_id } ELSE { $message_event_ledger_stream_id }, aggregate_type: 'message', aggregate_id: $message_aggregate_id, idempotency_key: $message_event_id, event_type: 'MODEL_LANE_MESSAGE_RECORDED', actor_kind: 'principal', actor_id: $actor_principal_id, causation_id: NONE, correlation_id: NONE, payload_hash: $message_event_payload_hash, source_component: 'model_lane', payload: { record_kind: 'message', run_id: $message_run_id, event_stream_version: 1, event_payload_json: $message_event_payload_json }, authority_resource_id: type::record('protected_resources', $wp012_original_resource), authority_grant_id: type::record('resource_grants', $wp012_original_grant), authority_session_id: $auth.id, authority_capability_id: $wp012_original_capability, authority_action: $wp012_original_action, wsids: [$workspace_id], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };\
     LET $message_seq = $message_ledger[0].event_sequence;\
     LET $message = CREATE type::record('model_lane_authority', $message_record_id) CONTENT { record_kind: 'message', aggregate_id: $message_aggregate_id, run_id: $message_run_id, idempotency_key: $message_idempotency_key, record_json: $message_record_json, search_terms: $message_search_terms, event_id: $message_event_id, event_ledger_event_id: type::record('kernel_event_ledger', $message_event_id), event_seq: $message_seq, event_stream_version: 1, transaction_seq: $message_seq, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };\
+    IF array::len($message) != 1 { THROW 'model-lane CRDT admission fence changed before publication'; };\
     IF $has_payload_binding {\
       LET $binding_ledger = CREATE type::record('kernel_event_ledger', $binding_event_id) CONTENT { event_id: $binding_event_id, event_version: 'kernel_event_v1', kernel_task_run_id: $binding_run_id, session_run_id: IF $binding_event_ledger_stream_id = NONE { $binding_run_id } ELSE { $binding_event_ledger_stream_id }, aggregate_type: $binding_record_kind, aggregate_id: $binding_aggregate_id, idempotency_key: $binding_event_id, event_type: 'MODEL_LANE_AUTHORITY_RECORDED', actor_kind: 'principal', actor_id: $actor_principal_id, causation_id: $message_event_id, correlation_id: NONE, payload_hash: $binding_event_payload_hash, source_component: 'model_lane', payload: { record_kind: $binding_record_kind, run_id: $binding_run_id, event_stream_version: 1, event_payload_json: $binding_event_payload_json }, authority_resource_id: type::record('protected_resources', $wp012_original_resource), authority_grant_id: type::record('resource_grants', $wp012_original_grant), authority_session_id: $auth.id, authority_capability_id: $wp012_original_capability, authority_action: $wp012_original_action, wsids: [$workspace_id], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };\
       LET $binding_seq = $binding_ledger[0].event_sequence;\
       LET $binding = CREATE type::record('model_lane_authority', $binding_record_id) CONTENT { record_kind: $binding_record_kind, aggregate_id: $binding_aggregate_id, run_id: $binding_run_id, idempotency_key: $binding_idempotency_key, record_json: $binding_record_json, search_terms: $binding_search_terms, event_id: $binding_event_id, event_ledger_event_id: type::record('kernel_event_ledger', $binding_event_id), event_seq: $binding_seq, event_stream_version: 1, transaction_seq: $binding_seq, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };\
+      IF array::len($binding) != 1 { THROW 'model-lane message payload binding was not admitted'; };\
       RETURN array::concat($message, $binding);\
     } ELSE { RETURN $message; };\
   };\
@@ -1792,6 +1795,50 @@ pub struct ContextAdmissionTestObservation {
     pub lease_id: String,
     pub admitted_at: DateTime<Utc>,
 }
+/// Test-only single-defect seam for DB-level CRDT admission denial proofs
+/// (sec-review-01 N1). Keyed by message id so concurrent tests do not interact.
+#[cfg(feature = "test-utils")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessageAdmissionTamper {
+    AdmittedAtPlusOneMs,
+    BindingLane,
+    BindingRun,
+    FenceToken,
+    FenceRevision,
+    WrongPurpose,
+}
+#[cfg(feature = "test-utils")]
+static MESSAGE_ADMISSION_TAMPERS: std::sync::Mutex<Vec<(String, MessageAdmissionTamper)>> =
+    std::sync::Mutex::new(Vec::new());
+#[cfg(feature = "test-utils")]
+tokio::task_local! {
+    static MESSAGE_FENCE_TAMPER: MessageAdmissionTamper;
+}
+#[cfg(feature = "test-utils")]
+pub(crate) fn install_message_admission_tamper(message_id: &str, tamper: Option<MessageAdmissionTamper>) {
+    let mut tampers = MESSAGE_ADMISSION_TAMPERS.lock().expect("admission tamper registry poisoned");
+    tampers.retain(|(id, _)| id != message_id);
+    if let Some(tamper) = tamper { tampers.push((message_id.to_owned(), tamper)); }
+}
+#[cfg(feature = "test-utils")]
+pub(crate) fn message_admission_tamper(message_id: &str) -> Option<MessageAdmissionTamper> {
+    MESSAGE_ADMISSION_TAMPERS.lock().expect("admission tamper registry poisoned")
+        .iter().find(|(id, _)| id == message_id).map(|(_, tamper)| *tamper)
+}
+#[cfg(feature = "test-utils")]
+pub(super) fn tamper_fence_proofs_for_test(mut proofs: Vec<ContextFenceProof>) -> Vec<ContextFenceProof> {
+    if let Ok(tamper) = MESSAGE_FENCE_TAMPER.try_with(|tamper| *tamper) {
+        for proof in &mut proofs {
+            match tamper {
+                MessageAdmissionTamper::FenceToken => proof.token = zeroize::Zeroizing::new(uuid::Uuid::now_v7().to_string()),
+                MessageAdmissionTamper::FenceRevision => proof.revision += 1,
+                _ => {}
+            }
+        }
+    }
+    proofs
+}
+
 #[cfg(feature = "test-utils")]
 #[derive(Clone, Default)]
 pub struct ContextAdmissionTestControl {
@@ -2682,7 +2729,8 @@ struct NavigationAuthoritySnapshot {
     grant_expires_at: Option<DateTime<Utc>>,
     grant_revoked_at: Option<DateTime<Utc>>,
     resource_lifecycle_state: String,
-    session_status: String,
+    // authenticated_sessions defines no status field; liveness is the expiry/revocation pair.
+    session_status: Option<String>,
     session_expires_at: DateTime<Utc>,
     session_revoked_at: Option<DateTime<Utc>>,
 }
@@ -3658,6 +3706,17 @@ async fn prepare_model_lane_schema_registry(
         database.query_bound(model_lane_registry_seed_write!(), bindings).await?;
     }
     Ok(())
+}
+
+/// Test-support administrative reconciliation: seeds the schema registry rows for
+/// session/workspace tuples created after bootstrap. An exact-current
+/// `bootstrap_production_schemas` returns before module installation, so fixtures that
+/// create their workspace after bootstrap call this instead.
+#[cfg(feature = "surreal-test-support")]
+pub async fn reconcile_model_lane_schema_registry_for_test(storage: &SurrealStorage) -> Result<(), SurrealStorageError> {
+    storage
+        .with_admin_operation(|database| Box::pin(async move { prepare_model_lane_schema_registry(&database).await }))
+        .await
 }
 
 #[derive(SurrealValue)]
@@ -6442,6 +6501,19 @@ impl SurrealModelLaneStore {
                 reason: "guarded model-lane message write requires message record kind",
             });
         }
+        // A CRDT-bound message is admitted only on the coordinated record-user path; the
+        // query re-checks this from its bindings and $auth (sec-review-01 C2/C3).
+        let crdt_bound = serde_json::from_str::<serde_json::Value>(&message.record_json)
+            .map_err(|_| SurrealStorageError::InvalidModelLaneRecord {
+                reason: "guarded model-lane message record JSON is malformed",
+            })?
+            .get("crdt_authority_binding")
+            .is_some_and(|binding| !binding.is_null());
+        if crdt_bound && (!coordinated || super::current_record_user_scope().is_none()) {
+            return Err(SurrealStorageError::InvalidModelLaneRecord {
+                reason: "CRDT-bound message requires the coordinated record-user admission path",
+            });
+        }
         validate_identity(&message.aggregate_id, &message.idempotency_key)?;
         if let Some(binding) = payload_binding.as_ref() {
             validate_identity(&binding.aggregate_id, &binding.idempotency_key)?;
@@ -6585,7 +6657,7 @@ impl SurrealModelLaneStore {
         } else {
             (GUARDED_MESSAGE_QUERY, 2)
         };
-        let rows = self
+        let query = self
             .storage
             .with_data_operation(|database| {
                 Box::pin(async move {
@@ -6593,8 +6665,15 @@ impl SurrealModelLaneStore {
                         .query_values_at::<StoredRow, _>(statement, bindings, result_index)
                         .await
                 })
-            })
-            .await?;
+            });
+        #[cfg(feature = "test-utils")]
+        let rows = match message_admission_tamper(&expected_message.aggregate_id) {
+            Some(tamper @ (MessageAdmissionTamper::FenceToken | MessageAdmissionTamper::FenceRevision)) =>
+                MESSAGE_FENCE_TAMPER.scope(tamper, query).await?,
+            _ => query.await?,
+        };
+        #[cfg(not(feature = "test-utils"))]
+        let rows = query.await?;
         if let Some(expected_binding) = expected_binding.as_ref() {
             let (message, binding) =
                 validate_pair_result(rows, &expected_message, expected_binding)?;

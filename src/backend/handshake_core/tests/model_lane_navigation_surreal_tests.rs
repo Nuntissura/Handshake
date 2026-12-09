@@ -161,6 +161,77 @@ async fn navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_fie
         .expect("cleanup navigation denial scope");
 }
 
+async fn admission_rows(
+    inspector: &handshake_core::storage::surreal::SurrealTestInspector,
+    table: &str,
+    filter: Option<(&str, &str)>,
+) -> u64 {
+    use handshake_core::storage::surreal::RowFilter;
+    let selector = inspector.table_selector(table).await.expect("inspect table");
+    let filter = match filter {
+        Some((field, value)) => RowFilter::FieldEquals {
+            field: selector.field(field).expect("inspect field"),
+            value: value.into(),
+        },
+        None => RowFilter::All,
+    };
+    inspector.row_count(&selector, filter).await.expect("count rows as admin")
+}
+
+/// sec-review-01 N1 / C4: after the record-user query gate was replaced by the
+/// unmasked create permission (option B with C1-C3), each single admission defect is
+/// denied by the database and writes no message, ledger or other authority row. The
+/// positive control in the same harness proves the denial is not a masked false negative.
+#[tokio::test]
+async fn crdt_admission_single_defects_are_denied_by_the_database_without_rows() {
+    use handshake_core::storage::surreal::MessageAdmissionTamper as Tamper;
+    let mut isolated = IsolatedSurrealTestStore::create()
+        .await
+        .expect("allocate admission defect scope");
+    let storage = isolated.storage().clone();
+    let fixture = NavigationFixture::create(&storage, "admission-defect", None).await;
+    let posture = fixture.posture("admission-defect", None).await;
+    let message_id = posture.message.message_id.clone();
+    let inspector = storage.test_inspector();
+    let authority_before = admission_rows(&inspector, "model_lane_authority", None).await;
+    let ledger_before = admission_rows(&inspector, "kernel_event_ledger", None).await;
+    for tamper in [
+        Tamper::AdmittedAtPlusOneMs,
+        Tamper::BindingLane,
+        Tamper::BindingRun,
+        Tamper::FenceToken,
+        Tamper::FenceRevision,
+        Tamper::WrongPurpose,
+    ] {
+        fixture.store.test_install_message_admission_tamper(&message_id, Some(tamper));
+        let denied = fixture.create.run(fixture.store.record_message(posture.message.clone())).await;
+        fixture.store.test_install_message_admission_tamper(&message_id, None);
+        let error = denied.expect_err(&format!("{tamper:?} must be denied"));
+        eprintln!("N1 {tamper:?} denied: {error}");
+        assert_eq!(admission_rows(&inspector, "model_lane_authority", Some(("aggregate_id", &message_id))).await, 0,
+            "{tamper:?} wrote a message row");
+        assert_eq!(admission_rows(&inspector, "kernel_event_ledger", Some(("aggregate_id", &message_id))).await, 0,
+            "{tamper:?} wrote a message ledger row");
+        assert_eq!(admission_rows(&inspector, "model_lane_authority", None).await, authority_before,
+            "{tamper:?} wrote another authority row");
+        assert_eq!(admission_rows(&inspector, "kernel_event_ledger", None).await, ledger_before,
+            "{tamper:?} wrote another ledger row");
+    }
+    let message = fixture.create.run(fixture.store.record_message(posture.message.clone()))
+        .await
+        .expect("positive control: the untampered CRDT message is admitted");
+    assert_eq!(message.message_id, message_id);
+    assert!(message.crdt_authority_binding.is_some(), "the admitted message carries its CRDT binding");
+    assert_eq!(admission_rows(&inspector, "model_lane_authority", Some(("aggregate_id", &message_id))).await, 1);
+    assert_eq!(admission_rows(&inspector, "kernel_event_ledger", Some(("aggregate_id", &message_id))).await, 1);
+    let NavigationFixture { account, scope, lifecycle, store, create, read, nav, document_update,
+        document_id: _, model_id: _, catalog } = fixture;
+    drop((scope, lifecycle, store, create, read, nav, document_update, catalog, inspector));
+    drop(storage);
+    isolated.cleanup().await.expect("cleanup admission defect scope");
+    drop(account);
+}
+
 fn checkpoint(
     posture: &SurrealAdmissibleCrdtPosture,
     message: &handshake_core::swarm_orchestration::model_lane::ModelLaneMessageRecord,
@@ -339,6 +410,8 @@ impl NavigationFixture {
         let nav = navigation_operation(storage, &account, &scope, ResourceKind::Workspace, &workspace_id, ResourceAction::Read, "model_lane.navigation.read").await;
         let document_update = navigation_operation(storage, &account, &scope, ResourceKind::RichDocument, &document_id, ResourceAction::Update, "fs.write").await;
         bootstrap_production_schemas(storage).await.expect("administratively reconcile exact actual fixture metadata");
+        handshake_core::storage::surreal::reconcile_model_lane_schema_registry_for_test(storage).await
+            .expect("seed the schema registry for the fixture workspace (exact-current bootstrap does not)");
         Self { account, scope, lifecycle, store, create, read, nav, document_update, document_id, model_id, catalog }
     }
     async fn posture(
