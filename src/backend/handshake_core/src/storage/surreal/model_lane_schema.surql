@@ -3441,6 +3441,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_source_access($row: object, $write: 
         RETURN $origin.selecting_decision_id != NONE AND $row.aggregate_id = $origin.selecting_decision_id;
     };
     IF $write {
+        IF $row.record_kind = 'message' AND $crdt != NONE AND $crdt != NULL { RETURN false; };
         IF $wp012_original_purpose != 'routing_transition' OR $row.record_kind NOT IN ['message', 'context_artifact']
             OR !type::is_object($origin.source_create)
             OR !fn::wp012_routing_authority_snapshot($origin.source_create, $row, 'create', 'fs.write')

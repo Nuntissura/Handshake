@@ -12604,6 +12604,146 @@ mod receipt_writer_schema_tests {
         assert_no_record_user(&receipt);
     }
 
+    fn crdt_bound_message_json() -> String {
+        json!({
+            "inner": { "message_id": "sc3-message", "run_id": RUN, "from_lane_id": LANE, "kind": "handoff",
+                "event_ledger_stream_id": STREAM },
+            "crdt_authority_binding": { "run_id": RUN, "lane_id": LANE, "workspace_id": "sc3-workspace",
+                "lease_admitted_at_utc": "2026-12-08T00:00:00Z" }
+        })
+        .to_string()
+    }
+
+    #[derive(SurrealValue)]
+    struct CrdtGateBindings {
+        message_record_json: String,
+        has_crdt: bool,
+    }
+
+    #[derive(SurrealValue)]
+    struct MessageRowKey {
+        record_id: String,
+        aggregate_id: String,
+    }
+
+    async fn message_rows(storage: &SurrealStorage, scope: &ModelLaneScope) -> (i64, i64) {
+        let mut counts = Vec::new();
+        for statement in [
+            "RETURN array::len(SELECT VALUE id FROM type::record('model_lane_authority', $record_id));",
+            "RETURN array::len(SELECT VALUE id FROM kernel_event_ledger WHERE aggregate_id = $aggregate_id);",
+        ] {
+            let key = MessageRowKey {
+                record_id: stable_record_id(ModelLaneRecordKind::Message.as_str(), "sc3-message", scope),
+                aggregate_id: "sc3-message".into(),
+            };
+            let count = storage
+                .with_data_operation(|database| Box::pin(async move {
+                    database.query_values::<i64, _>(statement, key).await
+                }))
+                .await
+                .expect("count message and ledger rows as root");
+            assert_eq!(count.len(), 1, "one count");
+            counts.push(count[0]);
+        }
+        (counts[0], counts[1])
+    }
+
+    /// sec-review-01 N1(f), C2, C3: a CRDT-bound message on the root / non-coordinated path is
+    /// refused in Rust, and the production gate text refuses it in the database as well
+    /// (root has no `$auth`), with zero message and ledger rows. Positive control: the
+    /// unbound message is admitted on the same path with exactly one message and ledger row.
+    async fn crdt_bound_message_without_coordination_body(storage: SurrealStorage) {
+        let scope = scope();
+        let store = open_store(&storage).await;
+        put_lane(&store, &scope).await;
+        let mut bound = message_write();
+        bound.record_json = crdt_bound_message_json();
+        bound.event_payload_json = bound.record_json.clone();
+        let refused = store
+            .put_message_immutable_guarded(bound, None, message_guard(), &scope)
+            .await
+            .err()
+            .expect("C3: a CRDT-bound message without coordination is refused");
+        assert!(
+            matches!(&refused, SurrealStorageError::InvalidModelLaneRecord { reason }
+                if reason.contains("coordinated record-user admission path")),
+            "{refused}"
+        );
+        assert_eq!(message_rows(&storage, &scope).await, (0, 0), "C3 refusal writes nothing");
+
+        let start = GUARDED_MESSAGE_QUERY.find("LET $crdt_bound").expect("C2 gate present");
+        let end = start + GUARDED_MESSAGE_QUERY[start..].find("LET $source").expect("gate precedes the source read");
+        let gate: &'static str = &GUARDED_MESSAGE_QUERY[start..end];
+        let denied = storage
+            .with_data_operation(|database| Box::pin(async move {
+                database.query_values_at::<surrealdb::types::Value, _>(gate,
+                    CrdtGateBindings { message_record_json: crdt_bound_message_json(), has_crdt: true }, 1).await
+            }))
+            .await
+            .err()
+            .expect("C2: the database gate refuses a CRDT-bound message without $auth");
+        assert!(denied.to_string().contains("requires the original authenticated guarded message create"), "{denied}");
+        storage
+            .with_data_operation(|database| Box::pin(async move {
+                database.query_values_at::<surrealdb::types::Value, _>(gate,
+                    CrdtGateBindings { message_record_json: message_write().record_json, has_crdt: false }, 1).await
+            }))
+            .await
+            .expect("C2 positive control: an unbound message passes the gate");
+        assert_eq!(message_rows(&storage, &scope).await, (0, 0), "C2 refusal writes nothing");
+
+        let (message, binding) = store
+            .put_message_immutable_guarded(message_write(), None, message_guard(), &scope)
+            .await
+            .expect("positive control: the unbound message is admitted on the same path");
+        assert!(binding.is_none());
+        assert_eq!(message.aggregate_id, "sc3-message");
+        assert_eq!(message_rows(&storage, &scope).await, (1, 1), "exactly one message and one ledger row");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn crdt_bound_message_without_coordination_is_refused_without_rows() {
+        on_production_schema(crdt_bound_message_without_coordination_body).await;
+    }
+
+    /// sec-review-01 N9 (DB-evaluated part): the routing write branch of
+    /// fn::wp012_routing_source_access refuses a CRDT-bound message before any other
+    /// write check. Root cannot evaluate the whole function (it needs `$auth` and the routing
+    /// original), so the production clause text is evaluated on a bound and an unbound row.
+    async fn routing_write_refuses_crdt_bound_message_body(storage: SurrealStorage) {
+        const CLAUSE: &str = "        IF $row.record_kind = 'message' AND $crdt != NONE AND $crdt != NULL { RETURN false; };\n";
+        let schema = include_str!("model_lane_schema.surql");
+        let function = &schema[schema.find("DEFINE FUNCTION OVERWRITE fn::wp012_routing_source_access(").expect("routing source access")..];
+        let function = &function[..function.find("\nDEFINE ").unwrap_or(function.len())];
+        let write = function.find("    IF $write {\n").expect("routing write branch");
+        assert_eq!(&function[write + "    IF $write {\n".len()..][..CLAUSE.len()], CLAUSE,
+            "the CRDT refusal is the first statement of the routing write branch");
+        #[derive(SurrealValue)]
+        struct RoutingRow { record_kind: String, record_json: String }
+        let verdict = |record_json: String| {
+            let storage = storage.clone();
+            async move {
+                storage
+                    .with_data_operation(|database| Box::pin(async move {
+                        database.query_values_at::<bool, _>(
+                            "LET $record = encoding::json::decode($record_json); LET $crdt = $record.crdt_authority_binding; \
+                             RETURN IF $record_kind = 'message' AND $crdt != NONE AND $crdt != NULL { false } ELSE { true };",
+                            RoutingRow { record_kind: "message".into(), record_json }, 2,
+                        ).await
+                    }))
+                    .await
+                    .expect("evaluate the routing CRDT clause")
+            }
+        };
+        assert_ne!(verdict(crdt_bound_message_json()).await, vec![true], "a CRDT-bound routing message is refused");
+        assert_eq!(&verdict(message_write().record_json).await[..], &[true][..], "an unbound routing message passes the clause");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn routing_write_branch_refuses_crdt_bound_message() {
+        on_production_schema(routing_write_refuses_crdt_bound_message_body).await;
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn replace_receipt_carries_its_workspace() {
         on_production_schema(replace_body).await;

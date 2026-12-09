@@ -1658,6 +1658,13 @@ impl ModelLaneStore {
             let authority = self
                 .validate_surreal_message_authority(message, &scope)
                 .await?;
+            // Routing never admits CRDT authority; the routing write permission
+            // rejects a CRDT-bound message as well (sec-review-01 Part 1 b).
+            if authority.crdt_binding.is_some() {
+                return Err(ModelLaneError::AuthorityDenied(
+                    "routing message must not carry a CRDT authority binding".into(),
+                ));
+            }
             (
                 Some(surreal_message_write(
                     message,
