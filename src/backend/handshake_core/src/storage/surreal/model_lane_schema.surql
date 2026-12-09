@@ -373,6 +373,7 @@ THEN {
     } ELSE {
         IF $after.state != 'held' OR $after.generation != $before.generation + 1
             OR $after.holder_operation_id = $before.holder_operation_id OR $after.token_proof != NONE
+            OR $after.validated_admission_at != NONE
             OR $after.admitted_at > time::now() OR $after.deadline <= time::now()
             OR $after.deadline > time::now() + 5m OR $after.released_at != NONE {
             THROW 'HSK-403-CONTEXT-COORDINATION';
