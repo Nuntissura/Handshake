@@ -657,7 +657,10 @@ fn navigation_handoff_draft(label: &str) -> lane::NewModelLaneContextBundleHando
         downstream_lane_id: format!("lane-mt018-{label}"), source_lane_id: String::new(), source_message_id: String::new(),
         artifact_ref: String::new(), artifact_sha256: String::new(), content_hash: String::new(), source_kind: lane::ModelLaneHandoffSourceKind::Proposal,
         authority_state: lane::ModelLaneAuthority::PromotionCandidate, selection_state: lane::ModelLaneHandoffSelectionState::Selected,
-        reason_code: "navigation_source_selected".into(), decision_ref: None, reviewer_ref: None, replay_hint: "read canonical authorized source".into(),
+        // A Selected handoff names its decision and reviewer (validate_context_bundle_handoff);
+        // neither participates in the context-bundle identity derivation.
+        reason_code: "navigation_source_selected".into(), decision_ref: Some(format!("decision://mt018/navigation/{label}")),
+        reviewer_ref: Some(format!("reviewer://mt018/navigation/{label}")), replay_hint: "read canonical authorized source".into(),
         crdt_payload: None, loom_refs: Vec::new(), memory_pack_refs: Vec::new(), event_ledger_stream_id: format!("model-lane://mt018/{label}"),
         work_packet_id: "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1".into(), micro_task_id: "MT-018".into(), task_board_id: "task-board://wp-1".into(),
         owner_session: format!("owner-mt018-{label}"), idempotency_key: format!("navigation-handoff-{label}"), replay_order_key: format!("0040-{label}"),
