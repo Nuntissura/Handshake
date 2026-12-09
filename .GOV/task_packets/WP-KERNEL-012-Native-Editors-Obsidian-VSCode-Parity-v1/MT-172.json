@@ -31438,5 +31438,186 @@
       "Canonical provider-kind spelling (open_ai vs openai) remains; schema maps it.",
       "Test hooks for the 4 ignored negative cases."
     ]
+  },
+  "r172_secreview02_and_fix03_20261209": {
+    "record_type": "security_review_and_fix_round",
+    "recorded_at": "2026-12-09",
+    "product_worktree": "wtc-native-editors-v1",
+    "base_commit": "b2584b06",
+    "head_commit": "e8cdc262",
+    "commit_range_verified_by": "git -C wtc-native-editors-v1 log b2584b06..e8cdc262 (2 test-only commits); remote verified with git ls-remote origin refs/heads/feat/WP-KERNEL-012 = e8cdc262",
+    "proof_basis": "Host lead inspected both diffs (test files only; assertions strengthened, none relaxed) and ran test_round.py verify on fix-03/f1 and fix-03/f2 (exit 0, complete). Test outcomes are the fixer's runtime results, not an independent WP Validator verdict.",
+    "sec_review_02": {
+      "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/sec-review-02/review.json",
+      "sha256": "53143fd561933eb00448648ff4f5ddb555e69ea2af7a61d7baaa13ffaa1d1fe8",
+      "reviewed_range": "f4c26773..b2584b06",
+      "verdict": "ACCEPT_WITH_FIXES",
+      "commit_verdicts": {
+        "b502c214": "MIXED, net stronger (admission already enforced in the create permission)",
+        "1f636c51": "STRONGER",
+        "912384e3": "STRONGER",
+        "b4fc5acb": "STRONGER",
+        "b2584b06": "EQUIVALENT"
+      },
+      "confirmed": "Test seams gated under test-utils/surreal-test-support; admission enforced on all production paths; root refused by C2 ($auth NONE).",
+      "findings": [
+        {
+          "id": "SR2-01",
+          "severity": "medium",
+          "pre_existing": true,
+          "summary": "record_message_with_payload_binding is unusable by production callers (operator_chat.rs 1701 record_activity_with_adapter, 1783 record_operator_prompt, 3435 review_designated_validator_with_custody): no operation purpose and no record-user Create scope; with a purpose the binding write is denied and C1 rolls the message back.",
+          "proposed_fix": "Rust: wrap like record_message (GuardedMessage purpose, Create scope, binding kind must be ContextArtifact). DB: early return in fn::wp012_model_lane_source_access generic branch allowing only the context_artifact paired with an earlier message of the same session/scope/run (fn::wp012_model_lane_message_payload_pair; full text in review.json payload_binding_analysis.narrowest_fix_proposal)."
+        },
+        {
+          "id": "SR2-02",
+          "severity": "low",
+          "summary": "Under root the generic writers can create CRDT-bound messages.",
+          "proposed_fix": "Generic writers reject Message kind; binding slot requires ContextArtifact."
+        },
+        {
+          "id": "SR2-03",
+          "severity": "low",
+          "summary": "type::is_datetime guard in fn::wp012_cloud_authority_create is dead code (type::datetime throws first).",
+          "proposed_fix": "Guard with type::is_string before casting."
+        },
+        {
+          "id": "SR2-04",
+          "severity": "low",
+          "pre_existing": true,
+          "summary": "DB consent check ignores consent_revocation rows (Rust re-check catches them).",
+          "proposed_fix": "Refuse when a revocation row exists for the consent_receipt_id in the same scope."
+        },
+        {
+          "id": "SR2-05",
+          "severity": "low",
+          "summary": "C1 error text misleading.",
+          "proposed_fix": "Select text by $crdt_bound."
+        },
+        {
+          "id": "SR2-06",
+          "severity": "low",
+          "summary": "Query precondition accepts approved/promoted; admission requires approved.",
+          "proposed_fix": "Align to approved-only."
+        },
+        {
+          "id": "SR2-07",
+          "severity": "low",
+          "summary": "Proof strength: negatives do not assert which layer refused.",
+          "proposed_fix": "Assert THROW text per tamper; N1 case with admitted ledger and denied message create; routing through a real routing_transition commit; N5 race reaches the DB check."
+        },
+        {
+          "id": "SR2-08",
+          "severity": "low",
+          "summary": "Legacy CRDT-bound rows written by the old routing path.",
+          "proposed_fix": "Audit/quarantine; record as debt."
+        }
+      ]
+    },
+    "fix_03": {
+      "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/fix-03/report.json",
+      "sha256": "50b231dc2a15b4d16bb0fb469b45a1116c5bf73b6701311205c68b88fc84a809",
+      "commits": [
+        {
+          "commit": "7cdeeaba",
+          "kind": "test",
+          "summary": "N2-N8 harness: document create asserts 200 + created=true (route returns Json; spec v02.229 has no 201 contract); N8 selects the protected_resources row with resource_kind='workspace' and asserts all seven workspace rows unchanged after each denied delete."
+        },
+        {
+          "commit": "e8cdc262",
+          "kind": "test",
+          "summary": "Navigation fixture: Selected handoff carries decision_ref and reviewer_ref (validate_context_bundle_handoff)."
+        }
+      ],
+      "product_code_changed": false,
+      "surql_changed": false,
+      "instrumentation": "Removed before commit; lib files restored by reverse-applying fix-03/instrumentation.patch; git diff on them empty (host lead confirmed clean worktree).",
+      "results_pass": [
+        "mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+        "declarative_schema_catalog_is_complete_and_content_sensitive",
+        "schema_delta_upgrade_statements_re_emit_every_mt154_delta",
+        "revision_171_upgrade_and_reopen_preserves_base_and_final",
+        "N1 crdt_bound_message_without_coordination_is_refused_without_rows",
+        "N1f/N9 routing_write_branch_refuses_crdt_bound_message",
+        "guarded_message_payload_binding_receipt_carries_its_workspace",
+        "N5 cloud_consent_revocation_requires_its_own_purpose_in_same_workspace_update",
+        "member_redemption_permit_preserves_four_nested_objects",
+        "crdt_admission_single_defects_are_denied_by_the_database_without_rows",
+        "N2",
+        "N3",
+        "N4 validated",
+        "N7 lease",
+        "N8",
+        "companion",
+        "Row8",
+        "c1-c4",
+        "u78",
+        "l1",
+        "R172-20"
+      ],
+      "results_fail": [
+        {
+          "case": "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field (G02)",
+          "evidence": "owner remains authorized: NotFound(\"navigation target\")",
+          "cause": "D1 + D2"
+        },
+        {
+          "case": "all_eight_navigation_surfaces_replay_after_same_namespace_restart",
+          "evidence": "AuthorityDenied(\"CX-MM-006 ModelLane CRDT authority resolution failed: stored CRDT update authority is unavailable\")",
+          "cause": "CRDT update read denied under purpose handoff (fn::wp012_model_lane_crdt_dependency_access); not investigated"
+        },
+        {
+          "case": "N7 proposal",
+          "evidence": "positive control: decide_crdt_proposal(Promoted) returns Ok(None) with no mutation",
+          "cause": "product finding; likely crdt_proposal_record returns None at swarm_orchestration/model_lane.rs:2432; assertion not relaxed"
+        },
+        {
+          "case": "operator_chat_launch_drives_runtime_and_captures_one_message_per_completed_block",
+          "evidence": "launch error: table 'model_lane_authority' does not exist",
+          "cause": "not investigated"
+        },
+        {
+          "case": "operator_chat_launch_api_requires_registered_active_governed_owner",
+          "evidence": "409, expected 400",
+          "cause": "not investigated"
+        },
+        {
+          "case": "operator_chat_launch_route_fails_closed_without_model_lane_store",
+          "evidence": "409, expected 500",
+          "cause": "not investigated"
+        },
+        {
+          "case": "operator_chat_selection_route_records_ok",
+          "evidence": "422, expected 200",
+          "cause": "not investigated"
+        }
+      ],
+      "operator_chat_measurement": "13 cases (capture 5, route 8): 9 pass, 4 fail. No case reached record_message_with_payload_binding at runtime; the one designed to (launch_drives_runtime...) fails before capture, so SR2-01 is not yet observable with these binaries; operator_chat.rs:3435 is not called by either binary.",
+      "g02_diagnosis": {
+        "D1": "Stored navigation_source_input lacks source_lane; read permission fn::wp012_model_lane_navigation_source_input_access requires stored == fresh recomputation, which finds the sender lane, so CRDT-bound messages are always withheld. Missing right after record_message (r4a); replaying the derivation after the write with identical bindings finds the lane (r2a, r3a, r5a); generic SurrealDB 3.2 semantics ruled out (r3a, r6a, r8a). Only the VALUE evaluation inside the GUARDED_MESSAGE_QUERY message CREATE misses the lane; not isolated further.",
+        "D2": "fn::wp012_model_lane_navigation_document_read (model_lane_schema.surql:1199) compares $canonical.workspace_id (record<workspaces>) with $scope.workspace_id (string): always false, denies every CRDT navigation read. Proposed one-line fix = type::record('workspaces', $scope.workspace_id); revision-172 Inverse::Previous entry exists (schema_revision171.rs:2336); needs repin. Spec anchor WP012-P2-AUTH-R2-003.",
+        "D1_options": [
+          "guarded write stores a sender-lane snapshot verified against the real lane at read time",
+          "derive the sender lane at read time",
+          "recompute the derived field as root after the write"
+        ],
+        "status": "Permission/derivation changes; not authorized or dispatched. Held for operator review (operator paused dev 2026-12-09)."
+      },
+      "build_notes": "Two builds failed with os error 1455 (paging file too small) while other non-Handshake cargo builds ran; reruns succeeded."
+    },
+    "pending_decisions_for_operator_review": [
+      "DX-172-PAYLOAD-BINDING-PAIR-01 (proposed): SR2-01 narrowest fix plus SR2-02..SR2-07 as one batch; SR2-08 recorded as debt.",
+      "G02 D2 one-line type fix (proposed accept) and choice of D1 option.",
+      "Owners for the handoff-purpose CRDT dependency denial, N7 proposal positive-control failure, and the four operator_chat failures."
+    ],
+    "not_done": [
+      "Batch D (SR2-01..SR2-07) not dispatched.",
+      "Union-04 not run: known failures above would fail it; operator paused dev after recording.",
+      "No independent WP Validator verdict for MT-172; picotasks PT001-PT041 not accepted."
+    ],
+    "debt": [
+      "Canonical provider-kind spelling (open_ai vs openai) remains; schema maps it.",
+      "Test hooks for the 4 ignored negative cases.",
+      "SR2-08 legacy CRDT-bound rows audit."
+    ]
   }
 }
