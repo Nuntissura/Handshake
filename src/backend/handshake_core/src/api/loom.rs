@@ -141,11 +141,25 @@ async fn loom_create_authority(
         Err(error) => return error.into_response(),
     };
     let scope = authority.record_user_scope.clone();
+    // Loom scoped publications require the session receipt principal
+    // (prepare_scoped_loom_event, event_ledger.rs); bind the same principal
+    // LoomAccount::session_actor / open_daily_journal bind for this authority.
+    let receipt_actor = match authority.actor_kind.as_str() {
+        "system" => crate::kernel::KernelActor::System(authority.actor_id.clone()),
+        _ => crate::kernel::KernelActor::Operator(authority.actor_id.clone()),
+    };
     let mut request = Request::from_parts(parts, body);
     request.extensions_mut().insert(authority);
     state
         .surreal
-        .with_record_user_scope(scope, next.run(request))
+        .with_record_user_scope(
+            scope,
+            crate::storage::surreal::event_ledger::with_loom_session_receipt(
+                receipt_actor,
+                workspace_id,
+                next.run(request),
+            ),
+        )
         .await
 }
 
@@ -8569,6 +8583,10 @@ mod tests {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let binding = LoomCreateBinding::new();
         let (mut state, _store) = setup_state_with_embedding().await?;
+        // Owner setup (/authority/setup, authority.rs) provisions the MT-109 reconciliation
+        // service principal that the workspaces CREATE event requires (schema.surql
+        // mt109_workspace_reconciliation_queue); this fixture provisions the owner directly.
+        state.surreal.provision_reconciliation_principal(&[], None).await?;
         let owner = state.surreal.provision_local_operator(Some(&sha256_hex(binding.channel.as_bytes()))).await?;
         let registration = crate::model_runtime::ModelRegistration {
             model_id: crate::model_runtime::ModelId::new_v7(),

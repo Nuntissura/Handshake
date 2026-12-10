@@ -554,8 +554,8 @@ SELECT
     record::id(block_id) AS block_id,
     record::id(workspace_id) AS workspace_id,
     content_type,
-    record::id(block_id.document_id) AS document_id,
-    record::id(block_id.asset_id) AS asset_id,
+    IF block_id.document_id = NONE { NONE } ELSE { record::id(block_id.document_id) } AS document_id,
+    IF block_id.asset_id = NONE { NONE } ELSE { record::id(block_id.asset_id) } AS asset_id,
     block_id.title AS title,
     block_id.original_filename AS original_filename,
     block_id.content_hash AS content_hash,
@@ -571,8 +571,8 @@ SELECT
     block_id.mention_count AS mention_count,
     block_id.tag_count AS tag_count,
     block_id.preview_status AS preview_status,
-    record::id(block_id.thumbnail_asset_id) AS thumbnail_asset_id,
-    record::id(block_id.proxy_asset_id) AS proxy_asset_id,
+    IF block_id.thumbnail_asset_id = NONE { NONE } ELSE { record::id(block_id.thumbnail_asset_id) } AS thumbnail_asset_id,
+    IF block_id.proxy_asset_id = NONE { NONE } ELSE { record::id(block_id.proxy_asset_id) } AS proxy_asset_id,
     search_text,
     embedding,
     embedding_model,
@@ -1027,6 +1027,33 @@ impl SurrealLoomSearchStore {
             "score": hit.score, "fts_rank": hit.fts_rank, "trgm_sim": hit.trgm_sim,
             "vector_sim": hit.vector_sim, "edge_degree": hit.edge_degree, "highlight": hit.highlight,
         })).collect::<Vec<_>>();
+        let mut receipt_payload = json!({
+            "action": "loom_search_result_set_recorded",
+            "ordered_hits": ordered_hits,
+            "total": scored.all_hits.len(),
+            "semantic_available": scored.response.semantic_available,
+            "embedding_model": request.query_embedding_model,
+            "query_text": request.query,
+            "retrieval_mode": "hybrid_rag",
+            "mode_reason": if scored.response.semantic_available { "exact_scope_keyword_trigram_vector_graph" } else { "exact_scope_keyword_trigram_graph" },
+            "decisions": { "content_type": request.content_type.as_ref().map(LoomBlockContentType::as_str), "tag_ids": request.tag_ids, "semantic_available": scored.response.semantic_available, "result_count": scored.all_hits.len() },
+            "result_set_id": result_set_id,
+            "trace_id": trace_id,
+            "query_fingerprint": query_fingerprint,
+            "result_set_fingerprint": result_set_fingerprint,
+            "contributor_manifest": scored.contributor_manifest,
+            "source_index_event_ids": scored.all_hits.iter().map(|(_, id, _)| id).collect::<Vec<_>>(),
+        });
+        // SurrealQL NULL is not NONE: fn::wp012_search_evidence compares
+        // `$receipt.payload.embedding_model = $row.embedding_model`, and the result-set
+        // row stores an absent model as NONE. Serializing `None` as JSON null would make
+        // that exact check fail and silently deny the result-set CREATE, so an absent
+        // model is omitted from the receipt payload (read back as NONE).
+        if request.query_embedding_model.is_none() {
+            if let Some(fields) = receipt_payload.as_object_mut() {
+                fields.remove("embedding_model");
+            }
+        }
         let event = receipt_write(
             receipt_event(
                 scope,
@@ -1035,23 +1062,7 @@ impl SurrealLoomSearchStore {
                 &result_set_id,
                 "loom_search::surreal_search",
                 &result_set_fingerprint,
-                json!({
-                    "action": "loom_search_result_set_recorded",
-                    "ordered_hits": ordered_hits,
-                    "total": scored.all_hits.len(),
-                    "semantic_available": scored.response.semantic_available,
-                    "embedding_model": request.query_embedding_model,
-                    "query_text": request.query,
-                    "retrieval_mode": "hybrid_rag",
-                    "mode_reason": if scored.response.semantic_available { "exact_scope_keyword_trigram_vector_graph" } else { "exact_scope_keyword_trigram_graph" },
-                    "decisions": { "content_type": request.content_type.as_ref().map(LoomBlockContentType::as_str), "tag_ids": request.tag_ids, "semantic_available": scored.response.semantic_available, "result_count": scored.all_hits.len() },
-                    "result_set_id": result_set_id,
-                    "trace_id": trace_id,
-                    "query_fingerprint": query_fingerprint,
-                    "result_set_fingerprint": result_set_fingerprint,
-                    "contributor_manifest": scored.contributor_manifest,
-                    "source_index_event_ids": scored.all_hits.iter().map(|(_, id, _)| id).collect::<Vec<_>>(),
-                }),
+                receipt_payload,
             )?,
             scope,
         )?;
