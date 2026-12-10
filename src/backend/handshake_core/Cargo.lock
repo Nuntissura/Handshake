@@ -3265,7 +3265,7 @@ dependencies = [
 [[package]]
 name = "handshake_canonical_json"
 version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=30089b4d506861e4b3bcdd1f72805b17ebfc2324#30089b4d506861e4b3bcdd1f72805b17ebfc2324"
+source = "git+https://github.com/Nuntissura/assets.git?rev=f82a3d0cc21ba489a615a6e9f8428caa50e46b26#f82a3d0cc21ba489a615a6e9f8428caa50e46b26"
 dependencies = [
  "hex",
  "serde",
@@ -3458,7 +3458,7 @@ dependencies = [
 [[package]]
 name = "handshake_dexterity"
 version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=30089b4d506861e4b3bcdd1f72805b17ebfc2324#30089b4d506861e4b3bcdd1f72805b17ebfc2324"
+source = "git+https://github.com/Nuntissura/assets.git?rev=f82a3d0cc21ba489a615a6e9f8428caa50e46b26#f82a3d0cc21ba489a615a6e9f8428caa50e46b26"
 dependencies = [
  "handshake_canonical_json",
  "serde",
