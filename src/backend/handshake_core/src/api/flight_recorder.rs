@@ -2067,15 +2067,32 @@ mod tests {
                 binding_token: "0".repeat(64),
             },
             workspace_id: Some(workspace_id.to_owned()),
-            attribution: serde_json::from_value(json!({
-                "owner_account_id": "00000000-0000-0000-0000-000000000001",
-                "actor_principal_id": "00000000-0000-0000-0000-000000000002",
-                "authenticated_session_id": "00000000-0000-0000-0000-000000000003",
-                "access_space_id": "00000000-0000-0000-0000-000000000004",
-                "workspace_id": workspace_id,
-            }))
-            .expect("handler fixture has explicit resource attribution"),
+            attribution: serde_json::from_value(fixture_attribution_json(workspace_id))
+                .expect("handler fixture has explicit resource attribution"),
         }
+    }
+
+    /// The flat five-field resource attribution of [`test_recorder_authority`].
+    fn fixture_attribution_json(workspace_id: &str) -> Value {
+        json!({
+            "owner_account_id": "00000000-0000-0000-0000-000000000001",
+            "actor_principal_id": "00000000-0000-0000-0000-000000000002",
+            "authenticated_session_id": "00000000-0000-0000-0000-000000000003",
+            "access_space_id": "00000000-0000-0000-0000-000000000004",
+            "workspace_id": workspace_id,
+        })
+    }
+
+    /// Stamp the fixture authority's attribution into a raw recorder payload, as ingestion
+    /// does: scoped reads only return rows whose payload carries the reader's exact
+    /// attribution (both privacy layers in `flight_recorder/duckdb.rs` query_events).
+    fn attributed_fixture_payload(mut payload: Value, workspace_id: &str) -> Value {
+        if let (Some(target), Value::Object(fields)) =
+            (payload.as_object_mut(), fixture_attribution_json(workspace_id))
+        {
+            target.extend(fields);
+        }
+        payload
     }
 
     /// Handler-level ingestion with the authenticated authority the middleware would inject. The
@@ -2651,10 +2668,13 @@ mod tests {
                         FlightRecorderEventType::System,
                         FlightRecorderActor::System,
                         trace_id,
-                        json!({
-                            "type": "system",
-                            "event_id": "FR-EVT-SYS-001",
-                        }),
+                        attributed_fixture_payload(
+                            json!({
+                                "type": "system",
+                                "event_id": "FR-EVT-SYS-001",
+                            }),
+                            TEST_WORKSPACE_ID,
+                        ),
                     )
                     .with_model_session_id("sess-keep")
                     .with_wsids(vec![TEST_WORKSPACE_ID.to_owned()]),
@@ -2668,10 +2688,13 @@ mod tests {
                         FlightRecorderEventType::System,
                         FlightRecorderActor::System,
                         trace_id,
-                        json!({
-                            "type": "system",
-                            "event_id": "FR-EVT-SYS-000",
-                        }),
+                        attributed_fixture_payload(
+                            json!({
+                                "type": "system",
+                                "event_id": "FR-EVT-SYS-000",
+                            }),
+                            TEST_WORKSPACE_ID,
+                        ),
                     )
                     .with_wsids(vec![TEST_WORKSPACE_ID.to_owned()]),
                 )
