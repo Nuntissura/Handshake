@@ -31774,5 +31774,92 @@
     ],
     "conclusion": "Baseline too old to attribute failures to MT-172: 138 cases absent and BRANCH_ONLY spans 1247 commits. Attribution needs a baseline on a branch commit from before MT-172 work.",
     "next": "Operator decision on a pre-MT-172 branch baseline commit."
+  },
+  "r172_fix41_branch_only_20261210": {
+    "record_type": "fix_round",
+    "recorded_at": "2026-12-10",
+    "product_worktree": "wtc-native-editors-v1",
+    "base_commit": "e8cdc262",
+    "head_commit": "767ad873",
+    "scope": "The 41 BRANCH_ONLY cases from r172_main_base_triage_20261210 (fail on branch e8cdc262, pass on main merge-base 97a22310).",
+    "commit_range_verified_by": "git log e8cdc262..767ad873 (4 commits); git ls-remote origin refs/heads/feat/WP-KERNEL-012 = 767ad873c83bc3a8580764bee9603d38d61a2cd3; product worktree clean",
+    "proof_basis": "Host lead inspected all four diffs for weakened checks (none found), confirmed report.json sha256, re-ran test_round.py verify (a1 exit 0, d1 exit 0, g1 exit 4 = 9 #[ignore] not_run only, 295/295 complete), and cross-checked the 41 selectors against g1 results on build-04 of 767ad873: 37 pass, 4 fail. Test outcomes are the fixer's runtime results, not an independent WP Validator verdict.",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/fix-41/report.json",
+    "sha256": "25eea7842ad35b627f2cd756b5e154735f62c56cf031ba0fed14877b69857f0b",
+    "surql_changed": false,
+    "schema_repin": "not needed",
+    "commits": [
+      {
+        "commit": "6949fa3e",
+        "groups": "1-3 swarm process ledger, reaper/lease, distillation (22 cases)",
+        "kind": "test seam + product",
+        "summary": "New PumpedProcessLedgerDrain (cfg test/test-utils only) drains the manual test ledger through the real drain_available_to path so persist_session_stop durable ACKs arrive; tests previously used an undrained manual drain, so every STOP ACK timed out. Product: LiveSession::with_pidless_reserved_ledger sets ledger_os_pid = start.os_pid (Official-CLI START records std::process::id(); BYOK stays None), so the unchanged exact START identity check compares against the recorded PID. Distillation fixture records Candle engine kind for Candle requests."
+      },
+      {
+        "commit": "9eb600d0",
+        "groups": "4 cloud CLI bridge (12 cases)",
+        "kind": "test",
+        "summary": "cli_bridge_runtime fixture adds --model {model} required by validate_model_binding; live_spawner_timeout fixture replaced ping.exe with a copied test binary running an ignored sleeping child and pumps the ledger."
+      },
+      {
+        "commit": "300740f6",
+        "groups": "5 Loom (2 cases)",
+        "kind": "product + test",
+        "summary": "loom_search query guards record::id on NONE links (SurrealDB 3.2 rejects record::id(NONE); same fix as fda3f89f for reindex). Search receipt omits absent embedding_model so it reads back NONE and the exact fn::wp012_search_evidence comparison holds (was JSON null, silently denying the result-set CREATE). loom_create_authority binds the session receipt principal for the already-authorized workspace, mirroring LoomAccount::run. mt264 fixture provisions the reconciliation principal. Note: on main base both cases were Postgres tests that returned early without a Postgres env (skipped, not passing)."
+      },
+      {
+        "commit": "767ad873",
+        "groups": "7 flight recorder (1 case)",
+        "kind": "test",
+        "summary": "Fixture events carry the reader's five-field attribution, as ingestion stamps; scoped reads unchanged."
+      }
+    ],
+    "security_review_by_host_lead": "No permission, admission, fence, identity, consent, durability or ledger check removed or relaxed. The pump only delivers rows; ACKs still come from a real store write. The PID change feeds the real recorded PID into an unchanged exact check. The Loom receipt binding uses the workspace authorized by authorize_request (fs.write, Workspace, Create). Observation: the actor_kind mapping (non-'system' -> Operator) copies pre-existing LoomAccount::session_actor / knowledge_crdt session_actor behavior; recorded as debt to confirm no non-operator actor kind reaches it.",
+    "result_41": {
+      "pass": 37,
+      "fail": 4
+    },
+    "stopped_groups": [
+      {
+        "case": "model_runtime::cloud::official_cli_bridge::tests::live_spawner_timeout_is_bounded_after_kill",
+        "attempts": 2,
+        "evidence": "Attempt 1: ping.exe exits status 1 after ~0.55 s inside the attached sandbox. Attempt 2: copied 412 MB test binary reaches the timeout branch but the case takes 6.73 s vs 5 s bound; cause of the extra time (suspected pin hashing of the large executable) not measured.",
+        "decision_needed": "Small dedicated fixture executable, or start the bound after pinning."
+      },
+      {
+        "case": "bundles::exporter::tests::workflow_run_scope_exports_only_bound_jobs_and_nodes, workflow_node_execution_scope_exports_single_node_lineage",
+        "evidence": "Windows os error 32: the artifact gate holds the export directory with exclusive sharing while legacy materialize renames files into it; reproduced outside Rust (fix-41/probe_share.py).",
+        "decision_needed": "Fence design change for the export directory."
+      },
+      {
+        "case": "dependency_policy::manifest_tripwires::tests::resolved_dependency_graph_contains_no_forbidden_crates",
+        "evidence": "cargo metadata fails for app/src-tauri: Cargo.lock lacks new git deps; handshake_canonical_json (assets rev 30089b4d) pins yanked serde =1.0.229.",
+        "decision_needed": "Fix the pin in the asset repo (create-assets flow), then refresh app/src-tauri/Cargo.lock."
+      }
+    ],
+    "regression_guard": {
+      "round": "fix-41/g1",
+      "build": "build-04 of 767ad873",
+      "cases": 295,
+      "result": {
+        "pass": 260,
+        "fail": 26,
+        "not_run": 9
+      },
+      "regressions_pass_to_nonpass": 0,
+      "previously_failing_now_pass": 74,
+      "security_set": "lib crdt_bound_message_without_coordination_is_refused_without_rows, routing_write_branch_refuses_crdt_bound_message, mt139 pin: pass. mt172_security_negative_tests: 5 pass, 4 ignored, n7_proposal_with_unmapped_ledger_actor_kind_is_denied fail (unchanged from union-04).",
+      "still_failing_outside_41": "22 cases, all failing before: flight recorder native-editor reconciliation, Loom import HSK-500, three ac9 'authenticated ModelLane creation denied', swarm tests with custom failing ledgers or no Tokio reactor, two official_cli_bridge auxiliary tests (undrained ledger + ping fixture), sandbox composition source-text check. Not investigated."
+    },
+    "process_deviation": "diagnosis.json written after drafting edits (still before any build, run or commit).",
+    "not_done": [
+      "4 stopped BRANCH_ONLY cases above await decisions.",
+      "MT-172-specific failures (ABSENT_ON_MAIN): G02 D1/D2, all_eight handoff CRDT dependency denial, N7 proposal, 4 operator_chat cases; batch D (SR2-01..SR2-07) not dispatched.",
+      "No fresh union round on 767ad873; no independent WP Validator verdict; PT001-PT041 not accepted."
+    ],
+    "debt": [
+      "Confirm actor_kind -> KernelActor mapping (non-'system' -> Operator) cannot receive model/agent actor kinds in Loom and knowledge_crdt receipt binding.",
+      "official_cli_bridge auxiliary tests still use an undrained ledger and the ping fixture."
+    ]
   }
 }
