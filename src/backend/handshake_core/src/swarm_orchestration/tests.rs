@@ -33,7 +33,7 @@ use crate::model_runtime::{
 use crate::process_ledger::{
     LedgerBatcher, LedgerBatcherConfig, LedgerEvent, LedgerOverflowEvent, NoopOverflowSink,
     ProcessEngineKind, ProcessLedgerDrain, ProcessLedgerError, ProcessLedgerOverflowSink,
-    ProcessLedgerStore, ProcessOwnershipRecordId, ProcessStart,
+    ProcessLedgerStore, ProcessOwnershipRecordId, ProcessStart, PumpedProcessLedgerDrain,
 };
 
 use super::breaker::BreakerConfig;
@@ -1205,18 +1205,22 @@ impl ProcessLedgerStore for InMemoryStore {
     }
 }
 
-fn ledger_pair() -> (LedgerBatcher, ProcessLedgerDrain) {
-    LedgerBatcher::manual_for_tests(
+/// The coordinator persists every session STOP with a store-level durable ACK
+/// (`persist_session_stop`), so the test ledger is pumped like the production
+/// background writer; `drain` still observes each row exactly once.
+fn ledger_pair() -> (LedgerBatcher, PumpedProcessLedgerDrain) {
+    let (ledger, drain) = LedgerBatcher::manual_for_tests(
         LedgerBatcherConfig {
             capacity: 4096,
             ..LedgerBatcherConfig::default()
         },
         Arc::new(NoopOverflowSink),
     )
-    .expect("manual ledger")
+    .expect("manual ledger");
+    (ledger, PumpedProcessLedgerDrain::start(drain))
 }
 
-async fn drain(drain: &ProcessLedgerDrain, store: Arc<InMemoryStore>) -> Vec<LedgerEvent> {
+async fn drain(drain: &PumpedProcessLedgerDrain, store: Arc<InMemoryStore>) -> Vec<LedgerEvent> {
     drain.drain_available_to(store.clone()).await.unwrap();
     store.events.lock().unwrap().clone()
 }

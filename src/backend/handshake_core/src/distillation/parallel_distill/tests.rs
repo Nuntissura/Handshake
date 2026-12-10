@@ -28,8 +28,8 @@ use crate::model_runtime::{
 };
 use crate::process_ledger::{
     LedgerBatcher, LedgerBatcherConfig, LedgerEvent, NoopOverflowSink, ProcessEngineKind,
-    ProcessLedgerDrain, ProcessLedgerError, ProcessLedgerStore, ProcessOwnershipRecordId,
-    ProcessStart,
+    ProcessLedgerError, ProcessLedgerStore, ProcessOwnershipRecordId, ProcessStart,
+    PumpedProcessLedgerDrain,
 };
 use crate::swarm_orchestration::{
     LiveSession, ModelInstanceId, ModelSessionFactory, RecordingSwarmSink, RunBudget, SpawnRequest,
@@ -210,8 +210,15 @@ impl ModelSessionFactory for ControllableFactory {
         }
         let record_id = ProcessOwnershipRecordId::new_v7();
         let os_pid = 41000 + request.instance_id.instance;
+        // The coordinator derives the session STOP from this START and requires
+        // its engine kind to match the requested binding (capture_session_stop
+        // in coordinator.rs); production records Candle sessions as Candle.
+        let engine_kind = match request.runtime_binding {
+            RuntimeBinding::Candle => ProcessEngineKind::Candle,
+            _ => ProcessEngineKind::LlamaCpp,
+        };
         let start = ProcessStart::new(
-            ProcessEngineKind::LlamaCpp,
+            engine_kind,
             request.owner_role.clone(),
             request.owner_wp.clone(),
         )
@@ -305,17 +312,21 @@ impl ProcessLedgerStore for InMemoryStore {
         Ok(())
     }
 }
-fn ledger_pair() -> (LedgerBatcher, ProcessLedgerDrain) {
-    LedgerBatcher::manual_for_tests(
+/// Session STOP rows are persisted with a store-level durable ACK by the
+/// coordinator, so the test ledger is pumped like the production background
+/// writer; `drain` still observes each row exactly once.
+fn ledger_pair() -> (LedgerBatcher, PumpedProcessLedgerDrain) {
+    let (ledger, drain) = LedgerBatcher::manual_for_tests(
         LedgerBatcherConfig {
             capacity: 4096,
             ..LedgerBatcherConfig::default()
         },
         Arc::new(NoopOverflowSink),
     )
-    .expect("manual ledger")
+    .expect("manual ledger");
+    (ledger, PumpedProcessLedgerDrain::start(drain))
 }
-async fn drain(drain: &ProcessLedgerDrain, store: Arc<InMemoryStore>) -> Vec<LedgerEvent> {
+async fn drain(drain: &PumpedProcessLedgerDrain, store: Arc<InMemoryStore>) -> Vec<LedgerEvent> {
     drain.drain_available_to(store.clone()).await.unwrap();
     store.events.lock().unwrap().clone()
 }
@@ -383,7 +394,7 @@ fn build(
     Arc<SwarmCoordinator>,
     Arc<ControllableFactory>,
     ParallelDistillOrchestrator,
-    ProcessLedgerDrain,
+    PumpedProcessLedgerDrain,
 ) {
     let (ledger, drain_h) = ledger_pair();
     let mut factory = ControllableFactory::new(ledger.clone(), work_delay);

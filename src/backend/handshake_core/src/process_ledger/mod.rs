@@ -76,6 +76,8 @@ pub use writer::{
     StopRecordOutcome, SurrealProcessLedgerStore, WriterConfig,
     FR_EVT_LEDGER_OVERFLOW,
 };
+#[cfg(any(test, feature = "test-utils"))]
+pub use writer::PumpedProcessLedgerDrain;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ProcessOwnershipRecordId(Uuid);

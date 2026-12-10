@@ -1174,6 +1174,119 @@ impl ProcessLedgerDrain {
     }
 }
 
+/// Test seam: a manual drain pumped continuously into an accepting in-memory
+/// buffer, the way the production background writer drains its channel.
+///
+/// Lifecycle owners (swarm teardown, the CLI spawner) wait for the store-level
+/// durable ACK of START/STOP rows. A manual drain that nobody drains can never
+/// produce that ACK, so every awaited row times out. The pump only delivers rows
+/// through the real `drain_available_to` -> `flush_batch` path: ACKs still come
+/// from a real store write and START authorization still precedes STOP
+/// acceptance. `drain_available_to` hands each row to the caller's store exactly
+/// once, preserving the manual-drain observation contract of the tests.
+#[cfg(any(test, feature = "test-utils"))]
+pub struct PumpedProcessLedgerDrain {
+    shared: Arc<PumpedDrainShared>,
+    pump: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(any(test, feature = "test-utils"))]
+struct PumpedDrainShared {
+    drain: ProcessLedgerDrain,
+    buffer: Arc<PumpedDrainBuffer>,
+    stop: AtomicBool,
+}
+
+#[cfg(any(test, feature = "test-utils"))]
+#[derive(Default)]
+struct PumpedDrainBuffer {
+    events: std::sync::Mutex<Vec<LedgerEvent>>,
+}
+
+#[cfg(any(test, feature = "test-utils"))]
+#[async_trait]
+impl ProcessLedgerStore for PumpedDrainBuffer {
+    async fn write_batch(&self, events: Vec<LedgerEvent>) -> Result<(), ProcessLedgerError> {
+        self.events
+            .lock()
+            .map_err(|_| ProcessLedgerError::InvalidConfig("pumped drain buffer poisoned".into()))?
+            .extend(events);
+        Ok(())
+    }
+}
+
+#[cfg(any(test, feature = "test-utils"))]
+impl PumpedProcessLedgerDrain {
+    /// Pump `drain` on a dedicated thread with its own runtime, so it also
+    /// serves synchronous callers and callers without a Tokio handle.
+    pub fn start(drain: ProcessLedgerDrain) -> Self {
+        let shared = Arc::new(PumpedDrainShared {
+            drain,
+            buffer: Arc::new(PumpedDrainBuffer::default()),
+            stop: AtomicBool::new(false),
+        });
+        let pump_shared = Arc::clone(&shared);
+        let pump = std::thread::Builder::new()
+            .name("process-ledger-test-pump".to_string())
+            .spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("process ledger test pump runtime");
+                while !pump_shared.stop.load(Ordering::SeqCst) {
+                    // The buffer store never fails, so this drain cannot either.
+                    let _ = runtime.block_on(
+                        pump_shared
+                            .drain
+                            .drain_available_to(Arc::clone(&pump_shared.buffer)),
+                    );
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            })
+            .expect("spawn process ledger test pump");
+        Self {
+            shared,
+            pump: Some(pump),
+        }
+    }
+
+    /// Deliver every row accepted so far (pumped or still queued) to `store`,
+    /// each row exactly once across calls.
+    pub async fn drain_available_to<S>(&self, store: Arc<S>) -> Result<(), ProcessLedgerError>
+    where
+        S: ProcessLedgerStore,
+    {
+        self.shared
+            .drain
+            .drain_available_to(Arc::clone(&self.shared.buffer))
+            .await?;
+        let events = {
+            let mut pumped = self.shared.buffer.events.lock().map_err(|_| {
+                ProcessLedgerError::InvalidConfig("pumped drain buffer poisoned".into())
+            })?;
+            std::mem::take(&mut *pumped)
+        };
+        if events.is_empty() {
+            return Ok(());
+        }
+        store.write_batch(events).await
+    }
+
+    pub fn flush_failed_rows(&self) -> u64 {
+        self.shared.drain.flush_failed_rows()
+    }
+}
+
+#[cfg(any(test, feature = "test-utils"))]
+impl Drop for PumpedProcessLedgerDrain {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+        if let Some(pump) = self.pump.take() {
+            let _ = pump.join();
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_writer(
     mut receiver: Receiver<LedgerWriteRequest>,

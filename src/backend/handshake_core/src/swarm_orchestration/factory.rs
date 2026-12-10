@@ -162,13 +162,17 @@ impl LiveSession {
         self
     }
 
+    /// `ledger_os_pid` is the exact PID the reserved START carries (the field
+    /// contract above): `None` for an in-process BYOK session, the real host PID
+    /// for an Official-CLI session hosted by this process. The coordinator-local
+    /// synthetic scheduling id stays in `os_pid` only.
     pub fn with_pidless_reserved_ledger(
         mut self,
         engine_kind: ProcessEngineKind,
         start: ProcessStart,
         lifecycle: Arc<ActiveProcessLifecycle>,
     ) -> Self {
-        self.ledger_os_pid = None;
+        self.ledger_os_pid = start.os_pid;
         self.ledger_engine_kind_override = Some(engine_kind);
         self.ledger_start_override = Some(start);
         self.ledger_lifecycle = Some(lifecycle);

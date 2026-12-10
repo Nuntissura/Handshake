@@ -2255,9 +2255,10 @@ impl ProductionModelSessionFactory {
         // child pid, so it does not violate the MT-013 synthetic-pid-forbidden
         // invariant (which forbids inventing a fake child pid for a process that
         // truly has none). The coordinator-local synthetic scheduling id remains
-        // in `LiveSession::os_pid` for scheduling only and is still kept out of
-        // the ledger via `ledger_os_pid = None` (see factory.rs), so it never
-        // masquerades as a host PID.
+        // in `LiveSession::os_pid` for scheduling only and is never written to
+        // the ledger: `with_pidless_reserved_ledger` sets `ledger_os_pid` to the
+        // START's own os_pid (see factory.rs), so the coordinator's exact
+        // START identity check compares against the PID actually recorded.
         let os_pid = self.synthetic_pid(request);
         let session_engine_kind = match provider {
             ProviderKind::ByokCloud => ProcessEngineKind::ExternalCompat,
