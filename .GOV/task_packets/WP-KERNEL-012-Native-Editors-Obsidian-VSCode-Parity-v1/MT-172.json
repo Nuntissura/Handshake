@@ -31937,5 +31937,25 @@
       "Codex skill mirror create-assets assets-index.yaml stale (unrelated parity drift).",
       "A probe created a stray b.json in the wt-gov-kernel root; moved to fix-41b/probe/stray-b.json-from-probe."
     ]
+  },
+  "r172_operator_decisions_finish_plan_20261210": {
+    "record_type": "operator_decision",
+    "recorded_at": "2026-12-10",
+    "operator_reply": "i approve all, but lets do this as the night batch",
+    "product_head_at_decision": "7078822e",
+    "decisions": {
+      "G02_D2": "Accept the record-type fix type::record('workspaces', $scope.workspace_id) at model_lane_schema.surql:1199, with revision-172 Inverse::Previous entry and schema repin.",
+      "G02_D1": "Derive the sender lane at read time; do not store a read-verified snapshot; do not recompute as root (privilege elevation).",
+      "batch_D": "Accept DX-172-PAYLOAD-BINDING-PAIR-01 for SR2-01..SR2-07.",
+      "exporter_fence": "Gate the parent directory, materialize the export into a sibling temp directory, publish by one whole-directory rename; preserves Master Spec 2.3.10.10 atomic materialize. Probe-first on NTFS before any product edit; if the probe fails, stop and report (no fallback to options d/e without a new decision)."
+    },
+    "finish_plan": [
+      "Batch 1 (one build): G02 D2+D1, batch D SR2-01..07, all_eight handoff CRDT dependency denial, N7 proposal, 4 operator_chat cases, exporter fence, fixture for auxiliary_auth_status_nonzero_tree, core Cargo.lock off yanked serde 1.0.229.",
+      "One full union round on that head; triage every non-pass to: MT-172-owned (fix in batch 2), owned by MT-171/173/174/175/208 (record owner + proof requirement for AC2), or explicit non-consumed (Phase08). No per-case fix loops; specialist after two failures.",
+      "Batch 2, then the exact WP012-P1-MT-172-COMPILE command on the final head.",
+      "User manual update + version bump with its four evidence items; refresh PT001-PT041 states; independent WP Validator verdict.",
+      "Dependents: MT-171 (no deps, may run in parallel), MT-173 after 171+172, MT-174, MT-175, MT-208 after 172, MT-209 after 204-208; then whole-WP Integration Validator."
+    ],
+    "scheduling": "Operator directed execution as a night batch: do not start builds or test rounds while the operator is gaming or running ComfyUI; start on the operator's go signal."
   }
 }
