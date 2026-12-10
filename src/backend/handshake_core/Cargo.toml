@@ -163,6 +163,12 @@ name = "cwd-probe"
 path = "src/bin/cwd-probe.rs"
 test = false
 
+[[bin]]
+name = "cli-bridge-sleep-fixture"
+path = "src/bin/cli-bridge-sleep-fixture.rs"
+required-features = ["test-utils"]
+test = false
+
 [dependencies]
 handshake_dexterity = { git = "https://github.com/Nuntissura/assets.git", rev = "f82a3d0cc21ba489a615a6e9f8428caa50e46b26" }
 hsk-studio-worker = { git = "https://github.com/Nuntissura/assets.git", rev = "ec3ba13f19cf3d1ac9497c55178b2030c9502675", features = ["job-caps"] }

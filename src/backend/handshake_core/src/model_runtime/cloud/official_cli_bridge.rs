@@ -4723,11 +4723,12 @@ mod tests {
     #[test]
     fn live_spawner_timeout_is_bounded_after_kill() {
         // On Windows `ping.exe` exits with status 1 inside the attached HandshakeNative
-        // sandbox (observed: SpawnFailed "ping.exe exited with status Some(1)" after
-        // ~0.5 s), so it cannot outlive the 1 s timeout. A copy of this test binary
-        // running an ignored sleeping child needs nothing the sandbox withholds.
+        // sandbox and `cmd` is refused as an interpreter, so a dedicated 130 KB sleeping
+        // fixture outlives the 1 s timeout. A fresh ~400 MB copy of the test binary needed
+        // ~3.5 s for the attached spawn alone plus ~0.27 s per identity hash (fix-41b d1),
+        // leaving the unchanged 5 s bound no margin.
         #[cfg(windows)]
-        let (_timeout_fixture_dir, config) = live_timeout_sleep_config();
+        let config = sleep_fixture_config(1);
         #[cfg(not(windows))]
         let config = timeout_config();
         if !config.executable_path.exists() {
@@ -4757,46 +4758,33 @@ mod tests {
         );
     }
 
-    /// Child for `live_spawner_timeout_is_bounded_after_kill`: outlives the 1 s
-    /// spawn timeout so only the timeout kill can end it.
+    /// `cli-bridge-sleep-fixture` (src/bin, `test-utils`) sleeps 30 s and ignores its
+    /// arguments. Cargo builds it into the target profile directory beside `deps/` whenever
+    /// an integration test target or the bin itself is built with `test-utils`.
     #[cfg(windows)]
-    #[test]
-    #[ignore]
-    fn live_timeout_sleep_child() {
-        std::thread::sleep(Duration::from_secs(30));
-    }
-
-    #[cfg(windows)]
-    fn live_timeout_sleep_config() -> (tempfile::TempDir, CliBridgeConfig) {
-        let temp = tempfile::Builder::new()
-            .prefix("live-timeout-")
-            .tempdir()
-            .expect("live timeout tempdir");
-        let executable = temp.path().join("live-timeout-fixture.exe");
-        std::fs::copy(
-            std::env::current_exe().expect("current test executable"),
-            &executable,
-        )
-        .expect("copy live timeout fixture executable");
-        let config = CliBridgeConfig {
+    fn sleep_fixture_config(timeout_seconds: u64) -> CliBridgeConfig {
+        let executable = std::env::current_exe()
+            .ok()
+            .and_then(|exe| {
+                exe.parent()
+                    .and_then(|deps| deps.parent())
+                    .map(|profile| profile.join("cli-bridge-sleep-fixture.exe"))
+            })
+            .filter(|path| path.is_file())
+            .expect(
+                "cli-bridge-sleep-fixture.exe must sit in the target profile directory; build it with \
+                 `cargo build --bin cli-bridge-sleep-fixture --features test-utils` or any \
+                 `cargo test --features test-utils --test <name>`",
+            );
+        CliBridgeConfig {
             cli_kind: CliKind::Other,
             executable_path: executable,
-            // `--skip {prompt}` absorbs the rendered prompt without selecting a test.
-            args_template: vec![
-                "--ignored".to_string(),
-                "--exact".to_string(),
-                "model_runtime::cloud::official_cli_bridge::tests::live_timeout_sleep_child"
-                    .to_string(),
-                "--nocapture".to_string(),
-                "--skip".to_string(),
-                "{prompt}".to_string(),
-            ],
+            args_template: vec!["{prompt}".to_string()],
             output_format: CliOutputFormat::RawText,
             env_vars: HashMap::new(),
             working_dir: None,
-            timeout_seconds: 1,
-        };
-        (temp, config)
+            timeout_seconds,
+        }
     }
 
     #[cfg(target_os = "windows")]
@@ -5397,7 +5385,9 @@ mod tests {
             uuid::Uuid::now_v7()
         ));
         let _ = std::fs::remove_file(&ready_path);
-        let (ledger, _drain) = test_ledger();
+        let (ledger, drain) = test_ledger();
+        // Pump the manual drain so the durable START/STOP ACKs the runner awaits arrive.
+        let _pump = crate::process_ledger::PumpedProcessLedgerDrain::start(drain);
         let spawner = LiveCliSpawner::new(ledger, LiveCliSpawner::native_cli_registry());
         let mut config = CliBridgeConfig {
             cli_kind: CliKind::Other,
@@ -5548,7 +5538,9 @@ mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn auxiliary_auth_status_runner_is_job_contained_bounded_and_zeroizes_canary_output() {
-        let (ledger, _drain) = test_ledger();
+        let (ledger, drain) = test_ledger();
+        // Pump the manual drain so the durable START/STOP ACKs the runner awaits arrive.
+        let _pump = crate::process_ledger::PumpedProcessLedgerDrain::start(drain);
         let spawner = LiveCliSpawner::new(ledger, LiveCliSpawner::native_cli_registry());
         let config = CliBridgeConfig {
             cli_kind: CliKind::Other,
@@ -5603,7 +5595,8 @@ mod tests {
             "zeroize may clear or overwrite the private output buffer"
         );
 
-        let timeout = timeout_config();
+        // ping.exe exits 1 inside the attached sandbox; the sleep fixture outlives 1 s.
+        let timeout = sleep_fixture_config(1);
         spawner
             .pin_config(&timeout)
             .expect("canonical builder pins timeout executable graph");
