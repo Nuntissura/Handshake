@@ -31735,5 +31735,44 @@
       "Area labels from test path and panic text only; no cause analysis yet."
     ],
     "next": "Triage: classify each failure as MT-172-caused, pre-existing on main, or environment; then batch fixes by area."
+  },
+  "r172_main_base_triage_20261210": {
+    "record_type": "baseline_triage_round",
+    "recorded_at": "2026-12-10",
+    "base_commit": "97a223104f4dad807a8d5e7d9da56829fcca1a1b (merge-base e8cdc262 / origin/main)",
+    "origin_main": "7659138874df91ae258839a7fbd72cc894459fae",
+    "branch_commits_past_base": 1247,
+    "runner": "independent test agent via test_round.py; measurement only; source via git archive, no worktree",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/main-base/report.json",
+    "report_sha256": "a5617e4720b2773efb306240a9736310ae9552b8f1f02b133e0baa75a1ff1900",
+    "verify_by_host_lead": "test_round.py verify it l1 l2 l3 l4 all exit 0; report sha re-hashed",
+    "baseline_limits": "BASE predates Surreal storage (Postgres era); surreal-test-support feature absent; only 1 of 11 integration binaries exists on BASE.",
+    "totals_on_base": {
+      "run": 1901,
+      "pass": 1897,
+      "fail": 4
+    },
+    "union04_triage": {
+      "ABSENT_ON_MAIN": 138,
+      "BRANCH_ONLY": 41,
+      "ENV_OR_FLAKY": 2,
+      "PRE_EXISTING": 1
+    },
+    "branch_only_by_area": {
+      "swarm_process_ledger": 16,
+      "cloud_cli_bridge_args_template": 12,
+      "swarm_reaper_lease": 5,
+      "loom_api_mt264": 2,
+      "bundles_os_error_32": 2,
+      "flight_recorder": 1,
+      "dependency_policy_cargo_metadata": 1,
+      "distillation": 1,
+      "model_runtime_spawn_timeout": 1
+    },
+    "pre_existing": [
+      "sandbox::cloud_hypervisor::adapter::tests::non_persistent_typed_idle_timeout_fails_closed_before_boot"
+    ],
+    "conclusion": "Baseline too old to attribute failures to MT-172: 138 cases absent and BRANCH_ONLY spans 1247 commits. Attribution needs a baseline on a branch commit from before MT-172 work.",
+    "next": "Operator decision on a pre-MT-172 branch baseline commit."
   }
 }
