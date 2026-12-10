@@ -1041,7 +1041,14 @@ mod tests {
         CliBridgeConfig {
             cli_kind: CliKind::ClaudeCode,
             executable_path: temp_exe(),
-            args_template: vec!["--prompt".to_string(), "{prompt}".to_string()],
+            // validate_model_binding (official_cli_bridge.rs) requires exactly one standalone
+            // `{model}` bound through `--model` for Claude-dialect bridges.
+            args_template: vec![
+                "--model".to_string(),
+                "{model}".to_string(),
+                "--prompt".to_string(),
+                "{prompt}".to_string(),
+            ],
             output_format: CliOutputFormat::RawText,
             env_vars: HashMap::new(),
             working_dir: None,
