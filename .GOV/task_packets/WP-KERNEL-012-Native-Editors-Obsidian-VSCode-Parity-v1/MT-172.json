@@ -31619,5 +31619,121 @@
       "Test hooks for the 4 ignored negative cases.",
       "SR2-08 legacy CRDT-bound rows audit."
     ]
+  },
+  "r172_union04_full_round_e8cdc262_20261210": {
+    "record_type": "full_test_round",
+    "recorded_at": "2026-12-10",
+    "head_commit": "e8cdc262",
+    "runner": "independent WP Validator test agent via test_round.py; measurement only, no edits",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/union-04/report.json",
+    "report_sha256": "a78cb84304b1bd3d634a20907fd4acdee6be8b813a03938631d7c96b275f6840",
+    "scope": "every non-ignored case of lib + 11 integration binaries (the MT-172 build list)",
+    "verify_by_host_lead": "test_round.py verify l1 l2 l3 l4 it s1 all exit 0; report sha re-hashed; product worktree clean",
+    "totals": {
+      "run": 2682,
+      "ignored": 12,
+      "pass": 2500,
+      "fail": 181,
+      "timeout": 1
+    },
+    "solo_rerun_s1": "all 182 non-pass rerun alone: 179 fail, 1 timeout, 2 pass (contention-sensitive: api::jobs model_run, mounted_crdt_push_is_removed_when_owner_deletes_workspace)",
+    "per_binary_pass_fail_timeout_ignored": {
+      "lib": [
+        2437,
+        168,
+        1,
+        7
+      ],
+      "crdt": [
+        5,
+        1,
+        0,
+        0
+      ],
+      "crash": [
+        12,
+        0,
+        0,
+        1
+      ],
+      "vm": [
+        15,
+        3,
+        0,
+        0
+      ],
+      "cloud": [
+        5,
+        0,
+        0,
+        0
+      ],
+      "manual": [
+        7,
+        0,
+        0,
+        0
+      ],
+      "nav": [
+        1,
+        2,
+        0,
+        0
+      ],
+      "launch": [
+        3,
+        2,
+        0,
+        0
+      ],
+      "scope": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "chatcap": [
+        4,
+        1,
+        0,
+        0
+      ],
+      "chatrt": [
+        5,
+        3,
+        0,
+        0
+      ],
+      "neg": [
+        5,
+        1,
+        0,
+        4
+      ]
+    },
+    "failures_by_area_counts": {
+      "navigation": 2,
+      "crdt_proposal_lease": 3,
+      "security_negatives": 1,
+      "operator_chat": 4,
+      "model_lane_launch": 2,
+      "worktree_vm_registry": 3,
+      "schema_surql_parse_catalog": 21,
+      "swarm_process_ledger": 42,
+      "other_swarm": 17,
+      "cloud_cli_bridge": 15,
+      "loom_api": 12,
+      "flight_recorder_native_editor": 8,
+      "other_storage": 21,
+      "other_api": 10,
+      "sandbox_process_jail": 8,
+      "other": 12
+    },
+    "regressions_vs_fix03": "none confirmed; mounted_crdt_push failed under parallel load only",
+    "notes": [
+      "Earlier unions ran selected case lists; this is the first all-case round, so most lib failures were never measured before and are not known to be MT-172 regressions.",
+      "Area labels from test path and panic text only; no cause analysis yet."
+    ],
+    "next": "Triage: classify each failure as MT-172-caused, pre-existing on main, or environment; then batch fixes by area."
   }
 }
