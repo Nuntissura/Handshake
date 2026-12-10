@@ -31861,5 +31861,81 @@
       "Confirm actor_kind -> KernelActor mapping (non-'system' -> Operator) cannot receive model/agent actor kinds in Loom and knowledge_crdt receipt binding.",
       "official_cli_bridge auxiliary tests still use an undrained ledger and the ping fixture."
     ]
+  },
+  "r172_fix41b_stopped_cases_20261210": {
+    "record_type": "fix_round",
+    "recorded_at": "2026-12-10",
+    "product_worktree": "wtc-native-editors-v1",
+    "base_commit": "767ad873",
+    "head_commit": "7078822e",
+    "scope": "The 4 stopped cases from r172_fix41_branch_only_20261210.",
+    "commit_range_verified_by": "git log 767ad873..7078822e (2 commits); git ls-remote origin refs/heads/feat/WP-KERNEL-012 = 7078822eb59abebb9b5c0381526831cbc6083069; product worktree clean; build-02.log.head = 7078822e, exit 0",
+    "proof_basis": "Host lead read both diffs (no check weakened; 5 s bound and timer position unchanged), cross-checked core and app lock versions for surrealdb-core/types, uuid, tree-sitter (identical), confirmed report.json sha256, re-ran test_round.py verify on g2 (exit 4 = 8 #[ignore] not_run only, 321/321 complete) and read the 4 selectors in g2/results.json. Outcomes are the fixer's runtime results, not an independent WP Validator verdict.",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/fix-41b/report.json",
+    "sha256": "9c2c69c076fbe2d57bdb9f1a032ea03d00445edafb6ddc94379d3ca2fa1e0d8b",
+    "surql_changed": false,
+    "schema_repin": "not needed",
+    "commits": [
+      {
+        "commit": "e0004a15",
+        "kind": "dependency",
+        "summary": "handshake_dexterity/handshake_canonical_json assets rev 30089b4d -> f82a3d0c (asset commit replaces yanked exact pin serde =1.0.229 with compatible 1.0.228; asset suites byte-identical on 1.0.228 and 1.0.229; published via create-assets flow, re-read by ls-remote). Core Cargo.lock: two source revs only. app/src-tauri/Cargo.lock: was stale against handshake_core's graph; refreshed with unlocked cargo metadata: 59 packages added, surrealdb-core/types 3.2.4->3.2.0, uuid 1.26.1->1.24.1, tree-sitter 0.24.7->0.25.10 (each equal to core lock), serde stays 1.0.228."
+      },
+      {
+        "commit": "7078822e",
+        "kind": "test fixture",
+        "summary": "New dependency-free test-utils-only bin cli-bridge-sleep-fixture (sleeps 30 s). live_spawner_timeout test and the auxiliary timeout leg use it; missing fixture panics, never skips. Both auxiliary tests pump the ledger drain. Removed unused ignored helper live_timeout_sleep_child. Measured cause: attached sandbox spawn of the 414 MB copied test binary ~3.5 s, identity hash ~0.27 s x2."
+      }
+    ],
+    "security_review_by_host_lead": "No permission, admission, fence, identity, consent, durability or ledger check changed. Timeout bound and timer position unchanged. No exporter fence change was made: both authorized fence designs were disproven by probes, so the fence is untouched.",
+    "results_4": {
+      "official_cli_bridge::tests::live_spawner_timeout_is_bounded_after_kill": "pass (1.21 s)",
+      "dependency_policy::manifest_tripwires::tests::resolved_dependency_graph_contains_no_forbidden_crates": "pass",
+      "bundles::exporter::tests::workflow_run_scope_exports_only_bound_jobs_and_nodes": "fail (os error 32, stopped)",
+      "bundles::exporter::tests::workflow_node_execution_scope_exports_single_node_lineage": "fail (os error 32, stopped)"
+    },
+    "auxiliary": {
+      "auxiliary_auth_status_runner_is_job_contained_bounded_and_zeroizes_canary_output": "pass",
+      "auxiliary_auth_status_nonzero_tree_is_reaped_and_pipe_canaries_are_bounded": "fail: ledger error gone; 5.9-6.5 s vs 5 s bound; child and grandchild must be the test binary, so the fixture cannot help. Unchanged."
+    },
+    "regression_guard": {
+      "round": "fix-41b/g2",
+      "build": "build-02 of 7078822e",
+      "cases": 321,
+      "result": {
+        "pass": 290,
+        "fail": 23,
+        "not_run": 8
+      },
+      "regressions_pass_to_nonpass": 0,
+      "newly_passing_vs_g1": 3,
+      "added_cases": "27 bundles::exporter and dependency_policy cases, all pass",
+      "g1_case_removed": "live_timeout_sleep_child (was not_run)"
+    },
+    "exporter_fence_stop": {
+      "attempts": "2 designs, both disproven by probe before any product edit",
+      "design_a_rename_through_gate_handle": "Kernel refuses rename/hard link into the gated directory even for the gate owner (0xC0000043) because the operation reopens the target directory (probe_rename_nt.out).",
+      "design_b_relax_share_flags": "Any share mode that lets the owner rename (WRITE or READ|WRITE) also lets an outside process replace an existing file; share modes are per handle (probe_gate_share_design_b.out).",
+      "actual_current_guarantee": "While gated: outside rename-into, replace, directory rename and a second gate are refused; outside creation of a new file and opening an existing ungated file for write are allowed (probe_rename_by_handle.out). Narrower than the brief stated.",
+      "options_for_decision": [
+        "(c) anchor gate at parent directory (weaker; already the behaviour when the export dir does not yet exist)",
+        "(d) write final names directly (breaks Master Spec 2.3.10.10 atomic materialize)",
+        "(e) new exclusion primitive (not inspected)"
+      ],
+      "anchors": "Master Spec 2.3.10.1, 2.3.10.5, 2.3.10.10; artifacts.rs Custody::acquire, common_artifact_gate_root; exporter.rs 1753-1765",
+      "possibly_affected_unverified": "write_file_atomic callers writing into their root (loom_fs.rs:136, workflows.rs:14345); legacy_publish_stream_file rename via SetFileInformationByHandle returned error 87 in probes"
+    },
+    "not_done": [
+      "Exporter pair needs a fence decision (see exporter_fence_stop).",
+      "auxiliary_auth_status_nonzero_tree timing over bound.",
+      "Core Cargo.lock still resolves yanked serde 1.0.229 (allowed by the new compatible requirement); app lock is 1.0.228.",
+      "MT-172-specific failures (G02 D1/D2, all_eight handoff, N7 proposal, operator_chat, batch D) still open; no fresh union round on 7078822e; no WP Validator verdict."
+    ],
+    "debt": [
+      "Move core Cargo.lock off yanked serde 1.0.229 (cargo update -p serde --precise 1.0.228 or 1.0.230) in a later batch.",
+      "Pre-existing: assets handshake_context_bundle and handshake_recovery_protocol locks fail --locked.",
+      "Codex skill mirror create-assets assets-index.yaml stale (unrelated parity drift).",
+      "A probe created a stray b.json in the wt-gov-kernel root; moved to fix-41b/probe/stray-b.json-from-probe."
+    ]
   }
 }
