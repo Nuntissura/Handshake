@@ -298,6 +298,29 @@ impl AuthenticatedLaunch {
         .await
         .expect("authorize canonical workspace Read")
     }
+
+    /// A Workspace Read operation under the navigation capability. ModelLane navigation admits
+    /// only `model_lane.navigation.read` with a grant (storage model_lane.rs
+    /// with_navigation_read_transaction), as the production navigation route requires.
+    async fn navigation_on(
+        &self,
+        storage: &SurrealStorage,
+        exact: &ExactResourceScopeAttribution,
+    ) -> handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation {
+        handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation::authorize(
+            storage.clone(),
+            workspace_authorization(
+                &self.account,
+                self.account.binding_token(),
+                exact.workspace_id.as_str(),
+                handshake_core::storage::surreal::resource_authority::ResourceAction::Read,
+                "model_lane.navigation.read",
+            ),
+            exact.clone(),
+        )
+        .await
+        .expect("authorize canonical workspace navigation Read")
+    }
 }
 
 async fn authenticated_launch_harness(name: &str) -> (Harness, AuthenticatedLaunch) {
@@ -312,7 +335,14 @@ async fn authenticated_launch_harness(name: &str) -> (Harness, AuthenticatedLaun
         .await
         .expect("own authenticated MT-003 launch store");
     let storage = isolated.storage().clone();
-    let account = account_session_support::AccountFixture::install(&storage).await;
+    let mut account = account_session_support::AccountFixture::install(&storage).await;
+    // The owner session carries the navigation capability, as in the navigation fixture.
+    account.owner = account_session_support::OwnerSession::provision_with_capabilities(
+        &storage,
+        account.binding_token(),
+        &["model_lane.navigation.read"],
+    )
+    .await;
     let capabilities = Arc::new(CapabilityRegistry::new());
     let bootstrap = AccountBootstrapState::new(
         Arc::new(SurrealDatabase::new(storage.clone())),
@@ -348,6 +378,32 @@ async fn authenticated_launch_harness(name: &str) -> (Harness, AuthenticatedLaun
     .with_workspace(WorkspaceScopeRef::new(workspace_id).expect("created workspace"));
     let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope)
         .expect("complete native account workspace scope");
+    // Canonical exact navigation grant on the owning workspace (navigation fixture producer).
+    let owning = storage
+        .authorize_protected_resource(workspace_authorization(
+            &account,
+            account.binding_token(),
+            workspace_id,
+            ResourceAction::Read,
+            "fs.read",
+        ))
+        .await
+        .expect("resolve canonical owning workspace grant");
+    storage
+        .grant_resource(
+            &account.account_id,
+            &account.access_space_id,
+            handshake_core::storage::surreal::resource_authority::ResourceGrantSpec {
+                principal_id: account.principal_id.clone(),
+                resource_id: owning.resource_id,
+                actions: vec![ResourceAction::Read],
+                capability_ids: vec!["model_lane.navigation.read".into()],
+                expires_at: None,
+                delegation_chain: owning.delegation_chain,
+            },
+        )
+        .await
+        .expect("canonical exact navigation grant producer");
     let lifecycle = storage.resource_access_lifecycle();
     register_active_context(&lifecycle, &scope);
     let store =
@@ -476,7 +532,7 @@ async fn model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority(
     // CG-32: the R172-24 authenticated setup (real account, canonical workspace, record-user
     // Create for every ModelLane write); assertions unchanged.
     let (mut harness, auth) = authenticated_launch_harness("cloud-no-egress").await;
-    let (ledger, _drain) = LedgerBatcher::manual_for_tests(
+    let (ledger, drain) = LedgerBatcher::manual_for_tests(
         LedgerBatcherConfig {
             capacity: 128,
             ..LedgerBatcherConfig::default()
@@ -484,6 +540,10 @@ async fn model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority(
         Arc::new(NoopOverflowSink),
     )
     .expect("manual process ledger");
+    // The production coordinator awaits the durable START ACK; an undrained manual drain can
+    // never produce it (PROCESS_LEDGER_DURABILITY_ACK_TIMEOUT), so pump it through the real
+    // drain path (process_ledger::writer::PumpedProcessLedgerDrain).
+    let _pumped_drain = handshake_core::process_ledger::PumpedProcessLedgerDrain::start(drain);
 
     // Generated inert credential in an isolated in-process vault. No operator
     // secret, no OS keychain entry, and no paid provider is involved.
@@ -750,6 +810,7 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
     // Create for launches, Workspace Read for reads); assertions unchanged.
     let (harness, auth) = authenticated_launch_harness("all-lane-kinds").await;
     let read = auth.read_on(&harness.storage, &harness.exact).await;
+    let nav = auth.navigation_on(&harness.storage, &harness.exact).await;
     let registry = DexterityLaunchAdapterRegistry::standard();
     let (ledger, _drain) = LedgerBatcher::manual_for_tests(
         LedgerBatcherConfig {
@@ -912,10 +973,10 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
         read.run(exact_reader.replay_run(&launch.run_id))
             .await
             .expect("the exact launch owner must replay its own lane");
-        read.run(exact_reader.navigation_by_lane(&lane.lane_id))
+        nav.run(exact_reader.navigation_by_lane(&lane.lane_id))
             .await
             .expect("the exact launch owner must navigate its own live lane");
-        read.run(exact_reader.navigation_by_lookup(ModelLaneNavigationLookup {
+        nav.run(exact_reader.navigation_by_lookup(ModelLaneNavigationLookup {
             event_ledger_event_id: Some(lane.event_ledger_event_id.clone()),
             ..Default::default()
         }))
@@ -931,12 +992,12 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
                 &harness.exact,
             );
             assert_absent_without_scope_leak(
-                read.run(foreign_store.navigation_by_lane(&lane.lane_id)).await,
+                nav.run(foreign_store.navigation_by_lane(&lane.lane_id)).await,
                 dimension,
                 &harness.exact,
             );
             let denial = assert_absent_without_scope_leak(
-                read.run(foreign_store.navigation_by_lookup(ModelLaneNavigationLookup {
+                nav.run(foreign_store.navigation_by_lookup(ModelLaneNavigationLookup {
                     event_ledger_event_id: Some(lane.event_ledger_event_id.clone()),
                     ..Default::default()
                 }))
