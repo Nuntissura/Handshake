@@ -2863,7 +2863,8 @@ async fn operator_chat_scoped_selection_route_records_durable_audit() {
         json!({
             "run_id": run_id,
             "selected_model_id": "model-mt172-scoped-selection",
-            "lane_kind": "local",
+            // No lane_kind: a local selection must carry an engine-profile snapshot
+            // (api/operator_chat.rs validate_selection_engine_profile, engine_profile_required).
             "model_id": "model-mt172-scoped-selection",
             "working_dir": "D:/work/repo",
             "reason": "operator picked the local lane",
@@ -2885,7 +2886,7 @@ async fn operator_chat_scoped_selection_route_records_durable_audit() {
     assert_eq!(audits.len(), 1, "one durable selection audit for the run");
     assert_eq!(audits[0].event_ledger_event_id, event_id);
     assert_eq!(audits[0].selected_model_id, "model-mt172-scoped-selection");
-    assert_eq!(audits[0].selection_context["lane_kind"], "local");
+    assert!(audits[0].selection_context.get("lane_kind").is_none());
     assert_eq!(audits[0].selection_context["model_id"], "model-mt172-scoped-selection");
     assert_eq!(audits[0].selection_context["working_dir"], "D:/work/repo");
     assert_eq!(harness.ledger_event_scope(&event_id).await, expected_scope_values(&harness.exact));
