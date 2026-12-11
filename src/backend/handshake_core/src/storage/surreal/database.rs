@@ -3293,7 +3293,9 @@ mod not_implemented_surface {
         let trait_methods = method_names(trait_source);
         assert_eq!(
             trait_methods.len(),
-            204,
+            // Re-audited (MT-172 batch-02): +3 trait methods (local_execution_authority_snapshot,
+            // preference_set_expected, preference_reset_expected), all overridden below.
+            207,
             "Database method count changed; re-audit the exact Surreal override surface"
         );
 
@@ -3308,7 +3310,7 @@ mod not_implemented_surface {
         let implemented = method_names(&module_impl_source[impl_start..impl_end]);
         assert_eq!(
             implemented.len(),
-            202,
+            205,
             "the exact `impl Database for SurrealDatabase` override count changed"
         );
 

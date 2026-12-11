@@ -4211,7 +4211,11 @@ mod tests {
             watcher_creation_time_100ns: 44,
             source_proof: String::new(),
         };
-        let canonical = serde_json::to_vec(&record).expect("canonical ready record");
+        // Sign the canonical form the verifier and the native watcher use: the record as a JSON
+        // value with source_proof = "" (handshake_native/src/palmistry.rs), then serialized.
+        let mut canonical_value = serde_json::to_value(&record).expect("ready record value");
+        canonical_value["source_proof"] = serde_json::Value::String(String::new());
+        let canonical = serde_json::to_vec(&canonical_value).expect("canonical ready record");
         record.source_proof = hex::encode(signing_key.sign(&canonical).to_bytes());
         assert!(verify_watcher_source_proof(
             &record,

@@ -1329,7 +1329,12 @@ mod tests {
 
         let error = recover_pending_acl_transactions(journal_root.path().to_path_buf())
             .expect_err("recovery must fail closed when the journaled path is missing");
-        assert!(error.contains("open AppContainer ACL target"), "{error}");
+        // The journaled target is opened through checked_handle (no-reparse open).
+        assert!(error.contains("open no-reparse object"), "{error}");
+        assert!(
+            error.contains(target.file_name().and_then(|name| name.to_str()).expect("target name")),
+            "{error}"
+        );
         assert!(journal_root
             .path()
             .join(format!("{profile_name}.json"))

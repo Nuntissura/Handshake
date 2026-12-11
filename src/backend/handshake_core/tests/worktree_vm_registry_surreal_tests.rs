@@ -1220,7 +1220,9 @@ async fn durable_raw_snapshot_restore_fails_before_adapter_restore() {
 
 #[test]
 fn every_durable_surreal_query_block_predicates_all_five_scope_fields() {
-    let source = include_str!("../src/swarm_orchestration/worktree_vm_registry.rs");
+    // Normalized: a Windows checkout (core.autocrlf) has CRLF; the multi-line anchor below is LF.
+    let source = include_str!("../src/swarm_orchestration/worktree_vm_registry.rs").replace("\r\n", "\n");
+    let source = source.as_str();
     let query_anchors = [
         "LET $existing = (SELECT binding_id",
         "worktree VM compensation EventLedger receipt",
@@ -1256,13 +1258,19 @@ fn every_durable_surreal_query_block_predicates_all_five_scope_fields() {
         }
     }
 
-    let reservation = {
+    // The reservation is one LET-bound IF: CREATE for a new binding, UPDATE for the scoped
+    // existing one (worktree_vm_registry.rs reservation query). Both branches must stamp all
+    // five scope fields.
+    let (reservation_create, reservation_update) = {
         let start = source
-            .find("RETURN CREATE $record CONTENT")
+            .find("LET $stored = IF array::len($existing) = 0 {")
             .expect("reservation create block");
         let tail = &source[start..];
+        let split = tail.find("} ELSE {").expect("reservation update branch");
         let end = tail.find("};").expect("reservation create terminator");
-        &tail[..end]
+        assert!(tail[..split].contains("CREATE $record CONTENT"), "reservation creates the record");
+        assert!(tail[split..end].contains("UPDATE $record CONTENT"), "reservation updates the record");
+        (&tail[..split], &tail[split..end])
     };
     for field in [
         "owner_account_id: $owner_account_id",
@@ -1272,13 +1280,24 @@ fn every_durable_surreal_query_block_predicates_all_five_scope_fields() {
         "workspace_id: $workspace_id",
     ] {
         assert!(
-            reservation.contains(field),
+            reservation_create.contains(field),
             "durable reservation omits `{field}`"
+        );
+        assert!(
+            reservation_update.contains(field),
+            "durable reservation update omits `{field}`"
         );
     }
 
+    // The binding's typed EventLedger reference is declared in the canonical schema, not in the
+    // registry source.
+    assert!(
+        include_str!("../src/storage/surreal/schema.surql").contains(
+            "DEFINE FIELD OVERWRITE event_ledger_event_id ON TABLE worktree_vm_bindings TYPE record<kernel_event_ledger> ASSERT record::exists($value)"
+        ),
+        "worktree VM binding omits its typed EventLedger reference"
+    );
     for required in [
-        "TYPE record<kernel_event_ledger>",
         "CREATE type::record('kernel_event_ledger', $event_id)",
         "event_ledger_event_id = type::record('kernel_event_ledger', $event_id)",
         "IF array::len($prior) != 0",

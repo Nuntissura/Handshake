@@ -1150,6 +1150,10 @@ mod boot_contract_tests {
     #[test]
     fn boot_attested_success_has_no_pre_start_post_load_probe() {
         let source = include_str!("boot.rs");
+        // The compatible-Completion markers sit below this module, so their needles are built
+        // from parts: this test's own text must not be the match.
+        let compatible_success = ["MT-013-COMPATIBLE-COMPLETION", "-ATTESTED-SUCCESS"].concat();
+        let compatible_start = ["MT-013-COMPATIBLE-COMPLETION", "-START-BOUNDARY"].concat();
         for (success_marker, start_marker) in [
             (
                 "MT-013-PRIMARY-ATTESTED-SUCCESS",
@@ -1159,6 +1163,7 @@ mod boot_contract_tests {
                 "MT-013-EMBEDDING-ATTESTED-SUCCESS",
                 "MT-013-EMBEDDING-START-BOUNDARY",
             ),
+            (compatible_success.as_str(), compatible_start.as_str()),
         ] {
             let success = source
                 .find(success_marker)
@@ -1183,7 +1188,9 @@ mod boot_contract_tests {
         }
 
         let attested_call = [".load_", "attested("].concat();
-        assert_eq!(source.matches(&attested_call).count(), 4);
+        // Primary and embedding (two runtimes each) plus the compatible-Completion fixture
+        // target (two runtimes, 035ea8f6), each covered by a success/START marker pair above.
+        assert_eq!(source.matches(&attested_call).count(), 6);
         assert!(source.contains("RuntimeBinding::LlamaCpp => llama_runtime"));
         let obsolete_llama_integrity_error = [
             "llama.cpp exact-byte artifact integrity",
@@ -1539,7 +1546,9 @@ async fn load_genuine_compatible_completion(
         }),
         RuntimeBinding::GenieX => return Err("fixture compatible Completion cannot use the owned GenieX worker route".into()),
     }.map_err(|error| error.to_string())?;
+    // MT-013-COMPATIBLE-COMPLETION-ATTESTED-SUCCESS
     // START is the first fallible transition after actual attested load.
+    // MT-013-COMPATIBLE-COMPLETION-START-BOUNDARY
     let started = EmbeddedModelProcess::record_reserved_load_with_durable_ack_scoped(
         reservation, target.runtime_binding, loaded.model_id, &target.display_name,
         &loaded.artifact_integrity, Some(instance), Some(scope),

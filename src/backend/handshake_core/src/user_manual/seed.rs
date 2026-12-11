@@ -2765,7 +2765,7 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                     ],
                     "env_vars": [
                         {"name": "HANDSHAKE_ARTIFACTS_ROOT", "value": "absolute _Artifacts root", "read_by_swarm_tests": true, "consumer": "src/storage/tests.rs"},
-                        {"name": "HANDSHAKE_WORKSPACE_ROOT", "value": "run-scoped directory", "read_by_swarm_tests": false, "consumer": "src/storage/mod.rs"},
+                        {"name": "HANDSHAKE_WORKSPACE_ROOT", "value": "run-scoped directory", "read_by_swarm_tests": false, "consumer": "src/storage/artifacts.rs"},
                         {"name": "HANDSHAKE_SWARM_LOAD_REPORT_DIR", "value": "report directory", "read_by_swarm_tests": true},
                         {"name": "HANDSHAKE_SWARM_SEED", "value": "u64 workload seed", "read_by_swarm_tests": true},
                         {"name": "HANDSHAKE_SWARM_EXTENDED", "value": "1 enables the extended profile and reserves the process", "read_by_swarm_tests": true},

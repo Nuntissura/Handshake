@@ -662,12 +662,20 @@ mod tests {
             .permissions();
         permissions.set_readonly(false);
         fs::set_permissions(captured.staged_path(), permissions).expect("make stage writable");
-        fs::write(captured.staged_path(), &valid[..valid.len() - 1]).expect("tamper stage");
+        // Parse-preserving tamper (one token byte, same length) so post_verify reaches the
+        // digest comparison instead of failing to parse a truncated value.
+        let tampered = minimal_tokenizer_gguf(&["<s>", "tokeN", "</s>"], false);
+        assert_eq!(tampered.len(), valid.len());
+        assert_ne!(tampered, valid);
+        fs::write(captured.staged_path(), &tampered).expect("tamper stage");
         assert!(captured
             .post_verify()
             .expect_err("post-verification must detect stage tamper")
             .to_string()
             .contains("changed after capture"));
+        // A truncating tamper is rejected too (at parse, before the digest comparison).
+        fs::write(captured.staged_path(), &valid[..valid.len() - 1]).expect("truncate stage");
+        assert!(captured.post_verify().is_err(), "post-verification must reject a truncated stage");
     }
 
     #[cfg(any(target_os = "linux", target_os = "android"))]

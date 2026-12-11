@@ -3121,9 +3121,32 @@ const ARGUS_RECEIPT_SCHEMA_DELTAS: [(&str, &str); 2] = [
 };"####),
 ];
 
+/// Test-only historical DDL restoration (MT-172 batch-02 CG-18): the restore chain had no layer
+/// for the shared-schema additions after the Argus receipt revision (core-authority integration
+/// 9044e6fc/035ea8f6 and later), so `ARGUS_RECEIPT_SCHEMA_DELTAS` never found their input. Each
+/// measured hunk must occur exactly once, and the result must be the exact schema.surql of the
+/// Argus revision (commit 57599788), which the Argus deltas then restore to the frozen source.
+#[cfg(test)]
+fn restore_pre_core_authority_integration_schema(mut source: String) -> String {
+    #[derive(serde::Deserialize)]
+    struct Hunk { current: String, previous: String }
+    #[derive(serde::Deserialize)]
+    struct Fixture { output_sha256: String, hunks: Vec<Hunk> }
+    let fixture: Fixture = serde_json::from_str(include_str!("../../../tests/fixtures/schema_pre_argus_restore_hunks.json"))
+        .expect("pre-Argus restore hunk fixture parses");
+    for hunk in &fixture.hunks {
+        assert_eq!(source.matches(&hunk.current).count(), 1, "pre-Argus restore hunk must occur exactly once");
+        source = source.replacen(&hunk.current, &hunk.previous, 1);
+    }
+    assert_eq!(sha256_hex(source.as_bytes()), fixture.output_sha256,
+        "restored source must equal the Argus revision schema.surql (57599788)");
+    source
+}
+
 #[cfg(test)]
 fn restore_pre_argus_receipt_schema(mut source: String) -> String {
     source = restore_pre_routing_shared_schema(source);
+    source = restore_pre_core_authority_integration_schema(source);
     for (current, previous) in ARGUS_RECEIPT_SCHEMA_DELTAS {
         assert_eq!(source.matches(current).count(), 1, "Argus delta must occur exactly once");
         source = source.replacen(current, previous, 1);
@@ -5997,6 +6020,13 @@ fn loom_receipt_test_schema_ddl() -> String {
         .collect::<Vec<_>>();
     let mut include_continuation = false;
     let mut include_event_continuation = false;
+    // An event body may nest blocks whose own `};` closes are not the event's end, so the
+    // event ends where its brace depth returns to zero on a `;`-terminated line.
+    let brace_delta = |line: &str| {
+        line.matches('{').count() as i64 - line.matches('}').count() as i64
+    };
+    let mut event_depth = 0_i64;
+    let mut statement_depth = 0_i64;
     for line in bounded_source.lines() {
         let trimmed = line.trim_start();
         let selected_event = trimmed.starts_with("DEFINE EVENT OVERWRITE ")
@@ -6009,14 +6039,20 @@ fn loom_receipt_test_schema_ddl() -> String {
         {
             ddl.push(line.to_owned());
             if include_event_continuation {
-                if trimmed == "};" || (trimmed.starts_with("THEN ") && trimmed.ends_with("};")) {
+                event_depth += brace_delta(trimmed);
+                if event_depth <= 0 && trimmed.ends_with(';') {
                     include_event_continuation = false;
                 }
             } else if selected_event {
-                include_event_continuation = trimmed != "};";
+                event_depth = brace_delta(trimmed);
+                include_event_continuation = !(event_depth <= 0 && trimmed.ends_with(';'));
                 include_continuation = false;
             } else {
-                include_continuation = !trimmed.ends_with(';');
+                // A DEFINE FIELD/TABLE may carry a permission block whose inner statements end
+                // in `;`; the statement ends where its brace depth returns to zero.
+                statement_depth = (if include_continuation { statement_depth } else { 0 })
+                    + brace_delta(trimmed);
+                include_continuation = !(statement_depth <= 0 && trimmed.ends_with(';'));
             }
         }
     }
@@ -12384,9 +12420,11 @@ mod tests {
         }
         assert_eq!(fingerprints[0], fingerprints[1]);
         eprintln!("MT109_LOOM_CATALOG_SHA256={}", fingerprints[0]);
+        // MT-172 batch-02 PIN-MEASURE (CG-19: the DDL helper now keeps nested event blocks whole);
+        // measured equal on two fresh stores (previous 1cb097999983c18661eeef206ee0ae14254f26e4a9fdfffe023a1e4fc6742a0b).
         assert_eq!(
             fingerprints[0],
-            "1cb097999983c18661eeef206ee0ae14254f26e4a9fdfffe023a1e4fc6742a0b"
+            "694092c7f39cb0e4b603557729b692d35e4df2c941e79cfb1abc22afecf18a4a"
         );
     }
 

@@ -547,9 +547,17 @@ mod tests {
         let _ = fs::remove_file(path);
     }
 
+    /// The production section only: this test module contains the needles themselves.
+    fn production_source() -> &'static str {
+        include_str!("palmistry_watcher.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .expect("production source section")
+    }
+
     #[test]
     fn spawn_contract_clears_inherited_environment_and_reports_no_jail() {
-        let source = include_str!("palmistry_watcher.rs");
+        let source = production_source();
         assert!(source.contains(".env_clear()"));
         assert!(source.contains("options.share_mode(FILE_SHARE_READ)"));
         assert!(source.contains("_executable_guard"));
@@ -559,7 +567,7 @@ mod tests {
 
     #[test]
     fn production_trust_root_is_compiled_in_not_a_co_mutable_sidecar() {
-        let source = include_str!("palmistry_watcher.rs");
+        let source = production_source();
         assert!(source.contains("option_env!(\"HANDSHAKE_PALMISTRY_EMBEDDED_SHA256\")"));
         assert!(source.contains("cfg!(debug_assertions) && configured_pin.is_none()"));
         assert!(!source.contains("let manifest_pin"));

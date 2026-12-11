@@ -393,7 +393,7 @@ fn pt003_leak(statement: String) -> &'static str { Box::leak(statement.into_boxe
 
 // Same prospective Workspace/Create scope as first_owner_workspace_receipt_scalar_outcome.
 macro_rules! pt003_scope_and_bindings {
-    ($credentials:expr, $session:expr) => {{
+    ($credentials:expr, $proof_session:expr) => {{
         use crate::storage::surreal::resource_authority::{RecordUserScope, ResourceAction};
         let operation = uuid::Uuid::now_v7().to_string();
         let resource = uuid::Uuid::now_v7().to_string();
@@ -404,7 +404,7 @@ macro_rules! pt003_scope_and_bindings {
             action: ResourceAction::Create, grant_id: None,
         };
         let bindings = json!({
-            "proof_account": $session["account_id"], "proof_session": $session["session_id"],
+            "proof_account": $proof_session["account_id"], "proof_session": $proof_session["session_id"],
             "proof_op": operation, "proof_resource": resource,
             "proof_channel": $credentials.channel_binding_hash.clone(), "proof_name": "Owned indexed workspace",
         });

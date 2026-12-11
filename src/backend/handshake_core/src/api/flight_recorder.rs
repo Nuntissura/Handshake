@@ -2762,10 +2762,25 @@ mod tests {
         )
     }
 
+    /// A pending receipt as ingestion writes it: the expected FR payload carries the
+    /// authenticated five-field attribution, which the pending receipt inherits.
     fn native_editor_pending_event(event: &NativeEditorFrEventV0_1) -> NewKernelEvent {
-        let expected = native_editor_fr_event_from_envelope(event)
-            .unwrap_or_else(|_| panic!("valid native-editor Flight Recorder fixture"));
+        let expected = attributed_native_editor_fr_event(event);
         build_native_editor_pending(event, &expected).expect("valid native-editor pending fixture")
+    }
+
+    /// The FR row ingestion writes for `event`: the envelope projection stamped with the
+    /// fixture authority's attribution (`record_native_editor_event` stamps before writing).
+    fn attributed_native_editor_fr_event(
+        event: &NativeEditorFrEventV0_1,
+    ) -> crate::flight_recorder::FlightRecorderEvent {
+        let mut expected = native_editor_fr_event_from_envelope(event)
+            .unwrap_or_else(|_| panic!("valid native-editor Flight Recorder fixture"));
+        test_recorder_authority(event.canonical_workspace_id())
+            .attribution
+            .stamp_json_object(&mut expected.payload)
+            .expect("fixture attribution");
+        expected
     }
 
     async fn authentic_document_saved_envelope(
@@ -3290,17 +3305,18 @@ mod tests {
             envelope.surface = Some("pane-rich".to_owned());
             state
                 .flight_recorder
-                .record_event(
-                    native_editor_fr_event_from_envelope(&envelope)
-                        .map_err(|_| "native fixture rejected")?,
-                )
+                .record_event(attributed_native_editor_fr_event(&envelope))
                 .await?;
 
+            // Same scope as the native row, so only the surface filter can exclude it.
             let unrelated = FlightRecorderEvent::new(
                 FlightRecorderEventType::System,
                 FlightRecorderActor::System,
                 Uuid::now_v7(),
-                json!({"editor_surface": "pane-rich", "event_family": "runtime"}),
+                attributed_fixture_payload(
+                    json!({"editor_surface": "pane-rich", "event_family": "runtime"}),
+                    TEST_WORKSPACE_ID,
+                ),
             )
             .with_actor_id("runtime-system");
             state.flight_recorder.record_event(unrelated).await?;
@@ -3724,9 +3740,7 @@ mod tests {
             .await?;
             state_before
                 .flight_recorder
-                .record_event(
-                    native_editor_fr_event_from_envelope(&after_fr).map_err(|_| "fixture")?,
-                )
+                .record_event(attributed_native_editor_fr_event(&after_fr))
                 .await?;
             drop(state_before);
             drop(recorder_before);
@@ -4523,8 +4537,8 @@ mod tests {
             let event_id = Uuid::now_v7();
             let event = native_editor_envelope(&event_id.to_string());
             let aggregate_id = durable_id(&event).to_string();
-            let fr_only = native_editor_fr_event_from_envelope(&event)
-                .map_err(|_| "failed to build exact FR-only fixture")?;
+            // The FR row exactly as ingestion writes it (attribution stamped before the write).
+            let fr_only = attributed_native_editor_fr_event(&event);
             state.flight_recorder.record_event(fr_only).await?;
 
             let Json(ack) = ingest_native_editor(State(state.clone()), Json(event))

@@ -405,7 +405,9 @@ fn local_request(context: &ModelLaneRoutingExecutionContext) -> DexterityLaunchA
         effective_capability_snapshot_ref: None, capability_negotiation_ref: None,
         provider_feature_profile_ref: None, requested_execution_policy_ref: None,
         effective_execution_policy_ref: None, projection_plan_ref: None, consent_receipt_ref: None,
-        tool_gate_decision_refs: Vec::new(), status: None, heartbeat_at_utc: None,
+        // model_lane.rs lane validation requires at least one ToolGate decision ref (as the
+        // sibling AC9 lifecycle inputs carry).
+        tool_gate_decision_refs: vec!["tool-gate://ac9-local-input/context".into()], status: None, heartbeat_at_utc: None,
         lease_expires_at_utc: None, reclaim_after_utc: None, restart_generation: 0,
         cancellation_ref: None, reclaim_policy_ref: None, terminal_status_mapping_ref: None,
         process_ownership_ref: None, no_os_process_reason_ref: None, backpressure_ref: None,

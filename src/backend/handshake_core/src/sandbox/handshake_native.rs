@@ -532,7 +532,10 @@ mod tests {
     };
 
     use super::*;
-    use crate::sandbox::{AttachedStdioMode, BindSpec, ResourceLimits, TrustClass};
+    use crate::sandbox::{
+        AttachedStdioMode, BindSpec, ExecutionPolicyRequest, ResolvedExecutionPolicy, ResourceLimits,
+        TrustClass, LOCAL_EFFECTIVE_EXECUTION_POLICY_REF, LOCAL_REQUESTED_EXECUTION_POLICY_REF,
+    };
 
     #[cfg(target_os = "windows")]
     static APP_CONTAINER_TEST_GUARD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -552,7 +555,42 @@ mod tests {
         root
     }
 
+    /// The canonical local typed authority for the probe's own posture; the adapter
+    /// re-resolves it and requires an exact match before process creation.
+    fn probe_policy(spec: &AttachedProcessSpec) -> Option<ResolvedExecutionPolicy> {
+        ResolvedExecutionPolicy::resolve_local(
+            ExecutionPolicyRequest {
+                requested_ref: LOCAL_REQUESTED_EXECUTION_POLICY_REF.to_string(),
+                trust_class: spec.trust_class,
+                isolation_tier: spec.requested_isolation_tier,
+                required_capabilities: spec.required_capabilities.clone(),
+                requested_net_policy: spec.requested_net_policy.clone(),
+                effective_attached_network_mode: spec.network_mode,
+                resource_limits: spec.resource_limits.clone(),
+                startup_timeout_ms: spec.startup_timeout_ms,
+            },
+            &HandshakeNativeSandboxAdapter::new().capabilities(),
+        )
+        .ok()
+    }
+
+    /// A local-policy launch requires captured baseline handles for every bound path.
+    #[cfg(target_os = "windows")]
+    fn probe_adapter() -> HandshakeNativeSandboxAdapter {
+        let executable = std::env::current_exe().expect("current test executable");
+        HandshakeNativeSandboxAdapter::with_baseline_bindings(
+            HandshakeNativeSandboxAdapter::capture_baseline_bindings(&[executable])
+                .expect("capture probe baseline bindings"),
+        )
+    }
+
     fn probe_spec(mode: &str) -> AttachedProcessSpec {
+        let mut spec = probe_spec_without_policy(mode);
+        spec.resolved_execution_policy = probe_policy(&spec);
+        spec
+    }
+
+    fn probe_spec_without_policy(mode: &str) -> AttachedProcessSpec {
         let executable = std::env::current_exe().expect("current test executable");
         AttachedProcessSpec {
             executable_path: executable.clone(),
@@ -583,7 +621,7 @@ mod tests {
             },
             startup_timeout_ms: 60_000,
             ephemeral_cleanup_paths: Vec::new(),
-            execution_policy_ref: "execution-policy://test/tier1-probe".to_string(),
+            execution_policy_ref: LOCAL_EFFECTIVE_EXECUTION_POLICY_REF.to_string(),
             resolved_execution_policy: None,
             swarm_id: Some("tier1-probe-swarm".to_string()),
             worktree_id: Some("tier1-probe-worktree".to_string()),
@@ -706,7 +744,7 @@ mod tests {
     #[tokio::test]
     async fn appcontainer_attached_spawn_replaces_environment_and_owns_streams() {
         let _serial = APP_CONTAINER_TEST_GUARD.lock().await;
-        let adapter = HandshakeNativeSandboxAdapter::new();
+        let adapter = probe_adapter();
         let mut process = adapter
             .spawn_attached(probe_spec("environment"))
             .await
@@ -738,7 +776,7 @@ mod tests {
         let root = populated_ephemeral_root("child-lifetime");
         let mut spec = probe_spec("environment");
         spec.ephemeral_cleanup_paths = vec![root.clone()];
-        let mut process = HandshakeNativeSandboxAdapter::new()
+        let mut process = probe_adapter()
             .spawn_attached(spec)
             .await
             .expect("spawn child with transferred ephemeral ownership");

@@ -1484,7 +1484,9 @@ async fn failed_orphan_cleanup_retains_checkout_lease_until_retry_teardown_and_s
     let contender_id = instance(205);
     let contender_request = spawn_req(contender_id)
         .with_worktree("wt-orphan-contender")
-        .with_committed_memory_bytes(0)
+        // A positive estimate within the remaining ceiling: zero is unestimated, which the
+        // ceiling rejects before the checkout lease (coordinator committed-memory admission).
+        .with_committed_memory_bytes(1)
         .with_working_dir(checkout.display().to_string());
     let conflict = coordinator
         .spawn_session(contender_request.clone())
@@ -1645,7 +1647,9 @@ async fn failed_duplicate_cleanup_retains_permit_and_memory_until_retry_succeeds
             RunBudget::defaulted(8)
                 .with_concurrency(2)
                 .with_lifetime_spawns(8)
-                .with_committed_memory_ceiling(512),
+                // Winner 256 + duplicate 512 exactly fill the ceiling; zero would be
+                // unestimated, which a configured ceiling rejects.
+                .with_committed_memory_ceiling(768),
         ),
         factory.clone(),
         Arc::new(RecordingSwarmSink::new()),
@@ -1654,7 +1658,7 @@ async fn failed_duplicate_cleanup_retains_permit_and_memory_until_retry_succeeds
 
     let instance_id = instance(206);
     coordinator
-        .spawn_session(spawn_req(instance_id).with_committed_memory_bytes(0))
+        .spawn_session(spawn_req(instance_id).with_committed_memory_bytes(256))
         .await
         .expect("winner occupies one concurrency permit");
 
@@ -1735,16 +1739,26 @@ async fn successful_insert_transfers_capacity_before_spawn_future_cancellation()
                 .await
         })
     };
-    for _ in 0..100 {
-        if coordinator.session_state(instance_id).is_some() {
+    // Bounded deadline poll (5 ms x 200): bare yields can finish before a worker polls the
+    // spawned seam. A seam that returned early is surfaced with its result.
+    for _ in 0..200 {
+        if coordinator.session_state(instance_id).is_some() || insertion.is_finished() {
             break;
         }
-        tokio::task::yield_now().await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    assert!(
-        coordinator.session_state(instance_id).is_some(),
-        "test seam must reach successful registry insertion before cancellation"
-    );
+    if coordinator.session_state(instance_id).is_none() {
+        let seam = if insertion.is_finished() {
+            match insertion.await {
+                Ok(Ok(id)) => format!("returned Ok({id:?})"),
+                Ok(Err(error)) => format!("returned Err({error})"),
+                Err(join) => format!("join error: {join}"),
+            }
+        } else {
+            "still pending after 1 s".to_owned()
+        };
+        panic!("test seam must reach successful registry insertion before cancellation; seam: {seam}");
+    }
     let inserted = coordinator.remaining();
     assert_eq!(inserted.concurrency_permits_available, 0);
     assert_eq!(inserted.committed_memory_bytes_remaining, Some(0));
@@ -3214,6 +3228,9 @@ async fn stop_queue_failure_retains_teardown_receipt_and_retries_without_double_
     assert_eq!(teardown_calls.load(Ordering::SeqCst), 1);
     assert_eq!(unload_calls.load(Ordering::SeqCst), 1);
 
+    // Queue-full rejection is observed; the retried STOP waits for a store-level durable
+    // ACK, so the drain is now pumped like the production writer (as in ledger_pair).
+    let drain_handle = PumpedProcessLedgerDrain::start(drain_handle);
     let store = Arc::new(InMemoryStore::default());
     drain_handle.drain_available_to(store).await.unwrap();
     coordinator.retry_pending_session_cleanups().await.unwrap();
@@ -3343,6 +3360,9 @@ async fn cleanup_retry_skips_busy_owner_and_completes_other_pending_session() {
         coordinator.session_state(idle_pending),
         Some(ModelSessionState::Cancelling)
     );
+    // Queue-full rejection is observed; every later STOP waits for a store-level durable
+    // ACK, so the drain is now pumped like the production writer (as in ledger_pair).
+    let drain_handle = PumpedProcessLedgerDrain::start(drain_handle);
     drain_handle
         .drain_available_to(Arc::new(InMemoryStore::default()))
         .await

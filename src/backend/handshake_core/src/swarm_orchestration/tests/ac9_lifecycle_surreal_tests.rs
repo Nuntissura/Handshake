@@ -195,6 +195,8 @@ pub(super) struct Ac9Harness {
     native_binding: Option<NativeBindingFile>,
     authenticated: Option<Ac9AuthenticatedWorkspace>,
     promotion_authorities: std::collections::BTreeMap<String, (uuid::Uuid, Ac9RoleAuthorityFixture)>,
+    /// The runtime instance the real workspace activation was settled against.
+    runtime_lease: Option<crate::process_ledger::EmbeddedRuntimeInstanceLease>,
 }
 
 impl Ac9Harness {
@@ -218,6 +220,7 @@ impl Ac9Harness {
             native_binding: None,
             authenticated: None,
             promotion_authorities: std::collections::BTreeMap::new(),
+            runtime_lease: None,
         }
     }
 
@@ -312,6 +315,10 @@ impl Ac9Harness {
             json!({"name": "Synthetic isolated AC9 workspace"})).await;
         assert_eq!(workspace.0, StatusCode::CREATED, "real atomic workspace/resource/Create-grant producer");
         let workspace_id = string_field(&workspace.1, "id").unwrap().to_owned();
+        // Compose the production module schemas (model lane authority and the other modules) and
+        // seed their registry rows for the new workspace, as production bootstrap does.
+        crate::storage::surreal::bootstrap_production_schemas(self.isolated.storage()).await
+            .expect("compose the production module schemas");
         let scope = ResourceScope::new(
             OwnerAccountId::from_uuid(uuid::Uuid::parse_str(string_field(&session, "account_id").unwrap()).unwrap()),
             ActorPrincipalId::from_uuid(uuid::Uuid::parse_str(string_field(&session, "principal_id").unwrap()).unwrap()),
@@ -320,6 +327,27 @@ impl Ac9Harness {
         )).with_access_space(AccessSpaceRef::from_uuid(
             uuid::Uuid::parse_str(string_field(&session, "access_space_id").unwrap()).unwrap(),
         )).with_workspace(WorkspaceScopeRef::new(workspace_id.clone()).unwrap());
+        // The real session Activate operation (api/authority.rs session_operation): it resolves
+        // the exact tuple's navigation authorization, which registers the tuple active in the
+        // store's shared lifecycle registry, and the activation is then settled durably.
+        let mut activation = activation;
+        let operation_id = uuid::Uuid::now_v7();
+        let runtime_lease = crate::process_ledger::acquire_embedded_runtime_instance_lease(
+            uuid::Uuid::now_v7(), format!("ac9-activation:{operation_id}"),
+        ).expect("retain a genuine embedded runtime instance lease");
+        let runtime = runtime_lease.descriptor().clone();
+        let activate = router_json(&router, "POST", "/authority/session", &channel, Some(&session_token),
+            json!({"operation_id": operation_id, "workspace_id": workspace_id}));
+        let settle = async {
+            let request = activation.recv().await.expect("public workspace activation request");
+            assert_eq!(request.operation_id(), operation_id);
+            request.authorize_for_publication().await.expect("reauthorize actual activation publication");
+            request.acknowledge_with(&runtime, || Ok(())).await.expect("durable workspace activation");
+        };
+        let ((status, acknowledgement), ()) = tokio::join!(activate, settle);
+        assert_eq!(status, StatusCode::OK, "real session Activate");
+        assert_eq!(acknowledgement["operation_id"], json!(operation_id));
+        self.runtime_lease = Some(runtime_lease);
         self.store = Some(ModelLaneStore::new_scoped_with_lifecycle(
             self.isolated.storage().clone(), scope.clone(),
             self.isolated.storage().resource_access_lifecycle(),

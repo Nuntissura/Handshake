@@ -1236,7 +1236,11 @@ mod tests {
 
     #[test]
     fn auth_status_module_has_no_independent_path_discovery_or_raw_command_spawn() {
-        let source = include_str!("access_config.rs");
+        // The production section only: this test module contains the needles themselves.
+        let source = include_str!("access_config.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .expect("production source section");
         assert!(!source.contains("std::env::var_os(\"PATH\")"));
         assert!(!source.contains("Command::new("));
         assert!(source.contains("run_auxiliary_fixed_command"));

@@ -4077,8 +4077,12 @@ mod sandbox_composition_regression_tests {
         assert!(production.contains("SyncSender<Zeroizing<Vec<u8>>>"));
         assert!(production.contains("stdout: Zeroizing<Vec<u8>>"));
         assert!(production.contains("stderr: Zeroizing<Vec<u8>>"));
+        // The termination reap is bounded by ATTACHED_TERMINATION_REAP_TIMEOUT: tree termination
+        // passes it to terminate_tree_and_wait_with_timeout, which waits only for its remainder.
         assert!(windows_attached_adapter
-            .contains("wait_with_timeout(Some(ATTACHED_TERMINATION_REAP_TIMEOUT))"));
+            .contains("self.terminate_tree_and_wait_with_timeout(ATTACHED_TERMINATION_REAP_TIMEOUT)"));
+        assert!(windows_attached_adapter
+            .contains("self.wait_with_timeout(Some(timeout.saturating_sub(started.elapsed())))"));
         assert!(windows_attached_adapter.contains(
             "const ATTACHED_TERMINATION_REAP_TIMEOUT: Duration = Duration::from_secs(5)"
         ));

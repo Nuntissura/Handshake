@@ -247,6 +247,143 @@ impl Harness {
     }
 }
 
+/// The authenticated launch setup of R172-24/R172-25 (MT-172 batch-02 CG-32): a real native
+/// account session, a workspace from the canonical producer, the store bound to the storage's own
+/// lifecycle registry, and genuinely authorized Workspace Create and Read operations. The module
+/// schemas are composed by the account provisioning, and every ModelLane write runs under a
+/// record user (storage/surreal/model_lane.rs record_cloud_projection_plan requires one).
+struct AuthenticatedLaunch {
+    account: account_session_support::AccountFixture,
+    bootstrap: handshake_core::AccountBootstrapState,
+    capabilities: Arc<handshake_core::capabilities::CapabilityRegistry>,
+    create: handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation,
+}
+
+fn workspace_authorization(
+    account: &account_session_support::OwnerSession,
+    binding_token: &str,
+    workspace_id: &str,
+    action: handshake_core::storage::surreal::resource_authority::ResourceAction,
+    capability: &str,
+) -> handshake_core::storage::surreal::resource_authority::AuthorizationRequest {
+    use sha2::{Digest, Sha256};
+    handshake_core::storage::surreal::resource_authority::AuthorizationRequest {
+        session_token: account.session_token.clone(),
+        channel_binding_hash: Some(hex::encode(Sha256::digest(binding_token.as_bytes()))),
+        capability_id: capability.to_owned(),
+        resource_kind: handshake_core::storage::surreal::resource_authority::ResourceKind::Workspace,
+        external_resource_id: workspace_id.to_owned(),
+        action,
+    }
+}
+
+impl AuthenticatedLaunch {
+    /// A freshly authorized Workspace Read operation on `storage` (also after a reopen).
+    async fn read_on(
+        &self,
+        storage: &SurrealStorage,
+        exact: &ExactResourceScopeAttribution,
+    ) -> handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation {
+        handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation::authorize(
+            storage.clone(),
+            workspace_authorization(
+                &self.account,
+                self.account.binding_token(),
+                exact.workspace_id.as_str(),
+                handshake_core::storage::surreal::resource_authority::ResourceAction::Read,
+                "fs.read",
+            ),
+            exact.clone(),
+        )
+        .await
+        .expect("authorize canonical workspace Read")
+    }
+}
+
+async fn authenticated_launch_harness(name: &str) -> (Harness, AuthenticatedLaunch) {
+    use handshake_core::api::workspaces;
+    use handshake_core::capabilities::CapabilityRegistry;
+    use handshake_core::storage::surreal::{resource_authority::ResourceAction, SurrealDatabase};
+    use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation;
+    use handshake_core::AccountBootstrapState;
+    use uuid::Uuid;
+
+    let isolated = IsolatedSurrealTestStore::create()
+        .await
+        .expect("own authenticated MT-003 launch store");
+    let storage = isolated.storage().clone();
+    let account = account_session_support::AccountFixture::install(&storage).await;
+    let capabilities = Arc::new(CapabilityRegistry::new());
+    let bootstrap = AccountBootstrapState::new(
+        Arc::new(SurrealDatabase::new(storage.clone())),
+        storage.clone(),
+        capabilities.clone(),
+    );
+    let workspace = cancellation_proof_post(
+        &workspaces::bootstrap_routes(bootstrap.clone()),
+        &account,
+        "/workspaces",
+        json!({"name": format!("Isolated MT-003 {name}")}),
+        axum::http::StatusCode::CREATED,
+    )
+    .await;
+    let workspace_id = workspace["id"]
+        .as_str()
+        .expect("workspace producer returned canonical ID");
+    // Compose the production module schemas and seed the new workspace's registry rows (the
+    // revocation proof gets the same from SurrealSwarmOutboxStore::prepare).
+    handshake_core::storage::surreal::bootstrap_production_schemas(&storage)
+        .await
+        .expect("compose the production module schemas");
+    let scope = ResourceScope::new(
+        OwnerAccountId::from_uuid(Uuid::parse_str(&account.account_id).expect("owner UUID")),
+        ActorPrincipalId::from_uuid(Uuid::parse_str(&account.principal_id).expect("actor UUID")),
+    )
+    .with_session(AuthenticatedSessionRef::from_uuid(
+        Uuid::parse_str(&account.session_id).expect("session UUID"),
+    ))
+    .with_access_space(AccessSpaceRef::from_uuid(
+        Uuid::parse_str(&account.access_space_id).expect("access space UUID"),
+    ))
+    .with_workspace(WorkspaceScopeRef::new(workspace_id).expect("created workspace"));
+    let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope)
+        .expect("complete native account workspace scope");
+    let lifecycle = storage.resource_access_lifecycle();
+    register_active_context(&lifecycle, &scope);
+    let store =
+        ModelLaneStore::new_scoped_with_lifecycle(storage.clone(), scope.clone(), lifecycle.clone());
+    let create = AuthenticatedModelLaneTestOperation::authorize(
+        storage.clone(),
+        workspace_authorization(
+            &account,
+            account.binding_token(),
+            workspace_id,
+            ResourceAction::Create,
+            "fs.write",
+        ),
+        exact.clone(),
+    )
+    .await
+    .expect("authorize canonical workspace Create");
+    let harness = Harness {
+        isolated,
+        storage,
+        scope,
+        exact,
+        lifecycle,
+        store,
+    };
+    (
+        harness,
+        AuthenticatedLaunch {
+            account,
+            bootstrap,
+            capabilities,
+            create,
+        },
+    )
+}
+
 fn exact_scope(label: &str) -> ResourceScope {
     ResourceScope::new(OwnerAccountId::mint(), ActorPrincipalId::mint())
         .with_session(AuthenticatedSessionRef::mint())
@@ -336,7 +473,9 @@ fn assert_absent_without_scope_leak<T: std::fmt::Debug>(
 /// configuration or ProjectionPlan/ConsentReceipt authority is absent".
 #[tokio::test]
 async fn model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority() {
-    let mut harness = Harness::create("cloud-no-egress").await;
+    // CG-32: the R172-24 authenticated setup (real account, canonical workspace, record-user
+    // Create for every ModelLane write); assertions unchanged.
+    let (mut harness, auth) = authenticated_launch_harness("cloud-no-egress").await;
     let (ledger, _drain) = LedgerBatcher::manual_for_tests(
         LedgerBatcherConfig {
             capacity: 128,
@@ -366,14 +505,37 @@ async fn model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority(
         official_cli: None,
         official_cli_by_provider: HashMap::new(),
     };
-    let coordinator = build_production_swarm_coordinator(
+    let coordinator = Arc::new(build_production_swarm_coordinator(
         ledger,
         cloud,
         harness.store.clone(),
         Some(2),
         uuid::Uuid::now_v7(),
         |_event| Ok(()),
+    ));
+    let read = auth.read_on(&harness.storage, &harness.exact).await;
+    // The owner revokes through the scoped product route under its own Workspace Update
+    // authority (as R172-24/R172-25), the only production revocation path.
+    let recorder = Arc::new(
+        handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+            .expect("own test recorder"),
     );
+    let service = Arc::new(handshake_core::swarm_orchestration::operator_chat::OperatorChatLaunchService::new(
+        coordinator.clone(),
+        None::<Arc<handshake_core::model_runtime::ModelCatalog>>,
+        recorder.clone(),
+    ));
+    let router = handshake_core::api::operator_chat::scoped_routes(
+        handshake_core::api::operator_chat::OperatorChatState::production()
+            .with_account_bootstrap(auth.bootstrap.clone())
+            .with_launch_service(service.clone())
+            .with_recorder(recorder.clone()),
+    )
+    .layer(axum::Extension(
+        handshake_core::api::account_scope::ProductLocalResourceScope::from_exact(harness.exact.clone())
+            .expect("mount the exact owner context"),
+    ))
+    .layer(axum::Extension(harness.lifecycle.clone()));
 
     // 1. No ProjectionPlan / ConsentReceipt authority at all: fail closed with
     //    denial evidence and zero provider contact.
@@ -384,13 +546,19 @@ async fn model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority(
             ModelLaneStatus::Ready,
         ))
         .expect("missing-authority cloud launch normalizes before durable preflight");
-    let missing_error = coordinator
-        .spawn_session(spawn_request_for_adapter(
-            DexterityLaunchAdapterKind::ByokCloudOpenAi,
-            0,
-            spawn_contract_from_normalized(&missing_normalized),
-        ))
+    let missing_error = auth
+        .create
+        .run_with_configured_registry(auth.capabilities.clone(), async {
+            Ok(coordinator
+                .spawn_session(spawn_request_for_adapter(
+                    DexterityLaunchAdapterKind::ByokCloudOpenAi,
+                    0,
+                    spawn_contract_from_normalized(&missing_normalized),
+                ))
+                .await)
+        })
         .await
+        .expect("authenticate Workspace Create")
         .expect_err("cloud launch without ProjectionPlan/ConsentReceipt must fail closed");
     assert!(
         missing_error.to_string().contains("CX-MM-007"),
@@ -407,9 +575,7 @@ async fn model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority(
         "missing cloud authority must make zero provider calls"
     );
     assert!(
-        harness
-            .store
-            .replay_run("run-mt003-0")
+        read.run(harness.store.replay_run("run-mt003-0"))
             .await
             .is_err(),
         "a fail-closed cloud launch must leave no durable launch authority behind"
@@ -428,25 +594,43 @@ async fn model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority(
         1,
         spawn_contract_from_normalized(&revoked_normalized),
     );
-    seed_cloud_launch_authority(
-        &harness.store,
-        &revoked_spawn,
-        &DexterityLaunchAdapterKind::ByokCloudOpenAi,
-        1,
+    let revoked_receipt = revoked_spawn
+        .dexterity_launch
+        .as_ref()
+        .and_then(|contract| contract.consent_receipt_ref.clone())
+        .expect("cloud launch has a consent receipt");
+    auth.create
+        .run_with_configured_registry(auth.capabilities.clone(), async {
+            seed_cloud_launch_authority(
+                &harness.store,
+                &revoked_spawn,
+                &DexterityLaunchAdapterKind::ByokCloudOpenAi,
+                1,
+            )
+            .await;
+            Ok(())
+        })
+        .await
+        .expect("seed the consent under Workspace Create");
+    cancellation_proof_post(
+        &router,
+        &auth.account,
+        "/operator-chat/cloud/single-run/revoke",
+        json!({
+            "consent_receipt_id": revoked_receipt,
+            "revoked_by_ref": "operator://mt003/no-egress-revoke",
+            "reason": "revoked before any launch attempt",
+        }),
+        axum::http::StatusCode::OK,
     )
     .await;
-    harness
-        .store
-        .test_commit_cloud_consent_revocation(
-            "consent://mt003/1",
-            "operator://mt003/no-egress-revoke",
-            "revoked before any launch attempt",
-        )
+    let revoked_error = auth
+        .create
+        .run_with_configured_registry(auth.capabilities.clone(), async {
+            Ok(coordinator.spawn_session(revoked_spawn).await)
+        })
         .await
-        .expect("revoke the seeded consent before launch");
-    let revoked_error = coordinator
-        .spawn_session(revoked_spawn)
-        .await
+        .expect("authenticate Workspace Create")
         .expect_err("revoked consent must fail the cloud launch closed");
     assert!(
         revoked_error.to_string().contains("CX-MM-007"),
@@ -477,13 +661,6 @@ async fn model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority(
         2,
         spawn_contract_from_normalized(&valid_normalized),
     );
-    seed_cloud_launch_authority(
-        &harness.store,
-        &valid_spawn,
-        &DexterityLaunchAdapterKind::ByokCloudOpenAi,
-        2,
-    )
-    .await;
     let expected_model_session = dexterity_spawn_model_session_id(&valid_spawn);
     let valid_run_id = valid_spawn
         .dexterity_launch
@@ -492,9 +669,19 @@ async fn model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority(
         .run_id
         .clone();
     let instance_id = valid_spawn.instance_id;
-    coordinator
-        .spawn_session(valid_spawn)
+    auth.create
+        .run_with_configured_registry(auth.capabilities.clone(), async {
+            seed_cloud_launch_authority(
+                &harness.store,
+                &valid_spawn,
+                &DexterityLaunchAdapterKind::ByokCloudOpenAi,
+                2,
+            )
+            .await;
+            Ok(coordinator.spawn_session(valid_spawn).await)
+        })
         .await
+        .expect("authenticate Workspace Create")
         .expect("valid inert-vault cloud launch uses the Rust registry");
     prove_generation(&coordinator, instance_id, "ByokCloudOpenAi").await;
     assert_eq!(cloud_builds.load(Ordering::SeqCst), 1);
@@ -506,7 +693,10 @@ async fn model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority(
         .drain_all()
         .await
         .expect("drain the no-egress cloud proof");
+    drop(router);
+    drop(service);
     drop(coordinator);
+    drop(read);
     drop(harness.store);
     drop(harness.storage);
     harness
@@ -516,14 +706,17 @@ async fn model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority(
         .expect("close the embedded store for a component restart");
     let storage = harness.isolated.storage().clone();
     harness.storage = storage.clone();
+    // The reopened storage owns a fresh lifecycle registry; the owner re-registers its tuple.
+    harness.lifecycle = storage.resource_access_lifecycle();
+    register_active_context(&harness.lifecycle, &harness.scope);
     harness.store = ModelLaneStore::new_scoped_with_lifecycle(
-        storage,
+        storage.clone(),
         harness.scope.clone(),
         harness.lifecycle.clone(),
     );
-    let replay = harness
-        .store
-        .replay_cloud_consent_authority(&valid_run_id)
+    let read = auth.read_on(&storage, &harness.exact).await;
+    let replay = read
+        .run(harness.store.replay_cloud_consent_authority(&valid_run_id))
         .await
         .expect("replay durable MT-003 cloud authority after restart");
     assert_eq!(replay.projection_plans.len(), 1);
@@ -538,6 +731,8 @@ async fn model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority(
         1,
         "restart replay must read durable authority without contacting a provider"
     );
+    drop(read);
+    drop(auth);
     harness.cleanup().await;
 }
 
@@ -551,7 +746,10 @@ async fn model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority(
 /// and exact five-field scope, and no foreign context can observe it.
 #[tokio::test]
 async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
-    let harness = Harness::create("all-lane-kinds").await;
+    // CG-32: the R172-24 authenticated setup (real account, canonical workspace, record-user
+    // Create for launches, Workspace Read for reads); assertions unchanged.
+    let (harness, auth) = authenticated_launch_harness("all-lane-kinds").await;
+    let read = auth.read_on(&harness.storage, &harness.exact).await;
     let registry = DexterityLaunchAdapterRegistry::standard();
     let (ledger, _drain) = LedgerBatcher::manual_for_tests(
         LedgerBatcherConfig {
@@ -600,9 +798,12 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
                         authority_instance_id.expect("a process-backed authority session is live"),
                     )
                     .expect("live Dexterity authority session issues the no-OS caller receipt");
-                coordinator
-                    .launch_no_os_model_lane(raw_launch, caller)
+                auth.create
+                    .run_with_configured_registry(auth.capabilities.clone(), async {
+                        Ok(coordinator.launch_no_os_model_lane(raw_launch, caller).await)
+                    })
                     .await
+                    .expect("authenticate Workspace Create")
                     .expect("no-OS Dexterity lane launches through SwarmCoordinator")
             } else {
                 let spawn = spawn_request_for_adapter(
@@ -610,11 +811,16 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
                     idx,
                     spawn_contract_from_normalized(&launch),
                 );
-                seed_cloud_launch_authority(&harness.store, &spawn, &adapter_kind, idx).await;
                 let instance_id = spawn.instance_id;
-                let spawned = coordinator
-                    .spawn_session(spawn)
+                let spawned = auth
+                    .create
+                    .run_with_configured_registry(auth.capabilities.clone(), async {
+                        seed_cloud_launch_authority(&harness.store, &spawn, &adapter_kind, idx)
+                            .await;
+                        Ok(coordinator.spawn_session(spawn).await)
+                    })
                     .await
+                    .expect("authenticate Workspace Create")
                     .expect("process-backed Dexterity lane launches through SwarmCoordinator");
                 assert_eq!(spawned, instance_id);
                 assert!(
@@ -622,9 +828,8 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
                     "the launched runtime is exposed only after the launch record commits"
                 );
                 authority_instance_id.get_or_insert(instance_id);
-                let replay = harness
-                    .store
-                    .replay_run(&launch.run_id)
+                let replay = read
+                    .run(harness.store.replay_run(&launch.run_id))
                     .await
                     .expect("spawn_session launch replay exists");
                 assert_eq!(replay.lanes.len(), 1);
@@ -690,9 +895,8 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
                 "{aggregate} EventLedger event {event_id} lost exact launch attribution"
             );
         }
-        let receipts = harness
-            .store
-            .test_scoped_authority_receipts(&launch.run_id, 16)
+        let receipts = read
+            .run(harness.store.test_scoped_authority_receipts(&launch.run_id, 16))
             .await
             .expect("scoped launch receipts");
         assert_eq!(
@@ -705,42 +909,38 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
         );
 
         // --- positive access: the exact launch owner sees its own lane ---
-        exact_reader
-            .replay_run(&launch.run_id)
+        read.run(exact_reader.replay_run(&launch.run_id))
             .await
             .expect("the exact launch owner must replay its own lane");
-        exact_reader
-            .navigation_by_lane(&lane.lane_id)
+        read.run(exact_reader.navigation_by_lane(&lane.lane_id))
             .await
             .expect("the exact launch owner must navigate its own live lane");
-        exact_reader
-            .navigation_by_lookup(ModelLaneNavigationLookup {
-                event_ledger_event_id: Some(lane.event_ledger_event_id.clone()),
-                ..Default::default()
-            })
-            .await
-            .expect("the exact launch owner must navigate its own EventLedger authority");
+        read.run(exact_reader.navigation_by_lookup(ModelLaneNavigationLookup {
+            event_ledger_event_id: Some(lane.event_ledger_event_id.clone()),
+            ..Default::default()
+        }))
+        .await
+        .expect("the exact launch owner must navigate its own EventLedger authority");
 
         // --- HBR-PRIV-005: one-dimension foreign contexts observe absence ---
         for (dimension, foreign) in foreign_exact_scopes(&harness.exact) {
             let foreign_store = harness.reader_for(foreign);
             assert_absent_without_scope_leak(
-                foreign_store.replay_run(&launch.run_id).await,
+                read.run(foreign_store.replay_run(&launch.run_id)).await,
                 dimension,
                 &harness.exact,
             );
             assert_absent_without_scope_leak(
-                foreign_store.navigation_by_lane(&lane.lane_id).await,
+                read.run(foreign_store.navigation_by_lane(&lane.lane_id)).await,
                 dimension,
                 &harness.exact,
             );
             let denial = assert_absent_without_scope_leak(
-                foreign_store
-                    .navigation_by_lookup(ModelLaneNavigationLookup {
-                        event_ledger_event_id: Some(lane.event_ledger_event_id.clone()),
-                        ..Default::default()
-                    })
-                    .await,
+                read.run(foreign_store.navigation_by_lookup(ModelLaneNavigationLookup {
+                    event_ledger_event_id: Some(lane.event_ledger_event_id.clone()),
+                    ..Default::default()
+                }))
+                .await,
                 dimension,
                 &harness.exact,
             );
@@ -761,6 +961,8 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
         .drain_all()
         .await
         .expect("drain the all-lane-kind proof");
+    drop(read);
+    drop(auth);
     harness.cleanup().await;
 }
 
