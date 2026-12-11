@@ -3355,6 +3355,51 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// DX-172-SETTLEMENT-RECONCILE-01 negative: when the canonical reread cannot prove that the
+    /// failed delete did not commit (the workspace row is gone, as after a commit), the writer
+    /// fence is kept and every retry is refused; uncertainty is never resolved as no-commit.
+    #[tokio::test]
+    async fn owned_workspace_delete_retry_is_refused_while_reread_cannot_prove_no_commit(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (_, headers) =
+            workspace_test_principal(&state, &binding, "workspace-reconcile-negative").await?;
+        let workspace = create_owned_test_workspace(&state, &headers).await?;
+        state.surreal.test_admin_query("DEFINE EVENT OVERWRITE workspace_delete_proof_failure ON TABLE workspaces WHEN $event = 'DELETE' THEN { THROW 'INJECTED_WORKSPACE_DELETE_ROLLBACK'; };".to_owned()).await?;
+        assert_eq!(
+            delete_workspace(State(state.clone()), Path(workspace.id.clone()), headers.clone())
+                .await
+                .expect_err("injected cascade failure")
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        // Canonical state as if the operation had committed: the workspace row is gone.
+        state
+            .surreal
+            .test_admin_query(format!(
+                "REMOVE EVENT workspace_delete_proof_failure ON TABLE workspaces; DELETE type::record('workspaces', '{}');",
+                workspace.id
+            ))
+            .await?;
+        for attempt in 0..2 {
+            assert_eq!(
+                delete_workspace(State(state.clone()), Path(workspace.id.clone()), headers.clone())
+                    .await
+                    .expect_err("retry must stay refused while the reread cannot prove no commit")
+                    .0,
+                StatusCode::FORBIDDEN,
+                "retry {attempt}"
+            );
+        }
+        // The refusal is the retained writer fence, not an authorization failure.
+        assert!(matches!(
+            state.surreal.authority_publication_read().await,
+            Err(crate::storage::surreal::SurrealStorageError::TransactionSettlementPending { .. })
+        ));
+        Ok(())
+    }
+
     #[tokio::test]
     async fn owned_workspace_delete_rolls_back_source_and_grant_revocation_on_cascade_failure(
     ) -> Result<(), Box<dyn std::error::Error>> {

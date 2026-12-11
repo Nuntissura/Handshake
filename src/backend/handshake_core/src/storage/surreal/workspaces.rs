@@ -341,9 +341,11 @@ impl SurrealStorage {
     ) -> Result<(), super::resource_authority::ResourceAuthorityError> {
         let scope = scope.clone();
         let workspace_id = workspace_id.to_owned();
-        self.with_owned_authority_mutation(move |storage| async move {
+        let reconciliation = (account_workspace_delete_key(&scope, &workspace_id),
+            account_workspace_delete_reread(scope.clone(), workspace_id.clone()));
+        self.with_owned_authority_mutation_reconciled(move |storage| async move {
             storage.delete_account_workspace_unfenced(&scope, &workspace_id).await
-        }).await?
+        }, Some(reconciliation)).await?
     }
 
     async fn delete_account_workspace_unfenced(
@@ -681,6 +683,59 @@ COMMIT TRANSACTION;
         }
         Ok(())
     }
+}
+
+/// DX-172-SETTLEMENT-RECONCILE-01: the exact authority tuple and target of an account workspace
+/// delete. Only a retry with the identical tuple and target may reconcile its retained fence.
+fn account_workspace_delete_key(
+    scope: &super::resource_authority::RecordUserScope,
+    workspace_id: &str,
+) -> super::AuthorityMutationKey {
+    use sha2::Digest;
+    let mut digest = sha2::Sha256::new();
+    for part in [
+        "handshake.authority-mutation.workspace-delete.v1",
+        workspace_id,
+        scope.session_id.as_str(),
+        scope.resource_id.as_str(),
+        scope.grant_id.as_deref().unwrap_or(""),
+        scope.workspace_id.as_deref().unwrap_or(""),
+        scope.capability_id.as_str(),
+        &format!("{:?}", scope.action),
+        scope.channel_binding_hash.as_deref().unwrap_or(""),
+        scope.session_token.as_str(),
+    ] {
+        digest.update(part.as_bytes());
+        digest.update([0u8]);
+    }
+    format!("{:x}", digest.finalize())
+}
+
+/// DX-172-SETTLEMENT-RECONCILE-01: authenticated canonical reread of the delete's own target as
+/// the same record user. The delete is one atomic transaction that removes the workspace row, so
+/// the row still being readable proves no commit. An absent row is not proof of commit for a
+/// record user (absence and denial read the same), so it keeps the fence.
+fn account_workspace_delete_reread(
+    scope: super::resource_authority::RecordUserScope,
+    workspace_id: String,
+) -> super::AuthorityMutationReconciler {
+    std::sync::Arc::new(move |storage: SurrealStorage| {
+        let (scope, workspace_id) = (scope.clone(), workspace_id.clone());
+        Box::pin(async move {
+            let workspace = RecordId::new("workspaces", workspace_id);
+            let present: Vec<RecordId> = storage.clone().with_record_user_scope(scope, storage.with_data_operation(move |database| {
+                Box::pin(async move {
+                    let mut response = database.client.query("SELECT VALUE id FROM $workspace;")
+                        .bind(("workspace", workspace)).await?;
+                    Ok(response.take::<Vec<RecordId>>(0)?)
+                })
+            })).await?;
+            match present.len() {
+                1 => Ok(super::AuthorityMutationReread::NoCommit),
+                _ => Err(SurrealStorageError::ResourceAuthorityUnavailable),
+            }
+        })
+    })
 }
 
 fn map_storage_error(error: SurrealStorageError) -> StorageError {

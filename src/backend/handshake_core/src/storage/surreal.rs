@@ -2037,6 +2037,35 @@ pub(crate) fn authority_mutation_error(error: surrealdb::Error) -> surrealdb::Er
     error
 }
 
+/// DX-172-SETTLEMENT-RECONCILE-01: result of an authenticated canonical reread of a
+/// pending authority mutation (WP012-P2-AUTH-R2-009). Absence of an outcome (an error) is
+/// never treated as no-commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AuthorityMutationReread {
+    /// The canonical reread proves the original operation did not commit.
+    NoCommit,
+    /// The canonical reread proves the original operation committed; the reconciler has
+    /// published the committed result.
+    Committed,
+}
+
+pub(crate) type AuthorityMutationReconciler = Arc<
+    dyn Fn(SurrealStorage) -> Pin<Box<dyn Future<Output = Result<AuthorityMutationReread, SurrealStorageError>> + Send>>
+        + Send + Sync,
+>;
+
+/// The original authority and operation a retained fence belongs to, as a digest the caller
+/// derives from its exact authority tuple and operation target.
+pub(crate) type AuthorityMutationKey = String;
+
+/// A failed submitted authority mutation: the retained exact writer fence and the key of the
+/// original authority and operation it belongs to.
+struct PendingAuthorityMutation {
+    _guard: OwnedRwLockWriteGuard<()>,
+    key: Option<AuthorityMutationKey>,
+    reconciling: bool,
+}
+
 struct ActivationTransactionRetention {
     _authority: resource_authority::CapturedActivationAuthority,
     _fence: Arc<OwnedRwLockReadGuard<()>>,
@@ -2132,7 +2161,7 @@ struct SurrealStorageInner {
     cancel: StdMutex<CancellationToken>,
     shutdown_report: StdMutex<Option<ShutdownReport>>,
     authority_publication_gate: Arc<RwLock<()>>,
-    pending_authority_mutations: StdMutex<BTreeMap<uuid::Uuid, OwnedRwLockWriteGuard<()>>>,
+    pending_authority_mutations: StdMutex<BTreeMap<uuid::Uuid, PendingAuthorityMutation>>,
     authority_pending_changed: watch::Sender<Option<uuid::Uuid>>,
     transaction_settlements: StdMutex<BTreeMap<uuid::Uuid, Option<AuthenticatedTransactionRetention>>>,
     member_login_admission: StdMutex<bool>,
@@ -2674,6 +2703,24 @@ impl SurrealStorage {
         F: FnOnce(SurrealStorage) -> Fut + Send + 'static,
         Fut: Future<Output = Result<T, E>> + Send + 'static,
     {
+        self.with_owned_authority_mutation_reconciled(operation, None).await
+    }
+
+    /// DX-172-SETTLEMENT-RECONCILE-01: as [`Self::with_owned_authority_mutation`], and a failed
+    /// submitted operation retains the key of its original authority and operation. A later
+    /// mutation carrying the same key runs its authenticated canonical reread of that operation
+    /// under the still-held writer fence; the fence is released only when the reread proves no
+    /// commit or has published the committed result, and is kept when the reread fails or is
+    /// unreadable (WP012-P2-AUTH-R2-009).
+    pub(crate) async fn with_owned_authority_mutation_reconciled<T, E, F, Fut>(
+        &self, operation: F, reconciliation: Option<(AuthorityMutationKey, AuthorityMutationReconciler)>,
+    ) -> Result<Result<T, E>, SurrealStorageError>
+    where
+        T: Send + 'static,
+        E: Send + 'static,
+        F: FnOnce(SurrealStorage) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<T, E>> + Send + 'static,
+    {
         use futures::FutureExt;
         let storage = self.clone();
         let captured = capture_model_lane_operation();
@@ -2681,6 +2728,9 @@ impl SurrealStorage {
         // The worker owns the gate independently of the requesting HTTP future.
         tokio::spawn(Box::pin(async move {
             let operation_id = uuid::Uuid::now_v7();
+            if let Some((key, reconciler)) = reconciliation.as_ref() {
+                storage.reconcile_pending_authority_mutation(key, reconciler).await;
+            }
             let mut changed = storage.inner.authority_pending_changed.subscribe();
             if let Some(operation_id) = storage.pending_authority_mutation() {
                 return Err(SurrealStorageError::TransactionSettlementPending { operation_id });
@@ -2715,7 +2765,11 @@ impl SurrealStorage {
                 // An engine-bound failure is not proof of rollback. Retain this exact
                 // writer fence until independent canonical settlement reconciliation.
                 storage.inner.pending_authority_mutations.lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner()).insert(operation_id, guard);
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()).insert(operation_id, PendingAuthorityMutation {
+                        _guard: guard,
+                        key: reconciliation.as_ref().map(|(key, _)| key.clone()),
+                        reconciling: false,
+                    });
                 storage.inner.authority_pending_changed.send_replace(Some(operation_id));
                 tracing::error!(%operation_id, "canonical authority mutation requires settlement reconciliation");
             } else {
@@ -2726,6 +2780,45 @@ impl SurrealStorage {
                 Err(_) => Err(SurrealStorageError::TransactionCallbackPanicked),
             }
         })).await.map_err(|error| SurrealStorageError::TransactionWorker(error.to_string()))?
+    }
+
+    /// Runs the caller's canonical reread for the pending authority mutation with the identical
+    /// key. The pending entry (and with it the exact writer fence) stays in place for the whole
+    /// reread, so no second writer can enter; it is removed only on a proven outcome. Every
+    /// outcome is recorded; an error keeps the fence (uncertainty preserved).
+    async fn reconcile_pending_authority_mutation(
+        &self,
+        key: &AuthorityMutationKey,
+        reconciler: &AuthorityMutationReconciler,
+    ) {
+        let claimed = {
+            let mut pending = self.inner.pending_authority_mutations.lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some((&operation_id, entry)) = pending.iter_mut().next() else { return };
+            if entry.reconciling || entry.key.as_ref() != Some(key) { return; }
+            entry.reconciling = true;
+            operation_id
+        };
+        let operation_id = claimed;
+        let outcome = reconciler(self.clone()).await;
+        let mut pending = self.inner.pending_authority_mutations.lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match outcome {
+            Ok(reread) => {
+                // Waiters observe the release by acquiring the gate; a change notification would
+                // make them fail closed as if a new pending mutation had appeared.
+                let released = pending.remove(&operation_id);
+                drop(pending);
+                drop(released);
+                tracing::warn!(%operation_id, outcome = ?reread,
+                    "authority mutation settlement reconciled by authenticated canonical reread; writer fence released");
+            }
+            Err(error) => {
+                if let Some(entry) = pending.get_mut(&operation_id) { entry.reconciling = false; }
+                tracing::error!(%operation_id, %error,
+                    "authority mutation settlement reread failed; writer fence retained");
+            }
+        }
     }
 
     pub async fn open_default() -> Result<Self, SurrealStorageError> {
