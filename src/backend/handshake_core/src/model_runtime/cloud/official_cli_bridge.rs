@@ -4762,27 +4762,36 @@ mod tests {
         );
     }
 
-    /// `cli-bridge-sleep-fixture` (src/bin, `test-utils`) sleeps 30 s and ignores its
-    /// arguments. Cargo builds it into the target profile directory beside `deps/` whenever
-    /// an integration test target or the bin itself is built with `test-utils`.
+    /// Locates a `test-utils` fixture bin (src/bin). Cargo builds it into the target profile
+    /// directory beside `deps/` whenever an integration test target or the bin itself is built
+    /// with `test-utils`. A missing fixture panics; it never skips the proof.
     #[cfg(windows)]
-    fn sleep_fixture_config(timeout_seconds: u64) -> CliBridgeConfig {
-        let executable = std::env::current_exe()
+    fn test_utils_fixture_executable(bin_name: &str) -> PathBuf {
+        let file_name = format!("{bin_name}.exe");
+        std::env::current_exe()
             .ok()
             .and_then(|exe| {
                 exe.parent()
                     .and_then(|deps| deps.parent())
-                    .map(|profile| profile.join("cli-bridge-sleep-fixture.exe"))
+                    .map(|profile| profile.join(&file_name))
             })
             .filter(|path| path.is_file())
-            .expect(
-                "cli-bridge-sleep-fixture.exe must sit in the target profile directory; build it with \
-                 `cargo build --bin cli-bridge-sleep-fixture --features test-utils` or any \
-                 `cargo test --features test-utils --test <name>`",
-            );
+            .unwrap_or_else(|| {
+                panic!(
+                    "{file_name} must sit in the target profile directory; build it with \
+                     `cargo build --bin {bin_name} --features test-utils` or any \
+                     `cargo test --features test-utils --test <name>`"
+                )
+            })
+    }
+
+    /// `cli-bridge-sleep-fixture` (src/bin, `test-utils`) sleeps 30 s and ignores its
+    /// arguments.
+    #[cfg(windows)]
+    fn sleep_fixture_config(timeout_seconds: u64) -> CliBridgeConfig {
         CliBridgeConfig {
             cli_kind: CliKind::Other,
-            executable_path: executable,
+            executable_path: test_utils_fixture_executable("cli-bridge-sleep-fixture"),
             args_template: vec!["{prompt}".to_string()],
             output_format: CliOutputFormat::RawText,
             env_vars: HashMap::new(),
@@ -5311,56 +5320,6 @@ mod tests {
     }
 
     #[cfg(target_os = "windows")]
-    #[test]
-    #[ignore]
-    fn auxiliary_auth_status_pipe_holding_grandchild() {
-        use std::io::Write;
-
-        println!("GRANDCHILD_STDOUT_CREDENTIAL_CANARY");
-        eprintln!("GRANDCHILD_STDERR_CREDENTIAL_CANARY");
-        std::io::stdout().flush().expect("flush grandchild stdout");
-        std::io::stderr().flush().expect("flush grandchild stderr");
-        let ready_path = std::env::var_os("NO_COLOR").expect("readiness path in NO_COLOR");
-        std::fs::write(&ready_path, std::process::id().to_string())
-            .expect("record pipe-holding grandchild pid");
-        std::thread::sleep(Duration::from_secs(60));
-    }
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    #[ignore]
-    fn auxiliary_auth_status_nonzero_tree_child() {
-        use std::io::Write;
-
-        let grandchild = std::process::Command::new(
-            std::env::current_exe().expect("current test executable"),
-        )
-        .args([
-            "--ignored",
-            "--exact",
-            "model_runtime::cloud::official_cli_bridge::tests::auxiliary_auth_status_pipe_holding_grandchild",
-            "--nocapture",
-        ])
-        .spawn()
-        .expect("spawn pipe-holding grandchild");
-        let ready_path = std::env::var_os("NO_COLOR").expect("readiness path in NO_COLOR");
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while !std::path::Path::new(&ready_path).exists() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(
-            std::path::Path::new(&ready_path).exists(),
-            "grandchild {} did not confirm inherited stdout/stderr pipes",
-            grandchild.id()
-        );
-        println!("CHILD_STDOUT_CREDENTIAL_CANARY");
-        eprintln!("CHILD_STDERR_CREDENTIAL_CANARY");
-        std::io::stdout().flush().expect("flush child stdout");
-        std::io::stderr().flush().expect("flush child stderr");
-        std::process::exit(23);
-    }
-
-    #[cfg(target_os = "windows")]
     fn process_is_still_active(pid: u32) -> bool {
         use windows_sys::Win32::{
             Foundation::{CloseHandle, STILL_ACTIVE},
@@ -5384,22 +5343,26 @@ mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn auxiliary_auth_status_nonzero_tree_is_reaped_and_pipe_canaries_are_bounded() {
-        let ready_path = std::env::temp_dir().join(format!(
-            "handshake-cli-auth-tree-{}.ready",
-            uuid::Uuid::now_v7()
-        ));
-        let _ = std::fs::remove_file(&ready_path);
+        // `cli-bridge-tree-fixture child` re-executes its own pinned image as the
+        // pipe-holding grandchild. The attached AppContainer may execute only the pinned image
+        // and write only inside explicit binds, so the readiness file lives in the launch's
+        // ReadWrite working-directory bind; a plain TEMP path is unwritable inside the jail.
+        let fixture_cwd = tempfile::Builder::new()
+            .prefix("handshake-cli-auth-tree-")
+            .tempdir()
+            .expect("auth-status tree working directory");
+        let ready_path = fixture_cwd.path().join("grandchild.ready");
         let (ledger, drain) = test_ledger();
         // Pump the manual drain so the durable START/STOP ACKs the runner awaits arrive.
         let _pump = crate::process_ledger::PumpedProcessLedgerDrain::start(drain);
         let spawner = LiveCliSpawner::new(ledger, LiveCliSpawner::native_cli_registry());
         let mut config = CliBridgeConfig {
             cli_kind: CliKind::Other,
-            executable_path: std::env::current_exe().expect("current test executable"),
+            executable_path: test_utils_fixture_executable("cli-bridge-tree-fixture"),
             args_template: vec!["{prompt}".to_string()],
             output_format: CliOutputFormat::RawText,
             env_vars: HashMap::new(),
-            working_dir: None,
+            working_dir: Some(fixture_cwd.path().to_path_buf()),
             timeout_seconds: 5,
         };
         config.env_vars.insert(
@@ -5409,19 +5372,16 @@ mod tests {
         spawner
             .pin_config(&config)
             .expect("pin child-grandchild executable graph");
+        let mut invocation = test_invocation();
+        invocation.working_dir = Some(fixture_cwd.path().to_string_lossy().into_owned());
 
         let started = Instant::now();
         let mut output = spawner
             .run_auxiliary_fixed_command(
                 &config,
-                &[
-                    "--ignored",
-                    "--exact",
-                    "model_runtime::cloud::official_cli_bridge::tests::auxiliary_auth_status_nonzero_tree_child",
-                    "--nocapture",
-                ],
+                &["child"],
                 Duration::from_secs(5),
-                &test_invocation(),
+                &invocation,
                 64 * 1024,
             )
             .expect("nonzero provider status remains typed runner output");
@@ -5431,14 +5391,13 @@ mod tests {
             "grandchild pipe hold must be ended by bounded Job-tree reap"
         );
         let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(
-            stdout.contains("CHILD_STDOUT_CREDENTIAL_CANARY"),
-            "{stdout}"
-        );
-        assert!(
-            stdout.contains("GRANDCHILD_STDOUT_CREDENTIAL_CANARY"),
-            "{stdout}"
-        );
+        // Line-anchored: "CHILD_STDOUT_..." is a substring of "GRANDCHILD_STDOUT_...", so a
+        // substring match would let the grandchild's line stand in for the child's.
+        let stdout_line = |canary: &str| {
+            stdout.lines().any(|line| line.trim_end_matches('\r') == canary)
+        };
+        assert!(stdout_line("CHILD_STDOUT_CREDENTIAL_CANARY"), "{stdout}");
+        assert!(stdout_line("GRANDCHILD_STDOUT_CREDENTIAL_CANARY"), "{stdout}");
         assert!(
             !stdout.contains("CHILD_STDERR_CREDENTIAL_CANARY"),
             "{stdout}"
