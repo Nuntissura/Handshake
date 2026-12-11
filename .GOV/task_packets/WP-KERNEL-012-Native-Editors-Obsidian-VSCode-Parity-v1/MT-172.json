@@ -32095,5 +32095,75 @@
     "acceptance": "delta round over nav, neg and CRDT/proposal groups including non-leaking denial halves, compared against union-06; per-function before/after conjunct equivalence in the report",
     "sequencing": "after batch-02 union-06 completes (no rebuild while that round runs)",
     "pending_operator_cleared": true
+  },
+  "r172_batch02_fixes_union06_closure_20261211": {
+    "record_type": "fix_batch_full_test_round_and_closure_delta",
+    "recorded_at": "2026-12-11",
+    "product_base": "5ca8ce73",
+    "product_head": "2abba76bb677d0317c50058fb7a162d452d0fc29",
+    "commits": {
+      "0ae32c82": "phase 2 product fixes CG-23/24/30/16/20/25 + repin (CG-24 DECIDE_CRDT_PROPOSAL_QUERY now runs only inside the covering protected transaction; CG-25 production atelier_schema_ddl brace-depth statement continuation; Loom keyed asset-row lock replaces process-global mutex)",
+      "89283d08": "phase 1 test/fixture groups follow current contracts",
+      "9bba86ac": "DX-172-OPCHAT-CAPTURE-PURPOSE-01 and DX-172-LEGACY-SELECTION-ROUTE-01",
+      "e241c3af": "item 5 cli-bridge-tree-fixture bin (test-utils), readiness file in ReadWrite cwd bind, line-anchored canaries",
+      "5994cb2a": "DX-172-CLOSURE-CONTEXT-01 FOR-loop evaluation (operator approval quoted in the commit)",
+      "2abba76b": "scoped selection test body matches the engine-profile contract"
+    },
+    "repins": {
+      "ROUTING_SUCCESSOR_PRODUCTION_INFO": "0b442bb0 -> 4f40f52f -> 2ab05995 (4596 fields, 937 indexes); BASE unchanged 9e5c1c3b",
+      "atelier_catalog": "895ff21e -> ecaf7ad9 (tables 136->148, functions 21->44; independent PIN-MEASURE pending)",
+      "loom_pin": "1cb09799 -> 694092c7"
+    },
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-02/report.json",
+    "report_sha256": "f42fed9464d5aba0091c85610c58917691dbdbfd945d9cdc655c5594d89c29a6",
+    "closure_report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-02/closure/report.json",
+    "closure_report_sha256": "3d2421f2e0db63fb63559397e62dec020ad441ce91fb70ee6fe600b3013956af",
+    "runner": "batch-02 coder agent (fixer and measurer; not an independent WP Validator verdict)",
+    "host_lead_verification": [
+      "git ls-remote feat/WP-KERNEL-012 = 2abba76b; product worktree clean; fast-forward from 5ca8ce73",
+      "report.json and closure/report.json re-hashed: match",
+      "test_round.py verify union-06 l1 l2 l3 l4 it q s s2 s3 and closure/d: all exit 0",
+      "compare.json read: union-06 (e241c3af) vs union-05: 0 regressions, 37 fixed, 131 still failing, 4 new, 1 removed (renamed legacy route test), 2676 unchanged pass",
+      "diff read 5ca8ce73..2abba76b: closure rewrite keeps every conjunct (closure RETURN false -> CONTINUE, RETURN expr -> IF expr RETURN true, trailing RETURN false); CG-24 adds a required protected transaction (stricter); Loom keyed row lock; atelier_schema_ddl and loom_receipt_test_schema_ddl keep nested permission/event blocks whole; upgrade baseline initialises authorization_touch_nonce ?? 0 (same semantics as the ($before.nonce ?? 0)+1 permission); Delegation branch fails closed; removed assertions are only the legacy selection-route 200 asserts per DX-172-LEGACY-SELECTION-ROUTE-01; no permission, fence, identity, consent, durability or ledger check weakened"
+    ],
+    "union06_totals_main": {
+      "l1": "fail 10 pass 643",
+      "l2": "fail 14 pass 638 timeout 1",
+      "l3": "fail 12 pass 641",
+      "l4": "fail 18 pass 634",
+      "it": "fail 8 pass 68 timeout 2",
+      "q_mt171": "fail 70 pass 87 timeout 2"
+    },
+    "triage": {
+      "a": 27,
+      "b": 100,
+      "c": 5,
+      "d": 5,
+      "b_by_owner": {
+        "MT-171": 76,
+        "MT-173": 21,
+        "MT-174": 3
+      }
+    },
+    "environment_note": "D: at 300-650% disk time from processes not started by this session; integration cases 4-10x slower than union-05; c=5 pass solo",
+    "closure_delta": {
+      "cases": 75,
+      "pass": 70,
+      "fail": 5,
+      "verify_exit": 0,
+      "vs_union06": "0 pass->fail, 0 fixed, 5 still failing; all denial halves green",
+      "CG-01": "both selectors still fail at a later point: all_eight at :35 (original_operation false: resource_domain NONE, mt109_has_workspace_access false); non_leaking at :150 precondition (update row readable, ledger_payload_hash NONE)",
+      "CG-02": "N7 still fails at :635; proposal row not selectable by the record user after decide; identity/receipt predicates unchanged; observe-only probes removed",
+      "held": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-02/closure/proposals-held-closure.json"
+    },
+    "open_after_batch02": {
+      "CG-32": "launch:685 PROCESS_LEDGER_DURABILITY_ACK_TIMEOUT / ProjectionPlan.model_session_id mismatch; launch:917 TransactionAuthorityRequired",
+      "scoped_selection_200": "route returns 200; audit read at :2885 fails: fn::wp012_model_lane_operation_matrix gets $purpose NONE",
+      "CG-18": "Argus restore layer added; 10 schema upgrade cases fail at round08 historical delta 4 (fn::wp012_model_lane_crdt_lease_receipt block absent from all historical schema.surql) - specialist",
+      "CG-27": "HANDSHAKE_OFFICIAL_CLI_CONFIG_PATH unset (environment prerequisite); ac9_local_input 'invalid kernel event_type'",
+      "item5": "timing 4.2 s within bound; grandchild readiness write in ReadWrite bind refused os error 5 inside AppContainer (cause UNVERIFIED)",
+      "held_proposals": "CG-07, CG-08, CG-17, CG-33 in Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-02/proposals-held.json",
+      "category_d": 5
+    }
   }
 }
