@@ -35,7 +35,7 @@ use crate::governance_pack::{
 };
 use crate::storage::artifacts::{
     artifact_root_rel, bundle_index_content_hash, bundle_index_json, compute_entries_index,
-    materialize_local_dir, resolve_workspace_root, write_dir_artifact, ArtifactClassification,
+    materialize_local_dir_published, resolve_workspace_root, write_dir_artifact, ArtifactClassification,
     ArtifactError, ArtifactLayer, ArtifactManifest, ArtifactPayloadKind, ArtifactWriteEntry,
     BundleIndexEntry,
 };
@@ -1186,8 +1186,21 @@ async fn export_impl(
         }
         None => workspace_root.join(DefaultDebugBundleExporter::default_output_path(&bundle_id)),
     };
-    fs::create_dir_all(&output_dir)?;
-    let output_dir = fs::canonicalize(&output_dir)?;
+    // The export directory itself is created only by the one whole-directory publication
+    // (materialize_local_dir_published); resolve it through its canonical parent.
+    let output_name = match output_dir.file_name() {
+        Some(name) => name.to_os_string(),
+        None => {
+            return Err(BundleExportError::Validation(
+                "output_path must name a directory below an existing or creatable parent".to_string(),
+            ))
+        }
+    };
+    let output_parent = output_dir.parent().ok_or_else(|| {
+        BundleExportError::Validation("output_path must have a parent directory".to_string())
+    })?;
+    fs::create_dir_all(output_parent)?;
+    let output_dir = fs::canonicalize(output_parent)?.join(output_name);
 
     let mut scope = exporter.build_manifest_scope(&request.scope);
     let redactor = SecretRedactor::new();
@@ -1748,24 +1761,19 @@ async fn export_impl(
     write_dir_artifact(&workspace_root, &artifact_manifest, &artifact_entries)
         .map_err(map_artifact_error)?;
 
-    // Materialize payload to the LocalFile export target directory.
-    let mut materialized_paths =
-        materialize_local_dir(&output_dir, &artifact_entries, true).map_err(map_artifact_error)?;
-
     // Build zip
     let zip_name = format!("{}.zip", bundle_id);
     let zip_bytes = deterministic_zip_bytes(&all_files)?;
-    materialize_local_dir(
-        &output_dir,
-        &[ArtifactWriteEntry {
-            rel_path: zip_name.clone(),
-            bytes: zip_bytes,
-        }],
-        true,
-    )
-    .map_err(map_artifact_error)?;
-    materialized_paths.push(zip_name);
-    materialized_paths.sort();
+
+    // Materialize payload + zip to the LocalFile export target directory as ONE
+    // whole-directory publication (Master Spec 2.3.10.10 temp + fsync + rename).
+    let mut materialize_entries = artifact_entries;
+    materialize_entries.push(ArtifactWriteEntry {
+        rel_path: zip_name,
+        bytes: zip_bytes,
+    });
+    let materialized_paths = materialize_local_dir_published(&output_dir, &materialize_entries)
+        .map_err(map_artifact_error)?;
 
     // emit FR event
     exporter.emit_fr_event(
@@ -3012,6 +3020,53 @@ mod tests {
             ),
         }
 
+        Ok(())
+    }
+
+    /// MT-172 exporter fence: while the export holds the gate on the output directory's parent,
+    /// a writer without custody is refused (ERROR_SHARING_VIOLATION) for rename-into, replace,
+    /// and directory rename at every phase: entries written, just before the one publication
+    /// rename, and after publication until the gate is released.
+    #[cfg(all(windows, feature = "duckdb-flight-recorder"))]
+    #[tokio::test(flavor = "current_thread")]
+    async fn export_refuses_outside_writers_until_whole_directory_publication(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::storage::artifacts::whole_directory_publication_tests::{
+            assert_outside_writer_refused, outside_writer, Observed,
+        };
+
+        let (state, _store) = setup_state().await?;
+        let seeded = seed_workflow(&state, "ws-fence", "node-target", "node-sibling").await?;
+        let exporter = DefaultDebugBundleExporter::new(state.clone());
+        let workspace = tempdir()?;
+        let outside = tempdir()?;
+        let output_dir = workspace.path().join("bundle");
+        let _workspace_root = WorkspaceRootGuard::enter(workspace.path()).await;
+
+        let observed: Observed = Default::default();
+        let hook = outside_writer(&observed, outside.path().to_path_buf());
+        let manifest = exporter
+            .export(DebugBundleRequest {
+                scope: BundleScope::WorkflowRun {
+                    workflow_run_id: seeded.workflow_run.id.to_string(),
+                },
+                redaction_mode: RedactionMode::SafeDefault,
+                output_path: Some(output_dir.clone()),
+                include_artifacts: false,
+            })
+            .await?;
+        drop(hook);
+
+        assert_outside_writer_refused(&observed);
+        assert!(output_dir.join("bundle_manifest.json").is_file());
+        assert!(output_dir.join(format!("{}.zip", manifest.bundle_id)).is_file());
+        assert!(!output_dir.join("outside.json").exists());
+        assert!(!workspace.path().join("outside.json").exists());
+        let leftovers: Vec<_> = std::fs::read_dir(workspace.path())?
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with(".hsk_export_tmp_"))
+            .collect();
+        assert!(leftovers.is_empty(), "publication temp directory left behind");
         Ok(())
     }
 }

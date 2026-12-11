@@ -313,20 +313,24 @@ impl ArtifactPublicationResources {
 #[cfg(windows)]
 mod native_artifact_custody {
     use super::*;
+    use std::ffi::OsStr;
     use std::io::{Read, Seek, SeekFrom};
     use std::mem::{size_of, ManuallyDrop};
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::FromRawHandle;
     use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
     use windows_sys::Wdk::Storage::FileSystem::{
-        NtCreateFile, FILE_CREATE, FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE,
-        FILE_OPEN, FILE_OPEN_IF, FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT,
+        NtCreateFile, NtSetInformationFile, FileRenameInformation, FILE_CREATE,
+        FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_IF,
+        FILE_OPEN_REPARSE_POINT, FILE_RENAME_INFORMATION, FILE_RENAME_INFORMATION_0,
+        FILE_SYNCHRONOUS_IO_NONALERT,
     };
     use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, HANDLE, OBJ_CASE_INSENSITIVE, UNICODE_STRING,
+        CloseHandle, GetLastError, HANDLE, OBJ_CASE_INSENSITIVE, STATUS_OBJECT_NAME_COLLISION,
+        STATUS_OBJECT_NAME_NOT_FOUND, UNICODE_STRING,
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, GetFileInformationByHandleEx, SetFileInformationByHandle,
+        CreateFileW, FlushFileBuffers, GetFileInformationByHandleEx, SetFileInformationByHandle,
         FileAttributeTagInfo, FileDispositionInfo, FileIdInfo, FileRenameInfo, DELETE,
         FILE_ADD_FILE, FILE_ADD_SUBDIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
         FILE_ATTRIBUTE_TAG_INFO, FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS,
@@ -589,6 +593,219 @@ mod native_artifact_custody {
             }
             self.held[index].relative = target.to_path_buf();
             self.verify(index)
+        }
+
+        /// Caller validates `name` (one non-empty component without NUL).
+        fn nt_open_child(root: HANDLE, name: &OsStr, access: u32, share: u32, disposition: u32,
+            options: u32) -> (i32, HANDLE, usize) {
+            let mut wide: Vec<u16> = name.encode_wide().collect();
+            let length = u16::try_from(wide.len() * 2).unwrap_or(u16::MAX);
+            let mut name = UNICODE_STRING { Length: length, MaximumLength: length, Buffer: wide.as_mut_ptr() };
+            let attributes = OBJECT_ATTRIBUTES {
+                Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
+                RootDirectory: root,
+                ObjectName: &mut name,
+                Attributes: OBJ_CASE_INSENSITIVE,
+                SecurityDescriptor: std::ptr::null(),
+                SecurityQualityOfService: std::ptr::null(),
+            };
+            let mut status = IO_STATUS_BLOCK::default();
+            let mut handle: HANDLE = std::ptr::null_mut();
+            let result = unsafe { NtCreateFile(&mut handle, access, &attributes, &mut status,
+                std::ptr::null(), 0, share, disposition, options, std::ptr::null(), 0) };
+            (result, handle, status.Information)
+        }
+
+        #[cfg(test)]
+        fn fire_publication_hook(&self, phase: super::publication_test_hook::Phase, temp: &Path, target: &Path) {
+            if let Some(root) = &self.root {
+                let parent = match temp.parent() {
+                    Some(parent) if !parent.as_os_str().is_empty() => root.join(parent),
+                    _ => root.clone(),
+                };
+                super::publication_test_hook::fire(phase, &super::publication_test_hook::Paths {
+                    parent, temp: root.join(temp), final_dir: root.join(target) });
+            }
+        }
+
+        /// An absent target is the normal case. An existing EMPTY directory is removed through
+        /// an exact handle opened relative to the held parent; content, a file, or a reparse
+        /// object refuses (NTFS STATUS_DIRECTORY_NOT_EMPTY / identity check) and fails closed.
+        fn discard_empty_publication_target(&mut self, parent: HANDLE, final_name: &OsStr)
+            -> Result<(), ArtifactError> {
+            let (result, handle, _) = Self::nt_open_child(parent, final_name,
+                FILE_READ_ATTRIBUTES | SYNCHRONIZE | DELETE, 0, FILE_OPEN,
+                FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT);
+            let valid = !handle.is_null() && handle as isize != -1;
+            if result == STATUS_OBJECT_NAME_NOT_FOUND && !valid {
+                return Ok(());
+            }
+            let exists = |detail: String| ArtifactError::Io(io::Error::new(io::ErrorKind::AlreadyExists,
+                format!("export directory exists and is not a removable empty directory: {detail}")));
+            if result < 0 || !valid {
+                if valid && unsafe { CloseHandle(handle) } == 0 {
+                    self.close_failed = true;
+                    return Err(win_error("close refused publication target"));
+                }
+                return Err(exists(format!("status={result:#x}")));
+            }
+            let outcome = Self::identity(handle as usize).and_then(|_| {
+                let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+                if unsafe { SetFileInformationByHandle(handle, FileDispositionInfo,
+                    (&disposition as *const FILE_DISPOSITION_INFO).cast(), size_of::<FILE_DISPOSITION_INFO>() as u32) } == 0 {
+                    return Err(exists(format!("win32={}", unsafe { GetLastError() })));
+                }
+                Ok(())
+            });
+            if unsafe { CloseHandle(handle) } == 0 {
+                self.close_failed = true;
+                return Err(win_error("close replaced publication target"));
+            }
+            outcome
+        }
+
+        /// Rollback before publication: delete every operation-created object at and below the
+        /// held temp directory through its exact handle, children first (LIFO).
+        fn discard_publication_temp(&mut self, temp_index: usize) -> Result<(), ArtifactError> {
+            while self.held.len() > temp_index {
+                let index = self.held.len() - 1;
+                if let Err(error) = self.verify(index) {
+                    self.close_failed = true;
+                    return Err(error);
+                }
+                if self.held[index].created && !self.held[index].delete_pending {
+                    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+                    if unsafe { SetFileInformationByHandle(self.held[index].raw as HANDLE, FileDispositionInfo,
+                        (&disposition as *const FILE_DISPOSITION_INFO).cast(), size_of::<FILE_DISPOSITION_INFO>() as u32) } == 0 {
+                        self.close_failed = true;
+                        return Err(win_error("delete exact publication temp object"));
+                    }
+                    self.held[index].delete_pending = true;
+                }
+                if unsafe { CloseHandle(self.held[index].raw as HANDLE) } == 0 {
+                    self.close_failed = true;
+                    return Err(win_error("close publication temp object"));
+                }
+                self.held.pop();
+            }
+            Ok(())
+        }
+
+        /// LocalFile materialize as ONE whole-directory publication (Master Spec 2.3.10.10:
+        /// write temp + fsync + rename). Under the gate on `parent`, every entry is created
+        /// write-once in an operation-created sibling temp directory that this inventory holds
+        /// with share 0 (outside rename-into, replace and directory rename are refused), entry
+        /// handles are fsynced and closed (NTFS refuses a directory rename while a handle below
+        /// it is open), and the held temp directory is renamed to `final_name` by its exact
+        /// handle. The rename passes a simple name with no RootDirectory, so the I/O manager does
+        /// not reopen the share-0 gate (MT-172 r07 batch-01/exporter/probe_parent_gate.out).
+        pub(super) fn legacy_publish_dir(&mut self, parent: &Path, final_name: &OsStr,
+            entries: &[(PathBuf, &[u8])]) -> Result<(), ArtifactError> {
+            if !self.legacy_owned { return Err(failure("Parent inventory is not a legacy streaming flight")); }
+            let mut components = Path::new(final_name).components();
+            if !matches!((components.next(), components.next()), (Some(Component::Normal(_)), None))
+                || final_name.encode_wide().any(|unit| unit == 0) {
+                return Err(failure("publication directory name must be one normal component"));
+            }
+            let parent_index = self.open_relative(parent, true, FILE_OPEN)?;
+            self.verify(parent_index)?;
+            let parent_raw = self.held[parent_index].raw as HANDLE;
+            self.discard_empty_publication_target(parent_raw, final_name)?;
+            let temp_name = std::ffi::OsString::from(format!(".hsk_export_tmp_{}", Uuid::now_v7()));
+            let temp = parent.join(&temp_name);
+            let target = parent.join(final_name);
+            self.intended.push(temp.clone());
+            self.acquisition_uncertain = true;
+            let (result, handle, information) = Self::nt_open_child(parent_raw, &temp_name,
+                FILE_READ_ATTRIBUTES | SYNCHRONIZE | DELETE | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY, 0, FILE_CREATE,
+                FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT);
+            // Keep every returned handle, including a failed/incomplete acquisition.
+            let acquired = if !handle.is_null() && handle as isize != -1 {
+                Some(self.retain(handle as usize, temp.clone(),
+                    result >= 0 && information == FILE_CREATED as usize)?)
+            } else { None };
+            if result < 0 {
+                self.acquisition_uncertain = false;
+                return Err(failure(format!("create publication temp directory status={result:#x}")));
+            }
+            let temp_index = acquired.ok_or_else(|| failure("native open succeeded without a handle"))?;
+            self.acquisition_uncertain = false;
+            if !self.held[temp_index].created {
+                return Err(failure("publication temp directory creation is not owned"));
+            }
+            let written = (|| -> Result<(), ArtifactError> {
+                for (relative, bytes) in entries {
+                    self.write_created(&temp.join(relative), bytes)?;
+                }
+                if unsafe { FlushFileBuffers(self.held[temp_index].raw as HANDLE) } == 0 {
+                    return Err(win_error("fsync publication temp directory"));
+                }
+                #[cfg(test)]
+                self.fire_publication_hook(super::publication_test_hook::Phase::EntriesWritten, &temp, &target);
+                Ok(())
+            })();
+            if let Err(error) = written {
+                // A failed rollback leaves close_failed set for reconciliation; report the cause.
+                let _ = self.discard_publication_temp(temp_index);
+                return Err(error);
+            }
+            while self.held.len() > temp_index + 1 {
+                let index = self.held.len() - 1;
+                if !self.held[index].relative.starts_with(&temp) {
+                    return Err(failure("publication entry escaped its temp directory"));
+                }
+                if let Err(error) = self.verify(index) {
+                    self.close_failed = true;
+                    return Err(error);
+                }
+                if unsafe { CloseHandle(self.held[index].raw as HANDLE) } == 0 {
+                    self.close_failed = true;
+                    return Err(win_error("close fsynced publication entry"));
+                }
+                self.held.pop();
+            }
+            self.verify(temp_index)?;
+            #[cfg(test)]
+            self.fire_publication_hook(super::publication_test_hook::Phase::BeforePublish, &temp, &target);
+            let wide: Vec<u16> = final_name.encode_wide().collect();
+            let name_bytes = wide.len().checked_mul(2).and_then(|value| u32::try_from(value).ok())
+                .ok_or_else(|| failure("publication directory name too long"))?;
+            let buffer_bytes = size_of::<FILE_RENAME_INFORMATION>().checked_add(name_bytes as usize)
+                .ok_or_else(|| failure("publication buffer too large"))?;
+            let buffer_length = u32::try_from(buffer_bytes).map_err(|_| failure("publication buffer too large"))?;
+            let mut buffer = vec![0u64; buffer_bytes.div_ceil(size_of::<u64>())];
+            let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFORMATION>();
+            self.intended.push(target.clone());
+            let mut status = IO_STATUS_BLOCK::default();
+            // Simple name + NULL RootDirectory: rename within the held parent without reopening
+            // it; ReplaceIfExists=false never replaces a concurrently created target.
+            let result = unsafe {
+                std::ptr::write(info, FILE_RENAME_INFORMATION {
+                    Anonymous: FILE_RENAME_INFORMATION_0 { ReplaceIfExists: false },
+                    RootDirectory: std::ptr::null_mut(),
+                    FileNameLength: name_bytes,
+                    FileName: [0],
+                });
+                std::ptr::copy_nonoverlapping(wide.as_ptr(),
+                    std::ptr::addr_of_mut!((*info).FileName).cast::<u16>(), wide.len());
+                NtSetInformationFile(self.held[temp_index].raw as HANDLE, &mut status, info.cast(),
+                    buffer_length, FileRenameInformation)
+            };
+            if result < 0 {
+                // Entries are already closed; the held temp directory is preserved (fail closed,
+                // no partial export directory) for reconciliation.
+                return Err(if result == STATUS_OBJECT_NAME_COLLISION {
+                    ArtifactError::Io(io::Error::new(io::ErrorKind::AlreadyExists,
+                        "export directory appeared during publication"))
+                } else {
+                    failure(format!("publish whole export directory status={result:#x}"))
+                });
+            }
+            self.held[temp_index].relative = target.clone();
+            self.verify(temp_index)?;
+            #[cfg(test)]
+            self.fire_publication_hook(super::publication_test_hook::Phase::AfterPublish, &temp, &target);
+            Ok(())
         }
 
         fn artifact_relative(layer: ArtifactLayer, id: Uuid) -> PathBuf {
@@ -1592,6 +1809,222 @@ pub fn write_file_atomic(root: &Path, target_path: &Path, bytes: &[u8], overwrit
 pub fn materialize_local_dir(root: &Path, entries: &[ArtifactWriteEntry], overwrite: bool)
     -> Result<Vec<String>, ArtifactError> {
     with_common_artifact_gate(root, || materialize_local_dir_inner(root, entries, overwrite))
+}
+
+/// LocalFile materialize of a whole export directory as ONE publication (Master Spec
+/// 2.3.10.10: atomic write temp + fsync + rename; traversal-safe). All entries are written
+/// into a sibling temp directory of `export_root` and appear only through one directory
+/// rename. On Windows the common gate is held on the PARENT of `export_root`
+/// (`common_artifact_gate_root`) for the whole operation. `export_root` must be absent or an
+/// empty directory (replaced); anything else fails closed with `AlreadyExists`.
+pub fn materialize_local_dir_published(export_root: &Path, entries: &[ArtifactWriteEntry])
+    -> Result<Vec<String>, ArtifactError> {
+    let invalid = || ArtifactError::InvalidRelPath { path: export_root.to_string_lossy().into_owned() };
+    if !export_root.is_absolute() {
+        return Err(invalid());
+    }
+    let final_name = match export_root.components().next_back() {
+        Some(Component::Normal(name)) => name.to_os_string(),
+        _ => return Err(invalid()),
+    };
+    let parent = export_root.parent().ok_or_else(invalid)?;
+    let mut prepared: Vec<(PathBuf, &[u8])> = Vec::with_capacity(entries.len());
+    let mut materialized_paths: Vec<String> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let rel = normalize_rel_path(&entry.rel_path);
+        if rel.trim().is_empty() || materialized_paths.contains(&rel) {
+            return Err(ArtifactError::InvalidRelPath { path: rel });
+        }
+        ensure_safe_rel_path(&rel)?;
+        if rel.contains(':') {
+            return Err(ArtifactError::PathTraversalBlocked { path: rel });
+        }
+        prepared.push((PathBuf::from(&rel), entry.bytes.as_slice()));
+        materialized_paths.push(rel);
+    }
+    fs::create_dir_all(parent)?;
+    publish_dir(parent, &final_name, &prepared)?;
+    materialized_paths.sort();
+    Ok(materialized_paths)
+}
+
+#[cfg(windows)]
+fn publish_dir(parent: &Path, final_name: &std::ffi::OsStr, entries: &[(PathBuf, &[u8])])
+    -> Result<(), ArtifactError> {
+    let mut flight = LegacyArtifactPhysicalFlight::acquire(parent)?;
+    let outcome = match flight.inventory.native.lock() {
+        Ok(mut native) => native.legacy_publish_dir(&flight.target_relative, final_name, entries),
+        Err(_) => Err(ArtifactError::PublicationCustody("legacy physical inventory poisoned".into())),
+    };
+    flight.finish(outcome)
+}
+
+#[cfg(not(windows))]
+fn publish_dir(parent: &Path, final_name: &std::ffi::OsStr, entries: &[(PathBuf, &[u8])])
+    -> Result<(), ArtifactError> {
+    let temp = parent.join(format!(".hsk_export_tmp_{}", Uuid::now_v7()));
+    fs::create_dir(&temp)?;
+    let outcome = (|| -> Result<(), ArtifactError> {
+        for (relative, bytes) in entries {
+            let path = temp.join(relative);
+            if let Some(dir) = path.parent() {
+                fs::create_dir_all(dir)?;
+            }
+            let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
+            file.write_all(bytes)?;
+            file.sync_all()?;
+        }
+        fs::File::open(&temp)?.sync_all()?;
+        // rename(2) replaces only an empty target directory; content fails closed.
+        fs::rename(&temp, parent.join(final_name))?;
+        Ok(())
+    })();
+    if outcome.is_err() {
+        let _ = fs::remove_dir_all(&temp);
+    }
+    outcome?;
+    if let Ok(dir) = fs::File::open(parent) {
+        let _ = dir.sync_all();
+    }
+    Ok(())
+}
+
+/// Test seam: observe whole-directory publication phases while the gate is held.
+#[cfg(all(test, windows))]
+pub(crate) mod publication_test_hook {
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum Phase {
+        EntriesWritten,
+        BeforePublish,
+        AfterPublish,
+    }
+
+    #[derive(Debug, Clone)]
+    pub(crate) struct Paths {
+        pub(crate) parent: PathBuf,
+        pub(crate) temp: PathBuf,
+        pub(crate) final_dir: PathBuf,
+    }
+
+    type Hook = Box<dyn FnMut(Phase, &Paths)>;
+
+    thread_local! {
+        static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    }
+
+    pub(crate) struct Installed;
+
+    impl Drop for Installed {
+        fn drop(&mut self) {
+            let _ = HOOK.try_with(|slot| slot.borrow_mut().take());
+        }
+    }
+
+    pub(crate) fn install(hook: impl FnMut(Phase, &Paths) + 'static) -> Installed {
+        HOOK.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
+        Installed
+    }
+
+    pub(super) fn fire(phase: Phase, paths: &Paths) {
+        HOOK.with(|slot| {
+            if let Some(hook) = slot.borrow_mut().as_mut() {
+                hook(phase, paths);
+            }
+        });
+    }
+}
+
+#[cfg(all(test, windows))]
+pub(crate) mod whole_directory_publication_tests {
+    use super::publication_test_hook::{self, Phase};
+    use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    pub(crate) type Observed = Rc<RefCell<Vec<(Phase, &'static str, Option<i32>)>>>;
+
+    fn os_code<T>(result: io::Result<T>) -> Option<i32> {
+        result.err().and_then(|error| error.raw_os_error())
+    }
+
+    fn outside_source(dir: &Path) -> PathBuf {
+        let path = dir.join(format!("outside-{}", Uuid::now_v7()));
+        fs::write(&path, b"outside").expect("outside source");
+        path
+    }
+
+    /// Writer without custody (new handles, no gate) acting at every publication phase.
+    pub(crate) fn outside_writer(observed: &Observed, outside_dir: PathBuf) -> publication_test_hook::Installed {
+        let sink = Rc::clone(observed);
+        publication_test_hook::install(move |phase, paths| {
+            let record = |row: &'static str, code: Option<i32>| sink.borrow_mut().push((phase, row, code));
+            let dir = if phase == Phase::AfterPublish { &paths.final_dir } else { &paths.temp };
+            record("rename_file_into_export_dir",
+                os_code(fs::rename(outside_source(&outside_dir), dir.join("outside.json"))));
+            record("replace_existing_export_file",
+                os_code(fs::rename(outside_source(&outside_dir), dir.join("jobs.json"))));
+            record("rename_export_dir",
+                os_code(fs::rename(dir, outside_dir.join(format!("stolen-{}", Uuid::now_v7())))));
+            record("rename_file_into_parent",
+                os_code(fs::rename(outside_source(&outside_dir), paths.parent.join("outside.json"))));
+            if phase == Phase::EntriesWritten {
+                record("open_held_entry_for_write",
+                    os_code(fs::OpenOptions::new().write(true).open(dir.join("jobs.json"))));
+            }
+        })
+    }
+
+    pub(crate) fn assert_outside_writer_refused(observed: &Observed) {
+        let observed = observed.borrow();
+        for phase in [Phase::EntriesWritten, Phase::BeforePublish, Phase::AfterPublish] {
+            assert!(observed.iter().any(|(seen, _, _)| *seen == phase), "publication phase {phase:?} not reached");
+        }
+        for (phase, row, code) in observed.iter() {
+            assert_eq!(*code, Some(32), "outside {row} during {phase:?} must be refused with ERROR_SHARING_VIOLATION");
+        }
+    }
+
+    #[test]
+    fn whole_directory_materialize_refuses_outside_writers_while_gated() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let outside_dir = base.path().join("outside");
+        fs::create_dir_all(&outside_dir).expect("outside dir");
+        let exports = base.path().join("exports");
+        let export_root = exports.join("bundle");
+        let observed: Observed = Rc::default();
+        let hook = outside_writer(&observed, outside_dir);
+        let entries = vec![
+            ArtifactWriteEntry { rel_path: "jobs.json".into(), bytes: b"[]".to_vec() },
+            ArtifactWriteEntry { rel_path: "trace.jsonl".into(), bytes: b"{}\n".to_vec() },
+        ];
+        let paths = materialize_local_dir_published(&export_root, &entries).expect("whole-directory publication");
+        drop(hook);
+        assert_eq!(paths, vec!["jobs.json".to_string(), "trace.jsonl".to_string()]);
+        assert_eq!(fs::read(export_root.join("jobs.json")).expect("published entry"), b"[]");
+        assert!(!export_root.join("outside.json").exists());
+        let parent_listing: Vec<_> = fs::read_dir(&exports).expect("exports").map(|entry| entry.expect("entry").file_name()).collect();
+        assert_eq!(parent_listing, vec![std::ffi::OsString::from("bundle")], "no temp dir or outside file in the parent");
+        assert_outside_writer_refused(&observed);
+    }
+
+    #[test]
+    fn whole_directory_materialize_refuses_non_empty_export_dir() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let export_root = base.path().join("bundle");
+        fs::create_dir_all(&export_root).expect("export dir");
+        fs::write(export_root.join("old.json"), b"old").expect("old content");
+        let entries = vec![ArtifactWriteEntry { rel_path: "jobs.json".into(), bytes: b"[]".to_vec() }];
+        let error = materialize_local_dir_published(&export_root, &entries).expect_err("non-empty target refused");
+        assert!(matches!(&error, ArtifactError::Io(inner) if inner.kind() == io::ErrorKind::AlreadyExists), "{error:?}");
+        assert_eq!(fs::read(export_root.join("old.json")).expect("old content intact"), b"old");
+        // The failed flight keeps its gate on the parent until the next acquisition recovers it
+        // (preserve-all release), so only the refused export directory itself is listed here.
+        let listing: Vec<_> = fs::read_dir(&export_root).expect("export dir").map(|entry| entry.expect("entry").file_name()).collect();
+        assert_eq!(listing, vec![std::ffi::OsString::from("old.json")], "refused export directory untouched");
+    }
 }
 
 #[cfg(windows)]
