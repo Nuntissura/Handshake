@@ -12,6 +12,12 @@
 //! execute only on the pinned executable. The readiness path comes from `NO_COLOR` (the only
 //! explicit environment name the bridge forwards) and must lie inside the launch's ReadWrite
 //! working-directory bind. Dependency-free; built only with the `test-utils` feature.
+//!
+//! `review` mode is the official-CLI fixture for the AC9 genuine role runtime (CG-27): the test
+//! runner's `HANDSHAKE_OFFICIAL_CLI_CONFIG_PATH` names a `claude_code` config whose
+//! `args_template` is `["review", "--model", "{model}", "{prompt}"]` and whose `output_format`
+//! is `raw_text`. It prints one fixed review line naming the model and the prompt length and
+//! exits 0; it reads no credential and makes no network call.
 
 use std::io::Write;
 use std::path::Path;
@@ -21,8 +27,9 @@ fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("child") => child(),
         Some("grandchild") => grandchild(),
+        Some("review") => review(),
         _ => {
-            eprintln!("usage: cli-bridge-tree-fixture child|grandchild");
+            eprintln!("usage: cli-bridge-tree-fixture child|grandchild|review --model <model> <prompt>");
             std::process::exit(2);
         }
     }
@@ -61,4 +68,20 @@ fn grandchild() {
     std::fs::write(&ready_path, std::process::id().to_string())
         .expect("record pipe-holding grandchild pid");
     std::thread::sleep(Duration::from_secs(60));
+}
+
+fn review() {
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    let (model, prompt) = match args.as_slice() {
+        [flag, model, prompt] if flag == "--model" => (model.as_str(), prompt.as_str()),
+        _ => {
+            eprintln!("review mode expects --model <model> <prompt>");
+            std::process::exit(2);
+        }
+    };
+    println!(
+        "Fixture review by {model}: inspected a {} byte persisted artifact prompt; no independent finding is asserted by this fixture.",
+        prompt.len()
+    );
+    std::io::stdout().flush().expect("flush review stdout");
 }

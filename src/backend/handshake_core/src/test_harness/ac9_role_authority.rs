@@ -71,7 +71,9 @@ impl Ac9RoleAuthorityRuntime {
         let scope = store.access().exact_read_scope().cloned()
             .ok_or_else(|| prerequisite("authenticated exact workspace scope is absent"))?;
         let storage = store.surreal_storage().clone();
-        let recorder_path = storage.config().path().with_extension(format!(
+        // The process temp root keeps the DuckDB path under MAX_PATH: DuckDB opens it without a
+        // long-path prefix, and the store directory name alone is 100+ characters.
+        let recorder_path = std::env::temp_dir().join(format!(
             "ac9-role-{}.duckdb", uuid::Uuid::now_v7()
         ));
         let recorder: Arc<dyn FlightRecorder> = Arc::new(
