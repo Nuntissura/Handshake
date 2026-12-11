@@ -561,8 +561,10 @@ fn pt003_strict_function_text() -> String {
 async fn pt003_patched_strict_probe() {
     let production = pt003_strict_function_text();
     let conjunct = "record::exists($row.setup_receipt) AND ";
-    assert_eq!(production.matches(conjunct).count(), 1, "pt003 conjunct occurrence count");
-    let patched = production.replacen(conjunct, "", 1);
+    // Fix A (conjunct removed) is production since e46d017c (revision 172 staging); the
+    // observer now runs the production text itself and pins that the conjunct stays removed.
+    assert_eq!(production.matches(conjunct).count(), 0, "pt003 fix A conjunct is absent from production");
+    let patched = production.clone();
     let (outcome, report) = pt003_probe_run(false, Some(patched.clone())).await;
     let report = format!(
         "PT003-O4 patched strict probe (conjunct removed; production text {} bytes, patched {} bytes)\n{report}",
@@ -738,8 +740,10 @@ async fn pt003_surrogate_set(
 async fn pt003_scalar_depth_probe() {
     let production = pt003_strict_function_text();
     let conjunct = "record::exists($row.setup_receipt) AND ";
-    assert_eq!(production.matches(conjunct).count(), 1, "pt003 conjunct occurrence count");
-    let patched = production.replacen(conjunct, "", 1);
+    // Fix A (conjunct removed) is production since e46d017c (revision 172 staging); the
+    // observer now runs the production text itself and pins that the conjunct stays removed.
+    assert_eq!(production.matches(conjunct).count(), 0, "pt003 fix A conjunct is absent from production");
+    let patched = production.clone();
     let terms = pt003_workspace_read_where();
     let flat_where = terms.join(" AND ");
     let grouped_where = pt003_regrouped_where(20);
