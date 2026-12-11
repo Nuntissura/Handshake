@@ -3319,10 +3319,14 @@ impl OperatorChatLaunchService {
                 }, self.launch_for_scope(selection, Some(request_scope), invocation_authority),
             )).await;
         }
+        // DX-172-OPCHAT-CAPTURE-PURPOSE-01: a Delegation-branch launch has no issued delegated
+        // child record-user yet (Master Spec 2.3.13.12.6), and running it without a record-user
+        // would execute protected flows as root (2.3.13.12.4). It therefore fails closed with
+        // the constant denial before any factory call or spawn.
         bootstrap.surreal.authorize_validator_delegation_parent(
             &bootstrap.capability_registry, authentication, request_scope,
         ).await.map_err(|_| denied())?;
-        self.launch_for_scope(selection, Some(request_scope), None).await
+        Err(denied())
     }
 
     #[cfg(feature = "runtime-full")]
@@ -3956,10 +3960,15 @@ impl OperatorChatLaunchService {
         // makes a completed activity block durable before the next stream poll,
         // so coordinator cancellation preserves that prefix and blocks only
         // genuinely late output.
-        let replay = store
-            .replay_run(run_id)
-            .await
-            .map_err(OperatorChatError::from)?;
+        // The replay is the first read of the guarded-message capture operation, so it runs
+        // under that operation's coordination purpose (WP012-P2-AUTH-R2-007) within the
+        // launch's own original authority; the DB admits only run/lane/message reads for it.
+        let replay = crate::storage::surreal::with_model_lane_operation(
+            crate::storage::surreal::ContextCoordinationPurpose::GuardedMessage,
+            store.replay_run(run_id),
+        )
+        .await
+        .map_err(OperatorChatError::from)?;
         let run = replay.run;
         let Some(lane) = replay.lanes.into_iter().next() else {
             return Err(OperatorChatError::Invalid(format!(

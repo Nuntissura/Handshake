@@ -4,7 +4,7 @@
 //! Proves: the picker-enumeration route serves local + cloud rows (MT-015 cloud
 //! degrade), the launch route resolves through the sanctioned launch service and
 //! FAILS CLOSED at the route when the coordinator has no ModelLaneStore, and the
-//! selection route records ok.
+//! unscoped legacy selection route denies (the scoped router records the audit).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -472,8 +472,15 @@ async fn operator_chat_launch_api_requires_registered_active_governed_owner() {
     server.abort();
 }
 
+/// DX-172-LEGACY-SELECTION-ROUTE-01: the unscoped legacy router has no server-owned scope, so
+/// its selection route denies with the constant 403 resource_scope_unavailable and records no
+/// audit (Master Spec 02-system-architecture.md 2.3.13.12.2 missing scope fails closed;
+/// 2.3.13.12.3 #2 client identifiers are selectors, never authority). The body is fully
+/// deserializable (it carries run_id), so the denial comes from the handler, not the extractor.
+/// The positive "recorded" proof is on the scoped product router
+/// (model_lane_launch_surreal_tests::operator_chat_scoped_selection_route_records_durable_audit).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn operator_chat_selection_route_records_ok() {
+async fn operator_chat_legacy_selection_route_denies_without_scope() {
     let recorder = Arc::new(RecordingRecorder::default());
     let state = OperatorChatState::production()
         .with_catalog(ModelCatalog::empty())
@@ -483,6 +490,7 @@ async fn operator_chat_selection_route_records_ok() {
     let resp = reqwest::Client::new()
         .post(format!("{base}/operator-chat/selection"))
         .json(&serde_json::json!({
+            "run_id": "run-legacy-selection",
             "selected_model_id": "claude-sonnet-4",
             "lane_kind": "cli",
             "model_id": "claude-sonnet-4",
@@ -494,16 +502,12 @@ async fn operator_chat_selection_route_records_ok() {
         .send()
         .await
         .expect("selection request");
-    assert_eq!(resp.status().as_u16(), 200);
+    assert_eq!(resp.status().as_u16(), 403);
     let body: serde_json::Value = resp.json().await.expect("selection json");
-    assert_eq!(body["status"], "recorded");
-    let events = recorder.events();
-    assert_eq!(events.len(), 1, "selection route emits one audit event");
-    let payload = &events[0].payload;
-    assert_eq!(payload["fr_event"], "FR-EVT-MODEL-SELECTION-RECORDED");
-    assert_eq!(payload["selection_context"]["lane_kind"], "cli");
-    assert_eq!(payload["selection_context"]["model_id"], "claude-sonnet-4");
-    assert_eq!(payload["selection_context"]["cli_provider"], "claude_code");
-    assert_eq!(payload["selection_context"]["working_dir"], "D:/work/repo");
+    assert_eq!(body["error"], "resource_scope_unavailable");
+    assert!(
+        recorder.events().is_empty(),
+        "a denied legacy selection records no audit event"
+    );
     server.abort();
 }

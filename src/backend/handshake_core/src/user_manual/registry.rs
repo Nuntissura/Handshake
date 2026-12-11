@@ -1391,9 +1391,9 @@ const SURFACES: &[SurfaceDescriptor] = &[
         SurfaceGroup::OperatorChat,
         "POST",
         "/operator-chat/selection",
-        "Record an operator chat model selection decision through the model catalog audit path.",
-        "JSON selection decision with selected_model_id and optional lane/model/provider context.",
-        "JSON {status: recorded, selected_model_id} or selection_audit_failed envelope."
+        "Record an operator chat model selection decision as a durable, Locus-bound selection audit on the scoped product router; the unscoped legacy router denies with 403 resource_scope_unavailable.",
+        "JSON selection decision with run_id, selected_model_id and optional lane/model/provider context.",
+        "JSON {status: recorded, selected_model_id, event_ledger_event_id}; 409 selection_locus_incomplete; 500 selection_audit_failed."
     ),
     surface!(
         "operator_chat.launch",

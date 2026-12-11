@@ -1293,3 +1293,121 @@ async fn ac9_canonical_gate_resolver_rejects_unresolved_and_cross_run_event_ids(
         }
     })).await;
 }
+
+// DX-172-OPCHAT-CAPTURE-PURPOSE-01: an operator-chat launch without an engine profile takes the
+// Delegation branch of launch_authenticated_scoped. It has no issued delegated child record-user
+// (Master Spec 2.3.13.12.6) and must never run as root (2.3.13.12.4), so it fails closed with the
+// constant denial before any factory call, spawn, or durable write.
+
+fn delegation_cli_selection(label: &str) -> crate::swarm_orchestration::operator_chat::OperatorChatSelection {
+    crate::swarm_orchestration::operator_chat::OperatorChatSelection {
+        engine_profile: None,
+        engine_profile_session: None,
+        lane_kind: crate::swarm_orchestration::operator_chat::OperatorChatLaneKind::Cli,
+        model_id: "claude-sonnet-4".into(),
+        cloud_provider: None,
+        cli_provider: Some("claude_code".into()),
+        working_dir: std::env::temp_dir().to_string_lossy().into_owned(),
+        worktree_id: Some(format!("wt-delegation-{label}")),
+        prompt: "Delegation-branch launch must not spawn".into(),
+        owner_session: format!("delegation-owner-{label}"),
+        parent_session_id: format!("delegation-parent-{label}"),
+        work_packet_id: Some("WP-KERNEL-012".into()),
+        micro_task_id: Some("MT-172".into()),
+    }
+}
+
+/// Every model-lane authority row and every kernel EventLedger row in the isolated store.
+async fn delegation_witness_rows(storage: &crate::storage::surreal::SurrealStorage) -> Vec<i64> {
+    let mut counts = storage.test_admin_query(
+        "RETURN [array::len(SELECT VALUE id FROM model_lane_authority), array::len(SELECT VALUE id FROM kernel_event_ledger)];".into(),
+    ).await.expect("count Delegation witness rows");
+    counts.take::<Vec<i64>>(0).expect("typed witness counts")
+}
+
+/// Runs one Delegation-branch launch and returns its result and the factory create count.
+async fn delegation_launch(
+    harness: &Ac9Harness,
+    credentials: crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
+    label: &str,
+) -> (Result<crate::swarm_orchestration::operator_chat::OperatorChatLaunched, crate::swarm_orchestration::operator_chat::OperatorChatError>, usize) {
+    let (ledger, _drain) = super::ledger_pair();
+    let recorder = Arc::new(
+        crate::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+            .expect("actual in-memory Flight Recorder"),
+    );
+    let (service, factory) = super::ac9_policy_surreal_tests::in_process_service(
+        harness.store().clone(), ledger, recorder,
+    );
+    let exact = ExactResourceScopeAttribution::try_from_resource_scope(harness.scope())
+        .expect("complete authenticated workspace scope");
+    let result = service.launch_authenticated_scoped(
+        &delegation_cli_selection(label), &exact, harness.bootstrap(), credentials, None,
+    ).await;
+    (result, factory.create_calls.load(std::sync::atomic::Ordering::SeqCst))
+}
+
+fn assert_constant_launch_denial(
+    result: &Result<crate::swarm_orchestration::operator_chat::OperatorChatLaunched, crate::swarm_orchestration::operator_chat::OperatorChatError>,
+) {
+    match result {
+        Err(crate::swarm_orchestration::operator_chat::OperatorChatError::Invalid(message)) =>
+            assert_eq!(message, "authenticated scoped launch authority unavailable"),
+        Err(other) => panic!("Delegation-branch launch must return the constant denial, got: {other}"),
+        Ok(_) => panic!("Delegation-branch launch must fail closed before spawn"),
+    }
+}
+
+/// Positive authority control: the parent's genuine credentials authenticate as the delegation
+/// parent, and the launch still fails closed before spawn with zero factory calls and no writes.
+#[tokio::test(flavor = "multi_thread")]
+async fn delegation_branch_launch_with_valid_parent_authority_fails_closed_before_spawn() {
+    let mut harness = Ac9Harness::create("delegation-valid-parent", artifact_workspace("delegation-valid-parent")).await;
+    harness.run_with_cleanup(|harness| Box::pin(async move {
+        harness.authenticate_workspace().await;
+        let authorization = harness.authorization_request();
+        let credentials = crate::storage::surreal::resource_authority::RoleAuthorityAuthInput::new(
+            authorization.session_token.clone(),
+            authorization.channel_binding_hash.clone().expect("live channel binding"),
+        );
+        let exact = ExactResourceScopeAttribution::try_from_resource_scope(harness.scope())
+            .expect("complete authenticated workspace scope");
+        harness.bootstrap().surreal.authorize_validator_delegation_parent(
+            &harness.bootstrap().capability_registry, credentials.clone(), &exact,
+        ).await.expect("the genuine parent credentials authenticate as the delegation parent");
+        // The launch's preconditions before the branch also hold, so the denial below can only
+        // come from the Delegation branch itself.
+        assert_eq!(harness.store().access().exact_read_scope(), Some(&exact));
+        harness.store().access().authorize_exact_request(&exact)
+            .expect("the store admits the exact request scope");
+        let storage = harness.canonical_storage();
+        let before = delegation_witness_rows(&storage).await;
+        let (result, create_calls) = delegation_launch(harness, credentials, "valid-parent").await;
+        assert_constant_launch_denial(&result);
+        assert_eq!(create_calls, 0, "no factory create before the Delegation-branch denial");
+        assert_eq!(delegation_witness_rows(&storage).await, before,
+            "a denied Delegation-branch launch writes no model-lane authority or EventLedger row");
+    })).await;
+}
+
+/// Negative: a forged channel binding fails the delegation-parent authentication with the same
+/// constant denial, zero factory calls and no writes.
+#[tokio::test(flavor = "multi_thread")]
+async fn delegation_branch_launch_with_forged_parent_authority_is_denied_without_spawn() {
+    let mut harness = Ac9Harness::create("delegation-forged-parent", artifact_workspace("delegation-forged-parent")).await;
+    harness.run_with_cleanup(|harness| Box::pin(async move {
+        harness.authenticate_workspace().await;
+        let authorization = harness.authorization_request();
+        let forged = crate::storage::surreal::resource_authority::RoleAuthorityAuthInput::new(
+            authorization.session_token.clone(),
+            hex::encode(Sha256::digest(uuid::Uuid::now_v7().as_bytes())),
+        );
+        let storage = harness.canonical_storage();
+        let before = delegation_witness_rows(&storage).await;
+        let (result, create_calls) = delegation_launch(harness, forged, "forged-parent").await;
+        assert_constant_launch_denial(&result);
+        assert_eq!(create_calls, 0, "no factory create for a forged delegation parent");
+        assert_eq!(delegation_witness_rows(&storage).await, before,
+            "a denied Delegation-branch launch writes no model-lane authority or EventLedger row");
+    })).await;
+}

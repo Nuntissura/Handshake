@@ -4578,8 +4578,11 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  An unconfigured cloud or CLI provider degrades to \
                  `unavailable`, never a mock. \
                  2. For non-profile rows, selecting a model records an auditable selection decision \
-                 (`ModelCatalog::record_selection_decision_with_context` -> \
-                 `FR-EVT-MODEL-SELECTION-RECORDED`) with typed `selection_context` fields for \
+                 (`POST /operator-chat/selection` with the run's `run_id` on the scoped product router \
+                 -> a durable, Locus-bound selection audit with its EventLedger receipt, returning \
+                 `{status: recorded, selected_model_id, event_ledger_event_id}`; a run without its \
+                 Locus returns `409 selection_locus_incomplete`; the unscoped legacy router denies \
+                 with `403 resource_scope_unavailable`) with typed `selection_context` fields for \
                  `lane_kind`, `model_id`, `cloud_provider`, `cli_provider`, and the selected \
                  working directory when available, \
                  distinct from launch (spec 4.3.9.4.4). \
@@ -4701,9 +4704,9 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  `400 invalid_owner_session` with a stable code; coordinator failures return \
                  `500 launch_failed_closed`; ModelLane and recorder failures return \
                  `500 model_lane_error` and `500 recorder_error`. A selection audit can fail \
-                 independently with `500 selection_audit_failed` when \
-                 `ModelCatalog::record_selection_decision_with_context` or its Flight Recorder \
-                 write fails; keep the selection unchanged, restore the catalog/recorder path, \
+                 independently with `500 selection_audit_failed` when the run replay or the \
+                 durable selection audit write fails; keep the selection unchanged, restore the \
+                 run's ModelLane store path, \
                  and retry `POST /operator-chat/selection` before launch so selection evidence is \
                  never silently skipped. The official-CLI lane selects a provider-specific \
                  `CliBridgeConfig` from `cli_provider` and fails closed with `ProviderNotConfigured` \
@@ -7182,7 +7185,7 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
                 .into(),
             "500 launch_failed_closed / model_lane_error / recorder_error (fail-closed authority path)"
                 .into(),
-            "500 selection_audit_failed (model catalog selection receipt failed)".into(),
+            "500 selection_audit_failed (durable selection audit write failed)".into(),
         ],
         SurfaceGroup::ModelLaneCloudConsent => vec![
             "400 bad_request (invalid run-scoped authority or mismatched identity fields)".into(),

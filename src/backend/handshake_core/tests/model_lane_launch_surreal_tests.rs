@@ -2776,3 +2776,150 @@ fn dexterity_load_spec_for_request(request: &SpawnRequest) -> LoadSpec {
         external_engine_import: None,
     }
 }
+
+// ---------------------------------------------------------------------------
+// DX-172-LEGACY-SELECTION-ROUTE-01: positive selection audit on the scoped router
+// ---------------------------------------------------------------------------
+
+/// The positive "recorded" proof moved from the legacy route test
+/// (operator_chat_route_tests::operator_chat_legacy_selection_route_denies_without_scope): on the
+/// scoped product router a selection for the owner's own Locus-bound run returns 200 recorded with
+/// its EventLedger receipt, and the durable selection audit reads back under the same exact scope
+/// with the typed selection_context. A run the scope does not hold returns the constant
+/// selection_audit_failed and writes no audit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_scoped_selection_route_records_durable_audit() {
+    use handshake_core::api::{account_scope::ProductLocalResourceScope, operator_chat};
+    use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use handshake_core::swarm_orchestration::operator_chat::OperatorChatLaunchService;
+
+    let (harness, auth) = authenticated_launch_harness("scoped-selection").await;
+    let read = auth.read_on(&harness.storage, &harness.exact).await;
+    let (ledger, _drain) = LedgerBatcher::manual_for_tests(
+        LedgerBatcherConfig {
+            capacity: 256,
+            ..LedgerBatcherConfig::default()
+        },
+        Arc::new(NoopOverflowSink),
+    )
+    .expect("manual process ledger");
+    let coordinator = Arc::new(SwarmCoordinator::new_with_model_lane_store(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_lease_ttl(Duration::from_secs(3600)),
+        Arc::new(DexterityLaunchProofFactory {
+            ledger: ledger.clone(),
+            loads: Arc::new(AtomicUsize::new(0)),
+            unloads: Arc::new(AtomicUsize::new(0)),
+        }),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+        harness.store.clone(),
+    ));
+
+    // The owner's own Locus-bound run, launched under its Workspace Create authority.
+    let idx = 0usize;
+    let normalized = DexterityLaunchAdapterRegistry::standard()
+        .normalize(launch_request(
+            DexterityLaunchAdapterKind::LocalModelRuntime,
+            idx,
+            ModelLaneStatus::Ready,
+        ))
+        .expect("local launch normalizes");
+    let spawn = spawn_request_for_adapter(
+        DexterityLaunchAdapterKind::LocalModelRuntime,
+        idx,
+        spawn_contract_from_normalized(&normalized),
+    );
+    let run_id = normalized.run_id.clone();
+    auth.create
+        .run_with_configured_registry(auth.capabilities.clone(), async {
+            Ok(coordinator.spawn_session(spawn).await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect("launch the owner's Locus-bound run");
+
+    let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+    let service = Arc::new(OperatorChatLaunchService::new(
+        coordinator.clone(),
+        None::<Arc<handshake_core::model_runtime::ModelCatalog>>,
+        recorder.clone(),
+    ));
+    let router = operator_chat::scoped_routes(
+        operator_chat::OperatorChatState::production()
+            .with_account_bootstrap(auth.bootstrap.clone())
+            .with_launch_service(service.clone())
+            .with_recorder(recorder.clone()),
+    )
+    .layer(axum::Extension(
+        ProductLocalResourceScope::from_exact(harness.exact.clone())
+            .expect("mount the exact owner context"),
+    ))
+    .layer(axum::Extension(harness.lifecycle.clone()));
+
+    let recorded = cancellation_proof_post(
+        &router,
+        &auth.account,
+        "/operator-chat/selection",
+        json!({
+            "run_id": run_id,
+            "selected_model_id": "model-mt172-scoped-selection",
+            "lane_kind": "local",
+            "model_id": "model-mt172-scoped-selection",
+            "working_dir": "D:/work/repo",
+            "reason": "operator picked the local lane",
+        }),
+        axum::http::StatusCode::OK,
+    )
+    .await;
+    assert_eq!(recorded["status"], "recorded");
+    assert_eq!(recorded["selected_model_id"], "model-mt172-scoped-selection");
+    let event_id = recorded["event_ledger_event_id"]
+        .as_str()
+        .expect("selection receipt id")
+        .to_owned();
+    assert!(!event_id.is_empty(), "the audit carries its EventLedger receipt");
+    let audits = read
+        .run(harness.exact_reader().selection_audits_for_run(&run_id))
+        .await
+        .expect("read the durable selection audit under the same scope");
+    assert_eq!(audits.len(), 1, "one durable selection audit for the run");
+    assert_eq!(audits[0].event_ledger_event_id, event_id);
+    assert_eq!(audits[0].selected_model_id, "model-mt172-scoped-selection");
+    assert_eq!(audits[0].selection_context["lane_kind"], "local");
+    assert_eq!(audits[0].selection_context["model_id"], "model-mt172-scoped-selection");
+    assert_eq!(audits[0].selection_context["working_dir"], "D:/work/repo");
+    assert_eq!(harness.ledger_event_scope(&event_id).await, expected_scope_values(&harness.exact));
+
+    // A run the exact scope does not hold: constant failure, no audit written.
+    let unknown = cancellation_proof_post(
+        &router,
+        &auth.account,
+        "/operator-chat/selection",
+        json!({
+            "run_id": "run-mt172-not-in-scope",
+            "selected_model_id": "model-mt172-scoped-selection",
+        }),
+        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+    )
+    .await;
+    assert_eq!(unknown, json!({"error": "selection_audit_failed"}));
+    assert_eq!(
+        read.run(harness.exact_reader().selection_audits_for_run(&run_id))
+            .await
+            .expect("reread selection audits")
+            .len(),
+        1,
+        "a refused selection writes no audit"
+    );
+
+    coordinator
+        .drain_all()
+        .await
+        .expect("drain the scoped selection proof");
+    drop(router);
+    drop(service);
+    drop(coordinator);
+    drop(read);
+    drop(auth);
+    harness.cleanup().await;
+}
