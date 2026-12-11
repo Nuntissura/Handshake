@@ -4677,5 +4677,38 @@
       }
     },
     "completed_utc": "2026-12-05T06:17:51.864464+00:00"
+  },
+  "r171_assess01_20261211": {
+    "record_type": "read_only_assessment",
+    "recorded_at": "2026-12-11",
+    "product_head": "7078822e (tree 80a23bd1)",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-171/assess-01/report.json",
+    "sha256": "59fa8331bd944516f9ad12ca285d1172e020f09467cf4083786026ad5ed3a78b",
+    "proof_basis": "Assessor read contract and git only; no cargo/tests run. Host lead re-hashed the report. Findings are the assessor's, not a validator verdict.",
+    "findings": {
+      "lifecycle": "blocked_on text is stale (Round42 on f776f494, 2026-10-12, 394 commits behind); implementation_record.proof NOT_RUN and compile_blockers stale.",
+      "paths_85": {
+        "unchanged_since_record": 64,
+        "changed_since_record": 19,
+        "missing": 2,
+        "unknown": 0
+      },
+      "missing": [
+        "atelier/contact_sheet.rs -> handshake_contact_sheet crate (b5273d82, recorded)",
+        "atelier/prompt_feedback/engine.rs -> handshake_prompt_feedback crate (12b6c4a1, NOT recorded in MT-171)"
+      ],
+      "changed_paths_protection_review": "NOT_INSPECTED",
+      "compile_check": "Byte-identical to WP012-P1-MT-172-COMPILE; one run on the final head can serve both if evidence names both check ids and MT-171 carries its own path/blob table at that head.",
+      "tests": "20 owned integration binaries never run in union-04; 2 owned lib failures in union-04 (collection_batch_rolls_back_and_reopens_idempotently, facial_ingest_analysis_hash_is_actor_stable_and_receipt_is_actor_specific), both ABSENT_ON_MAIN."
+    },
+    "remaining_contract_obligations": [
+      "AC1 at final head: review 19 changed paths, record prompt_feedback crate move, refresh path/blob table",
+      "AC2: owner/proof-requirement records for 33 source contracts (11 lack consumed-check entries), explicit Phase08 entries",
+      "compile on final head",
+      "user manual update + version bump with evidence incl. HBR-INT-009 posture",
+      "resource/privacy evidence",
+      "independent review and WP Validator verdict"
+    ],
+    "host_lead_action": "MT-171's 20 owned integration binaries added to MT-172 batch-01 final build and union-05 (measure and triage only, no MT-171 fixes in batch 1)."
   }
 }
