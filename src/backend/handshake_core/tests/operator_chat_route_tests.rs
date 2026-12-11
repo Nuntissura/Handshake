@@ -345,7 +345,13 @@ async fn operator_chat_launch_route_fails_closed_without_model_lane_store() {
         ModelCatalog::empty(),
         Arc::new(RecordingRecorder::default()),
     ));
+    // The launch route admits only a selection the backend inventory reports as
+    // launchable (validate_launch_request_against_inventory runs before the
+    // ModelLaneStore-backed launch). Offer the requested claude_code CLI row as
+    // logged_in + launchable so the request reaches the store-less fail-closed path.
     let state = OperatorChatState::production()
+        .with_cli_bridge_auth_probe(Arc::new(LoggedInCliProbe))
+        .with_cli_bridge_launchable_providers(["claude_code".to_string()])
         .with_launch_service(service)
         .with_session_registry(governed_registry().await);
     let (base, server) = start_server(state).await;
@@ -421,7 +427,12 @@ async fn operator_chat_launch_api_requires_registered_active_governed_owner() {
         ModelCatalog::empty(),
         Arc::new(RecordingRecorder::default()),
     ));
+    // Owner-lineage validation follows inventory validation in the launch route;
+    // offer the requested claude_code CLI row as logged_in + launchable so each
+    // invalid owner is judged by resolve_operator_chat_lineage, not by inventory.
     let state = OperatorChatState::production()
+        .with_cli_bridge_auth_probe(Arc::new(LoggedInCliProbe))
+        .with_cli_bridge_launchable_providers(["claude_code".to_string()])
         .with_launch_service(service)
         .with_session_registry(governed_registry().await);
     let (base, server) = start_server(state).await;

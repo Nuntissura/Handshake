@@ -40,7 +40,7 @@ use handshake_core::swarm_orchestration::operator_chat::{
     OPERATOR_CHAT_CLI_ADAPTER,
 };
 use handshake_core::swarm_orchestration::resource_scope::{
-    ExactResourceScopeAttribution, ResourceAccessLifecycleRegistry,
+    ExactResourceScopeAttribution,
 };
 use handshake_core::swarm_orchestration::{
     CloudLaneFactoryConfig, LiveSession, ModelSessionFactory, ProductionModelSessionFactory,
@@ -631,23 +631,81 @@ fn codex_stream_lines() -> Vec<String> {
     ]
 }
 
+// The composed production schema, a provisioned Owner session and a created
+// Workspace supply the complete server-owned scope that ModelLane writes and
+// cloud/official-CLI dispatch require; the shared `bootstrap_schema` alone never
+// installs `model_lane_authority` (storage/surreal.rs bootstrap_production_schemas).
+// Same feature gate as the other composed-schema proof in this file; the binary
+// already needs surreal-test-support through process_ledger_surreal_support.
+#[cfg(all(feature = "runtime-full", feature = "surreal-test-support"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_launch_drives_runtime_and_captures_one_message_per_completed_block() {
+    use handshake_core::capabilities::CapabilityRegistry;
+    use handshake_core::storage::surreal::resource_authority::{
+        AuthorizationRequest, ResourceAction, ResourceKind,
+    };
+    use handshake_core::storage::surreal::{SurrealDatabase, SurrealProcessLedgerStore};
+    use handshake_core::storage::tests::embedded_test_backend;
+    use handshake_core::swarm_orchestration::resource_scope::{
+        AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId,
+        ResourceScope, WorkspaceScopeRef,
+    };
+    use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation;
+    use sha2::{Digest, Sha256};
+
     let recorder = Arc::new(CapturingRecorder::default());
-    let process_ledger =
-        ProcessLedgerSurrealHarness::open_with_scope(operator_chat_process_scope()).await;
-    let storage = process_ledger.storage();
-    let scope = process_ledger.model_resource_scope();
+    let backend = embedded_test_backend()
+        .await
+        .expect("open the composed SurrealDB schema");
+    let storage = backend.storage.clone();
+    let account = account_session_support::AccountFixture::install(&storage).await;
+    let database = SurrealDatabase::new(storage.clone());
+    let state = Arc::new(user_manual_support::app_state_for(&database).await);
+    let workspace_id = account.create_workspace(&state).await;
+    let scope = ResourceScope::new(
+        OwnerAccountId::from_uuid(Uuid::parse_str(&account.account_id).expect("owner UUID")),
+        ActorPrincipalId::from_uuid(Uuid::parse_str(&account.principal_id).expect("actor UUID")),
+    )
+    .with_session(AuthenticatedSessionRef::from_uuid(
+        Uuid::parse_str(&account.session_id).expect("session UUID"),
+    ))
+    .with_access_space(AccessSpaceRef::from_uuid(
+        Uuid::parse_str(&account.access_space_id).expect("access space UUID"),
+    ))
+    .with_workspace(WorkspaceScopeRef::new(workspace_id.clone()).expect("created workspace"));
     let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope)
         .expect("capture proof supplies all five scope dimensions");
-    let lifecycle = ResourceAccessLifecycleRegistry::new();
+    let lifecycle = storage.resource_access_lifecycle();
     lifecycle
-        .register_active(exact)
+        .register_active(exact.clone())
         .expect("activate capture scope");
     let store = ModelLaneStore::new_scoped_with_lifecycle(storage.clone(), scope, lifecycle);
+    let capabilities = Arc::new(CapabilityRegistry::new());
+    let create = AuthenticatedModelLaneTestOperation::authorize(
+        storage.clone(),
+        AuthorizationRequest {
+            session_token: account.session_token.clone(),
+            channel_binding_hash: Some(hex::encode(Sha256::digest(
+                account.binding_token().as_bytes(),
+            ))),
+            capability_id: "fs.write".to_owned(),
+            resource_kind: ResourceKind::Workspace,
+            external_resource_id: workspace_id.clone(),
+            action: ResourceAction::Create,
+        },
+        exact.clone(),
+    )
+    .await
+    .expect("authorize canonical Workspace Create");
+    let process_scope = ReclaimResourceScope::from_exact(&exact).expect("exact process scope");
+    let process_store = Arc::new(
+        SurrealProcessLedgerStore::open(storage.clone())
+            .await
+            .expect("open ProcessLedger on the composed store"),
+    );
     eprintln!("MT017_OPERATOR_CHAT_STAGE=ledger_migration:complete");
     let (ledger, ledger_writer) = LedgerBatcher::spawn(
-        process_ledger.store(),
+        process_store.clone(),
         Arc::new(NoopOverflowSink),
         LedgerBatcherConfig::default(),
     );
@@ -669,11 +727,12 @@ async fn operator_chat_launch_drives_runtime_and_captures_one_message_per_comple
     );
     let coordinator = Arc::new(SwarmCoordinator::new_with_model_lane_store(
         SwarmConfig::new(RunBudget::defaulted(8)),
-        Arc::new(ProductionModelSessionFactory::new(
-            ledger.clone(),
-            cloud,
-            None,
-        )),
+        // Coordinator-bound like build_production_swarm_coordinator: cloud and
+        // official-CLI dispatch require the same exact server-owned scope.
+        Arc::new(
+            ProductionModelSessionFactory::new(ledger.clone(), cloud, None)
+                .with_durable_worktree_vm_store(&store),
+        ),
         Arc::new(RecordingSwarmSink::new()),
         ledger.clone(),
         store.clone(),
@@ -682,15 +741,21 @@ async fn operator_chat_launch_drives_runtime_and_captures_one_message_per_comple
         OperatorChatLaunchService::new(coordinator, None::<Arc<ModelCatalog>>, recorder.clone());
 
     // launch() spawns through spawn_session AND drives the launched runtime,
-    // capturing its real stdout in ONE call.
+    // capturing its real stdout in ONE call. ModelLane lane/message creation
+    // requires the original authenticated Workspace Create operation.
     eprintln!("MT017_OPERATOR_CHAT_STAGE=launch:start");
-    let launched = service
-        .launch(&codex_cli_selection(
-            existing_working_dir(),
-            "audit the repo",
-            "operator-1",
-        ))
+    let launched = create
+        .run_with_configured_registry(capabilities.clone(), async {
+            Ok(service
+                .launch(&codex_cli_selection(
+                    existing_working_dir(),
+                    "audit the repo",
+                    "operator-1",
+                ))
+                .await)
+        })
         .await
+        .expect("authenticate Workspace Create")
         .expect("operator-chat CLI lane launches + captures through spawn_session");
     eprintln!("MT017_OPERATOR_CHAT_STAGE=launch:complete");
 
@@ -966,17 +1031,28 @@ async fn operator_chat_launch_drives_runtime_and_captures_one_message_per_comple
         .and_then(|reference| reference.strip_prefix("process-ledger://"))
         .and_then(|id| Uuid::parse_str(id).ok())
         .expect("CLI lane carries a process-ledger UUID");
-    let process_row = process_ledger
-        .lifecycle(process_uuid)
+    let process_row = process_store
+        .inspect_ownership_by_process_uuid(&process_scope, process_uuid)
         .await
+        .expect("inspect exact-scope ProcessLedger authority")
         .expect("lane process reference resolves under exact ProcessLedger scope");
-    assert_eq!(process_row.engine_kind, "official_cli_bridge");
+    assert_eq!(process_row.engine_kind.as_str(), "official_cli_bridge");
     assert!(process_row.stopped_at.is_some());
     assert!(process_row.os_pid.is_some());
     assert_eq!(process_row.stop_reason.as_deref(), Some("completed"));
+    drop(inspector);
     drop(service);
     drop(store);
+    drop(process_store);
+    drop(ledger);
+    drop(create);
+    drop(state);
+    drop(database);
     drop(storage);
-    process_ledger.close().await;
+    drop(account);
+    backend
+        .close_and_remove()
+        .await
+        .expect("retire the isolated composed store");
     eprintln!("MT017_OPERATOR_CHAT_STAGE=proof:complete");
 }
