@@ -2860,6 +2860,22 @@ impl ModelLaneStore {
         &self,
         run_id: &str,
     ) -> ModelLaneResult<Vec<ModelLaneSelectionAuditRecord>> {
+        // Same read binding as `replay_run`: a canonical Read record-user scope reads the run's
+        // durable authority rows under the SourceRead model-lane purpose.
+        if crate::storage::surreal::current_record_user_scope()
+            .is_some_and(|scope| scope.action == crate::storage::surreal::resource_authority::ResourceAction::Read) {
+            crate::storage::surreal::with_model_lane_operation(
+                crate::storage::surreal::ContextCoordinationPurpose::SourceRead, self.selection_audits_for_run_source(run_id),
+            ).await
+        } else {
+            self.selection_audits_for_run_source(run_id).await
+        }
+    }
+
+    async fn selection_audits_for_run_source(
+        &self,
+        run_id: &str,
+    ) -> ModelLaneResult<Vec<ModelLaneSelectionAuditRecord>> {
         require_token("run_id", run_id)?;
         let scope = self.surreal_read_scope("read model selection audits")?;
         let provider = self.provider().await?;
