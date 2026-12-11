@@ -1991,7 +1991,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_ledger_create($row: object, 
 };
 
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_message_payload_pair($row: object) {
-    LET $receipt = IF record::tb($row.id) = 'kernel_event_ledger' { $row } ELSE { (SELECT * FROM ONLY $row.event_ledger_event_id) };
+    LET $receipt = IF record::tb($row.id) = 'kernel_event_ledger' { $row } ELSE { LET $ledger = (SELECT * FROM ONLY $row.event_ledger_event_id); $ledger };
     IF $receipt = NONE OR $receipt.aggregate_type != 'context_artifact' OR $receipt.event_type != 'MODEL_LANE_AUTHORITY_RECORDED'
         OR !type::is_string($receipt.causation_id) OR string::trim($receipt.causation_id) = ''
         OR $receipt.authority_session_id != $auth.id { RETURN false; };

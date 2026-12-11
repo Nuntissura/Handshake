@@ -783,8 +783,12 @@ impl Database for SurrealDatabase {
     ) -> StorageResult<LoomArtifactBinding> {
         let metadata = self.mutation_metadata(ctx, &expected.asset_id).await?;
         let expected = expected.clone();
-        self.storage
-            .with_storage_operation(move |database| {
+        // MT-152 I-152-2: keyed lock on the asset row (no process-global mutex), one attempt.
+        self.guarded_storage_mutation(
+            vec![LockKey::record("assets", expected.asset_id.clone())],
+            Replay::NotIdempotent,
+            (expected, retention_ttl_days, metadata),
+            |database, (expected, retention_ttl_days, metadata)| {
                 Box::pin(async move {
                     super::loom_store::reserve_loom_artifact_binding(
                         &database,
@@ -794,9 +798,9 @@ impl Database for SurrealDatabase {
                     )
                     .await
                 })
-            })
-            .await
-            .map_err(StorageError::from)?
+            },
+        )
+        .await
     }
 
     async fn publish_loom_artifact_binding(
@@ -807,15 +811,19 @@ impl Database for SurrealDatabase {
         let metadata = self
             .mutation_metadata(ctx, &verified.asset.asset_id)
             .await?;
-        self.storage
-            .with_storage_operation(move |database| {
+        // MT-152 I-152-2: keyed lock on the asset row (no process-global mutex), one attempt.
+        self.guarded_storage_mutation(
+            vec![LockKey::record("assets", verified.asset.asset_id.clone())],
+            Replay::NotIdempotent,
+            (verified, metadata),
+            |database, (verified, metadata)| {
                 Box::pin(async move {
                     super::loom_store::publish_loom_artifact_binding(&database, verified, metadata)
                         .await
                 })
-            })
-            .await
-            .map_err(StorageError::from)?
+            },
+        )
+        .await
     }
 
     async fn get_asset(&self, workspace_id: &str, asset_id: &str) -> StorageResult<Asset> {

@@ -44,8 +44,11 @@ pub const SCHEMA_REVISION: i64 = 172;
 // cda59df274413f3a72c5b024b710fa57ccf996b69ed07f08430021ec915cd49e).
 // Batch-01 re-pin: MT-172 r07 batch-01 i5 (G02 D1/D2, DX-172-PAYLOAD-BINDING-PAIR-01; BASE unchanged,
 // previous FINAL 2155ae2bc964d0e56fc75fa3fa740582b7cc11b3a348bd07ba911c12a1353e94).
+// Batch-02 re-pin: MT-172 r07 batch-02 i2 mt139 (CG-23 inner-LET form of
+// fn::wp012_model_lane_message_payload_pair; BASE unchanged, previous FINAL
+// 0b442bb047f432da243c14899d3c63824863fb96f128ebea3d7634d968860551).
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> =
-    Some(("0b442bb047f432da243c14899d3c63824863fb96f128ebea3d7634d968860551", 4596, 937));
+    Some(("4f40f52fe16cad9c6b9c77407b2a17689d876962f6af7ca4bc758ff373cfb456", 4596, 937));
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
     Some("9e5c1c3b63bd0d9cd9da72ebeff8879f694d85956e55560e6a15ae87902a9d89");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
@@ -3513,7 +3516,8 @@ fn imported_schema_upgrade_spans() -> BTreeMap<usize, usize> {
 const MEMBER_CREDENTIAL_REVISION_BASELINE: &str = r###"DEFINE FIELD OVERWRITE credential_revision ON TABLE local_accounts TYPE option<int> DEFAULT NONE
     PERMISSIONS FOR select WHERE fn::mt109_live_session() AND id = $auth.account_id
     FOR create WHERE $value = 0 FOR update NONE;
-UPDATE local_accounts SET credential_revision = IF password_verifier = NONE { 0 } ELSE { 1 }
+UPDATE local_accounts SET credential_revision = IF password_verifier = NONE { 0 } ELSE { 1 },
+    authorization_touch_nonce = authorization_touch_nonce ?? 0
     WHERE credential_revision = NONE RETURN NONE;
 IF array::len(SELECT VALUE id FROM local_accounts
     WHERE credential_revision = NONE OR credential_revision < 0
@@ -4962,8 +4966,12 @@ pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "6f3dfff2786829ca4c54d54680b763289
 // by WP validator PIN-MEASURE on e012e80d from one store; the confirming round checks determinism.
 // MT-168 PIN-MEASURE PENDING: the catalog carries the changed grant function bodies; value below is
 // the e012e80d measurement.
+// MT-172 batch-02 CG-25 re-pin (previous 895ff21ea89a4daf09fd7617166bd8500e64ec7a82ae072ba53222c1746e4d99):
+// 148 atelier tables; the Atelier DDL helper keeps nested permission/event blocks whole. Measured equal
+// by the canonical Mem catalog (two fresh stores) and the full-schema bounded projection (batch-02 i5);
+// independent PIN-MEASURE pending.
 const EXPECTED_ATELIER_CATALOG_SHA256: &str =
-    "895ff21ea89a4daf09fd7617166bd8500e64ec7a82ae072ba53222c1746e4d99";
+    "ecaf7ad9f23bffee0665e125f4c9f518e9f765eb6926d56d20679b0ca541d7bb";
 const PENDING_SCHEMA_INFO_SHA256: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
 /// Second allowlisted lineage (MT-142): every store bootstrapped at schema revision 157 before
@@ -5739,6 +5747,8 @@ fn atelier_schema_ddl() -> String {
     let mut authority_members = Vec::new();
     let mut include_continuation = false;
     let mut include_authority_member_continuation = false;
+    let mut statement_depth = 0_i64;
+    let mut authority_member_depth = 0_i64;
 
     let authority = resource_authority_core_block();
     let authority_tables = authority
@@ -5772,13 +5782,18 @@ fn atelier_schema_ddl() -> String {
                 .and_then(|(_, table_tail)| table_tail.split_ascii_whitespace().next())
                 .is_some_and(|table| authority_tables.contains(table.trim_matches('`')));
 
+        // A statement may carry a block whose inner statements end in `;` (an event body or a
+        // permission IF block); it ends where its brace depth returns to zero.
+        let brace_delta = line.matches('{').count() as i64 - line.matches('}').count() as i64;
         if include_authority_member_continuation || starts_authority_member {
             authority_members.push(line);
-            include_authority_member_continuation = !trimmed.ends_with(';');
+            authority_member_depth = (if include_authority_member_continuation { authority_member_depth } else { 0 }) + brace_delta;
+            include_authority_member_continuation = !(authority_member_depth <= 0 && trimmed.ends_with(';'));
         } else if include_continuation || starts_atelier_statement || starts_event_ledger_dependency
         {
             ddl.push(line);
-            include_continuation = !trimmed.ends_with(';');
+            statement_depth = (if include_continuation { statement_depth } else { 0 }) + brace_delta;
+            include_continuation = !(statement_depth <= 0 && trimmed.ends_with(';'));
         }
     }
 
@@ -11380,7 +11395,8 @@ mod tests {
         let expected_tables = atelier_expected_catalog()
             .into_keys()
             .collect::<BTreeSet<_>>();
-        assert_eq!(expected_tables.len(), 136);
+        // 136 + 12 atelier_* tables added by 34fb6f34 (MT-172 batch-02 CG-25 re-audit).
+        assert_eq!(expected_tables.len(), 148);
         let expected_sequences = ATELIER_REQUIRED_SEQUENCES
             .iter()
             .map(|name| (*name).to_owned())
@@ -11406,7 +11422,8 @@ mod tests {
             // The authority core includes the existing document/workspace receipt helpers
             // plus mt120_loom_block_access, mt120_loom_endpoint_access (MT-109 C3) and
             // mt120_loom_receipt, and (MT-166) mt166_resource_select_grant.
-            assert_eq!(authority_catalog_names("function").len(), 21);
+            // Re-audited at MT-172 batch-02 (CG-25): the authority core block now defines 44 functions.
+            assert_eq!(authority_catalog_names("function").len(), 44);
             for name in ["wp012_exact_loom_scope", "wp012_search_contributors", "wp012_api_receipt", "wp012_search_evidence"] {
                 assert!(authority_catalog_names("function").contains(name));
             }
@@ -11971,6 +11988,47 @@ mod tests {
             .await
     }
 
+    /// Rows after the upgrade, projected like `mt109_schema_rows` except that `local_accounts`
+    /// omits the two fields the revision-171 credential baseline (MEMBER_CREDENTIAL_REVISION_BASELINE)
+    /// adds to pre-MT-109 rows; their exact values are asserted by `mt109_credential_baseline_applied`.
+    async fn mt109_migrated_rows(
+        storage: &SurrealStorage,
+        with_authority: bool,
+    ) -> Result<Vec<SurrealValueData>, SurrealStorageError> {
+        let rows = mt109_schema_rows(storage, with_authority).await?;
+        if !with_authority {
+            return Ok(rows);
+        }
+        let accounts = storage
+            .with_admin_operation(move |database| {
+                Box::pin(async move {
+                    let mut result = database
+                        .query("SELECT * OMIT credential_revision, authorization_touch_nonce FROM local_accounts ORDER BY id;")
+                        .await?;
+                    Ok(result.take::<SurrealValueData>(0)?)
+                })
+            })
+            .await?;
+        let mut rows = rows;
+        rows[0] = accounts;
+        Ok(rows)
+    }
+
+    /// Every upgraded pre-MT-109 account carries exactly the baseline values: credential_revision
+    /// 0 without a password verifier and 1 with one, and the default authorization_touch_nonce 0.
+    async fn mt109_credential_baseline_applied(storage: &SurrealStorage) -> Result<bool, SurrealStorageError> {
+        storage
+            .with_admin_operation(move |database| {
+                Box::pin(async move {
+                    let mut result = database
+                        .query("RETURN array::len(SELECT VALUE id FROM local_accounts) > 0 AND array::len(SELECT VALUE id FROM local_accounts WHERE credential_revision != (IF password_verifier = NONE { 0 } ELSE { 1 }) OR authorization_touch_nonce != 0) = 0;")
+                        .await?;
+                    Ok(result.take::<Option<bool>>(0)?.unwrap_or(false))
+                })
+            })
+            .await
+    }
+
     fn copy_mt109_migration_store(
         source: &std::path::Path,
         destination: &std::path::Path,
@@ -12116,14 +12174,22 @@ mod tests {
                 let upgrade = bootstrap_schema(&upgraded).await?;
                 assert_eq!(upgrade.outcome, SchemaBootstrapOutcome::UpgradedSupportedPredecessor);
                 assert_eq!(upgrade.info_fingerprint_sha256, ROUTING_SUCCESSOR_BASE_INFO.expect("independently qualified successor INFO required"));
-                assert_eq!(mt109_schema_rows(&upgraded, with_authority).await?, before);
+                // The credential baseline adds exactly its two fields to the legacy account rows.
+                assert_eq!(mt109_migrated_rows(&upgraded, with_authority).await?, before);
+                if with_authority {
+                    assert!(mt109_credential_baseline_applied(&upgraded).await?, "credential baseline values");
+                }
                 upgraded.shutdown().await?;
                 drop(upgraded);
 
                 let current = open_test_storage(directory_ref).await?;
                 let replay = bootstrap_schema(&current).await?;
                 assert_eq!(replay.outcome, SchemaBootstrapOutcome::ReusedExactCurrent);
-                assert_eq!(mt109_schema_rows(&current, with_authority).await?, before);
+                // The credential baseline adds exactly its two fields to the legacy account rows.
+                assert_eq!(mt109_migrated_rows(&current, with_authority).await?, before);
+                if with_authority {
+                    assert!(mt109_credential_baseline_applied(&current).await?, "credential baseline values");
+                }
                 if let Some(jwt) = old_jwt {
                     let expected_session = session_id.expect("old session identity");
                     current.with_lease(move |client| Box::pin(async move {

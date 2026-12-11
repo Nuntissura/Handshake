@@ -1033,14 +1033,19 @@ impl Drop for ManagedGenerationFinalizer {
                     .build();
                 match cleanup_runtime {
                     Ok(cleanup_runtime) => {
-                        let result = cleanup_runtime.block_on(tokio::time::timeout(
-                            MANAGED_GENERATION_RECONCILIATION_DEADLINE,
-                            coordinator.cancel_session_generation(
-                                instance_id,
-                                spawn_generation,
-                                reason,
-                            ),
-                        ));
+                        // The timeout's Sleep needs the runtime's timer, so it is
+                        // constructed inside block_on, not on this plain thread.
+                        let result = cleanup_runtime.block_on(async move {
+                            tokio::time::timeout(
+                                MANAGED_GENERATION_RECONCILIATION_DEADLINE,
+                                coordinator.cancel_session_generation(
+                                    instance_id,
+                                    spawn_generation,
+                                    reason,
+                                ),
+                            )
+                            .await
+                        });
                         if result.is_err() {
                             tracing::warn!(
                                 target: "handshake_core::swarm_orchestration",

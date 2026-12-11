@@ -13,7 +13,6 @@ use chrono::{DateTime, Utc};
 use regex::Regex;
 use serde_json::{json, Value as JsonValue};
 use surrealdb::types::{Datetime, RecordId, RecordIdKey, SurrealValue};
-use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use super::{event_ledger, SurrealDataContext, SurrealStorageError};
@@ -149,7 +148,8 @@ async fn write_loom_artifact_binding(
     metadata: MutationMetadata,
 ) -> StorageResult<LoomArtifactBinding> {
     require_guarded_resource(&metadata, &expected.asset_id)?;
-    let _guard = LOOM_MUTATION_LOCK.lock().await;
+    // Serialized by the caller's keyed lock on the asset row (MT-152 I-152-2); the
+    // stale/conflict checks below stay in the statement.
     let existing =
         get_loom_artifact_binding(db, &expected.workspace_id, &expected.asset_id).await?;
     let effective_ttl = existing.as_ref().and_then(|b| b.retention_ttl_days).or(ttl);
@@ -196,8 +196,6 @@ async fn write_loom_artifact_binding(
         "Loom artifact reservation missing",
     ))
 }
-
-static LOOM_MUTATION_LOCK: Mutex<()> = Mutex::const_new(());
 
 /// The one canonical in-transaction EventLedger append for Loom mutations (MT-150). The
 /// enclosing `BEGIN TRANSACTION; ... COMMIT TRANSACTION;` query binds `$ledger` to the
