@@ -3871,6 +3871,58 @@ FOR $block IN $workspace_delete_rows_2 {
     ),
 ];
 
+/// Test-only exact restoration layer (`handshake.schema_restore_hunks@1` fixture): the input and
+/// output must be the fixture's pinned sha256 texts and every hunk must occur exactly once at its
+/// step, so the layer cannot drift silently. Fixtures are generated from git objects.
+#[cfg(test)]
+#[derive(serde::Deserialize)]
+struct SchemaRestoreHunk {
+    current: String,
+    previous: String,
+}
+
+#[cfg(test)]
+#[derive(serde::Deserialize)]
+struct SchemaRestoreHunks {
+    input_sha256: String,
+    output_sha256: String,
+    hunks: Vec<SchemaRestoreHunk>,
+}
+
+#[cfg(test)]
+fn schema_restore_hunks(fixture_json: &str) -> SchemaRestoreHunks {
+    serde_json::from_str(fixture_json).expect("schema restore hunk fixture parses")
+}
+
+#[cfg(test)]
+fn apply_schema_restore_hunks(mut source: String, fixture_json: &str, layer: &str) -> String {
+    let fixture = schema_restore_hunks(fixture_json);
+    assert_eq!(sha256_hex(source.as_bytes()), fixture.input_sha256,
+        "{layer} restore input must be the exact recorded chain text");
+    for hunk in &fixture.hunks {
+        assert_eq!(source.matches(&hunk.current).count(), 1, "{layer} restore hunk must occur exactly once");
+        source = source.replacen(&hunk.current, &hunk.previous, 1);
+    }
+    assert_eq!(sha256_hex(source.as_bytes()), fixture.output_sha256,
+        "{layer} restore output must be the exact recorded predecessor text");
+    source
+}
+
+/// Test-only (MT-172 batch-03 CG-18): the round08 and MT173 deltas below were recorded (34fb6f34)
+/// against an uncommitted state without the `knowledge_ai_edit_promotion` receipt branches and
+/// the wp1 user-manual origins that the same checkpoint committed, and the navigation registry
+/// removal no longer matches the historical branch. Map the exact navigation output of the
+/// pre-Argus source (7153798d) to that recorded text; the revision-164 sha256 assertion in
+/// [`restore_pre_mt173_import_schema`] still proves the whole chain exact.
+#[cfg(test)]
+fn restore_round08_recorded_baseline_schema(source: String) -> String {
+    apply_schema_restore_hunks(
+        source,
+        include_str!("../../../tests/fixtures/schema_pre_round08_restore_hunks.json"),
+        "round08 recorded baseline",
+    )
+}
+
 // Exact round08 source-only restoration; original revision164 proof remains independent.
 #[cfg(test)]
 fn restore_round08_context_schema(mut source: String) -> String {
@@ -4316,6 +4368,7 @@ fn restore_pre_mt173_import_schema(mut source: String) -> String {
     source = restore_pre_routing_shared_schema(source);
     source = restore_pre_argus_receipt_schema(source);
     source = restore_pre_navigation_provider_schema(source);
+    source = restore_round08_recorded_baseline_schema(source);
     source = restore_round08_context_schema(source);
     let connected_delta_2 = r###"    RETURN record::id($block.source_rich_document_id) = record::id($block)
         AND fn::mt120_document_access(record::id($block), $workspace, $action, $capability);
@@ -4591,13 +4644,26 @@ fn restore_pre_mt170_identity_schema(mut source: String) -> String {
         "MT-170 identity pins must occur once in each projection CRUD permission"
     );
     source = source.replace(identity_pin, "");
-    source
+    // be669520 (update-only source backlinks) landed between the revision-162 measurement and the
+    // revision-163 pin; revert it so the output is the exact revision-162 schema.surql (d87e5e1a).
+    apply_schema_restore_hunks(
+        source,
+        include_str!("../../../tests/fixtures/schema_pre_backlink_update_only_hunks.json"),
+        "pre-be669520 backlink",
+    )
 }
 
 #[cfg(test)]
 fn restore_pre_mt154_schema(mut source: String) -> String {
     source = restore_pre_routing_shared_schema(source);
     source = restore_pre_document_grant_schema(source);
+    // MT109_C2_SCHEMA_DELTAS (shared with the production upgrade) record the knowledge_document_backlinks
+    // statement in its post-be669520 form; the exact revision-160 text above predates be669520, so
+    // re-apply that hunk before the older deltas run (their revision-159/158/157 sha256 pins still hold).
+    for hunk in schema_restore_hunks(include_str!("../../../tests/fixtures/schema_pre_backlink_update_only_hunks.json")).hunks {
+        assert_eq!(source.matches(&hunk.previous).count(), 1, "pre-be669520 backlink text must occur exactly once");
+        source = source.replacen(&hunk.previous, &hunk.current, 1);
+    }
     if let Some(start) = source.find(MT154_AUTHORITY_BLOCK_BEGIN) {
         let end = source[start..]
             .find(MT154_AUTHORITY_BLOCK_END)
