@@ -1,0 +1,932 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "artifact_policy": {
+    "authority_surface": "MACHINE_CONTRACT",
+    "legacy_markdown_policy": "SAFETY_NET_ONLY_DO_NOT_COPY_FORWARD",
+    "projection_creation": "ON_DEMAND_OR_CONTRACT_BOUND",
+    "operator_facing_authority": false,
+    "model_created_markdown_authority_allowed": false
+  },
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-224",
+  "created_at_utc": "2026-12-11T14:52:58Z",
+  "updated_at_utc": "2026-12-11T14:52:58Z",
+  "identity": {
+    "mt_id": "MT-224",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Delegated agent launch with an issued limited child identity",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "wp_pin": "896f4e15",
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "1.18.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "operator_decision_ref": "packet.json#/operator_decisions_20261211_delegated_launch",
+    "post_pin_scope": "Operator decision recorded after the pin applies under packet.json#/governance_pin/exceptions. It does not re-pin WP-012, re-judge settled verdicts or change MT-172 scope or acceptance."
+  },
+  "context_capsule": {
+    "owning_module": "src/backend/handshake_core (resource authority and swarm orchestration launch path)",
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md -> v02.229",
+      "02-system-architecture.md#2.3.13.12.1,2.3.13.12.3,2.3.13.12.4,2.3.13.12.5,2.3.13.12.6,2.3.13.12.7,2.3.13.12.8,2.3.13.12.9",
+      "02-system-architecture.md#2.3.15 overlay queued-instruction records and steer (6256-6276)",
+      "02-system-architecture.md#2.6.2"
+    ],
+    "read_context": [
+      "MT-172.json#/r172_batch02_prep_and_host_decisions_20261211/host_lead_decisions/DX-172-OPCHAT-CAPTURE-PURPOSE-01",
+      "MT-224.json#/source_evidence",
+      "packet.json#/operator_decisions_20261211_delegated_launch"
+    ],
+    "pillar_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002",
+      "HBR-PRIV-003",
+      "HBR-PRIV-004",
+      "HBR-PRIV-005",
+      "HBR-PRIV-006",
+      "HBR-PRIV-007",
+      "HBR-PRIV-008",
+      "HBR-INT-009",
+      "HBR-SWARM-001",
+      "HBR-SWARM-002",
+      "HBR-SWARM-004",
+      "HBR-VIS-004",
+      "HBR-QUIET-001",
+      "HBR-MAN-004"
+    ],
+    "consumed_capability_refs": [
+      "Existing validator delegated-child issuance (validator_sessions.rs ISSUE_CHILD)",
+      "Existing session lineage liveness (schema.surql fn::mt109_session_lineage_live)",
+      "Existing cloud export delegation audience gate (model_lane.rs CloudExportDelegation)",
+      "Existing schedule driver (handshake_swarm_schedule) and Tauri schedule wiring"
+    ],
+    "module_maintenance_refs": [
+      "MT-224.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "Delegated agent launches (cloud steering local, local launching cloud, and scheduled launches) run under an issued child record-user whose authority is the intersection of the parent's current grants and the requested scope, with the full chain on every action, revocation that stops children within the policy window, and MT-172's temporary refusal kept for every non-compliant parent. Independently validated.",
+    "requirement_refs": [
+      "Master Spec v02.229 2.3.13.12.3-2.3.13.12.9, 2.3.15 queued-instruction steer, 2.6.2",
+      "packet.json#/operator_decisions_20261211_delegated_launch",
+      "MT-172.json#/r172_batch02_prep_and_host_decisions_20261211/host_lead_decisions/DX-172-OPCHAT-CAPTURE-PURPOSE-01"
+    ],
+    "acceptance_refs": [
+      "AC224-1",
+      "AC224-2",
+      "AC224-3",
+      "AC224-4",
+      "AC224-5",
+      "AC224-6",
+      "AC224-7",
+      "AC224-8",
+      "AC224-9"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC224-1",
+        "text": "Issued delegated child identity. A delegated launch first issues a child record-user (Principal kind spawned_agent, local_model or remote_model per 2.3.13.12.1) whose effective authority is the intersection of the delegating Principal's current ResourceGrants, the requested task scope, tool capabilities and policy constraints (2.3.13.12.6). Child grants are subsets of parent grants (actions, capability ids, resource), child session expiry is no later than the parent session and every parent grant expiry, and every protected query of the child runs under that record-user. No root, system, namespace-owner or database-owner SurrealDB session executes any part of the delegated flow (2.3.13.12.4). Positive test: an in-scope request issues the child and its launch succeeds. Denial tests: each single widening (extra action, extra capability, other resource, other AccessSpace, later expiry) is refused with the constant denial, zero factory calls, zero spawns and no child, grant, session, model-lane or EventLedger rows."
+      },
+      {
+        "id": "AC224-2",
+        "text": "Full delegation chain on every child action and event. Every child action, receipt and EventLedger/Flight Recorder event carries account_id, principal_id, session_id, access_space_id, the full delegation chain, resource refs, action, result and policy version (2.3.13.12.6). The chain stored on child session and child grants equals the parent chain plus the child principal key. Denial test: a child row or request whose chain is truncated, reordered or does not extend its parent's chain fails closed (session lineage not live) and emits no protected result."
+      },
+      {
+        "id": "AC224-3",
+        "text": "Use case: cloud model steers a local agent. A remote_model Principal holding a valid delegated child identity can steer a local agent only through the queued-instruction path of AC224-8 and only within the intersection of its own grants and the target lane's scope. Positive test: the steer instruction is recorded queued, then injected/consumed, with the cloud Principal and full chain attributed. Denial tests: a cloud Principal without a grant over the target lane, with an expired or revoked child session, or presenting a token whose audience is not this installation's target is rejected; no instruction is injected and target workflow state is unchanged."
+      },
+      {
+        "id": "AC224-4",
+        "text": "Use case: local agent launches a cloud agent. The cloud child receives a remote token that is audience-bound to the exact disclosed provider target, least-privilege (child intersection only), expiring no later than the delegating chain, revocable, and linked to the local Principal chain (2.3.13.12.7; HBR-PRIV-007). Positive test: launch succeeds and the recorded audience equals the disclosed fan-out target. Denial tests: wrong or widened audience, expired token, revoked parent or token, or scope wider than the local parent is refused before any network call, with zero spawns and no rows; token material never appears in events, logs, diagnostics, manual examples or receipts."
+      },
+      {
+        "id": "AC224-5",
+        "text": "Use case: scheduled trigger. A time-based (cron or interval, 2.6.2) schedule records the creating Principal (owner account, Principal, AccessSpace and the bounded authority the owner granted to the schedule) at creation. At every fire the owner's current authority is re-checked inside the issuance transaction, and the fired local or cloud agent receives a delegated child identity per AC224-1 bounded by that re-checked authority, never the authority captured at creation if it has since narrowed. Positive tests: one fire launches a local agent and one fire launches a cloud agent with correct child scope and chain. Denial tests: owner disabled, owner grant revoked or narrowed, AccessSpace removed, or schedule authority lease expired before fire: the fire is refused and recorded as refused, with zero spawns and no child rows."
+      },
+      {
+        "id": "AC224-6",
+        "text": "Revocation stops children. Revoking the parent session or any parent grant in the chain, disabling the parent account, or the schedule owner losing the relevant grants stops every descendant child within the bounded policy window of 2.3.13.12.3 item 8: further protected reads/writes by descendants are denied, spawned sessions are cancelled or reaped, and late protected results are not published (WP012-P2-AUTH-R2-008 linearization). The window value is named in code and manual, and the test measures it. Positive test: a child operating before revocation completes its committed receipt. Denial test: after revocation, the next child access is denied within the window and no new child can be issued from the revoked lineage."
+      },
+      {
+        "id": "AC224-7",
+        "text": "Replace MT-172's temporary refusal only for compliant delegations. The fail-closed Err(denied()) in the Delegation branch of OperatorChatLaunchService::launch_authenticated_scoped is replaced by AC224-1 issuance only for delegations that satisfy AC224-1 to AC224-6. Forged, unauthenticated or mismatched parents keep the constant denial with zero factory calls, zero spawns and no model-lane or EventLedger rows. MT-172's test delegation_branch_launch_with_forged_parent_authority_is_denied_without_spawn stays unchanged as a negative test. delegation_branch_launch_with_valid_parent_authority_fails_closed_before_spawn is either kept as a negative test for a non-compliant request or replaced by a positive test plus a named over-scope negative test; the replacement is recorded with both test names."
+      },
+      {
+        "id": "AC224-8",
+        "text": "Steering uses the queued-instruction path. Every steer (local, cloud or scheduled source) is a durable queued-instruction record whose lifecycle stays queryable as queued, barrier_wait, injected, consumed, expired or rejected before it changes authoritative workflow state (spec :6266, :6272). The record carries injector actor/session, the full delegation chain, target lane/session, queue barrier and expiry. No direct prompt injection, transcript-only intent or mailbox chronology may steer an agent."
+      },
+      {
+        "id": "AC224-9",
+        "text": "User manual. The same change updates the in-product UserManual (typed content and USER_MANUAL_VERSION) to describe delegated launch authority, the three use cases, schedule owner re-check at fire time, revocation window, the queued steering states and the exact denial texts, so a no-context model can operate and recover without chat history."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Security-critical authorization issuance across SurrealDB permissions, remote tokens and scheduling, with adversarial denial proof.",
+    "sized_for_declared_tier": false,
+    "sizing_note": "Too large for one execution unit. Split into slices at claim (child issuance, chain/events, cloud token, schedule owner, steer queue, revocation window, MT-172 test transition, manual).",
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "attempts_counted_per_failing_check_not_per_hypothesis": true,
+    "written_diagnosis_required_before_further_attempts": true,
+    "post_diagnosis_runs": {
+      "probe": 1,
+      "confirm": 1
+    },
+    "exhausted_budget_outcome": "blocked_with_diagnosis",
+    "automatic_new_allowance_granted": false
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_ref": "src/backend/handshake_core/src/storage/surreal/resource_authority",
+    "module_change_stage": "host_adaptation",
+    "module_change_note": "handshake_core changes are host changes. Any change to src/backend/handshake_swarm_schedule (its own Cargo workspace) is a standalone_source change that needs its own canonical source proof before pinned host adoption (Codex CX-MODULE-LIFECYCLE-001/002, HBR-MODULE-LIFECYCLE).",
+    "product_worktree": "../wtc-native-editors-v1",
+    "product_worktree_note": "Actual directory at authoring; packet.json#/source_control/worktree_dir still names ../wtc-WP-KERNEL-012.",
+    "product_branch": "feat/WP-KERNEL-012",
+    "baseline_commit": "e241c3af26480a33dae9c81993656f10716b0ef3",
+    "baseline_role": "Read-only inspection baseline for source_evidence; re-read exact preimages at claim.",
+    "foreground_or_interactive_tools_forbidden": true,
+    "depends_on": [
+      "MT-172"
+    ],
+    "start_precondition": "MT-172 validated PASS by its independent validator (Operator 2026-12-11). Then: research_basis completed and recorded, open_items OI224-1..OI224-4 decided, refinement disposition recorded, slices and exact write paths allocated by the host lead, one writer per shared file.",
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "No write grant before MT-172 PASS and host-lead allocation. Candidate paths are in scope.allowed_paths.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path not allocated by the host lead at claim time",
+      "Any change that re-enables the pre-9bba86ac Delegation launch without an issued child record-user",
+      "Root, system, namespace-owner or database-owner SurrealDB sessions in any delegated, steered or scheduled flow",
+      "MT-172 scope, acceptance, tests or verdict records before MT-172 is validated PASS",
+      "Reusable module internals (handshake_swarm_schedule) through a host-only change"
+    ],
+    "stop_conditions": [
+      "MT-172 not validated PASS",
+      "Any design that needs a privileged SurrealDB session in a delegated flow",
+      "Spec does not cover a needed behavior (for example the numeric revocation window or schedule authority lease shape): stop and request a spec decision",
+      "A reusable module change is required: open its standalone_source change first",
+      "Write path or shared-file writer disputed"
+    ]
+  },
+  "proof": {
+    "parent_proof_refs": [
+      "MT-172.json#/proof"
+    ],
+    "checks": [
+      {
+        "check_id": "MT224-COMPILE",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC224-1",
+          "AC224-7"
+        ],
+        "command_or_method": "Exact admitted WP-012 compile/static command for handshake_core (and the standalone schedule crate if its source changes), bound at dispatch under the WP topology and the Codex artifact root. Compile/static evidence only.",
+        "expected": "Allocated sources compile; no runtime verdict.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Canonical before/after row queries for every asserted grant, session, chain and event",
+          "Result counts and log hashes under the Codex artifact root"
+        ]
+      },
+      {
+        "check_id": "MT224-CHILD-ISSUANCE",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC224-1",
+          "AC224-2"
+        ],
+        "command_or_method": "Real embedded SurrealDB with record-user sessions: issue a child from an authenticated parent; inspect child principal, grants, session, chain and expiry rows; run one denial case per widening dimension; assert constant denial shape, zero factory calls and zero new rows; scan for any privileged-session use in the flow.",
+        "expected": "Positive issuance with exact intersection; every widening refused with identical denial and no rows.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Canonical before/after row queries for every asserted grant, session, chain and event",
+          "Result counts and log hashes under the Codex artifact root"
+        ]
+      },
+      {
+        "check_id": "MT224-CLOUD-STEERS-LOCAL",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC224-3",
+          "AC224-8"
+        ],
+        "command_or_method": "Remote_model child steers a local lane through the queued-instruction record; then repeat with missing grant, expired session, revoked parent and wrong audience.",
+        "expected": "Positive path reaches injected/consumed with chain attribution; every denial leaves target state unchanged and the instruction rejected or absent.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Canonical before/after row queries for every asserted grant, session, chain and event",
+          "Result counts and log hashes under the Codex artifact root"
+        ]
+      },
+      {
+        "check_id": "MT224-LOCAL-LAUNCHES-CLOUD",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC224-4"
+        ],
+        "command_or_method": "Local agent launches a cloud agent against a test provider endpoint inside the admitted harness; inspect token audience/expiry/revocation binding; run wrong-audience, expired, revoked and widened-scope denials; grep events, logs, diagnostics and receipts for token material.",
+        "expected": "Audience equals disclosed target; denials refused before network call; no token material leaked.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Canonical before/after row queries for every asserted grant, session, chain and event",
+          "Result counts and log hashes under the Codex artifact root"
+        ]
+      },
+      {
+        "check_id": "MT224-SCHEDULED-LAUNCH",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC224-5"
+        ],
+        "command_or_method": "Create schedules as an authenticated owner for one local and one cloud launch; fire under controlled time; then disable owner, revoke or narrow grant, remove AccessSpace and expire the schedule authority lease before further fires.",
+        "expected": "Fires before change launch with re-checked child scope; fires after change are refused and recorded with zero spawns.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Canonical before/after row queries for every asserted grant, session, chain and event",
+          "Result counts and log hashes under the Codex artifact root"
+        ]
+      },
+      {
+        "check_id": "MT224-REVOCATION-WINDOW",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC224-6"
+        ],
+        "command_or_method": "Concurrent use/revoke: revoke parent session, a parent grant and the schedule owner while children run; measure time to first denial and to session cancellation against the named window; verify committed receipts before revocation are retained.",
+        "expected": "All descendants denied and stopped within the named window; no late protected publication.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Canonical before/after row queries for every asserted grant, session, chain and event",
+          "Result counts and log hashes under the Codex artifact root"
+        ]
+      },
+      {
+        "check_id": "MT224-MT172-NEGATIVES",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC224-7"
+        ],
+        "command_or_method": "Run MT-172's forged-parent test unchanged and the recorded successor of the valid-parent refusal test, plus unauthenticated and mismatched-scope parent cases.",
+        "expected": "Forged/unauthenticated/mismatched parents: constant denial, zero factory calls, no rows.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Canonical before/after row queries for every asserted grant, session, chain and event",
+          "Result counts and log hashes under the Codex artifact root"
+        ]
+      },
+      {
+        "check_id": "MT224-USER-MANUAL",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC224-9"
+        ],
+        "command_or_method": "Diff the same-change UserManual entries and USER_MANUAL_VERSION; run the manual self-consistency check named by the manual owner; no-context operation walkthrough of the three use cases and revocation.",
+        "expected": "Manual matches shipped behavior and denial texts; version bumped.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Canonical before/after row queries for every asserted grant, session, chain and event",
+          "Result counts and log hashes under the Codex artifact root"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true,
+    "command_binding": "No executable commands are bound at authoring. Bind checked-in test names and the admitted WP-012 command per check before dispatch; the methods above are acceptance requirements, not run permission.",
+    "relevant_input_paths": [
+      "src/backend/handshake_core/src/swarm_orchestration/operator_chat.rs",
+      "src/backend/handshake_core/src/storage/surreal/resource_authority/validator_sessions.rs",
+      "src/backend/handshake_core/src/storage/surreal/resource_authority/",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+      "src/backend/handshake_core/src/locus/types.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/tests/ac9_lifecycle_surreal_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_launch_surreal_tests.rs",
+      "src/backend/handshake_core/src/user_manual/seed.rs",
+      "src/backend/handshake_core/src/user_manual/mod.rs",
+      "src/backend/handshake_swarm_schedule/src/driver.rs",
+      "app/src-tauri/src/commands/swarm_schedule.rs",
+      "app/src-tauri/src/commands/swarm_schedule_store.rs",
+      "src/backend/handshake_core/src/storage/surreal.rs",
+      "src/backend/handshake_core/src/kernel/overlay_coordination_records.rs",
+      "src/backend/handshake_swarm_schedule/Cargo.toml",
+      "src/backend/handshake_core/Cargo.toml",
+      "app/src-tauri/src/lib.rs"
+    ]
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-224.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "refinement_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/refinement.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md",
+    "microtask_projection": null
+  },
+  "markdown_projection": {
+    "path": null,
+    "status": "NOT_REQUESTED",
+    "source_hash": null,
+    "generated_at_utc": null,
+    "generator": null
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-172"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Host lead after MT-172 is validated PASS: complete research_basis, resolve open_items, allocate slices."
+  },
+  "scope": {
+    "summary": "Replace MT-172's temporary fail-closed Delegation launch with issued, limited child identities for delegated launches, covering cloud models steering local agents, local agents launching cloud agents, and scheduled (cron or interval) launches, with chain attribution, revocation and queued steering.",
+    "allowed_paths": [
+      "src/backend/handshake_core/src/swarm_orchestration/operator_chat.rs",
+      "src/backend/handshake_core/src/storage/surreal/resource_authority/validator_sessions.rs",
+      "src/backend/handshake_core/src/storage/surreal/resource_authority/ (new sibling module for general delegated-child issuance; name not chosen, no canonical name verified)",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+      "src/backend/handshake_core/src/locus/types.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/tests/ac9_lifecycle_surreal_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_launch_surreal_tests.rs",
+      "src/backend/handshake_core/src/user_manual/seed.rs",
+      "src/backend/handshake_core/src/user_manual/mod.rs",
+      "src/backend/handshake_swarm_schedule/src/driver.rs (standalone module: separate standalone_source change first, CX-MODULE-LIFECYCLE)",
+      "app/src-tauri/src/commands/swarm_schedule.rs",
+      "app/src-tauri/src/commands/swarm_schedule_store.rs"
+    ],
+    "allowed_paths_status": "CANDIDATE_PATHS_FROM_READ_ONLY_INSPECTION_NOT_GRANTED",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path not allocated by the host lead at claim time",
+      "Any change that re-enables the pre-9bba86ac Delegation launch without an issued child record-user",
+      "Root, system, namespace-owner or database-owner SurrealDB sessions in any delegated, steered or scheduled flow",
+      "MT-172 scope, acceptance, tests or verdict records before MT-172 is validated PASS",
+      "Reusable module internals (handshake_swarm_schedule) through a host-only change"
+    ],
+    "acceptance_criteria": [
+      "AC224-1: Issued delegated child identity. A delegated launch first issues a child record-user (Principal kind spawned_agent, local_model or remote_model per 2.3.13.12.1) whose effective authority is the intersection of the delegating Principal's current ResourceGrants, the requested task scope, tool capabilities and policy constraints (2.3.13.12.6). Child grants are subsets of parent grants (actions, capability ids, resource), child session expiry is no later than the parent session and every parent grant expiry, and every protected query of the child runs under that record-user. No root, system, namespace-owner or database-owner SurrealDB session executes any part of the delegated flow (2.3.13.12.4). Positive test: an in-scope request issues the child and its launch succeeds. Denial tests: each single widening (extra action, extra capability, other resource, other AccessSpace, later expiry) is refused with the constant denial, zero factory calls, zero spawns and no child, grant, session, model-lane or EventLedger rows.",
+      "AC224-2: Full delegation chain on every child action and event. Every child action, receipt and EventLedger/Flight Recorder event carries account_id, principal_id, session_id, access_space_id, the full delegation chain, resource refs, action, result and policy version (2.3.13.12.6). The chain stored on child session and child grants equals the parent chain plus the child principal key. Denial test: a child row or request whose chain is truncated, reordered or does not extend its parent's chain fails closed (session lineage not live) and emits no protected result.",
+      "AC224-3: Use case: cloud model steers a local agent. A remote_model Principal holding a valid delegated child identity can steer a local agent only through the queued-instruction path of AC224-8 and only within the intersection of its own grants and the target lane's scope. Positive test: the steer instruction is recorded queued, then injected/consumed, with the cloud Principal and full chain attributed. Denial tests: a cloud Principal without a grant over the target lane, with an expired or revoked child session, or presenting a token whose audience is not this installation's target is rejected; no instruction is injected and target workflow state is unchanged.",
+      "AC224-4: Use case: local agent launches a cloud agent. The cloud child receives a remote token that is audience-bound to the exact disclosed provider target, least-privilege (child intersection only), expiring no later than the delegating chain, revocable, and linked to the local Principal chain (2.3.13.12.7; HBR-PRIV-007). Positive test: launch succeeds and the recorded audience equals the disclosed fan-out target. Denial tests: wrong or widened audience, expired token, revoked parent or token, or scope wider than the local parent is refused before any network call, with zero spawns and no rows; token material never appears in events, logs, diagnostics, manual examples or receipts.",
+      "AC224-5: Use case: scheduled trigger. A time-based (cron or interval, 2.6.2) schedule records the creating Principal (owner account, Principal, AccessSpace and the bounded authority the owner granted to the schedule) at creation. At every fire the owner's current authority is re-checked inside the issuance transaction, and the fired local or cloud agent receives a delegated child identity per AC224-1 bounded by that re-checked authority, never the authority captured at creation if it has since narrowed. Positive tests: one fire launches a local agent and one fire launches a cloud agent with correct child scope and chain. Denial tests: owner disabled, owner grant revoked or narrowed, AccessSpace removed, or schedule authority lease expired before fire: the fire is refused and recorded as refused, with zero spawns and no child rows.",
+      "AC224-6: Revocation stops children. Revoking the parent session or any parent grant in the chain, disabling the parent account, or the schedule owner losing the relevant grants stops every descendant child within the bounded policy window of 2.3.13.12.3 item 8: further protected reads/writes by descendants are denied, spawned sessions are cancelled or reaped, and late protected results are not published (WP012-P2-AUTH-R2-008 linearization). The window value is named in code and manual, and the test measures it. Positive test: a child operating before revocation completes its committed receipt. Denial test: after revocation, the next child access is denied within the window and no new child can be issued from the revoked lineage.",
+      "AC224-7: Replace MT-172's temporary refusal only for compliant delegations. The fail-closed Err(denied()) in the Delegation branch of OperatorChatLaunchService::launch_authenticated_scoped is replaced by AC224-1 issuance only for delegations that satisfy AC224-1 to AC224-6. Forged, unauthenticated or mismatched parents keep the constant denial with zero factory calls, zero spawns and no model-lane or EventLedger rows. MT-172's test delegation_branch_launch_with_forged_parent_authority_is_denied_without_spawn stays unchanged as a negative test. delegation_branch_launch_with_valid_parent_authority_fails_closed_before_spawn is either kept as a negative test for a non-compliant request or replaced by a positive test plus a named over-scope negative test; the replacement is recorded with both test names.",
+      "AC224-8: Steering uses the queued-instruction path. Every steer (local, cloud or scheduled source) is a durable queued-instruction record whose lifecycle stays queryable as queued, barrier_wait, injected, consumed, expired or rejected before it changes authoritative workflow state (spec :6266, :6272). The record carries injector actor/session, the full delegation chain, target lane/session, queue barrier and expiry. No direct prompt injection, transcript-only intent or mailbox chronology may steer an agent.",
+      "AC224-9: User manual. The same change updates the in-product UserManual (typed content and USER_MANUAL_VERSION) to describe delegated launch authority, the three use cases, schedule owner re-check at fire time, revocation window, the queued steering states and the exact denial texts, so a no-context model can operate and recover without chat history."
+    ],
+    "proof_targets": [
+      "MT224-COMPILE",
+      "MT224-CHILD-ISSUANCE",
+      "MT224-CLOUD-STEERS-LOCAL",
+      "MT224-LOCAL-LAUNCHES-CLOUD",
+      "MT224-SCHEDULED-LAUNCH",
+      "MT224-REVOCATION-WINDOW",
+      "MT224-MT172-NEGATIVES",
+      "MT224-USER-MANUAL"
+    ],
+    "existing_vs_missing": {
+      "existing_refs": [
+        "MT-224.json#/source_evidence"
+      ],
+      "missing": [
+        "General delegated-child issuance for non-validator launches (model, cloud and schedule parents; capabilities beyond fs.read/fs.write; non-Owner human parents where grants allow). Existing ISSUE_CHILD is validator-only.",
+        "Remote token for cloud children that is expiring and revocable and bound to the chain. CloudExportDelegation covers audience only.",
+        "Schedule owner identity and authority lease in the schedule model (driver.rs and swarm_schedule_store.rs) and an authority re-check at fire time; current fires spawn as actor \"operator\" with no record-user.",
+        "Agent-to-agent steer endpoint over a durable queued-instruction record with injector, barrier, lifecycle status, expiry and chain.",
+        "A measured, named revocation window and cancellation of running descendant sessions on revocation (lineage liveness covers data access only)."
+      ]
+    }
+  },
+  "gui_obligation": {
+    "operator_surface_required": false,
+    "gui_creation_required": false,
+    "argus_required": false,
+    "trace_projection_required_when_non_ui": true,
+    "surfaces": [],
+    "argus_targets": [],
+    "not_applicable_reason": "The Operator request covers backend launch authority. No GUI surface is in scope. If a slice changes any operator-visible schedule, delegation-chain or denial display, HBR-PRIV-008 and HBR-VIS rules apply to that slice and the GUI owner must be named (open item OI224-5)."
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true,
+    "manual_version_bump_required": true,
+    "target_entries": [
+      "src/backend/handshake_core/src/user_manual/seed.rs (operator chat launch, swarm navigation entry at 4968-4982, cloud export delegation entries)",
+      "src/backend/handshake_core/src/user_manual/mod.rs::USER_MANUAL_VERSION"
+    ],
+    "expected_evidence": [
+      "Same-change manual diff covering AC224-9 topics and version bump",
+      "Manual named-contract self-consistency proof",
+      "Single authorized manual writer named at allocation"
+    ]
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "resources_touched": [
+      "Principals, resource_grants and authenticated_sessions rows for delegated children",
+      "Model-lane runs, lanes and EventLedger/Flight Recorder events of delegated, steered and scheduled launches",
+      "Schedule records and their owner/authority binding",
+      "Remote tokens and cloud export delegations",
+      "Queued-instruction records"
+    ],
+    "identity_and_scope_contexts": [
+      "Parent account, Principal, session, AccessSpace and workspace",
+      "Child Principal (spawned_agent, local_model or remote_model), child session, grant edges and delegation chain",
+      "Schedule owner and fire-time re-checked authority",
+      "Remote audience and ExternalIdentityBinding where applicable"
+    ],
+    "enforcement_boundaries": [
+      "Record-user table/field permissions plus ResourceBroker; no privileged session",
+      "Issuance transaction subset/expiry checks and lineage liveness on every use",
+      "Audience gate before any remote call"
+    ],
+    "same_project_private_resource_cases": [
+      "A child of account A cannot read account B's private resources in the same project, even when steered by a cloud Principal B controls."
+    ],
+    "cross_account_negative_cases": [
+      "A schedule or cloud Principal of an unrelated account cannot steer or launch into another account's lanes; denial reveals no existence."
+    ],
+    "derived_resource_non_widening_cases": [
+      "Model context and outputs produced by a child keep scopes no wider than the child intersection (2.3.13.12.5)."
+    ],
+    "revocation_and_context_switch_cases": [
+      "Parent logout, grant revocation, account disable, Space switch and schedule owner loss stop descendants within the window (AC224-6)."
+    ],
+    "remote_saas_mcp_sync_cases": [
+      "Cloud child tokens are audience-bound, expiring and revocable; no reuse across audiences or chains (AC224-4)."
+    ],
+    "metadata_side_channel_cases": [
+      "Denials are constant-shape; events, counts, logs and diagnostics reveal no restricted resource or token material."
+    ],
+    "expected_evidence": [
+      "Per-dimension widening denials with zero rows",
+      "Cross-account and same-project isolation runs",
+      "Concurrent revoke/use timing against the named window",
+      "Token leakage scan"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-PRIV-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT224-CHILD-ISSUANCE",
+      "obligation_or_reason": "Child identities, grants and sessions carry owner account/Principal/Space linkage."
+    },
+    {
+      "rule_ref": "HBR-PRIV-002",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT224-CHILD-ISSUANCE",
+      "obligation_or_reason": "Default deny for missing, stale, revoked, mismatched or widened delegation."
+    },
+    {
+      "rule_ref": "HBR-PRIV-003",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT224-CLOUD-STEERS-LOCAL",
+      "obligation_or_reason": "Two accounts in one project plus one unrelated account for steer and launch."
+    },
+    {
+      "rule_ref": "HBR-PRIV-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT224-CHILD-ISSUANCE",
+      "obligation_or_reason": "Child and derived outputs never widen beyond the intersection."
+    },
+    {
+      "rule_ref": "HBR-PRIV-005",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT224-CHILD-ISSUANCE",
+      "obligation_or_reason": "Typed actor/owner/scope attribution with full chain on every event (AC224-2)."
+    },
+    {
+      "rule_ref": "HBR-PRIV-006",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT224-REVOCATION-WINDOW",
+      "obligation_or_reason": "Concurrent revocation and context-switch tests."
+    },
+    {
+      "rule_ref": "HBR-PRIV-007",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT224-LOCAL-LAUNCHES-CLOUD",
+      "obligation_or_reason": "Audience-bound, expiring, revocable remote delegation."
+    },
+    {
+      "rule_ref": "HBR-PRIV-008",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT224-USER-MANUAL",
+      "obligation_or_reason": "Applies to any slice that exposes delegation or denial state to an operator or model; otherwise record not-applicable per slice."
+    },
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT224-CHILD-ISSUANCE",
+      "obligation_or_reason": "Three-tier diagnostics disposition per hbr_int_009_tier_obligations."
+    },
+    {
+      "rule_ref": "HBR-SWARM-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT224-CLOUD-STEERS-LOCAL",
+      "obligation_or_reason": "Concurrent sessions against shared steer/launch state."
+    },
+    {
+      "rule_ref": "HBR-SWARM-002",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT224-SCHEDULED-LAUNCH",
+      "obligation_or_reason": "Scheduler, queue, lease and cancellation primitives."
+    },
+    {
+      "rule_ref": "HBR-SWARM-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT224-CLOUD-STEERS-LOCAL",
+      "obligation_or_reason": "Typed routing fields on cross-agent steer messages."
+    },
+    {
+      "rule_ref": "HBR-VIS-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT224-CHILD-ISSUANCE",
+      "obligation_or_reason": "Bind durable TraceProjection proof or record a justified disposition before claim."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT224-SCHEDULED-LAUNCH",
+      "obligation_or_reason": "Scheduled and steered launches run headless without focus theft."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT224-USER-MANUAL",
+      "obligation_or_reason": "Same-change UserManual update with a named writer."
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "WIRED",
+      "reason": "Delegated issuance, refusal, steer and scheduled fire are business authority events with full chain.",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "reason": "Not yet determined whether mechanical diagnostics are touched; record per slice.",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "reason": "Not yet determined whether watched processes change; record per slice.",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "handoff": {
+    "coder_session": null,
+    "wp_validator_session": null,
+    "review_request_receipt_id": null,
+    "review_response_receipt_id": null,
+    "worker_final_status": null,
+    "next_actor": "Host lead after MT-172 PASS."
+  },
+  "red_team": {
+    "required": true,
+    "profile": "DELEGATED_AUTHORITY_ISSUANCE",
+    "risks": [
+      "RT224-1 authority amplification: A child, cloud token or scheduled fire receives more than the parent's current grants (extra capability, action, resource, Space, longer expiry) or falls back to a privileged session.",
+      "RT224-2 confused deputy: A cloud model or scheduled job steers or launches with the backend's or the logged-in human's authority instead of its own delegated identity.",
+      "RT224-3 stale schedule owner: A schedule keeps firing with authority captured at creation after the owner was disabled, lost grants or the Space was removed.",
+      "RT224-4 replay of a delegation token: A captured child token or schedule authority record is replayed after expiry, revocation or from another channel.",
+      "RT224-5 chain truncation: A child row, event or request drops or reorders chain entries so attribution or revocation misses an ancestor.",
+      "RT224-6 cloud token leakage: Remote token material appears in events, logs, diagnostics, receipts, manual examples or the model context sent to the provider."
+    ],
+    "minimum_controls": [
+      "RT224-1: Issuance re-reads parent rows inside the issuance transaction and enforces subset/expiry checks; lineage liveness re-checks edges; per-dimension widening denial tests; privileged-session scan (AC224-1, MT224-CHILD-ISSUANCE).",
+      "RT224-2: Every steer/launch authorizes as the requesting child record-user; remote and MCP callers run as explicit Principals (2.3.13.12.7 :2806); denial tests for out-of-grant targets (AC224-3, AC224-5, AC224-8).",
+      "RT224-3: Fire-time re-check of current owner authority inside issuance; bounded schedule authority lease that fails closed on expiry (2.3.13.12.7 :2805); post-change fire denial tests (AC224-5, AC224-6).",
+      "RT224-4: Token hash plus channel binding, expiry and revocation epochs checked on every use (existing mt109 lineage functions); replay-after-revoke and replay-from-other-channel denial cases (AC224-4, AC224-6).",
+      "RT224-5: Chain must equal parent chain plus child key on session and grants (schema lineage check); events carry full chain; truncated/reordered chain denial test (AC224-2).",
+      "RT224-6: Store only hashes; redact by construction in typed events; leakage grep over all evidence surfaces; audience-bound least-privilege token so a leak is narrow and revocable (AC224-4, AC224-9)."
+    ]
+  },
+  "operator_authority": {
+    "approval_ref": "packet.json#/operator_decisions_20261211_delegated_launch",
+    "decided_on": "2026-12-11",
+    "verbatim": [
+      {
+        "id": "Q1",
+        "quote": "OK but I do want cloud models to steer local, or that crin jobs can launch local or cloud agents",
+        "note": "\"crin\" means cron."
+      },
+      {
+        "id": "Q2",
+        "quote": "OK add the Mt in the paper works, let's finish Mt 172 so it can get validated pass"
+      }
+    ],
+    "decision": "New MT inside WP-KERNEL-012; no new work packet. Starts only after MT-172 is validated PASS.",
+    "scope_approval_recorded": true,
+    "implementation_state": "PLANNED_NOT_STARTED",
+    "runtime_permission_inferred": false,
+    "new_attempts_granted": false,
+    "preservation": "MT-172 scope, acceptance, tests and verdict path are unchanged by this contract. No source lease, build slot or runtime execution is granted."
+  },
+  "spec_basis": {
+    "current_spec_entrypoint": ".GOV/spec/SPEC_CURRENT.md",
+    "spec_version": "v02.229",
+    "anchors": [
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/02-system-architecture.md",
+        "section": "2.3.13.12.1",
+        "lines": "2725",
+        "meaning": "Principal kinds include local_model, remote_model and spawned_agent."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/02-system-architecture.md",
+        "section": "2.3.13.12.3",
+        "lines": "2756, 2761, 2762",
+        "meaning": "Every request authorizes Principal, session, action, resource and grant; client ids are selectors only. Constant-shape denials. Revocation, disable and switch take effect within a bounded policy window and invalidate remote delegation."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/02-system-architecture.md",
+        "section": "2.3.13.12.4",
+        "lines": "2766-2778 (record-user 2772, no privileged session 2775)",
+        "meaning": "Record-user context bound to account/principal/session/Space before protected queries; privileged SurrealDB sessions must not run ordinary protected flows."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/02-system-architecture.md",
+        "section": "2.3.13.12.5",
+        "lines": "2786",
+        "meaning": "Derived resources (including model context) inherit the intersection of source restrictions."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/02-system-architecture.md",
+        "section": "2.3.13.12.6",
+        "lines": "2788-2794 (event fields 2792, delegation 2794)",
+        "meaning": "Typed events with account, principal, session, Space, delegation chain, resource refs, action, result, policy version. Spawned agents and model Principals receive the intersection of the delegating Principal's current ResourceGrants, requested task scope, tool capabilities and policy constraints; delegation never amplifies authority; every child action retains the full chain."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/02-system-architecture.md",
+        "section": "2.3.13.12.7",
+        "lines": "2796-2806 (tokens 2800, offline lease 2805, MCP principals 2806)",
+        "meaning": "Remote tokens are audience-bound, least-privilege, expiring, revocable and linked to an ExternalIdentityBinding; cached authorization only within a bounded recorded lease; MCP/remote callbacks run as explicit Principals, not as the logged-in human."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/02-system-architecture.md",
+        "section": "2.3.13.12.8",
+        "lines": "2808-2824",
+        "meaning": "Required proof: stale/expired/revoked denial, record-user non-bypass with privileged sessions rejected, concurrent grant/revoke/use, remote token audience/expiry/revocation. Normative research basis at 2824."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/02-system-architecture.md",
+        "section": "2.3.13.12.9",
+        "lines": "2849-2851",
+        "meaning": "WP012-P2-AUTH-R2-007/008: five-ID tuple and coordination purpose; recheck authority inside the guarded transaction; revocation linearization."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/02-system-architecture.md",
+        "section": "2.3.15 overlay records (bold heading at 6256)",
+        "lines": "6260, 6266",
+        "meaning": "GovernanceQueuedInstructionRecord preserves queue barrier, injector actor/session, queued-versus-injected status and expiry; lifecycle queued, barrier_wait, injected, consumed, expired, rejected."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/02-system-architecture.md",
+        "section": "2.3.15 overlay control-plane behaviors (bold heading at 6268)",
+        "lines": "6272",
+        "meaning": "steer MUST use a barrier-safe queued-instruction path or equivalent durable control-plane record. Stated for project_profile_kind=software_delivery (6270); applying it to all agent steering is an MT-224 contract choice, not a verified spec scope."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/02-system-architecture.md",
+        "section": "2.6.2",
+        "lines": "8434-8440 (cron/interval 8439)",
+        "meaning": "Workflow trigger nodes include time-based (cron, interval) triggers."
+      }
+    ],
+    "line_verification": "All lines re-read on 2026-12-11 in the v02.229 module file. The brief's approximate lines (2762, 2766, 2788-2794, 2792, 6270-6272, 8439) match; the root prohibition is at 2775 and remote tokens at 2800.",
+    "spec_gaps": [
+      "No numeric revocation window is defined (2762 says bounded policy window).",
+      "No schedule-owner authority model for time triggers is defined in 2.6.2 or 2.3.13.12.",
+      "The steer rule at 6272 is stated for project_profile_kind=software_delivery."
+    ]
+  },
+  "research_basis": {
+    "status": "PENDING_NOT_STARTED",
+    "required_before": "Implementation start (Handshake research-first rule and GLOBAL-RESEARCH-048). No results are recorded here.",
+    "sources_required": [
+      "OAuth 2.0 Token Exchange (RFC 8693): delegation versus impersonation, actor claim (act) chains, audience and scope narrowing",
+      "On-behalf-of flows (for example the Microsoft identity platform OBO flow): downstream token audience and scope rules",
+      "Capability attenuation: macaroons (caveats, third-party caveats) and Biscuit tokens (attenuation blocks, Datalog checks, revocation ids)",
+      "SurrealDB record access (DEFINE ACCESS ... TYPE RECORD), record-user session lifetime, table/field PERMISSIONS and refresh/revocation behavior for the pinned surrealdb-core version",
+      "Model Context Protocol authorization specification (audience/resource indicators) and OWASP Authorization Cheat Sheet, already listed as normative basis at spec 2824",
+      "Scheduler authority patterns: how cron/job systems bind a job to its owner and re-check authority at run time (for example Kubernetes CronJob service accounts, GitHub Actions scheduled workflow token scoping)",
+      "Field implementations: source-level inspection of at least one token-exchange and one attenuated-capability implementation, including tests and revocation handling"
+    ],
+    "provisional_direction": "UNVERIFIED and not selected: generalize the existing validator ISSUE_CHILD transaction and mt109 lineage checks rather than add a parallel identity system. Final selection, rejected options, risks and validation plan are recorded only after the research above.",
+    "provisional_rejections_from_spec": [
+      "Re-enabling the pre-9bba86ac Delegation launch without a child record-user (2.3.13.12.4 :2775)",
+      "Running scheduled fires as a generic operator actor (current Tauri wiring) (2.3.13.12.6 :2794, 2.3.13.12.7 :2806)"
+    ],
+    "validation_plan_ref": "MT-224.json#/proof"
+  },
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "source_evidence": [
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/swarm_orchestration/operator_chat.rs",
+      "lines": "3250-3330",
+      "observed": "launch_authenticated_scoped: HumanCreate branch (3268-3321) authorizes fs.read/fs.write decisions and runs launch_for_scope inside with_record_user_scope (3315). Delegation branch (3322-3329) authenticates the parent through authorize_validator_delegation_parent and then returns Err(denied()) with no factory call or spawn."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/swarm_orchestration/operator_chat.rs",
+      "lines": "3266-3267, 4911-4922",
+      "observed": "profile_launch_authority: a selection with an engine profile is HumanCreate; a selection without one (None) is Delegation. Every launch without an engine profile reaches the refused Delegation branch."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "git show 9bba86ac (product worktree, ancestor of HEAD e241c3af)",
+      "lines": "operator_chat.rs hunk @@ -3319",
+      "observed": "Before 9bba86ac the Delegation branch called self.launch_for_scope(selection, Some(request_scope), None) after parent authentication, outside any with_record_user_scope wrapper. The commit replaced it with Err(denied())."
+    },
+    {
+      "status": "UNVERIFIED",
+      "path": "src/backend/handshake_core/src/swarm_orchestration/operator_chat.rs",
+      "lines": "3322-3325",
+      "observed": "The claim that the pre-9bba86ac Delegation launch executed protected flows as SurrealDB root rests on this code comment and the MT-172 host-lead decision; the default storage connection's credential level was not traced in this authoring pass."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/swarm_orchestration/tests/ac9_lifecycle_surreal_tests.rs",
+      "lines": "1364, 1396",
+      "observed": "MT-172 refusal tests delegation_branch_launch_with_valid_parent_authority_fails_closed_before_spawn and delegation_branch_launch_with_forged_parent_authority_is_denied_without_spawn (added by 9bba86ac)."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/storage/surreal/resource_authority/validator_sessions.rs",
+      "lines": "10-98",
+      "observed": "Existing delegated-child issuance transaction ISSUE_CHILD for validator launches: re-reads parent session and both parent grants, rejects any mismatch (THROW HSK-403-PROTECTED-RESOURCE, 68), appends the child principal key to the parent delegation_chain (69), creates a spawned_agent principal (71-75), child create/read grants with the same resource and the new chain (76-85), and a local_delegated_opaque child session with parent_session_id, ancestor_session_ids and delegation_grant_edges (86-96). Child expiry must not exceed parent session or grant expiry (65-67)."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/storage/surreal/resource_authority/validator_sessions.rs",
+      "lines": "34, 42-59, 101-133, 149-154",
+      "observed": "Issuance is limited to an Owner account with a human_account parent (34) and to exactly fs.write/create plus fs.read/read on one workspace resource (42-59, 101-133). Child expiry is computed as min(parent session expiry, grant expiries) (149-154). It is validator-specific and does not cover model, cloud or schedule parents or other capabilities."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "lines": "6345-6417",
+      "observed": "fn::mt109_session_lineage_live re-checks every ancestor session row, chain extension, expiry ordering, capability subsets and each child/parent grant edge (status, revocation, expiry, actions and capability subset) on every liveness check; fn::mt109_session_live delegates to it. A revoked ancestor or parent grant therefore makes descendants not live at their next check."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "lines": "5948",
+      "observed": "principals.principal_kind accepts human_account, local_model, remote_model, spawned_agent, mcp_client, service_identity, visitor_pass, break_glass_operator."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+      "lines": "14320-14347, 16183-16210",
+      "observed": "CloudExportDelegation (HBR-PRIV-007) carries audience_refs validated as a subset of the plan's fan_out_targets, the local source_scope and an optional authorization_receipt_ref. It has no expiry, revocation or token field."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/swarm_orchestration/operator_chat.rs",
+      "lines": "2929, 3032-3038",
+      "observed": "attach_cloud_launch_authority sets the export delegation audience to exactly the disclosed fan-out targets."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/locus/types.rs",
+      "lines": "4096-4143",
+      "observed": "GovernanceQueuedInstructionRecordV1 with SoftwareDeliveryQueuedInstructionAction (SteerNext, Pause, Resume, RequestValidator, RequestOperator, Cancel). Fields: ids, work_packet_id, optional workflow_run_id/workflow_binding_id/target_model_session_id, instruction_id, requested_action, queued_at, updated_at. No injector actor/session, queue barrier, lifecycle status, expiry or delegation chain field."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/kernel/overlay_coordination_records.rs",
+      "lines": "85-92",
+      "observed": "QueuedCoordinationInstructionV1 has instruction_id, kind, status, target_actor_kind, governed_action_id, stable_source_id."
+    },
+    {
+      "status": "VERIFIED",
+      "search_scope": "src/backend/handshake_core/src/swarm_orchestration/**/*.rs",
+      "query": "(?i)\\bsteer",
+      "result": "Only activation-steering hooks and steering_overrides fields (production_factory.rs 2740-2746, operator_chat.rs 2733/4009, tests.rs). No agent-to-agent steer endpoint or queued-instruction consumer found in this module."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_swarm_schedule/src/driver.rs",
+      "lines": "18-115",
+      "observed": "Standalone crate (Cargo.toml publish=false, own [workspace]) wrapping tokio-cron-scheduler 0.15.1. ScheduledAction::SpinUp{swarm_id,time_box} and Teardown{swarm_id}; SwarmSchedule{id,cron,summary,action}. No owner, Principal, session or authority field; fires an injected callback."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/Cargo.toml",
+      "lines": "196, 312",
+      "observed": "handshake_core depends on handshake_swarm_schedule (path) and tokio-cron-scheduler 0.15.1; swarm_orchestration/mod.rs:57 and :100-102 re-export the schedule types."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "app/src-tauri/src/commands/swarm_schedule.rs",
+      "lines": "1-27, 103-170, 299-313, 341, 372, 1027-1077",
+      "observed": "Tauri wiring: SwarmSchedulerState holds the scheduler and spawn templates; on fire, SpinUp builds a SpawnRequest from a stored template with actor string \"operator\" and parent session id defaulting to \"calendar-schedule\" (341, 372, 307-313) and calls coordinator.spawn_session directly. No owner Principal, record-user, grant re-check or delegated child identity at fire time."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "app/src-tauri/src/commands/swarm_schedule_store.rs",
+      "lines": "26-31, 40-80, 116-129",
+      "observed": "Schedules and SpawnTemplate (provider local/byok_cloud/official_cli, model, worktree, parent_session_id) persist to swarm_schedules.json under app_data_root. No owner account/Principal/AccessSpace or authority lease is stored."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "app/src-tauri/src/lib.rs",
+      "lines": "46-47, 99-102, 245-248",
+      "observed": "The four kernel_swarm_schedule_* commands are registered. A grep of lib.rs for SwarmSchedulerState/swarm_schedul finds no .manage(...) or production_bootstrap call; whether the scheduler state is live in production is UNVERIFIED."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/user_manual/seed.rs",
+      "lines": "4968-4982",
+      "observed": "Manual states that IPC spawn and scheduled spin-up are request sources only, not launch authority, and that scheduled spin-ups attach a Dexterity contract before spawn_session."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/user_manual/mod.rs",
+      "lines": "89",
+      "observed": "USER_MANUAL_VERSION = \"2.0.35\" at authoring (worktree HEAD e241c3af)."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/mt_executor/scheduler.rs",
+      "lines": "1-40",
+      "observed": "MT-187 FairScheduler/StarvationGuard: priority claim of queued MT jobs. Not a time trigger and launches no agents."
+    },
+    {
+      "status": "VERIFIED",
+      "search_scope": "src/backend/handshake_core/src/**/*.rs",
+      "query": "cron|TriggerKind|IntervalTrigger|schedule_owner",
+      "result": "No workflow-engine time trigger (2.6.2) implementation found in handshake_core; trigger enums found are ScreenshotCaptureTriggerKind, VisualDebuggingTriggerKind and QueueAutomationTriggerKind (event-driven)."
+    }
+  ],
+  "open_items": [
+    {
+      "id": "OI224-1",
+      "item": "Schedule authority model: does a fire need a live owner session, or a durable schedule grant with a bounded recorded lease (2.3.13.12.7 :2805)? Needs a spec decision; spec 2.6.2 and 2.3.13.12 do not define it."
+    },
+    {
+      "id": "OI224-2",
+      "item": "Revocation window value and where it is enforced for running processes (data access is covered by lineage liveness; process cancellation is not)."
+    },
+    {
+      "id": "OI224-3",
+      "item": "Schedule host: the existing wiring lives in the Tauri app (app/src-tauri). Decide whether owner binding and fire-time issuance live in handshake_core or the standalone handshake_swarm_schedule module, given the native Vulkan GUI direction. Production registration of SwarmSchedulerState is UNVERIFIED."
+    },
+    {
+      "id": "OI224-4",
+      "item": "Steer path scope: the spec's queued-instruction steer rule is stated for software_delivery overlays; confirm it as the required path for all agent steering or record a spec enrichment."
+    },
+    {
+      "id": "OI224-5",
+      "item": "GUI surface for schedules, delegation chain and denials: not in the Operator request; decide whether a paired GUI MT is needed (HBR-PRIV-008)."
+    },
+    {
+      "id": "OI224-6",
+      "item": "Refinement: refinement.json has no entries for MT-213..MT-223 and none was added for MT-224. If a refinement with spec anchors and red-team section is required before activation (GLOBAL-BUILD-074..082), author it before claim."
+    },
+    {
+      "id": "OI224-7",
+      "item": "MT-172.json#/lifecycle/blocks does not list MT-224; this pass was not allowed to edit MT-172.json."
+    },
+    {
+      "id": "OI224-8",
+      "item": "research_basis is pending; implementation may not start until it is recorded."
+    }
+  ]
+}

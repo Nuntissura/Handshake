@@ -2625,7 +2625,7 @@
     "status": "BLOCKED",
     "blocked_on": "Paused 2026-12-07 at Operator request. Product HEAD 8f250765 (needs ROUTING_SUCCESSOR repin). All key cases pass except R172-19 G02 (three fixes pushed, unverified). Next: repin, build, targeted probes incl. G02 and CRDT regressions (base64 change), then union-04 via shared runner (independent WP Validator), MT verdict, picotask acceptance.",
     "depends_on": [],
-    "blocks": [],
+    "blocks": ["MT-224"],
     "active": true,
     "validator_verdict": null,
     "claimed_by": "KERNEL_BUILDER_PHASE02_IMPORT_OWNER",

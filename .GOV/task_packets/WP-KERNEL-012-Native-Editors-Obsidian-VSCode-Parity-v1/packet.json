@@ -4667,7 +4667,9 @@
     "vulkan_gui_refactor_addition_ref": "packet.json#/operator_vulkan_gui_refactor_20261125",
     "authored_count_note_20261125": "Numeric MT contract files: 205 before and 214 after the MT-213..MT-221 addition; authored_count above is historical and unchanged (MT-210..MT-212 were not counted there either).",
     "shell_gaps_addition_ref": "packet.json#/operator_decisions_20261127_shell_gaps/execution_record_20261127",
-    "authored_count_note_20261127": "Numeric MT contract files: 214 before and 215 after the MT-222 addition; authored_count above is historical and unchanged."
+    "authored_count_note_20261127": "Numeric MT contract files: 214 before and 215 after the MT-222 addition; authored_count above is historical and unchanged.",
+    "delegated_launch_addition_ref": "packet.json#/operator_decisions_20261211_delegated_launch",
+    "authored_count_note_20261211": "Numeric MT contract files: 216 before and 217 after the MT-224 addition; authored_count above is historical and unchanged."
   },
   "packet_acceptance_matrix": {
     "schema": "PACKET_ACCEPTANCE_MATRIX_V1",
@@ -15451,5 +15453,50 @@
       "action": "Recheck and remove the exact listed files. Preserve retained archives, all other Cargo files, and unrelated evidence."
     },
     "priority": "Finish MT-212 first and continue Vulkan in parallel."
+  },
+  "operator_decisions_20261211_delegated_launch": {
+    "decision_id": "WP012-MT224-DELEGATED-LAUNCH-20261211",
+    "recorded_on": "2026-12-11",
+    "recorded_by": "governance bookkeeper (kernel JSON only; no product code)",
+    "operator_verbatim": [
+      {
+        "id": "Q1",
+        "quote": "OK but I do want cloud models to steer local, or that crin jobs can launch local or cloud agents",
+        "note": "\"crin\" means cron."
+      },
+      {
+        "id": "Q2",
+        "quote": "OK add the Mt in the paper works, let's finish Mt 172 so it can get validated pass"
+      }
+    ],
+    "decision": "New MT inside WP-KERNEL-012; no new work packet. Starts only after MT-172 is validated PASS.",
+    "allocated_mt": "MT-224",
+    "contract_ref": "MT-224.json",
+    "purpose": "Delegated agent launches with an issued, limited child identity; replaces the temporary fail-closed Delegation refusal from MT-172 (DX-172-OPCHAT-CAPTURE-PURPOSE-01, product commit 9bba86ac).",
+    "replaces_ref": "MT-172.json#/r172_batch02_prep_and_host_decisions_20261211/host_lead_decisions/DX-172-OPCHAT-CAPTURE-PURPOSE-01",
+    "depends_on": [
+      "MT-172"
+    ],
+    "dependency": "MT-172 validated PASS -> MT-224 may start; MT-172 scope and acceptance unchanged",
+    "closure_refs": [
+      "AC224-1",
+      "AC224-2",
+      "AC224-3",
+      "AC224-4",
+      "AC224-5",
+      "AC224-6",
+      "AC224-7",
+      "AC224-8",
+      "AC224-9"
+    ],
+    "status": "PENDING",
+    "state": "CONTRACT_RECORDED_PENDING_PREDECESSORS",
+    "open_items_ref": "MT-224.json#/open_items",
+    "research_basis_ref": "MT-224.json#/research_basis",
+    "historical_counts": "packet.json#/microtasks/contract_glob discovers MT-224.json. mt_plan and tracker arrays are historical (they stop before MT-187) and are not rewritten, matching the MT-222 and MT-223 additions.",
+    "numbering": {
+      "allocated": "MT-224",
+      "next_unallocated_id": "MT-225"
+    }
   }
 }
