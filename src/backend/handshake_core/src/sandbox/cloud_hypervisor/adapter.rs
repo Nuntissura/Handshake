@@ -1521,13 +1521,7 @@ impl SandboxAdapter for CloudHypervisorAdapter {
                 )
                 .await;
         }
-        if spec.idle_timeout_ms.is_some() {
-            return Err(spawn_failed(
-                "ProcessSpec.idle_timeout_ms requires hsk.sandbox.mode=persistent on \
-                 cloud_hypervisor; refusing to silently ignore a typed idle timeout on \
-                 the ephemeral per-exec path",
-            ));
-        }
+        ephemeral_idle_timeout_refusal(&spec)?;
 
         // Ephemeral model: the VM itself is not booted here, a fresh VM is
         // booted per exec.
@@ -2559,6 +2553,20 @@ fn validate_supported_resource_limits(limits: &ResourceLimits) -> Result<(), San
              to CH device bw_size/bw_refill_time arguments, but this direct-initramfs adapter \
              path currently boots with no virtio-block or virtio-net device to attach them to; \
              refusing to silently ignore requested per-device rate limits",
+        ));
+    }
+    Ok(())
+}
+
+/// Static config refusal on the ephemeral per-exec path: a typed idle timeout is honored only
+/// by the persistent VM model, so it is refused instead of being silently ignored. `spawn`
+/// applies it after the runtime availability probe (admission order unchanged).
+fn ephemeral_idle_timeout_refusal(spec: &ProcessSpec) -> Result<(), SandboxAdapterError> {
+    if spec.idle_timeout_ms.is_some() {
+        return Err(spawn_failed(
+            "ProcessSpec.idle_timeout_ms requires hsk.sandbox.mode=persistent on \
+             cloud_hypervisor; refusing to silently ignore a typed idle timeout on \
+             the ephemeral per-exec path",
         ));
     }
     Ok(())
@@ -5192,8 +5200,49 @@ done
         }
     }
 
+    fn non_persistent_idle_timeout_spec() -> ProcessSpec {
+        ProcessSpec {
+            id: AdapterId::new("non-persistent-idle-timeout"),
+            image_or_root: ImageRef::new("initramfs"),
+            cmd: vec!["true".to_string()],
+            env: BTreeMap::new(),
+            cwd: None,
+            binds: vec![],
+            net_policy: NetPolicy::DenyAll,
+            resource_limits: ResourceLimits::default(),
+            idle_timeout_ms: Some(1_500),
+            required_capabilities: Default::default(),
+            trust_class: TrustClass::UntrustedAgent,
+            metadata: BTreeMap::new(),
+        }
+    }
+
+    /// DX-172-CH-IDLE-TIMEOUT-ENV-01: host-independent proof of the static refusal through the
+    /// same validator `spawn` applies; the end-to-end case below needs a prerequisite host.
+    #[test]
+    fn non_persistent_typed_idle_timeout_is_refused_by_the_static_config_validator() {
+        let mut spec = non_persistent_idle_timeout_spec();
+        match ephemeral_idle_timeout_refusal(&spec).expect_err("typed idle timeout on the ephemeral path") {
+            SandboxAdapterError::SpawnFailed { reason, .. } => {
+                assert!(reason.contains("idle_timeout_ms"));
+                assert!(reason.contains("persistent"));
+                assert!(reason.contains("refusing to silently ignore"));
+            }
+            other => panic!("expected typed SpawnFailed, got {other:?}"),
+        }
+        spec.idle_timeout_ms = None;
+        ephemeral_idle_timeout_refusal(&spec).expect("no typed idle timeout is admitted");
+    }
+
+    /// End-to-end through `spawn`, which probes the runtime first; environment-gated on hosts
+    /// without the WSL Cloud Hypervisor prerequisites (DX-172-CH-IDLE-TIMEOUT-ENV-01).
     #[tokio::test]
+    #[ignore = "requires operator KVM/WSL/Cloud-Hypervisor prerequisites; run with HANDSHAKE_CH_LIVE=1 -- --ignored"]
     async fn non_persistent_typed_idle_timeout_fails_closed_before_boot() {
+        if std::env::var("HANDSHAKE_CH_LIVE").ok().as_deref() != Some("1") {
+            eprintln!("HANDSHAKE_CH_LIVE!=1; skipping end-to-end CH idle-timeout refusal proof");
+            return;
+        }
         let adapter = CloudHypervisorAdapter::new_for_test();
         let spec = ProcessSpec {
             id: AdapterId::new("non-persistent-idle-timeout"),
