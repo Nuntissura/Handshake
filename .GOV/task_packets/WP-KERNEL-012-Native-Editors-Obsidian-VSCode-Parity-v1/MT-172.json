@@ -32050,5 +32050,34 @@
       "independent WP Validator verdict; PT001-PT041 refresh"
     ],
     "artifacts_note": "A helper may have left an empty folder Handshake_Artifacts/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-123/default-test-store (stray per HSK-ART-004); listed for operator-approved deletion, not deleted."
+  },
+  "r172_batch02_prep_and_host_decisions_20261211": {
+    "record_type": "read_only_analysis_and_host_lead_decisions",
+    "recorded_at": "2026-12-11",
+    "product_head": "5ca8ce73",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-02-prep/report.json",
+    "report_sha256": "14a8d674e2cd679d66ead695d31b0c74b5f4c983558724e96d803e1fb216bcce",
+    "files": [
+      "cause-groups.json",
+      "item5-diagnosis.json",
+      "operator-chat-proposals.json",
+      "ac2-other-mt-owners.json",
+      "summary.json"
+    ],
+    "host_lead_verification": "report re-hashed; all 5 file hashes match report entries; product worktree clean at 5ca8ce73",
+    "findings": {
+      "category_a": "63 cases in 34 cause groups; 2 groups from MT-172 commits (CG-21 test macro, CG-23 payload-pair IF/SELECT branch in 55e2e57d)",
+      "closure_decision": "CG-01 (2 cases) verified, CG-02 (N7) probable",
+      "item5": "readiness file in TEMP unwritable from LPAC jail (child burns 3.04 s deadline) + fsync ACL journal and AppContainer profile create/delete on C: %LOCALAPPDATA% (1.5-8.7 s) + ~0.5 s hashing 413 MB exe; with LOCALAPPDATA on D: the 5 s bound holds (3.75-4.34 s)",
+      "ac2": "106 entries: MT-171 77, MT-173 21, MT-174 3, unassigned 5; MT-172 consumes none; only 8 match an owner consumed check",
+      "gap": "DX-172-LEGACY-REVOKE-ROUTE-STATUS-01 exists only in a commit message, not in tracked governance"
+    },
+    "host_lead_decisions": {
+      "DX-172-OPCHAT-CAPTURE-PURPOSE-01": "Accept proposal (a): bind ContextCoordinationPurpose::GuardedMessage around replay_run at drive_and_capture (spec WP012-P2-AUTH-R2-007, 02-system-architecture.md:2849); HumanCreate authority unchanged; Delegation branch fails closed before spawn (no root; spec 2.3.13.12.4 :2775); issued delegated child record-user (:2794) is follow-up design, not batch 2.",
+      "DX-172-LEGACY-SELECTION-ROUTE-01": "Accept proposal (b): legacy unscoped selection route keeps 403 resource_scope_unavailable (spec :2751/:2756, precedent f2ff6aa7); test sends a deserializable body incl. run_id and asserts 403 + no audit; positive 200 proof moves to a scoped-route test; user manual corrected; FR-EVT-MODEL-SELECTION-RECORDED on scoped route deferred (no spec text).",
+      "DX-172-CLI-BRIDGE-TIMING-01": "Accept item-5 fix: readiness file in the ReadWrite cwd bind, small fixture exe, runner points LOCALAPPDATA at a short path under the artifact root (also enforces no-C: build/test rule); 5 s bound and timer placement unchanged; canary asserts become line-anchored (stronger).",
+      "batch2_scope": "Phase 1 (19 test/fixture groups, 44 cases), Phase 2 (CG-23 first, then CG-24, CG-30, CG-16, CG-20, CG-25), operator_chat (a)(b), item 5. Held: CG-01/CG-02 (operator decision DX-172-CLOSURE-CONTEXT-01 pending), CG-07, CG-08, CG-17, CG-33 (proposal only)."
+    },
+    "pending_operator": "DX-172-CLOSURE-CONTEXT-01"
   }
 }
