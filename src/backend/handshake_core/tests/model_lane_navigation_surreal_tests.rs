@@ -208,6 +208,17 @@ async fn crdt_admission_single_defects_are_denied_by_the_database_without_rows()
         fixture.store.test_install_message_admission_tamper(&message_id, None);
         let error = denied.expect_err(&format!("{tamper:?} must be denied"));
         eprintln!("N1 {tamper:?} denied: {error}");
+        // sec-review-02 SR2-07: each defect is refused by its owning layer. Binding and
+        // admission-time defects are refused by the ledger receipt permission (the receipt
+        // CREATE is skipped, so the message row cannot link a receipt); fence defects by the
+        // query precondition; a wrong purpose by the C2 gate.
+        let expected = match tamper {
+            Tamper::AdmittedAtPlusOneMs | Tamper::BindingLane | Tamper::BindingRun =>
+                "for field `event_ledger_event_id`",
+            Tamper::FenceToken | Tamper::FenceRevision => "model-lane message authority changed before admission",
+            Tamper::WrongPurpose => "model-lane CRDT admission requires the original authenticated guarded message create",
+        };
+        assert!(error.to_string().contains(expected), "{tamper:?} refused by an unexpected layer: {error}");
         assert_eq!(admission_rows(&inspector, "model_lane_authority", Some(("aggregate_id", &message_id))).await, 0,
             "{tamper:?} wrote a message row");
         assert_eq!(admission_rows(&inspector, "kernel_event_ledger", Some(("aggregate_id", &message_id))).await, 0,

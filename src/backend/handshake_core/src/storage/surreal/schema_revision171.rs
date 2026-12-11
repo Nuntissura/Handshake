@@ -1377,6 +1377,8 @@ const MODEL_LANE_DECLARATIONS: &[(&str, Inverse)] = &[
         "DEFINE FIELD OVERWRITE applied_event_id ON knowledge_crdt_ai_edit_proposals ",
         Inverse::Previous("DEFINE FIELD IF NOT EXISTS applied_event_id ON knowledge_crdt_ai_edit_proposals TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE REJECT;"),
     ),
+    // DX-172-PAYLOAD-BINDING-PAIR-01 (SR2-01).
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_message_payload_pair(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_key(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_operation(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_receipt(", Inverse::Added),
@@ -2227,6 +2229,8 @@ THEN {
     RETURN true;
 };"#),
     ),
+    // DX-172-G02-D1: stored navigation inputs carry no sender lane.
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_without_sender(", Inverse::Added),
     (
         "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_source_input(",
         Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_source_input($row: object) {

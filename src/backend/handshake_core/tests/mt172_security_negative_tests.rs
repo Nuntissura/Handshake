@@ -782,3 +782,181 @@ fn n2_n3_production_guard_paths_with_forged_proof() {
     // pub(crate) guard; ContextCoordinationTestHolder exposes only release().
     panic!("not expressible with existing public/test-utils APIs");
 }
+
+// ---------------------------------------------------------------------------------------------
+// sec-review-02 SR2-01 / DX-172-PAYLOAD-BINDING-PAIR-01: message payload-binding pair.
+// ---------------------------------------------------------------------------------------------
+
+/// Mirror of the binding half of the production GUARDED_MESSAGE_QUERY (ledger receipt then
+/// authority row), run as the record user under the GuardedMessage purpose.
+const PAYLOAD_BINDING_PROBE: &str = "BEGIN TRANSACTION;
+LET $ledger = CREATE type::record('kernel_event_ledger', $event_id) CONTENT { event_id: $event_id, event_version: 'kernel_event_v1', kernel_task_run_id: $run_id, session_run_id: $stream, aggregate_type: 'context_artifact', aggregate_id: $aggregate_id, idempotency_key: $event_id, event_type: 'MODEL_LANE_AUTHORITY_RECORDED', actor_kind: 'principal', actor_id: $actor_principal_id, causation_id: $causation_id, correlation_id: NONE, payload_hash: $payload_hash, source_component: 'model_lane', payload: { record_kind: 'context_artifact', run_id: $run_id, event_stream_version: 1, event_payload_json: $event_payload_json }, authority_resource_id: type::record('protected_resources', $wp012_original_resource), authority_grant_id: type::record('resource_grants', $wp012_original_grant), authority_session_id: $auth.id, authority_capability_id: $wp012_original_capability, authority_action: $wp012_original_action, wsids: [$workspace_id], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
+LET $seq = $ledger[0].event_sequence;
+LET $row = CREATE type::record('model_lane_authority', $record_id) CONTENT { record_kind: 'context_artifact', aggregate_id: $aggregate_id, run_id: $run_id, idempotency_key: $idempotency_key, record_json: $record_json, search_terms: [], event_id: $event_id, event_ledger_event_id: type::record('kernel_event_ledger', $event_id), event_seq: $seq, event_stream_version: 1, transaction_seq: $seq, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
+IF array::len($ledger) != 1 OR array::len($row) != 1 { THROW 'payload binding probe was not admitted'; };
+RETURN $row;
+COMMIT TRANSACTION;";
+
+fn model_lane_record_id(kind: &str, aggregate_id: &str, harness: &Harness) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"handshake.model-lane.authority.v1\0");
+    hasher.update(kind.as_bytes());
+    hasher.update([0]);
+    hasher.update(aggregate_id.as_bytes());
+    for value in [&harness.account.account_id, &harness.account.principal_id, &harness.account.session_id,
+        &harness.account.access_space_id, &harness.workspace_id] {
+        hasher.update([0]);
+        hasher.update(value.as_bytes());
+    }
+    hex::encode(hasher.finalize())
+}
+
+/// Bindings for one raw binding attempt built from a stored binding record (`template`).
+fn binding_probe(harness: &Harness, template: &Value, aggregate_id: &str, causation_id: Option<&str>,
+    edits: &[(&str, Value)]) -> Value {
+    let mut record = template.clone();
+    record["artifact_binding_id"] = json!(aggregate_id);
+    record["idempotency_key"] = json!(format!("{aggregate_id}-idempotency"));
+    for (field, value) in edits {
+        record[*field] = value.clone();
+    }
+    let event_payload_json = serde_json::to_string(&json!({
+        "schema_id": "hsk.model_lane_context_bundle_artifact@1", "dexterity_kernel": "Dexterity",
+        "owner_account_id": harness.account.account_id, "actor_principal_id": harness.account.principal_id,
+        "authenticated_session_id": harness.account.session_id, "access_space_id": harness.account.access_space_id,
+        "workspace_id": harness.workspace_id, "record": record,
+    })).expect("binding probe payload");
+    json!({
+        "event_id": format!("evt-model-lane-{}", uuid::Uuid::now_v7()),
+        "record_id": model_lane_record_id("context_artifact", aggregate_id, harness),
+        "aggregate_id": aggregate_id, "idempotency_key": record["idempotency_key"],
+        "run_id": record["run_id"], "stream": record["event_ledger_stream_id"],
+        "causation_id": causation_id, "payload_hash": sha256_hex(event_payload_json.as_bytes()),
+        "event_payload_json": event_payload_json,
+        "record_json": serde_json::to_string(&record).expect("binding probe record"),
+        "owner_account_id": harness.account.account_id, "actor_principal_id": harness.account.principal_id,
+        "authenticated_session_id": harness.account.session_id, "access_space_id": harness.account.access_space_id,
+        "workspace_id": harness.workspace_id,
+    })
+}
+
+async fn binding_attempt(harness: &Harness, bindings: Value) -> Result<Vec<Value>, String> {
+    let storage = harness.storage.clone();
+    harness.workspace_create.run(handshake_core::storage::surreal::test_with_guarded_message_operation(async move {
+        storage.with_data_operation(move |database| Box::pin(async move {
+            database.query_values::<Value, _>(PAYLOAD_BINDING_PROBE, bindings).await
+        })).await.map_err(ModelLaneError::from)
+    })).await.map_err(|error| error.to_string())
+}
+
+async fn authority_rows_for(harness: &Harness, aggregate_id: &str) -> u64 {
+    let inspector = harness.storage.test_inspector();
+    let selector = inspector.table_selector("model_lane_authority").await.expect("authority selector");
+    inspector.row_count(&selector, RowFilter::FieldEquals { field: selector.field("aggregate_id").expect("aggregate_id"),
+        value: ScalarValue::String(aggregate_id.to_owned()) }).await.expect("count authority rows")
+}
+
+#[test]
+fn sr2_01_message_payload_binding_pair_is_admitted_only_as_its_message_pair() {
+    run_on_large_stack("sr2_01_payload_binding_pair", Flavor::CurrentThread, sr2_01_body);
+}
+
+async fn sr2_01_body() {
+    let harness = Harness::create("sr2-01").await;
+    let posture = harness.posture("sr2-01").await;
+    let plain = |label: &str, payload: &Value| {
+        let hash = hex::encode(Sha256::digest(serde_json::to_vec(payload).expect("payload bytes")));
+        let reference = format!("artifact://sr2-01/{label}/payload");
+        let mut message = posture.message.clone();
+        message.message_id = format!("sr2-01-message-{label}");
+        message.idempotency_key = format!("sr2-01-message-{label}");
+        message.replay_order_key = format!("sr2-01:{label}");
+        message.crdt_update_ref = None;
+        message.crdt_base_snapshot_ref = None;
+        message.crdt_state_vector = None;
+        message.crdt_proposal_ref = None;
+        message.crdt_stale_base_ref = None;
+        message.payload_ref = reference.clone();
+        message.payload_sha256 = hash.clone();
+        message.work_packet_id.get_or_insert_with(|| "WP-KERNEL-012".to_owned());
+        message.micro_task_id.get_or_insert_with(|| "MT-172".to_owned());
+        message.task_board_id.get_or_insert_with(|| "task-board://wp-kernel-012".to_owned());
+        let binding: handshake_core::swarm_orchestration::model_lane::NewModelLaneContextBundleArtifactBinding = serde_json::from_value(json!({
+            "artifact_binding_id": format!("sr2-01-payload-{label}"), "run_id": message.run_id,
+            "trace_id": message.trace_id, "artifact_ref": reference, "artifact_sha256": hash, "content_hash": hash,
+            "artifact_kind": "diagnostics_payload", "artifact_manifest_ref": format!("artifact-manifest://sr2-01/{label}"),
+            "artifact_payload_ref": reference, "payload_json": payload,
+            "event_ledger_stream_id": message.event_ledger_stream_id,
+            "work_packet_id": message.work_packet_id, "micro_task_id": message.micro_task_id,
+            "task_board_id": message.task_board_id, "owner_session": message.owner_session,
+            "idempotency_key": format!("sr2-01-payload-{label}"), "created_at_utc": chrono::Utc::now().to_rfc3339(),
+            "diagnostic_payload": {},
+        })).expect("typed payload binding input");
+        (message, binding)
+    };
+
+    // Production positive: the record user's GuardedMessage operation stores the message and its
+    // payload binding atomically (2 authority rows, 2 ledger rows).
+    let (first, first_binding) = plain("first", &json!({"message": "sr2-01 first payload"}));
+    let ledger_before = harness.ledger_rows().await;
+    let authority_before = harness.table_rows("model_lane_authority").await;
+    let recorded = harness.workspace_create
+        .run(harness.store.record_message_with_payload_binding(first.clone(), first_binding.clone())).await
+        .expect("SR2-01 positive: message with its payload binding");
+    assert_eq!(recorded.message_id, first.message_id);
+    assert_eq!(harness.table_rows("model_lane_authority").await, authority_before + 2, "message + binding rows");
+    assert_eq!(harness.ledger_rows().await, ledger_before + 2, "message + binding receipts");
+
+    // A second message without a binding; raw binding attempts target it at the DB boundary.
+    let (second, _) = plain("second", &json!({"message": "sr2-01 second payload"}));
+    harness.workspace_create.run(harness.store.record_message(second.clone())).await
+        .expect("plain message without binding");
+    let template = project_one(&harness.storage, "model_lane_authority", &["record_json"],
+        RowFilter::FieldEquals { field: harness.storage.test_inspector().table_selector("model_lane_authority").await
+            .unwrap().field("aggregate_id").unwrap(), value: ScalarValue::String(first_binding.artifact_binding_id.clone()) })
+        .await["record_json"].clone();
+    let template: Value = serde_json::from_str(template.as_str().expect("binding record_json")).expect("binding record");
+    let second_event = project_one(&harness.storage, "model_lane_authority", &["event_id"],
+        RowFilter::FieldEquals { field: harness.storage.test_inspector().table_selector("model_lane_authority").await
+            .unwrap().field("aggregate_id").unwrap(), value: ScalarValue::String(second.message_id.clone()) })
+        .await["event_id"].as_str().expect("second message event").to_owned();
+    let matching = [("run_id", json!(second.run_id)), ("trace_id", json!(second.trace_id)),
+        ("artifact_ref", json!(second.payload_ref)), ("artifact_payload_ref", json!(second.payload_ref)),
+        ("artifact_sha256", json!(second.payload_sha256)), ("content_hash", json!(second.payload_sha256))];
+    let with = |extra: &[(&'static str, Value)]| {
+        let mut edits = matching.to_vec();
+        edits.extend(extra.iter().cloned());
+        edits
+    };
+    let refused = |label: &'static str, bindings: Value, aggregate_id: String| {
+        let harness = &harness;
+        async move {
+            let ledger = harness.ledger_rows().await;
+            let authority = harness.table_rows("model_lane_authority").await;
+            let result = binding_attempt(harness, bindings).await;
+            assert!(result.is_err(), "SR2-01 {label}: a non-paired binding must be refused: {result:?}");
+            eprintln!("SR2-01 {label} refused: {}", result.unwrap_err());
+            assert_eq!(authority_rows_for(harness, &aggregate_id).await, 0, "SR2-01 {label}: no binding row");
+            assert_eq!(harness.table_rows("model_lane_authority").await, authority, "SR2-01 {label}: no authority row");
+            assert_eq!(harness.ledger_rows().await, ledger, "SR2-01 {label}: no kernel_event_ledger row");
+        }
+    };
+    refused("standalone", binding_probe(&harness, &template, "sr2-01-standalone", Some("evt-model-lane-sr2-01-no-such-message"), &with(&[])),
+        "sr2-01-standalone".into()).await;
+    refused("foreign-run", binding_probe(&harness, &template, "sr2-01-foreign-run", Some(&second_event),
+        &with(&[("run_id", json!(format!("{}-foreign", second.run_id)))])), "sr2-01-foreign-run".into()).await;
+    refused("sha-mismatch", binding_probe(&harness, &template, "sr2-01-sha-mismatch", Some(&second_event),
+        &with(&[("artifact_sha256", json!("0".repeat(64))), ("content_hash", json!("0".repeat(64)))])),
+        "sr2-01-sha-mismatch".into()).await;
+
+    // DB-boundary positive control: the exactly paired binding for the second message is admitted.
+    let ledger = harness.ledger_rows().await;
+    binding_attempt(&harness, binding_probe(&harness, &template, "sr2-01-paired", Some(&second_event), &with(&[])))
+        .await.expect("SR2-01 positive control: the exact pair binding is admitted at the DB boundary");
+    assert_eq!(authority_rows_for(&harness, "sr2-01-paired").await, 1);
+    assert_eq!(harness.ledger_rows().await, ledger + 1);
+
+    refused("second-binding", binding_probe(&harness, &template, "sr2-01-second", Some(&second_event), &with(&[])),
+        "sr2-01-second".into()).await;
+    harness.cleanup().await;
+}

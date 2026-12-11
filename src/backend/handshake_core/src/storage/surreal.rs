@@ -1278,6 +1278,14 @@ pub(crate) fn with_model_lane_operation<T>(
     MODEL_LANE_OPERATION_PURPOSE.scope(purpose, Box::pin(operation))
 }
 
+/// Test seam (test-utils only, MT-172 SR2-01 negatives): scopes the GuardedMessage purpose
+/// around raw record-user statements so the deployed permissions decide. It supplies no
+/// authority: the original authenticated operation must already be in scope.
+#[cfg(feature = "test-utils")]
+pub fn test_with_guarded_message_operation<T>(operation: impl Future<Output = T>) -> impl Future<Output = T> {
+    with_model_lane_operation(model_lane::ContextCoordinationPurpose::GuardedMessage, operation)
+}
+
 // Detached callers preserve absence as well as the actual original authority.
 #[derive(Clone)]
 pub(crate) struct CapturedModelLaneOperation {

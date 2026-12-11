@@ -73,7 +73,14 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_authority_create($row: object, $wp012_
             AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
             AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id;
         IF array::len($consents) != 1 { RETURN false; };
+        -- SR2-04: a consent with any revocation row in this scope never authorizes a new run or lane.
+        LET $revocations = SELECT VALUE id FROM model_lane_cloud_authority WHERE kind = 'consent_revocation' AND aggregate_id = $row.consent_receipt_id
+            AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
+            AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id LIMIT 1;
+        IF array::len($revocations) != 0 { RETURN false; };
         LET $consent = encoding::json::decode($consents[0].record_json);
+        -- SR2-03: only string timestamps are cast; anything else is a clean denial.
+        IF !type::is_string($consent.valid_from_utc) OR !type::is_string($consent.valid_until_utc) { RETURN false; };
         LET $valid_from = type::datetime($consent.valid_from_utc);
         LET $valid_until = type::datetime($consent.valid_until_utc);
         IF !type::is_datetime($valid_from) OR !type::is_datetime($valid_until)

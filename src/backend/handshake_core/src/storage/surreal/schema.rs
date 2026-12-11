@@ -42,8 +42,10 @@ pub const SCHEMA_REVISION: i64 = 172;
 // Round 3 re-pin: MT-172 r07 measure-03 (previous BASE
 // d1aecca9e22f2bcd086b21cd4b157e7bfe46bef27d7047db579592479506cdbc, previous FINAL
 // cda59df274413f3a72c5b024b710fa57ccf996b69ed07f08430021ec915cd49e).
+// Batch-01 re-pin: MT-172 r07 batch-01 i5 (G02 D1/D2, DX-172-PAYLOAD-BINDING-PAIR-01; BASE unchanged,
+// previous FINAL 2155ae2bc964d0e56fc75fa3fa740582b7cc11b3a348bd07ba911c12a1353e94).
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> =
-    Some(("2155ae2bc964d0e56fc75fa3fa740582b7cc11b3a348bd07ba911c12a1353e94", 4596, 937));
+    Some(("0b442bb047f432da243c14899d3c63824863fb96f128ebea3d7634d968860551", 4596, 937));
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
     Some("9e5c1c3b63bd0d9cd9da72ebeff8879f694d85956e55560e6a15ae87902a9d89");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
@@ -14793,7 +14795,9 @@ mod tests {
             .filter(|(identity, statement)| former.get(identity) != Some(statement))
             .map(|(identity, statement)| (identity, (statement, 0)))
             .collect();
-        assert_eq!(changed.len(), if production { 278 } else { 94 });
+        // MT-172 batch-01: +2 added production declarations (navigation_without_sender,
+        // message_payload_pair); the other batch-01 changes are already revision-172 declarations.
+        assert_eq!(changed.len(), if production { 280 } else { 94 });
         for fragment in fragments {
             for declaration in schema_declaration_occurrences(fragment).into_iter()
                 .filter(|declaration| declaration.overwrite)

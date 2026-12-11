@@ -5041,6 +5041,33 @@ impl ModelLaneStore {
         message: NewModelLaneMessage,
         binding: NewModelLaneContextBundleArtifactBinding,
     ) -> ModelLaneResult<ModelLaneMessageRecord> {
+        // DX-172-PAYLOAD-BINDING-PAIR-01 (SR2-01): same authority shape as record_message.
+        // The pair is written under the original authenticated Create operation with the
+        // GuardedMessage purpose; CRDT-bound messages also take the covering transaction.
+        if !matches!(crate::storage::surreal::current_record_user_scope().map(|scope| scope.action),
+            Some(crate::storage::surreal::resource_authority::ResourceAction::Create)) {
+            return Err(ModelLaneError::AuthorityDenied("ModelLane source creation requires its original authenticated Create operation".into()));
+        }
+        if model_lane_message_has_crdt_authority(&message) {
+            let scope = self.surreal_write_scope("ModelLaneMessage payload binding CRDT admission")?;
+            let store = self.clone();
+            return self.provider().await?.with_crdt_covering_transaction(
+                crate::storage::surreal::ContextCoordinationPurpose::GuardedMessage,
+                scope,
+                move || async move { store.record_message_with_payload_binding_authorized(message, binding).await },
+            ).await;
+        }
+        crate::storage::surreal::with_model_lane_operation(
+            crate::storage::surreal::ContextCoordinationPurpose::GuardedMessage,
+            self.record_message_with_payload_binding_authorized(message, binding),
+        ).await
+    }
+
+    async fn record_message_with_payload_binding_authorized(
+        &self,
+        message: NewModelLaneMessage,
+        binding: NewModelLaneContextBundleArtifactBinding,
+    ) -> ModelLaneResult<ModelLaneMessageRecord> {
         validate_message(&message)?;
         validate_context_bundle_artifact_binding(&binding)?;
         validate_message_payload_binding_pair(&message, &binding)?;
