@@ -32165,5 +32165,22 @@
       "held_proposals": "CG-07, CG-08, CG-17, CG-33 in Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-02/proposals-held.json",
       "category_d": 5
     }
+  },
+  "r172_batch03_host_decisions_20261211": {
+    "record_type": "host_lead_decisions",
+    "recorded_at": "2026-12-11",
+    "product_head": "2abba76b",
+    "basis": "operator mandate to decide by best practice, WP and Master Spec v02.229; proposals Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-02/proposals-held.json and closure/proposals-held-closure.json",
+    "decisions": {
+      "DX-172-WS-SETTINGS-AUTHORITY-01 (CG-07)": "Option B accepted: workspace_settings_authority stays the single owner of native settings (f909c2cb) and gets the exact five-field record-user permission shape copied verbatim from knowledge_workspace_settings_states (delete stays NONE), receipt admitted by an extended fn::mt120_workspace_state_receipt branch; observe-only step 0 first; foreign-account probe retargeted to workspace_settings_authority with assertions unchanged. Option A (revert ownership) and C (admin write, 2.3.13.12.4) rejected.",
+      "DX-172-SETTLEMENT-RECONCILE-01 (CG-08)": "Accepted: reread-based reconciliation of a pending authority mutation (R2-009 02-system-architecture.md:2853): release the exact writer fence only after an authenticated canonical reread proves no commit, publish the committed receipt if it proves commit, keep the fence if unreadable; outcome recorded as an EventLedger recovery receipt; no error reclassification; add the committed-receipt negative.",
+      "DX-172-VM-SCOPE-SENTINEL-01 (CG-33)": "Accepted: fixed THROW sentinel inside the ensure transaction before CREATE, mapped exactly to ScopeDenied::ExactAttributionMismatch; denial must be byte-identical in shape to the other scope denials (2.3.13.12.3 #7) and non-mutating; tests add the owner positive control and assert no identifier in the denial.",
+      "DX-172-CH-IDLE-TIMEOUT-ENV-01 (CG-17)": "Accepted: no admission reorder; the end-to-end case is environment-gated on hosts without WSL Cloud Hypervisor prerequisites (pre-existing on main 97a22310); add a host-independent test of the static idle-timeout refusal through the config validator.",
+      "CG-27": "Real Activate path stands; the runner supplies HANDSHAKE_OFFICIAL_CLI_CONFIG_PATH pointing at a fixture config under the artifact root (environment prerequisite, not a product change); ac9_local_input 'invalid kernel event_type' is diagnosed and fixed against the current event_type contract.",
+      "CG-18": "Specialist diagnosis (read-only, git history) of the missing round08 historical delta 4 layer; patch applied by the batch-03 coder.",
+      "closure_followups": "H1/H2/H3 (CG-01/02 remainder) diagnosis continues observe-only; no change to proposal_identity, receipt, permission, fence or identity predicates without a new host-lead decision.",
+      "category_d": "Batch-03 checks each of the 5 against main base 97a22310; pre-existing ones get an owner record by introducing commit, new ones are fixed in MT-172."
+    },
+    "batch3_scope": "CG-07, CG-08, CG-33, CG-17 split, CG-32, H4 scoped-selection purpose, CG-26 (mt196), CG-27, item 5 readiness write, H1/H2/H3 diagnosis, CG-18 patch from specialist, category d check; then one build, union-07 + solo reruns, compare vs union-06/closure delta."
   }
 }
