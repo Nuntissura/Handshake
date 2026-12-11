@@ -4710,5 +4710,21 @@
       "independent review and WP Validator verdict"
     ],
     "host_lead_action": "MT-171's 20 owned integration binaries added to MT-172 batch-01 final build and union-05 (measure and triage only, no MT-171 fixes in batch 1)."
+  },
+  "r171_union05_measure_20261211": {
+    "record_type": "test_round_measurement",
+    "recorded_at": "2026-12-11",
+    "product_head": "0e710e10 (MT-172 batch-01 build; no MT-171 edits)",
+    "round": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-01/union-05/q (group mt171), solo reruns in union-05/s",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-01/report.json",
+    "report_sha256": "104a215c9880f6d694535a23acc15cd749cb15ee2ea6d6c565b5ca7f0d2141ba",
+    "scope": "all 20 MT-171 owned integration binaries (all present)",
+    "totals": {
+      "pass": 87,
+      "fail": 72
+    },
+    "verify": "test_round.py verify q exit 0 (host lead re-ran)",
+    "triage": "MT-171 owns 77 failures across union-05 (heuristic allowed_paths mapping, per item in Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-01/triage.json)",
+    "proof_basis": "Measurement only by the MT-172 batch-01 agent; no MT-171 fixes; not a validator verdict."
   }
 }

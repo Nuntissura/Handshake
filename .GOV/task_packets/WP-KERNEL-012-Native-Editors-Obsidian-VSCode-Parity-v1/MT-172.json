@@ -31957,5 +31957,98 @@
       "Dependents: MT-171 (no deps, may run in parallel), MT-173 after 171+172, MT-174, MT-175, MT-208 after 172, MT-209 after 204-208; then whole-WP Integration Validator."
     ],
     "scheduling": "Operator directed execution as a night batch: do not start builds or test rounds while the operator is gaming or running ComfyUI; start on the operator's go signal."
+  },
+  "r172_batch01_fixes_union05_20261211": {
+    "record_type": "fix_batch_and_full_test_round",
+    "recorded_at": "2026-12-11",
+    "product_base": "7078822e",
+    "product_head": "5ca8ce73ff9acdb65dcacb6c75d63b7f7cc466c4",
+    "commits": {
+      "4ec6443c": "item 9: core Cargo.lock serde/serde_core/serde_derive 1.0.229 (yanked) -> 1.0.228",
+      "39357bc9": "item 4: exporter fence (parent gate, sibling temp dir, one whole-directory rename)",
+      "55e2e57d": "items 1-3: G02 D2, G02 D1, DX-172-PAYLOAD-BINDING-PAIR-01 (SR2-01..07), repin",
+      "0e710e10": "item 8: operator_chat fixtures follow current launch contract (assertions unchanged)",
+      "5ca8ce73": "revision-166 first-pin bookkeeping (fixes the 4 union-05 regressions)"
+    },
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-01/report.json",
+    "report_sha256": "104a215c9880f6d694535a23acc15cd749cb15ee2ea6d6c565b5ca7f0d2141ba",
+    "runner": "batch-01 coder agent (fixer and measurer; not an independent WP Validator verdict)",
+    "host_lead_verification": [
+      "git ls-remote feat/WP-KERNEL-012 = 5ca8ce73, product worktree clean, fast-forward from 7078822e",
+      "report.json re-hashed: match",
+      "test_round.py verify union-05 l1 l2 l3 l4 it q(mt171) s d: all exit 0",
+      "compare.json read: 4 regressions, 83 fixed, 97 still failing, 163 new; delta round d on 5ca8ce73: 4 regressions resolved, 0 other changes",
+      "diff read: .surql changes match the approved decisions (G02 D2 type::record; D1 strips source_lane from stored input, Rust reader attaches it at read time via record-user with_data_operation, no root; SR2-01 pair predicate; SR2-03 string guard; SR2-04 revocation denial); repin PRODUCTION_INFO 2155ae2b -> 0b442bb0, BASE unchanged, 2 Inverse::Added entries + catalog additions; only eprintln is a test-side refusal label",
+      "exporter probe exporter/verdict.json pass=true on NTFS with separate outside process"
+    ],
+    "items": {
+      "1_G02_D2": "done",
+      "2_G02_D1": "implemented and proven (input visible, sender lane resolves rows=1, i6/nav-g02); G02 test still fails later at the CRDT update read (item 6 cause)",
+      "3_batch_D": "SR2-01..06 done; SR2-07 N1 layer assertions + new DB-boundary test pass; SR2-07 deployed routing-function test and N5 in-transaction race test remain debt; SR2-08 debt",
+      "4_exporter_fence": "done; behaviour changes: non-empty existing export dir fails closed AlreadyExists; second concurrent export into same parent fails at the gate (not runtime-verified in product)",
+      "5_cli_bridge_tree_fixture": "stopped: still 7.95 s / 6.67 s over the 5 s bound; patch reverted, not committed",
+      "6_all_eight_handoff": "stopped: inside the array::filter closure in fn::wp012_model_lane_crdt_dependency_access fn::wp012_model_lane_original_operation evaluates false (domain/workspace-access false for scope strings that pass outside the closure); proposed DX-172-CLOSURE-CONTEXT-01 (same predicate in a FOR block) blocked by the session permission check as an authority-evaluation change; needs operator decision",
+      "7_N7_proposal": "stopped: linked receipts unreadable under proposal_decide, proposal_identity false; probably same closure cause (UNVERIFIED)",
+      "8_operator_chat": "2 fixed by fixtures; launch_drives_runtime fails in product (replay_run under launch Create with no operation purpose; Delegation-branch launches lack authenticated user); selection_route_records_ok needs legacy-route contract decision",
+      "9_serde": "done; dependency tripwire passes"
+    },
+    "host_lead_decision_SR2_01_read_side": "Accepted. The pair early return in fn::wp012_model_lane_source_access also admits reads, but only for context_artifact rows under purpose guarded_message, action create, the same pair predicate and authority_session_id = $auth.id; required because the engine checks select permission on the row right after CREATE (doc/create.rs:49). No wider read is admitted.",
+    "union05": {
+      "head": "0e710e10 (+ delta round d on 5ca8ce73)",
+      "scope": "lib + 11 MT-172 integration binaries + 20 MT-171 integration binaries (all present); 2845 cases, 13 ignored",
+      "final_totals": {
+        "lib": {
+          "pass": 2518,
+          "fail": 90,
+          "timeout": 1
+        },
+        "mt172_integration": {
+          "pass": 67,
+          "fail": 10
+        },
+        "mt171": {
+          "pass": 87,
+          "fail": 72
+        }
+      },
+      "baseline_union04": {
+        "lib": {
+          "pass": 2437,
+          "fail": 168
+        },
+        "mt172_integration": {
+          "pass": 63,
+          "fail": 13
+        }
+      },
+      "compare": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-01/union-05/compare.json",
+      "triage": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-01/triage.json",
+      "triage_counts": {
+        "a_mt172_owned": 63,
+        "b_other_mt": 101,
+        "b_by_owner": {
+          "MT-171": 77,
+          "MT-173": 21,
+          "MT-174": 3
+        },
+        "c_env_flaky": 1,
+        "d_unknown": 5
+      },
+      "triage_note": "ownership by allowed_paths heuristic, recorded per item"
+    },
+    "open_decisions": [
+      "DX-172-CLOSURE-CONTEXT-01 (operator): blocks item 6, rest of G02, probably item 7",
+      "operator_chat capture path operation purpose/authority (spec decision)",
+      "legacy selection route contract (spec decision)"
+    ],
+    "host_lead_scheduling_for_batch2": "item 5 gets an observe-only diagnostic (allowed by the security boundary) before any fix; operator_chat contract questions go to a spec-citation proposal first.",
+    "not_done": [
+      "63 MT-172-owned failures",
+      "AC2 owner/proof records for the 101 other-MT failures",
+      "exact WP012-P1-MT-172-COMPILE on the final head",
+      "user manual update + version bump",
+      "independent WP Validator verdict; PT001-PT041 refresh"
+    ],
+    "artifacts_note": "A helper may have left an empty folder Handshake_Artifacts/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-123/default-test-store (stray per HSK-ART-004); listed for operator-approved deletion, not deleted."
   }
 }
