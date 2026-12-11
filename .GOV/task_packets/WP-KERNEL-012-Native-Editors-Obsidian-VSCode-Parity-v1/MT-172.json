@@ -32079,5 +32079,21 @@
       "batch2_scope": "Phase 1 (19 test/fixture groups, 44 cases), Phase 2 (CG-23 first, then CG-24, CG-30, CG-16, CG-20, CG-25), operator_chat (a)(b), item 5. Held: CG-01/CG-02 (operator decision DX-172-CLOSURE-CONTEXT-01 pending), CG-07, CG-08, CG-17, CG-33 (proposal only)."
     },
     "pending_operator": "DX-172-CLOSURE-CONTEXT-01"
+  },
+  "r172_closure_context_operator_approval_20261211": {
+    "record_type": "operator_decision",
+    "recorded_at": "2026-12-11",
+    "decision_id": "DX-172-CLOSURE-CONTEXT-01",
+    "question": "Approve the closure-context fix (DX-172-CLOSURE-CONTEXT-01)?",
+    "operator_reply_verbatim": "Explain it while an agent does the work",
+    "interpretation": "approved; host lead dispatches the fix to the running batch-02 coder agent and explains it to the operator in parallel",
+    "scope": "In fn::wp012_model_lane_crdt_dependency_access and fn::wp012_model_lane_navigation_crdt_dependency, evaluate the unchanged per-source predicate in a FOR block (child context) instead of an array::filter closure (surrealdb-core 3.2.0 Closure::invoke uses Context::new_isolated). Conjuncts byte-identical; revision-172 Inverse entries and schema repin. No other permission, fence, identity or ledger check changes.",
+    "resolves": [
+      "CG-01 (2 nav cases)",
+      "CG-02 (N7) probable, UNVERIFIED; if N7 still fails, observe-only diagnosis and a held proposal, no identity/receipt predicate change"
+    ],
+    "acceptance": "delta round over nav, neg and CRDT/proposal groups including non-leaking denial halves, compared against union-06; per-function before/after conjunct equivalence in the report",
+    "sequencing": "after batch-02 union-06 completes (no rebuild while that round runs)",
+    "pending_operator_cleared": true
   }
 }
