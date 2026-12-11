@@ -47,8 +47,11 @@ pub const SCHEMA_REVISION: i64 = 172;
 // Batch-02 re-pin: MT-172 r07 batch-02 i2 mt139 (CG-23 inner-LET form of
 // fn::wp012_model_lane_message_payload_pair; BASE unchanged, previous FINAL
 // 0b442bb047f432da243c14899d3c63824863fb96f128ebea3d7634d968860551).
+// Closure re-pin: MT-172 r07 batch-02 closure c1 mt139 (DX-172-CLOSURE-CONTEXT-01 FOR-loop form of
+// fn::wp012_model_lane_navigation_crdt_dependency and fn::wp012_model_lane_crdt_dependency_access;
+// BASE unchanged, previous FINAL 4f40f52fe16cad9c6b9c77407b2a17689d876962f6af7ca4bc758ff373cfb456).
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> =
-    Some(("4f40f52fe16cad9c6b9c77407b2a17689d876962f6af7ca4bc758ff373cfb456", 4596, 937));
+    Some(("2ab05995157ec3059acbfbd64ecc43cde493618268509383e649a07e39c542d9", 4596, 937));
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
     Some("9e5c1c3b63bd0d9cd9da72ebeff8879f694d85956e55560e6a15ae87902a9d89");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;

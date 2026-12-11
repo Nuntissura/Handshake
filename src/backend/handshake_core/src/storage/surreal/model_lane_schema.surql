@@ -1481,27 +1481,31 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_consulted_grant($grant
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_crdt_dependency($row: object, $kind: string, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     IF !fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) OR $wp012_original_purpose != 'navigation_read' { RETURN false; };
     LET $sources = fn::wp012_model_lane_navigation_dependency_sources($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-    RETURN array::len(array::filter($sources, |$source| {
-        IF $source.record_json = NONE { RETURN false; };
+    FOR $source IN $sources {
+        IF $source.record_json = NONE { CONTINUE; };
         LET $binding = encoding::json::decode($source.record_json).crdt_authority_binding;
         IF $binding = NONE OR $binding = NULL OR $binding.workspace_id != $row.workspace_id
-            OR !fn::wp012_model_lane_navigation_document_read($row, $binding.document_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) { RETURN false; };
+            OR !fn::wp012_model_lane_navigation_document_read($row, $binding.document_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) { CONTINUE; };
         IF $kind = 'lease' {
-            RETURN $row.lease_id = $binding.lease_id AND fn::wp012_model_lane_crdt_lease_identity($row)
+            IF $row.lease_id = $binding.lease_id AND fn::wp012_model_lane_crdt_lease_identity($row)
                 AND (($row.scope_kind = 'workspace' AND $row.scope_id = $row.workspace_id)
                     OR ($row.scope_kind = 'document' AND $row.document_id = $binding.document_id
-                        AND $row.crdt_document_id = $binding.crdt_document_id AND $row.scope_id = $binding.crdt_document_id));
+                        AND $row.crdt_document_id = $binding.crdt_document_id AND $row.scope_id = $binding.crdt_document_id)) { RETURN true; };
+            CONTINUE;
         };
-        IF $row.document_id != $binding.document_id OR $row.crdt_document_id != $binding.crdt_document_id { RETURN false; };
+        IF $row.document_id != $binding.document_id OR $row.crdt_document_id != $binding.crdt_document_id { CONTINUE; };
         IF $kind = 'update' {
-            RETURN $row.update_seq <= $binding.update_seq AND fn::wp012_model_lane_crdt_document_identity($row, false);
+            IF $row.update_seq <= $binding.update_seq AND fn::wp012_model_lane_crdt_document_identity($row, false) { RETURN true; };
+            CONTINUE;
         };
         IF $kind = 'snapshot' {
-            RETURN $row.covered_update_seq <= $binding.update_seq AND fn::wp012_model_lane_crdt_document_identity($row, true);
+            IF $row.covered_update_seq <= $binding.update_seq AND fn::wp012_model_lane_crdt_document_identity($row, true) { RETURN true; };
+            CONTINUE;
         };
-        RETURN $kind = 'proposal' AND $binding.crdt_proposal_ref = string::concat('crdt-proposal://', $row.proposal_id)
-            AND fn::wp012_model_lane_proposal_identity($row);
-    })) > 0;
+        IF $kind = 'proposal' AND $binding.crdt_proposal_ref = string::concat('crdt-proposal://', $row.proposal_id)
+            AND fn::wp012_model_lane_proposal_identity($row) { RETURN true; };
+    };
+    RETURN false;
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_crdt_receipt($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     IF !fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) OR $wp012_original_purpose != 'navigation_read'
@@ -2530,12 +2534,13 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_dependency_access($row: obje
             AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
             AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id LIMIT 4097;
         IF array::len($sources) > 4096 { RETURN false; };
-        RETURN array::len(array::filter($sources, |$source| {
+        FOR $source IN $sources {
             LET $binding = encoding::json::decode($source.record_json).crdt_authority_binding;
-            RETURN $binding != NONE AND $binding != NULL AND $binding.document_id = $row.document_id
+            IF $binding != NONE AND $binding != NULL AND $binding.document_id = $row.document_id
                 AND $binding.crdt_document_id = $row.crdt_document_id
-                AND fn::wp012_promotion_source_access($source, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) AND fn::wp012_promotion_identity($source, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-        })) > 0;
+                AND fn::wp012_promotion_source_access($source, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) AND fn::wp012_promotion_identity($source, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN true; };
+        };
+        RETURN false;
     };
     IF $wp012_original_purpose IN ['routing_create', 'routing_transition', 'routing_diagnostics_read'] {
         LET $origin = $wp012_routing_original;
@@ -2547,13 +2552,14 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_dependency_access($row: obje
             AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
             AND workspace_id = $row.workspace_id LIMIT 4097;
         IF array::len($sources) > 4096 { RETURN false; };
-        RETURN array::len(array::filter($sources, |$source| {
+        FOR $source IN $sources {
             LET $binding = encoding::json::decode($source.record_json).crdt_authority_binding;
-            RETURN $binding != NONE AND $binding != NULL AND $binding.document_id = $row.document_id
+            IF $binding != NONE AND $binding != NULL AND $binding.document_id = $row.document_id
                 AND $binding.crdt_document_id = $row.crdt_document_id
                 AND fn::wp012_routing_source_access($source, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision)
-                AND fn::wp012_routing_source_identity($source, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-        })) > 0;
+                AND fn::wp012_routing_source_identity($source, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN true; };
+        };
+        RETURN false;
     };
     IF !fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) OR $wp012_original_subject_kind != 'workspace'
         OR !($wp012_original_purpose IN ['handoff', 'consume', 'guarded_message', 'source_read', 'recovery_execute']) { RETURN false; };
@@ -2567,18 +2573,19 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_dependency_access($row: obje
         AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
         AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
         AND workspace_id = $row.workspace_id;
-    RETURN array::len(array::filter($sources, |$source| {
+    FOR $source IN $sources {
         LET $record = encoding::json::decode($source.record_json);
         LET $binding = IF $wp012_original_purpose = 'consume' { $record.crdt_payload } ELSE { $record.crdt_authority_binding };
-        RETURN $binding != NONE AND $binding.document_id = $row.document_id
+        IF $binding != NONE AND $binding.document_id = $row.document_id
             AND ($wp012_original_purpose = 'consume' OR $binding.crdt_document_id = $row.crdt_document_id)
             AND fn::wp012_model_lane_source_identity($source, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
             AND ($wp012_original_purpose != 'recovery_execute'
                 OR fn::mt120_document_access($binding.document_id, $row.workspace_id, 'read', 'fs.read'))
             AND (($wp012_original_purpose = 'source_read' AND $wp012_original_action = 'read')
                 OR (fn::wp012_context_coordination_fence($source, 'run', $source.run_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)
-                    AND fn::wp012_context_coordination_fence($source, 'lane', IF $wp012_original_purpose = 'consume' { $record.downstream_lane_id } ELSE { $record.inner.from_lane_id }, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)));
-    })) > 0;
+                    AND fn::wp012_context_coordination_fence($source, 'lane', IF $wp012_original_purpose = 'consume' { $record.downstream_lane_id } ELSE { $record.inner.from_lane_id }, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences))) { RETURN true; };
+    };
+    RETURN false;
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_document_key($row: object, $kind: string, $identity: string) {
     RETURN crypto::sha256(array::join(['handshake.model-lane.authority.v1', $kind, $identity,
