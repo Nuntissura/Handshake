@@ -7580,6 +7580,9 @@ const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
     "function:fn::wp012_model_lane_crdt_document_operation",
     "function:fn::wp012_model_lane_crdt_document_receipt",
     "function:fn::wp012_model_lane_crdt_document_projection",
+    // MT-172 batch-01: G02 D1 and DX-172-PAYLOAD-BINDING-PAIR-01 (SR2-01).
+    "function:fn::wp012_model_lane_navigation_without_sender",
+    "function:fn::wp012_model_lane_message_payload_pair",
 ];
 
 fn revision_172_catalog_additions(production: bool) -> impl Iterator<Item = &'static str> {
