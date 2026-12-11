@@ -1128,12 +1128,14 @@ async fn exact_scope_mismatch_fails_before_a_second_spawn() {
             harness.storage.clone(),
             ResourceAccessContext::for_account(denied_scope),
         );
+        let denial = denied.ensure_worktree_vm(&worktree_id).await;
         assert!(matches!(
-            denied.ensure_worktree_vm(&worktree_id).await,
+            denial,
             Err(WorktreeVmError::ScopeDenied(
                 ScopeDenied::ExactAttributionMismatch
             ))
         ));
+        assert_constant_scope_denial(&denial, &worktree_id);
         assert_eq!(
             denied
                 .durable_binding(&worktree_id)
@@ -1172,6 +1174,21 @@ async fn exact_scope_mismatch_fails_before_a_second_spawn() {
         );
     }
     assert_eq!(adapter.spawn_count.load(Ordering::SeqCst), 1);
+    // DX-172-VM-SCOPE-SENTINEL-01 owner positive control: the exact owner's repeat ensure still
+    // resolves its own durable binding without a second spawn or a new reservation.
+    owner
+        .ensure_worktree_vm(&worktree_id)
+        .await
+        .expect("owner repeat ensure resolves its own binding");
+    assert_eq!(adapter.spawn_count.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        owner
+            .durable_binding(&worktree_id)
+            .await
+            .expect("read owner binding after repeat ensure")
+            .expect("owner binding remains present"),
+        original
+    );
 
     owner
         .teardown_worktree_vm(&worktree_id)
@@ -1715,6 +1732,7 @@ async fn incomplete_legacy_row_denies_without_mutation_event_or_identifier_discl
         ),
         "incomplete legacy binding must be denied: {outcome:?}"
     );
+    assert_constant_scope_denial(&outcome, &worktree_id);
     assert_eq!(adapter.spawn_count.load(Ordering::SeqCst), 0);
     assert_eq!(
         unscoped_event_count(&harness.storage, &worktree_id).await,
@@ -1876,4 +1894,18 @@ async fn deterministic_failure_between_event_and_state_writes_rolls_back_both() 
         .await
         .expect("clean rollback probe binding");
     harness.close().await;
+}
+
+/// DX-172-VM-SCOPE-SENTINEL-01: a scope denial is byte-identical to the constant
+/// ExactAttributionMismatch denial (2.3.13.12.3 #7) and names no identifier.
+fn assert_constant_scope_denial<T: std::fmt::Debug>(denial: &Result<T, WorktreeVmError>, worktree_id: &str) {
+    let constant = WorktreeVmError::ScopeDenied(ScopeDenied::ExactAttributionMismatch);
+    let error = denial.as_ref().err().expect("scope denial");
+    assert_eq!(format!("{error:?}"), format!("{constant:?}"));
+    assert_eq!(error.to_string(), constant.to_string());
+    for text in [format!("{error:?}"), error.to_string()] {
+        assert!(!text.contains(worktree_id), "denial names the worktree: {text}");
+        assert!(!text.contains("worktree_vm_bindings"), "denial names the record table: {text}");
+        assert!(!text.contains("HSK-WORKTREE-VM-SCOPE-DENIED"), "denial leaks the internal sentinel: {text}");
+    }
 }

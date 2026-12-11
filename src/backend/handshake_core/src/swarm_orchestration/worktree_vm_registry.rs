@@ -1489,6 +1489,7 @@ impl WorktreeVmDurableStore {
                                   AND event_ledger_event_id.payload.binding_id = binding_id
                                   AND event_ledger_event_id.payload.binding_state = binding_state);
                             IF array::len($existing) = 0 OR $existing[0].binding_state IN ['terminated', 'failed'] {
+                                IF array::len($existing) = 0 AND record::exists($record) { THROW 'HSK-WORKTREE-VM-SCOPE-DENIED'; };
                                 LET $next_generation = IF array::len($existing) = 0 { 1 } ELSE { $existing[0].generation + 1 };
                                 LET $prior = (SELECT event_id FROM kernel_event_ledger
                                     WHERE idempotency_key = $event_id
@@ -1607,11 +1608,15 @@ impl WorktreeVmDurableStore {
             .await;
         let rows = match rows {
             Ok(rows) => rows,
+            // DX-172-VM-SCOPE-SENTINEL-01: the ensure transaction throws one fixed sentinel before
+            // any write when the scoped SELECT is empty but the deterministic record id is taken
+            // (a foreign or incomplete-scope row). It and the non-LET Record collision take the
+            // same path: the caller's own scoped row, else the constant scope denial.
             Err(SurrealStorageError::Database(error))
                 if matches!(
                     error.already_exists_details(),
                     Some(surrealdb::types::AlreadyExistsError::Record { .. })
-                ) =>
+                ) || (error.is_thrown() && error.message() == WORKTREE_VM_SCOPE_DENIED_THROWN) =>
             {
                 match self.select_scoped_row(worktree_id).await? {
                     Some(row) => vec![row],
@@ -3139,3 +3144,6 @@ mod tests {
         .expect("clean successor transient binding");
     }
 }
+
+/// DX-172-VM-SCOPE-SENTINEL-01: the engine message of the ensure transaction's fixed THROW.
+const WORKTREE_VM_SCOPE_DENIED_THROWN: &str = "An error occurred: HSK-WORKTREE-VM-SCOPE-DENIED";
