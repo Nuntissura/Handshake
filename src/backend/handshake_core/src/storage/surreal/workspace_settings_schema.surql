@@ -7,8 +7,6 @@ DEFINE FIELD IF NOT EXISTS schema_version ON TABLE workspace_settings_schema_sta
 DEFINE FIELD IF NOT EXISTS schema_revision ON TABLE workspace_settings_schema_state TYPE int;
 DEFINE FIELD IF NOT EXISTS apply_state ON TABLE workspace_settings_schema_state TYPE string;
 
--- DX-172-WS-SETTINGS-AUTHORITY-02: record-user access only to the caller's own stamped five-ID
--- tuple (WP012-P2-AUTH-R2-007) on a workspace the caller may read/update; no delete.
 DEFINE TABLE OVERWRITE workspace_settings_authority SCHEMAFULL
     PERMISSIONS FOR select WHERE owner_account_id = record::id($auth.account_id) AND actor_principal_id = record::id($auth.principal_id) AND authenticated_session_id = record::id($auth.id) AND access_space_id = record::id($auth.access_space_id) AND fn::mt109_has_workspace_access(workspace_id, 'read', 'fs.read')
                 FOR create WHERE owner_account_id = record::id($auth.account_id) AND actor_principal_id = record::id($auth.principal_id) AND authenticated_session_id = record::id($auth.id) AND access_space_id = record::id($auth.access_space_id) AND fn::mt109_has_workspace_access(workspace_id, 'update', 'fs.write')

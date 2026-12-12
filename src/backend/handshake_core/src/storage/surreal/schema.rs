@@ -12092,8 +12092,15 @@ mod tests {
                     };
                     let mut rows = Vec::new();
                     for table in tables {
+                        // SESSION_LINEAGE_DEFAULT_BACKFILL sets these declared defaults on pre-lineage
+                        // session rows; they are projected out here and asserted separately.
+                        let omit = if table == "authenticated_sessions" {
+                            " OMIT ancestor_session_ids, delegation_grant_edges, authorization_touch_nonce"
+                        } else {
+                            ""
+                        };
                         let mut result = database
-                            .query(format!("SELECT * FROM {table} ORDER BY id;"))
+                            .query(format!("SELECT *{omit} FROM {table} ORDER BY id;"))
                             .await?;
                         rows.push(result.take::<SurrealValueData>(0)?);
                     }
@@ -12127,6 +12134,20 @@ mod tests {
         let mut rows = rows;
         rows[0] = accounts;
         Ok(rows)
+    }
+
+    /// Every upgraded session carries the declared lineage defaults (SESSION_LINEAGE_DEFAULT_BACKFILL).
+    async fn mt109_session_lineage_defaults_applied(storage: &SurrealStorage) -> Result<bool, SurrealStorageError> {
+        storage
+            .with_admin_operation(move |database| {
+                Box::pin(async move {
+                    let mut result = database
+                        .query("RETURN array::len(SELECT VALUE id FROM authenticated_sessions WHERE !type::is_array(ancestor_session_ids) OR !type::is_array(delegation_grant_edges) OR !type::is_int(authorization_touch_nonce)) = 0;")
+                        .await?;
+                    Ok(result.take::<Option<bool>>(0)?.unwrap_or(false))
+                })
+            })
+            .await
     }
 
     /// Every upgraded pre-MT-109 account carries exactly the baseline values: credential_revision
@@ -12292,6 +12313,7 @@ mod tests {
                 // The credential baseline adds exactly its two fields to the legacy account rows.
                 assert_eq!(mt109_migrated_rows(&upgraded, with_authority).await?, before);
                 if with_authority {
+                    assert!(mt109_session_lineage_defaults_applied(&upgraded).await?, "session lineage default backfill");
                     assert!(mt109_credential_baseline_applied(&upgraded).await?, "credential baseline values");
                 }
                 upgraded.shutdown().await?;
@@ -14983,7 +15005,9 @@ mod tests {
             .collect();
         // MT-172 batch-01: +2 added production declarations (navigation_without_sender,
         // message_payload_pair); the other batch-01 changes are already revision-172 declarations.
-        assert_eq!(changed.len(), if production { 280 } else { 94 });
+        // MT-172 batch-04: +6 production declarations (DX-172-WS-SETTINGS-AUTHORITY-02:
+        // workspace_settings_authority table and its five READONLY tuple/workspace fields).
+        assert_eq!(changed.len(), if production { 286 } else { 94 });
         for fragment in fragments {
             for declaration in schema_declaration_occurrences(fragment).into_iter()
                 .filter(|declaration| declaration.overwrite)
