@@ -1026,6 +1026,9 @@ impl SurrealStorage {
     }
 }
 
+/// Kernel aggregate projection: like [`list_for_session`], ModelLane authority rows
+/// (`source_component = 'model_lane'`) are excluded at query time; any other unknown
+/// event type from a kernel source still fails closed in `row_to_event`.
 pub(crate) async fn list_for_aggregate(
     storage: &SurrealStorage,
     aggregate_type: &str,
@@ -1049,7 +1052,8 @@ pub(crate) async fn list_for_aggregate(
                          aggregate_type, aggregate_id, idempotency_key, event_type, actor_kind, actor_id, \
                          causation_id, correlation_id, payload_hash, source_component, payload, created_at \
                          FROM kernel_event_ledger WHERE aggregate_type = $aggregate_type \
-                         AND aggregate_id = $aggregate_id ORDER BY event_sequence ASC;",
+                         AND aggregate_id = $aggregate_id AND source_component != 'model_lane' \
+                         ORDER BY event_sequence ASC;",
                         bindings,
                     )
                     .await
