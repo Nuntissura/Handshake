@@ -1281,6 +1281,48 @@ pub(crate) fn with_model_lane_operation<T>(
 /// Test seam (test-utils only, MT-172 SR2-01 negatives): scopes the GuardedMessage purpose
 /// around raw record-user statements so the deployed permissions decide. It supplies no
 /// authority: the original authenticated operation must already be in scope.
+/// Test seams (test-utils only, DX-172-LINKED-LEDGER-READ-01 negatives). The first counts the
+/// model_lane EventLedger rows with `event_id` that the caller's record-user SourceRead operation can
+/// select; it supplies no authority (the authenticated operation must already be in scope). The
+/// second makes an administrative copy of a ledger row under a new id that no model_lane_authority
+/// row links, and returns the new id.
+#[cfg(feature = "test-utils")]
+impl SurrealStorage {
+    pub async fn test_source_read_visible_ledger_rows(&self, event_id: &str) -> Result<usize, SurrealStorageError> {
+        let bindings = serde_json::json!({"e": event_id});
+        with_model_lane_operation(model_lane::ContextCoordinationPurpose::SourceRead, self.with_data_operation(move |database| {
+            Box::pin(async move { database.query_values::<serde_json::Value, _>("SELECT VALUE id FROM type::record('kernel_event_ledger', $e);", bindings).await })
+        })).await.map(|rows| rows.len())
+    }
+
+    /// DX-172-GRANT-HOLDER-RESOURCE-READ-01 negatives: the external_resource_id values of one protected
+    /// resource as the caller's record user selects them (a hidden field reads as null).
+    pub async fn test_record_user_resource_external_id(&self, session_token: &str, channel_binding_hash: &str,
+        session_id: &str, grant_id: &str, workspace_id: &str, grant_resource_id: &str, resource_id: &str,
+    ) -> Result<Vec<serde_json::Value>, SurrealStorageError> {
+        let scope = resource_authority::RecordUserScope {
+            grant_id: Some(grant_id.to_owned()), workspace_id: Some(workspace_id.to_owned()),
+            session_token: session_token.to_owned(), channel_binding_hash: Some(channel_binding_hash.to_owned()),
+            resource_id: grant_resource_id.to_owned(), session_id: session_id.to_owned(),
+            capability_id: "fs.read".to_owned(), action: resource_authority::ResourceAction::Read,
+        };
+        let bindings = serde_json::json!({"r": resource_id});
+        self.with_record_user_scope(scope, self.with_data_operation(move |database| Box::pin(async move {
+            database.query_values::<serde_json::Value, _>("SELECT VALUE external_resource_id FROM type::record('protected_resources', $r);", bindings).await
+        }))).await
+    }
+
+    pub async fn test_copy_ledger_row_unlinked(&self, event_id: &str) -> Result<String, SurrealStorageError> {
+        let copy = format!("evt-model-lane-{}", uuid::Uuid::now_v7());
+        let bindings = serde_json::json!({"e": event_id, "c": copy});
+        self.with_admin_operation(move |admin| Box::pin(async move {
+            admin.query_bound("LET $row = (SELECT * FROM ONLY type::record('kernel_event_ledger', $e)); CREATE type::record('kernel_event_ledger', $c) CONTENT object::extend(object::remove($row, ['id', 'event_sequence']), { event_id: $c, idempotency_key: $c }) RETURN NONE;", bindings).await?.check()?;
+            Ok(())
+        })).await?;
+        Ok(copy)
+    }
+}
+
 #[cfg(feature = "test-utils")]
 pub fn test_with_guarded_message_operation<T>(operation: impl Future<Output = T>) -> impl Future<Output = T> {
     with_model_lane_operation(model_lane::ContextCoordinationPurpose::GuardedMessage, operation)

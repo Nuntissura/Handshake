@@ -103,6 +103,64 @@ async fn all_eight_navigation_surfaces_replay_after_same_namespace_restart() {
     isolated.cleanup().await.expect("cleanup navigation scope");
 }
 
+/// DX-172-GRANT-HOLDER-RESOURCE-READ-01 (WP012-P2-AUTH-R2-003, R2-007): the canonical workspace
+/// external_resource_id is readable only to the exact live holder of an active fs.read grant on that
+/// resource; a revoked grant and a foreign account's grant read nothing.
+#[tokio::test]
+async fn resource_external_id_reads_only_for_an_active_exact_grant_holder() {
+    use handshake_core::storage::surreal::resource_authority::{ResourceAction, ResourceGrantSpec};
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate grant-holder scope");
+    let storage = isolated.storage().clone();
+    let capabilities = vec!["fs.read".to_owned(), "fs.write".to_owned()];
+    let provision = |key: &'static str| {
+        let storage = storage.clone(); let capabilities = capabilities.clone();
+        async move {
+            storage.provision_principal(key, key, "human_account", key, "Operator", &capabilities, key,
+                Some("grant-holder-binding"), std::time::Duration::from_secs(3600)).await.expect("provision principal")
+        }
+    };
+    let owner = provision("grant-holder-owner").await;
+    let foreign = provision("grant-holder-foreign").await;
+    let workspace = uuid::Uuid::now_v7().to_string();
+    let resource = storage.register_workspace_resource(&owner.identity, &workspace).await.expect("register workspace");
+    let foreign_workspace = uuid::Uuid::now_v7().to_string();
+    let foreign_resource = storage.register_workspace_resource(&foreign.identity, &foreign_workspace).await.expect("register foreign workspace");
+    let grant = |principal: &handshake_core::storage::surreal::resource_authority::ProvisionedPrincipal, resource_id: String| {
+        let storage = storage.clone(); let principal = principal.clone(); let capabilities = capabilities.clone();
+        async move {
+            storage.grant_resource(&principal.identity.account_id, &principal.identity.access_space_id, ResourceGrantSpec {
+                principal_id: principal.identity.principal_id.clone(), resource_id,
+                actions: vec![ResourceAction::Read], capability_ids: capabilities,
+                expires_at: Some(principal.session.expires_at), delegation_chain: vec![],
+            }).await.expect("grant workspace read")
+        }
+    };
+    let owner_grant = grant(&owner, resource.resource_id.clone()).await;
+    let foreign_grant = grant(&foreign, foreign_resource.resource_id.clone()).await;
+    // (session token, session id, grant id, workspace, grant resource) of one exact record-user scope.
+    type Scope = (String, String, String, String, String);
+    let scope = |principal: &handshake_core::storage::surreal::resource_authority::ProvisionedPrincipal, grant_id: String, workspace: String, resource_id: String| -> Scope {
+        (principal.session.token.clone(), principal.session.session_id.clone(), grant_id, workspace, resource_id)
+    };
+    let owner_scope = scope(&owner, owner_grant.grant_id.clone(), workspace.clone(), resource.resource_id.clone());
+    let read_as = |scope: Scope, resource_id: String| {
+        let storage = storage.clone();
+        async move {
+            storage.test_record_user_resource_external_id(&scope.0, "grant-holder-binding", &scope.1, &scope.2, &scope.3, &scope.4, &resource_id)
+                .await.expect("record-user read")
+        }
+    };
+    assert_eq!(read_as(owner_scope.clone(), resource.resource_id.clone()).await, vec![json!(workspace)],
+        "the active exact grant holder reads the canonical external id");
+    let foreign_scope = scope(&foreign, foreign_grant.grant_id.clone(), foreign_workspace.clone(), foreign_resource.resource_id.clone());
+    assert!(!read_as(foreign_scope, resource.resource_id.clone()).await.contains(&json!(workspace)),
+        "a foreign account's grant must not reveal another account's external id");
+    storage.revoke_grant(&owner_grant.grant_id).await.expect("revoke owner grant");
+    assert!(!read_as(owner_scope, resource.resource_id.clone()).await.contains(&json!(workspace)),
+        "a revoked grant must not reveal the external id");
+    isolated.cleanup().await.expect("cleanup grant-holder scope");
+}
+
 #[tokio::test]
 async fn navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field() {
     let observer = ledger_put_observer::Observer::start();

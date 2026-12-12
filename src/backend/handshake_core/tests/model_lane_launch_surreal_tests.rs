@@ -3040,6 +3040,19 @@ async fn operator_chat_scoped_selection_route_records_durable_audit() {
     assert_eq!(audits[0].selection_context["working_dir"], "D:/work/repo");
     assert_eq!(harness.ledger_event_scope(&event_id).await, expected_scope_values(&harness.exact));
 
+    // DX-172-LINKED-LEDGER-READ-01 (R2-007): the linked envelope is readable under the same SourceRead
+    // operation; an unlinked copy of it and a foreign account's operation still read nothing.
+    let visible = |storage: SurrealStorage, id: String| async move {
+        storage.test_source_read_visible_ledger_rows(&id).await.map_err(ModelLaneError::from)
+    };
+    assert_eq!(read.run(visible(harness.storage.clone(), event_id.clone())).await.expect("linked envelope read"), 1);
+    let unlinked = harness.storage.test_copy_ledger_row_unlinked(&event_id).await.expect("administrative unlinked copy");
+    assert_eq!(read.run(visible(harness.storage.clone(), unlinked)).await.expect("unlinked envelope read"), 0,
+        "an unlinked model_lane ledger row stays unreadable");
+    let foreign = real_foreign_account_context(&harness, &auth, "selection-audit").await;
+    assert_eq!(foreign.read.run(visible(harness.storage.clone(), event_id.clone())).await.expect("foreign envelope read"), 0,
+        "a foreign tuple cannot read the linked envelope");
+
     // A run the exact scope does not hold: constant failure, no audit written.
     let unknown = cancellation_proof_post(
         &router,
