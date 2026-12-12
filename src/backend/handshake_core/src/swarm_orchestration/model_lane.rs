@@ -7471,7 +7471,7 @@ impl ModelLaneStore {
         let scope = self.surreal_read_scope("navigate ModelLane")?;
         let provider = self.provider().await?.clone();
         let store = self.clone(); let route_id = route_id.to_owned(); let selected = selector.clone();
-        provider.with_navigation_read_transaction(scope.clone(), selector, move |memory_packs| async move {
+        let result = provider.with_navigation_read_transaction(scope.clone(), selector, move |memory_packs| async move {
             let mut verified_memory_packs = BTreeMap::new();
             for witness in memory_packs {
                 let pack = witness.memory_pack();
@@ -7491,7 +7491,13 @@ impl ModelLaneStore {
                 }
             }
             store.navigation_selected_source(&route_id, &selected, &scope, verified_memory_packs).await
-        }).await
+        }).await;
+        // HBR-PRIV-005: a caller whose exact five-ID scope has no ModelLane registry row observes the
+        // same constant absence as a nonexistent navigation target.
+        match result {
+            Err(ModelLaneError::Surreal(SurrealStorageError::NavigationScopeAbsent)) => Err(ModelLaneError::NotFound("navigation target".into())),
+            other => other,
+        }
     }
     async fn validate_navigation_message_input(&self, input: &crate::storage::surreal::NavigationMessageInput,
         scope: &SurrealModelLaneScope) -> ModelLaneResult<()> {

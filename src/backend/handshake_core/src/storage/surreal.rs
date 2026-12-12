@@ -803,6 +803,10 @@ pub enum SurrealStorageError {
     TransactionCancel(surrealdb::Error),
     #[error("protected transaction requires an authenticated record-user envelope")]
     TransactionAuthorityRequired,
+    /// HBR-PRIV-005: the authenticated caller's exact five-ID tuple has no ModelLane scope registry
+    /// row, so a navigation read has no target; callers map it to the constant absence response.
+    #[error("model-lane navigation target is absent for this scope")]
+    NavigationScopeAbsent,
     #[error("resource authority infrastructure is unavailable")]
     ResourceAuthorityUnavailable,
     #[error("protected transaction {operation_id} has an unresolved settlement; retry is forbidden")]

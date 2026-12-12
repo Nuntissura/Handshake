@@ -1079,11 +1079,15 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
                 dimension,
                 &harness.exact,
             );
-            assert_absent_without_scope_leak(
-                foreign.nav.run(foreign_store.navigation_by_lane(&lane.lane_id)).await,
-                dimension,
-                &harness.exact,
+            let foreign_lane = foreign.nav.run(foreign_store.navigation_by_lane(&lane.lane_id)).await;
+            // The foreign response is byte-identical to the owner's response for a lane that does not exist.
+            let nonexistent = nav.run(harness.store.navigation_by_lane("lane-hbr-priv-005-nonexistent")).await;
+            assert_eq!(
+                format!("{:?} / {}", foreign_lane.as_ref().err(), foreign_lane.as_ref().err().map(ToString::to_string).unwrap_or_default()),
+                format!("{:?} / {}", nonexistent.as_ref().err(), nonexistent.as_ref().err().map(ToString::to_string).unwrap_or_default()),
+                "foreign navigation must be byte-identical to a nonexistent lane"
             );
+            assert_absent_without_scope_leak(foreign_lane, dimension, &harness.exact);
             let denial = assert_absent_without_scope_leak(
                 foreign.nav.run(foreign_store.navigation_by_lookup(ModelLaneNavigationLookup {
                     event_ledger_event_id: Some(lane.event_ledger_event_id.clone()),

@@ -5495,7 +5495,10 @@ impl SurrealModelLaneStore {
             self.storage.with_authenticated_transaction(uuid::Uuid::now_v7(), move |transaction| Box::pin(async move {
                 let before = transaction.query_first::<NavigationAuthoritySnapshot, _>(
                     NAVIGATION_AUTHORITY_SNAPSHOT, bindings.clone(),
-                ).await.map_err(E::from)?.ok_or_else(|| E::from(SurrealStorageError::TransactionAuthorityRequired))?;
+                ).await.map_err(E::from)?
+                    // The exact-tuple scope registry match: an authenticated caller whose own scope has no
+                    // ModelLane registry row observes absence (HBR-PRIV-005), never another scope's state.
+                    .ok_or_else(|| E::from(SurrealStorageError::NavigationScopeAbsent))?;
                 let before_grants = transaction.query_values_at::<NavigationGrantSnapshot, _>(
                     NAVIGATION_GRANT_SNAPSHOT, bindings.clone(), 0,
                 ).await.map_err(E::from)?;
