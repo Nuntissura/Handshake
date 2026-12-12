@@ -13002,7 +13002,7 @@ mod if_branch_subquery_guard_tests {
         },
         OutOfScope {
             file: "storage/surreal.rs",
-            line: 5778,
+            line: 5823,
             owner_mt: "MT-172, MT-173",
             probe: "not live: a top-level IF whose first branch is a bare SELECT statement returns the row, which the Vec decode takes as one element (probe E9 through query_values_at, 3.2.0)",
             reason: "a statement result, not a LET bound value measured by array::len",
