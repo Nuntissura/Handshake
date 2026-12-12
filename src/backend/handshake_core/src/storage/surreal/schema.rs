@@ -50,8 +50,11 @@ pub const SCHEMA_REVISION: i64 = 172;
 // Closure re-pin: MT-172 r07 batch-02 closure c1 mt139 (DX-172-CLOSURE-CONTEXT-01 FOR-loop form of
 // fn::wp012_model_lane_navigation_crdt_dependency and fn::wp012_model_lane_crdt_dependency_access;
 // BASE unchanged, previous FINAL 4f40f52fe16cad9c6b9c77407b2a17689d876962f6af7ca4bc758ff373cfb456).
+// Batch-04 re-pin: MT-172 r07 batch-04 f1 mt139 (DX-172-WS-SETTINGS-AUTHORITY-02 workspace_settings_authority
+// record-user permissions and READONLY tuple; BASE unchanged, previous FINAL
+// 2ab05995157ec3059acbfbd64ecc43cde493618268509383e649a07e39c542d9).
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> =
-    Some(("2ab05995157ec3059acbfbd64ecc43cde493618268509383e649a07e39c542d9", 4596, 937));
+    Some(("8b445a9ab0e4e2941b3dcc61918200f7f78e107122a9c63e0ae60c6956edeb57", 4596, 937));
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
     Some("9e5c1c3b63bd0d9cd9da72ebeff8879f694d85956e55560e6a15ae87902a9d89");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;

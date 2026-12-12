@@ -7,12 +7,18 @@ DEFINE FIELD IF NOT EXISTS schema_version ON TABLE workspace_settings_schema_sta
 DEFINE FIELD IF NOT EXISTS schema_revision ON TABLE workspace_settings_schema_state TYPE int;
 DEFINE FIELD IF NOT EXISTS apply_state ON TABLE workspace_settings_schema_state TYPE string;
 
-DEFINE TABLE OVERWRITE workspace_settings_authority SCHEMAFULL PERMISSIONS NONE;
-DEFINE FIELD OVERWRITE owner_account_id ON TABLE workspace_settings_authority TYPE string ASSERT string::len($value) > 0;
-DEFINE FIELD OVERWRITE actor_principal_id ON TABLE workspace_settings_authority TYPE string ASSERT string::len($value) > 0;
-DEFINE FIELD OVERWRITE authenticated_session_id ON TABLE workspace_settings_authority TYPE string ASSERT string::len($value) > 0;
-DEFINE FIELD OVERWRITE access_space_id ON TABLE workspace_settings_authority TYPE string ASSERT string::len($value) > 0;
-DEFINE FIELD OVERWRITE workspace_id ON TABLE workspace_settings_authority TYPE string ASSERT string::len(string::trim($value)) > 0;
+-- DX-172-WS-SETTINGS-AUTHORITY-02: record-user access only to the caller's own stamped five-ID
+-- tuple (WP012-P2-AUTH-R2-007) on a workspace the caller may read/update; no delete.
+DEFINE TABLE OVERWRITE workspace_settings_authority SCHEMAFULL
+    PERMISSIONS FOR select WHERE owner_account_id = record::id($auth.account_id) AND actor_principal_id = record::id($auth.principal_id) AND authenticated_session_id = record::id($auth.id) AND access_space_id = record::id($auth.access_space_id) AND fn::mt109_has_workspace_access(workspace_id, 'read', 'fs.read')
+                FOR create WHERE owner_account_id = record::id($auth.account_id) AND actor_principal_id = record::id($auth.principal_id) AND authenticated_session_id = record::id($auth.id) AND access_space_id = record::id($auth.access_space_id) AND fn::mt109_has_workspace_access(workspace_id, 'update', 'fs.write')
+                FOR update WHERE owner_account_id = record::id($auth.account_id) AND actor_principal_id = record::id($auth.principal_id) AND authenticated_session_id = record::id($auth.id) AND access_space_id = record::id($auth.access_space_id) AND fn::mt109_has_workspace_access(workspace_id, 'update', 'fs.write')
+                FOR delete NONE;
+DEFINE FIELD OVERWRITE owner_account_id ON TABLE workspace_settings_authority TYPE string ASSERT string::len($value) > 0 READONLY;
+DEFINE FIELD OVERWRITE actor_principal_id ON TABLE workspace_settings_authority TYPE string ASSERT string::len($value) > 0 READONLY;
+DEFINE FIELD OVERWRITE authenticated_session_id ON TABLE workspace_settings_authority TYPE string ASSERT string::len($value) > 0 READONLY;
+DEFINE FIELD OVERWRITE access_space_id ON TABLE workspace_settings_authority TYPE string ASSERT string::len($value) > 0 READONLY;
+DEFINE FIELD OVERWRITE workspace_id ON TABLE workspace_settings_authority TYPE string ASSERT string::len(string::trim($value)) > 0 READONLY;
 DEFINE FIELD OVERWRITE settings_state ON TABLE workspace_settings_authority TYPE object FLEXIBLE ASSERT $value.schema_id = 'hsk.workspace_settings_state@1';
 DEFINE FIELD OVERWRITE settings_state.* ON TABLE workspace_settings_authority TYPE any;
 DEFINE FIELD OVERWRITE generation ON TABLE workspace_settings_authority TYPE int ASSERT $value >= 1;

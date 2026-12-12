@@ -98,13 +98,18 @@ IF array::len($current) > 1 OR array::len($prior) > 1 {
         aggregate_type: 'workspace_settings_state',
         aggregate_id: $workspace_id,
         event_type: 'KNOWLEDGE_WORKSPACE_SETTINGS_STATE_RECORDED',
-        actor_kind: 'principal',
-        actor_id: $actor_principal_id,
+        actor_kind: $auth.principal_id.actor_kind,
+        actor_id: $auth.principal_id.actor_id,
         causation_id: NONE,
         correlation_id: NONE,
         payload_hash: $settings_state_sha256,
         source_component: 'workspace_settings_state',
         wsids: [$workspace_id],
+        authority_resource_id: type::record('protected_resources', $authority_resource_id),
+        authority_grant_id: type::record('resource_grants', $authority_grant_id),
+        authority_session_id: $auth.id,
+        authority_capability_id: $authority_capability_id,
+        authority_action: $authority_action,
         owner_account_id: $owner_account_id,
         actor_principal_id: $actor_principal_id,
         authenticated_session_id: $authenticated_session_id,
@@ -239,6 +244,10 @@ struct WriteBindings {
     authenticated_session_id: String,
     access_space_id: String,
     workspace_id: String,
+    authority_resource_id: String,
+    authority_grant_id: String,
+    authority_capability_id: String,
+    authority_action: String,
 }
 
 #[derive(Clone, Debug, SurrealValue)]
@@ -402,6 +411,15 @@ impl SurrealWorkspaceSettingsStore {
             ));
         }
         let scope_bindings = exact_scope_bindings(scope, workspace_id)?;
+        // DX-172-WS-SETTINGS-AUTHORITY-02: the write runs only as the authenticated record user of
+        // this exact session and workspace (no root); its receipt carries that original authority.
+        let authority = super::current_record_user_scope()
+            .filter(|authority| authority.session_id == scope_bindings.authenticated_session_id
+                && authority.workspace_id.as_deref() == Some(scope_bindings.workspace_id.as_str()))
+            .ok_or(SurrealWorkspaceSettingsError::IncompleteScope)?;
+        let authority_grant_id = authority.grant_id.clone()
+            .filter(|grant| !grant.is_empty())
+            .ok_or(SurrealWorkspaceSettingsError::IncompleteScope)?;
         let state_bytes = serde_json::to_vec(&write.settings_state)
             .map_err(|_| SurrealWorkspaceSettingsError::Validation(SETTINGS_SHAPE_ERROR))?;
         let settings_state_sha256 = format!("{:x}", Sha256::digest(state_bytes));
@@ -425,6 +443,10 @@ impl SurrealWorkspaceSettingsStore {
             authenticated_session_id: scope_bindings.authenticated_session_id,
             access_space_id: scope_bindings.access_space_id,
             workspace_id: scope_bindings.workspace_id,
+            authority_resource_id: authority.resource_id.clone(),
+            authority_grant_id,
+            authority_capability_id: authority.capability_id.clone(),
+            authority_action: authority.action.as_str().to_owned(),
         };
         let mut results = self
             .storage

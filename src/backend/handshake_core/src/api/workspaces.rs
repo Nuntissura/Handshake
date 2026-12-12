@@ -2563,7 +2563,8 @@ pub(crate) mod tests {
             };
             let (statement, state_table) = match route {
                 "workbench/layout" => ("UPDATE type::record('knowledge_workbench_layout_states', $workspace) SET workspace_id = type::record('workspaces', $foreign_workspace) RETURN AFTER;", "knowledge_workbench_layout_states"),
-                "settings" => ("UPDATE type::record('knowledge_workspace_settings_states', $workspace) SET workspace_id = type::record('workspaces', $foreign_workspace) RETURN AFTER;", "knowledge_workspace_settings_states"),
+                // DX-172-WS-SETTINGS-AUTHORITY-02: native settings live in workspace_settings_authority.
+                "settings" => ("UPDATE workspace_settings_authority SET workspace_id = $foreign_workspace WHERE workspace_id = $workspace RETURN AFTER;", "workspace_settings_authority"),
                 "search-bookmarks" => ("UPDATE type::record('knowledge_workspace_search_bookmark_states', $workspace) SET workspace_id = type::record('workspaces', $foreign_workspace) RETURN AFTER;", "knowledge_workspace_search_bookmark_states"),
                 _ => unreachable!("state route fixture is exhaustive"),
             };
@@ -2580,11 +2581,27 @@ pub(crate) mod tests {
                 .await
                 .expect_err("record-user workspace swap must fail at the immutable field boundary");
             let rendered = error.to_string();
-            assert!(
-                rendered.contains(state_table)
-                    && rendered.contains("record::exists($value) AND record::id($value) = record::id($this.id)"),
-                "workspace swap must be rejected by the immutable workspace field boundary: {error}"
-            );
+            if state_table == "workspace_settings_authority" {
+                // This table's contract (WP012-P2-AUTH-R2-007): the stamped tuple and workspace are
+                // READONLY, so the swap is refused and an administrative reread proves the
+                // canonical row is unchanged.
+                let mut reread = state
+                    .surreal
+                    .test_admin_query(format!(
+                        "SELECT owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, generation FROM workspace_settings_authority WHERE workspace_id = '{}' OR workspace_id = '{}';",
+                        workspace.id, foreign_workspace.id
+                    ))
+                    .await?;
+                let rows: Vec<Value> = reread.take(0)?;
+                assert_eq!(rows.len(), 1, "exactly one settings row after the refused swap: {rows:?} ({rendered})");
+                assert_eq!(rows[0]["workspace_id"], json!(workspace.id), "refused swap must not move the row ({rendered})");
+            } else {
+                assert!(
+                    rendered.contains(state_table)
+                        && rendered.contains("record::exists($value) AND record::id($value) = record::id($this.id)"),
+                    "workspace swap must be rejected by the immutable workspace field boundary: {error}"
+                );
+            }
             let mut request = axum::http::Request::builder().method("GET").uri(&uri);
             for (name, value) in &headers {
                 request = request.header(name, value);

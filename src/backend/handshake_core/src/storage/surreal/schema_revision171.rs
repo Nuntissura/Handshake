@@ -65,6 +65,36 @@ const PRODUCTION_DECLARATIONS: &[(&str, &str, &[(&str, Inverse)])] = &[
     (MODEL_LANE_SOURCE, include_str!("model_lane_schema.surql"), MODEL_LANE_DECLARATIONS),
     ("cloud_model_lane_state", super::super::cloud_model_lane::SCHEMA_STATE, CLOUD_MODEL_LANE_STATE_DECLARATIONS),
     (CLOUD_MODEL_LANE_SOURCE, include_str!("cloud_model_lane_schema.surql"), CLOUD_MODEL_LANE_DECLARATIONS),
+    ("workspace_settings", include_str!("workspace_settings_schema.surql"), WORKSPACE_SETTINGS_DECLARATIONS),
+];
+
+// DX-172-WS-SETTINGS-AUTHORITY-02 (WP012-P2-AUTH-R2-007): upgraded stores receive the record-user
+// tuple permissions and READONLY tuple/workspace fields of workspace_settings_authority.
+const WORKSPACE_SETTINGS_DECLARATIONS: &[(&str, Inverse)] = &[
+    (
+        "DEFINE TABLE OVERWRITE workspace_settings_authority ",
+        Inverse::Previous("DEFINE TABLE OVERWRITE workspace_settings_authority SCHEMAFULL PERMISSIONS NONE;"),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE owner_account_id ON TABLE workspace_settings_authority ",
+        Inverse::Previous("DEFINE FIELD OVERWRITE owner_account_id ON TABLE workspace_settings_authority TYPE string ASSERT string::len($value) > 0;"),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE actor_principal_id ON TABLE workspace_settings_authority ",
+        Inverse::Previous("DEFINE FIELD OVERWRITE actor_principal_id ON TABLE workspace_settings_authority TYPE string ASSERT string::len($value) > 0;"),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE authenticated_session_id ON TABLE workspace_settings_authority ",
+        Inverse::Previous("DEFINE FIELD OVERWRITE authenticated_session_id ON TABLE workspace_settings_authority TYPE string ASSERT string::len($value) > 0;"),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE access_space_id ON TABLE workspace_settings_authority ",
+        Inverse::Previous("DEFINE FIELD OVERWRITE access_space_id ON TABLE workspace_settings_authority TYPE string ASSERT string::len($value) > 0;"),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE workspace_id ON TABLE workspace_settings_authority ",
+        Inverse::Previous("DEFINE FIELD OVERWRITE workspace_id ON TABLE workspace_settings_authority TYPE string ASSERT string::len(string::trim($value)) > 0;"),
+    ),
 ];
 
 // DX-172-FN-ISOLATED-VARS-01: older cohorts already replay some current declarations.
