@@ -944,6 +944,10 @@ fn idempotency_conflict() -> StorageError {
     StorageError::Conflict("kernel event idempotency key was reused with different event content")
 }
 
+/// The kernel session projection: kernel-source rows of the session. ModelLane authority rows
+/// (`source_component = 'model_lane'`) share the canonical ledger and session id but are not
+/// `KernelEventType`s, so they are excluded at query time; any other unknown event type from a
+/// kernel source still fails closed in `row_to_event`.
 pub(crate) async fn list_for_session(
     storage: &SurrealStorage,
     session_run_id: &str,
@@ -953,7 +957,8 @@ pub(crate) async fn list_for_session(
         "SELECT event_id, event_sequence, event_version, kernel_task_run_id, session_run_id, \
          aggregate_type, aggregate_id, idempotency_key, event_type, actor_kind, actor_id, \
          causation_id, correlation_id, payload_hash, source_component, payload, created_at \
-         FROM kernel_event_ledger WHERE session_run_id = $value ORDER BY event_sequence ASC;",
+         FROM kernel_event_ledger WHERE session_run_id = $value AND source_component != 'model_lane' \
+         ORDER BY event_sequence ASC;",
         session_run_id,
     )
     .await
