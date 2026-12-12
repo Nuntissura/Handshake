@@ -440,6 +440,92 @@ async fn authenticated_launch_harness(name: &str) -> (Harness, AuthenticatedLaun
     )
 }
 
+/// CG-32 HBR-PRIV-005: a real authenticated record-user context of another account (its own
+/// Owner session on the live binding, its own canonical workspace and grants) on the same store.
+struct ForeignAccountContext {
+    store: ModelLaneStore,
+    read: handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation,
+    nav: handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation,
+}
+
+async fn real_foreign_account_context(
+    harness: &Harness,
+    auth: &AuthenticatedLaunch,
+    name: &str,
+) -> ForeignAccountContext {
+    use handshake_core::api::workspaces;
+    use handshake_core::storage::surreal::resource_authority::ResourceAction;
+    use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation;
+    use uuid::Uuid;
+    let binding = auth.account.binding_token();
+    let foreign = account_session_support::OwnerSession::provision_with_capabilities(
+        &harness.storage,
+        binding,
+        &["model_lane.navigation.read"],
+    )
+    .await;
+    let workspace = cancellation_proof_post(
+        &workspaces::bootstrap_routes(auth.bootstrap.clone()),
+        &foreign,
+        "/workspaces",
+        json!({"name": format!("Foreign MT-003 {name}")}),
+        axum::http::StatusCode::CREATED,
+    )
+    .await;
+    let workspace_id = workspace["id"].as_str().expect("foreign workspace producer returned canonical ID");
+    let scope = ResourceScope::new(
+        OwnerAccountId::from_uuid(Uuid::parse_str(&foreign.account_id).expect("foreign owner UUID")),
+        ActorPrincipalId::from_uuid(Uuid::parse_str(&foreign.principal_id).expect("foreign actor UUID")),
+    )
+    .with_session(AuthenticatedSessionRef::from_uuid(
+        Uuid::parse_str(&foreign.session_id).expect("foreign session UUID"),
+    ))
+    .with_access_space(AccessSpaceRef::from_uuid(
+        Uuid::parse_str(&foreign.access_space_id).expect("foreign access space UUID"),
+    ))
+    .with_workspace(WorkspaceScopeRef::new(workspace_id).expect("foreign workspace"));
+    let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope)
+        .expect("complete foreign account workspace scope");
+    let owning = harness
+        .storage
+        .authorize_protected_resource(workspace_authorization(&foreign, binding, workspace_id, ResourceAction::Read, "fs.read"))
+        .await
+        .expect("resolve the foreign account's own workspace grant");
+    harness
+        .storage
+        .grant_resource(
+            &foreign.account_id,
+            &foreign.access_space_id,
+            handshake_core::storage::surreal::resource_authority::ResourceGrantSpec {
+                principal_id: foreign.principal_id.clone(),
+                resource_id: owning.resource_id,
+                actions: vec![ResourceAction::Read],
+                capability_ids: vec!["model_lane.navigation.read".into()],
+                expires_at: None,
+                delegation_chain: owning.delegation_chain,
+            },
+        )
+        .await
+        .expect("foreign account navigation grant");
+    register_active_context(&harness.lifecycle, &scope);
+    let store = ModelLaneStore::new_scoped_with_lifecycle(harness.storage.clone(), scope, harness.lifecycle.clone());
+    let read = AuthenticatedModelLaneTestOperation::authorize(
+        harness.storage.clone(),
+        workspace_authorization(&foreign, binding, workspace_id, ResourceAction::Read, "fs.read"),
+        exact.clone(),
+    )
+    .await
+    .expect("authorize the foreign account's workspace Read");
+    let nav = AuthenticatedModelLaneTestOperation::authorize(
+        harness.storage.clone(),
+        workspace_authorization(&foreign, binding, workspace_id, ResourceAction::Read, "model_lane.navigation.read"),
+        exact,
+    )
+    .await
+    .expect("authorize the foreign account's workspace navigation Read");
+    ForeignAccountContext { store, read, nav }
+}
+
 fn exact_scope(label: &str) -> ResourceScope {
     ResourceScope::new(OwnerAccountId::mint(), ActorPrincipalId::mint())
         .with_session(AuthenticatedSessionRef::mint())
@@ -811,6 +897,7 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
     let (harness, auth) = authenticated_launch_harness("all-lane-kinds").await;
     let read = auth.read_on(&harness.storage, &harness.exact).await;
     let nav = auth.navigation_on(&harness.storage, &harness.exact).await;
+    let foreign = real_foreign_account_context(&harness, &auth, "all-lane-kinds").await;
     let registry = DexterityLaunchAdapterRegistry::standard();
     let (ledger, _drain) = LedgerBatcher::manual_for_tests(
         LedgerBatcherConfig {
@@ -983,21 +1070,22 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
         .await
         .expect("the exact launch owner must navigate its own EventLedger authority");
 
-        // --- HBR-PRIV-005: one-dimension foreign contexts observe absence ---
-        for (dimension, foreign) in foreign_exact_scopes(&harness.exact) {
-            let foreign_store = harness.reader_for(foreign);
+        // --- HBR-PRIV-005: a real authenticated foreign account context observes absence ---
+        {
+            let dimension = "owner account";
+            let foreign_store = &foreign.store;
             assert_absent_without_scope_leak(
-                read.run(foreign_store.replay_run(&launch.run_id)).await,
+                foreign.read.run(foreign_store.replay_run(&launch.run_id)).await,
                 dimension,
                 &harness.exact,
             );
             assert_absent_without_scope_leak(
-                nav.run(foreign_store.navigation_by_lane(&lane.lane_id)).await,
+                foreign.nav.run(foreign_store.navigation_by_lane(&lane.lane_id)).await,
                 dimension,
                 &harness.exact,
             );
             let denial = assert_absent_without_scope_leak(
-                nav.run(foreign_store.navigation_by_lookup(ModelLaneNavigationLookup {
+                foreign.nav.run(foreign_store.navigation_by_lookup(ModelLaneNavigationLookup {
                     event_ledger_event_id: Some(lane.event_ledger_event_id.clone()),
                     ..Default::default()
                 }))
