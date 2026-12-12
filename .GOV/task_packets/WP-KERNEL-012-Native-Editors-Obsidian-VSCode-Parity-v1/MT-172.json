@@ -32368,5 +32368,81 @@
       "B5-MEMORY": "owner MT-173; untouched."
     },
     "parallel_work_policy": "No second product coder or concurrent cargo build/test round while a union round runs on the shared r07 target (HSK-ART-002; load already produced timeouts in batch-05 f4). Kernel-only bookkeeping may run in parallel."
+  },
+  "r172_batch05_fixes_union09_20261212": {
+    "record_type": "fix_batch_and_full_test_round",
+    "recorded_at": "2026-12-12",
+    "product_base": "dcca1355abf1bccfa1d97f1fc810b2aa2d8ff69a",
+    "product_head": "8a8c16b7ea1408e4da173e29f654d4eac8c54c01",
+    "commits": {
+      "06f03868": "H4 DX-172-LINKED-LEDGER-READ-01: fn::wp012_model_lane_linked_ledger_read (source_read/read only, live session, ledger tuple = $auth, exactly one linked model_lane_authority row with identical tuple that fn::wp012_model_lane_source_access admits); H1 DX-172-GRANT-HOLDER-RESOURCE-READ-01: fn::wp012_resource_grant_holder_read on protected_resources.external_resource_id select only (active unexpired unrevoked fs.read grant held by $auth account/principal/space/delegation chain); revision-172 block + revision171 inverse; continuations skip the re-emitted field",
+      "b66518ac": "negatives: linked ledger row reads 1, unlinked admin copy 0, real foreign account 0; grant holder reads id, foreign and revoked grants do not",
+      "640f4059": "CG-32: only the exact-tuple ModelLane scope registry miss returns NavigationScopeAbsent -> NotFound('navigation target'); test asserts foreign response byte-identical (Debug+Display) to a nonexistent lane; all other checks stay TransactionAuthorityRequired",
+      "83c48f98": "CG-27: list_for_aggregate excludes source_component 'model_lane' at query time",
+      "b16f4182": "compute-only first-owner: asserts classified fail-closed 'internal' (SurrealDB 3.2 ComputeOnly computation-depth limit) + administrative write-set reread before/after equal",
+      "ccbc7b32": "IF-branch guard allowlist line (5778 -> 5823)",
+      "d1bd7696": "re-pins: atelier catalog 208c8f4c..., MT-109 Loom catalog fd95ea26..., revision-172 block 31 -> 33, guard line 5824",
+      "8a8c16b7": "launch proofs pump the process-ledger drain (PumpedProcessLedgerDrain) instead of an undrained manual drain"
+    },
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-05/report.json",
+    "report_sha256": "7baf7dd51d5a27e09120dd0ee24d144cc35ec56a099d6518d619c9e7d4de96ca",
+    "runner": "batch-05 coder agent (fixer and measurer; not an independent WP Validator verdict)",
+    "host_lead_verification": [
+      "git ls-remote feat/WP-KERNEL-012 = 8a8c16b7; product worktree clean; fast-forward from dcca1355",
+      "report.json, proposals-held.json (9781870e...), triage.json (ad49bb2b...), compare.json (2009e7b5...) re-hashed: match",
+      "test_round.py verify union-09 l1 l2 l3 l4 it q s s3 d: all exit 0 (host lead re-ran)",
+      "compare.json: 0 regressions, 2 fixed, 1 new (pass), 110 still failing, 0 removed, 2737 unchanged pass; main rounds at ccbc7b32, delta round d (79 cases) at 8a8c16b7; commits after the main rounds change only test constants (d1bd7696) and one test file (8a8c16b7)",
+      "diff read: both new functions are narrow and tuple-bound per the batch-05 decisions with negative tests; the only removed fail-closed return is the registry-miss mapping directed by the CG-32 decision; test seams are under cfg(feature = test-utils); the compute-only assertion change matches decision 6 (fail-closed + no-write reread), not a relaxation; foreign navigation assertion strengthened",
+      "agent disclosed a probe-cleanup slip (fail-closed return removed then restored before any commit); host lead confirmed no fail-closed return other than the CG-32 mapping is removed in dcca1355..8a8c16b7"
+    ],
+    "allowed_path_exceptions_added": {
+      "src/api/code_nav_index_account_tests.rs": "no MT owner (decision 6, compute-only first-owner)",
+      "storage/surreal/event_ledger.rs": "MT-173 (CG-27 second reader; already listed)",
+      "storage/surreal/schema_revision171.rs": "no MT owner (H1 inverse; already listed)",
+      "waiver": "covered by r172_operator_grant_and_batch06_host_decisions_20261212 (operator grant; each directed by a recorded decision, host-lead verified)"
+    },
+    "union09": {
+      "compare": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-05/union-09/compare.json",
+      "triage": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-05/triage.json",
+      "triage_counts": {
+        "a_mt172_owned": 8,
+        "b_other_mt": 100,
+        "b_by_owner": {
+          "MT-171": 76,
+          "MT-173": 21,
+          "MT-174": 3
+        },
+        "c_env_flaky": 2,
+        "d_unknown_owner_mt173_memory": 2,
+        "fixed_delta": 7
+      },
+      "category_a": [
+        "model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope (passes in 1120 s with 3000 s limit, work/lanekinds-long; exceeds 900 s runner case limit)",
+        "submitted_store_settlement_integration_contract",
+        "ac9_production_promotion_rejects_unresolved_receipt_without_authority_mutation",
+        "ac9_local_input_producers_reread_memory_and_stop_the_pidless_lifecycle",
+        "ac9_production_rejects_unresolved_receipt_with_forged_or_cross_run_authority",
+        "all_eight_navigation_surfaces_replay_after_same_namespace_restart",
+        "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+        "n7_proposal_with_unmapped_ledger_actor_kind_is_denied"
+      ]
+    },
+    "host_lead_decision_runner_timeout": "model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope gets a per-case timeout_s of 3000 in union plans (test_round.py supports per-case timeout_s; measured pass 1120 s). No test split; no change to the test's assertions.",
+    "owner_correction": "atelier::guard_tests::mt138_* (2 lib tests) owner MT-174, not MT-171: atelier/mod.rs is MT-174.json#/scope/allowed_paths/10 (closeout draft, host-lead checked); apply in the next owner records",
+    "closeout_drafts": {
+      "dir": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout",
+      "ac2-consumed-source-owners.draft.json": "e3e630c4f1472f1acc2c2253be021750b759406118c3c88341ba96783e4f74d5",
+      "category-b-owner-records.draft.json": "c70f829a542849ac6dc8968bf27cb67c94970e2bc0f320ae2ebc429e4ce35fa9",
+      "closeout-gaps.json": "8f2762b08757b29071cb1a92076c0ca2249898a00ddbc70c450b62e236b0a8e6",
+      "status": "draft by a read-only agent (union-08 basis); hashes re-checked; USER_MANUAL_VERSION 2.0.35 at ccbc7b32 last set in 19f17b9a confirmed; to be refreshed from the final union"
+    },
+    "not_done": [
+      "8 MT-172-owned failures (batch-06 decisions recorded)",
+      "user manual update + USER_MANUAL_VERSION bump + self-consistency test",
+      "AC2 owner/proof records and explicit Phase08 unconsumed rows from the final union",
+      "exact WP012-P1-MT-172-COMPILE on the final head",
+      "PT001-PT041 refresh",
+      "independent WP Validator verdict"
+    ]
   }
 }
