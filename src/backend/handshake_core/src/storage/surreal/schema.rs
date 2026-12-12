@@ -58,10 +58,14 @@ pub const SCHEMA_REVISION: i64 = 172;
 // external_resource_id grant-holder branch, two functions; previous BASE
 // 9e5c1c3b63bd0d9cd9da72ebeff8879f694d85956e55560e6a15ae87902a9d89, previous FINAL
 // 8b445a9ab0e4e2941b3dcc61918200f7f78e107122a9c63e0ae60c6956edeb57).
+// Batch-06 re-pin: MT-172 r07 batch-06 p2 mt139 (DX-172-CRDT-OWN-LEDGER-READ-01 kernel_event_ledger branch and
+// function, DX-172-ROLE-CREATE-READBACK-01; previous BASE
+// 54c4571956eb94493d74f26e5e5e080e9470080bd2d8c7479afc04b54c7c367d, previous FINAL
+// c1dd212ec63ec707bb7cc562879c1e62527a9d10344002a8d53ebd09b9a10270).
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> =
-    Some(("c1dd212ec63ec707bb7cc562879c1e62527a9d10344002a8d53ebd09b9a10270", 4596, 937));
+    Some(("9b04bb008d1b17b04cb452b52b4c17f67f83793c261f2b4139ef094d8ed141e4", 4596, 937));
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("54c4571956eb94493d74f26e5e5e080e9470080bd2d8c7479afc04b54c7c367d");
+    Some("938d729635e074319dad451d74da3b385ff4414f03277b163ef939f33ada4eee");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
@@ -4948,10 +4952,12 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // commit 4614ed6b); sha256 of the LF schema.surql bytes.
 // DX-172 dbg-15 re-pin: the proposal apply receipt reads payload.applied_update_id
 // (previous 551c0cd25f48ba6811cb455f68c69a87e4faceddb0d91f4f73595dbdda5c9bd7, commit 5f5dd6c8); sha256 of the LF schema.surql bytes.
+// MT-172 batch-06 re-pin (DX-172-CRDT-OWN-LEDGER-READ-01, DX-172-ROLE-CREATE-READBACK-01; previous
+// 7f40e242696f0f13090ffd91491b4784447f03b7b1f9f1a27dd0dddf3afac826); sha256 of the LF schema.surql bytes.
 // MT-172 batch-05 re-pin (DX-172-LINKED-LEDGER-READ-01, DX-172-GRANT-HOLDER-RESOURCE-READ-01;
 // previous f99debe502fdca4272e2aac987d304f506e6e59e032e2f3148fd4c5357477661); batch-05 f3 manifest.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "7f40e242696f0f13090ffd91491b4784447f03b7b1f9f1a27dd0dddf3afac826";
+    "ca8df19549ebe9588182e0a35258936f25c2e90e24315e8582f4be3be0492cda";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -4984,8 +4990,10 @@ pub const GENERATED_SURREALQL_SHA256: &str =
 // MT-172 batch-05 re-pin: catalog identities gained function:fn::wp012_model_lane_linked_ledger_read and
 // function:fn::wp012_resource_grant_holder_read (previous
 // caf58439025291d2ced53e42690ffeafc0c3a50ca6f1a31cf102c2ff7a6d7f03); batch-05 f3 manifest.
+// MT-172 batch-06 re-pin: catalog identities gained function:fn::wp012_model_lane_crdt_own_ledger_read
+// (previous 4a16ae801c58fe88a9ef28de880676eb37fb16405100a23f885be35515067b62); batch-06 p2 manifest.
 pub const DECLARATIVE_SCHEMA_CATALOG_SHA256: &str =
-    "4a16ae801c58fe88a9ef28de880676eb37fb16405100a23f885be35515067b62";
+    "820fac0236b9cadc78ceefb84f92c95c297caf13d5862c6261bbe071cd72ddf6";
 // MT-142 re-pin: the seed gained the rich_document_title_anchors registry row (63 rows).
 pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
     "64d0711c5273c6eb103c3d574b2f7ee98d9d0ebfd46e9c25ad65908b46573b75";
@@ -5098,8 +5106,10 @@ pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "6f3dfff2786829ca4c54d54680b763289
 // MT-172 batch-05 re-pin (previous ecaf7ad9f23bffee0665e125f4c9f518e9f765eb6926d56d20679b0ca541d7bb): the
 // Atelier dependency catalog includes protected_resources.external_resource_id (grant-holder branch);
 // measured by union-09 (mt138 canonical catalog and HANDSHAKE_ATELIER_SCHEMA_CATALOG_FINGERPRINT_MISMATCH).
+// MT-172 batch-06 re-pin (previous 208c8f4ceb7d8a5129baeff62a57478abcac4017b7c8c1a4386277cc12c7d6ed): kernel_event_ledger
+// CRDT own-ledger branch; batch-06 p2 mt138 canonical catalog.
 const EXPECTED_ATELIER_CATALOG_SHA256: &str =
-    "208c8f4ceb7d8a5129baeff62a57478abcac4017b7c8c1a4386277cc12c7d6ed";
+    "8ffae3cbcf595a2c21aa539feda675b62d241aaacb2dd586db8f33f149e189ba";
 const PENDING_SCHEMA_INFO_SHA256: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
 /// Second allowlisted lineage (MT-142): every store bootstrapped at schema revision 157 before
@@ -5471,7 +5481,8 @@ const ACCESS_DEFINITION_COUNT: usize = 4;
 // MT-166: +1 function (fn::mt166_resource_select_grant).
 // DX-172-ACTOR-KIND-MAP-01: +1 function (fn::wp012_kernel_actor_kind).
 // MT-172 batch-05: +2 (fn::wp012_model_lane_linked_ledger_read, fn::wp012_resource_grant_holder_read).
-const FUNCTION_DEFINITION_COUNT: usize = 150;
+// MT-172 batch-06: +1 (fn::wp012_model_lane_crdt_own_ledger_read).
+const FUNCTION_DEFINITION_COUNT: usize = 151;
 const SOURCE_TABLE_COUNT: usize = 310;
 const SOURCE_VIEW_COUNT: usize = 2;
 const SOURCE_NAMED_INDEX_COUNT: usize = 588;
@@ -7720,6 +7731,8 @@ const REVISION_172_SHARED_CATALOG_ADDITIONS: &[&str] = &[
     // MT-172 batch-05: DX-172-LINKED-LEDGER-READ-01 and DX-172-GRANT-HOLDER-RESOURCE-READ-01.
     "function:fn::wp012_model_lane_linked_ledger_read",
     "function:fn::wp012_resource_grant_holder_read",
+    // MT-172 batch-06: DX-172-CRDT-OWN-LEDGER-READ-01.
+    "function:fn::wp012_model_lane_crdt_own_ledger_read",
 ];
 
 const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
@@ -12552,9 +12565,10 @@ mod tests {
         // measured equal on two fresh stores (previous 1cb097999983c18661eeef206ee0ae14254f26e4a9fdfffe023a1e4fc6742a0b).
         // MT-172 batch-05 re-pin (previous 694092c7f39cb0e4b603557729b692d35e4df2c941e79cfb1abc22afecf18a4a):
         // kernel_event_ledger linked-ledger read branch and the grant-holder external id branch; union-09 l-round.
+        // MT-172 batch-06 re-pin (previous fd95ea26688ee15245ee673b9252bbe6d23e6830569c1e5122f84ce249835bde): CRDT own-ledger branch; batch-06 p2.
         assert_eq!(
             fingerprints[0],
-            "fd95ea26688ee15245ee673b9252bbe6d23e6830569c1e5122f84ce249835bde"
+            "b9e34f630b7384cfb060c5eef79f242de9a792c5077e06f5a0a56bbc75155f75"
         );
     }
 
@@ -15037,7 +15051,8 @@ mod tests {
         // MT-172 batch-04: +6 production declarations (DX-172-WS-SETTINGS-AUTHORITY-02:
         // workspace_settings_authority table and its five READONLY tuple/workspace fields).
         // MT-172 batch-05: +3 shared declarations (two functions, protected_resources external_resource_id).
-        assert_eq!(changed.len(), if production { 289 } else { 97 });
+        // MT-172 batch-06: +1 shared declaration (fn::wp012_model_lane_crdt_own_ledger_read).
+        assert_eq!(changed.len(), if production { 290 } else { 98 });
         for fragment in fragments {
             for declaration in schema_declaration_occurrences(fragment).into_iter()
                 .filter(|declaration| declaration.overwrite)
@@ -15192,7 +15207,8 @@ mod tests {
         }
         let marked = schema_declaration_occurrences(&SCHEMA[block_start..block_end]);
         // MT-172 batch-05: +2 functions in the revision-172 block (linked ledger read, grant-holder read).
-        assert_eq!(marked.len(), 33);
+        // MT-172 batch-06: +1 function in the revision-172 block (CRDT own-ledger read).
+        assert_eq!(marked.len(), 34);
         for expected in marked {
             let mut definitions = emitted.iter().filter(|item| item.identity == expected.identity);
             assert_eq!(
