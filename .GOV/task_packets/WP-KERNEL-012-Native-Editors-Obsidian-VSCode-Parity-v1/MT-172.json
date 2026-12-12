@@ -32348,5 +32348,25 @@
       "independent WP Validator verdict; PT001-PT041 refresh",
       "operator waiver for allowed_path_exceptions"
     ]
+  },
+  "r172_operator_grant_and_batch06_host_decisions_20261212": {
+    "record_type": "operator_decision_and_host_lead_decisions",
+    "recorded_at": "2026-12-12",
+    "operator_reply_verbatim": "Everything that needed my approval is granted, do you recommend parallel work?",
+    "operator_grant_applied_to": {
+      "allowed_path_exceptions_waiver": "GRANTED: the six files outside MT-172 allowed paths listed in r172_batch04_fixes_union08_20261212.allowed_path_exceptions (event_ledger.rs, workspace_settings.rs, workspace_settings_schema.surql, preferences.rs, schema_revision171.rs, schema_revision166_upgrade_tests.rs), plus any further file batch-05 lists, provided host-lead verification confirms each was directed by a recorded decision; MT-173 rebases on these commits (GLOBAL-SCOPE-005)",
+      "not_applied_to": "deletion of the stray Handshake_Artifacts/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-123/default-test-store folder: CLAUDE.md branching rule requires the reply 'approved' or 'proceed' to the presented action/target list; asked again"
+    },
+    "batch05_state_at_record": "product head ccbc7b32 pushed (06f03868 H4/H1 reads, b66518ac negatives, 640f4059 CG-32 constant absence, 83c48f98 CG-27 aggregate reader filter, b16f4182 compute-only probe, ccbc7b32 guard allowlist); union-09 running; not yet verified by host lead",
+    "host_lead_decisions_batch06": {
+      "B5-H3 and B5-NAV-DENIALS": "APPROVED narrow form: admit select on a kernel_event_ledger row with source model_lane_crdt under the proposal-read / CRDT-read purpose only when the ledger row's OWN stored five-ID tuple equals $auth exactly (R2-007, 02-system-architecture.md:2849) and its stored document/proposal ids are present; no subquery into the proposal table and no call to the proposal select permission (no permission cycle). Negatives: foreign account, same account other session, other access space, other purpose -> row invisible and non-leaking. Inverse entries + repin.",
+      "B5-CG27-ROLE": "APPROVED option 1: read the allocated sequence from the CREATE via fn::wp012_model_lane_role_ledger_read under $wp012_role_evidence_create, limited to the row just created with tuple = $auth. REJECTED option 2 (administrative reread in the product path). Negative: other purpose cannot read the row.",
+      "B5-CG27-TEST": "APPROVED test-only change: ac9_local_input_producers reads model_lane receipts through the model-lane envelope reader (validated_event_payload / replay); same receipts, same source_component and payload assertions; cite the CG-27 contract (kernel aggregate projection carries KernelEventTypes only). No assertion relaxed.",
+      "B5-H1-NEXT": "APPROVED observe-only diagnosis of the NONE capability passed to fn::wp012_context_coordination_candidate on recovery_checkpoint_record; propose before any predicate change.",
+      "B5-SETTLEMENT": "First verify the UNVERIFIED hypothesis observe-only from the Rust side (log session identity before dispatch and after the SLEEP without changing the query). If confirmed, keep the record-user authentication bound to the owned settlement until its response is consumed (authority-mutation fence; R2-009 lost ACK keeps the pending owner). No permission predicate change.",
+      "B5-CG32-DURATION and B5-H4-DRAIN": "decide from union-09: pass -> fixed; fail only under load -> 3 solo runs; passing solo = category c (load), recorded; failing solo -> diagnose observe-only.",
+      "B5-MEMORY": "owner MT-173; untouched."
+    },
+    "parallel_work_policy": "No second product coder or concurrent cargo build/test round while a union round runs on the shared r07 target (HSK-ART-002; load already produced timeouts in batch-05 f4). Kernel-only bookkeeping may run in parallel."
   }
 }
