@@ -6959,6 +6959,28 @@ impl ModelLaneStore {
     /// Exact five-field predicates are pushed into every provider query. Each
     /// returned row is additionally bound to its exact-scope EventLedger
     /// envelope before it is exposed to transcript or diagnostic callers.
+    /// Test reader (lib tests only; DX-172 CG-27 contract: the kernel aggregate projection carries
+    /// KernelEventTypes only, so model_lane receipts are read through the model-lane envelope reader).
+    /// Validates the record's EventLedger envelope with `validated_event_payload`, then returns the
+    /// validated envelope's ledger fields and payload JSON.
+    #[cfg(test)]
+    pub(crate) async fn test_validated_model_lane_envelope(&self, kind: &str, aggregate_id: &str)
+        -> ModelLaneResult<ValidatedModelLaneEnvelope> {
+        let kind = match kind {
+            "run" => SurrealRecordKind::Run, "lane" => SurrealRecordKind::Lane,
+            "context_artifact" => SurrealRecordKind::ContextArtifact, "message" => SurrealRecordKind::Message,
+            other => return Err(ModelLaneError::InvalidInput(format!("unsupported envelope kind {other}"))),
+        };
+        let scope = self.surreal_read_scope("ModelLane envelope read")?;
+        let provider = self.provider().await?;
+        let record = provider.get(kind, aggregate_id, &scope).await?
+            .ok_or_else(|| ModelLaneError::NotFound(format!("{} {aggregate_id}", kind.as_str())))?;
+        let event_payload_json = provider.validated_event_payload(kind, &record, &scope).await?;
+        let fields = provider.test_ledger_envelope_fields(&record.event_id).await?;
+        Ok(ValidatedModelLaneEnvelope { event_id: record.event_id, event_payload_json, source_component: fields.0,
+            kernel_task_run_id: fields.1, session_run_id: fields.2, payload_hash: fields.3 })
+    }
+
     pub async fn replay_run(&self, run_id: &str) -> ModelLaneResult<ModelLaneReplay> {
         if crate::storage::surreal::current_record_user_scope()
             .is_some_and(|scope| scope.action == crate::storage::surreal::resource_authority::ResourceAction::Read) {
@@ -19199,4 +19221,16 @@ mod revocation_purpose_tests {
         assert_eq!(replay.consent_receipts[0].inner.status, ModelLaneCloudConsentReceiptStatus::Approved);
         assert!(replay.consent_receipts[0].inner.approved, "the consent is still approved");
     }
+}
+
+/// One model_lane receipt read through the envelope reader (lib tests only).
+#[cfg(test)]
+#[derive(Debug, Clone)]
+pub(crate) struct ValidatedModelLaneEnvelope {
+    pub(crate) event_id: String,
+    pub(crate) event_payload_json: String,
+    pub(crate) source_component: String,
+    pub(crate) kernel_task_run_id: String,
+    pub(crate) session_run_id: String,
+    pub(crate) payload_hash: String,
 }

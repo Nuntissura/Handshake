@@ -630,12 +630,16 @@ impl Ac9Harness {
         receipts.extend(stored_messages.iter().map(|message| ("message", message.message_id.clone(), message.event_ledger_event_id.clone())));
         let expected_scope = json!({"owner_account_id":exact.owner_account_id.to_string(), "actor_principal_id":exact.actor_principal_id.to_string(),
             "authenticated_session_id":exact.authenticated_session_id.to_string(), "access_space_id":exact.access_space_id.to_string(), "workspace_id":exact.workspace_id.as_str()});
+        // DX-172 CG-27 contract: the kernel aggregate projection carries KernelEventTypes only, so the
+        // model_lane receipts are read through the model-lane envelope reader (validated_event_payload).
         for (kind, id, event_id) in receipts {
-            let events = self.canonical_database().list_kernel_events_for_aggregate(kind, &id).await?;
-            let mut matching = events.iter().filter(|event| event.event_id == event_id);
-            let event = matching.next().ok_or(KernelError::InvalidEvent("canonical source receipt missing"))?;
-            let event_payload_json = string_field(&event.payload, "event_payload_json")?;
-            if matching.next().is_some() || event.source_component != "model_lane" || event.kernel_task_run_id != stored_run.run_id
+            let event = self.store().test_validated_model_lane_envelope(kind, &id).await
+                .map_err(|_| KernelError::InvalidEvent("canonical source receipt missing"))?;
+            if event.event_id != event_id {
+                return Err(KernelError::InvalidEvent("canonical source receipt missing"));
+            }
+            let event_payload_json = event.event_payload_json.as_str();
+            if event.source_component != "model_lane" || event.kernel_task_run_id != stored_run.run_id
                 || event.session_run_id != stored_run.event_ledger_stream_id
                 || event.payload_hash != hex::encode(Sha256::digest(event_payload_json.as_bytes())) {
                 return Err(KernelError::InvalidEvent("canonical source receipt identity or hash differs"));

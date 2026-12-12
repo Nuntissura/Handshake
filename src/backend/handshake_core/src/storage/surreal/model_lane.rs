@@ -9278,6 +9278,20 @@ COMMIT TRANSACTION;
         Ok(records)
     }
 
+    /// Lib-test helper: the ledger fields of one EventLedger row, read after `validated_event_payload`
+    /// validated its envelope (source_component, kernel_task_run_id, session_run_id, payload_hash).
+    #[cfg(test)]
+    pub(crate) async fn test_ledger_envelope_fields(&self, event_id: &str) -> Result<(String, String, String, String), SurrealStorageError> {
+        #[derive(Debug, SurrealValue)]
+        struct Fields { source_component: String, kernel_task_run_id: String, session_run_id: String, payload_hash: String }
+        let bindings = serde_json::json!({"e": event_id});
+        let rows = self.storage.with_data_operation(move |database| Box::pin(async move {
+            database.query_values::<Fields, _>("SELECT source_component, kernel_task_run_id, session_run_id, payload_hash FROM type::record('kernel_event_ledger', $e);", bindings).await
+        })).await?;
+        let [row] = <[Fields; 1]>::try_from(rows).map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "validated envelope ledger row is not unique" })?;
+        Ok((row.source_component, row.kernel_task_run_id, row.session_run_id, row.payload_hash))
+    }
+
     pub(crate) async fn validate_event_link(
         &self, kind: ModelLaneRecordKind, record: &SurrealModelLaneRecord, scope: &ModelLaneScope,
     ) -> Result<(), SurrealStorageError> {
