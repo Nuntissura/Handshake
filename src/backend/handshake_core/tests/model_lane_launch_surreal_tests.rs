@@ -899,7 +899,7 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
     let nav = auth.navigation_on(&harness.storage, &harness.exact).await;
     let foreign = real_foreign_account_context(&harness, &auth, "all-lane-kinds").await;
     let registry = DexterityLaunchAdapterRegistry::standard();
-    let (ledger, _drain) = LedgerBatcher::manual_for_tests(
+    let (ledger, drain) = LedgerBatcher::manual_for_tests(
         LedgerBatcherConfig {
             capacity: 256,
             ..LedgerBatcherConfig::default()
@@ -907,6 +907,9 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
         Arc::new(NoopOverflowSink),
     )
     .expect("manual process ledger");
+    // The coordinator awaits durable process-ledger ACKs (START/STOP); an undrained manual drain
+    // can never produce them (PROCESS_LEDGER_DURABILITY_ACK_TIMEOUT), so pump the real drain path.
+    let _pumped_drain = handshake_core::process_ledger::PumpedProcessLedgerDrain::start(drain);
     let loads = Arc::new(AtomicUsize::new(0));
     let unloads = Arc::new(AtomicUsize::new(0));
     let coordinator = SwarmCoordinator::new_with_model_lane_store(
@@ -2948,7 +2951,7 @@ async fn operator_chat_scoped_selection_route_records_durable_audit() {
 
     let (harness, auth) = authenticated_launch_harness("scoped-selection").await;
     let read = auth.read_on(&harness.storage, &harness.exact).await;
-    let (ledger, _drain) = LedgerBatcher::manual_for_tests(
+    let (ledger, drain) = LedgerBatcher::manual_for_tests(
         LedgerBatcherConfig {
             capacity: 256,
             ..LedgerBatcherConfig::default()
@@ -2956,6 +2959,9 @@ async fn operator_chat_scoped_selection_route_records_durable_audit() {
         Arc::new(NoopOverflowSink),
     )
     .expect("manual process ledger");
+    // The coordinator awaits durable process-ledger ACKs (START/STOP); an undrained manual drain
+    // can never produce them (PROCESS_LEDGER_DURABILITY_ACK_TIMEOUT), so pump the real drain path.
+    let _pumped_drain = handshake_core::process_ledger::PumpedProcessLedgerDrain::start(drain);
     let coordinator = Arc::new(SwarmCoordinator::new_with_model_lane_store(
         SwarmConfig::new(RunBudget::defaulted(8)).with_lease_ttl(Duration::from_secs(3600)),
         Arc::new(DexterityLaunchProofFactory {
