@@ -690,7 +690,14 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  from the compiled-in seed, so manual text can never be injected at runtime by \
                  an unprivileged caller.\n\
                  - List reads are bounded (caps around 500 rows); pagination is explicit \
-                 (`limit`/`offset`) — never assume a list is the whole canonical set.",
+                 (`limit`/`offset`) — never assume a list is the whole canonical set.\n\
+                 - Windows native jail (`WindowsNativeJailAdapter`, MT-172): the jail token is \
+                 write-restricted, so a ReadWrite bind directory receives, beside the AppContainer \
+                 package grant, a write grant for the current logon SID with the bind's own access \
+                 mask. The grant is recorded in the AppContainer ACL journal before it is applied, is \
+                 skipped when the logon SID already has an entry on that directory, and is revoked at \
+                 teardown or, after a crash, by journal recovery at the next start. Read-only binds \
+                 and files never receive it, and Everyone/Authenticated Users are never granted.",
             ),
             section_with_json(
                 "safety",
@@ -798,7 +805,20 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  - Workspace delete (owner, Delete + `fs.write`) also removes the workspace's \
                  calendar sources/events/activity spans, Stage captures, Canvases (nodes, edges), \
                  Loom folders, wiki projections/overlays, collections, AI suggestions, \
-                 quick-switcher recents, media tiers, assets and debugger breakpoints.\n\n\
+                 quick-switcher recents, media tiers, assets and debugger breakpoints.\n\
+                 - Workspace settings (`/workspaces/:workspace_id/settings`, MT-172) live in \
+                 `workspace_settings_authority` rows. The signed-in record user reads and writes only \
+                 rows stamped with its own account, principal, session and access space on a \
+                 workspace it may read (`fs.read`) or update (`fs.write`); the stamped identity and \
+                 workspace fields are READONLY and the record user never deletes a settings row.\n\
+                 - The canonical `external_resource_id` of a protected resource is readable only to \
+                 the live signed-in caller that holds an active, unexpired, unrevoked `fs.read` grant \
+                 on that resource under its own account, principal and access space (MT-172); a \
+                 revoked grant or another account's grant reads nothing.\n\
+                 - Workspace delete whose commit outcome was lost (MT-172): the retry first rereads \
+                 the workspace as the signed-in account; while that reread cannot prove the earlier \
+                 delete did not commit, the retry is refused and the pending authority-mutation fence \
+                 stays in place, so no second delete runs.\n\n\
                  Recovery: 403 -> sign in, or ask the workspace owner for the needed grant.",
                 json!({
                     "denial": {"status": 403, "body": {"error": "HSK-403-PROTECTED-RESOURCE"}},
@@ -6384,7 +6404,18 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  `run_id`, embedded SurrealDB is unavailable, or diagnostics detects mutable \
                   projection drift against EventLedger authority. Treat empty `event_ledger_refs` \
                   as a producing-lane defect. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED through the authenticated watcher and survivor recovery importer. None of \
-                 these gaps permits inference from chat history.",
+                 these gaps permits inference from chat history.\n\n\
+                 Foreign callers (MT-172): a navigation read whose signed-in caller's exact five-ID \
+                 scope has no ModelLane scope registry row (for example another account's record \
+                 user) answers the same constant `NotFound` (`navigation target`) as a navigation \
+                 target that does not exist; every other failed authority check still answers \
+                 `TransactionAuthorityRequired`, never an absence. EventLedger receipts behind \
+                 navigation rows are readable to a record user only when the receipt is the \
+                 event_ledger_event_id link of exactly one `model_lane_authority` row the caller \
+                 already reads under the same source read with the identical five-ID tuple, or, for \
+                 `model_lane_crdt` receipts read for navigation or a proposal, when the receipt's own \
+                 stored five-ID tuple equals the caller's. A foreign account, the same account's \
+                 other session, another access space or another purpose sees no row.",
             ),
             section(
                 "recovery",
