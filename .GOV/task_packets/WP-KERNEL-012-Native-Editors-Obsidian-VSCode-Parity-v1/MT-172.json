@@ -32182,5 +32182,93 @@
       "category_d": "Batch-03 checks each of the 5 against main base 97a22310; pre-existing ones get an owner record by introducing commit, new ones are fixed in MT-172."
     },
     "batch3_scope": "CG-07, CG-08, CG-33, CG-17 split, CG-32, H4 scoped-selection purpose, CG-26 (mt196), CG-27, item 5 readiness write, H1/H2/H3 diagnosis, CG-18 patch from specialist, category d check; then one build, union-07 + solo reruns, compare vs union-06/closure delta."
+  },
+  "r172_batch03_fixes_union07_20261212": {
+    "record_type": "fix_batch_and_full_test_round",
+    "recorded_at": "2026-12-12",
+    "product_base": "2abba76bb677d0317c50058fb7a162d452d0fc29",
+    "product_head": "ffbf0b538ed01dffe2e34f3d4966280d198c1c20",
+    "commits": {
+      "bb8b5626": "CG-08 DX-172-SETTLEMENT-RECONCILE-01: retained writer fence keyed by authority tuple + target; same-key retry runs authenticated canonical reread under the fence; released only on proven outcome; plus negative test",
+      "5ea7003c": "CG-33 DX-172-VM-SCOPE-SENTINEL-01: fixed THROW sentinel before any write, same mapping as the Record collision; constant denial",
+      "0e6a4ff6": "CG-17 DX-172-CH-IDLE-TIMEOUT-ENV-01: validator fn applied at the same point in spawn; host-independent test; end-to-end case ignored unless HANDSHAKE_CH_LIVE=1",
+      "62540403": "H4: selection_audits_for_run binds SourceRead for Read scopes (replay_run pattern)",
+      "acf07f2f": "CG-32 launch tests: navigation capability + pumped ledger drain",
+      "97b1f474": "CG-27 official-CLI review fixture; AC9 DuckDB recorder path under process temp (MAX_PATH)",
+      "24e8c0a0": "category d: PT003 observers follow MT-172 fix A",
+      "5a1e28ab": "CG-18 specialist patch sha256 5cd71cd3291ee87d53979a5ba850656f126fb40b9b108dc1df167b3de01316fd applied unchanged (test-only)",
+      "ffbf0b53": "IF-branch guard allowlist line 5685 -> 5778 (line shift from CG-08)"
+    },
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-03/report.json",
+    "report_sha256": "2c3ade9acf105fb001941cf8a8712641a7937b58448312fc8cd14b9107e1d781",
+    "runner": "batch-03 coder agent (fixer and measurer; not an independent WP Validator verdict)",
+    "host_lead_verification": [
+      "git ls-remote feat/WP-KERNEL-012 = ffbf0b53; product worktree clean; fast-forward from 2abba76b",
+      "report.json re-hashed: match",
+      "test_round.py verify union-07 l1 l2 l3 l4 it q s s2 s3 g: all exit 0 (host lead re-ran)",
+      "compare.json read: 0 regressions, 13 fixed, 118 still failing, 2 new (pass), 1 removed (CG-17 end-to-end now ignored), 2716 unchanged pass",
+      "diff read: no .surql change (no repin needed); removed production lines are moves (idle-timeout refusal into a validator fn called at the same point) or type changes (pending fence entry struct); no permission, fence, identity, ledger or assertion weakened; CG-33 sentinel only reached where the Record collision path already applied; CG-08 fence released only on Ok reread, kept on error",
+      "runner pins TMP/TEMP per case on D: (test_round.py:222), so the AC9 temp_dir recorder path stays on D:"
+    ],
+    "items": {
+      "CG-07": "stopped after observe-only step 0: workspace_settings_authority has PERMISSIONS NONE; decision text not implementable verbatim",
+      "CG-08": "done (reconciliation); ledger receipt held",
+      "CG-33": "done (4 VM cases pass)",
+      "CG-17": "done",
+      "CG-32": "launch:685 fixed; launch:917 foreign-owner replay returns missing-envelope error instead of NotFound (held)",
+      "H4": "partial: purpose fixed; next layer 'authority row lacks one exact-scope EventLedger envelope'",
+      "CG-26": "stopped: verifier dereferences authority_session_id of another session (authenticated_sessions select is id = $auth.id)",
+      "CG-27": "fixture config supplied; CLI cases now need HANDSHAKE_HOST_SCOPE_ID; ac9_local_input rejects MODEL_LANE_AUTHORITY_RECORDED in the kernel session reader",
+      "item_5": "root cause verified: WRITE_RESTRICTED token restricting SIDs (user, logon, Everyone) vs D: ACL granting write via Authenticated Users; A/B exit 101 vs 0; product fix held",
+      "H1_H3": "observe-only diagnosis advanced; no predicate change",
+      "category_d": "2 PT003 probes fixed; compute-only first-owner case (d0970e97) and 2 memory cases (892662e0, MT-008/067/070 lineage) remain",
+      "CG-18": "6 of 10 pass; rev157 ancestor_session_ids NONE; rev160/161/162 parse error 'Unexpected token TRANSACTION' at line 3772"
+    },
+    "environment_change": "batch-03 coder added an explicit (OI)(CI)(M) ACE for the operator's own SID on Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-03 only (artifact dir; no product or system ACL change)",
+    "union07": {
+      "head": "5a1e28ab (+ guard delta round g on ffbf0b53)",
+      "rounds": {
+        "l1": "15 fail / 638 pass",
+        "l2": "6 fail / 646 pass / 1 timeout",
+        "l3": "10 fail / 643 pass",
+        "l4": "11 fail / 642 pass",
+        "it": "5 fail / 73 pass",
+        "q_mt171": "72 fail / 87 pass",
+        "g": "2 pass"
+      },
+      "compare": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-03/union-07/compare.json (against union-06 with batch-02 closure delta overriding)",
+      "triage": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-03/triage.json",
+      "triage_counts": {
+        "a_mt172_owned": 15,
+        "b_other_mt": 100,
+        "b_by_owner": {
+          "MT-171": 76,
+          "MT-173": 21,
+          "MT-174": 3
+        },
+        "c_env_flaky": 2,
+        "d_unknown": 3
+      }
+    },
+    "host_lead_decisions_batch04": {
+      "CG-07": "DX-172-WS-SETTINGS-AUTHORITY-02 (supersedes the verbatim-copy wording of -01 Option B): workspace_settings_authority PERMISSIONS select/create/update WHERE the row's stamped five-ID tuple equals the caller's $auth tuple (R2-007) AND fn::mt109_has_workspace_access(workspace_id, read|update, fs.read|fs.write) with the string workspace_id; delete NONE; tuple fields and workspace_id READONLY; the store stamps the tuple from current_record_user_scope (no root). The foreign-account swap probe asserts this table's contract: refusal plus an admin reread proving the row unchanged (stronger than error-text matching; cite R2-007). Ledger receipt admission is fixed only if the existing mt120 settings branch then rejects the store's CREATE, by stamping the authority_* fields it requires, never by widening the branch. Repin after the .surql change.",
+      "CG-08_receipt": "No new ledger event. R2-009 requires the reread to be nonmutating and the retry to keep its own receipts; the fence release is in-process state, and the retried mutation's existing receipt is the canonical durable record. Tracing stays; item closed.",
+      "CG-26": "The verifier compares the ledger row's immutable authority account/principal stamps with $auth (and requires authority_session_id to be set) instead of dereferencing another session's authenticated_sessions row; it must not compare session ids (a new session of the same owner must verify). First confirm by observe-only probe that writer and verifier sessions differ.",
+      "CG-27_host_scope": "The test runner supplies a fixed test value HANDSHAKE_HOST_SCOPE_ID=wp012-mt172-r07-testhost (or the nearest value the validator's format admits) in the round env; product code unchanged.",
+      "CG-27_event_type": "The kernel session reader filters to kernel source components at query time (excludes source_component 'model_lane'); KernelEventType is not widened; unknown event types from kernel sources still fail closed.",
+      "CG-32_foreign": "The test builds a real authenticated foreign record-user context (other account) for the HBR-PRIV-005 probe; product must then return NotFound without scope leak. Do not map a missing envelope to absence in product. If the real foreign context still leaks or errors, that is a product bug to fix.",
+      "H4": "Continue observe-only to the envelope check; fix the writer or reader so the SelectionAudit authority row carries exactly one exact-scope EventLedger envelope; validate_event_link is not relaxed.",
+      "item_5": "Option A first: add the AppContainer package SID to the restricting SID list so the existing package-SID grant satisfies the restricted check (no new host ACE); prove by A/B on the same binary. Only if A does not work: Option B, a write ACE for the logon SID on the ReadWrite bind directory only, recorded in the ACL journal and revoked at teardown. Never Everyone, never Authenticated Users.",
+      "H1_H3": "Continue observe-only with guarded derefs; then propose a fix with spec citation.",
+      "category_d": "compute-only first-owner case: owned by MT-172 (R172-01), diagnose and fix or record a cited contract mismatch; memory cases: determine cause on the current head and fix if the cause is in MT-172 allowed paths, else record an owner.",
+      "CG-18_remaining": "rev157 and rev160-162 go back to diagnosis on the restore layers; pins are not loosened."
+    },
+    "not_done": [
+      "15 MT-172-owned failures",
+      "AC2 owner/proof records for the 100 other-MT failures",
+      "exact WP012-P1-MT-172-COMPILE on the final head",
+      "user manual update + version bump",
+      "independent WP Validator verdict; PT001-PT041 refresh"
+    ]
   }
 }
