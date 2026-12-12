@@ -20,7 +20,7 @@ use windows_sys::Win32::{
         CloseHandle, GetLastError, LocalFree, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT,
         HLOCAL, STILL_ACTIVE, WAIT_FAILED, WAIT_TIMEOUT,
     },
-    Security::Authorization::ConvertStringSidToSidW,
+    Security::Authorization::{ConvertSidToStringSidW, ConvertStringSidToSidW},
     Security::{
         CopySid, CreateRestrictedToken, GetLengthSid, GetTokenInformation, TokenGroups, TokenUser,
         DISABLE_MAX_PRIVILEGE, LUA_TOKEN, PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES,
@@ -535,6 +535,27 @@ fn token_user_copied_sid(token: HANDLE) -> Result<CopiedSid, String> {
     let bytes = token_information(token, TokenUser, "TokenUser")?;
     let user = unsafe { &*(bytes.as_ptr() as *const TOKEN_USER) };
     CopiedSid::from_psid(user.User.Sid, "token user SID")
+}
+
+/// The logon SID of this process token as SDDL: the restricting SID that a WRITE_RESTRICTED
+/// jail token carries, used by the ACL transaction for ReadWrite bind directories
+/// (item-5 Option B). `None` when the token has no logon SID.
+pub(super) fn current_logon_sid_sddl() -> Result<Option<String>, String> {
+    let mut token: HANDLE = null_mut();
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        return Err(last_error("OpenProcessToken (logon SID)"));
+    }
+    let token = OwnedHandle::from_raw(token, "logon SID query token")?;
+    let Some(sid) = token_logon_copied_sid(token.raw())? else { return Ok(None) };
+    let mut text: *mut u16 = null_mut();
+    if unsafe { ConvertSidToStringSidW(sid.raw(), &mut text) } == 0 {
+        return Err(last_error("ConvertSidToStringSidW (logon SID)"));
+    }
+    let mut len = 0usize;
+    while unsafe { *text.add(len) } != 0 { len += 1; }
+    let sddl = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, len) });
+    unsafe { LocalFree(text as _) };
+    Ok(Some(sddl))
 }
 
 fn token_logon_copied_sid(token: HANDLE) -> Result<Option<CopiedSid>, String> {

@@ -42,6 +42,8 @@ use super::restricted_appcontainer::StartupCancellation;
 
 const ACL_JOURNAL_SCHEMA_VERSION: u32 = 2;
 const ACL_JOURNAL_DIR: &str = "acl-journals";
+/// FILE_WRITE_DATA / FILE_ADD_FILE: a ReadWrite bind mask carries it, read-only masks do not.
+const FILE_WRITE_DATA_MASK: u32 = 0x0002;
 const DETACHED_PROFILE_PREFIX: &str = "handshake.mt046.";
 const ATTACHED_PROFILE_PREFIX: &str = "handshake.native.attached.";
 
@@ -139,6 +141,10 @@ pub(super) struct AclGrantTarget {
     pub(super) access_mask: u32,
     #[serde(default)]
     identity: Option<AclObjectIdentity>,
+    /// Item-5 Option B: this transaction added the logon-SID write ACE on this ReadWrite bind
+    /// directory (absent before), so cleanup and recovery revoke exactly that grant.
+    #[serde(default)]
+    logon_grant: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -154,6 +160,7 @@ impl AclGrantTarget {
             kind: AclGrantTargetKind::File,
             access_mask,
             identity: None,
+            logon_grant: false,
         }
     }
 
@@ -163,6 +170,7 @@ impl AclGrantTarget {
             kind: AclGrantTargetKind::Directory,
             access_mask,
             identity: None,
+            logon_grant: false,
         }
     }
 }
@@ -180,6 +188,9 @@ struct AclGrantJournal {
     schema_version: u32,
     profile_name: String,
     package_sid_sddl: Option<String>,
+    /// Logon SID whose ReadWrite-bind grants this transaction recorded (`logon_grant`).
+    #[serde(default)]
+    logon_sid_sddl: Option<String>,
     phase: AclJournalPhase,
     targets: Vec<AclGrantTarget>,
 }
@@ -324,6 +335,7 @@ impl AppContainerAclTransaction {
             schema_version: ACL_JOURNAL_SCHEMA_VERSION,
             profile_name,
             package_sid_sddl: None,
+            logon_sid_sddl: None,
             phase: AclJournalPhase::Prepared,
             targets,
         };
@@ -427,6 +439,9 @@ impl AppContainerAclTransaction {
             ) {
                 return Err(self.rollback_grant_failure(error));
             }
+            if let Err(error) = self.grant_logon_write(index) {
+                return Err(self.rollback_grant_failure(error));
+            }
             if cancellation
                 .map(StartupCancellation::is_cancelled)
                 .unwrap_or(false)
@@ -448,6 +463,32 @@ impl AppContainerAclTransaction {
             });
         }
         Ok(())
+    }
+
+    /// Item-5 Option B: the WRITE_RESTRICTED jail token checks writes against its restricting
+    /// SIDs (user, logon, Everyone) too. On a ReadWrite bind directory only, grant the logon SID
+    /// the bind's own access mask (no Everyone/Authenticated Users), journaled before the grant
+    /// and revoked at teardown or recovery. A pre-existing logon-SID ACE is left untouched.
+    fn grant_logon_write(&mut self, index: usize) -> Result<(), String> {
+        let target = &self.journal.targets[index];
+        if target.kind != AclGrantTargetKind::Directory || target.access_mask & FILE_WRITE_DATA_MASK == 0 {
+            return Ok(());
+        }
+        let logon = match self.journal.logon_sid_sddl.clone() {
+            Some(logon) => logon,
+            None => match super::restricted_appcontainer::current_logon_sid_sddl()? {
+                Some(logon) => logon,
+                None => return Ok(()),
+            },
+        };
+        let handle = self.target_handles[index].clone();
+        if acl_contains_sid_on_handle(handle.as_ref(), &target.path, &logon)? {
+            return Ok(());
+        }
+        self.journal.logon_sid_sddl = Some(logon.clone());
+        self.journal.targets[index].logon_grant = true;
+        self.store.persist(&self.journal)?;
+        grant_sid_on_handle(&self.journal.targets[index], handle.as_ref(), &logon)
     }
 
     fn rollback_grant_failure(&mut self, error: String) -> String {
@@ -472,6 +513,7 @@ impl AppContainerAclTransaction {
             if let Some(sid_sddl) = sid_sddl.as_deref() {
                 revoke_all_targets_on_handles(&self.journal.targets, &self.target_handles, sid_sddl)?;
             }
+            revoke_logon_grants(&self.journal, &self.target_handles)?;
             self.acl_revoked = true;
             self.target_handles.clear();
         }
@@ -662,6 +704,7 @@ fn recover_pending_acl_transactions(root: PathBuf) -> Result<(), String> {
         }
         DEFAULT_ACL_RECOVERY_STAGE.store(5, Ordering::Release);
         revoke_all_targets(&journal.targets, profile.sid.as_string())?;
+        revoke_logon_grants(&journal, &[])?;
         DEFAULT_ACL_RECOVERY_STAGE.store(6, Ordering::Release);
         delete_appcontainer_profile(profile)?;
         DEFAULT_ACL_RECOVERY_STAGE.store(7, Ordering::Release);
@@ -825,11 +868,32 @@ fn grant_target_to_package(
 fn grant_target_on_handle(
     target: &AclGrantTarget, handle: &File, sid: &rappct::sid::AppContainerSid,
 ) -> Result<(), String> {
+    grant_sid_on_handle(target, handle, sid.as_string())
+}
+
+/// Revoke the logon-SID grants this transaction recorded (item-5 Option B).
+fn revoke_logon_grants(journal: &AclGrantJournal, handles: &[Arc<File>]) -> Result<(), String> {
+    let Some(logon) = journal.logon_sid_sddl.as_deref() else { return Ok(()) };
+    let mut errors = Vec::new();
+    for (index, target) in journal.targets.iter().enumerate().rev() {
+        if !target.logon_grant || target.identity.is_none() { continue; }
+        let result = match handles.get(index) {
+            Some(handle) => revoke_package_sid_on_handle(target, handle.as_ref(), logon),
+            None => revoke_package_sid(target, logon),
+        };
+        if let Err(error) = result { errors.push(error); }
+    }
+    if errors.is_empty() { Ok(()) } else { Err(format!("logon SID revoke failed: {}", errors.join(" | "))) }
+}
+
+fn grant_sid_on_handle(
+    target: &AclGrantTarget, handle: &File, sid_sddl: &str,
+) -> Result<(), String> {
     let _guard = APP_CONTAINER_ACL_API_LOCK.lock()
         .map_err(|_| "AppContainer ACL API lock poisoned".to_string())?;
     require_no_reparse(handle, &target.path)?;
     require_non_null_dacl_on_handle(handle, &target.path)?;
-    let sid_w = to_wide(std::ffi::OsStr::new(sid.as_string()));
+    let sid_w = to_wide(std::ffi::OsStr::new(sid_sddl));
     let mut raw_sid: PSID = null_mut();
     if unsafe { ConvertStringSidToSidW(sid_w.as_ptr(), &mut raw_sid) } == 0 {
         return Err("convert grant package SID failed".into());
