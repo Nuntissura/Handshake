@@ -3037,10 +3037,9 @@ fn schema_function_definition(name: &str) -> &'static str {
     let start = SCHEMA
         .find(&format!("DEFINE FUNCTION OVERWRITE fn::{name}("))
         .expect("canonical schema defines the grant/access function");
-    let end = SCHEMA[start..]
-        .find("\n};")
-        .map(|offset| start + offset + 3)
-        .expect("grant/access function terminates");
+    // Brace-aware end: a function body may close an inner block with a column-0 `};`
+    // (fn::mt120_workspace_delete), which a plain "\n};" search would truncate.
+    let end = surql_statement_end(SCHEMA, start).expect("grant/access function terminates");
     &SCHEMA[start..end]
 }
 
@@ -3739,6 +3738,8 @@ fn member_enrollment_upgrade_statements() -> String {
     statements
 }
 
+const SESSION_LINEAGE_DEFAULT_BACKFILL: &str = "UPDATE authenticated_sessions SET ancestor_session_ids = ancestor_session_ids ?? [], delegation_grant_edges = delegation_grant_edges ?? [], authorization_touch_nonce = authorization_touch_nonce ?? 0 WHERE ancestor_session_ids = NONE OR delegation_grant_edges = NONE OR authorization_touch_nonce = NONE RETURN NONE;\n";
+
 fn complete_imported_schema_upgrade(mut upgrade: String) -> String {
     let mut imported = String::from(
         "REMOVE INDEX IF EXISTS uq_atelier_collection_1 ON TABLE atelier_collection;\n",
@@ -3759,6 +3760,10 @@ fn complete_imported_schema_upgrade(mut upgrade: String) -> String {
         false,
         revision171::PriorUpgrade::MemberEnrollmentAndModelLane,
     ));
+    // Sessions persisted before the delegated-session lineage fields existed (e.g. revision 157)
+    // carry NONE there; `DEFAULT []` applies only on CREATE, so a later record-user nonce touch
+    // would fail coercion. Backfill the declared defaults once, after their DEFINE FIELDs.
+    imported.push_str(SESSION_LINEAGE_DEFAULT_BACKFILL);
     const STATE_UPDATE: &str = "UPDATE ONLY handshake_schema_state:primary SET";
     assert_eq!(upgrade.matches(STATE_UPDATE).count(), 1,
         "supported upgrade must have one guarded final state update");
@@ -3785,6 +3790,11 @@ fn indexed_grant_upgrade_statements() -> String {
     statements.push('\n');
     // MT-153: loom_edges delete evaluates the endpoint clause before the workspace-delete guard.
     let (start, end) = schema_table_definition_bounds(SCHEMA, "loom_edges");
+    statements.push_str(&SCHEMA[start..end]);
+    statements.push('\n');
+    // be669520 (update-only source backlinks) post-dates the exact revision-160/161/162 texts
+    // (see schema_pre_backlink_update_only_hunks.json); re-emit the current backlinks table.
+    let (start, end) = schema_table_definition_bounds(SCHEMA, "knowledge_document_backlinks");
     statements.push_str(&SCHEMA[start..end]);
     statements.push('\n');
     // MT-168: the workspace-delete child lookups are served by the protected_resources parent index.
@@ -6018,10 +6028,7 @@ fn schema_function_statement(name: &str) -> &'static str {
     let start = SCHEMA
         .find(&format!("DEFINE FUNCTION OVERWRITE fn::{name}("))
         .expect("canonical schema defines the Loom table function");
-    let end = SCHEMA[start..]
-        .find("\n};")
-        .map(|offset| start + offset + "\n};".len())
-        .expect("canonical schema function terminates");
+    let end = surql_statement_end(SCHEMA, start).expect("canonical schema function terminates");
     &SCHEMA[start..end]
 }
 
