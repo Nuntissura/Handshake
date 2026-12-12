@@ -103,6 +103,75 @@ async fn all_eight_navigation_surfaces_replay_after_same_namespace_restart() {
     isolated.cleanup().await.expect("cleanup navigation scope");
 }
 
+/// DX-172-CRDT-OWN-LEDGER-READ-01 (WP012-P2-AUTH-R2-007): a model_lane_crdt EventLedger row is readable
+/// under a CRDT/proposal read purpose only to the exact record user its own stored five-ID tuple names;
+/// a foreign account, the same account's other session, another access space and another purpose see
+/// nothing, and the denial is absence (0 rows), never an error.
+#[tokio::test]
+async fn crdt_ledger_rows_read_only_by_their_own_exact_tuple_under_a_crdt_read_purpose() {
+    use handshake_core::storage::surreal::resource_authority::{ResourceAction, ResourceGrantSpec};
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate crdt ledger scope");
+    let storage = isolated.storage().clone();
+    // The kernel_event_ledger field permissions call production model-lane functions.
+    handshake_core::storage::surreal::bootstrap_production_schemas(&storage).await.expect("bootstrap production schemas");
+    let binding = "crdt-own-ledger-binding";
+    let capabilities = vec!["fs.read".to_owned(), "fs.write".to_owned(), "model_lane.navigation.read".to_owned()];
+    let provision = |key: &'static str| {
+        let storage = storage.clone(); let capabilities = capabilities.clone();
+        async move {
+            storage.provision_principal(key, key, "human_account", key, "Operator", &capabilities, key,
+                Some(binding), std::time::Duration::from_secs(3600)).await.expect("provision principal")
+        }
+    };
+    let owner = provision("crdt-own-ledger-owner").await;
+    let foreign = provision("crdt-own-ledger-foreign").await;
+    let workspace = uuid::Uuid::now_v7().to_string();
+    let resource = storage.register_workspace_resource(&owner.identity, &workspace).await.expect("register workspace");
+    let grant = storage.grant_resource(&owner.identity.account_id, &owner.identity.access_space_id, ResourceGrantSpec {
+        principal_id: owner.identity.principal_id.clone(), resource_id: resource.resource_id.clone(),
+        actions: vec![ResourceAction::Read], capability_ids: capabilities.clone(),
+        expires_at: Some(owner.session.expires_at), delegation_chain: vec![],
+    }).await.expect("owner workspace grant");
+    let foreign_workspace = uuid::Uuid::now_v7().to_string();
+    let foreign_resource = storage.register_workspace_resource(&foreign.identity, &foreign_workspace).await.expect("register foreign workspace");
+    let foreign_grant = storage.grant_resource(&foreign.identity.account_id, &foreign.identity.access_space_id, ResourceGrantSpec {
+        principal_id: foreign.identity.principal_id.clone(), resource_id: foreign_resource.resource_id.clone(),
+        actions: vec![ResourceAction::Read], capability_ids: capabilities.clone(),
+        expires_at: Some(foreign.session.expires_at), delegation_chain: vec![],
+    }).await.expect("foreign workspace grant");
+    let other_session = storage.issue_authenticated_session(&owner.identity.account_id, &owner.identity.principal_id,
+        &owner.identity.access_space_id, Some(binding), std::time::Duration::from_secs(3600)).await.expect("same account, other session");
+    let row = |space: &str| json!({
+        "event_version": "kernel_event_v1", "kernel_task_run_id": "run-crdt-own-ledger", "session_run_id": "run-crdt-own-ledger",
+        "aggregate_type": "knowledge_crdt_ai_edit_proposal", "aggregate_id": "proposal-crdt-own-ledger",
+        "event_type": "AI_EDIT_PROPOSAL_RECORDED", "actor_kind": "model_adapter", "actor_id": "local_model:crdt-own-ledger",
+        "correlation_id": "trace-crdt-own-ledger", "payload_hash": "0".repeat(64), "source_component": "model_lane_crdt",
+        "payload": {"proposal_id": "proposal-crdt-own-ledger", "document_id": "KRD-crdt-own-ledger"},
+        "wsids": [workspace], "owner_account_id": owner.identity.account_id, "actor_principal_id": owner.identity.principal_id,
+        "authenticated_session_id": owner.session.session_id, "access_space_id": space, "workspace_id": workspace,
+    });
+    let own = storage.test_admin_create_crdt_ledger_row(row(&owner.identity.access_space_id)).await.expect("own-tuple crdt ledger row");
+    let other_space = storage.test_admin_create_crdt_ledger_row(row(&foreign.identity.access_space_id)).await.expect("other-space crdt ledger row");
+    let visible = |token: String, session: String, grant_id: String, ws: String, res: String, purpose: &'static str, event: String| {
+        let storage = storage.clone();
+        async move {
+            storage.test_record_user_ledger_visible(&token, binding, &session, &grant_id, &ws, &res, "fs.read", purpose, &event)
+                .await.expect("record-user ledger read returns absence, never an error")
+        }
+    };
+    let as_owner = |purpose: &'static str, event: &String| visible(owner.session.token.clone(), owner.session.session_id.clone(),
+        grant.grant_id.clone(), workspace.clone(), resource.resource_id.clone(), purpose, event.clone());
+    assert_eq!(as_owner("navigation_read", &own).await, 1, "the exact own tuple reads its CRDT ledger row");
+    assert_eq!(as_owner("source_read", &own).await, 0, "another purpose cannot read the CRDT ledger row");
+    assert_eq!(as_owner("navigation_read", &other_space).await, 0, "a row stored for another access space stays invisible");
+    assert_eq!(visible(other_session.token.clone(), other_session.session_id.clone(), grant.grant_id.clone(), workspace.clone(),
+        resource.resource_id.clone(), "navigation_read", own.clone()).await, 0, "the same account's other session cannot read it");
+    assert_eq!(visible(foreign.session.token.clone(), foreign.session.session_id.clone(), foreign_grant.grant_id.clone(),
+        foreign_workspace.clone(), foreign_resource.resource_id.clone(), "navigation_read", own.clone()).await, 0,
+        "a foreign account cannot read it");
+    isolated.cleanup().await.expect("cleanup crdt ledger scope");
+}
+
 /// DX-172-GRANT-HOLDER-RESOURCE-READ-01 (WP012-P2-AUTH-R2-003, R2-007): the canonical workspace
 /// external_resource_id is readable only to the exact live holder of an active fs.read grant on that
 /// resource; a revoked grant and a foreign account's grant read nothing.

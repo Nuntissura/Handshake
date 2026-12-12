@@ -1299,6 +1299,44 @@ impl SurrealStorage {
         })).await.map(|rows| rows.len())
     }
 
+    /// DX-172-CRDT-OWN-LEDGER-READ-01 negatives: an administrative model_lane_crdt ledger row with the
+    /// given stored fields (the row's own five-ID tuple is supplied by the caller), returning its event id.
+    pub async fn test_admin_create_crdt_ledger_row(&self, fields: serde_json::Value) -> Result<String, SurrealStorageError> {
+        let event_id = format!("crdt_evt_{}", uuid::Uuid::now_v7().simple());
+        let bindings = serde_json::json!({"e": event_id, "f": fields});
+        self.with_admin_operation(move |admin| Box::pin(async move {
+            admin.query_bound("CREATE type::record('kernel_event_ledger', $e) CONTENT object::extend($f, { event_id: $e, idempotency_key: $e }) RETURN NONE;", bindings).await?.check()?;
+            Ok(())
+        })).await?;
+        Ok(event_id)
+    }
+
+    /// The number of kernel_event_ledger rows with `event_id` a record user selects under a workspace
+    /// read operation with `purpose` ("navigation_read" or "source_read").
+    #[allow(clippy::too_many_arguments)]
+    pub async fn test_record_user_ledger_visible(&self, session_token: &str, channel_binding_hash: &str, session_id: &str,
+        grant_id: &str, workspace_id: &str, grant_resource_id: &str, capability_id: &str, purpose: &str, event_id: &str,
+    ) -> Result<usize, SurrealStorageError> {
+        let scope = resource_authority::RecordUserScope {
+            grant_id: Some(grant_id.to_owned()), workspace_id: Some(workspace_id.to_owned()),
+            session_token: session_token.to_owned(), channel_binding_hash: Some(channel_binding_hash.to_owned()),
+            resource_id: grant_resource_id.to_owned(), session_id: session_id.to_owned(),
+            capability_id: capability_id.to_owned(), action: resource_authority::ResourceAction::Read,
+        };
+        let purpose = match purpose {
+            "navigation_read" => model_lane::ContextCoordinationPurpose::NavigationRead,
+            "source_read" => model_lane::ContextCoordinationPurpose::SourceRead,
+            _ => return Err(SurrealStorageError::TransactionAuthorityRequired),
+        };
+        let subject = ModelLaneOperationSubject { kind: resource_authority::ResourceKind::Workspace, external_id: workspace_id.to_owned() };
+        let bindings = serde_json::json!({"e": event_id});
+        let rows = self.with_record_user_scope(scope, with_model_lane_subject(subject, with_model_lane_operation(purpose,
+            self.with_data_operation(move |database| Box::pin(async move {
+                database.query_values::<serde_json::Value, _>("SELECT VALUE id FROM type::record('kernel_event_ledger', $e);", bindings).await
+            }))))).await?;
+        Ok(rows.len())
+    }
+
     /// DX-172-GRANT-HOLDER-RESOURCE-READ-01 negatives: the external_resource_id values of one protected
     /// resource as the caller's record user selects them (a hidden field reads as null).
     pub async fn test_record_user_resource_external_id(&self, session_token: &str, channel_binding_hash: &str,
