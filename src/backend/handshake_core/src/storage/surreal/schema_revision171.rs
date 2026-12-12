@@ -318,6 +318,11 @@ fn unique_offset(source: &str, fragment: &str) -> Option<usize> {
 }
 
 const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
+    // DX-172-GRANT-HOLDER-RESOURCE-READ-01: the grant-holder read branch on the canonical external id.
+    (
+        "DEFINE FIELD OVERWRITE external_resource_id ON TABLE protected_resources ",
+        Inverse::Previous(r#"DEFINE FIELD OVERWRITE external_resource_id ON TABLE protected_resources TYPE string ASSERT string::len($value) > 0 PERMISSIONS FOR select WHERE fn::wp012_artifact_resource_create($this) OR fn::wp012_artifact_resource_read($this) OR fn::wp012_member_admin_metadata($this) OR fn::wp012_member_parent_metadata($this) FOR create WHERE fn::mt120_resource_create($this, $wp012_original_workspace, $wp012_original_resource) OR fn::wp012_artifact_resource_create($this) FOR update NONE;"#),
+    ),
     (
         "DEFINE FIELD OVERWRITE recorded_event_id ON TABLE knowledge_crdt_ai_edit_proposals ",
         Inverse::Previous("DEFINE FIELD OVERWRITE recorded_event_id ON TABLE knowledge_crdt_ai_edit_proposals TYPE record<kernel_event_ledger> ASSERT record::exists($value) REFERENCE ON DELETE REJECT;"),

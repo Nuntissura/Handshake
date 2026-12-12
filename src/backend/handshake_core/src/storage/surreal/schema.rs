@@ -53,10 +53,15 @@ pub const SCHEMA_REVISION: i64 = 172;
 // Batch-04 re-pin: MT-172 r07 batch-04 f1 mt139 (DX-172-WS-SETTINGS-AUTHORITY-02 workspace_settings_authority
 // record-user permissions and READONLY tuple; BASE unchanged, previous FINAL
 // 2ab05995157ec3059acbfbd64ecc43cde493618268509383e649a07e39c542d9).
+// Batch-05 re-pin: MT-172 r07 batch-05 pin2 mt139 (DX-172-LINKED-LEDGER-READ-01 and
+// DX-172-GRANT-HOLDER-RESOURCE-READ-01: kernel_event_ledger select branch, protected_resources
+// external_resource_id grant-holder branch, two functions; previous BASE
+// 9e5c1c3b63bd0d9cd9da72ebeff8879f694d85956e55560e6a15ae87902a9d89, previous FINAL
+// 8b445a9ab0e4e2941b3dcc61918200f7f78e107122a9c63e0ae60c6956edeb57).
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> =
-    Some(("8b445a9ab0e4e2941b3dcc61918200f7f78e107122a9c63e0ae60c6956edeb57", 4596, 937));
+    Some(("c1dd212ec63ec707bb7cc562879c1e62527a9d10344002a8d53ebd09b9a10270", 4596, 937));
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("9e5c1c3b63bd0d9cd9da72ebeff8879f694d85956e55560e6a15ae87902a9d89");
+    Some("54c4571956eb94493d74f26e5e5e080e9470080bd2d8c7479afc04b54c7c367d");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
@@ -3432,6 +3437,9 @@ fn pre_argus_current_upgrade_statements(production: bool) -> String {
         for (start, end) in spans { result.push_str(&source[start..end]); result.push('\n'); count += 1; }
     }
     assert_eq!(count, if production { 205 } else { 88 });
+    let external_spans = canonical_upgrade_spans(SCHEMA, &["DEFINE FIELD OVERWRITE external_resource_id ON TABLE protected_resources "]);
+    let (&external_start, &external_end) = external_spans.first_key_value().expect("canonical external_resource_id declaration");
+    let external_statement = &SCHEMA[external_start..external_end];
     for continuation in [
         member_enrollment_upgrade_statements(),
         revision166::upgrade_statements(production),
@@ -3445,8 +3453,15 @@ fn pre_argus_current_upgrade_statements(production: bool) -> String {
                 && !after.contains(ledger_statement),
             "Argus continuation must contain one complete canonical ledger declaration",
         );
-        result.push_str(before);
-        result.push_str(after);
+        // DX-172-GRANT-HOLDER-RESOURCE-READ-01: the Argus base already emits the current
+        // protected_resources.external_resource_id; continuations must not repeat it.
+        let piece = format!("{before}{after}");
+        let piece = if result.contains(external_statement) {
+            piece.replace(&format!("{external_statement}\n"), "")
+        } else {
+            piece
+        };
+        result.push_str(&piece);
     }
     result
 }
@@ -4933,8 +4948,10 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // commit 4614ed6b); sha256 of the LF schema.surql bytes.
 // DX-172 dbg-15 re-pin: the proposal apply receipt reads payload.applied_update_id
 // (previous 551c0cd25f48ba6811cb455f68c69a87e4faceddb0d91f4f73595dbdda5c9bd7, commit 5f5dd6c8); sha256 of the LF schema.surql bytes.
+// MT-172 batch-05 re-pin (DX-172-LINKED-LEDGER-READ-01, DX-172-GRANT-HOLDER-RESOURCE-READ-01;
+// previous f99debe502fdca4272e2aac987d304f506e6e59e032e2f3148fd4c5357477661); batch-05 f3 manifest.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "f99debe502fdca4272e2aac987d304f506e6e59e032e2f3148fd4c5357477661";
+    "7f40e242696f0f13090ffd91491b4784447f03b7b1f9f1a27dd0dddf3afac826";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -4964,8 +4981,11 @@ pub const GENERATED_SURREALQL_SHA256: &str =
 // DX-172-ACTOR-KIND-MAP-01 re-pin: catalog identities gained function:fn::wp012_kernel_actor_kind
 // (previous 229bc04f5c19a48ed29a8205b2a286b5b73ba898634c61d67d1dc516c18ec1fc); statically derived
 // with the compiled_schema_catalog_entries algorithm (reproduces the previous pin on the unchanged source).
+// MT-172 batch-05 re-pin: catalog identities gained function:fn::wp012_model_lane_linked_ledger_read and
+// function:fn::wp012_resource_grant_holder_read (previous
+// caf58439025291d2ced53e42690ffeafc0c3a50ca6f1a31cf102c2ff7a6d7f03); batch-05 f3 manifest.
 pub const DECLARATIVE_SCHEMA_CATALOG_SHA256: &str =
-    "caf58439025291d2ced53e42690ffeafc0c3a50ca6f1a31cf102c2ff7a6d7f03";
+    "4a16ae801c58fe88a9ef28de880676eb37fb16405100a23f885be35515067b62";
 // MT-142 re-pin: the seed gained the rich_document_title_anchors registry row (63 rows).
 pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
     "64d0711c5273c6eb103c3d574b2f7ee98d9d0ebfd46e9c25ad65908b46573b75";
@@ -5447,7 +5467,8 @@ const ACCESS_DEFINITION_COUNT: usize = 4;
 // MT-159: +2 functions (fn::mt159_locus_key_id, fn::mt159_locus_key_is_own).
 // MT-166: +1 function (fn::mt166_resource_select_grant).
 // DX-172-ACTOR-KIND-MAP-01: +1 function (fn::wp012_kernel_actor_kind).
-const FUNCTION_DEFINITION_COUNT: usize = 148;
+// MT-172 batch-05: +2 (fn::wp012_model_lane_linked_ledger_read, fn::wp012_resource_grant_holder_read).
+const FUNCTION_DEFINITION_COUNT: usize = 150;
 const SOURCE_TABLE_COUNT: usize = 310;
 const SOURCE_VIEW_COUNT: usize = 2;
 const SOURCE_NAMED_INDEX_COUNT: usize = 588;
@@ -7693,6 +7714,9 @@ const REVISION_172_SHARED_CATALOG_ADDITIONS: &[&str] = &[
     "index:worktree_vm_bindings:worktree_vm_binding_id_unique",
     "table:workspace_activation_outcome",
     "table:worktree_vm_bindings",
+    // MT-172 batch-05: DX-172-LINKED-LEDGER-READ-01 and DX-172-GRANT-HOLDER-RESOURCE-READ-01.
+    "function:fn::wp012_model_lane_linked_ledger_read",
+    "function:fn::wp012_resource_grant_holder_read",
 ];
 
 const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
@@ -15007,7 +15031,8 @@ mod tests {
         // message_payload_pair); the other batch-01 changes are already revision-172 declarations.
         // MT-172 batch-04: +6 production declarations (DX-172-WS-SETTINGS-AUTHORITY-02:
         // workspace_settings_authority table and its five READONLY tuple/workspace fields).
-        assert_eq!(changed.len(), if production { 286 } else { 94 });
+        // MT-172 batch-05: +3 shared declarations (two functions, protected_resources external_resource_id).
+        assert_eq!(changed.len(), if production { 289 } else { 97 });
         for fragment in fragments {
             for declaration in schema_declaration_occurrences(fragment).into_iter()
                 .filter(|declaration| declaration.overwrite)
