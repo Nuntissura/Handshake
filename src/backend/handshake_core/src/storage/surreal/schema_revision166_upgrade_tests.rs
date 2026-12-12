@@ -227,7 +227,8 @@ mod revision166_upgrade {
         }
         assert_eq!(
             changed_sources,
-            ["shared", "model_registry", "loom_search", "model_lane", "cloud_model_lane_state", "cloud_model_lane", "user_manual_knowledge"]
+            // MT-172 batch-04: DX-172-WS-SETTINGS-AUTHORITY-02 changed the workspace_settings source.
+            ["shared", "model_registry", "loom_search", "model_lane", "cloud_model_lane_state", "cloud_model_lane", "user_manual_knowledge", "workspace_settings"]
         );
         let previous = declarations(
             &old.iter()
