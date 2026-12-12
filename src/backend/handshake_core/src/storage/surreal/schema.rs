@@ -5095,8 +5095,11 @@ pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "6f3dfff2786829ca4c54d54680b763289
 // 148 atelier tables; the Atelier DDL helper keeps nested permission/event blocks whole. Measured equal
 // by the canonical Mem catalog (two fresh stores) and the full-schema bounded projection (batch-02 i5);
 // independent PIN-MEASURE pending.
+// MT-172 batch-05 re-pin (previous ecaf7ad9f23bffee0665e125f4c9f518e9f765eb6926d56d20679b0ca541d7bb): the
+// Atelier dependency catalog includes protected_resources.external_resource_id (grant-holder branch);
+// measured by union-09 (mt138 canonical catalog and HANDSHAKE_ATELIER_SCHEMA_CATALOG_FINGERPRINT_MISMATCH).
 const EXPECTED_ATELIER_CATALOG_SHA256: &str =
-    "ecaf7ad9f23bffee0665e125f4c9f518e9f765eb6926d56d20679b0ca541d7bb";
+    "208c8f4ceb7d8a5129baeff62a57478abcac4017b7c8c1a4386277cc12c7d6ed";
 const PENDING_SCHEMA_INFO_SHA256: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
 /// Second allowlisted lineage (MT-142): every store bootstrapped at schema revision 157 before
@@ -12547,9 +12550,11 @@ mod tests {
         eprintln!("MT109_LOOM_CATALOG_SHA256={}", fingerprints[0]);
         // MT-172 batch-02 PIN-MEASURE (CG-19: the DDL helper now keeps nested event blocks whole);
         // measured equal on two fresh stores (previous 1cb097999983c18661eeef206ee0ae14254f26e4a9fdfffe023a1e4fc6742a0b).
+        // MT-172 batch-05 re-pin (previous 694092c7f39cb0e4b603557729b692d35e4df2c941e79cfb1abc22afecf18a4a):
+        // kernel_event_ledger linked-ledger read branch and the grant-holder external id branch; union-09 l-round.
         assert_eq!(
             fingerprints[0],
-            "694092c7f39cb0e4b603557729b692d35e4df2c941e79cfb1abc22afecf18a4a"
+            "fd95ea26688ee15245ee673b9252bbe6d23e6830569c1e5122f84ce249835bde"
         );
     }
 
@@ -15186,7 +15191,8 @@ mod tests {
             );
         }
         let marked = schema_declaration_occurrences(&SCHEMA[block_start..block_end]);
-        assert_eq!(marked.len(), 31);
+        // MT-172 batch-05: +2 functions in the revision-172 block (linked ledger read, grant-holder read).
+        assert_eq!(marked.len(), 33);
         for expected in marked {
             let mut definitions = emitted.iter().filter(|item| item.identity == expected.identity);
             assert_eq!(
