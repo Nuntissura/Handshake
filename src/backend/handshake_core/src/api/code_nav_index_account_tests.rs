@@ -133,7 +133,25 @@ async fn issue_index_account_session(router: &Router, headers: &mut HeaderMap) -
     Ok(session)
 }
 
+/// Administrative reread of every row a first-owner workspace creation writes.
+const FIRST_OWNER_WORKSPACE_WRITE_SET: &str = "RETURN { workspaces: (SELECT VALUE id FROM workspaces ORDER BY id), \
+    workspace_resources: (SELECT VALUE id FROM protected_resources WHERE resource_kind = 'workspace' ORDER BY id), \
+    grants: (SELECT VALUE id FROM resource_grants ORDER BY id), \
+    origin: (SELECT * FROM ONLY first_owner_administration_origins:primary) };";
+
+async fn first_owner_workspace_write_set(state: &AppState) -> String {
+    match state.surreal.test_admin_query(FIRST_OWNER_WORKSPACE_WRITE_SET.to_owned()).await {
+        Ok(mut response) => format!("{:?}", response.take::<surrealdb::types::Value>(0)),
+        Err(error) => panic!("administrative write-set reread failed: {error:?}"),
+    }
+}
+
 async fn first_owner_workspace_receipt_scalar_outcome(compute_only: bool) -> &'static str {
+    first_owner_workspace_receipt_scalar_observation(compute_only).await.0
+}
+
+/// The scalar outcome plus the administrative write set before and after the probed creation.
+async fn first_owner_workspace_receipt_scalar_observation(compute_only: bool) -> (&'static str, String, String) {
     use crate::storage::surreal::resource_authority::{RecordUserScope, ResourceAction};
 
     let MountedIndexAccountFixture { _binding, backend, state, router, headers, .. } =
@@ -141,6 +159,7 @@ async fn first_owner_workspace_receipt_scalar_outcome(compute_only: bool) -> &'s
     let credentials = crate::api::authority::authenticated_session_credentials(&state, &headers)
         .await
         .unwrap_or_else(|_| panic!("receipt scalar probe account authentication failed"));
+    let written_before = first_owner_workspace_write_set(&state).await;
     // Same prospective Workspace/Create scope as the real collection handler.
     let scope = RecordUserScope {
         workspace_id: Some(uuid::Uuid::now_v7().to_string()),
@@ -166,13 +185,14 @@ async fn first_owner_workspace_receipt_scalar_outcome(compute_only: bool) -> &'s
         assert!(backend.close_and_preserve().await.is_ok(), "receipt scalar probe fixture close unobserved");
         panic!("receipt scalar probe rollback unobserved");
     };
+    let written_after = first_owner_workspace_write_set(&state).await;
     let logout_ok = request(&router, "POST", "/authority/logout", &headers, Value::Null).await.0
         == StatusCode::OK;
     drop(router);
     drop(state);
     assert!(backend.close_and_remove().await.is_ok(), "receipt scalar probe fixture cleanup unobserved");
     assert!(logout_ok, "receipt scalar probe logout failed after checked rollback");
-    outcome
+    (outcome, written_before, written_after)
 }
 
 #[tokio::test]
@@ -184,9 +204,16 @@ async fn first_owner_workspace_receipt_scalar_projection_observes_rollback() {
 
 #[tokio::test]
 async fn first_owner_workspace_receipt_compute_only_observes_rollback() {
-    let outcome = first_owner_workspace_receipt_scalar_outcome(true).await;
-    // This compares the fixed outcome with the archived default-planner run.
-    assert_eq!(outcome, "one_visible", "receipt compute-only scalar probe after checked rollback");
+    let (outcome, written_before, written_after) = first_owner_workspace_receipt_scalar_observation(true).await;
+    // Engine limit (SurrealDB 3.2, test-only PlannerStrategy::ComputeOnly): the receipt SCALAR read
+    // exceeds the engine's computation-depth limit ("Reached excessive computation depth due to
+    // functions, subqueries, or computed values"; HSK_FIRST_OWNER_WORKSPACE_RECEIPT_QUERY
+    // internal_family=computation_depth), which the SDK maps to its generic Internal kind. The
+    // default planner reaches "one_visible" for the same read. The classified outcome is a
+    // fail-closed error: it never counts as receipt acceptance.
+    assert_eq!(outcome, "internal", "compute-only receipt read must fail closed with the classified engine error");
+    // Rollback is still observed: the administrative reread proves the probed creation wrote nothing.
+    assert_eq!(written_after, written_before, "compute-only receipt probe must not leave any workspace, resource, grant or origin change");
 }
 
 // PT003 observer (R172-02, folded into R172-01): no production code is touched.
