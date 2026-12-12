@@ -32270,5 +32270,83 @@
       "user manual update + version bump",
       "independent WP Validator verdict; PT001-PT041 refresh"
     ]
+  },
+  "r172_batch04_fixes_union08_20261212": {
+    "record_type": "fix_batch_and_full_test_round",
+    "recorded_at": "2026-12-12",
+    "product_base": "ffbf0b538ed01dffe2e34f3d4966280d198c1c20",
+    "product_head": "dcca1355abf1bccfa1d97f1fc810b2aa2d8ff69a",
+    "commits": {
+      "ecde19da": "CG-07 DX-172-WS-SETTINGS-AUTHORITY-02: workspace_settings_authority select/create/update on exact five-ID tuple = $auth + fn::mt109_has_workspace_access; delete NONE; tuple fields READONLY; store requires matching current_record_user_scope and stamps ledger authority_*; revision171 upgrade + inverses; swap probe asserts refusal + admin reread unchanged; repin PRODUCTION_INFO 2ab05995 -> 8b445a9ab0e4e2941b3dcc61918200f7f78e107122a9c63e0ae60c6956edeb57 (4596/937), BASE unchanged",
+      "e786fb42": "CG-26: ledger event stamps owner_account_id/actor_principal_id from $auth; verifier requires authority_session_id set and compares stamps with $owner and $auth; no session-id compare, no foreign session deref",
+      "f18885c1": "CG-27: kernel list_for_session excludes source_component 'model_lane' at query time; KernelEventType not widened; runner env HANDSHAKE_HOST_SCOPE_ID=wp012-mt172-r07-testhost",
+      "6c5c4c96": "CG-32: HBR-PRIV-005 foreign probe uses a real authenticated foreign account; foreign replay returns NotFound",
+      "1daa99ca": "item 5 Option B (Option A: CreateRestrictedToken Win32 87, reverted): logon-SID ACE with the bind's own mask on ReadWrite bind directories only, journaled before grant, skipped if pre-existing, revoked at teardown and crash recovery",
+      "ee3ab4a6": "CG-18: brace-aware function extractor (fn::mt120_workspace_delete inner column-0 '};'); upgrade re-emits current knowledge_document_backlinks (be669520); production upgrade backfills declared lineage defaults on pre-lineage authenticated_sessions rows",
+      "36df2cbd": "union-08 regressions: .surql comment removed (restored-source hashes), production delta 280 -> 286, mt109 predecessor test projects backfilled fields out and asserts them separately",
+      "dcca1355": "revision-166 first-pin delta lists workspace_settings"
+    },
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-04/report.json",
+    "report_sha256": "26359689198363981a849adb63ce5aa7c8dccb0e0890c39b0c4a03f11b6e1ee3",
+    "runner": "batch-04 coder agent (fixer and measurer; not an independent WP Validator verdict)",
+    "host_lead_verification": [
+      "git ls-remote feat/WP-KERNEL-012 = dcca1355; product worktree clean; fast-forward from ffbf0b53",
+      "report.json, proposals-held.json, triage.json, compare.json re-hashed: match",
+      "test_round.py verify union-08 l1 l2 l3 l4 it q s s3 d d2: all exit 0 (host lead re-ran)",
+      "compare.json read: 0 regressions, 6 fixed, 112 still failing, 0 new, 0 removed, 2731 unchanged pass; the 9 regressions of the ee3ab4a6 build were fixed in 36df2cbd/dcca1355 and pass in delta round d2 (68/68)",
+      "diff read: permission text matches DX-172-WS-SETTINGS-AUTHORITY-02; CG-26 stamps come from $auth in the write query (not caller bindings) and a NONE stamp fails the verifier; the logon-SID ACE is limited to ReadWrite bind directories with FILE_WRITE_DATA, journaled and revoked, no Everyone/Authenticated Users; the lineage backfill sets the true pre-delegation state (empty lineage, nonce 0); the mt109 test change moves the backfilled fields to a separate assertion, not a relaxation; no check weakened"
+    ],
+    "allowed_path_exceptions": {
+      "files": {
+        "storage/surreal/event_ledger.rs": "MT-173 allowed path (CG-27 reader filter)",
+        "storage/surreal/workspace_settings.rs": "MT-173 allowed path (CG-07)",
+        "storage/surreal/workspace_settings_schema.surql": "MT-173 allowed path (CG-07)",
+        "storage/surreal/preferences.rs": "no MT owner (CG-26)",
+        "storage/surreal/schema_revision171.rs": "no MT owner (CG-07 upgrade)",
+        "storage/surreal/schema_revision166_upgrade_tests.rs": "no MT owner (first-pin list)"
+      },
+      "why": "each change was directed by the host lead to make an MT-172 failing case pass under its recorded decision; none expands MT-173 scope",
+      "status": "operator waiver required at MT-172 closeout per GLOBAL-SCOPE-005; MT-173 to rebase on these commits"
+    },
+    "union08": {
+      "head": "ee3ab4a6 (+ delta rounds d on 36df2cbd and d2 on dcca1355)",
+      "compare": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-04/compare.json",
+      "triage": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-04/triage.json",
+      "triage_counts": {
+        "a_mt172_owned": 9,
+        "b_other_mt": 100,
+        "b_by_owner": {
+          "MT-171": 76,
+          "MT-173": 21,
+          "MT-174": 3
+        },
+        "c_env_flaky": 3,
+        "d_unknown": 3,
+        "fixed_delta": 9
+      }
+    },
+    "category_d_owner_records": {
+      "api::memory::tests::simultaneous_proposal_retries_converge_to_one_row_and_receipt": "owner MT-173 (fems memory; api/memory.rs in no MT allowed path; introduced 892662e0): engine 'Transaction conflict: Resource busy' mapped to 500",
+      "api::memory::tests::get_memory_pack_empty_is_deterministic_and_unknown_workspace_is_not_found": "owner MT-173: functionally correct, ~0.7 s per read x 2000 exceeds the 900 s case timeout",
+      "api::code_nav_index::account_tests::first_owner_workspace_receipt_compute_only_observes_rollback": "owner MT-172 R172-01: test-only ComputeOnly planner hits engine computation depth limit; default-planner variant passes"
+    },
+    "host_lead_decisions_batch05": {
+      "H4_H3": "Admit select on a kernel_event_ledger row only when it is the event_ledger_event_id link of a model_lane_authority (or proposal receipt) row that the caller can already read under the same model-lane operation purpose and identical five-ID tuple (R2-007); no other ledger rows become readable; validate_event_link unchanged. First prove by observe-only probe that the select permission is the only cause.",
+      "H1": "Observe-only: prove that the protected_resources.external_resource_id/parent_resource_id field permission is the only cause (diagnostic-only scratch change, never committed). Then add a read branch limited to rows where the caller holds an active, unexpired, unrevoked grant on that resource with fs.read under the exact tuple (WP012-P2-AUTH-R2-003, R2-007).",
+      "CG-32_navigation": "Identify the failing fail-closed check in with_navigation_read_transaction. Only if it is the scope/ownership match for an authenticated foreign record user, return the same constant NotFound as a nonexistent lane (prove byte-identical); a missing envelope or any other failed check stays TransactionAuthorityRequired.",
+      "CG-27": "Find the second reader that parses MODEL_LANE_AUTHORITY_RECORDED and apply the same query-time source filter; for the role-evidence CREATE returning 0 rows to its writer, diagnose the post-create select permission (same class as H4) and fix within the H4 rule.",
+      "submitted_store_settlement": "Diagnose (revision stays 1, expected 2) observe-only; propose with citation before any predicate change.",
+      "compute_only_first_owner": "Keep the test; assert the classified depth-limit outcome is a fail-closed error and prove by admin reread that nothing was written (rollback still observed). Cite the engine limit.",
+      "memory_cases": "Owner MT-173; recorded, not fixed in MT-172.",
+      "flaky_c": "Re-run the 3 category-c cases 3x solo; record as environment if all pass."
+    },
+    "not_done": [
+      "9 MT-172-owned failures",
+      "AC2 owner/proof records for the 100 other-MT failures",
+      "exact WP012-P1-MT-172-COMPILE on the final head",
+      "user manual update + version bump",
+      "independent WP Validator verdict; PT001-PT041 refresh",
+      "operator waiver for allowed_path_exceptions"
+    ]
   }
 }
