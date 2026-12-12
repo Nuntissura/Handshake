@@ -288,7 +288,9 @@ IF array::len((CREATE $event_record SET
     authority_resource_id = $authority_resource_id,
     authority_session_id = $authority_session_id,
     authority_capability_id = $authority_capability_id,
-    authority_action = $authority_action
+    authority_action = $authority_action,
+    owner_account_id = IF $auth.account_id = NONE { NONE } ELSE { record::id($auth.account_id) },
+    actor_principal_id = IF $auth.principal_id = NONE { NONE } ELSE { record::id($auth.principal_id) }
     RETURN VALUE id)) != 1 {
     THROW 'HSK-403-PROTECTED-RESOURCE';
 };
@@ -932,7 +934,9 @@ RETURN array::len((SELECT id FROM preference_records WHERE id = $record AND owne
     AND array::len((SELECT id FROM preference_change_receipts WHERE id = $receipt AND owner_account_id = $owner)) = 1
     AND array::len((SELECT id FROM kernel_event_ledger WHERE id = $event AND event_id = $event_id
         AND event_type = 'PREFERENCE_RECORD_CHANGED' AND source_component = 'preferences' AND actor_kind = 'operator' AND actor_id = $actor
-        AND authority_session_id.account_id = $owner AND actor_id = authority_session_id.principal_id.actor_id
+        AND authority_session_id != NONE AND owner_account_id = record::id($owner)
+        AND owner_account_id = record::id($auth.account_id) AND actor_principal_id = record::id($auth.principal_id)
+        AND actor_id = $auth.principal_id.actor_id
         AND aggregate_type = 'preference_record' AND aggregate_id = $aggregate
         AND wsids = [$workspace] AND payload.workspace_id = $workspace AND payload.receipt_id = $receipt_id
         AND payload.preference_id = $preference_id AND payload.scope = 'workspace' AND payload.scope_ref = $workspace
