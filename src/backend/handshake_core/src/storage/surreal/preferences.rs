@@ -439,10 +439,10 @@ COMMIT TRANSACTION;
             let proof = WORK_PROFILE_WRITE_PROOF.try_with(std::sync::Arc::clone).ok();
             #[cfg(feature = "test-utils")]
             let statement = match &proof {
-                Some(proof) => statement.replace("LET $before =", if proof.rollback {
-                    "SLEEP 200ms; THROW 'MT196-ROLLBACK'; LET $before ="
-                } else { "SLEEP 200ms; LET $before =" }),
-                None => statement.to_owned(),
+                // Record users may not run SurrealQL SLEEP (IAM: not enough permissions), so the
+                // lost-ACK delay is applied Rust-side after the commit response (below).
+                Some(proof) if proof.rollback => statement.replace("LET $before =", "THROW 'MT196-ROLLBACK'; LET $before ="),
+                _ => statement.to_owned(),
             };
             let query = self.client.query(statement).bind(SurrealValue::into_value(bindings)).into_future();
             tokio::pin!(query);
@@ -456,6 +456,9 @@ COMMIT TRANSACTION;
             }).await;
             #[cfg(feature = "test-utils")]
             if let Some(proof) = &proof {
+                // Lost ACK (WP012-P2-AUTH-R2-009): the engine has answered (committed or rolled back),
+                // but the answer reaches the caller only after the caller deadline has passed.
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
                 proof.responded.notify_one();
                 if let Ok(permit) = proof.release.acquire().await { permit.forget(); }
             }
