@@ -65,10 +65,13 @@ pub const SCHEMA_REVISION: i64 = 172;
 // Batch-07 re-pin: MT-172 r07 batch-07 f1 mt139 (own-ledger workspace binding, DX-172-CRDT-REVIEWER-RECEIPT-READ-01;
 // previous BASE 938d729635e074319dad451d74da3b385ff4414f03277b163ef939f33ada4eee, previous FINAL
 // 9b04bb008d1b17b04cb452b52b4c17f67f83793c261f2b4139ef094d8ed141e4).
+// Batch-08 re-pin: MT-172 r07 batch-08 f3 mt139 (reviewer read reverted, role-create readback workspace binding;
+// previous BASE b36c15901f7bbb33eb257423afddd7567dbaf4d57b1e20b0999723741b636c80, previous FINAL
+// a7aa05607a861672ef86b09ae4f103fedb8408fd96ea432f685d2c50dd1bb539).
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> =
-    Some(("a7aa05607a861672ef86b09ae4f103fedb8408fd96ea432f685d2c50dd1bb539", 4596, 937));
+    Some(("a9437477b0be4514c775d9531d68909cf675d11b4f91c092182db6f6b06f00da", 4596, 937));
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("b36c15901f7bbb33eb257423afddd7567dbaf4d57b1e20b0999723741b636c80");
+    Some("6d1a79227a941f2934ecd441bf37ffc2516f62529cecdca531aab14391c7f71f");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
@@ -4955,6 +4958,8 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // commit 4614ed6b); sha256 of the LF schema.surql bytes.
 // DX-172 dbg-15 re-pin: the proposal apply receipt reads payload.applied_update_id
 // (previous 551c0cd25f48ba6811cb455f68c69a87e4faceddb0d91f4f73595dbdda5c9bd7, commit 5f5dd6c8); sha256 of the LF schema.surql bytes.
+// MT-172 batch-08 re-pin (reviewer read reverted, role-create readback workspace binding; previous
+// 9545b4fa465b9042e238bb8435c826061732165cb07fcf9649dd2a16a4731dba); sha256 of the LF schema.surql bytes.
 // MT-172 batch-07 re-pin (DX-172-CRDT-REVIEWER-RECEIPT-READ-01, own-ledger workspace binding; previous
 // ca8df19549ebe9588182e0a35258936f25c2e90e24315e8582f4be3be0492cda); sha256 of the LF schema.surql bytes.
 // MT-172 batch-06 re-pin (DX-172-CRDT-OWN-LEDGER-READ-01, DX-172-ROLE-CREATE-READBACK-01; previous
@@ -4962,7 +4967,7 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // MT-172 batch-05 re-pin (DX-172-LINKED-LEDGER-READ-01, DX-172-GRANT-HOLDER-RESOURCE-READ-01;
 // previous f99debe502fdca4272e2aac987d304f506e6e59e032e2f3148fd4c5357477661); batch-05 f3 manifest.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "9545b4fa465b9042e238bb8435c826061732165cb07fcf9649dd2a16a4731dba";
+    "5edcfcbecc132e17ded4dd32aa3f68b48b4e1082addac77d738d30c9a644353d";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -4999,8 +5004,10 @@ pub const GENERATED_SURREALQL_SHA256: &str =
 // (previous 4a16ae801c58fe88a9ef28de880676eb37fb16405100a23f885be35515067b62); batch-06 p2 manifest.
 // MT-172 batch-07 re-pin: catalog identities gained function:fn::wp012_model_lane_crdt_reviewer_receipt_read
 // (previous 820fac0236b9cadc78ceefb84f92c95c297caf13d5862c6261bbe071cd72ddf6); batch-07 f1 manifest.
+// MT-172 batch-08 re-pin: the reviewer function is reverted, so the catalog identities equal batch-06's
+// (previous 5259ba150cae47f8d29ea96d3fbf8873dafa7ce542f0656765317da16e3d20e4); batch-08 f2 manifest.
 pub const DECLARATIVE_SCHEMA_CATALOG_SHA256: &str =
-    "5259ba150cae47f8d29ea96d3fbf8873dafa7ce542f0656765317da16e3d20e4";
+    "820fac0236b9cadc78ceefb84f92c95c297caf13d5862c6261bbe071cd72ddf6";
 // MT-142 re-pin: the seed gained the rich_document_title_anchors registry row (63 rows).
 pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
     "64d0711c5273c6eb103c3d574b2f7ee98d9d0ebfd46e9c25ad65908b46573b75";
@@ -5117,8 +5124,10 @@ pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "6f3dfff2786829ca4c54d54680b763289
 // CRDT own-ledger branch; batch-06 p2 mt138 canonical catalog.
 // MT-172 batch-07 re-pin (previous 8ffae3cbcf595a2c21aa539feda675b62d241aaacb2dd586db8f33f149e189ba): own-ledger
 // workspace binding and CRDT reviewer receipt branch; batch-07 f1 mt138 canonical catalog.
+// MT-172 batch-08 re-pin (previous 9b8ebf35f6f9bba81b64714ff8bed36488287c32aebc28c3b8cd42b477f27e12): reviewer
+// branch reverted, role-create readback workspace binding; batch-08 f3 mt138 canonical catalog.
 const EXPECTED_ATELIER_CATALOG_SHA256: &str =
-    "9b8ebf35f6f9bba81b64714ff8bed36488287c32aebc28c3b8cd42b477f27e12";
+    "ffe1a5e6542e2b30b9f8568443b5c3e64401129a4a4827821452f3094ee59317";
 const PENDING_SCHEMA_INFO_SHA256: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
 /// Second allowlisted lineage (MT-142): every store bootstrapped at schema revision 157 before
@@ -5491,8 +5500,8 @@ const ACCESS_DEFINITION_COUNT: usize = 4;
 // DX-172-ACTOR-KIND-MAP-01: +1 function (fn::wp012_kernel_actor_kind).
 // MT-172 batch-05: +2 (fn::wp012_model_lane_linked_ledger_read, fn::wp012_resource_grant_holder_read).
 // MT-172 batch-06: +1 (fn::wp012_model_lane_crdt_own_ledger_read).
-// MT-172 batch-07: +1 (fn::wp012_model_lane_crdt_reviewer_receipt_read).
-const FUNCTION_DEFINITION_COUNT: usize = 152;
+// MT-172 batch-07: +1 (fn::wp012_model_lane_crdt_reviewer_receipt_read); batch-08: -1 (reverted, host-lead batch-08 decision 1).
+const FUNCTION_DEFINITION_COUNT: usize = 151;
 const SOURCE_TABLE_COUNT: usize = 310;
 const SOURCE_VIEW_COUNT: usize = 2;
 const SOURCE_NAMED_INDEX_COUNT: usize = 588;
@@ -7743,8 +7752,6 @@ const REVISION_172_SHARED_CATALOG_ADDITIONS: &[&str] = &[
     "function:fn::wp012_resource_grant_holder_read",
     // MT-172 batch-06: DX-172-CRDT-OWN-LEDGER-READ-01.
     "function:fn::wp012_model_lane_crdt_own_ledger_read",
-    // MT-172 batch-07: DX-172-CRDT-REVIEWER-RECEIPT-READ-01.
-    "function:fn::wp012_model_lane_crdt_reviewer_receipt_read",
 ];
 
 const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
@@ -12579,9 +12586,10 @@ mod tests {
         // kernel_event_ledger linked-ledger read branch and the grant-holder external id branch; union-09 l-round.
         // MT-172 batch-06 re-pin (previous fd95ea26688ee15245ee673b9252bbe6d23e6830569c1e5122f84ce249835bde): CRDT own-ledger branch; batch-06 p2.
         // MT-172 batch-07 re-pin (previous b9e34f630b7384cfb060c5eef79f242de9a792c5077e06f5a0a56bbc75155f75): own-ledger workspace binding and CRDT reviewer receipt branch; batch-07 f1.
+        // MT-172 batch-08 re-pin (previous d9c00115db7512d3af564b1c8ab95c8d0dc4f4d978dbfbdbf31dae30dc6bd9d3): reviewer branch reverted, role-create readback workspace binding; batch-08 f3.
         assert_eq!(
             fingerprints[0],
-            "d9c00115db7512d3af564b1c8ab95c8d0dc4f4d978dbfbdbf31dae30dc6bd9d3"
+            "4b68333fc354e3c7ec6377b2e51295b7ad8237e1b8797d157af74b11f7b2484e"
         );
     }
 
@@ -15065,8 +15073,8 @@ mod tests {
         // workspace_settings_authority table and its five READONLY tuple/workspace fields).
         // MT-172 batch-05: +3 shared declarations (two functions, protected_resources external_resource_id).
         // MT-172 batch-06: +1 shared declaration (fn::wp012_model_lane_crdt_own_ledger_read).
-        // MT-172 batch-07: +1 shared declaration (fn::wp012_model_lane_crdt_reviewer_receipt_read).
-        assert_eq!(changed.len(), if production { 291 } else { 99 });
+        // MT-172 batch-08: the batch-07 reviewer function is reverted (-1 shared declaration).
+        assert_eq!(changed.len(), if production { 290 } else { 98 });
         for fragment in fragments {
             for declaration in schema_declaration_occurrences(fragment).into_iter()
                 .filter(|declaration| declaration.overwrite)
@@ -15222,8 +15230,8 @@ mod tests {
         let marked = schema_declaration_occurrences(&SCHEMA[block_start..block_end]);
         // MT-172 batch-05: +2 functions in the revision-172 block (linked ledger read, grant-holder read).
         // MT-172 batch-06: +1 function in the revision-172 block (CRDT own-ledger read).
-        // MT-172 batch-07: +1 function in the revision-172 block (CRDT reviewer receipt read).
-        assert_eq!(marked.len(), 35);
+        // MT-172 batch-08: the batch-07 CRDT reviewer receipt read is reverted (host-lead batch-08 decision 1).
+        assert_eq!(marked.len(), 34);
         for expected in marked {
             let mut definitions = emitted.iter().filter(|item| item.identity == expected.identity);
             assert_eq!(

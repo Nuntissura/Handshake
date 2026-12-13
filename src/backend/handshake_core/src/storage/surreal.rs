@@ -1338,36 +1338,6 @@ impl SurrealStorage {
         Ok(rows.len())
     }
 
-    /// DX-172-CRDT-REVIEWER-RECEIPT-READ-01 negatives: the kernel_event_ledger rows with `event_id` a record
-    /// user selects under a rich-document update operation (fs.write) with `purpose`, optionally binding
-    /// the proposal under decision.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn test_reviewer_ledger_visible(&self, session_token: &str, channel_binding_hash: &str, session_id: &str,
-        grant_id: &str, workspace_id: &str, document_resource_id: &str, document_id: &str, purpose: &str,
-        decision_proposal_id: Option<&str>, event_id: &str,
-    ) -> Result<usize, SurrealStorageError> {
-        let scope = resource_authority::RecordUserScope {
-            grant_id: Some(grant_id.to_owned()), workspace_id: Some(workspace_id.to_owned()),
-            session_token: session_token.to_owned(), channel_binding_hash: Some(channel_binding_hash.to_owned()),
-            resource_id: document_resource_id.to_owned(), session_id: session_id.to_owned(),
-            capability_id: "fs.write".to_owned(), action: resource_authority::ResourceAction::Update,
-        };
-        let purpose = match purpose {
-            "proposal_decide" => model_lane::ContextCoordinationPurpose::ProposalDecide,
-            "proposal_apply" => model_lane::ContextCoordinationPurpose::ProposalApply,
-            "proposal_record" => model_lane::ContextCoordinationPurpose::ProposalRecord,
-            "navigation_read" => model_lane::ContextCoordinationPurpose::NavigationRead,
-            _ => return Err(SurrealStorageError::TransactionAuthorityRequired),
-        };
-        let subject = ModelLaneOperationSubject { kind: resource_authority::ResourceKind::RichDocument, external_id: document_id.to_owned() };
-        let bindings = serde_json::json!({"e": event_id, "decision_proposal_id": decision_proposal_id});
-        let rows = self.with_record_user_scope(scope, with_model_lane_subject(subject, with_model_lane_operation(purpose,
-            self.with_data_operation(move |database| Box::pin(async move {
-                database.query_values::<serde_json::Value, _>("SELECT VALUE id FROM type::record('kernel_event_ledger', $e);", bindings).await
-            }))))).await?;
-        Ok(rows.len())
-    }
-
     /// The number of kernel_event_ledger rows with `event_id` a record user selects under a workspace
     /// read operation with `purpose` ("navigation_read" or "source_read").
     #[allow(clippy::too_many_arguments)]
