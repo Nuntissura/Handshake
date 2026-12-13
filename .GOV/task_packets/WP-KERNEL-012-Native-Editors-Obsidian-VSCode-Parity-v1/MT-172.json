@@ -2622,8 +2622,8 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "BLOCKED",
-    "blocked_on": "Paused 2026-12-07 at Operator request. Product HEAD 8f250765 (needs ROUTING_SUCCESSOR repin). All key cases pass except R172-19 G02 (three fixes pushed, unverified). Next: repin, build, targeted probes incl. G02 and CRDT regressions (base64 change), then union-04 via shared runner (independent WP Validator), MT verdict, picotask acceptance.",
+    "status": "READY_FOR_VALIDATION",
+    "blocked_on": "Closed out per operator 2026-12-13 'Yes, close it out' and the 2026-12-10 finish plan: 5 MT-172-owned cases recorded blocked_with_diagnosis (r172_closeout_20261213); final-head compile PASS on b5b03d61; awaiting independent WP Validator verdict.",
     "depends_on": [],
     "blocks": ["MT-224"],
     "active": true,
@@ -2631,7 +2631,7 @@
     "claimed_by": "KERNEL_BUILDER_PHASE02_IMPORT_OWNER",
     "claimed_at_utc": "2026-10-10T05:29:10.632262+00:00",
     "completed_by": null,
-    "next_actor": "Host lead on resume: repin after 8f250765, build in r07\t, probe G02 + regressions, then union-04."
+    "next_actor": "WP_VALIDATOR: independent MT-172 verdict on b5b03d61 against AC1/AC2 using r172_closeout_20261213 and Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/final/."
   },
   "scope": {
     "summary": "Reconcile WP1-owned core import paths",
@@ -10594,7 +10594,7 @@
             "#/resource_privacy_obligation"
           ]
         },
-        "state": "ALLOCATED_DRAFT_NO_FINAL_COHERENT_CANDIDATE",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Existing author A completes the bounded routing candidate and layers recovery core model_lane plus outbox exports without overwriting either.",
         "proof": {
           "reuse": [
@@ -10624,7 +10624,7 @@
             11
           ]
         },
-        "state": "ALLOCATED_TO_EXISTING_AUTHOR_B",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Complete the three released schema files in parallel with routing Rust work; rebind only the source catalog affected by final schema bytes.",
         "proof": {
           "reuse": [
@@ -10655,7 +10655,7 @@
             "#/hbr_int_009_tier_obligations"
           ]
         },
-        "state": "SOURCE_CANDIDATE_NOT_COMPILED_NOT_EXECUTED",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Preserve author B candidate v2, compose against final routing/schema and obtain only affected review.",
         "proof": {
           "reuse": [
@@ -10680,7 +10680,7 @@
             11
           ]
         },
-        "state": "EXTERNAL_RECOVERY_V2_SOURCE_CLEARED_JOINED_ROUTING_AUTH_REVIEW_OPEN",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Reuse the existing A v2/B v2 recovery clearances within their verified unchanged scope. Primary composes the recovery with routing; review only the final joined routing/auth changes coherently.",
         "proof": {
           "reuse": [
@@ -10711,7 +10711,7 @@
             11
           ]
         },
-        "state": "SOURCE_REVIEWED_EXTERNAL_CANDIDATE_UNAPPLIED_UNCOMPILED",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Reuse existing nonauthor/root/affected Codecheck source clears and compose the exact outbox candidate through Primary.",
         "proof": {
           "reuse": [
@@ -10772,7 +10772,7 @@
             10
           ]
         },
-        "state": "REPLACEMENT_EXECUTION_NOT_ESTABLISHED",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Bind the current model-selection/recovery proof owner and exact replacement assertions; preserve retired harness history.",
         "proof": {
           "reuse": [
@@ -10803,7 +10803,7 @@
             13
           ]
         },
-        "state": "BOUNDED_SOURCE_MAPPING_RECORDED_RUNTIME_OPEN",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Reuse the source mappings to current ingestion support and isolated Surreal helpers; repair only a newly evidenced missing assertion.",
         "proof": {
           "reuse": [
@@ -10835,7 +10835,7 @@
             "#/resource_privacy_obligation"
           ]
         },
-        "state": "SOURCE_DISPOSITION_RECORDED_RUNTIME_OPEN",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Retain PRE_ADMISSION_INTEGRITY_REJECTION_NO_PROMOTION_DECISION for corrupt canonical receipts; retain durable InputRefMismatch for missing/scoped-away input.",
         "proof": {
           "reuse": [
@@ -10898,7 +10898,7 @@
             "#/gui_obligation"
           ]
         },
-        "state": "FULL_NATIVE_SURVIVAL_CHAIN_OPEN",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Bind the existing native proof owner and process targets from the owning acceptance; reuse component evidence only for its actual assertions.",
         "proof": {
           "reuse": [
@@ -10932,7 +10932,7 @@
             11
           ]
         },
-        "state": "EXECUTABLE_CALLER_FOUND_SOURCE_CANDIDATE_RUNTIME_OPEN",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Preserve the discovered caller and candidate v2; replace only the historical no-caller claim, not the outstanding runtime verdict.",
         "proof": {
           "reuse": [
@@ -10961,7 +10961,7 @@
             11
           ]
         },
-        "state": "SOURCE_REPAIR_REVIEWED_ORIGINAL_RUNTIME_OPEN",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Map each old terminal assertion to the existing ordered outbox repair's exact tests/proof.",
         "proof": {
           "reuse": [
@@ -10995,7 +10995,7 @@
             "#/user_manual_obligation"
           ]
         },
-        "state": "HELPER_SOURCE_MAPPING_RECORDED_CONSUMED_ACCEPTANCE_OPEN",
+        "state": "MANUAL_EVIDENCE_PARTIAL_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Keep tests/user_manual_support/mod.rs mapping; join original manual proof rather than create a second manual surface.",
         "proof": {
           "reuse": [
@@ -11021,7 +11021,7 @@
             4
           ]
         },
-        "state": "DESTINATION_RETAINED_DEFAULT_BOOT_PROOF_OPEN",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Preserve src/llm/ollama.rs as the recorded destination; bind genuine MT003 default boot and missing-model behavior.",
         "proof": {
           "reuse": [
@@ -11048,7 +11048,7 @@
             12
           ]
         },
-        "state": "DESTINATION_RETAINED_NO_NEW_FEATURE_VERDICT",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Keep the unchanged destination and bind the existing reclaim proof; do not rewrite it because the source row lacks a blob.",
         "proof": {
           "reuse": [
@@ -11075,7 +11075,7 @@
             12
           ]
         },
-        "state": "ASSERTIONS_RETAINED_PG_DDL_RETIRED_RUNTIME_OPEN",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Reuse bounded source conservation, retain retired PG DDL history and bind supported-backend writer/reopen proof.",
         "proof": {
           "reuse": [
@@ -11107,7 +11107,7 @@
             12
           ]
         },
-        "state": "PG_EXECUTOR_RETIRED_SUPPORTED_RUNTIME_PROOF_OPEN",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Bind the existing current-backend restart/resume owner and original assertions, including actual runtime child/chaos inputs.",
         "proof": {
           "reuse": [
@@ -11164,7 +11164,7 @@
             11
           ]
         },
-        "state": "SOURCE_ALLOCATION_AND_REPAIR_RECORDED_HOST_ACCEPTANCE_OPEN",
+        "state": "BLOCKED_WITH_DIAGNOSIS_CATEGORY_A_20261213",
         "next_action": "Use the existing MT173 consumer/SQL bindings and exact published NAV revision; retain the actual fs.read descendants and no UUID fallback.",
         "proof": {
           "reuse": [
@@ -11294,7 +11294,7 @@
             4
           ]
         },
-        "state": "ORIGINAL_CONSUMED_RUNTIME_ACCEPTANCE_BINDINGS_OPEN",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Bind each consumed MT003 requirement to its actual current candidate, actor and original proof; record any genuinely unconsumed work explicitly.",
         "proof": {
           "reuse": [
@@ -11321,7 +11321,7 @@
             10
           ]
         },
-        "state": "GENUINE_PUBLICATION_AND_NATIVE_CONSUMER_PROOF_OPEN",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Bind authentic MT185 publication for the dependent consumer and preserve Banach MT016 embedding/completion plus Loom as original consumer dependencies.",
         "proof": {
           "reuse": [
@@ -11347,7 +11347,7 @@
             "#/gui_obligation"
           ]
         },
-        "state": "ORIGINAL_NATIVE_ACCEPTANCE_OPEN_GUI_PARALLEL",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "GUI owner continues independent pane work; bind only the actual backend factory/model selection interfaces this acceptance consumes.",
         "proof": {
           "reuse": [
@@ -11370,7 +11370,7 @@
             1
           ]
         },
-        "state": "ORIGINAL_CKC027_REOPENED_FOR_SURREAL_PORT",
+        "state": "ASSOCIATED_COMPONENT_TESTS_MIXED_OTHER_OWNER_FAILURES_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Bind only actually consumed shared paths to original CKC027 ownership; facial implementation outside MT172 is not newly allocated.",
         "proof": {
           "reuse": [
@@ -11393,7 +11393,7 @@
             2
           ]
         },
-        "state": "ORIGINAL_CKC028_REOPENED_FOR_SURREAL_PORT",
+        "state": "ASSOCIATED_COMPONENT_TESTS_MIXED_OTHER_OWNER_FAILURES_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Retain actual CKC028 owner and bind shared consumption; do not allocate the whole facial workflow to this MT.",
         "proof": {
           "reuse": [
@@ -11423,7 +11423,7 @@
             "#/user_manual_obligation"
           ]
         },
-        "state": "ORIGINAL_SHARED_INTEGRATION_PENDING_NO_EMPTY_MAP_EXEMPTION",
+        "state": "ASSOCIATED_COMPONENT_TESTS_MIXED_OTHER_OWNER_FAILURES_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Bind actual shared-path consumption to CKC066 scope/queued pass; retain original ownership and once-per-owning-batch proof.",
         "proof": {
           "reuse": [
@@ -11461,7 +11461,7 @@
             "#/resource_privacy_obligation"
           ]
         },
-        "state": "ORIGINAL_CONSUMED_ACCEPTANCE_OPEN",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Bind real original ingress grants and platform vault canary proof; evaluate permission grouping separately without weakening existing checks.",
         "proof": {
           "reuse": [
@@ -11495,7 +11495,7 @@
             }
           ]
         },
-        "state": "ORIGINAL_CONSUMED_ACCEPTANCE_OPEN",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Reuse source and helper conservation; bind actual CRDT payload/snapshot proof to the current supported backend.",
         "proof": {
           "reuse": [
@@ -11533,7 +11533,7 @@
             }
           ]
         },
-        "state": "ORIGINAL_SIX_WAVE_RUNTIME_ACCEPTANCE_OPEN",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Use the current connected routing/recovery/outbox candidate for its affected proof; retain all original six-wave cases and owners.",
         "proof": {
           "reuse": [
@@ -11573,7 +11573,7 @@
             }
           ]
         },
-        "state": "ORIGINAL_RUNTIME_AND_NATIVE_ACCEPTANCE_OPEN",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Bind the actual backend/native artifact and same-Surreal process proof, retaining durable ProcessLedger-before-artifact order.",
         "proof": {
           "reuse": [
@@ -11614,7 +11614,7 @@
             "#/user_manual_obligation"
           ]
         },
-        "state": "ORIGINAL_MANUAL_AND_NATIVE_ACCEPTANCE_OPEN",
+        "state": "MANUAL_EVIDENCE_PARTIAL_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Reuse owning generated registry/manual proofs; record honest deferred rows, and bind derived Knowledge scope separately from the unscoped global manual.",
         "proof": {
           "reuse": [
@@ -11650,7 +11650,7 @@
             }
           ]
         },
-        "state": "ORIGINAL_EVENT_CARDINALITY_ACCEPTANCE_OPEN",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Bind this assertion to the same actual factory run used by the original Operator Chat proof.",
         "proof": {
           "reuse": [
@@ -11702,7 +11702,7 @@
             "workspaces"
           ]
         },
-        "state": "LAST_CAPTURE_CARGO101_NO_RUNTIME_VERDICT",
+        "state": "FINAL_HEAD_COMPILE_PASS_B5B03D61_NO_RUNTIME_VERDICT",
         "next_action": "After the bounded current repair batch and affected reviews stabilize, Primary uses the single owned compiler slot and compatible artifacts; preserve current failed capture and retry history.",
         "proof": {
           "reuse": [
@@ -11747,7 +11747,7 @@
             "#/proof/runtime_acceptance"
           ]
         },
-        "state": "COMBINED_ACCEPTANCE_NOT_ESTABLISHED",
+        "state": "COMBINED_ACCEPTANCE_NOT_ESTABLISHED_PHASE08_DISPOSITIONS_RECORDED_20261213",
         "next_action": "Bind exact original pointers and current consumers; explicitly record truly unconsumed unfinished scope under existing Phase08 terms. Do not turn this final gate into an import prerequisite.",
         "proof": {
           "reuse": [
@@ -11775,7 +11775,7 @@
             11
           ]
         },
-        "state": "DECLARATION_MAPPING_CLEAR_SELECTORS_NOT_RUN",
+        "state": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN",
         "next_action": "Retain the three owning-crate selector names and two core bridge selectors from the existing declaration; bind a changed compatible proof batch only when required.",
         "proof": {
           "reuse": [
@@ -32749,5 +32749,225 @@
       "PT001-PT041 refresh",
       "independent WP Validator verdict"
     ]
+  },
+  "r172_closeout_20261213": {
+    "record_type": "closeout_per_operator_finish_plan",
+    "recorded_at": "2026-12-13",
+    "operator_decision": {
+      "question": "Stop fixing and close MT-172 as your 12-10 plan said?",
+      "operator_reply_verbatim": "Yes, close it out",
+      "effect": "no further fix batches; execute the remaining r172_operator_decisions_finish_plan_20261210 steps"
+    },
+    "final_head": "b5b03d612c99b3c972cb2d96a00dc9aa6a84e9da",
+    "final_tree": "26d56df40b4d60e2b113adf5625a8b6bd8ef6749",
+    "compile_check": {
+      "check_id": "WP012-P1-MT-172-COMPILE",
+      "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 1",
+      "toolchain": "cargo 1.97.1 (c980f4866 2026-06-30), rustc 1.97.1 (8bab26f4f 2026-07-14) per rust-toolchain.toml",
+      "env": "CARGO_TARGET_DIR=Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/t (retained owning target), CARGO_INCREMENTAL=0, TMP/TEMP under closeout/compile/tmp",
+      "worktree_state": "HEAD b5b03d61, git status clean before and after",
+      "started_utc": "2026-12-13T19:16:28Z",
+      "finished_utc": "2026-12-13T20:43:00Z",
+      "exit_code": 0,
+      "result": "PASS: Finished dev profile in 84m 49s; 0 errors; warnings only (handshake_core lib test: 501, 452 duplicates)",
+      "log": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/compile/cargo-check.log",
+      "log_sha256": "70823fbf9e2a77bab0bbcd2b1c6d61da55d7ff83fa4d07fde56e0b122f987448",
+      "env_file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/compile/env.txt",
+      "env_sha256": "55636dd6120153c5cbdf6f0ede6e2783ba65ebd337d26e12411b98f9932b9200",
+      "runner": "host lead (not an independent verdict)"
+    },
+    "category_a_blocked_with_diagnosis": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/final/category-a-blocked-with-diagnosis.json",
+      "sha256": "3b19cf8ba5c841622e1b5ac5c94aa49d273c665528bb2ddf675791a694b1b6d7",
+      "cases": {
+        "n7_proposal_with_unmapped_ledger_actor_kind_is_denied (tests/mt172_security_negative_tests.rs:590)": "owner MT-172; 4 fix attempts (budget 2); promoted row invisible to the record user after decide although every promotion_identity conjunct is true outside the array::filter closure; SurrealDB 3.2 closure-dereference mechanism UNVERIFIED; held diff batch-09/diag/own-promotion-read-held.diff",
+        "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field (tests/model_lane_navigation_surreal_tests.rs:330)": "owner MT-172; 5 fix attempts; next blocker ledger_update_id: six payload.* fields null under navigation_read; widening them needs a new least-authority decision",
+        "all_eight_navigation_surfaces_replay_after_same_namespace_restart (tests/model_lane_navigation_surreal_tests.rs:24)": "owner MT-172; 3 fix attempts; H1 recovery head query calls the gate-token fence (model_lane_schema.surql:401) at statement level; record-user path exists only inside a table permission clause; DX-172-GATE-TOKEN-HASH-PROOF-01 not applied",
+        "ac9_production_promotion_rejects_unresolved_receipt_without_authority_mutation (swarm_orchestration/tests/ac9_lifecycle_surreal_tests.rs:1234)": "owner MT-172 per triage; exact allowed path belongs to MT-224 (consumer, blocked by MT-172); 6 fix attempts; next blocker 'validator association retained failure' (operator_chat.rs:908) then store drain > 120 s",
+        "ac9_production_rejects_unresolved_receipt_with_forged_or_cross_run_authority (swarm_orchestration/tests/ac9_policy_surreal_tests.rs:559)": "owner MT-172 per triage (no exact allowed path in any MT); 6 fix attempts; same next blocker as the lifecycle case"
+      },
+      "attempt_budget": "all 5 exceed MT-172 attempt_budget (2 per failing check); recorded blocked_with_diagnosis, no further fix loops"
+    },
+    "ac2_records": {
+      "consumed_source_owners": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/final/ac2-consumed-source-owners.json",
+        "sha256": "a6e62c91c2dcd98c5d7f9beb09061e3a41d8d2febfee36677789ea8351541683",
+        "counts": "25 source acceptance records, 157 consumed checks, 0 independent verdicts; consuming owner and verdict actor UNBOUND where the files say UNBOUND (not invented)"
+      },
+      "other_mt_failing_cases": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/final/category-b-owner-records.json",
+        "sha256": "79fca48e7b2d0f91bccc0d965ab78d842acbbecc65c5c0ecc75f39e9283d9967",
+        "counts": "103 vs union-13: MT-171 74, MT-173 21, MT-174 6, MT-196 1, MT-198 1; category c 2 (incl. mt264 intermittent, MT-174), category d 2 (MT-173 api/memory.rs)"
+      },
+      "phase08": {
+        "candidates_file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/final/phase08-candidates.json",
+        "candidates_sha256": "d458b756c9547d77b42123608072471b1cc0ddb525f018641fd25252eefde48c",
+        "dispositions_file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/final/phase08-dispositions.json",
+        "dispositions_sha256": "a86e1d9a46bdb1208a36302deae38021800c48ceeb0dce978e922db9d66b0733",
+        "decision": "host lead on operator's behalf (operator mandate) under WP-KERNEL-012-phase-01-source-reconciliation-v1.json destination_rule",
+        "counts": {
+          "CONSUMED_IN_COMBINED_WP012_OTHER_OWNER (MT-174 source_acceptance_records 35/36/45/47)": 61,
+          "CONSUMED_IN_COMBINED_WP012_WITH_CONTRACT (proof_targets/proof_commands of MT-172-consumed contracts)": 41,
+          "SUPERSEDED_HISTORY_RETAINED": 27,
+          "EXPLICIT_NON_CONSUMPTION_PHASE08 (WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1 packet-level acceptance rows)": 24
+        },
+        "unchanged": "144 MT-172 picotask-bound rows and 64 RETAINED_WP012 rows keep existing dispositions pending independent verdicts"
+      }
+    },
+    "user_manual": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/final/user-manual-evidence.json",
+      "sha256": "9b280ae6ace2ad866632c2e93752bde0850b6cbd33cbd95011178accbbc42c11",
+      "state": "USER_MANUAL_VERSION 2.0.39 at b5b03d61; diffs 2.0.36-2.0.39 recorded and match commits; union-13 user_manual_content_tests 10 pass / 2 fail (owners MT-196, MT-198), knowledge 7/7, lib 27 pass; gaps: user_manual_api_tests and behavior_coverage not run on final head, no inspection/no-context record, 89283d08 and 9bba86ac manual edits without own bump"
+    },
+    "pt_refresh": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/final/pt-refresh.json",
+      "sha256": "91bd64a50343a702b5bfb45b177749f895e1576b5ea0ecf0f41b26dcdf3626be",
+      "applied_state_changes": {
+        "WP012-MT172-PT002": {
+          "from": "ALLOCATED_DRAFT_NO_FINAL_COHERENT_CANDIDATE",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT003": {
+          "from": "ALLOCATED_TO_EXISTING_AUTHOR_B",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT004": {
+          "from": "SOURCE_CANDIDATE_NOT_COMPILED_NOT_EXECUTED",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT005": {
+          "from": "EXTERNAL_RECOVERY_V2_SOURCE_CLEARED_JOINED_ROUTING_AUTH_REVIEW_OPEN",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT006": {
+          "from": "SOURCE_REVIEWED_EXTERNAL_CANDIDATE_UNAPPLIED_UNCOMPILED",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT008": {
+          "from": "REPLACEMENT_EXECUTION_NOT_ESTABLISHED",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT009": {
+          "from": "BOUNDED_SOURCE_MAPPING_RECORDED_RUNTIME_OPEN",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT010": {
+          "from": "SOURCE_DISPOSITION_RECORDED_RUNTIME_OPEN",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT012": {
+          "from": "FULL_NATIVE_SURVIVAL_CHAIN_OPEN",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT013": {
+          "from": "EXECUTABLE_CALLER_FOUND_SOURCE_CANDIDATE_RUNTIME_OPEN",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT014": {
+          "from": "SOURCE_REPAIR_REVIEWED_ORIGINAL_RUNTIME_OPEN",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT015": {
+          "from": "HELPER_SOURCE_MAPPING_RECORDED_CONSUMED_ACCEPTANCE_OPEN",
+          "to": "MANUAL_EVIDENCE_PARTIAL_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT016": {
+          "from": "DESTINATION_RETAINED_DEFAULT_BOOT_PROOF_OPEN",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT017": {
+          "from": "DESTINATION_RETAINED_NO_NEW_FEATURE_VERDICT",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT018": {
+          "from": "ASSERTIONS_RETAINED_PG_DDL_RETIRED_RUNTIME_OPEN",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT019": {
+          "from": "PG_EXECUTOR_RETIRED_SUPPORTED_RUNTIME_PROOF_OPEN",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT021": {
+          "from": "SOURCE_ALLOCATION_AND_REPAIR_RECORDED_HOST_ACCEPTANCE_OPEN",
+          "to": "BLOCKED_WITH_DIAGNOSIS_CATEGORY_A_20261213"
+        },
+        "WP012-MT172-PT026": {
+          "from": "ORIGINAL_CONSUMED_RUNTIME_ACCEPTANCE_BINDINGS_OPEN",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT027": {
+          "from": "GENUINE_PUBLICATION_AND_NATIVE_CONSUMER_PROOF_OPEN",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT028": {
+          "from": "ORIGINAL_NATIVE_ACCEPTANCE_OPEN_GUI_PARALLEL",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT029": {
+          "from": "ORIGINAL_CKC027_REOPENED_FOR_SURREAL_PORT",
+          "to": "ASSOCIATED_COMPONENT_TESTS_MIXED_OTHER_OWNER_FAILURES_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT030": {
+          "from": "ORIGINAL_CKC028_REOPENED_FOR_SURREAL_PORT",
+          "to": "ASSOCIATED_COMPONENT_TESTS_MIXED_OTHER_OWNER_FAILURES_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT031": {
+          "from": "ORIGINAL_SHARED_INTEGRATION_PENDING_NO_EMPTY_MAP_EXEMPTION",
+          "to": "ASSOCIATED_COMPONENT_TESTS_MIXED_OTHER_OWNER_FAILURES_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT032": {
+          "from": "ORIGINAL_CONSUMED_ACCEPTANCE_OPEN",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT033": {
+          "from": "ORIGINAL_CONSUMED_ACCEPTANCE_OPEN",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT034": {
+          "from": "ORIGINAL_SIX_WAVE_RUNTIME_ACCEPTANCE_OPEN",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT035": {
+          "from": "ORIGINAL_RUNTIME_AND_NATIVE_ACCEPTANCE_OPEN",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT036": {
+          "from": "ORIGINAL_MANUAL_AND_NATIVE_ACCEPTANCE_OPEN",
+          "to": "MANUAL_EVIDENCE_PARTIAL_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT037": {
+          "from": "ORIGINAL_EVENT_CARDINALITY_ACCEPTANCE_OPEN",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        },
+        "WP012-MT172-PT039": {
+          "from": "LAST_CAPTURE_CARGO101_NO_RUNTIME_VERDICT",
+          "to": "FINAL_HEAD_COMPILE_PASS_B5B03D61_NO_RUNTIME_VERDICT"
+        },
+        "WP012-MT172-PT040": {
+          "from": "COMBINED_ACCEPTANCE_NOT_ESTABLISHED",
+          "to": "COMBINED_ACCEPTANCE_NOT_ESTABLISHED_PHASE08_DISPOSITIONS_RECORDED_20261213"
+        },
+        "WP012-MT172-PT041": {
+          "from": "DECLARATION_MAPPING_CLEAR_SELECTORS_NOT_RUN",
+          "to": "ASSOCIATED_COMPONENT_TESTS_PASS_CODER_RUN_INDEPENDENT_ACCEPTANCE_OPEN"
+        }
+      },
+      "unchanged": "items proposed NO_STATE_CHANGE/NO_NEW_EVIDENCE keep their state",
+      "note": "no PT state is acceptance; all await independent verdict"
+    },
+    "package_summary": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/final/summary.json",
+      "sha256": "db2b1d41a9077c3dcae37c74bdec02b85970f67bd0bfc959aa34425d1e13beab"
+    },
+    "lifecycle_change": {
+      "from": {
+        "status": "BLOCKED",
+        "blocked_on": "Paused 2026-12-07 at Operator request. Product HEAD 8f250765 (needs ROUTING_SUCCESSOR repin). All key cases pass except R172-19 G02 (three fixes pushed, unverified). Next: repin, build, targeted probes incl. G02 and CRDT regressions (base64 change), then union-04 via shared runner (independent WP Validator), MT verdict, picotask acceptance.",
+        "next_actor": "Host lead on resume: repin after 8f250765, build in r07\t, probe G02 + regressions, then union-04."
+      },
+      "to_status": "READY_FOR_VALIDATION"
+    },
+    "process_disclosure": "Fix work ran 9 batches against the finish plan's 2 and no-per-case-loop rule; disclosed to operator 2026-12-13 before this close-out.",
+    "next": "Independent WP Validator verdict on MT-172 (b5b03d61) against AC1/AC2; then MT-171, MT-173, MT-174, MT-175, MT-208, MT-209, whole-WP Integration Validator, MT-224."
   }
 }
