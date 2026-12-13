@@ -2659,6 +2659,24 @@ pub(crate) async fn with_promotion_read_custody<T>(
     custody: std::sync::Arc<InitialValidatorIssuance>, operation: impl std::future::Future<Output = T>,
 ) -> T { PROMOTION_READ_CUSTODY.scope(custody, operation).await }
 
+/// Test seam (test-utils only, DX-172-ROLE-CREATE-READBACK-01 negatives): runs `operation` inside a
+/// role-evidence creation context for exactly (`record_kind`, `event_id`, `operation_id`). It supplies
+/// no authority: the record-user scope must already be in place.
+#[cfg(feature = "test-utils")]
+pub(crate) async fn test_with_role_creation_context<T>(
+    record_kind: &str, event_id: &str, operation_id: &str, workspace_id: &str,
+    operation: impl std::future::Future<Output = T>,
+) -> T {
+    let binding = ProtectedRoleCreationBinding {
+        record_kind: record_kind.to_owned(), record_id: event_id.to_owned(), event_id: event_id.to_owned(),
+        record_sha256: "0".repeat(64), operation_id: operation_id.to_owned(),
+        issuer_scope: ProtectedRoleScopeBinding { owner_account_id: String::new(), actor_principal_id: String::new(),
+            authenticated_session_id: String::new(), access_space_id: String::new(), workspace_id: workspace_id.to_owned() },
+        expected_child_read: None, expected_owner_read: None,
+    };
+    PROTECTED_ROLE_CREATION_BINDING.scope(binding, operation).await
+}
+
 pub(super) fn append_protected_role_bindings(bindings: &mut surrealdb::types::Value) {
     if !matches!(bindings, surrealdb::types::Value::Object(_)) {
         *bindings = surrealdb::types::Value::Object(surrealdb::types::Object::new());

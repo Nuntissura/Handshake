@@ -141,17 +141,19 @@ async fn crdt_ledger_rows_read_only_by_their_own_exact_tuple_under_a_crdt_read_p
     }).await.expect("foreign workspace grant");
     let other_session = storage.issue_authenticated_session(&owner.identity.account_id, &owner.identity.principal_id,
         &owner.identity.access_space_id, Some(binding), std::time::Duration::from_secs(3600)).await.expect("same account, other session");
-    let row = |space: &str| json!({
+    let row = |space: &str, ws: &str| json!({
         "event_version": "kernel_event_v1", "kernel_task_run_id": "run-crdt-own-ledger", "session_run_id": "run-crdt-own-ledger",
         "aggregate_type": "knowledge_crdt_ai_edit_proposal", "aggregate_id": "proposal-crdt-own-ledger",
         "event_type": "AI_EDIT_PROPOSAL_RECORDED", "actor_kind": "model_adapter", "actor_id": "local_model:crdt-own-ledger",
         "correlation_id": "trace-crdt-own-ledger", "payload_hash": "0".repeat(64), "source_component": "model_lane_crdt",
         "payload": {"proposal_id": "proposal-crdt-own-ledger", "document_id": "KRD-crdt-own-ledger"},
-        "wsids": [workspace], "owner_account_id": owner.identity.account_id, "actor_principal_id": owner.identity.principal_id,
-        "authenticated_session_id": owner.session.session_id, "access_space_id": space, "workspace_id": workspace,
+        "wsids": [ws], "owner_account_id": owner.identity.account_id, "actor_principal_id": owner.identity.principal_id,
+        "authenticated_session_id": owner.session.session_id, "access_space_id": space, "workspace_id": ws,
     });
-    let own = storage.test_admin_create_crdt_ledger_row(row(&owner.identity.access_space_id)).await.expect("own-tuple crdt ledger row");
-    let other_space = storage.test_admin_create_crdt_ledger_row(row(&foreign.identity.access_space_id)).await.expect("other-space crdt ledger row");
+    let own = storage.test_admin_create_crdt_ledger_row(row(&owner.identity.access_space_id, &workspace)).await.expect("own-tuple crdt ledger row");
+    let other_space = storage.test_admin_create_crdt_ledger_row(row(&foreign.identity.access_space_id, &workspace)).await.expect("other-space crdt ledger row");
+    let other_workspace_id = uuid::Uuid::now_v7().to_string();
+    let other_workspace = storage.test_admin_create_crdt_ledger_row(row(&owner.identity.access_space_id, &other_workspace_id)).await.expect("other-workspace crdt ledger row");
     let visible = |token: String, session: String, grant_id: String, ws: String, res: String, purpose: &'static str, event: String| {
         let storage = storage.clone();
         async move {
@@ -164,12 +166,166 @@ async fn crdt_ledger_rows_read_only_by_their_own_exact_tuple_under_a_crdt_read_p
     assert_eq!(as_owner("navigation_read", &own).await, 1, "the exact own tuple reads its CRDT ledger row");
     assert_eq!(as_owner("source_read", &own).await, 0, "another purpose cannot read the CRDT ledger row");
     assert_eq!(as_owner("navigation_read", &other_space).await, 0, "a row stored for another access space stays invisible");
+    assert_eq!(as_owner("navigation_read", &other_workspace).await, 0, "the same session's row in another workspace stays invisible");
     assert_eq!(visible(other_session.token.clone(), other_session.session_id.clone(), grant.grant_id.clone(), workspace.clone(),
         resource.resource_id.clone(), "navigation_read", own.clone()).await, 0, "the same account's other session cannot read it");
     assert_eq!(visible(foreign.session.token.clone(), foreign.session.session_id.clone(), foreign_grant.grant_id.clone(),
         foreign_workspace.clone(), foreign_resource.resource_id.clone(), "navigation_read", own.clone()).await, 0,
         "a foreign account cannot read it");
     isolated.cleanup().await.expect("cleanup crdt ledger scope");
+}
+
+/// Provision one principal on the shared grant-holder binding (third argument is the principal kind).
+async fn ledger_principal(storage: &SurrealStorage, account: &str, principal: &str, kind: &str, space: &str)
+    -> handshake_core::storage::surreal::resource_authority::ProvisionedPrincipal {
+    let capabilities = vec!["fs.read".to_owned(), "fs.write".to_owned(), "model_lane.navigation.read".to_owned()];
+    storage.provision_principal(account, principal, kind, principal, "Operator", &capabilities, space,
+        Some(LEDGER_NEGATIVE_BINDING), std::time::Duration::from_secs(3600)).await.expect("provision principal")
+}
+const LEDGER_NEGATIVE_BINDING: &str = "ledger-negative-binding";
+
+async fn ledger_grant(storage: &SurrealStorage, principal: &handshake_core::storage::surreal::resource_authority::ProvisionedPrincipal,
+    resource_id: &str, action: handshake_core::storage::surreal::resource_authority::ResourceAction,
+    expires_at: Option<chrono::DateTime<chrono::Utc>>) -> String {
+    storage.grant_resource(&principal.identity.account_id, &principal.identity.access_space_id,
+        handshake_core::storage::surreal::resource_authority::ResourceGrantSpec {
+            principal_id: principal.identity.principal_id.clone(), resource_id: resource_id.to_owned(),
+            actions: vec![action], capability_ids: vec!["fs.read".to_owned(), "fs.write".to_owned(), "model_lane.navigation.read".to_owned()],
+            expires_at: expires_at.or(Some(principal.session.expires_at)), delegation_chain: vec![],
+        }).await.expect("grant").grant_id
+}
+
+/// DX-172-ROLE-CREATE-READBACK-01 (CG-27, R2-007): during a role-evidence creation the writer reads back only
+/// the ledger row it just allocated; without the creation context, from another session, or for a different
+/// event id under the same creation context the row reads 0.
+#[tokio::test]
+async fn role_create_readback_reads_only_the_created_row_in_its_create_context() {
+    use handshake_core::storage::surreal::resource_authority::ResourceAction;
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate role readback scope");
+    let storage = isolated.storage().clone();
+    handshake_core::storage::surreal::bootstrap_production_schemas(&storage).await.expect("bootstrap production schemas");
+    let owner = ledger_principal(&storage, "role-readback-owner", "role-readback-owner", "human_account", "role-readback-owner").await;
+    let workspace = uuid::Uuid::now_v7().to_string();
+    let resource = storage.register_workspace_resource(&owner.identity, &workspace).await.expect("register workspace");
+    let grant = ledger_grant(&storage, &owner, &resource.resource_id, ResourceAction::Read, None).await;
+    let other_session = storage.issue_authenticated_session(&owner.identity.account_id, &owner.identity.principal_id,
+        &owner.identity.access_space_id, Some(LEDGER_NEGATIVE_BINDING), std::time::Duration::from_secs(3600)).await.expect("other session");
+    let operation = uuid::Uuid::now_v7().to_string();
+    let event = storage.test_admin_create_crdt_ledger_row(json!({
+        "event_version": "kernel_event_v1", "kernel_task_run_id": "run-role-readback", "session_run_id": "role-authority:run-role-readback",
+        "aggregate_type": "role_evidence", "aggregate_id": "action-role-readback", "event_type": "MODEL_LANE_AUTHORITY_RECORDED",
+        "actor_kind": "principal", "actor_id": owner.identity.principal_id, "payload_hash": "0".repeat(64), "source_component": "model_lane",
+        "payload": {"record_kind": "role_evidence", "run_id": "run-role-readback", "event_stream_version": 1, "event_payload_json": "{}", "issuance_operation_id": operation},
+        "wsids": [workspace], "owner_account_id": owner.identity.account_id, "actor_principal_id": owner.identity.principal_id,
+        "authenticated_session_id": owner.session.session_id, "access_space_id": owner.identity.access_space_id, "workspace_id": workspace,
+        "authority_session_key": owner.session.session_id,
+    })).await.expect("created role-evidence ledger row");
+    let read = |token: &str, session: &str, create: Option<(&str, &str, &str)>| {
+        let storage = storage.clone(); let (token, session) = (token.to_owned(), session.to_owned());
+        let create = create.map(|(a, b, c)| (a.to_owned(), b.to_owned(), c.to_owned()));
+        let (grant, workspace, resource, event) = (grant.clone(), workspace.clone(), resource.resource_id.clone(), event.clone());
+        async move {
+            storage.test_role_create_readback_visible(&token, LEDGER_NEGATIVE_BINDING, &session, &grant, &workspace, &resource,
+                create.as_ref().map(|(a, b, c)| (a.as_str(), b.as_str(), c.as_str())), &event)
+                .await.expect("record-user ledger read returns absence, never an error")
+        }
+    };
+    assert_eq!(read(&owner.session.token, &owner.session.session_id, Some(("role_evidence", &event, &operation))).await, 1,
+        "the writer reads back the row its creation just allocated");
+    assert_eq!(read(&owner.session.token, &owner.session.session_id, None).await, 0,
+        "without the creation context (another purpose) the row stays invisible");
+    assert_eq!(read(&other_session.token, &other_session.session_id, Some(("role_evidence", &event, &operation))).await, 0,
+        "another session cannot read the created row");
+    assert_eq!(read(&owner.session.token, &owner.session.session_id, Some(("role_evidence", "evt-model-lane-other", &operation))).await, 0,
+        "a creation context for a different event id cannot read the row");
+    isolated.cleanup().await.expect("cleanup role readback scope");
+}
+
+/// DX-172-CRDT-REVIEWER-RECEIPT-READ-01 (WP012-P2-AUTH-R2-006..010): the account's operator reviewer reads the
+/// proposal receipts of the proposal under decision through its current document grant, and nothing else.
+#[tokio::test]
+async fn reviewer_reads_only_the_decided_proposal_receipts_through_its_current_document_grant() {
+    use handshake_core::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate reviewer scope");
+    let storage = isolated.storage().clone();
+    handshake_core::storage::surreal::bootstrap_production_schemas(&storage).await.expect("bootstrap production schemas");
+    let owner = ledger_principal(&storage, "reviewer-owner", "reviewer-owner", "human_account", "reviewer-space").await;
+    let agent = ledger_principal(&storage, "reviewer-agent", "reviewer-agent", "local_model", "reviewer-agent").await;
+    let foreign = ledger_principal(&storage, "reviewer-foreign", "reviewer-foreign", "human_account", "reviewer-foreign").await;
+    let workspace = uuid::Uuid::now_v7().to_string();
+    let ws_resource = storage.register_workspace_resource(&owner.identity, &workspace).await.expect("register workspace");
+    let document = format!("KRD-{}", uuid::Uuid::now_v7().simple());
+    let doc = storage.register_protected_resource(&owner.identity, ResourceKind::RichDocument, &document,
+        Some(&ws_resource.resource_id), "low").await.expect("register rich document");
+    let owner_grant = ledger_grant(&storage, &owner, &doc.resource_id, ResourceAction::Update, None).await;
+    // The non-operator caller gets its own account, workspace, document and grant, so only its kind differs.
+    let agent_ws = uuid::Uuid::now_v7().to_string();
+    let agent_ws_resource = storage.register_workspace_resource(&agent.identity, &agent_ws).await.expect("register agent workspace");
+    let agent_document = format!("KRD-{}", uuid::Uuid::now_v7().simple());
+    let agent_doc = storage.register_protected_resource(&agent.identity, ResourceKind::RichDocument, &agent_document,
+        Some(&agent_ws_resource.resource_id), "low").await.expect("register agent document");
+    let agent_grant = ledger_grant(&storage, &agent, &agent_doc.resource_id, ResourceAction::Update, None).await;
+    let foreign_ws = uuid::Uuid::now_v7().to_string();
+    let foreign_ws_resource = storage.register_workspace_resource(&foreign.identity, &foreign_ws).await.expect("register foreign workspace");
+    let foreign_doc = storage.register_protected_resource(&foreign.identity, ResourceKind::RichDocument, &format!("KRD-{}", uuid::Uuid::now_v7().simple()),
+        Some(&foreign_ws_resource.resource_id), "low").await.expect("register foreign document");
+    let proposal = "proposal-reviewer-read";
+    let row_for = |p: &handshake_core::storage::surreal::resource_authority::ProvisionedPrincipal, space: &str, ws: &str, doc_id: &str, writer_session: &str| json!({
+        "event_version": "kernel_event_v1", "kernel_task_run_id": "run-reviewer", "session_run_id": "run-reviewer",
+        "aggregate_type": "knowledge_crdt_ai_edit_proposal", "aggregate_id": proposal, "event_type": "AI_EDIT_PROPOSAL_RECORDED",
+        "actor_kind": "model_adapter", "actor_id": "local_model:reviewer", "correlation_id": "trace-reviewer",
+        "payload_hash": "0".repeat(64), "source_component": "model_lane_crdt",
+        "payload": {"proposal_id": proposal, "document_id": doc_id},
+        "wsids": [ws], "owner_account_id": p.identity.account_id, "actor_principal_id": p.identity.principal_id,
+        "authenticated_session_id": writer_session, "access_space_id": space, "workspace_id": ws,
+    });
+    let row = |space: &str, ws: &str, doc_id: &str, writer_session: &str| row_for(&owner, space, ws, doc_id, writer_session);
+    // The receipt was written by another session of the account (the model writer), as in N7.
+    let writer = storage.issue_authenticated_session(&owner.identity.account_id, &owner.identity.principal_id,
+        &owner.identity.access_space_id, Some(LEDGER_NEGATIVE_BINDING), std::time::Duration::from_secs(3600)).await.expect("writer session");
+    let space = owner.identity.access_space_id.clone();
+    let receipt = storage.test_admin_create_crdt_ledger_row(row(&space, &workspace, &document, &writer.session_id)).await.expect("receipt");
+    let other_space = storage.test_admin_create_crdt_ledger_row(row(&foreign.identity.access_space_id, &workspace, &document, &writer.session_id)).await.expect("other space");
+    let other_ws = uuid::Uuid::now_v7().to_string();
+    let other_workspace = storage.test_admin_create_crdt_ledger_row(row(&space, &other_ws, &document, &writer.session_id)).await.expect("other workspace");
+    let other_document = storage.test_admin_create_crdt_ledger_row(row(&space, &workspace, "KRD-other-document", &writer.session_id)).await.expect("other document");
+    // Written by another session of the agent's account, so the own-tuple rule does not apply.
+    let agent_writer = storage.issue_authenticated_session(&agent.identity.account_id, &agent.identity.principal_id,
+        &agent.identity.access_space_id, Some(LEDGER_NEGATIVE_BINDING), std::time::Duration::from_secs(3600)).await.expect("agent writer session");
+    let agent_receipt = storage.test_admin_create_crdt_ledger_row(row_for(&agent, &agent.identity.access_space_id, &agent_ws, &agent_document,
+        &agent_writer.session_id)).await.expect("agent receipt");
+    let read_in = |p: &handshake_core::storage::surreal::resource_authority::ProvisionedPrincipal, grant: &str, doc_resource: &str,
+        ws: &str, doc_id: &str, purpose: &'static str, decision: Option<&'static str>, event: &str| {
+        let storage = storage.clone();
+        let (token, session, grant, doc_resource, event, workspace, document) = (p.session.token.clone(), p.session.session_id.clone(),
+            grant.to_owned(), doc_resource.to_owned(), event.to_owned(), ws.to_owned(), doc_id.to_owned());
+        async move {
+            storage.test_reviewer_ledger_visible(&token, LEDGER_NEGATIVE_BINDING, &session, &grant, &workspace, &doc_resource,
+                &document, purpose, decision, &event).await.expect("record-user ledger read returns absence, never an error")
+        }
+    };
+    let read = |p: &handshake_core::storage::surreal::resource_authority::ProvisionedPrincipal, grant: &str, doc_resource: &str,
+        purpose: &'static str, decision: Option<&'static str>, event: &str| read_in(p, grant, doc_resource, &workspace, &document, purpose, decision, event);
+    let decided = Some(proposal);
+    assert_eq!(read(&owner, &owner_grant, &doc.resource_id, "proposal_decide", decided, &receipt).await, 1, "operator reviewer reads the decided proposal's receipt");
+    assert_eq!(read(&owner, &owner_grant, &doc.resource_id, "proposal_apply", decided, &receipt).await, 1, "operator reviewer reads it to apply");
+    assert_eq!(read_in(&agent, &agent_grant, &agent_doc.resource_id, &agent_ws, &agent_document, "proposal_decide", decided, &agent_receipt).await, 0,
+        "a non-operator caller reads 0 even for its own account's receipt");
+    let foreign_grant = ledger_grant(&storage, &foreign, &foreign_doc.resource_id, ResourceAction::Update, None).await;
+    assert_eq!(read_in(&foreign, &foreign_grant, &foreign_doc.resource_id, &workspace, &document, "proposal_decide", decided, &receipt).await, 0,
+        "another account reads 0");
+    assert_eq!(read(&owner, &owner_grant, &doc.resource_id, "proposal_decide", decided, &other_space).await, 0, "another access space reads 0");
+    assert_eq!(read(&owner, &owner_grant, &doc.resource_id, "proposal_decide", decided, &other_workspace).await, 0, "another workspace reads 0");
+    assert_eq!(read(&owner, &owner_grant, &doc.resource_id, "proposal_decide", decided, &other_document).await, 0, "another document reads 0");
+    assert_eq!(read(&owner, &owner_grant, &doc.resource_id, "proposal_decide", Some("proposal-other"), &receipt).await, 0, "another proposal id reads 0");
+    assert_eq!(read(&owner, &owner_grant, &doc.resource_id, "navigation_read", decided, &receipt).await, 0, "navigation_read reads 0");
+    assert_eq!(read(&owner, &owner_grant, &doc.resource_id, "proposal_record", decided, &receipt).await, 0, "proposal_record reads 0");
+    let short = ledger_grant(&storage, &owner, &doc.resource_id, ResourceAction::Update, Some(chrono::Utc::now() + chrono::Duration::seconds(2))).await;
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    assert_eq!(read(&owner, &short, &doc.resource_id, "proposal_decide", decided, &receipt).await, 0, "an expired grant reads 0");
+    storage.revoke_grant(&owner_grant).await.expect("revoke reviewer grant");
+    assert_eq!(read(&owner, &owner_grant, &doc.resource_id, "proposal_decide", decided, &receipt).await, 0, "a revoked grant reads 0");
+    isolated.cleanup().await.expect("cleanup reviewer scope");
 }
 
 /// DX-172-GRANT-HOLDER-RESOURCE-READ-01 (WP012-P2-AUTH-R2-003, R2-007): the canonical workspace

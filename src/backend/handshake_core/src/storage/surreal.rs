@@ -1299,16 +1299,73 @@ impl SurrealStorage {
         })).await.map(|rows| rows.len())
     }
 
-    /// DX-172-CRDT-OWN-LEDGER-READ-01 negatives: an administrative model_lane_crdt ledger row with the
+    /// DX-172 ledger-read negatives: an administrative kernel_event_ledger row with the
     /// given stored fields (the row's own five-ID tuple is supplied by the caller), returning its event id.
     pub async fn test_admin_create_crdt_ledger_row(&self, fields: serde_json::Value) -> Result<String, SurrealStorageError> {
         let event_id = format!("crdt_evt_{}", uuid::Uuid::now_v7().simple());
         let bindings = serde_json::json!({"e": event_id, "f": fields});
         self.with_admin_operation(move |admin| Box::pin(async move {
-            admin.query_bound("CREATE type::record('kernel_event_ledger', $e) CONTENT object::extend($f, { event_id: $e, idempotency_key: $e }) RETURN NONE;", bindings).await?.check()?;
+            admin.query_bound("CREATE type::record('kernel_event_ledger', $e) CONTENT object::extend(object::remove($f, 'authority_session_key'), { event_id: $e, idempotency_key: $e, authority_session_id: IF $f.authority_session_key = NONE { NONE } ELSE { type::record('authenticated_sessions', $f.authority_session_key) } }) RETURN NONE;", bindings).await?.check()?;
             Ok(())
         })).await?;
         Ok(event_id)
+    }
+
+    /// DX-172-ROLE-CREATE-READBACK-01 negatives: the kernel_event_ledger rows with `event_id` a record user
+    /// selects under a workspace source read, optionally inside a role-evidence creation context
+    /// (`create` = record kind, created event id, issuance operation id).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn test_role_create_readback_visible(&self, session_token: &str, channel_binding_hash: &str, session_id: &str,
+        grant_id: &str, workspace_id: &str, grant_resource_id: &str, create: Option<(&str, &str, &str)>, event_id: &str,
+    ) -> Result<usize, SurrealStorageError> {
+        let scope = resource_authority::RecordUserScope {
+            grant_id: Some(grant_id.to_owned()), workspace_id: Some(workspace_id.to_owned()),
+            session_token: session_token.to_owned(), channel_binding_hash: Some(channel_binding_hash.to_owned()),
+            resource_id: grant_resource_id.to_owned(), session_id: session_id.to_owned(),
+            capability_id: "fs.read".to_owned(), action: resource_authority::ResourceAction::Read,
+        };
+        let subject = ModelLaneOperationSubject { kind: resource_authority::ResourceKind::Workspace, external_id: workspace_id.to_owned() };
+        let bindings = serde_json::json!({"e": event_id});
+        let read = with_model_lane_operation(model_lane::ContextCoordinationPurpose::SourceRead,
+            self.with_data_operation(move |database| Box::pin(async move {
+                database.query_values::<serde_json::Value, _>("SELECT VALUE id FROM type::record('kernel_event_ledger', $e);", bindings).await
+            })));
+        let rows = match create {
+            Some((kind, created, operation)) => self.with_record_user_scope(scope, with_model_lane_subject(subject,
+                resource_authority::test_with_role_creation_context(kind, created, operation, workspace_id, read))).await?,
+            None => self.with_record_user_scope(scope, with_model_lane_subject(subject, read)).await?,
+        };
+        Ok(rows.len())
+    }
+
+    /// DX-172-CRDT-REVIEWER-RECEIPT-READ-01 negatives: the kernel_event_ledger rows with `event_id` a record
+    /// user selects under a rich-document update operation (fs.write) with `purpose`, optionally binding
+    /// the proposal under decision.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn test_reviewer_ledger_visible(&self, session_token: &str, channel_binding_hash: &str, session_id: &str,
+        grant_id: &str, workspace_id: &str, document_resource_id: &str, document_id: &str, purpose: &str,
+        decision_proposal_id: Option<&str>, event_id: &str,
+    ) -> Result<usize, SurrealStorageError> {
+        let scope = resource_authority::RecordUserScope {
+            grant_id: Some(grant_id.to_owned()), workspace_id: Some(workspace_id.to_owned()),
+            session_token: session_token.to_owned(), channel_binding_hash: Some(channel_binding_hash.to_owned()),
+            resource_id: document_resource_id.to_owned(), session_id: session_id.to_owned(),
+            capability_id: "fs.write".to_owned(), action: resource_authority::ResourceAction::Update,
+        };
+        let purpose = match purpose {
+            "proposal_decide" => model_lane::ContextCoordinationPurpose::ProposalDecide,
+            "proposal_apply" => model_lane::ContextCoordinationPurpose::ProposalApply,
+            "proposal_record" => model_lane::ContextCoordinationPurpose::ProposalRecord,
+            "navigation_read" => model_lane::ContextCoordinationPurpose::NavigationRead,
+            _ => return Err(SurrealStorageError::TransactionAuthorityRequired),
+        };
+        let subject = ModelLaneOperationSubject { kind: resource_authority::ResourceKind::RichDocument, external_id: document_id.to_owned() };
+        let bindings = serde_json::json!({"e": event_id, "decision_proposal_id": decision_proposal_id});
+        let rows = self.with_record_user_scope(scope, with_model_lane_subject(subject, with_model_lane_operation(purpose,
+            self.with_data_operation(move |database| Box::pin(async move {
+                database.query_values::<serde_json::Value, _>("SELECT VALUE id FROM type::record('kernel_event_ledger', $e);", bindings).await
+            }))))).await?;
+        Ok(rows.len())
     }
 
     /// The number of kernel_event_ledger rows with `event_id` a record user selects under a workspace
