@@ -32444,5 +32444,87 @@
       "PT001-PT041 refresh",
       "independent WP Validator verdict"
     ]
+  },
+  "r172_batch06_fixes_union10_and_batch07_host_decisions_20261213": {
+    "record_type": "fix_batch_and_full_test_round",
+    "recorded_at": "2026-12-13",
+    "product_base": "8a8c16b7ea1408e4da173e29f654d4eac8c54c01",
+    "product_head": "1f62719be5c43dbf130e6e942caf2f08f1aea8f0",
+    "commits": {
+      "60af1f8f": "DX-172-CRDT-OWN-LEDGER-READ-01: fn::wp012_model_lane_crdt_own_ledger_read OR'd into kernel_event_ledger select (purpose navigation_read/proposal_record/proposal_decide/proposal_apply, live session, row's stored account/principal/session/access space = $auth, document/proposal ids present; no proposal subquery). DX-172-ROLE-CREATE-READBACK-01 (CG-27): fn::wp012_model_lane_role_ledger_read lets the writer read back only the row it just created under $wp012_role_evidence_create (event id, record kind, issuance operation, tuple = $auth). Re-pins: INFO BASE 938d7296/PRODUCTION 9b04bb00, GENERATED ca8df195, DECLARATIVE CATALOG 820fac02, atelier 8ffae3cb, Loom b9e34f63, functions 151, delta 290/98, revision-172 block 34",
+      "158991a7": "CRDT own-ledger negatives: owner row 1; other purpose, other access space, same account other session, foreign account 0",
+      "b9c3bbc6": "ac9_local_input reads model_lane receipts through validated_event_payload (two cfg(test) helpers); same assertions",
+      "2f6b25fe": "IF-branch guard allowlist line 5824 -> 5862",
+      "1f62719b": "UserManual 2.0.35 -> 2.0.36: model-lane-navigation and permissions-and-safety entries for MT-172 behaviour; diff Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-06/user_manual_2.0.36.diff (ce34b88a...)"
+    },
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-06/report.json",
+    "report_sha256": "c9d544b00d7aff67c61a3234b41f6da15cadbb41fe622d1ba24589af0997d203",
+    "runner": "batch-06 coder agent (fixer and measurer; not an independent WP Validator verdict)",
+    "host_lead_verification": [
+      "git ls-remote feat/WP-KERNEL-012 = 1f62719b; product worktree clean; 5 commits on 8a8c16b7",
+      "report.json, proposals-held.json (7a2f8fb0...), triage.json (eec48fd7...), compare.json (06de5ce7...), user_manual_2.0.36.diff (ce34b88a...) re-hashed: match",
+      "test_round.py verify union-10 l1 l2 l3 l4 it q s s3: all exit 0 COMPLETE (host lead re-ran); no delta round (no commit after the main rounds)",
+      "compare.json: 0 regressions, 2 fixed, 1 new (pass), 108 still failing, 0 removed, 2740 unchanged pass",
+      "diff read: test seams under cfg(feature = test-utils) (surreal.rs:1293) or cfg(test); role readback bound to the exact created event/operation and $auth; no check removed or relaxed",
+      "defects found by host lead: (1) fn::wp012_model_lane_crdt_own_ledger_read binds four of the five R2-007 IDs; workspace_id is not bound to the operation workspace (R2-010 requires foreign workspace 404) and no other-workspace negative exists; (2) the decision-2 negative for the role-create readback was not added; (3) the new cfg(test) fn was inserted between replay_run's doc comment and replay_run, so the HBR-PRIV-002 doc now attaches to the test helper"
+    ],
+    "allowed_path_exceptions_added": {
+      "src/swarm_orchestration/tests/ac9_lifecycle_surreal_tests.rs": "no MT owner (batch-06 decision 3, test-only envelope reader)",
+      "waiver": "covered by r172_operator_grant_and_batch06_host_decisions_20261212 (operator grant; directed by a recorded decision, host-lead verified)"
+    },
+    "user_manual": {
+      "version": "2.0.35 -> 2.0.36 (1f62719b)",
+      "diff": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-06/user_manual_2.0.36.diff",
+      "self_consistency_test": "user_manual_content_tests 10 pass, 2 fail: mt196_documented_startup_constants (owner MT-196, BLOCKED) and mt198_documented_failure_modes_match_runtime (owner MT-198, PENDING); not caused by 2.0.36 text",
+      "named_surface_gate": "101 violations, none from 2.0.36 text; owner to be determined (batch-07 item 9)",
+      "hbr_int_009": "recorded in report.json#/user_manual/hbr_int_009_diagnostic_posture",
+      "gap": "user_manual_content_tests are not in the union inventory; add them to union-11"
+    },
+    "union10": {
+      "compare": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-06/union-10/compare.json",
+      "triage": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-06/triage.json",
+      "triage_counts": {
+        "a_mt172_owned": 6,
+        "b_other_mt": 100,
+        "b_by_owner": {
+          "MT-171": 74,
+          "MT-173": 21,
+          "MT-174": 5
+        },
+        "d_mt173_memory": 2
+      },
+      "fixed": [
+        "model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope (timeout_s 3000)",
+        "ac9_local_input_producers_reread_memory_and_stop_the_pidless_lifecycle"
+      ],
+      "category_a": [
+        "n7_proposal_with_unmapped_ledger_actor_kind_is_denied",
+        "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+        "ac9_production_promotion_rejects_unresolved_receipt_without_authority_mutation",
+        "ac9_production_rejects_unresolved_receipt_with_forged_or_cross_run_authority",
+        "all_eight_navigation_surfaces_replay_after_same_namespace_restart",
+        "submitted_store_settlement_integration_contract"
+      ]
+    },
+    "batch07_host_decisions": {
+      "basis": "Master Spec v02.229 02-system-architecture.md WP012-P2-AUTH-R2-006..010 (:2847-2855); security boundary unchanged",
+      "1_own_tuple_workspace": "Bind the fifth ID: fn::wp012_model_lane_crdt_own_ledger_read also requires the row's workspace_id to equal the operation's original workspace. Add a negative: same session, row in another workspace reads 0.",
+      "2_role_create_negative": "Add the decision-2 negatives: the just-created row is not readable without the create context (other purpose) or from another session, and a different event id under the same create context reads 0.",
+      "3_doc_placement": "Move test_validated_model_lane_envelope so replay_run's HBR-PRIV-002 doc comment is attached to replay_run again.",
+      "4_n7_reviewer_receipt_read": "DX-172-CRDT-REVIEWER-RECEIPT-READ-01. The proposal reviewer is by product design the account's operator in its own session (authenticated_crdt_proposal_reviewer, model_lane.rs:2299), so the own-session rule cannot serve decide/apply. Add a narrow reviewer read: purpose proposal_decide or proposal_apply only; live session whose principal actor_kind is operator; the model_lane_crdt proposal/promotion row's owner_account_id and access_space_id equal $auth; row workspace_id equals the operation workspace; row payload.document_id equals the operation subject (rich document); row aggregate_id equals the proposal under decision (bind the proposal id from the caller if not already bound: caller binding only); and the caller's current grant is active, unrevoked, unexpired, on that document resource with the decide capability, inside the policy window. No proposal-table subquery. Negatives: non-operator caller, other account, other access space, other workspace, other document, other proposal id, revoked grant, expired grant, purpose navigation_read and proposal_record. N7 test unchanged.",
+      "5_navigation_denials": "Observe-only probe: compare the stored session of the update receipt with the reader's $auth.id and check the workspace/purpose bindings. If the only cause is a missing caller binding, implement it. If the owner positive control reads from a session other than the writer's, hold and report with evidence (R2-010 requires foreign session 404); do not widen the own-tuple rule.",
+      "6_ac9_start_identity": "Observe-only diagnosis of 'session supplied START identity mismatch' in the validator-association drain. Implement only a caller that passes a wrong or missing identity; never relax the START identity check.",
+      "7_h1": "Implement the caller binding of the held guard's coordination parameters in run_event_bindings (batch-06 B6-H1-NEXT proposal, approved). Then probe which fence conjunct is false; implement only further missing caller bindings, otherwise hold with evidence.",
+      "8_settlement": "Observe-only delayed-statement probe (test-utils only, removed before commit) to find which permission denies statement 1 after the caller deadline. No predicate change; report.",
+      "9_manual": "Determine the owners of the 101 named-surface violations from allowed_paths; fix only violations caused by MT-172 text. Add user_manual_content_tests to the union-11 plans.",
+      "10_round": "union-11 on the final head against union-10, solo reruns, delta round if commits follow the mains; triage; report.json and proposals-held.json with sha256."
+    },
+    "not_done": [
+      "6 MT-172-owned failures (batch-07 decisions above)",
+      "AC2 owner/proof records and explicit Phase08 unconsumed rows from the final union",
+      "exact WP012-P1-MT-172-COMPILE on the final head",
+      "PT001-PT041 refresh",
+      "independent WP Validator verdict"
+    ]
   }
 }
