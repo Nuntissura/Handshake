@@ -4786,5 +4786,16 @@
     "verify": "test_round.py verify union-10 q and s3 exit 0 (host lead re-ran)",
     "triage": "MT-171 owns 74 failures across union-10 (allowed_paths mapping per item in Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-06/triage.json); atelier mt138 guard tests now triaged to MT-174 (5 MT-174 items)",
     "proof_basis": "Measurement only by the MT-172 batch-06 agent; no MT-171 fixes; not a validator verdict."
+  },
+  "r171_union11_measure_20261213": {
+    "record_type": "test_round_measurement",
+    "recorded_at": "2026-12-13",
+    "product_head": "81ce086d (MT-172 batch-07; no MT-171 edits)",
+    "round": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-07/union-11 (q group mt171, solo reruns in s3)",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-07/report.json",
+    "report_sha256": "a675f32d6991d40baf67bf878ad9acfb629dc4cdde7f1e6461e4d12ec975a51e",
+    "verify": "test_round.py verify union-11 q and s3 exit 0 (host lead re-ran)",
+    "triage": "MT-171 owns 74 failures across union-11 (per item in Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-07/triage.json)",
+    "proof_basis": "Measurement only by the MT-172 batch-07 agent; no MT-171 fixes; not a validator verdict."
   }
 }

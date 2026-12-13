@@ -32526,5 +32526,92 @@
       "PT001-PT041 refresh",
       "independent WP Validator verdict"
     ]
+  },
+  "r172_batch07_fixes_union11_and_batch08_host_decisions_20261213": {
+    "record_type": "fix_batch_and_full_test_round",
+    "recorded_at": "2026-12-13",
+    "product_base": "1f62719be5c43dbf130e6e942caf2f08f1aea8f0",
+    "product_head": "81ce086d777845ee85bda105b562123ab971b72c",
+    "commits": {
+      "28efa92a": "own-ledger read binds the fifth ID (row workspace_id = operation workspace); adds fn::wp012_model_lane_crdt_reviewer_receipt_read (DX-172-CRDT-REVIEWER-RECEIPT-READ-01) and caller binding decision_proposal_id on the proposal read; re-pins INFO BASE b36c1590 / PRODUCTION a7aa0560, GENERATED 9545b4fa, DECLARATIVE CATALOG 5259ba15, atelier 9b8ebf35, Loom d9c00115, functions 152, delta 291/99, block 35",
+      "cce18cfe": "negatives (own-tuple other workspace; role-create readback: no context, other session, other event id; reviewer read: 10 negatives) and test-utils seams",
+      "554fcc26": "H1 caller binding: run_event_bindings binds the held guard's coordination parameters",
+      "9f6c711f": "replay_run's HBR-PRIV-002 doc comment reattached",
+      "4b00845b": "AC9 START identity: record_cloud_session_start supplies lifecycle.start() (the START the lifecycle wrote, with runtime_owner); START check unchanged",
+      "eb276bfe": "UserManual 2.0.36 -> 2.0.37 + ManualNamedSymbol anchors for ModelLaneStore::new_scoped and record_prepared_launch",
+      "81ce086d": "IF-branch guard allowlist line 5862 -> 5919"
+    },
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-07/report.json",
+    "report_sha256": "a675f32d6991d40baf67bf878ad9acfb629dc4cdde7f1e6461e4d12ec975a51e",
+    "runner": "batch-07 coder agent (fixer and measurer; not an independent WP Validator verdict)",
+    "host_lead_verification": [
+      "git ls-remote feat/WP-KERNEL-012 = 81ce086d; product worktree clean; 7 commits on 1f62719b",
+      "report.json, proposals-held.json (6605278a...), triage.json (f9757309...), union-11/compare.json (753ca150...), user_manual_2.0.37.diff (41eb1e1f...), manual/named_surface_owners.json (8a28ed0b...) re-hashed: match",
+      "test_round.py verify union-11 l1 l2 l3 l4 it q s s3: all exit 0 (host lead re-ran)",
+      "compare: 0 regressions, 0 fixed, 108 still failing, 14 new (incl. umc group), 0 removed, 2743 unchanged pass",
+      "diff read: no check removed or relaxed; seams under test-utils; START fix is a caller identity correction; H1 binding is caller-side",
+      "host-lead findings: (1) the reviewer read is not on any evidenced path: in N7 the reviewer session equals the writer session, and the only non-test caller of authenticated_crdt_proposal_reviewer is test_harness/crdt_workspace.rs:1291; (2) the reviewer read does not bind the grant's document ($document.external_resource_id) to the operation subject; (3) the role-create readback does not bind the row workspace (agent observation, confirmed)"
+    ],
+    "allowed_path_exceptions_added": {
+      "src/storage/surreal/resource_authority.rs": "MT-173 (test-utils seam test_with_role_creation_context for the decision-2 negatives)",
+      "src/swarm_orchestration/production_factory.rs": "check MT-172 allowed paths in batch-08 off-path list (START caller fix)",
+      "waiver": "covered by r172_operator_grant_and_batch06_host_decisions_20261212"
+    },
+    "user_manual": {
+      "version": "2.0.36 -> 2.0.37 (eb276bfe)",
+      "diff": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-07/user_manual_2.0.37.diff",
+      "named_surface_gate": "101 -> 98 violations; owners assigned in Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-07/manual/named_surface_owners.json (MT-142 54, WP-KERNEL-009 MT-193..208 19, MT-152 8, MT-154 5, MT-158 4, MT-159 3, MT-008 2, older 3); the 3 removed were attributed to MT-172 by checkpoint date (inference)",
+      "self_consistency_test": "user_manual_content_tests now in the union (group umc): 10 pass; mt196 -> MT-196, mt198 -> MT-198"
+    },
+    "union11": {
+      "compare": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-07/union-11/compare.json",
+      "triage": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-07/triage.json",
+      "triage_counts": {
+        "a_mt172_owned": 6,
+        "b_other_mt": 102,
+        "b_by_owner": {
+          "MT-171": 74,
+          "MT-173": 21,
+          "MT-174": 5,
+          "MT-196": 1,
+          "MT-198": 1
+        },
+        "c_env_flaky": 2,
+        "d_mt173_memory": 2
+      },
+      "category_a": [
+        "n7_proposal_with_unmapped_ledger_actor_kind_is_denied",
+        "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+        "ac9_production_promotion_rejects_unresolved_receipt_without_authority_mutation",
+        "ac9_production_rejects_unresolved_receipt_with_forged_or_cross_run_authority",
+        "all_eight_navigation_surfaces_replay_after_same_namespace_restart",
+        "submitted_store_settlement_integration_contract"
+      ]
+    },
+    "held_evidence": {
+      "n7": "reviewer session = writer session; DECIDE returns no row; proposal/promotion receipts read 0 inside the operation; cause UNVERIFIED",
+      "navigation_denials": "row visible (1) but kernel_event_ledger.payload_hash/payload field permissions exclude navigation_read (model_lane_schema.surql:1571-1576) while crdt_update_by_ref_with_query requires ledger_payload_hash as String",
+      "ac9": "next blocker SWARM_EVENT_SINK_FAILED: terminal swarm Flight Recorder producer is fenced",
+      "h1": "all fence conjuncts true except token: in-memory guard rotated (10/6) vs committed gates (9/5); token_hash select NONE for record users; probe ran outside the transaction (UNVERIFIED in-transaction)",
+      "settlement": "statement 1 is the test-utils SLEEP 200ms injected in preferences.rs:441-444; SurrealDB denies SLEEP to record users (IAM, action Edit) independent of the deadline"
+    },
+    "batch08_host_decisions": {
+      "basis": "Master Spec v02.229 02-system-architecture.md WP012-P2-AUTH-R2-006..010; security boundary unchanged; least authority",
+      "1_n7_and_reviewer_read": "Observe-only: inside the N7 positive-control decide operation, evaluate every conjunct of fn::wp012_model_lane_crdt_own_ledger_read and fn::wp012_model_lane_crdt_reviewer_receipt_read for the proposal and promotion receipt rows, and the DECIDE statement's proposal-row permission. Report the false conjunct. Then: if the reviewer read is not required by N7 or by any non-test caller, revert DX-172-CRDT-REVIEWER-RECEIPT-READ-01 entirely (function, OR branch, decision_proposal_id binding, its test) with inverse and repin. If it is required, keep it and also bind the grant's document to the operation subject ($document.external_resource_id = $subject_id) with a negative (grant on another document, subject A). Fix only a missing caller binding; otherwise hold with evidence.",
+      "2_role_create_workspace": "Bind the row workspace in the role-create readback branch to the creation context's workspace; negative: other workspace reads 0.",
+      "3_navigation_payload_hash": "DX-172-NAV-PAYLOAD-HASH-01: kernel_event_ledger.payload_hash (not payload, not payload.*) becomes selectable under navigation_read only for a model_lane_crdt row that fn::wp012_model_lane_crdt_own_ledger_read($this, 'navigation_read', $wp012_original_workspace) admits; all other conditions of the field permission unchanged. Negatives under navigation_read: payload_hash null for other session, other workspace, foreign account; payload and payload.* stay null for the owner.",
+      "4_h1_token": "Observe-only probe of the token conjunct inside the recovery transaction. Fix only if the caller presents a token inconsistent with the state committed in the same transaction (caller ordering/binding); never change the fence. Otherwise hold with evidence.",
+      "5_settlement": "The SurrealQL SLEEP seam is not permitted for record users. Replace it, test-utils only, with a Rust-side delay applied after the commit response is received and before it is returned to the caller (lost-ACK simulation, R2-009). Test assertions unchanged; if the assertions need a delay inside the transaction, hold and report.",
+      "6_ac9_flight_recorder": "Observe-only diagnosis of 'terminal swarm Flight Recorder producer is fenced'. Fix only a caller identity or binding; never relax the fence.",
+      "7_round": "union-12 on the final head against union-11 (include umc), solo reruns, delta round if commits follow the mains; triage; report.json and proposals-held.json with sha256; list off-path files.",
+      "8_hygiene": "No files outside Handshake_Artifacts; the stray empty D:\\tmp_b7probe.py from batch-07 is left for the operator to decide."
+    },
+    "not_done": [
+      "6 MT-172-owned failures (batch-08 decisions above)",
+      "AC2 owner/proof records and explicit Phase08 unconsumed rows from the final union",
+      "exact WP012-P1-MT-172-COMPILE on the final head",
+      "PT001-PT041 refresh",
+      "independent WP Validator verdict"
+    ]
   }
 }
