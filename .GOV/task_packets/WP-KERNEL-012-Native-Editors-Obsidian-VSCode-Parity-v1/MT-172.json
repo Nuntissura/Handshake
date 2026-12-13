@@ -32613,5 +32613,77 @@
       "PT001-PT041 refresh",
       "independent WP Validator verdict"
     ]
+  },
+  "r172_batch08_fixes_union12_and_batch09_host_decisions_20261213": {
+    "record_type": "fix_batch_and_full_test_round",
+    "recorded_at": "2026-12-13",
+    "product_base": "81ce086d777845ee85bda105b562123ab971b72c",
+    "product_head": "17295a62c1aa29a3f54fb7712cdc999de9dff9b5",
+    "commits": {
+      "f4be4e55": "reverts DX-172-CRDT-REVIEWER-RECEIPT-READ-01 entirely (function, ledger OR branch, decision_proposal_id binding, seam, test) with inverse; role-create readback binds row workspace_id = creation context issuer_scope.workspace_id + negative; re-pins INFO BASE 6d1a7922 / PRODUCTION a9437477, GENERATED 5edcfcbe, DECLARATIVE CATALOG 820fac02, atelier ffe1a5e6, Loom 4b68333f, functions 151, delta 290/98, block 34",
+      "a0704bbe": "settlement seam: SurrealQL SLEEP removed (denied to record users); test-utils Rust-side 200 ms delay after the commit response (lost ACK, R2-009); rollback THROW kept; assertions unchanged",
+      "c5fef3b4": "UserManual 2.0.37 -> 2.0.38 (reviewer text removed, role-readback workspace rule added)",
+      "17295a62": "IF-branch guard allowlist line 5919 -> 5889"
+    },
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-08/report.json",
+    "report_sha256": "44ee6b736315b6083faf6900199f15d71c4fe96efc3ce587f3a59306ac899e9b",
+    "runner": "batch-08 coder agent (fixer and measurer; not an independent WP Validator verdict)",
+    "host_lead_verification": [
+      "git ls-remote feat/WP-KERNEL-012 = 17295a62; product worktree clean; 4 commits on 81ce086d",
+      "report.json, proposals-held.json (959f7774...), triage.json (61542f10...), union-12/compare.json (14238af9...), user_manual_2.0.38.diff (1ad29a6a...) re-hashed: match",
+      "test_round.py verify union-12 l1 l2 l3 l4 it q s s3: all exit 0 (host lead re-ran)",
+      "compare: 0 regressions, 1 fixed (submitted_store_settlement_integration_contract), 109 still failing, 0 new, 1 removed (reverted reviewer test), 2754 unchanged pass",
+      "diff read (surreal.rs, model_lane.rs, preferences.rs, schema.surql): reviewer read removed; role-create readback gains a workspace conjunct (tightening); preferences seam is test-utils only and keeps the rollback THROW; no check removed or relaxed"
+    ],
+    "allowed_path_exceptions_added": {
+      "src/storage/surreal/preferences.rs": "no MT owner in allowed_paths; test-utils settlement seam (decision 5)",
+      "waiver": "covered by r172_operator_grant_and_batch06_host_decisions_20261212"
+    },
+    "union12": {
+      "compare": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-08/union-12/compare.json",
+      "triage": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-08/triage.json",
+      "triage_counts": {
+        "a_mt172_owned": 5,
+        "b_other_mt": 102,
+        "b_by_owner": {
+          "MT-171": 74,
+          "MT-173": 21,
+          "MT-174": 5,
+          "MT-196": 1,
+          "MT-198": 1
+        },
+        "c_env_flaky": 2,
+        "d_mt173_memory": 2
+      },
+      "category_a": [
+        "n7_proposal_with_unmapped_ledger_actor_kind_is_denied",
+        "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+        "ac9_production_promotion_rejects_unresolved_receipt_without_authority_mutation",
+        "ac9_production_rejects_unresolved_receipt_with_forged_or_cross_run_authority",
+        "all_eight_navigation_surfaces_replay_after_same_namespace_restart"
+      ]
+    },
+    "held_evidence": {
+      "n7": "permission cycle: the promoted proposal row is readable only if both promotion receipts are (proposal_identity -> promotion_identity), and the promotion receipts are readable (fn::wp012_model_lane_proposal_receipt promoted branch) only if the row is; own-ledger read is false for the promotion receipts only at source_component = 'model_lane_crdt'; caller bindings complete",
+      "navigation_payload_hash": "DX-172-NAV-PAYLOAD-HASH-01 implemented then reverted: assert_revision_172_overwrites_once (schema.rs:15044) fails 'wrong revision 172 declaration for field:kernel_event_ledger:payload_hash' because the pre-Argus/revision-166 fragments re-emit the shared OVERWRITE before the model-lane module's final OVERWRITE; held diff Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-08/diag/nav-payload-hash-held.diff",
+      "h1": "in-transaction: proof generation/revision/operation/token all equal the held gate; the conjunct crypto::sha256($proof.token) = $gate.token_hash (model_lane_schema.surql:401) is false because model_lane_context_coordination.token_hash is PERMISSIONS FOR select NONE (model_lane_schema.surql:314) and reads NONE for the record user",
+      "ac9": "first terminal Flight Recorder emit times out on the 5 s durable-ack wait; both failing tests are #[tokio::test] (current_thread) while the other ac9 tests (ac9_lifecycle_surreal_tests.rs:1367/1399) use flavor = multi_thread; same-runtime scheduling of the bridge task UNVERIFIED"
+    },
+    "batch09_host_decisions": {
+      "basis": "Master Spec v02.229 02-system-architecture.md WP012-P2-AUTH-R2-006..010; security boundary unchanged; least authority; a writer may read rows written in its own exact five-ID tuple (precedent DX-172-CRDT-OWN-LEDGER-READ, batch-06)",
+      "1_n7_cycle": "DX-172-CRDT-OWN-PROMOTION-READ-01: break the cycle without a subquery into the proposal table by extending fn::wp012_model_lane_crdt_own_ledger_read to the two promotion receipt rows (their actual source_component, aggregate_type and event types, enumerated exactly), only under purposes proposal_decide / proposal_apply, keeping every existing conjunct (live session, event_id = record id, exact five-ID tuple = $auth, workspace = operation workspace, wsids). Probe first (observe-only) that with this branch the DECIDE row becomes visible; if anything else stays false, hold with evidence. Negatives: promotion receipts read 0 for other session (same account), other workspace, foreign account, and under navigation_read / proposal_record. Inverse + repin.",
+      "3_navigation_payload_hash": "Authorized test-contract correction: production schema is the shared schema with module overrides applied in production_schema_sources order, so assert_revision_172_overwrites_once may accept, for an identity a later production module overrides, earlier emissions equal to the shared-source statement provided the last emission in fragment order equals the final statement and the final statement is emitted exactly once. Derive the overridden identity set from production_schema_sources (no hand list). Add a negative unit case: a fragment set whose last emission is the non-final statement still fails. Then re-apply nav-payload-hash-held.diff unchanged with its negatives.",
+      "4_h1_token_hash": "Step 1 (observe-only): compare with a passing fenced operation to find how its fence reads token_hash. If passing operations use a different execution path, route the recovery call through it (caller-side fix only). Step 2, only if no record-user path can satisfy line 401: DX-172-GATE-TOKEN-HASH-PROOF-01 - token_hash select permission admits the row only when the caller's bound $wp012_fences holds a proof whose domain_key equals the row key and crypto::sha256(proof.token) = $value, the caller's live session equals authority_session_id, and the row is in state held (proof of possession; the preimage holder learns nothing new). token_proof stays select NONE. Fence function unchanged. Negatives: wrong token, no fences, other session presenting the right token, released gate -> NONE.",
+      "6_ac9_runtime": "Run the two failing ac9 tests with #[tokio::test(flavor = \"multi_thread\")] (matching ac9_lifecycle_surreal_tests.rs:1367/1399); the emit path requires a multi-thread runtime. Assertions unchanged. Commit only if both then pass for the right reason (Flight Recorder ack received); otherwise hold with evidence.",
+      "round": "union-13 on the final head against union-12 (include umc), solo reruns, delta round if commits follow the mains; triage; report.json and proposals-held.json with sha256; off-path list.",
+      "hygiene": "No files outside Handshake_Artifacts; empty D:\\tmp_b7probe.py left for the operator (tool policy blocks drive-root deletion)."
+    },
+    "not_done": [
+      "5 MT-172-owned failures (batch-09 decisions above)",
+      "AC2 owner/proof records and explicit Phase08 unconsumed rows from the final union",
+      "exact WP012-P1-MT-172-COMPILE on the final head",
+      "PT001-PT041 refresh",
+      "independent WP Validator verdict"
+    ]
   }
 }
