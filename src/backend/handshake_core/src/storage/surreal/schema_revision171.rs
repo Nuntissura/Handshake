@@ -1408,6 +1408,12 @@ const USER_MANUAL_DECLARATIONS: &[(&str, Inverse)] = &[
 ];
 
 const MODEL_LANE_DECLARATIONS: &[(&str, Inverse)] = &[
+    // DX-172-NAV-PAYLOAD-HASH-01: payload_hash selectable under navigation_read for an own-tuple model_lane_crdt row.
+    (
+        "DEFINE FIELD OVERWRITE payload_hash ON kernel_event_ledger ",
+        Inverse::Previous(r#"DEFINE FIELD OVERWRITE payload_hash ON kernel_event_ledger TYPE string
+    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_recovery_head_only != true AND ($wp012_original_purpose != 'navigation_read' AND ($wp012_original_purpose != 'recovery_checkpoint_record' OR $this.aggregate_type IN ['run', 'lane', 'recovery_checkpoint'])));"#),
+    ),
     (
         "DEFINE FIELD OVERWRITE applied_event_id ON knowledge_crdt_ai_edit_proposals ",
         Inverse::Previous("DEFINE FIELD IF NOT EXISTS applied_event_id ON knowledge_crdt_ai_edit_proposals TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE REJECT;"),

@@ -169,6 +169,26 @@ async fn crdt_ledger_rows_read_only_by_their_own_exact_tuple_under_a_crdt_read_p
     assert_eq!(as_owner("navigation_read", &other_workspace).await, 0, "the same session's row in another workspace stays invisible");
     assert_eq!(visible(other_session.token.clone(), other_session.session_id.clone(), grant.grant_id.clone(), workspace.clone(),
         resource.resource_id.clone(), "navigation_read", own.clone()).await, 0, "the same account's other session cannot read it");
+    // DX-172-NAV-PAYLOAD-HASH-01: under navigation_read the own-tuple row exposes its payload hash, never its payload.
+    let fields = |token: String, session: String, grant_id: String, ws: String, res: String, event: String| {
+        let storage = storage.clone();
+        async move {
+            storage.test_record_user_ledger_fields(&token, binding, &session, &grant_id, &ws, &res, "fs.read", "navigation_read", &event)
+                .await.expect("record-user ledger field read returns absence, never an error")
+        }
+    };
+    let hash_of = |rows: &Vec<serde_json::Value>| rows.first().map(|row| row["payload_hash"].clone()).unwrap_or(serde_json::Value::Null);
+    let owner_fields = fields(owner.session.token.clone(), owner.session.session_id.clone(), grant.grant_id.clone(), workspace.clone(),
+        resource.resource_id.clone(), own.clone()).await;
+    assert_eq!(hash_of(&owner_fields), json!("0".repeat(64)), "the own-tuple row's payload hash is selectable under navigation_read");
+    assert!(owner_fields[0]["payload"].is_null(), "payload stays hidden from the owner under navigation_read");
+    assert!(owner_fields[0]["payload_document_id"].is_null(), "payload.* stays hidden from the owner under navigation_read");
+    assert!(hash_of(&fields(other_session.token.clone(), other_session.session_id.clone(), grant.grant_id.clone(), workspace.clone(),
+        resource.resource_id.clone(), own.clone()).await).is_null(), "another session reads no payload hash");
+    assert!(hash_of(&fields(owner.session.token.clone(), owner.session.session_id.clone(), grant.grant_id.clone(), workspace.clone(),
+        resource.resource_id.clone(), other_workspace.clone()).await).is_null(), "a row in another workspace exposes no payload hash");
+    assert!(hash_of(&fields(foreign.session.token.clone(), foreign.session.session_id.clone(), foreign_grant.grant_id.clone(),
+        foreign_workspace.clone(), foreign_resource.resource_id.clone(), own.clone()).await).is_null(), "a foreign account reads no payload hash");
     assert_eq!(visible(foreign.session.token.clone(), foreign.session.session_id.clone(), foreign_grant.grant_id.clone(),
         foreign_workspace.clone(), foreign_resource.resource_id.clone(), "navigation_read", own.clone()).await, 0,
         "a foreign account cannot read it");

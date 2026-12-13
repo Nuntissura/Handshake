@@ -1364,6 +1364,33 @@ impl SurrealStorage {
         Ok(rows.len())
     }
 
+    /// DX-172-NAV-PAYLOAD-HASH-01 negatives: the payload_hash, payload and one payload.* field of the
+    /// kernel_event_ledger row `event_id` as a record user selects them under a workspace read with
+    /// `purpose` (a hidden field reads as null; an invisible row yields no element).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn test_record_user_ledger_fields(&self, session_token: &str, channel_binding_hash: &str, session_id: &str,
+        grant_id: &str, workspace_id: &str, grant_resource_id: &str, capability_id: &str, purpose: &str, event_id: &str,
+    ) -> Result<Vec<serde_json::Value>, SurrealStorageError> {
+        let scope = resource_authority::RecordUserScope {
+            grant_id: Some(grant_id.to_owned()), workspace_id: Some(workspace_id.to_owned()),
+            session_token: session_token.to_owned(), channel_binding_hash: Some(channel_binding_hash.to_owned()),
+            resource_id: grant_resource_id.to_owned(), session_id: session_id.to_owned(),
+            capability_id: capability_id.to_owned(), action: resource_authority::ResourceAction::Read,
+        };
+        let purpose = match purpose {
+            "navigation_read" => model_lane::ContextCoordinationPurpose::NavigationRead,
+            "source_read" => model_lane::ContextCoordinationPurpose::SourceRead,
+            _ => return Err(SurrealStorageError::TransactionAuthorityRequired),
+        };
+        let subject = ModelLaneOperationSubject { kind: resource_authority::ResourceKind::Workspace, external_id: workspace_id.to_owned() };
+        let bindings = serde_json::json!({"e": event_id});
+        self.with_record_user_scope(scope, with_model_lane_subject(subject, with_model_lane_operation(purpose,
+            self.with_data_operation(move |database| Box::pin(async move {
+                database.query_values::<serde_json::Value, _>(
+                    "SELECT payload_hash, payload, payload.document_id AS payload_document_id FROM type::record('kernel_event_ledger', $e);", bindings).await
+            }))))).await
+    }
+
     /// DX-172-GRANT-HOLDER-RESOURCE-READ-01 negatives: the external_resource_id values of one protected
     /// resource as the caller's record user selects them (a hidden field reads as null).
     pub async fn test_record_user_resource_external_id(&self, session_token: &str, channel_binding_hash: &str,

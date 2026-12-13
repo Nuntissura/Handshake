@@ -68,8 +68,11 @@ pub const SCHEMA_REVISION: i64 = 172;
 // Batch-08 re-pin: MT-172 r07 batch-08 f3 mt139 (reviewer read reverted, role-create readback workspace binding;
 // previous BASE b36c15901f7bbb33eb257423afddd7567dbaf4d57b1e20b0999723741b636c80, previous FINAL
 // a7aa05607a861672ef86b09ae4f103fedb8408fd96ea432f685d2c50dd1bb539).
+// Batch-09 re-pin: MT-172 r07 batch-09 mt139 (DX-172-NAV-PAYLOAD-HASH-01, production model-lane payload_hash;
+// BASE unchanged 6d1a79227a941f2934ecd441bf37ffc2516f62529cecdca531aab14391c7f71f, previous FINAL
+// a9437477b0be4514c775d9531d68909cf675d11b4f91c092182db6f6b06f00da).
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> =
-    Some(("a9437477b0be4514c775d9531d68909cf675d11b4f91c092182db6f6b06f00da", 4596, 937));
+    Some(("e44177590110e2dfa996f3d11e93530cf6fe4c2abb5b750abd0be6049f783626", 4596, 937));
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
     Some("6d1a79227a941f2934ecd441bf37ffc2516f62529cecdca531aab14391c7f71f");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
@@ -15063,9 +15066,8 @@ mod tests {
         for (_, source) in current_sources {
             apply_schema_declarations(&mut current, source, false);
         }
-        let mut changed: BTreeMap<_, _> = current.into_iter()
+        let changed: BTreeMap<_, _> = current.into_iter()
             .filter(|(identity, statement)| former.get(identity) != Some(statement))
-            .map(|(identity, statement)| (identity, (statement, 0)))
             .collect();
         // MT-172 batch-01: +2 added production declarations (navigation_without_sender,
         // message_payload_pair); the other batch-01 changes are already revision-172 declarations.
@@ -15074,21 +15076,84 @@ mod tests {
         // MT-172 batch-05: +3 shared declarations (two functions, protected_resources external_resource_id).
         // MT-172 batch-06: +1 shared declaration (fn::wp012_model_lane_crdt_own_ledger_read).
         // MT-172 batch-08: the batch-07 reviewer function is reverted (-1 shared declaration).
-        assert_eq!(changed.len(), if production { 290 } else { 98 });
+        // MT-172 batch-09: +1 production declaration (model-lane payload_hash, DX-172-NAV-PAYLOAD-HASH-01).
+        assert_eq!(changed.len(), if production { 291 } else { 98 });
+        let overridden = if production {
+            production_overridden_shared_statements(&production_schema_sources())
+        } else {
+            BTreeMap::new()
+        };
+        if let Err(error) = check_revision_172_emissions(&changed, &overridden, fragments) {
+            panic!("{error}");
+        }
+    }
+
+    // Production schema = the shared schema with module overrides applied in production_schema_sources
+    // order. For an identity the shared source declares and a later production module overrides, the
+    // shared-source statement is a legitimate earlier emission (e.g. a frozen cohort fragment); the
+    // module's statement remains the final one.
+    fn production_overridden_shared_statements(sources: &[(&str, &str)]) -> BTreeMap<String, String> {
+        let mut shared = BTreeMap::new();
+        apply_schema_declarations(&mut shared, sources[0].1, false);
+        let overridden = sources[1..].iter()
+            .flat_map(|(_, source)| schema_declaration_occurrences(source).into_iter().map(|declaration| declaration.identity))
+            .collect::<BTreeSet<_>>();
+        shared.into_iter().filter(|(identity, _)| overridden.contains(identity)).collect()
+    }
+
+    // Every revision-172 identity is emitted with its final statement exactly once, and that is its
+    // LAST emission in fragment order. Any other emission must be the shared-source statement of an
+    // identity a later production module overrides.
+    fn check_revision_172_emissions(
+        changed: &BTreeMap<String, String>,
+        overridden_shared: &BTreeMap<String, String>,
+        fragments: &[&str],
+    ) -> Result<(), String> {
+        let mut emitted: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for fragment in fragments {
             for declaration in schema_declaration_occurrences(fragment).into_iter()
                 .filter(|declaration| declaration.overwrite)
             {
-                if let Some((expected, count)) = changed.get_mut(&declaration.identity) {
-                    assert_eq!(declaration.statement, expected.as_str(),
-                        "wrong revision 172 declaration for {}", declaration.identity);
-                    *count += 1;
+                if changed.contains_key(&declaration.identity) {
+                    emitted.entry(declaration.identity).or_default().push(declaration.statement.to_owned());
                 }
             }
         }
-        for (identity, (_, count)) in changed {
-            assert_eq!(count, 1, "revision 172 must emit {identity} exactly once");
+        for (identity, expected) in changed {
+            let statements = emitted.get(identity).map(Vec::as_slice).unwrap_or(&[]);
+            for statement in statements {
+                if statement != expected && overridden_shared.get(identity) != Some(statement) {
+                    return Err(format!("wrong revision 172 declaration for {identity}"));
+                }
+            }
+            if statements.iter().filter(|statement| *statement == expected).count() != 1 {
+                return Err(format!("revision 172 must emit {identity} exactly once"));
+            }
+            if statements.last() != Some(expected) {
+                return Err(format!("revision 172 last emission of {identity} is not its final statement"));
+            }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn revision_172_emission_check_accepts_only_a_final_last_emission_of_a_module_overridden_identity() {
+        let shared = "DEFINE FIELD OVERWRITE probe ON TABLE probe_table TYPE string;";
+        let module = "DEFINE FIELD OVERWRITE probe ON probe_table TYPE string PERMISSIONS FOR select NONE;";
+        let identity = schema_declaration_occurrences(module).remove(0).identity;
+        assert_eq!(schema_declaration_occurrences(shared).remove(0).identity, identity);
+        let changed = BTreeMap::from([(identity.clone(), module.to_owned())]);
+        let overridden = BTreeMap::from([(identity.clone(), shared.to_owned())]);
+        assert_eq!(check_revision_172_emissions(&changed, &overridden, &[shared, module]), Ok(()));
+        // The last emission is the non-final (shared) statement: rejected.
+        assert!(check_revision_172_emissions(&changed, &overridden, &[module, shared]).is_err());
+        // Not a module-overridden identity: an earlier shared emission is still wrong.
+        assert!(check_revision_172_emissions(&changed, &BTreeMap::new(), &[shared, module]).is_err());
+        // The final statement twice: rejected.
+        assert!(check_revision_172_emissions(&changed, &overridden, &[module, shared, module]).is_err());
+        // Another statement for the identity: rejected.
+        let other = "DEFINE FIELD OVERWRITE probe ON TABLE probe_table TYPE int;";
+        assert!(check_revision_172_emissions(&changed, &overridden, &[other, module]).is_err());
     }
 
     /// Every MT-154 delta pair is re-emitted on upgrade as its complete enclosing OVERWRITE

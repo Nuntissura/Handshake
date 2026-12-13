@@ -1569,7 +1569,7 @@ DEFINE FIELD OVERWRITE search_terms ON model_lane_authority TYPE array<string> D
 DEFINE FIELD OVERWRITE idempotency_key ON model_lane_authority TYPE string
     PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read');
 DEFINE FIELD OVERWRITE payload_hash ON kernel_event_ledger TYPE string
-    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_recovery_head_only != true AND ($wp012_original_purpose != 'navigation_read' AND ($wp012_original_purpose != 'recovery_checkpoint_record' OR $this.aggregate_type IN ['run', 'lane', 'recovery_checkpoint'])));
+    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_recovery_head_only != true AND (($wp012_original_purpose != 'navigation_read' OR ($this.source_component = 'model_lane_crdt' AND fn::wp012_model_lane_crdt_own_ledger_read($this, 'navigation_read', $wp012_original_workspace))) AND ($wp012_original_purpose != 'recovery_checkpoint_record' OR $this.aggregate_type IN ['run', 'lane', 'recovery_checkpoint'])));
 DEFINE FIELD OVERWRITE payload ON kernel_event_ledger TYPE object FLEXIBLE
     PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_recovery_head_only != true AND ($wp012_original_purpose != 'navigation_read' AND ($wp012_original_purpose != 'recovery_checkpoint_record' OR $this.aggregate_type IN ['run', 'lane', 'recovery_checkpoint'])));
 DEFINE FIELD OVERWRITE payload.* ON kernel_event_ledger TYPE any
