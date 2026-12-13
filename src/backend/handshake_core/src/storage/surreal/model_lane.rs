@@ -2767,6 +2767,9 @@ struct ScopedLimitBindings {
 #[derive(Debug, SurrealValue)]
 struct CrdtReferenceBindings {
     navigation_selection: Option<NavigationReadSelector>,
+    /// DX-172-CRDT-REVIEWER-RECEIPT-READ-01: the proposal under decision, bound only by the
+    /// proposal read so the reviewer receipt read can match it.
+    decision_proposal_id: Option<String>,
     authority_ref: String,
     owner_account_id: String,
     actor_principal_id: String,
@@ -4775,6 +4778,7 @@ impl SurrealModelLaneStore {
     ) -> Result<Option<SurrealModelLaneCrdtLeaseHistory>, SurrealStorageError> {
         validate_scope(scope)?;
         let bindings = CrdtReferenceBindings {
+            decision_proposal_id: None,
             navigation_selection: NAVIGATION_READ_SELECTOR.try_with(Clone::clone).ok(),
             authority_ref: lease_id.to_owned(), owner_account_id: scope.owner_account_id.clone(),
             actor_principal_id: scope.actor_principal_id.clone(), authenticated_session_id: scope.authenticated_session_id.clone(),
@@ -8602,6 +8606,7 @@ COMMIT TRANSACTION;
     ) -> Result<Option<SurrealModelLaneCrdtUpdate>, SurrealStorageError> {
         validate_scope(scope)?;
         let bindings = CrdtReferenceBindings {
+            decision_proposal_id: None,
             navigation_selection: NAVIGATION_READ_SELECTOR.try_with(Clone::clone).ok(),
             authority_ref: update_bytes_ref.to_owned(),
             owner_account_id: scope.owner_account_id.clone(),
@@ -8643,6 +8648,7 @@ COMMIT TRANSACTION;
     ) -> Result<Option<SurrealModelLaneCrdtUpdate>, SurrealStorageError> {
         validate_scope(scope)?;
         let bindings = CrdtReferenceBindings {
+            decision_proposal_id: None,
             navigation_selection: NAVIGATION_READ_SELECTOR.try_with(Clone::clone).ok(),
             authority_ref: update_id.to_owned(),
             owner_account_id: scope.owner_account_id.clone(),
@@ -8684,6 +8690,7 @@ COMMIT TRANSACTION;
     ) -> Result<Option<SurrealModelLaneCrdtSnapshot>, SurrealStorageError> {
         validate_scope(scope)?;
         let bindings = CrdtReferenceBindings {
+            decision_proposal_id: None,
             navigation_selection: NAVIGATION_READ_SELECTOR.try_with(Clone::clone).ok(),
             authority_ref: snapshot_bytes_ref.to_owned(),
             owner_account_id: scope.owner_account_id.clone(),
@@ -8973,6 +8980,7 @@ COMMIT TRANSACTION;
     ) -> Result<Option<SurrealModelLaneCrdtProposalRecord>, SurrealStorageError> {
         validate_scope(scope)?;
         let bindings = CrdtReferenceBindings {
+            decision_proposal_id: Some(proposal_id.to_owned()),
             navigation_selection: NAVIGATION_READ_SELECTOR.try_with(Clone::clone).ok(),
             authority_ref: proposal_id.to_owned(),
             owner_account_id: scope.owner_account_id.clone(),
