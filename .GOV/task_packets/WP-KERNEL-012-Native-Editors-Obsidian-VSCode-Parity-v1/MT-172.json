@@ -32685,5 +32685,69 @@
       "PT001-PT041 refresh",
       "independent WP Validator verdict"
     ]
+  },
+  "r172_batch09_fixes_union13_and_held_items_20261213": {
+    "record_type": "fix_batch_and_full_test_round",
+    "recorded_at": "2026-12-13",
+    "product_base": "17295a62c1aa29a3f54fb7712cdc999de9dff9b5",
+    "product_head": "b5b03d612c99b3c972cb2d96a00dc9aa6a84e9da",
+    "commits": {
+      "ab2489e8": "DX-172-NAV-PAYLOAD-HASH-01: kernel_event_ledger.payload_hash selectable under navigation_read only for model_lane_crdt rows fn::wp012_model_lane_crdt_own_ledger_read admits (payload, payload.* unchanged) + inverse in schema_revision171.rs + negatives; schema.rs check_revision_172_emissions (authorized test-contract correction: module-overridden identities derived from production_schema_sources; final statement exactly once and last) + negative unit case; re-pins PRODUCTION e4417759 (4596/937), BASE unchanged, delta 291/98; guard allowlist 5889 -> 5916",
+      "b5b03d61": "UserManual 2.0.38 -> 2.0.39"
+    },
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-09/report.json",
+    "report_sha256": "ea5a01cb8f5db02e7825f9ee78cca984134b2aad9a80d0d32eb4701a71598ee1",
+    "runner": "batch-09 coder agent (fixer and measurer; not an independent WP Validator verdict)",
+    "host_lead_verification": [
+      "git ls-remote feat/WP-KERNEL-012 = b5b03d61; product worktree clean; 2 commits on 17295a62",
+      "report.json, proposals-held.json (70ef508d...), triage.json (cc0d44de...), union-13/compare.json (3de2767c...), user_manual_2.0.39.diff (8f0632f3...) re-hashed: match",
+      "test_round.py verify union-13 l1 l2 l3 l4 it q s s3: all exit 0 (host lead re-ran)",
+      "compare: 1 regression, 0 fixed, 109 still failing, 1 new (emission-check unit test, pass), 0 removed, 2754 unchanged pass",
+      "regression api::loom::tests::mt264_api_create_and_update_refresh_embedding (loom.rs:8656, MT-174 allowed path): host lead read Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-09/f9/mt264 - 3/3 solo passes on b5b03d61; union-11 main fail/solo pass; classified intermittent (category c), owner MT-174; no indirect interaction UNVERIFIED",
+      "diff read: payload_hash widening limited to own-tuple model_lane_crdt rows under navigation_read; payload/payload.* untouched; emission check keeps exactly-once and adds last-emission ordering; no other check removed or relaxed"
+    ],
+    "allowed_path_exceptions_added": {
+      "src/storage/surreal/schema_revision171.rs": "no MT owner in allowed_paths; revision-172 inverse declaration",
+      "waiver": "covered by r172_operator_grant_and_batch06_host_decisions_20261212"
+    },
+    "union13": {
+      "compare": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-09/union-13/compare.json",
+      "triage": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-09/triage.json",
+      "triage_counts": {
+        "a_mt172_owned": 5,
+        "b_other_mt": 103,
+        "b_by_owner": {
+          "MT-171": 74,
+          "MT-173": 21,
+          "MT-174": 6,
+          "MT-196": 1,
+          "MT-198": 1
+        },
+        "c_env_flaky": 2,
+        "d_mt173_memory": 2
+      },
+      "category_a": [
+        "n7_proposal_with_unmapped_ledger_actor_kind_is_denied",
+        "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+        "ac9_production_promotion_rejects_unresolved_receipt_without_authority_mutation",
+        "ac9_production_rejects_unresolved_receipt_with_forged_or_cross_run_authority",
+        "all_eight_navigation_surfaces_replay_after_same_namespace_restart"
+      ]
+    },
+    "held_evidence": {
+      "n7": "DX-172-CRDT-OWN-PROMOTION-READ-01 implemented and withdrawn (least authority): promotion receipts became visible in the decide transaction but the promoted row stayed invisible; every conjunct of fn::wp012_model_lane_promotion_identity is true when evaluated outside its array::filter closure; mechanism (record links not dereferenced inside the SurrealDB 3.2 closure) UNVERIFIED; held diff Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-09/diag/own-promotion-read-held.diff",
+      "navigation_denials": "payload_hash now projected; next blocker ledger_update_id: crdt_update_by_ref_with_query projects six payload.* fields (update_id, update_seq, actor_id, site_id, state_vector_before/after) that stay null under navigation_read",
+      "h1": "a record-user path satisfying model_lane_schema.surql:401 exists (fence evaluated inside a table permission clause, e.g. proposal_record CREATE); the recovery head query calls the fence at statement level and no table permission evaluates the run fence under recovery_checkpoint_record; step-2 condition not met, DX-172-GATE-TOKEN-HASH-PROOF-01 not applied",
+      "ac9": "with flavor = multi_thread both cases receive the Flight Recorder durable ack; next blocker 'AC9 genuine role runtime prerequisite: validator association retained failure' (operator_chat.rs:908), then store drain > 120 s; change reverted"
+    },
+    "attempt_budget_note": "MT-172 attempt_budget is max 2 attempts per failing check then blocked_with_diagnosis; N7 has been attempted since batch-01 and the 2026-12-10 operator finish plan specified two fix batches and no per-case fix loops. Host lead disclosed this drift to the operator on 2026-12-13.",
+    "next": "AWAITING_OPERATOR: close MT-172 per the 2026-12-10 finish plan (record the 5 category-a cases blocked_with_diagnosis with owners, WP012-P1-MT-172-COMPILE on the final head, AC2 owner/proof records and Phase08 rows, PT001-PT041 refresh, independent WP Validator verdict) vs further fix batches. No batch-10 dispatched.",
+    "not_done": [
+      "5 MT-172-owned failures (held evidence above)",
+      "AC2 owner/proof records and explicit Phase08 unconsumed rows from the final union",
+      "exact WP012-P1-MT-172-COMPILE on the final head",
+      "PT001-PT041 refresh",
+      "independent WP Validator verdict"
+    ]
   }
 }
