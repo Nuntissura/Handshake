@@ -33009,5 +33009,46 @@
     ],
     "host_lead_check": "verdict.json re-hashed: match; B6 file list read from verdict.json",
     "next": "operator decision: remediate B1-B7 (governance records B1/B2/B4/B6, manual evidence B3, privacy test restoration B5 via coder, independent compile B7) and grant or refuse the B6 waiver"
+  },
+  "r172_operator_scope_waiver_20261213": {
+    "record_type": "operator_scope_waiver",
+    "recorded_at": "2026-12-13",
+    "rule": "GLOBAL-SCOPE-005 end-of-task waiver; resolves validator finding B6 (r172_validator_verdict_20261213)",
+    "question": "Fix the validator's 7 findings and approve the out-of-scope file waiver?",
+    "operator_reply_verbatim": "Fix all, grant waiver",
+    "why": "Each file was changed to unblock MT-172-owned compile/test failures under recorded operator or host-lead decisions (batch-01..09 records: serde lock, exporter fence, auxiliary fixture, batch D, CG-08 workspaces.rs, CG-25 loom_store.rs, AC9 test harness, revision-172 inverse declarations, schema fixtures).",
+    "range": "7078822e..b5b03d612c99b3c972cb2d96a00dc9aa6a84e9da",
+    "method": "git diff --name-only compared with MT-172.json#/scope/allowed_paths (323 entries)",
+    "waived_files": [
+      "src/backend/handshake_core/Cargo.lock",
+      "src/backend/handshake_core/Cargo.toml",
+      "src/backend/handshake_core/src/api/code_nav_index_account_tests.rs",
+      "src/backend/handshake_core/src/bin/cli-bridge-tree-fixture.rs",
+      "src/backend/handshake_core/src/bundles/exporter.rs",
+      "src/backend/handshake_core/src/storage/artifacts.rs",
+      "src/backend/handshake_core/src/storage/surreal/cloud_model_lane_schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/event_ledger.rs",
+      "src/backend/handshake_core/src/storage/surreal/loom_store.rs",
+      "src/backend/handshake_core/src/storage/surreal/preferences.rs",
+      "src/backend/handshake_core/src/storage/surreal/resource_authority.rs",
+      "src/backend/handshake_core/src/storage/surreal/schema_revision166_first_pin_tests.rs",
+      "src/backend/handshake_core/src/storage/surreal/schema_revision166_upgrade_tests.rs",
+      "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs",
+      "src/backend/handshake_core/src/storage/surreal/workspace_settings.rs",
+      "src/backend/handshake_core/src/storage/surreal/workspace_settings_schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/workspaces.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/tests/ac9_lifecycle_surreal_tests.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/tests/ac9_policy_surreal_tests.rs",
+      "src/backend/handshake_core/src/test_harness/ac9_role_authority.rs",
+      "src/backend/handshake_core/tests/fixtures/schema_pre_argus_restore_hunks.json",
+      "src/backend/handshake_core/tests/fixtures/schema_pre_backlink_update_only_hunks.json",
+      "src/backend/handshake_core/tests/fixtures/schema_pre_round08_restore_hunks.json",
+      "src/backend/handshake_core/tests/mt172_security_negative_tests.rs"
+    ],
+    "count": 24,
+    "also": {
+      "operator_decision": "remediate validator findings B1-B7",
+      "effect": "later remediation commits outside allowed_paths still require their own record"
+    }
   }
 }
