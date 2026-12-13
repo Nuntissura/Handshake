@@ -1033,6 +1033,10 @@ enum ManualNamedSymbol {
     ModelLaneStoreRecordPromotionDecision,
     /// `ModelLaneStore::recover_run_after_restart`
     ModelLaneStoreRecoverRunAfterRestart,
+    /// `ModelLaneStore::new_scoped`
+    ModelLaneStoreNewScoped,
+    /// `ModelLaneStore::record_prepared_launch`
+    ModelLaneStoreRecordPreparedLaunch,
     /// `ModelLaneStore::replay_cloud_consent_authority`
     ModelLaneStoreReplayCloudConsentAuthority,
     /// `ModelLaneStore::replay_context_bundle_handoffs`
@@ -1173,6 +1177,8 @@ impl ManualNamedSymbol {
         Self::ModelLaneStoreRecordMessage,
         Self::ModelLaneStoreRecordPromotionDecision,
         Self::ModelLaneStoreRecoverRunAfterRestart,
+        Self::ModelLaneStoreNewScoped,
+        Self::ModelLaneStoreRecordPreparedLaunch,
         Self::ModelLaneStoreReplayCloudConsentAuthority,
         Self::ModelLaneStoreReplayContextBundleHandoffs,
         Self::ModelLaneStoreReplayPromotionDecisions,
@@ -1304,6 +1310,8 @@ impl ManualNamedSymbol {
             Self::ModelLaneStoreRecoverRunAfterRestart => {
                 "ModelLaneStore::recover_run_after_restart"
             }
+            Self::ModelLaneStoreNewScoped => "ModelLaneStore::new_scoped",
+            Self::ModelLaneStoreRecordPreparedLaunch => "ModelLaneStore::record_prepared_launch",
             Self::ModelLaneStoreReplayCloudConsentAuthority => {
                 "ModelLaneStore::replay_cloud_consent_authority"
             }
@@ -1431,6 +1439,8 @@ impl ManualNamedSymbol {
             Self::ModelLaneStoreRecordMessage => ManualNamedSymbolProof::CompileAnchored,
             Self::ModelLaneStoreRecordPromotionDecision => ManualNamedSymbolProof::CompileAnchored,
             Self::ModelLaneStoreRecoverRunAfterRestart => ManualNamedSymbolProof::CompileAnchored,
+            Self::ModelLaneStoreNewScoped => ManualNamedSymbolProof::CompileAnchored,
+            Self::ModelLaneStoreRecordPreparedLaunch => ManualNamedSymbolProof::CompileAnchored,
             Self::ModelLaneStoreReplayCloudConsentAuthority => ManualNamedSymbolProof::CompileAnchored,
             Self::ModelLaneStoreReplayContextBundleHandoffs => ManualNamedSymbolProof::CompileAnchored,
             Self::ModelLaneStoreReplayPromotionDecisions => ManualNamedSymbolProof::CompileAnchored,
@@ -1738,6 +1748,12 @@ impl ManualNamedSymbol {
             }
             Self::ModelLaneStoreRecoverRunAfterRestart => {
                 let _ = crate::swarm_orchestration::model_lane::ModelLaneStore::recover_run_after_restart;
+            }
+            Self::ModelLaneStoreNewScoped => {
+                let _ = crate::swarm_orchestration::model_lane::ModelLaneStore::new_scoped;
+            }
+            Self::ModelLaneStoreRecordPreparedLaunch => {
+                let _ = crate::swarm_orchestration::model_lane::ModelLaneStore::record_prepared_launch;
             }
             Self::ModelLaneStoreReplayCloudConsentAuthority => {
                 let _ = crate::swarm_orchestration::model_lane::ModelLaneStore::replay_cloud_consent_authority;

@@ -6414,8 +6414,14 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  event_ledger_event_id link of exactly one `model_lane_authority` row the caller \
                  already reads under the same source read with the identical five-ID tuple, or, for \
                  `model_lane_crdt` receipts read for navigation or a proposal, when the receipt's own \
-                 stored five-ID tuple equals the caller's. A foreign account, the same account's \
-                 other session, another access space or another purpose sees no row.",
+                 stored five-ID tuple equals the caller's (its workspace is the operation's workspace). \
+                 A foreign account, the same account's other session, another access space, another \
+                 workspace or another purpose sees no row. The one exception is the proposal \
+                 reviewer: the account's live operator, deciding or applying a proposal through its \
+                 current active `fs.write` update grant on that rich document, also reads that \
+                 proposal's own proposal and promotion receipts in its account, access space and \
+                 operation workspace; a model principal, a revoked or expired grant, another \
+                 document or another proposal reads nothing.",
             ),
             section(
                 "recovery",
