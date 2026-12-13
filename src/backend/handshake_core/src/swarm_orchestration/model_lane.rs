@@ -6952,13 +6952,6 @@ impl ModelLaneStore {
         ).await
     }
 
-    /// Replay one run. This is the widest ModelLane read funnel — transcript,
-    /// diagnostics, palmistry, and all eight navigation routes reach durable
-    /// rows through here — so it is the primary HBR-PRIV-002 chokepoint.
-    ///
-    /// Exact five-field predicates are pushed into every provider query. Each
-    /// returned row is additionally bound to its exact-scope EventLedger
-    /// envelope before it is exposed to transcript or diagnostic callers.
     /// Test reader (lib tests only; DX-172 CG-27 contract: the kernel aggregate projection carries
     /// KernelEventTypes only, so model_lane receipts are read through the model-lane envelope reader).
     /// Validates the record's EventLedger envelope with `validated_event_payload`, then returns the
@@ -6981,6 +6974,13 @@ impl ModelLaneStore {
             kernel_task_run_id: fields.1, session_run_id: fields.2, payload_hash: fields.3 })
     }
 
+    /// Replay one run. This is the widest ModelLane read funnel — transcript,
+    /// diagnostics, palmistry, and all eight navigation routes reach durable
+    /// rows through here — so it is the primary HBR-PRIV-002 chokepoint.
+    ///
+    /// Exact five-field predicates are pushed into every provider query. Each
+    /// returned row is additionally bound to its exact-scope EventLedger
+    /// envelope before it is exposed to transcript or diagnostic callers.
     pub async fn replay_run(&self, run_id: &str) -> ModelLaneResult<ModelLaneReplay> {
         if crate::storage::surreal::current_record_user_scope()
             .is_some_and(|scope| scope.action == crate::storage::surreal::resource_authority::ResourceAction::Read) {
