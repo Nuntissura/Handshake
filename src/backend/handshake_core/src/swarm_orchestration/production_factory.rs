@@ -1460,6 +1460,10 @@ impl ProductionModelSessionFactory {
                 return Err(SwarmError::LedgerFailed(error.to_string()));
             }
         }
+        // The supplied START is the one the lifecycle wrote: `begin_with_durable_ack` attaches the
+        // writer's runtime owner, and the coordinator compares the supplied START with the recorded one
+        // exactly (DX-172 batch-07: the pre-reservation copy lacked `runtime_owner`).
+        let start = lifecycle.start().clone();
         Ok((record_id, start, lifecycle))
     }
 
