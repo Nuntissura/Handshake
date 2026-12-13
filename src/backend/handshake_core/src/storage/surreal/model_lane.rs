@@ -3554,6 +3554,15 @@ struct RunEventBindings {
     authenticated_session_id: String,
     access_space_id: String,
     workspace_id: String,
+    // DX-172 H1: the held coordination guard's parameters, which the model_lane_context_coordination
+    // select permission (fn::wp012_context_coordination_candidate) reads when a fence is evaluated.
+    resource_id: Option<String>,
+    grant_id: Option<String>,
+    capability_id: Option<String>,
+    coordination_action: Option<String>,
+    coordination_purpose: Option<String>,
+    subject_kind: Option<String>,
+    subject_id: Option<String>,
 }
 
 #[derive(Debug, SurrealValue)]
@@ -10405,6 +10414,18 @@ fn empty_routing_message_guard_bindings() -> RoutingMessageGuardBindings {
 }
 
 fn run_event_bindings(run_id: &str, event_ledger_stream_id: Option<&str>, event_seq: i64, scope: &ModelLaneScope) -> RunEventBindings {
+    // Caller binding only: the coordination parameters of the held guard (all guards of one
+    // operation share its original authority, subject and purpose).
+    let guard = super::MODEL_LANE_CURRENT_GUARDS.try_with(|guards| guards.lock().ok().and_then(|guards| guards.first().map(|guard| (
+        guard.authority.resource_id.clone(), guard.authority.grant_id.clone(), guard.authority.capability_id.clone(),
+        guard.authority.action.as_str().to_owned(), guard.purpose.as_str().to_owned(),
+        guard.subject.kind.as_str().to_owned(), guard.subject.external_id.clone(),
+    )))).ok().flatten();
+    let (resource_id, grant_id, capability_id, coordination_action, coordination_purpose, subject_kind, subject_id) = match guard {
+        Some((resource, grant, capability, action, purpose, kind, subject)) =>
+            (Some(resource), grant, Some(capability), Some(action), Some(purpose), Some(kind), Some(subject)),
+        None => (None, None, None, None, None, None, None),
+    };
     RunEventBindings {
         run_id: run_id.to_owned(),
         event_ledger_stream_id: event_ledger_stream_id.map(str::to_owned),
@@ -10414,6 +10435,7 @@ fn run_event_bindings(run_id: &str, event_ledger_stream_id: Option<&str>, event_
         authenticated_session_id: scope.authenticated_session_id.clone(),
         access_space_id: scope.access_space_id.clone(),
         workspace_id: scope.workspace_id.clone(),
+        resource_id, grant_id, capability_id, coordination_action, coordination_purpose, subject_kind, subject_id,
     }
 }
 
