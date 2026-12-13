@@ -2622,16 +2622,16 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
-    "blocked_on": "Closed out per operator 2026-12-13 'Yes, close it out' and the 2026-12-10 finish plan: 5 MT-172-owned cases recorded blocked_with_diagnosis (r172_closeout_20261213); final-head compile PASS on b5b03d61; awaiting independent WP Validator verdict.",
+    "status": "FAIL_V1",
+    "blocked_on": "Independent WP Validator FAIL_V1 on b5b03d61 (2026-12-13): blocking findings B1-B7 in r172_validator_verdict_20261213; awaiting operator decision on remediation and the scope waiver.",
     "depends_on": [],
     "blocks": ["MT-224"],
     "active": true,
-    "validator_verdict": null,
+    "validator_verdict": "FAIL_V1 (r172_validator_verdict_20261213)",
     "claimed_by": "KERNEL_BUILDER_PHASE02_IMPORT_OWNER",
     "claimed_at_utc": "2026-10-10T05:29:10.632262+00:00",
     "completed_by": null,
-    "next_actor": "WP_VALIDATOR: independent MT-172 verdict on b5b03d61 against AC1/AC2 using r172_closeout_20261213 and Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/final/."
+    "next_actor": "Operator: decide remediation of validator findings B1-B7 and the GLOBAL-SCOPE-005 waiver for 24 out-of-scope files; then host lead remediates and re-requests an independent verdict."
   },
   "scope": {
     "summary": "Reconcile WP1-owned core import paths",
@@ -32969,5 +32969,45 @@
     },
     "process_disclosure": "Fix work ran 9 batches against the finish plan's 2 and no-per-case-loop rule; disclosed to operator 2026-12-13 before this close-out.",
     "next": "Independent WP Validator verdict on MT-172 (b5b03d61) against AC1/AC2; then MT-171, MT-173, MT-174, MT-175, MT-208, MT-209, whole-WP Integration Validator, MT-224."
+  },
+  "r172_validator_verdict_20261213": {
+    "record_type": "independent_wp_validator_verdict",
+    "recorded_at": "2026-12-13",
+    "verdict": "FAIL",
+    "lifecycle_status": "FAIL_V1",
+    "reviewed_candidate": "b5b03d612c99b3c972cb2d96a00dc9aa6a84e9da (tree 26d56df4)",
+    "validator": "independent WP_VALIDATOR agent session (no implementation role; read-only; ran no cargo by host-lead instruction)",
+    "verdict_file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/validator/verdict.json",
+    "verdict_sha256": "3d484cb30d766821fc36fc267e8b34dfce7def99f215019becd5344296b56a9a",
+    "per_ac": {
+      "AC1": "NOT_PROVEN",
+      "AC2": "FAIL"
+    },
+    "held_up": [
+      "compile log hash/exit 0/0 errors confirmed; exact contract command",
+      "no unapproved weakening of permission, fence, identity, consent, durability or ledger checks in 7078822e..b5b03d61; several strengthened",
+      "the 5 blocked_with_diagnosis cases fail on positive controls or setup and fail closed; they do not make AC1 false but keep PT021 and combined acceptance blocked; attempt budget exceeded (disclosed)",
+      "301 source paths: 102 identical, 185 changed, 14 missing with recorded gap dispositions; none orphaned"
+    ],
+    "blocking": {
+      "B1": "24 WP-1 packet.json rows wrongly disposed EXPLICIT_NON_CONSUMPTION_PHASE08: MT-172 binds that record (source_acceptance_records/23), Phase-01 marks it CONSUMPTION_BOUND; host-lead Phase08 decision for these rows is withdrawn pending per-row re-disposition. Other 129 dispositions consistent.",
+      "B2": "consuming WP012 owner and independent verdict actor UNBOUND for all 25 consumed records; record 23 has no owning proof command; AC9 owner conflict (MT-172 triage / MT-224 exact path / batch-06 'no MT owner')",
+      "B3": "UserManual evidence incomplete: no no-context/inspection test, HBR-INT-009 posture not re-recorded for 2.0.38/2.0.39, 89283d08 and 9bba86ac changed manual source without bump, manual API and behaviour-coverage tests not run on final head",
+      "B4": "no final-head path/blob reconciliation (only f16cfdcb, semantic closure not established; artifact not found UNVERIFIED); PT001 protection preservation open",
+      "B5": "6c5c4c96 reduced HBR-PRIV-005 foreign-context negatives in the all-lane-kinds launch test from five dimensions to one, unrecorded; five-field navigation test's owner positive control fails at final head, so its denials are not shown non-vacuous",
+      "B6": "24 changed files outside scope.allowed_paths; operator grant covers batch-04/05 lists only; 13+ unrecorded (Cargo.lock, Cargo.toml, bin/cli-bridge-tree-fixture.rs, bundles/exporter.rs, storage/artifacts.rs, cloud_model_lane_schema.surql, loom_store.rs, workspaces.rs, schema_revision166_first_pin_tests.rs, ac9_policy_surreal_tests.rs, test_harness/ac9_role_authority.rs, 3 schema_pre_*_hunks.json fixtures, mt172_security_negative_tests.rs); needs full list and operator end-of-task waiver (GLOBAL-SCOPE-005)",
+      "B7": "compile run by host lead (implementer side); needs an independent run (warm r07/t) or operator ruling"
+    },
+    "non_blocking": [
+      "CRDT own-ledger read has no workspace-access recheck (revoked member can read own same-session rows)",
+      "SR2-01 pair early return skips run coordination fence for paired context_artifact writes; host lead extended to reads",
+      "schema emission-check relaxation narrow with negatives; upgrade intermediate state atomicity UNVERIFIED",
+      "logon-SID ACE revocation skips targets with no identity (possible ACE leak, UNVERIFIED)",
+      "PT refresh wording '_TESTS_PASS_CODER_RUN' is path-heuristic, not acceptance",
+      "stray 0-byte D:/tmp_b7probe.py awaits operator deletion",
+      "operator mandate cited for Phase08 decisions without verbatim quote"
+    ],
+    "host_lead_check": "verdict.json re-hashed: match; B6 file list read from verdict.json",
+    "next": "operator decision: remediate B1-B7 (governance records B1/B2/B4/B6, manual evidence B3, privacy test restoration B5 via coder, independent compile B7) and grant or refuse the B6 waiver"
   }
 }
