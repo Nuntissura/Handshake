@@ -6416,8 +6416,9 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  `model_lane_crdt` receipts read for navigation or a proposal, when the receipt's own \
                  stored five-ID tuple equals the caller's (its workspace is the operation's workspace). \
                  A foreign account, the same account's other session, another access space, another \
-                 workspace or another purpose sees no row. A role-evidence row read back during its \
-                 own creation must also lie in the creation's workspace.",
+                 workspace or another purpose sees no row. Under a navigation read such an own-tuple \
+                 receipt exposes its payload hash but never its payload. A role-evidence row read back \
+                 during its own creation must also lie in the creation's workspace.",
             ),
             section(
                 "recovery",
