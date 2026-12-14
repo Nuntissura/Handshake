@@ -33179,5 +33179,18 @@
     "unverified": [
       "item 2 on a live WSL/KVM host (proved via cfg(test) seams)"
     ]
+  },
+  "r172_operator_scope_waiver_batch11_20261214": {
+    "record_type": "operator_scope_waiver",
+    "recorded_at": "2026-12-14",
+    "rule": "GLOBAL-SCOPE-005 end-of-task waiver",
+    "question": "Approve the waiver for the 2 loop-control test files outside MT-172's allowed paths?",
+    "operator_reply_verbatim": "Approved",
+    "waived_files": [
+      "src/backend/handshake_core/tests/mt_loop_control_tests.rs",
+      "src/backend/handshake_core/tests/mt_executor_integration_tests.rs"
+    ],
+    "why": "batch-11 item 4 (commit 5cf7b645) ported the WP-1 scoped, verified MT loop checkpoint tests for process_ledger/mt_loop_control.rs (MT-172 owned)",
+    "ref": "r172_remediation_batch11_20261214#/out_of_allowed_paths/needs_operator_waiver"
   }
 }
