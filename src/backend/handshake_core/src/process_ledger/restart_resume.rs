@@ -1016,6 +1016,14 @@ impl SurrealRestartResumeRunner {
     /// statement: the resume applies atomically, a replayed resume that finds
     /// both claims present is a no-op, and any schema rejection rolls back the
     /// statement including its claims.
+    ///
+    /// The queue row must still be in a resumable state inside the exact
+    /// five-field scope. Otherwise the statement THROWs
+    /// `RESTART_RESUME_QUEUE_SCOPE_OR_STATE_MISMATCH` before any claim or
+    /// checkpoint is written, so a row another path already FAILED (or moved
+    /// out of scope) is never rescheduled (WP-1 98efa4d0
+    /// process_ledger/restart_resume.rs:232-295). The new checkpoint is read
+    /// back in scope before the statement commits.
     async fn resume_candidate(
         &self,
         candidate: &ResumeCandidate,
@@ -1061,6 +1069,19 @@ impl SurrealRestartResumeRunner {
                              LET $checkpoint_claim = type::record('kernel_idempotency_ledger', $checkpoint_claim_id); \
                              IF record::exists($queue_claim) \
                                 AND record::exists($checkpoint_claim) { RETURN false; }; \
+                                 LET $resumed_queue = (UPDATE kernel_session_queue SET \
+                                     state = 'RETRY_SCHEDULED', claimed_by = NONE, \
+                                     lease_expires_at = NONE, available_at = time::now(), \
+                                     updated_at = time::now() \
+                                 WHERE session_run_id = $session_run_id AND state IN $states AND owner_account_id = $owner_account_id \
+ AND actor_principal_id = $actor_principal_id \
+ AND authenticated_session_id = $authenticated_session_id \
+ AND access_space_id = $access_space_id \
+ AND workspace_id = $workspace_id \
+ RETURN AFTER); \
+                                 IF array::len($resumed_queue) != 1 { \
+                                     THROW 'RESTART_RESUME_QUEUE_SCOPE_OR_STATE_MISMATCH'; \
+                                 }; \
                                  IF !record::exists($queue_claim) { \
                                      CREATE $queue_claim CONTENT { \
                                          session_id: $session_id, \
@@ -1077,24 +1098,6 @@ impl SurrealRestartResumeRunner {
                                          applied_at_utc: time::now() \
                                      }; \
                                  }; \
-                                 UPDATE kernel_session_queue SET \
-                                     state = 'FAILED', updated_at = time::now() \
-                                 WHERE session_run_id = $session_run_id AND state IN $states AND owner_account_id = $owner_account_id \
- AND actor_principal_id = $actor_principal_id \
- AND authenticated_session_id = $authenticated_session_id \
- AND access_space_id = $access_space_id \
- AND workspace_id = $workspace_id \
-; \
-                                 UPDATE kernel_session_queue SET \
-                                     state = 'RETRY_SCHEDULED', claimed_by = NONE, \
-                                     lease_expires_at = NONE, available_at = time::now(), \
-                                     updated_at = time::now() \
-                                 WHERE session_run_id = $session_run_id AND state = 'FAILED' AND owner_account_id = $owner_account_id \
- AND actor_principal_id = $actor_principal_id \
- AND authenticated_session_id = $authenticated_session_id \
- AND access_space_id = $access_space_id \
- AND workspace_id = $workspace_id \
-; \
                                  CREATE type::record('kernel_session_checkpoint', $new_checkpoint_id) CONTENT { \
                                      checkpoint_id: $new_checkpoint_uuid, \
                                      owner_account_id: $owner_account_id, \
@@ -1112,6 +1115,18 @@ impl SurrealRestartResumeRunner {
                                      created_by_process: $created_by_process, \
                                      schema_version: $schema_version \
                                  } RETURN NONE; \
+                                 LET $verified_checkpoint = (SELECT VALUE id \
+                                     FROM type::record('kernel_session_checkpoint', $new_checkpoint_id) \
+                                     WHERE checkpoint_id = $new_checkpoint_uuid AND session_id = $session_id \
+                                     AND last_event_ledger_seq = $event_seq AND state_kind = 'post_failure' \
+                                     AND owner_account_id = $owner_account_id \
+                                     AND actor_principal_id = $actor_principal_id \
+                                     AND authenticated_session_id = $authenticated_session_id \
+                                     AND access_space_id = $access_space_id \
+                                     AND workspace_id = $workspace_id); \
+                                 IF array::len($verified_checkpoint) != 1 { \
+                                     THROW 'RESTART_RESUME_CHECKPOINT_VERIFICATION_MISMATCH'; \
+                                 }; \
                              RETURN true; \
                              };",
                             bindings,
@@ -2524,6 +2539,139 @@ mod tests {
             .shutdown()
             .await
             .expect("close reopened post-cleanup store");
+    }
+
+    #[derive(SurrealValue)]
+    struct QueueMutationBindings {
+        session_run_id: String,
+        value: String,
+    }
+
+    async fn mutate_queue_row(storage: &SurrealStorage, statement: &'static str, session_run_id: &str, value: &str) {
+        let bindings = QueueMutationBindings {
+            session_run_id: session_run_id.to_owned(),
+            value: value.to_owned(),
+        };
+        storage
+            .with_data_operation(move |database| {
+                Box::pin(async move { database.execute_returning(statement, bindings).await })
+            })
+            .await
+            .expect("mutate fixture queue row");
+    }
+
+    /// (queue state, post-failure checkpoint count, idempotency-claim count) for one session.
+    async fn resume_effects(storage: &SurrealStorage, session_id: Uuid, session_run_id: &str) -> (String, usize, usize) {
+        let session_run_id = session_run_id.to_owned();
+        storage
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    let states: Vec<String> = database
+                        .query_values(
+                            "SELECT VALUE state FROM kernel_session_queue WHERE session_run_id = $session_run_id;",
+                            RetryBindings { session_run_id },
+                        )
+                        .await?;
+                    let checkpoints: Vec<surrealdb::types::Value> = database
+                        .query_values(
+                            "SELECT VALUE id FROM kernel_session_checkpoint WHERE session_id = $session_id AND state_kind = 'post_failure';",
+                            TestSessionBindings { session_id },
+                        )
+                        .await?;
+                    let claims: Vec<surrealdb::types::Value> = database
+                        .query_values(
+                            "SELECT VALUE id FROM kernel_idempotency_ledger WHERE session_id = $session_id;",
+                            TestSessionBindings { session_id },
+                        )
+                        .await?;
+                    Ok((states.into_iter().next().unwrap_or_default(), checkpoints.len(), claims.len()))
+                })
+            })
+            .await
+            .expect("read restart-resume effects")
+    }
+
+    /// MT-172 batch-11 item 3: resume_candidate refuses, in its own statement and without
+    /// writing claims or checkpoints, a queue row that another path FAILED or that moved out
+    /// of the exact five-field scope; a FAILED row is never moved to RETRY_SCHEDULED.
+    #[tokio::test]
+    async fn mt172_resume_candidate_refuses_failed_or_out_of_scope_queue_row_without_writes() {
+        for (case, statement, value) in [
+            (
+                "failed-row",
+                "UPDATE kernel_session_queue SET state = $value WHERE session_run_id = $session_run_id;",
+                "FAILED",
+            ),
+            (
+                "foreign-workspace",
+                "UPDATE kernel_session_queue SET workspace_id = $value WHERE session_run_id = $session_run_id;",
+                "mt172-foreign-workspace",
+            ),
+        ] {
+            let directory = tempfile::tempdir().expect("temporary restart-resume root");
+            let storage = open(&directory.path().join("store")).await;
+            let session_id = Uuid::now_v7();
+            let session_run_id = format!("SR-{session_id}");
+            seed_initial_crash(&storage, session_id, Uuid::now_v7(), Uuid::now_v7()).await;
+            let runner = test_runner(storage.clone(), Arc::new(RecordingStartupKill::default()));
+            let candidate = runner
+                .load_candidates()
+                .await
+                .expect("load crash candidate")
+                .pop()
+                .expect("crash candidate exists");
+            let checkpoint = candidate.checkpoint.clone().expect("candidate checkpoint");
+            mutate_queue_row(&storage, statement, &session_run_id, value).await;
+            let (state_before, _, _) = resume_effects(&storage, session_id, &session_run_id).await;
+
+            let error = runner
+                .resume_candidate(
+                    &candidate,
+                    &checkpoint,
+                    &checkpoint.compact_state,
+                    checkpoint.last_event_ledger_seq,
+                )
+                .await
+                .expect_err("out-of-state or out-of-scope queue row must be refused");
+            assert!(
+                error.to_string().contains("RESTART_RESUME_QUEUE_SCOPE_OR_STATE_MISMATCH"),
+                "{case}: unexpected refusal: {error}"
+            );
+            let (state_after, post_failure_checkpoints, claims) =
+                resume_effects(&storage, session_id, &session_run_id).await;
+            assert_eq!(state_after, state_before, "{case}: queue row must not change");
+            assert_ne!(state_after, "RETRY_SCHEDULED", "{case}: row must not be rescheduled");
+            assert_eq!(post_failure_checkpoints, 0, "{case}: no checkpoint may be written");
+            assert_eq!(claims, 0, "{case}: no idempotency claim may be written");
+            drop(runner);
+            storage.shutdown().await.expect("close refusal store");
+        }
+
+        // Positive control on the same statement: the unchanged scoped RUNNING row resumes.
+        let directory = tempfile::tempdir().expect("temporary restart-resume root");
+        let storage = open(&directory.path().join("store")).await;
+        let session_id = Uuid::now_v7();
+        let session_run_id = format!("SR-{session_id}");
+        seed_initial_crash(&storage, session_id, Uuid::now_v7(), Uuid::now_v7()).await;
+        let runner = test_runner(storage.clone(), Arc::new(RecordingStartupKill::default()));
+        let candidate = runner
+            .load_candidates()
+            .await
+            .expect("load crash candidate")
+            .pop()
+            .expect("crash candidate exists");
+        let checkpoint = candidate.checkpoint.clone().expect("candidate checkpoint");
+        assert!(runner
+            .resume_candidate(&candidate, &checkpoint, &checkpoint.compact_state, checkpoint.last_event_ledger_seq)
+            .await
+            .expect("scoped resumable row resumes"));
+        let (state, post_failure_checkpoints, claims) =
+            resume_effects(&storage, session_id, &session_run_id).await;
+        assert_eq!(state, "RETRY_SCHEDULED");
+        assert_eq!(post_failure_checkpoints, 1);
+        assert_eq!(claims, 2);
+        drop(runner);
+        storage.shutdown().await.expect("close positive-control store");
     }
 
     #[tokio::test]
