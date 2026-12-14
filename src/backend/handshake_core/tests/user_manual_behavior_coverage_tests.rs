@@ -78,11 +78,12 @@ fn canonical_manual_rows() -> (Vec<UserManualPage>, Vec<UserManualToolEntry>) {
 /// (model_lane_launch_surreal_tests.rs authenticated_launch_harness): a real Owner session on the
 /// live binding, a workspace from the canonical producer, the store bound to the storage's own
 /// lifecycle registry, and genuinely authorized Workspace Create (fs.write) / Read (fs.read)
-/// operations. Writes run under Create, evidence reads under Read.
+/// operations. Writes run under Create; the evidence gate reads through the exact-scope
+/// store as before (a record-user Read scope without a ModelLane operation purpose is rejected
+/// by fn::wp012_model_lane_operation_matrix, and the gate's reader sets none).
 struct EvidenceContext {
     store: ModelLaneStore,
     create: AuthenticatedModelLaneTestOperation,
-    read: AuthenticatedModelLaneTestOperation,
 }
 
 impl EvidenceContext {
@@ -105,10 +106,7 @@ impl EvidenceContext {
         run_id: &str,
         rows: &[BehaviorCoverageRow],
     ) -> Result<Vec<ModelLaneDiagnosticTierPosture>, Vec<BehaviorCoverageError>> {
-        self.read
-            .run(async { Ok(verify_model_lane_behavior_evidence(&self.store, run_id, rows).await) })
-            .await
-            .expect("authorized Workspace Read for the run-level evidence gate")
+        verify_model_lane_behavior_evidence(&self.store, run_id, rows).await
     }
 }
 
@@ -200,22 +198,11 @@ async fn evidence_context(
     let create = AuthenticatedModelLaneTestOperation::authorize(
         storage.clone(),
         evidence_workspace_authorization(owner, &workspace_id, ResourceAction::Create, "fs.write"),
-        exact.clone(),
-    )
-    .await
-    .expect("authorize canonical workspace Create");
-    let read = AuthenticatedModelLaneTestOperation::authorize(
-        storage.clone(),
-        evidence_workspace_authorization(owner, &workspace_id, ResourceAction::Read, "fs.read"),
         exact,
     )
     .await
-    .expect("authorize canonical workspace Read");
-    EvidenceContext {
-        store,
-        create,
-        read,
-    }
+    .expect("authorize canonical workspace Create");
+    EvidenceContext { store, create }
 }
 
 async fn embedded_model_lane_store() -> (
