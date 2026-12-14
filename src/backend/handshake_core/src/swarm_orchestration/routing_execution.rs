@@ -1777,6 +1777,19 @@ fn deterministic_debate_adjudication(
     }))
 }
 
+/// Test seam (MT-172 batch-12, host-lead decision): runs the production ParallelDebate
+/// `debate-join` adjudication over a canonical stage-input envelope. Delegates to the same
+/// private function `record_generated_output_source` uses; adds no behaviour and no
+/// production path.
+#[cfg(any(test, feature = "test-utils"))]
+#[doc(hidden)]
+pub fn test_parallel_debate_adjudication(
+    envelope: &str,
+    predecessor_refs: &[String],
+) -> Result<Value, String> {
+    deterministic_debate_adjudication(envelope, predecessor_refs)
+}
+
 fn initial_execution(
     execution_id: &str,
     canonical_graph: Value,

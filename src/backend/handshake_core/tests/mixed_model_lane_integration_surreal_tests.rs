@@ -845,3 +845,401 @@ async fn row7_mixed_cloud_local_run_persists_both_lanes_with_cloud_only_authorit
     drop(read);
     harness.close().await;
 }
+
+// ---------------------------------------------------------------------------
+// MT-172 batch-12 item 1: WP-1 packet row 7 "disagreement" case on SurrealDB.
+// A ParallelDebate run with a local and a consented cloud lane whose routing
+// outputs disagree. Each lane output is persisted as the canonical routing-output
+// pair (Proposal message + payload artifact binding); the debate-join envelope is
+// built from those persisted outputs exactly as the routing executor builds its
+// stage input (routing_execution.rs stage input `predecessor_outputs`), adjudicated
+// by the production `deterministic_debate_adjudication` through its test-utils seam
+// (routing_execution.rs test_parallel_debate_adjudication), and the adjudication is
+// recorded as the join's routing-output artifact binding (CoordinatorJoin records
+// no message). Writes run under Workspace Create, replay under Workspace Read.
+// ---------------------------------------------------------------------------
+
+const ROW7_DEBATE_EXECUTION: &str = "exec-row7-debate";
+
+fn row7_canonical_sha256(value: &serde_json::Value) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(
+        handshake_storage_support::canonical_json::canonical_json_bytes(value),
+    ))
+}
+
+fn row7_routing_output_payload(
+    run_id: &str,
+    stage_id: &str,
+    input_refs: Vec<String>,
+    typed_output: serde_json::Value,
+) -> serde_json::Value {
+    json!({
+        "schema_id": "hsk.model_lane_routing_output@1",
+        "artifact_version": "1",
+        "execution_id": ROW7_DEBATE_EXECUTION,
+        "run_id": run_id,
+        "trace_id": format!("trace-{run_id}"),
+        "locus_ref": format!("locus://wp1/row7/{run_id}"),
+        "stage_id": stage_id,
+        "input_refs": input_refs,
+        "typed_output": typed_output,
+    })
+}
+
+fn row7_output_ref(stage_id: &str, sha: &str) -> String {
+    format!("artifact://model-lane-routing/{ROW7_DEBATE_EXECUTION}/{stage_id}/1/{sha}")
+}
+
+fn row7_output_binding(
+    run_id: &str,
+    stage_id: &str,
+    payload: &serde_json::Value,
+) -> handshake_core::swarm_orchestration::model_lane::NewModelLaneContextBundleArtifactBinding {
+    let sha = row7_canonical_sha256(payload);
+    let output_ref = row7_output_ref(stage_id, &sha);
+    handshake_core::swarm_orchestration::model_lane::NewModelLaneContextBundleArtifactBinding {
+        artifact_binding_id: format!("routing-output-binding:{ROW7_DEBATE_EXECUTION}:{stage_id}:1"),
+        run_id: run_id.into(),
+        trace_id: format!("trace-{run_id}"),
+        artifact_ref: output_ref.clone(),
+        artifact_sha256: sha.clone(),
+        content_hash: sha,
+        artifact_kind: "model_lane_routing_output".into(),
+        artifact_manifest_ref: format!(
+            "manifest://model-lane-routing/{ROW7_DEBATE_EXECUTION}/{stage_id}/1"
+        ),
+        artifact_payload_ref: output_ref,
+        payload_json: payload.clone(),
+        event_ledger_stream_id: format!("mlane-stream-{run_id}"),
+        work_packet_id: cloud_support::WP_ID.into(),
+        micro_task_id: cloud_support::MT_ID.into(),
+        task_board_id: ROW7_TASK_BOARD.into(),
+        owner_session: ROW7_OWNER.into(),
+        idempotency_key: format!("routing-output-binding:{ROW7_DEBATE_EXECUTION}:{stage_id}:1"),
+        created_at_utc: "2026-08-30T12:02:00Z".into(),
+        diagnostic_payload: json!({
+            "execution_id": ROW7_DEBATE_EXECUTION,
+            "stage_id": stage_id,
+            "attempt": 1,
+        }),
+    }
+}
+
+/// The advisory Proposal message a debate lane emits for its routing output
+/// (field shape of routing_execution.rs record_generated_output_source).
+fn row7_lane_output_message(
+    run_id: &str,
+    lane: &NewModelLane,
+    stage_id: &str,
+    binding: &handshake_core::swarm_orchestration::model_lane::NewModelLaneContextBundleArtifactBinding,
+) -> handshake_core::swarm_orchestration::model_lane::NewModelLaneMessage {
+    use handshake_core::swarm_orchestration::model_lane::{
+        ModelLaneAuthority, ModelLaneMessageKind, ModelLaneRoutingMetadata, ModelLaneTarget,
+        NewModelLaneMessage,
+    };
+    let coordinator_session_id = format!("coordinator-session-{run_id}");
+    NewModelLaneMessage {
+        message_id: format!("routing-output:{ROW7_DEBATE_EXECUTION}:{stage_id}:1"),
+        run_id: run_id.into(),
+        trace_id: format!("trace-{run_id}"),
+        message_span_id: format!("routing-output-span:{ROW7_DEBATE_EXECUTION}:{stage_id}:1"),
+        parent_span_id: Some(format!("span-{run_id}")),
+        linked_span_contexts: vec![lane.lane_span_id.clone()],
+        from_lane_id: lane.lane_id.clone(),
+        to_lane: ModelLaneTarget::Coordinator,
+        routing: Some(ModelLaneRoutingMetadata {
+            target_role: "coordinator".into(),
+            target_session: coordinator_session_id.clone(),
+            correlation_id: format!("routing:{ROW7_DEBATE_EXECUTION}:{stage_id}"),
+            requires_ack: false,
+            ack_for: None,
+        }),
+        kind: ModelLaneMessageKind::Proposal,
+        payload_ref: binding.artifact_ref.clone(),
+        payload_sha256: binding.artifact_sha256.clone(),
+        event_ledger_stream_id: lane.event_ledger_stream_id.clone(),
+        summary: format!("canonical routing output for {stage_id}"),
+        authority: ModelLaneAuthority::Advisory,
+        promotion_decision_id: None,
+        promotion_gate_ref: None,
+        promotion_receipt_ref: None,
+        validator_verdict_ref: None,
+        operator_decision_ref: None,
+        promoted_artifact_ref: None,
+        promoted_artifact_sha256: None,
+        promoted_artifact_version: None,
+        tool_gate_decision_refs: Vec::new(),
+        coordinator_session_id: coordinator_session_id.clone(),
+        work_packet_id: Some(cloud_support::WP_ID.into()),
+        micro_task_id: Some(cloud_support::MT_ID.into()),
+        task_board_id: Some(ROW7_TASK_BOARD.into()),
+        owner_session: ROW7_OWNER.into(),
+        locus_binding: Some(ModelLaneLocusBinding {
+            work_packet_id: cloud_support::WP_ID.into(),
+            micro_task_id: cloud_support::MT_ID.into(),
+            task_board_id: Some(ROW7_TASK_BOARD.into()),
+            coordinator_session_id,
+            session_id: lane.session_id.clone(),
+            model_session_id: lane.model_session_id.clone(),
+            owner_session: ROW7_OWNER.into(),
+            locus_binding_ref: format!("locus://wp1/row7/{run_id}"),
+        }),
+        idempotency_key: format!("routing-output:{ROW7_DEBATE_EXECUTION}:{stage_id}:1"),
+        replay_order_key: format!("routing/{ROW7_DEBATE_EXECUTION}/{stage_id}/output/0001"),
+        replay_after_event_ledger_seq: None,
+        proposal_ref: None,
+        crdt_update_ref: None,
+        crdt_base_snapshot_ref: None,
+        crdt_state_vector: None,
+        crdt_proposal_ref: None,
+        crdt_stale_base_ref: None,
+        failstate_code: None,
+        reason_ref: None,
+        recovery_hint_ref: None,
+        created_at_utc: "2026-08-30T12:02:00Z".into(),
+        diagnostic_payload: binding.payload_json.clone(),
+    }
+}
+
+/// The debate-join stage input envelope (routing_execution.rs stage input:
+/// `predecessor_outputs` carry each predecessor's output_ref, sha and artifact payload).
+fn row7_debate_join_envelope(run_id: &str, predecessors: &[(&str, &serde_json::Value)]) -> String {
+    let outputs: Vec<serde_json::Value> = predecessors
+        .iter()
+        .map(|(stage_id, payload)| {
+            let sha = row7_canonical_sha256(payload);
+            json!({
+                "stage_id": stage_id,
+                "output_ref": row7_output_ref(stage_id, &sha),
+                "output_sha256": sha,
+                "payload": payload,
+            })
+        })
+        .collect();
+    json!({
+        "schema_id": "hsk.model_lane_routing_stage_input@1",
+        "execution_id": ROW7_DEBATE_EXECUTION,
+        "run_id": run_id,
+        "trace_id": format!("trace-{run_id}"),
+        "stage_id": "debate-join",
+        "predecessor_outputs": outputs,
+    })
+    .to_string()
+}
+
+#[tokio::test]
+async fn row7_parallel_debate_disagreement_is_adjudicated_and_recorded() {
+    use handshake_core::swarm_orchestration::model_lane::{ModelLaneError, ModelLaneRoutingPolicy};
+    use handshake_core::swarm_orchestration::routing_execution::test_parallel_debate_adjudication;
+
+    let harness = cloud_support::Harness::create("row7-debate").await;
+    let run_id = "run-row7-debate";
+    let local_lane_id = "lane-row7-debate-local";
+    let cloud_lane_id = "lane-row7-debate-cloud";
+    harness
+        .as_create(harness.store.record_run(row7_run(
+            run_id,
+            vec![local_lane_id.into(), cloud_lane_id.into()],
+            ModelLaneRoutingPolicy::ParallelDebate.as_str(),
+        )))
+        .await
+        .expect("record ParallelDebate ModelLaneRun");
+    let local_lane = row7_local_lane(run_id, local_lane_id);
+    harness
+        .as_create(harness.store.record_lane(local_lane.clone()))
+        .await
+        .expect("record the debate-local lane");
+    let (valid_from, valid_until) = cloud_support::valid_window();
+    let plan = harness
+        .as_create(harness.store.record_cloud_projection_plan(cloud_support::projection(
+            run_id,
+            cloud_lane_id,
+            &harness.scope,
+        )))
+        .await
+        .expect("persist the debate-cloud ProjectionPlan");
+    harness
+        .as_create(harness.store.record_cloud_consent_receipt(cloud_support::receipt(
+            run_id,
+            cloud_lane_id,
+            &plan.projection_plan_hash,
+            &harness.scope,
+            &valid_from,
+            &valid_until,
+        )))
+        .await
+        .expect("persist the debate-cloud ConsentReceipt");
+    let cloud_lane = cloud_support::cloud_lane(run_id, cloud_lane_id);
+    harness
+        .as_create(harness.store.record_lane(cloud_lane.clone()))
+        .await
+        .expect("record the consented debate-cloud lane");
+
+    // Disagreeing lane outputs.
+    let local_proposal = "Keep the sidebar collapsed by default.";
+    let cloud_proposal = "Expand the sidebar on first launch.";
+    let local_payload = row7_routing_output_payload(
+        run_id,
+        "debate-local",
+        vec![],
+        json!({"schema_id": "hsk.model_lane_routing_proposal@1", "proposal": local_proposal}),
+    );
+    let cloud_payload = row7_routing_output_payload(
+        run_id,
+        "debate-cloud",
+        vec![],
+        json!({"schema_id": "hsk.model_lane_routing_proposal@1", "proposal": cloud_proposal}),
+    );
+    let mut lane_messages = Vec::new();
+    for (lane, stage_id, payload) in [
+        (&local_lane, "debate-local", &local_payload),
+        (&cloud_lane, "debate-cloud", &cloud_payload),
+    ] {
+        let binding = row7_output_binding(run_id, stage_id, payload);
+        let message = row7_lane_output_message(run_id, lane, stage_id, &binding);
+        let stored = harness
+            .as_create(harness.store.record_message_with_payload_binding(message, binding))
+            .await
+            .unwrap_or_else(|error| panic!("persist {stage_id} routing output pair: {error:?}"));
+        lane_messages.push(stored);
+    }
+    let local_ref = lane_messages[0].payload_ref.clone();
+    let cloud_ref = lane_messages[1].payload_ref.clone();
+    assert_ne!(
+        lane_messages[0].payload_sha256, lane_messages[1].payload_sha256,
+        "the two debate outputs disagree"
+    );
+
+    // Adjudicate through the production debate-join function.
+    let predecessor_refs = vec![local_ref.clone(), cloud_ref.clone()];
+    let envelope = row7_debate_join_envelope(
+        run_id,
+        &[("debate-local", &local_payload), ("debate-cloud", &cloud_payload)],
+    );
+    let adjudication = test_parallel_debate_adjudication(&envelope, &predecessor_refs)
+        .expect("ParallelDebate adjudication over disagreeing outputs");
+    let (expected_ref, expected_output) = {
+        let mut candidates = vec![
+            (
+                row7_canonical_sha256(&serde_json::Value::String(local_proposal.into())),
+                local_ref.clone(),
+                local_proposal,
+            ),
+            (
+                row7_canonical_sha256(&serde_json::Value::String(cloud_proposal.into())),
+                cloud_ref.clone(),
+                cloud_proposal,
+            ),
+        ];
+        candidates.sort();
+        (candidates[0].1.clone(), candidates[0].2)
+    };
+    assert_eq!(
+        adjudication["schema_id"],
+        "hsk.model_lane_parallel_debate_adjudication@1"
+    );
+    assert_eq!(adjudication["decision"], "selected_canonical_candidate");
+    assert_eq!(
+        adjudication["rationale"],
+        "proposals conflict; selected the lowest canonical SHA-256 with artifact-ref tie-break"
+    );
+    assert_eq!(adjudication["selected_output_ref"], expected_ref.as_str());
+    assert_eq!(adjudication["selected_output"], expected_output);
+    assert_eq!(adjudication["predecessor_refs"], json!(predecessor_refs));
+    // Order-independent: the same disagreement presented in the other order selects the same output.
+    let reversed = test_parallel_debate_adjudication(
+        &row7_debate_join_envelope(
+            run_id,
+            &[("debate-cloud", &cloud_payload), ("debate-local", &local_payload)],
+        ),
+        &predecessor_refs,
+    )
+    .expect("reversed-order adjudication");
+    assert_eq!(reversed["decision"], adjudication["decision"]);
+    assert_eq!(reversed["selected_output_ref"], adjudication["selected_output_ref"]);
+    // Control: equivalent outputs are consensus, so the disagreement above is what drove selection.
+    let agreeing_payload = row7_routing_output_payload(
+        run_id,
+        "debate-cloud",
+        vec![],
+        json!({"schema_id": "hsk.model_lane_routing_proposal@1",
+            "proposal": local_proposal.to_uppercase()}),
+    );
+    let consensus = test_parallel_debate_adjudication(
+        &row7_debate_join_envelope(
+            run_id,
+            &[("debate-local", &local_payload), ("debate-cloud", &agreeing_payload)],
+        ),
+        &predecessor_refs,
+    )
+    .expect("consensus adjudication");
+    assert_eq!(consensus["decision"], "consensus");
+
+    // Record the adjudication as the join's routing-output artifact binding.
+    let join_payload = row7_routing_output_payload(
+        run_id,
+        "debate-join",
+        predecessor_refs.clone(),
+        adjudication.clone(),
+    );
+    let join_binding = row7_output_binding(run_id, "debate-join", &join_payload);
+    let recorded = harness
+        .as_create(harness.store.record_context_bundle_artifact_binding(join_binding.clone()))
+        .await
+        .expect("record debate-join adjudication artifact");
+    assert_eq!(recorded.artifact_kind, "model_lane_routing_output");
+    assert_eq!(recorded.artifact_sha256, row7_canonical_sha256(&recorded.payload_json));
+    assert_eq!(recorded.payload_json["typed_output"], adjudication);
+    assert_eq!(recorded.payload_json["input_refs"], json!(predecessor_refs));
+    assert!(!recorded.event_ledger_event_id.is_empty(), "adjudication is EventLedger-linked");
+    // The recorded evidence is immutable: an identical retry rereads the stored row, a
+    // different decision under the same identity is rejected.
+    let reread = harness
+        .as_create(harness.store.record_context_bundle_artifact_binding(join_binding))
+        .await
+        .expect("idempotent reread of the recorded adjudication");
+    assert_eq!(reread, recorded);
+    let mut flipped = adjudication.clone();
+    let other_ref = if expected_ref == local_ref { &cloud_ref } else { &local_ref };
+    flipped["selected_output_ref"] = json!(other_ref);
+    let mut tampered = row7_output_binding(
+        run_id,
+        "debate-join",
+        &row7_routing_output_payload(run_id, "debate-join", predecessor_refs.clone(), flipped),
+    );
+    tampered.artifact_binding_id = recorded.artifact_binding_id.clone();
+    tampered.idempotency_key = recorded.idempotency_key.clone();
+    assert!(
+        matches!(
+            harness
+                .as_create(harness.store.record_context_bundle_artifact_binding(tampered))
+                .await,
+            Err(ModelLaneError::IdempotencyConflict(_))
+        ),
+        "a different adjudication cannot replace the recorded one"
+    );
+
+    // Replay: both disagreeing lane outputs are durable and bind the adjudication inputs.
+    let read = row7_read_operation(&harness).await;
+    let replay = read
+        .run(harness.store.replay_run(run_id))
+        .await
+        .expect("replay ParallelDebate run");
+    assert_eq!(replay.run.routing_policy, "parallel_debate");
+    assert_eq!(replay.lanes.len(), 2);
+    for (input_ref, lane_id, payload) in [
+        (&local_ref, local_lane_id, &local_payload),
+        (&cloud_ref, cloud_lane_id, &cloud_payload),
+    ] {
+        let message = replay
+            .messages
+            .iter()
+            .find(|message| &message.payload_ref == input_ref)
+            .unwrap_or_else(|| panic!("debate input {input_ref} has a durable lane message"));
+        assert_eq!(message.from_lane_id, lane_id);
+        assert_eq!(message.payload_sha256, row7_canonical_sha256(payload));
+    }
+    drop(read);
+    harness.close().await;
+}
