@@ -33192,5 +33192,34 @@
     ],
     "why": "batch-11 item 4 (commit 5cf7b645) ported the WP-1 scoped, verified MT loop checkpoint tests for process_ledger/mt_loop_control.rs (MT-172 owned)",
     "ref": "r172_remediation_batch11_20261214#/out_of_allowed_paths/needs_operator_waiver"
+  },
+  "r172_remediation_batch12_20261214": {
+    "record_type": "remediation_batch12",
+    "recorded_at": "2026-12-14",
+    "product_base": "d1b7c73f68ba20470c88384b82cc8dc496f63a28",
+    "product_head": "54eb7067bfda96cb7aac6c4d1714a291ff56c75b",
+    "commits": {
+      "0228e615": "mt018_* (3) setup on authenticated contexts (6c5c4c96/924c1f2d pattern); producer 200 created:true; CRDT_UPDATE_RECORD_SCHEMA_ID constant; no assertion predicate changed",
+      "54eb7067": "row-7 disagreement: test-utils seam test_parallel_debate_adjudication (delegates to private deterministic_debate_adjudication, no behaviour change) + row7_parallel_debate_disagreement_is_adjudicated_and_recorded"
+    },
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-12/report.json",
+    "report_sha256": "71cc3d26ec224e0a21729e1323d51c562c5a5933cf38efc2478824ae7740eec7",
+    "compile": "exact command exit 0 on 54eb7067 (coder-run)",
+    "host_lead_verification": [
+      "ls-remote 54eb7067, clean",
+      "2 files, both in allowed_paths; 0 assertion lines removed; seam gated cfg(any(test, feature=test-utils)) and doc(hidden)"
+    ],
+    "row7_selectors": {
+      "subagent": "FAIL table model_lane_authority does not exist",
+      "orphan": "PASS",
+      "restart": "FAIL TransactionSettlementPending in setup :81",
+      "missing_payload": "FAIL fixture expects 201, producer returns 200",
+      "cloud_only": "PASS",
+      "consent_block": "PASS",
+      "local_only": "PASS (batch-11)",
+      "mixed": "PASS (batch-11)",
+      "disagreement": "PASS"
+    },
+    "next": "batch-13: run every MT-172-bound B1/B2 owning proof selector on 54eb7067; fix setup/fixture drift only; stop and report product defects"
   }
 }
