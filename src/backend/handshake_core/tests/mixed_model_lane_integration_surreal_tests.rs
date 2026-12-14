@@ -1,6 +1,17 @@
 //! MT-018 mixed ModelLane/CRDT scope, restart, and atomic-denial proof.
 
+mod cloud_model_lane_surreal_support;
 mod surreal_test_store_support;
+
+use cloud_model_lane_surreal_support as cloud_support;
+use handshake_core::storage::surreal::resource_authority::{
+    AuthorizationRequest, ResourceAction, ResourceKind,
+};
+use handshake_core::swarm_orchestration::model_lane::{
+    LaunchAuthority, ModelLaneKind, ModelLaneLocusBinding, ModelLaneProviderKind,
+    ModelLaneRecoveryState, NewModelLane, NewModelLaneRun, RuntimeBinding,
+};
+use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation;
 
 use handshake_core::kernel::crdt::{
     actor_site::{derive_knowledge_site_id, KnowledgeActorIdV1},
@@ -341,4 +352,260 @@ fn exact_scope(label: &str) -> ResourceScope {
             WorkspaceScopeRef::new(format!("workspace-mt018-{label}"))
                 .expect("nonblank exact workspace"),
         )
+}
+
+// ---------------------------------------------------------------------------
+// MT-172 batch-11 item 10: WP-1 packet row 7 validation cases on SurrealDB.
+// Row 7: "Validation covers local-only, cloud-only, mixed cloud/local, subagent,
+// disagreement, consent-block, orphan, restart, and missing-payload cases."
+// These tests add the local-only and mixed cloud/local cases over the
+// authenticated embedded-SurrealDB support harness
+// (tests/cloud_model_lane_surreal_support): a real Owner session, a workspace
+// from the canonical producer, Workspace Create for writes and Workspace Read
+// for replay.
+// ---------------------------------------------------------------------------
+
+const ROW7_OWNER: &str = "KERNEL_BUILDER-MT006";
+const ROW7_TASK_BOARD: &str = "task-board://wp-1";
+
+fn row7_run(run_id: &str, lane_ids: Vec<String>, routing_policy: &str) -> NewModelLaneRun {
+    NewModelLaneRun {
+        engine_profile: None,
+        run_id: run_id.into(),
+        trace_id: format!("trace-{run_id}"),
+        run_span_id: format!("span-{run_id}"),
+        coordinator_session_id: format!("coordinator-session-{run_id}"),
+        routing_policy: routing_policy.into(),
+        context_bundle_id: format!("ctx-{run_id}"),
+        lane_ids,
+        event_ledger_stream_id: format!("mlane-stream-{run_id}"),
+        artifact_namespace: format!("artifact://model-lane/{run_id}"),
+        projection_plan_ref: None,
+        consent_receipt_ref: None,
+        work_packet_id: Some(cloud_support::WP_ID.into()),
+        micro_task_id: Some(cloud_support::MT_ID.into()),
+        task_board_id: Some(ROW7_TASK_BOARD.into()),
+        owner_session: ROW7_OWNER.into(),
+        idempotency_key: format!("idem-{run_id}"),
+        replay_order_key: "00000001/run".into(),
+        replay_after_event_ledger_seq: None,
+        recovery_state: ModelLaneRecoveryState::Restartable,
+        failstate_code: None,
+        reason_ref: None,
+        recovery_hint_ref: Some("usermanual://model-lane-cloud-projection-consent#recovery".into()),
+        locus_binding: Some(ModelLaneLocusBinding {
+            work_packet_id: cloud_support::WP_ID.into(),
+            micro_task_id: cloud_support::MT_ID.into(),
+            task_board_id: Some(ROW7_TASK_BOARD.into()),
+            coordinator_session_id: format!("coordinator-session-{run_id}"),
+            session_id: format!("session-{run_id}"),
+            model_session_id: format!("model-session-{run_id}"),
+            owner_session: ROW7_OWNER.into(),
+            locus_binding_ref: format!("locus://wp1/row7/{run_id}"),
+        }),
+        memory_pack_ref: format!("memory-pack://fems/{run_id}"),
+        memory_pack_hash: "a1".repeat(32),
+        determinism_mode: "deterministic_replay".into(),
+        budget_summary_ref: "budget://row7".into(),
+        selected_model_id: Some("model://row7/local".into()),
+        candidate_model_ids: vec!["model://row7/local".into()],
+        procedural_review_status: "reviewed_by_kernel_builder".into(),
+        truncation_warning_ref: None,
+        rejection_reason_refs: vec![],
+    }
+}
+
+/// A process-backed local lane: the support harness' cloud lane re-bound to the local
+/// runtime contract (validate_lane_runtime_contract: Local => LocalModel/ModelRuntime/
+/// LocalRuntime) with no ProjectionPlan or ConsentReceipt.
+fn row7_local_lane(run_id: &str, lane_id: &str) -> NewModelLane {
+    let mut lane = cloud_support::cloud_lane(run_id, lane_id);
+    lane.kind = ModelLaneKind::LocalModel;
+    lane.role = "local-candidate-lane".into();
+    lane.backend = "local_runtime".into();
+    lane.model_id = Some("model://row7/local".into());
+    lane.adapter_id = "llama_cpp".into();
+    lane.runtime_binding = RuntimeBinding::Local;
+    lane.launch_authority = LaunchAuthority::ModelRuntime;
+    lane.provider_kind = ModelLaneProviderKind::LocalRuntime;
+    lane.capability_token_ids = vec!["capability://dexterity/local-generate".into()];
+    lane.provider_feature_profile_ref = Some("provider-profile://row7/local".into());
+    lane.projection_plan_ref = None;
+    lane.consent_receipt_ref = None;
+    lane.tool_gate_decision_refs = vec!["toolgate://row7/local-read-context".into()];
+    lane.reclaim_policy_ref = Some("reclaim-policy://row7/local".into());
+    lane.terminal_status_mapping_ref = Some("terminal-status://row7/local".into());
+    lane.last_runtime_status_ref = Some("runtime-status://local-ready".into());
+    lane
+}
+
+async fn row7_read_operation(harness: &cloud_support::Harness) -> AuthenticatedModelLaneTestOperation {
+    use sha2::{Digest, Sha256};
+    let workspace_id = harness
+        .scope
+        .workspace
+        .as_ref()
+        .expect("harness workspace")
+        .as_str()
+        .to_owned();
+    AuthenticatedModelLaneTestOperation::authorize(
+        harness.storage.clone(),
+        AuthorizationRequest {
+            session_token: harness.account.session_token.clone(),
+            channel_binding_hash: Some(hex::encode(Sha256::digest(
+                harness.account.binding_token().as_bytes(),
+            ))),
+            capability_id: "fs.read".into(),
+            resource_kind: ResourceKind::Workspace,
+            external_resource_id: workspace_id,
+            action: ResourceAction::Read,
+        },
+        ExactResourceScopeAttribution::try_from_resource_scope(&harness.scope)
+            .expect("exact harness scope"),
+    )
+    .await
+    .expect("authorize canonical workspace Read")
+}
+
+#[tokio::test]
+async fn row7_local_only_run_persists_and_replays_without_cloud_authority() {
+    let harness = cloud_support::Harness::create("row7-local-only").await;
+    let run_id = "run-row7-local-only";
+    let lane_id = "lane-row7-local-only";
+    harness
+        .as_create(harness.store.record_run(row7_run(run_id, vec![lane_id.into()], "local_only")))
+        .await
+        .expect("record local-only ModelLaneRun");
+    let lane = harness
+        .as_create(harness.store.record_lane(row7_local_lane(run_id, lane_id)))
+        .await
+        .expect("a local lane needs no ProjectionPlan or ConsentReceipt");
+    assert_eq!(lane.kind, ModelLaneKind::LocalModel);
+
+    let read = row7_read_operation(&harness).await;
+    let replay = read
+        .run(harness.store.replay_run(run_id))
+        .await
+        .expect("replay local-only run");
+    assert_eq!(replay.run.run_id, run_id);
+    assert_eq!(replay.run.lane_ids, vec![lane_id.to_string()]);
+    assert_eq!(replay.lanes.len(), 1);
+    let replayed = &replay.lanes[0];
+    assert_eq!(replayed.lane_id, lane_id);
+    assert_eq!(replayed.kind, ModelLaneKind::LocalModel);
+    assert_eq!(replayed.runtime_binding, RuntimeBinding::Local);
+    assert_eq!(replayed.launch_authority, LaunchAuthority::ModelRuntime);
+    assert_eq!(replayed.provider_kind, ModelLaneProviderKind::LocalRuntime);
+    assert!(replayed.projection_plan_ref.is_none());
+    assert!(replayed.consent_receipt_ref.is_none());
+    assert!(replay
+        .lanes
+        .iter()
+        .all(|lane| lane.runtime_binding != RuntimeBinding::Cloud));
+    let cloud_authority = harness
+        .store
+        .replay_cloud_consent_authority(run_id)
+        .await
+        .expect("replay cloud authority of the local-only run");
+    assert!(cloud_authority.projection_plans.is_empty());
+    assert!(cloud_authority.consent_receipts.is_empty());
+    drop(read);
+    harness.close().await;
+}
+
+#[tokio::test]
+async fn row7_mixed_cloud_local_run_persists_both_lanes_with_cloud_only_authority() {
+    let harness = cloud_support::Harness::create("row7-mixed").await;
+    let run_id = "run-row7-mixed";
+    let local_lane_id = "lane-row7-mixed-local";
+    let cloud_lane_id = "lane-row7-mixed-cloud";
+    harness
+        .as_create(harness.store.record_run(row7_run(
+            run_id,
+            vec![local_lane_id.into(), cloud_lane_id.into()],
+            "mixed_local_cloud",
+        )))
+        .await
+        .expect("record mixed cloud/local ModelLaneRun");
+    harness
+        .as_create(harness.store.record_lane(row7_local_lane(run_id, local_lane_id)))
+        .await
+        .expect("record the local lane of the mixed run");
+
+    // The cloud lane of the same run is admitted with its own ProjectionPlan and ConsentReceipt.
+    let (valid_from, valid_until) = cloud_support::valid_window();
+    let plan = harness
+        .as_create(harness.store.record_cloud_projection_plan(cloud_support::projection(
+            run_id,
+            cloud_lane_id,
+            &harness.scope,
+        )))
+        .await
+        .expect("persist the cloud lane ProjectionPlan");
+    harness
+        .as_create(harness.store.record_cloud_consent_receipt(cloud_support::receipt(
+            run_id,
+            cloud_lane_id,
+            &plan.projection_plan_hash,
+            &harness.scope,
+            &valid_from,
+            &valid_until,
+        )))
+        .await
+        .expect("persist the cloud lane ConsentReceipt");
+    harness
+        .as_create(
+            harness
+                .store
+                .record_lane(cloud_support::cloud_lane(run_id, cloud_lane_id)),
+        )
+        .await
+        .expect("record the consented cloud lane of the mixed run");
+
+    let read = row7_read_operation(&harness).await;
+    let replay = read
+        .run(harness.store.replay_run(run_id))
+        .await
+        .expect("replay mixed cloud/local run");
+    assert_eq!(
+        replay.run.lane_ids,
+        vec![local_lane_id.to_string(), cloud_lane_id.to_string()]
+    );
+    assert_eq!(replay.lanes.len(), 2, "both lanes replay under one run");
+    let local = replay
+        .lanes
+        .iter()
+        .find(|lane| lane.lane_id == local_lane_id)
+        .expect("local lane replays");
+    let cloud = replay
+        .lanes
+        .iter()
+        .find(|lane| lane.lane_id == cloud_lane_id)
+        .expect("cloud lane replays");
+    assert_eq!(local.runtime_binding, RuntimeBinding::Local);
+    assert_eq!(local.kind, ModelLaneKind::LocalModel);
+    assert!(local.projection_plan_ref.is_none());
+    assert!(local.consent_receipt_ref.is_none());
+    assert_eq!(cloud.runtime_binding, RuntimeBinding::Cloud);
+    assert_eq!(cloud.kind, ModelLaneKind::CloudModel);
+    assert_eq!(
+        cloud.projection_plan_ref.as_deref(),
+        Some(plan.projection_plan_id.as_str())
+    );
+    assert!(cloud.consent_receipt_ref.is_some());
+
+    let authority = harness
+        .store
+        .replay_cloud_consent_authority(run_id)
+        .await
+        .expect("replay mixed run cloud authority");
+    assert_eq!(authority.projection_plans.len(), 1);
+    assert_eq!(authority.consent_receipts.len(), 1);
+    assert_eq!(
+        authority.projection_plans[0].lane_id.as_deref(),
+        Some(cloud_lane_id),
+        "cloud authority covers only the cloud lane of the mixed run"
+    );
+    drop(read);
+    harness.close().await;
 }
