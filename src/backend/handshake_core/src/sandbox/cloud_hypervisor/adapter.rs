@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex, OnceLock},
@@ -713,6 +713,20 @@ impl Default for HandleState {
 /// `Clone`/`Debug`. `kill_on_drop(true)` means dropping the [`Child`] also
 /// terminates the CH process, so removing an entry here tears down the VM.
 type PersistentChildren = Arc<tokio::sync::Mutex<HashMap<Uuid, Child>>>;
+type PendingVmRoots = Arc<Mutex<HashSet<String>>>;
+type PendingSnapshotDirs = Arc<Mutex<HashMap<Uuid, HashSet<String>>>>;
+#[cfg(test)]
+type RegistrationRollbackRoots = Arc<Mutex<Vec<String>>>;
+#[cfg(test)]
+type SnapshotRollbackDirs = Arc<Mutex<Vec<String>>>;
+
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SnapshotRollbackResumeOutcome {
+    Success,
+    NonZeroExit,
+    LaunchFailure,
+}
 type PersistentExecLocks = Arc<Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>>;
 type WarmAgentBridgeSlot = Arc<tokio::sync::Mutex<PersistentWarmSerialBridgeSlot>>;
 type WarmAgentBridges = Arc<Mutex<HashMap<Uuid, WarmAgentBridgeSlot>>>;
@@ -741,11 +755,34 @@ pub struct CloudHypervisorAdapter {
     handles: Arc<Mutex<HashMap<Uuid, HandleState>>>,
     /// Live CH child processes for persistent handles. Skipped in `Debug`.
     persistent_children: PersistentChildren,
+    /// Scratch roots being built/booted before their handle becomes live.
+    pending_vm_roots: PendingVmRoots,
+    /// Snapshot directories that have crossed their filesystem side-effect
+    /// boundary but have not yet returned a durable SnapshotRef. Ownership is
+    /// exact per persistent handle so cancellation/kill can reclaim only the
+    /// directories created by that handle's in-flight snapshot operation.
+    pending_snapshot_dirs: PendingSnapshotDirs,
     /// One in-flight serial command per persistent VM handle. Different VMs may
     /// execute independently, but one CH serial socket is a single command stream.
     persistent_exec_locks: PersistentExecLocks,
     /// One persistent host-side warm-agent bridge per VM handle.
     warm_agent_bridges: WarmAgentBridges,
+    #[cfg(test)]
+    registration_rollback_roots: RegistrationRollbackRoots,
+    #[cfg(test)]
+    registration_rollback_uses_host_fs: bool,
+    #[cfg(test)]
+    snapshot_rollback_dirs: SnapshotRollbackDirs,
+    #[cfg(test)]
+    snapshot_rollback_uses_host_fs: bool,
+    #[cfg(test)]
+    snapshot_rollback_resume_outcome: Option<SnapshotRollbackResumeOutcome>,
+    #[cfg(test)]
+    snapshot_rollback_resume_attempts: Arc<Mutex<Vec<SnapshotRollbackResumeOutcome>>>,
+    #[cfg(test)]
+    snapshot_rollback_skip_thread_spawn: bool,
+    #[cfg(test)]
+    snapshot_rollback_skip_runtime_build: bool,
 }
 
 impl std::fmt::Debug for CloudHypervisorAdapter {
@@ -781,6 +818,267 @@ impl Drop for CommittedMemoryReservation {
     }
 }
 
+/// Cancellation rollback for persistent spawn/restore setup (WP-1 98efa4d0
+/// sandbox/cloud_hypervisor/adapter.rs:851-963). This guard is armed before the
+/// first scratch-root operation and disarmed only after both the handle and
+/// retained child are registered. Dropping an in-flight future therefore cannot
+/// strand a live-looking handle or its VM root while waiting for the async child
+/// registry: the drop removes the handle entry, kills and reaps the retained
+/// child, then proves CH process absence for the root and removes it.
+struct PersistentRegistrationRollback {
+    adapter: CloudHypervisorAdapter,
+    handle_id: Uuid,
+    vm_root: String,
+    child: Option<Child>,
+    armed: bool,
+}
+
+impl PersistentRegistrationRollback {
+    fn new(
+        adapter: CloudHypervisorAdapter,
+        handle_id: Uuid,
+        vm_root: String,
+    ) -> Result<Self, SandboxAdapterError> {
+        adapter
+            .pending_vm_roots
+            .lock()
+            .map_err(|error| spawn_failed(format!("pending VM root registry poisoned: {error}")))?
+            .insert(vm_root.clone());
+        Ok(Self {
+            adapter,
+            handle_id,
+            vm_root,
+            child: None,
+            armed: true,
+        })
+    }
+
+    fn retain_child(&mut self, child: Child) {
+        debug_assert!(self.child.is_none());
+        self.child = Some(child);
+    }
+
+    fn take_child(&mut self) -> Option<Child> {
+        self.child.take()
+    }
+
+    fn disarm(&mut self) {
+        if let Ok(mut roots) = self.adapter.pending_vm_roots.lock() {
+            roots.remove(&self.vm_root);
+        }
+        self.armed = false;
+    }
+}
+
+impl Drop for PersistentRegistrationRollback {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+
+        // The committed-memory reservation remains armed until registration
+        // succeeds, so remove the state without releasing its mirrored value;
+        // CommittedMemoryReservation performs the single authoritative release.
+        if let Ok(mut handles) = self.adapter.handles.lock() {
+            handles.remove(&self.handle_id);
+        }
+
+        // Drop cannot await. Move the retained child into a small independent
+        // runtime: explicitly kill and reap it before removing the root. This
+        // preserves teardown ordering even when the original Tokio task was
+        // cancelled exactly at the child-registry mutex await. The root stays in
+        // `pending_vm_roots` until the cleanup has run, so a concurrent orphan
+        // sweep never treats it as foreign while the rollback still owns it.
+        let config = self.adapter.config.clone();
+        let pending_roots = self.adapter.pending_vm_roots.clone();
+        let vm_root = self.vm_root.clone();
+        let child = self.child.take();
+        #[cfg(test)]
+        let completed_roots = self.adapter.registration_rollback_roots.clone();
+        #[cfg(test)]
+        let use_host_fs = self.adapter.registration_rollback_uses_host_fs;
+        let _ = std::thread::Builder::new()
+            .name("hsk-ch-registration-rollback".to_string())
+            .spawn(move || {
+                if let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    let root = vm_root.clone();
+                    let cleaned = runtime.block_on(async move {
+                        if let Some(mut child) = child {
+                            let _ = child.start_kill();
+                            match tokio::time::timeout(Duration::from_secs(5), child.wait()).await {
+                                Ok(Ok(_)) => {}
+                                Ok(Err(_)) | Err(_) => return false,
+                            }
+                        }
+                        #[cfg(test)]
+                        if use_host_fs {
+                            return remove_host_test_root_bounded(&root).await;
+                        }
+                        reclaim_cancelled_vm_root_bounded(&config, &root).await
+                    });
+                    if let Ok(mut roots) = pending_roots.lock() {
+                        roots.remove(&vm_root);
+                    }
+                    #[cfg(test)]
+                    if cleaned {
+                        if let Ok(mut roots) = completed_roots.lock() {
+                            roots.push(vm_root);
+                        }
+                    }
+                    #[cfg(not(test))]
+                    let _ = cleaned;
+                }
+            });
+    }
+}
+
+/// Cancellation/error rollback for one in-flight Cloud Hypervisor snapshot
+/// (WP-1 98efa4d0 sandbox/cloud_hypervisor/adapter.rs:965-1095).
+///
+/// The guard registers the exact snapshot directory before the first async
+/// filesystem command. Once pause may have reached Cloud Hypervisor it also
+/// records that the source may require resume. Dropping the surrounding future
+/// launches bounded cleanup on an independent current-thread runtime, so a
+/// coordinator timeout cannot strand a paused VM or an untracked `snap-*` dir.
+/// When the resume cannot be proven the exact directory ownership is retained,
+/// so a later kill of the same handle drains it.
+struct SnapshotRollback {
+    adapter: CloudHypervisorAdapter,
+    handle_id: Uuid,
+    api_socket: String,
+    snapshot_dir: String,
+    resume_required: bool,
+    armed: bool,
+}
+
+impl SnapshotRollback {
+    fn new(
+        adapter: CloudHypervisorAdapter,
+        handle_id: Uuid,
+        api_socket: String,
+        snapshot_dir: String,
+    ) -> Result<Self, SandboxAdapterError> {
+        adapter
+            .pending_snapshot_dirs
+            .lock()
+            .map_err(|error| {
+                snapshot_failed(format!(
+                    "pending snapshot directory registry poisoned: {error}"
+                ))
+            })?
+            .entry(handle_id)
+            .or_default()
+            .insert(snapshot_dir.clone());
+        Ok(Self {
+            adapter,
+            handle_id,
+            api_socket,
+            snapshot_dir,
+            resume_required: false,
+            armed: true,
+        })
+    }
+
+    /// Mark before issuing `ch-remote pause`: a timeout/error can lose the
+    /// command result after Cloud Hypervisor already accepted the pause.
+    fn mark_resume_required(&mut self) {
+        self.resume_required = true;
+    }
+
+    fn mark_resumed(&mut self) {
+        self.resume_required = false;
+    }
+
+    fn disarm(&mut self) {
+        self.adapter
+            .release_pending_snapshot_ownership(self.handle_id, &self.snapshot_dir);
+        self.armed = false;
+    }
+}
+
+impl Drop for SnapshotRollback {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+
+        let adapter = self.adapter.clone();
+        let config = adapter.config.clone();
+        let handle_id = self.handle_id;
+        let api_socket = self.api_socket.clone();
+        let snapshot_dir = self.snapshot_dir.clone();
+        let resume_required = self.resume_required;
+        #[cfg(test)]
+        let completed_dirs = adapter.snapshot_rollback_dirs.clone();
+        #[cfg(test)]
+        let use_host_fs = adapter.snapshot_rollback_uses_host_fs;
+        #[cfg(test)]
+        let resume_outcome = adapter.snapshot_rollback_resume_outcome;
+        #[cfg(test)]
+        let resume_attempts = adapter.snapshot_rollback_resume_attempts.clone();
+        #[cfg(test)]
+        let skip_thread_spawn = adapter.snapshot_rollback_skip_thread_spawn;
+        #[cfg(test)]
+        let skip_runtime_build = adapter.snapshot_rollback_skip_runtime_build;
+        let cleanup_dir = snapshot_dir.clone();
+
+        // A failed thread spawn cannot run async cleanup. Keep the exact
+        // pending-snapshot ownership and directory intact so a later exact
+        // handle kill can drain it; never pretend the paused boundary was
+        // recovered.
+        #[cfg(test)]
+        if skip_thread_spawn {
+            return;
+        }
+        let _ = std::thread::Builder::new()
+            .name("hsk-ch-snapshot-rollback".to_string())
+            .spawn(move || {
+                #[cfg(test)]
+                if skip_runtime_build {
+                    return;
+                }
+                if let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    let cleaned = runtime.block_on(async move {
+                        if resume_required {
+                            #[cfg(test)]
+                            let resumed = if let Some(outcome) = resume_outcome {
+                                if let Ok(mut attempts) = resume_attempts.lock() {
+                                    attempts.push(outcome);
+                                }
+                                matches!(outcome, SnapshotRollbackResumeOutcome::Success)
+                            } else {
+                                resume_source_vm(&config, &api_socket).await
+                            };
+                            #[cfg(not(test))]
+                            let resumed = resume_source_vm(&config, &api_socket).await;
+                            if !resumed {
+                                return false;
+                            }
+                        }
+                        #[cfg(test)]
+                        if use_host_fs {
+                            return remove_host_test_root_bounded(&cleanup_dir).await;
+                        }
+                        remove_wsl_path(&config, &cleanup_dir).await
+                    });
+                    if cleaned {
+                        adapter.release_pending_snapshot_ownership(handle_id, &snapshot_dir);
+                        #[cfg(test)]
+                        if let Ok(mut dirs) = completed_dirs.lock() {
+                            dirs.push(snapshot_dir);
+                        }
+                    }
+                }
+            });
+    }
+}
+
 impl CloudHypervisorAdapter {
     /// REAL availability probe. Verifies, in order:
     /// 1. `wsl.exe` resolves and the configured distro is registered.
@@ -797,8 +1095,26 @@ impl CloudHypervisorAdapter {
             owner_token: Uuid::now_v7().to_string(),
             handles: Arc::new(Mutex::new(HashMap::new())),
             persistent_children: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            pending_vm_roots: Arc::new(Mutex::new(HashSet::new())),
+            pending_snapshot_dirs: Arc::new(Mutex::new(HashMap::new())),
             persistent_exec_locks: Arc::new(Mutex::new(HashMap::new())),
             warm_agent_bridges: Arc::new(Mutex::new(HashMap::new())),
+            #[cfg(test)]
+            registration_rollback_roots: Arc::new(Mutex::new(Vec::new())),
+            #[cfg(test)]
+            registration_rollback_uses_host_fs: false,
+            #[cfg(test)]
+            snapshot_rollback_dirs: Arc::new(Mutex::new(Vec::new())),
+            #[cfg(test)]
+            snapshot_rollback_uses_host_fs: false,
+            #[cfg(test)]
+            snapshot_rollback_resume_outcome: None,
+            #[cfg(test)]
+            snapshot_rollback_resume_attempts: Arc::new(Mutex::new(Vec::new())),
+            #[cfg(test)]
+            snapshot_rollback_skip_thread_spawn: false,
+            #[cfg(test)]
+            snapshot_rollback_skip_runtime_build: false,
         })
     }
 
@@ -874,9 +1190,19 @@ impl CloudHypervisorAdapter {
                     .filter(|state| !state.killed)
                     .filter_map(|state| state.persistent.as_ref().map(|vm| vm.vm_root.clone()))
                     .filter(|root| !root.is_empty())
-                    .collect()
+                    .collect::<Vec<_>>()
             })
             .unwrap_or_default()
+            .into_iter()
+            // In-flight spawn/restore roots (and roots whose cancellation
+            // rollback is still running) are owned by this adapter as well.
+            .chain(
+                self.pending_vm_roots
+                    .lock()
+                    .map(|roots| roots.iter().cloned().collect::<Vec<_>>())
+                    .unwrap_or_default(),
+            )
+            .collect()
     }
 
     /// Discover persistent/restore/ephemeral-exec VM scratch roots left on disk that this
@@ -950,6 +1276,74 @@ impl CloudHypervisorAdapter {
         if let Some(mib) = released_mib.filter(|mib| *mib > 0) {
             self.release_committed_memory_mib(mib);
         }
+    }
+
+    fn release_pending_snapshot_ownership(&self, handle_id: Uuid, snapshot_dir: &str) {
+        if let Ok(mut pending) = self.pending_snapshot_dirs.lock() {
+            if let Some(dirs) = pending.get_mut(&handle_id) {
+                dirs.remove(snapshot_dir);
+                if dirs.is_empty() {
+                    pending.remove(&handle_id);
+                }
+            }
+        }
+    }
+
+    /// Remove every snapshot directory still owned by an in-flight (cancelled
+    /// or resume-unproven) snapshot of this exact handle (WP-1 98efa4d0
+    /// sandbox/cloud_hypervisor/adapter.rs:1309-1351).
+    async fn drain_pending_snapshot_dirs(
+        &self,
+        handle_id: Uuid,
+    ) -> Result<(), SandboxAdapterError> {
+        let dirs = self
+            .pending_snapshot_dirs
+            .lock()
+            .map_err(|error| {
+                snapshot_failed(format!(
+                    "pending snapshot directory registry poisoned: {error}"
+                ))
+            })?
+            .get(&handle_id)
+            .cloned()
+            .unwrap_or_default();
+        for snapshot_dir in dirs {
+            #[cfg(test)]
+            let removed = if self.snapshot_rollback_uses_host_fs {
+                remove_host_test_root_bounded(&snapshot_dir).await
+            } else {
+                remove_wsl_path(&self.config, &snapshot_dir).await
+            };
+            #[cfg(not(test))]
+            let removed = remove_wsl_path(&self.config, &snapshot_dir).await;
+            if !removed {
+                return Err(snapshot_failed(format!(
+                    "failed to drain in-flight snapshot dir `{snapshot_dir}` for handle {handle_id}"
+                )));
+            }
+            self.release_pending_snapshot_ownership(handle_id, &snapshot_dir);
+        }
+        Ok(())
+    }
+
+    /// Park the retained child and disarm both rollback guards (WP-1 98efa4d0
+    /// sandbox/cloud_hypervisor/adapter.rs:1534-1551).
+    async fn commit_persistent_registration(
+        &self,
+        handle_id: Uuid,
+        memory_reservation: &mut CommittedMemoryReservation,
+        registration_rollback: &mut PersistentRegistrationRollback,
+    ) {
+        let mut children = self.persistent_children.lock().await;
+        let child = registration_rollback
+            .take_child()
+            .expect("persistent registration owns its spawned child before commit");
+        children.insert(handle_id, child);
+        // No await is permitted between child registration and disarming both
+        // rollback guards: task cancellation is observed only at the mutex
+        // await, where the guards are still armed and own the whole rollback.
+        memory_reservation.disarm();
+        registration_rollback.disarm();
     }
 
     /// ATOMIC snapshot-clone gate + reservation. Under a SINGLE acquisition of
@@ -1088,8 +1482,18 @@ impl CloudHypervisorAdapter {
             owner_token: Uuid::now_v7().to_string(),
             handles: Arc::new(Mutex::new(HashMap::new())),
             persistent_children: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            pending_vm_roots: Arc::new(Mutex::new(HashSet::new())),
+            pending_snapshot_dirs: Arc::new(Mutex::new(HashMap::new())),
             persistent_exec_locks: Arc::new(Mutex::new(HashMap::new())),
             warm_agent_bridges: Arc::new(Mutex::new(HashMap::new())),
+            registration_rollback_roots: Arc::new(Mutex::new(Vec::new())),
+            registration_rollback_uses_host_fs: false,
+            snapshot_rollback_dirs: Arc::new(Mutex::new(Vec::new())),
+            snapshot_rollback_uses_host_fs: false,
+            snapshot_rollback_resume_outcome: None,
+            snapshot_rollback_resume_attempts: Arc::new(Mutex::new(Vec::new())),
+            snapshot_rollback_skip_thread_spawn: false,
+            snapshot_rollback_skip_runtime_build: false,
         }
     }
 
@@ -1263,12 +1667,21 @@ impl CloudHypervisorAdapter {
     ) -> Result<ProcessHandle, SandboxAdapterError> {
         let vm_id = Uuid::now_v7().simple().to_string();
         let vm_root = format!("{}/persistent-{vm_id}", self.config.work_dir);
+        let handle = ProcessHandle::new(
+            AdapterId::new(CLOUD_HYPERVISOR_ADAPTER_ID),
+            None,
+            format!("hsk-ch-persistent-{vm_id}"),
+        );
         let api_socket = format!("{vm_root}/ch.sock");
         let agent_socket = format!("{vm_root}/agent.sock");
         let serial_log = format!("{vm_root}/serial.log");
         let idle_cpio = format!("{vm_root}/idle.cpio");
         let memory_mib = memory_mib_from_limits(&resource_limits, self.config.memory_mib);
         let mut memory_reservation = self.reserve_committed_memory_mib(memory_mib)?;
+        // Armed before the first scratch-root operation; dropping this future at
+        // any await below rolls back the handle, child and VM root.
+        let mut registration_rollback =
+            PersistentRegistrationRollback::new(self.clone(), handle.id, vm_root.clone())?;
 
         if let Err(error) = build_idle_initramfs(&self.config, &vm_root, &idle_cpio, &binds).await {
             let _ = remove_wsl_path(&self.config, &vm_root).await;
@@ -1297,6 +1710,7 @@ impl CloudHypervisorAdapter {
                 return Err(error);
             }
         };
+        registration_rollback.retain_child(child);
 
         // Wait for the guest to boot far enough that CH creates the API socket
         // (the readiness signal). The idle `/init` also emits HSK-BOOT-ONCE on
@@ -1315,11 +1729,6 @@ impl CloudHypervisorAdapter {
             return Err(error);
         }
 
-        let handle = ProcessHandle::new(
-            AdapterId::new(CLOUD_HYPERVISOR_ADAPTER_ID),
-            None,
-            format!("hsk-ch-persistent-{vm_id}"),
-        );
         let vm = PersistentVm {
             api_socket,
             agent_socket,
@@ -1343,11 +1752,12 @@ impl CloudHypervisorAdapter {
             .lock()
             .map_err(|error| spawn_failed(format!("handle registry poisoned: {error}")))?
             .insert(handle.id, hstate);
-        self.persistent_children
-            .lock()
-            .await
-            .insert(handle.id, child);
-        memory_reservation.disarm();
+        self.commit_persistent_registration(
+            handle.id,
+            &mut memory_reservation,
+            &mut registration_rollback,
+        )
+        .await;
 
         // Idle auto-kill (Master Spec v02.187 §3.5.7 #6): if an idle timeout was
         // requested, arm a background reaper so a persistent VM whose owner never
@@ -1814,6 +2224,11 @@ impl SandboxAdapter for CloudHypervisorAdapter {
             let _ = remove_wsl_path(&self.config, &vm.vm_root).await;
         }
 
+        // A cancelled snapshot future may have been dropped after creating its
+        // directory but before returning a SnapshotRef. Drain only directories
+        // registered to this exact handle before releasing adapter ownership.
+        self.drain_pending_snapshot_dirs(handle.id).await?;
+
         let committed_memory_to_release = if let Ok(mut map) = self.handles.lock() {
             if let Some(state) = map.get_mut(&handle.id) {
                 let release_mib = (!state.killed)
@@ -1945,6 +2360,12 @@ impl SandboxAdapter for CloudHypervisorAdapter {
             format!("{}/snap-{}", self.config.work_dir, Uuid::now_v7().simple()),
         )
         .with_observe_path(vm.serial_log.clone());
+        let mut snapshot_rollback = SnapshotRollback::new(
+            self.clone(),
+            handle.id,
+            vm.api_socket.clone(),
+            snap_ref.snapshot_dir.clone(),
+        )?;
 
         // CH requires the snapshot destination to exist and be empty.
         let mkdir = run_wsl_sh(
@@ -1967,6 +2388,9 @@ impl SandboxAdapter for CloudHypervisorAdapter {
         }
 
         // 1. Pause the live guest so the captured memory is consistent.
+        // Mark before awaiting the command. A timeout/cancellation can discard
+        // the result after Cloud Hypervisor already accepted the pause.
+        snapshot_rollback.mark_resume_required();
         let pause = run_host_command(
             self.config.wsl_exe(),
             &ch_remote_args(&self.config, &vm.api_socket, &["pause".to_string()]),
@@ -2061,6 +2485,8 @@ impl SandboxAdapter for CloudHypervisorAdapter {
         }
         resume_after_successful_snapshot(&self.config, &vm.api_socket, &snap_ref.snapshot_dir)
             .await?;
+        snapshot_rollback.mark_resumed();
+        snapshot_rollback.disarm();
 
         Ok(snap_ref)
     }
@@ -2170,6 +2596,17 @@ impl SandboxAdapter for CloudHypervisorAdapter {
             self.config.work_dir,
             Uuid::now_v7().simple()
         );
+        let mut registration_rollback = match PersistentRegistrationRollback::new(
+            self.clone(),
+            handle.id,
+            restore_root.clone(),
+        ) {
+            Ok(rollback) => rollback,
+            Err(error) => {
+                self.release_restore_reservation(handle.id);
+                return Err(error);
+            }
+        };
         let restore_serial = format!("{restore_root}/serial.log");
         let restore_agent_socket = format!("{restore_root}/agent.sock");
         let restore_config = format!("{restore_root}/config.json");
@@ -2264,6 +2701,7 @@ impl SandboxAdapter for CloudHypervisorAdapter {
                 return Err(error);
             }
         };
+        registration_rollback.retain_child(child);
 
         // Wait for the restored VM's API socket to appear (proves CH came up).
         // On timeout, clean the whole restore root (mirrors spawn_persistent's
@@ -2320,11 +2758,12 @@ impl SandboxAdapter for CloudHypervisorAdapter {
             .lock()
             .map_err(|error| snapshot_failed(format!("handle registry poisoned: {error}")))?
             .insert(handle.id, state);
-        self.persistent_children
-            .lock()
-            .await
-            .insert(handle.id, child);
-        memory_reservation.disarm();
+        self.commit_persistent_registration(
+            handle.id,
+            &mut memory_reservation,
+            &mut registration_rollback,
+        )
+        .await;
 
         Ok(handle)
     }
@@ -2787,6 +3226,51 @@ async fn remove_wsl_path(config: &CloudHypervisorConfig, path: &str) -> bool {
     .await
     .map(|output| output.exit_code == 0)
     .unwrap_or(false)
+}
+
+/// `ch-remote resume` whose result is reported: a cancellation rollback only
+/// removes the snapshot residue once the paused source VM is proven resumed.
+async fn resume_source_vm(config: &CloudHypervisorConfig, api_socket: &str) -> bool {
+    run_host_command(
+        config.wsl_exe(),
+        &ch_remote_args(config, api_socket, &["resume".to_string()]),
+        None,
+        Some(PROBE_TIMEOUT_MS),
+        Uuid::nil(),
+    )
+    .await
+    .map(|output| output.exit_code == 0)
+    .unwrap_or(false)
+}
+
+/// Bounded reclaim of a cancelled spawn/restore root: prove that no Cloud
+/// Hypervisor process still references the root (the restart cleanup probe),
+/// then remove it (WP-1 98efa4d0 sandbox/cloud_hypervisor/adapter.rs:3577-3594).
+async fn reclaim_cancelled_vm_root_bounded(config: &CloudHypervisorConfig, vm_root: &str) -> bool {
+    let reclaim = run_wsl_sh(config, &restart_vm_cleanup_script(vm_root), PROBE_TIMEOUT_MS).await;
+    if !matches!(&reclaim, Ok(output) if output.exit_code == 0) {
+        return false;
+    }
+    for _ in 0..3 {
+        if remove_wsl_path(config, vm_root).await {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    false
+}
+
+#[cfg(test)]
+async fn remove_host_test_root_bounded(path: &str) -> bool {
+    let path = Path::new(path);
+    for _ in 0..50 {
+        match std::fs::remove_dir_all(path) {
+            Ok(()) => return true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return true,
+            Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+        }
+    }
+    !path.exists()
 }
 
 async fn mark_vm_root_owned(
@@ -4705,6 +5189,513 @@ mod tests {
         WARM_AGENT_PACKAGE_LLAMA_SERVER_MARKERS,
     };
     use super::*;
+
+    // ------------------------------------------------------------------
+    // MT-172 batch-11 item 2: cancellation rollback guards (WP-1 98efa4d0
+    // sandbox/cloud_hypervisor/adapter.rs tests 6190-6600). The drop paths are
+    // driven through the real guards with host-filesystem roots (cfg(test)
+    // seams); no WSL/KVM host is needed.
+    // ------------------------------------------------------------------
+
+    #[cfg(target_os = "windows")]
+    fn host_process_is_alive(pid: u32) -> std::io::Result<bool> {
+        use windows_sys::Win32::{
+            Foundation::{CloseHandle, STILL_ACTIVE},
+            System::Threading::{
+                GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+            },
+        };
+
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            let error = std::io::Error::last_os_error();
+            return if error.raw_os_error() == Some(87) {
+                Ok(false)
+            } else {
+                Err(error)
+            };
+        }
+        let mut exit_code = 0u32;
+        let ok = unsafe { GetExitCodeProcess(process, &mut exit_code) };
+        unsafe {
+            let _ = CloseHandle(process);
+        }
+        if ok == 0 {
+            Err(std::io::Error::last_os_error())
+        } else {
+            Ok(exit_code == STILL_ACTIVE as u32)
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn host_process_is_alive(pid: u32) -> std::io::Result<bool> {
+        match std::fs::metadata(format!("/proc/{pid}")) {
+            Ok(_) => Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn spawn_registration_test_sleeper() -> Child {
+        #[cfg(windows)]
+        let mut command = {
+            let mut command = TokioCommand::new("powershell.exe");
+            command.args([
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Start-Sleep -Seconds 30",
+            ]);
+            command
+        };
+        #[cfg(not(windows))]
+        let mut command = {
+            let mut command = TokioCommand::new("sh");
+            command.args(["-c", "sleep 30"]);
+            command
+        };
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        hide_command_window(&mut command);
+        command.spawn().expect("spawn cancellation-boundary sleeper")
+    }
+
+    fn rollback_test_root(label: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("hsk-{label}-{}", Uuid::now_v7().simple()));
+        std::fs::create_dir_all(&path).expect("create rollback test root");
+        std::fs::write(path.join("partial-state"), b"must be removed")
+            .expect("write rollback test sentinel");
+        path
+    }
+
+    fn rollback_test_handle() -> ProcessHandle {
+        ProcessHandle::new(
+            AdapterId::new(CLOUD_HYPERVISOR_ADAPTER_ID),
+            None,
+            format!("hsk-ch-persistent-{}", Uuid::now_v7().simple()),
+        )
+    }
+
+    #[tokio::test]
+    async fn cancellation_while_child_registry_is_held_rolls_back_registration() {
+        let mut adapter = CloudHypervisorAdapter::new_for_test();
+        let vm_root_path = rollback_test_root("registration-cancel");
+        let vm_root = vm_root_path.to_string_lossy().to_string();
+        adapter.config = adapter
+            .config
+            .clone()
+            .with_work_dir(vm_root.clone())
+            .with_committed_memory_budget_mib(128);
+        adapter.registration_rollback_uses_host_fs = true;
+
+        let held_child_registry = adapter.persistent_children.lock().await;
+        let task_adapter = adapter.clone();
+        let (at_boundary_tx, at_boundary_rx) = tokio::sync::oneshot::channel();
+        let handle_id = Uuid::now_v7();
+        let task_root = vm_root.clone();
+        let registration = tokio::spawn(async move {
+            let mut memory_reservation = task_adapter
+                .reserve_committed_memory_mib(64)
+                .expect("reserve test committed memory");
+            let mut rollback = PersistentRegistrationRollback::new(
+                task_adapter.clone(),
+                handle_id,
+                task_root.clone(),
+            )
+            .expect("register pending test root");
+            let mut state = HandleState::default();
+            state.persistent = Some(PersistentVm {
+                api_socket: format!("{task_root}/ch.sock"),
+                agent_socket: format!("{task_root}/agent.sock"),
+                serial_log: format!("{task_root}/serial.log"),
+                vm_root: task_root,
+                warm_agent_guest_path: None,
+            });
+            state.committed_memory_mib = 64;
+            task_adapter
+                .handles
+                .lock()
+                .expect("test handle registry")
+                .insert(handle_id, state);
+            let child = spawn_registration_test_sleeper();
+            let child_pid = child.id().expect("cancellation-boundary child PID");
+            rollback.retain_child(child);
+            at_boundary_tx
+                .send(child_pid)
+                .expect("signal blocked registration boundary");
+            task_adapter
+                .commit_persistent_registration(handle_id, &mut memory_reservation, &mut rollback)
+                .await;
+        });
+
+        let child_pid = at_boundary_rx
+            .await
+            .expect("registration reached held child-registry boundary");
+        assert!(
+            adapter.handles.lock().unwrap().contains_key(&handle_id),
+            "precondition: handle is visible before child registration"
+        );
+        assert_eq!(adapter.committed_memory_used_mib_for_test(), 64);
+        assert!(adapter.pending_vm_roots.lock().unwrap().contains(&vm_root));
+        assert!(
+            adapter.live_vm_roots().contains(&vm_root),
+            "an in-flight root is owned by this adapter, never an orphan candidate"
+        );
+
+        registration.abort();
+        let join_error = registration
+            .await
+            .expect_err("registration task must be cancelled at the mutex boundary");
+        assert!(join_error.is_cancelled());
+        drop(held_child_registry);
+
+        assert!(
+            !adapter.handles.lock().unwrap().contains_key(&handle_id),
+            "cancelled registration must remove its prematurely visible handle"
+        );
+        assert_eq!(
+            adapter.committed_memory_used_mib_for_test(),
+            0,
+            "cancelled registration must release its committed-memory reservation exactly once"
+        );
+        assert!(adapter.persistent_children.lock().await.is_empty());
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let child_dead = !host_process_is_alive(child_pid)
+                .expect("query cancellation-boundary child liveness");
+            let root_removed = !vm_root_path.exists();
+            let cleanup_recorded = adapter
+                .registration_rollback_roots
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|root| root == &vm_root);
+            if child_dead && root_removed && cleanup_recorded {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "bounded rollback did not prove child death/root removal: child_dead={child_dead} root_removed={root_removed} cleanup_recorded={cleanup_recorded}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(!adapter.pending_vm_roots.lock().unwrap().contains(&vm_root));
+        assert_eq!(
+            adapter
+                .registration_rollback_roots
+                .lock()
+                .unwrap()
+                .as_slice(),
+            &[vm_root],
+            "completion is recorded only after the exact scratch root is actually removed"
+        );
+    }
+
+    #[tokio::test]
+    async fn committed_registration_disarms_rollback_and_keeps_handle_child_and_root() {
+        let mut adapter = CloudHypervisorAdapter::new_for_test();
+        let vm_root_path = rollback_test_root("registration-commit");
+        let vm_root = vm_root_path.to_string_lossy().to_string();
+        adapter.config = adapter
+            .config
+            .clone()
+            .with_work_dir(vm_root.clone())
+            .with_committed_memory_budget_mib(128);
+        adapter.registration_rollback_uses_host_fs = true;
+        let handle_id = Uuid::now_v7();
+        let mut memory_reservation = adapter
+            .reserve_committed_memory_mib(64)
+            .expect("reserve test committed memory");
+        let mut rollback =
+            PersistentRegistrationRollback::new(adapter.clone(), handle_id, vm_root.clone())
+                .expect("register pending test root");
+        adapter
+            .handles
+            .lock()
+            .unwrap()
+            .insert(handle_id, HandleState::default());
+        rollback.retain_child(spawn_registration_test_sleeper());
+        adapter
+            .commit_persistent_registration(handle_id, &mut memory_reservation, &mut rollback)
+            .await;
+        drop(rollback);
+        drop(memory_reservation);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        assert!(adapter.handles.lock().unwrap().contains_key(&handle_id));
+        assert_eq!(adapter.committed_memory_used_mib_for_test(), 64);
+        assert!(!adapter.pending_vm_roots.lock().unwrap().contains(&vm_root));
+        assert!(vm_root_path.exists(), "a committed registration keeps its root");
+        assert!(adapter.registration_rollback_roots.lock().unwrap().is_empty());
+        let mut child = adapter
+            .persistent_children
+            .lock()
+            .await
+            .remove(&handle_id)
+            .expect("committed child is registered");
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+        adapter.release_committed_memory_mib(64);
+        let _ = std::fs::remove_dir_all(&vm_root_path);
+    }
+
+    #[tokio::test]
+    async fn snapshot_cancellation_cleans_prepared_and_pause_boundary_dirs() {
+        for resume_required in [false, true] {
+            let mut adapter = CloudHypervisorAdapter::new_for_test();
+            adapter.snapshot_rollback_uses_host_fs = true;
+            adapter.snapshot_rollback_resume_outcome = Some(SnapshotRollbackResumeOutcome::Success);
+            let handle = rollback_test_handle();
+            let handle_id = handle.id;
+            let snapshot_path = rollback_test_root(if resume_required {
+                "snapshot-cancel-paused"
+            } else {
+                "snapshot-cancel-prepared"
+            });
+            let snapshot_dir = snapshot_path.to_string_lossy().to_string();
+            let task_adapter = adapter.clone();
+            let task_snapshot_dir = snapshot_dir.clone();
+            let (at_boundary_tx, at_boundary_rx) = tokio::sync::oneshot::channel();
+            let task = tokio::spawn(async move {
+                let mut rollback = SnapshotRollback::new(
+                    task_adapter,
+                    handle_id,
+                    "/tmp/fake-api.sock".to_string(),
+                    task_snapshot_dir,
+                )
+                .expect("register in-flight snapshot ownership");
+                if resume_required {
+                    rollback.mark_resume_required();
+                }
+                at_boundary_tx
+                    .send(())
+                    .expect("signal snapshot cancellation boundary");
+                std::future::pending::<()>().await;
+                rollback.disarm();
+            });
+
+            at_boundary_rx
+                .await
+                .expect("snapshot reached cancellation boundary");
+            assert!(
+                adapter
+                    .pending_snapshot_dirs
+                    .lock()
+                    .unwrap()
+                    .get(&handle_id)
+                    .is_some_and(|dirs| dirs.contains(&snapshot_dir)),
+                "the exact snapshot directory must be owned before an await can be cancelled"
+            );
+            task.abort();
+            assert!(task
+                .await
+                .expect_err("snapshot task must cancel")
+                .is_cancelled());
+
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                let root_removed = !snapshot_path.exists();
+                let ownership_released = adapter
+                    .pending_snapshot_dirs
+                    .lock()
+                    .unwrap()
+                    .get(&handle_id)
+                    .is_none_or(HashSet::is_empty);
+                let cleanup_recorded = adapter
+                    .snapshot_rollback_dirs
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|root| root == &snapshot_dir);
+                if root_removed && ownership_released && cleanup_recorded {
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "snapshot rollback did not remove exact residue: resume_required={resume_required} root_removed={root_removed} ownership_released={ownership_released} cleanup_recorded={cleanup_recorded}"
+                );
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let attempts = adapter
+                .snapshot_rollback_resume_attempts
+                .lock()
+                .unwrap()
+                .clone();
+            if resume_required {
+                assert_eq!(
+                    attempts,
+                    vec![SnapshotRollbackResumeOutcome::Success],
+                    "the actual paused rollback branch must positively prove resume before cleanup"
+                );
+            } else {
+                assert!(attempts.is_empty());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn snapshot_rollback_retains_discoverable_ownership_when_resume_is_unproven() {
+        for outcome in [
+            SnapshotRollbackResumeOutcome::NonZeroExit,
+            SnapshotRollbackResumeOutcome::LaunchFailure,
+        ] {
+            let mut adapter = CloudHypervisorAdapter::new_for_test();
+            adapter.snapshot_rollback_uses_host_fs = true;
+            adapter.snapshot_rollback_resume_outcome = Some(outcome);
+            let handle_id = rollback_test_handle().id;
+            let snapshot_path = rollback_test_root(match outcome {
+                SnapshotRollbackResumeOutcome::NonZeroExit => "snapshot-resume-nonzero",
+                SnapshotRollbackResumeOutcome::LaunchFailure => "snapshot-resume-launch",
+                SnapshotRollbackResumeOutcome::Success => unreachable!(),
+            });
+            let snapshot_dir = snapshot_path.to_string_lossy().to_string();
+            let mut rollback = SnapshotRollback::new(
+                adapter.clone(),
+                handle_id,
+                "/tmp/fake-api.sock".to_string(),
+                snapshot_dir.clone(),
+            )
+            .expect("register paused snapshot ownership");
+            rollback.mark_resume_required();
+            drop(rollback);
+
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let attempts = adapter
+                    .snapshot_rollback_resume_attempts
+                    .lock()
+                    .unwrap()
+                    .clone();
+                if attempts == vec![outcome] {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "resume failure was not observed");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert!(
+                snapshot_path.exists(),
+                "unproven resume must retain residue instead of deleting the evidence"
+            );
+            assert!(
+                adapter
+                    .pending_snapshot_dirs
+                    .lock()
+                    .unwrap()
+                    .get(&handle_id)
+                    .is_some_and(|dirs| dirs.contains(&snapshot_dir)),
+                "unproven resume must retain exact-handle discoverability"
+            );
+
+            adapter
+                .drain_pending_snapshot_dirs(handle_id)
+                .await
+                .expect("a later exact-handle teardown can drain retained residue");
+            assert!(!snapshot_path.exists());
+        }
+    }
+
+    #[tokio::test]
+    async fn snapshot_rollback_thread_or_runtime_failure_retains_discoverable_ownership() {
+        for fail_thread_spawn in [true, false] {
+            let mut adapter = CloudHypervisorAdapter::new_for_test();
+            adapter.snapshot_rollback_uses_host_fs = true;
+            adapter.snapshot_rollback_resume_outcome = Some(SnapshotRollbackResumeOutcome::Success);
+            adapter.snapshot_rollback_skip_thread_spawn = fail_thread_spawn;
+            adapter.snapshot_rollback_skip_runtime_build = !fail_thread_spawn;
+            let handle_id = rollback_test_handle().id;
+            let snapshot_path = rollback_test_root(if fail_thread_spawn {
+                "snapshot-cleanup-thread"
+            } else {
+                "snapshot-cleanup-runtime"
+            });
+            let snapshot_dir = snapshot_path.to_string_lossy().to_string();
+            let mut rollback = SnapshotRollback::new(
+                adapter.clone(),
+                handle_id,
+                "/tmp/fake-api.sock".to_string(),
+                snapshot_dir.clone(),
+            )
+            .expect("register cleanup ownership");
+            rollback.mark_resume_required();
+            drop(rollback);
+            tokio::time::sleep(Duration::from_millis(100)).await;
+
+            assert!(snapshot_path.exists());
+            assert!(adapter
+                .snapshot_rollback_resume_attempts
+                .lock()
+                .unwrap()
+                .is_empty());
+            assert!(
+                adapter
+                    .pending_snapshot_dirs
+                    .lock()
+                    .unwrap()
+                    .get(&handle_id)
+                    .is_some_and(|dirs| dirs.contains(&snapshot_dir)),
+                "cleanup startup failure must leave exact ownership discoverable"
+            );
+            adapter
+                .drain_pending_snapshot_dirs(handle_id)
+                .await
+                .expect("exact teardown drains startup-failure residue");
+            assert!(!snapshot_path.exists());
+        }
+    }
+
+    #[tokio::test]
+    async fn exact_handle_snapshot_drain_removes_all_registered_dirs() {
+        let mut adapter = CloudHypervisorAdapter::new_for_test();
+        adapter.snapshot_rollback_uses_host_fs = true;
+        let handle_id = Uuid::now_v7();
+        let other_handle_id = Uuid::now_v7();
+        let paths = [
+            rollback_test_root("snapshot-drain-pause-error"),
+            rollback_test_root("snapshot-drain-verify-error"),
+        ];
+        let other_path = rollback_test_root("snapshot-drain-other-handle");
+        adapter.pending_snapshot_dirs.lock().unwrap().insert(
+            handle_id,
+            paths
+                .iter()
+                .map(|path| path.to_string_lossy().to_string())
+                .collect(),
+        );
+        adapter.pending_snapshot_dirs.lock().unwrap().insert(
+            other_handle_id,
+            [other_path.to_string_lossy().to_string()].into_iter().collect(),
+        );
+
+        adapter
+            .drain_pending_snapshot_dirs(handle_id)
+            .await
+            .expect("drain exact handle snapshot ownership");
+
+        assert!(paths.iter().all(|path| !path.exists()));
+        assert!(
+            adapter
+                .pending_snapshot_dirs
+                .lock()
+                .unwrap()
+                .get(&handle_id)
+                .is_none_or(HashSet::is_empty),
+            "successful drain must release exact in-flight ownership"
+        );
+        assert!(other_path.exists(), "another handle's in-flight snapshot is untouched");
+        assert!(adapter
+            .pending_snapshot_dirs
+            .lock()
+            .unwrap()
+            .get(&other_handle_id)
+            .is_some_and(|dirs| dirs.len() == 1));
+        let _ = std::fs::remove_dir_all(&other_path);
+    }
 
     fn minimal_static_x86_64_elf() -> Vec<u8> {
         let mut elf = vec![0_u8; 64 + 56];
