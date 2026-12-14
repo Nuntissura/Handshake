@@ -27,8 +27,9 @@
 //! The reclaim seam ([`ForcedCancelReclaimer`]) is a thin async trait so the
 //! real [`crate::process_ledger::reclaim::Reclaim`] primitive can be wired in
 //! without this module inventing a parallel reclaim path. A blanket adapter
-//! ([`ReclaimForcedCancelAdapter`]) binds the real `Reclaim` +
-//! `ReclaimTrigger::OperatorCancel` to the canceller.
+//! ([`ReclaimForcedCancelAdapter`]) binds the real five-field scoped
+//! [`crate::process_ledger::ScopedReclaim`] + `ScopedReclaimTrigger::OperatorCancel`
+//! to the canceller.
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -41,8 +42,11 @@ use uuid::Uuid;
 
 use super::job::MicroTaskJobId;
 use crate::flight_recorder::fr_event_registry::FrEventId;
-use crate::process_ledger::reclaim::{KillOutcome, Reclaim, ReclaimReport, ReclaimTrigger};
-use crate::process_ledger::ProcessLedgerError;
+use crate::process_ledger::reclaim::{KillOutcome, ReclaimReport};
+use crate::process_ledger::{
+    LedgerEventKind, ProcessLedgerError, ReclaimResourceScope, ScopedKillOutcome, ScopedReclaim,
+    ScopedReclaimReport, ScopedReclaimTrigger,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -205,19 +209,72 @@ impl TryFrom<ReclaimReport> for ReclaimRecord {
     }
 }
 
-/// Adapter binding the real [`Reclaim`] primitive to the forced-cancel seam.
+/// Forced-cancel proof over the five-field scoped reclaim report (WP-1
+/// 98efa4d0 mt_executor/cancellation.rs:176-219). A process counts as reclaimed
+/// only when it was killed AND its durable STOP was written; a kill whose STOP
+/// is pending, a kill without STOP, or a failed kill is not proof.
+impl TryFrom<ScopedReclaimReport> for ReclaimRecord {
+    type Error = ProcessLedgerError;
+
+    fn try_from(report: ScopedReclaimReport) -> Result<Self, Self::Error> {
+        let mut reclaimed_process_uuids = Vec::with_capacity(report.processes_reclaimed.len());
+        for process in report.processes_reclaimed {
+            match (&process.kill_result, process.stop_event_kind) {
+                (ScopedKillOutcome::Killed, Some(LedgerEventKind::Stop)) => {
+                    reclaimed_process_uuids.push(process.process_uuid);
+                }
+                (ScopedKillOutcome::Killed, stop_event_kind) => {
+                    return Err(ProcessLedgerError::Store(format!(
+                        "forced-cancel reclaim killed process {} without a durable STOP (event={stop_event_kind:?})",
+                        process.process_uuid
+                    )));
+                }
+                (ScopedKillOutcome::KilledPendingStop { error }, _) => {
+                    return Err(ProcessLedgerError::Store(format!(
+                        "forced-cancel reclaim killed process {} but its durable STOP is pending: {error}",
+                        process.process_uuid
+                    )));
+                }
+                (ScopedKillOutcome::Failed { error }, _) => {
+                    return Err(ProcessLedgerError::Store(format!(
+                        "forced-cancel reclaim failed to kill process {}: {error}",
+                        process.process_uuid
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            session_id: report.session_id,
+            processes_reclaimed: reclaimed_process_uuids.len() as u32,
+            reclaimed_process_uuids,
+            total_duration_ms: report.total_duration_ms,
+        })
+    }
+}
+
+/// Adapter binding the real five-field scoped reclaim primitive to the
+/// forced-cancel seam.
 ///
 /// This is the wiring that makes built-in reclaim use the *real* process-ledger
 /// reclaim path (`active_processes_for_session` -> sandbox kill -> stop event)
-/// rather than a parallel implementation. Forced MT cancellation is an operator
-/// cancel from the ledger's perspective, hence [`ReclaimTrigger::OperatorCancel`].
+/// rather than a parallel implementation. The adapter carries the exact
+/// [`ReclaimResourceScope`] (owner account, actor principal, authenticated
+/// session, AccessSpace, workspace) of the authority that owns the cancelled
+/// session, so a forced cancel can never reclaim processes of another scope
+/// that share the session id (WP-1 98efa4d0 mt_executor/cancellation.rs:222-248).
+/// Forced MT cancellation is an operator cancel from the ledger's perspective,
+/// hence [`ScopedReclaimTrigger::OperatorCancel`].
 pub struct ReclaimForcedCancelAdapter {
-    reclaim: Arc<Reclaim>,
+    reclaim: Arc<ScopedReclaim>,
+    resource_scope: ReclaimResourceScope,
 }
 
 impl ReclaimForcedCancelAdapter {
-    pub fn new(reclaim: Arc<Reclaim>) -> Self {
-        Self { reclaim }
+    pub fn new(reclaim: Arc<ScopedReclaim>, resource_scope: ReclaimResourceScope) -> Self {
+        Self {
+            reclaim,
+            resource_scope,
+        }
     }
 }
 
@@ -226,7 +283,11 @@ impl ForcedCancelReclaimer for ReclaimForcedCancelAdapter {
     async fn reclaim_session(&self, session_id: &str) -> Result<ReclaimRecord, ProcessLedgerError> {
         let report = self
             .reclaim
-            .run(session_id, ReclaimTrigger::OperatorCancel)
+            .run(
+                &self.resource_scope,
+                session_id,
+                ScopedReclaimTrigger::OperatorCancel,
+            )
             .await?;
         report.try_into()
     }

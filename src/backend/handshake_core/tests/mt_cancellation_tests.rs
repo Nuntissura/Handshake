@@ -907,6 +907,116 @@ async fn mt_186_forced_cancel_fails_loud_without_reclaimer() {
     assert_eq!(err, ForceCancelError::NoReclaimerConfigured { job_id: id });
 }
 
+// MT-172 batch-11 item 7 (WP-1 98efa4d0 tests/mt_cancellation_tests.rs:748-1045):
+// the forced-cancel record is built from the five-field scoped reclaim report and
+// counts a process only when it was killed AND its durable STOP was written.
+struct ScopedReportBackedReclaimer {
+    report: handshake_core::process_ledger::ScopedReclaimReport,
+}
+
+#[async_trait::async_trait]
+impl ForcedCancelReclaimer for ScopedReportBackedReclaimer {
+    async fn reclaim_session(&self, _session_id: &str) -> Result<ReclaimRecord, ProcessLedgerError> {
+        ReclaimRecord::try_from(self.report.clone())
+    }
+}
+
+fn scoped_reclaim_report_with_outcome(
+    session_id: &str,
+    kill_result: handshake_core::process_ledger::ScopedKillOutcome,
+    stop_event_kind: Option<handshake_core::process_ledger::LedgerEventKind>,
+) -> handshake_core::process_ledger::ScopedReclaimReport {
+    handshake_core::process_ledger::ScopedReclaimReport {
+        session_id: session_id.to_string(),
+        trigger: handshake_core::process_ledger::ScopedReclaimTrigger::OperatorCancel,
+        processes_reclaimed: vec![handshake_core::process_ledger::ScopedReclaimedProcess {
+            process_uuid: Uuid::now_v7(),
+            engine_kind: handshake_core::process_ledger::ProcessEngineKind::HelperSubprocess,
+            sandbox_adapter_id: Some("reclaim-proof-test".to_string()),
+            kill_result,
+            stop_event_kind,
+        }],
+        total_duration_ms: 1,
+    }
+}
+
+#[test]
+fn mt_186_scoped_reclaim_record_counts_only_killed_processes_with_durable_stop() {
+    let report = scoped_reclaim_report_with_outcome(
+        "sess-proven-scoped-reclaim",
+        handshake_core::process_ledger::ScopedKillOutcome::Killed,
+        Some(handshake_core::process_ledger::LedgerEventKind::Stop),
+    );
+    let expected_process_uuid = report.processes_reclaimed[0].process_uuid;
+
+    let record = ReclaimRecord::try_from(report).expect("durable kill plus STOP is proven reclaim");
+
+    assert_eq!(record.processes_reclaimed, 1);
+    assert_eq!(record.reclaimed_process_uuids, vec![expected_process_uuid]);
+}
+
+#[tokio::test]
+async fn mt_186_forced_cancel_rejects_failed_pending_and_missing_stop_scoped_reclaim_outcomes() {
+    use handshake_core::process_ledger::ScopedKillOutcome;
+    let cases = [
+        (
+            "failed",
+            ScopedKillOutcome::Failed {
+                error: "simulated kill failure".to_string(),
+            },
+            None,
+            "failed to kill",
+        ),
+        (
+            "pending-stop",
+            ScopedKillOutcome::KilledPendingStop {
+                error: "simulated STOP timeout".to_string(),
+            },
+            None,
+            "durable STOP is pending",
+        ),
+        ("missing-stop", ScopedKillOutcome::Killed, None, "without a durable STOP"),
+    ];
+
+    for (case, kill_result, stop_event_kind, expected_message) in cases {
+        let session_id = format!("sess-unproven-scoped-reclaim-{case}");
+        let sink = Arc::new(CapturingEventSink::default());
+        let event_sink: Arc<dyn ForcedCancelEventSink> = sink.clone();
+        let canceller = MtCanceller::with_reclaim(
+            Arc::new(ScopedReportBackedReclaimer {
+                report: scoped_reclaim_report_with_outcome(&session_id, kill_result, stop_event_kind),
+            }),
+            event_sink,
+            MtCancellationConfig::default(),
+        );
+        let job_id = MicroTaskJobId::new_v7();
+        canceller.register_with_session(job_id, session_id);
+
+        let error = canceller
+            .force_cancel(job_id, MtCancellationReason::SessionShutdown, None)
+            .await
+            .expect_err("unproven reclaim must prevent forced-cancel success");
+
+        match error {
+            ForceCancelError::ReclaimFailed {
+                job_id: failed_job_id,
+                message,
+            } => {
+                assert_eq!(failed_job_id, job_id);
+                assert!(
+                    message.contains(expected_message),
+                    "{case} error must explain missing reclaim proof: {message}"
+                );
+            }
+            other => panic!("{case} expected ReclaimFailed, got {other:?}"),
+        }
+        assert!(
+            sink.events.lock().unwrap().is_empty(),
+            "{case} must not emit a forced-cancel success event"
+        );
+    }
+}
+
 // (a''') Fail loud: reclaim path itself errors -> typed ReclaimFailed.
 #[tokio::test]
 async fn mt_186_forced_cancel_fails_loud_when_reclaim_errors() {

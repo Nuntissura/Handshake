@@ -581,6 +581,80 @@ async fn mt019_one_field_scope_mismatch_and_missing_scope_fail_closed() {
     fixture.shutdown().await;
 }
 
+/// MT-172 batch-11 item 7 (WP-1 98efa4d0 mt_executor/cancellation.rs:222-248): the
+/// forced-cancel adapter carries the exact five-field `ReclaimResourceScope`. A scope that
+/// differs in any one field reclaims nothing (no kill, row stays open); the exact scope
+/// kills the process and writes its durable STOP before the canceller sees success.
+#[tokio::test]
+async fn mt172_forced_cancel_adapter_reclaims_only_its_exact_five_field_scope() {
+    use handshake_core::mt_executor::cancellation::{
+        ForcedCancelReclaimer, ReclaimForcedCancelAdapter,
+    };
+    let fixture = Fixture::open().await;
+    let session_id = format!("session-{}", Uuid::now_v7());
+    let process_uuid = Uuid::now_v7();
+    fixture
+        .seed(scoped_start(
+            &fixture.scope,
+            process_uuid,
+            Some(&session_id),
+            None,
+            true,
+        ))
+        .await;
+    let killer = Arc::new(RecordingKill::succeeding());
+    let reclaim = Arc::new(reclaim_with(
+        Arc::clone(&fixture.store),
+        Arc::clone(&killer),
+    ));
+
+    let mut foreign_scopes = Vec::new();
+    let mut owner = fixture.scope.clone();
+    owner.account_uuid = Uuid::now_v7();
+    foreign_scopes.push(("owner_account_id", owner));
+    let mut actor = fixture.scope.clone();
+    actor.actor_uuid = Uuid::now_v7();
+    foreign_scopes.push(("actor_principal_id", actor));
+    let mut session = fixture.scope.clone();
+    session.session_uuid = Uuid::now_v7();
+    foreign_scopes.push(("authenticated_session_id", session));
+    let mut access_space = fixture.scope.clone();
+    access_space.access_space_uuid = Uuid::now_v7();
+    foreign_scopes.push(("access_space_id", access_space));
+    let mut workspace = fixture.scope.clone();
+    workspace.workspace_id = format!("workspace-{}", Uuid::now_v7());
+    foreign_scopes.push(("workspace_id", workspace));
+
+    for (field, foreign) in foreign_scopes {
+        let adapter = ReclaimForcedCancelAdapter::new(Arc::clone(&reclaim), foreign);
+        let record = adapter
+            .reclaim_session(&session_id)
+            .await
+            .unwrap_or_else(|error| panic!("{field}: foreign-scope reclaim is an empty result: {error}"));
+        assert_eq!(record.processes_reclaimed, 0, "{field}: foreign scope reclaimed a process");
+        assert!(record.reclaimed_process_uuids.is_empty(), "{field}");
+        assert!(killer.attempts().is_empty(), "{field}: foreign scope reached the sandbox kill");
+        let state = fixture.state(process_uuid).await.expect("exact row still readable");
+        assert!(state.stopped_at.is_none(), "{field}: foreign scope stopped the row");
+    }
+
+    let adapter = ReclaimForcedCancelAdapter::new(Arc::clone(&reclaim), fixture.scope.clone());
+    let record = adapter
+        .reclaim_session(&session_id)
+        .await
+        .expect("exact-scope forced-cancel reclaim");
+    assert_eq!(record.processes_reclaimed, 1);
+    assert_eq!(record.reclaimed_process_uuids, vec![process_uuid]);
+    let attempts = killer.attempts();
+    assert_eq!(attempts.len(), 1);
+    assert_eq!(attempts[0].0, fixture.scope);
+    assert_eq!(attempts[0].1, process_uuid);
+    let state = fixture.state(process_uuid).await.expect("exact row after reclaim");
+    assert!(state.stopped_at.is_some(), "durable STOP written before success");
+    assert_eq!(state.stop_reason.as_deref(), Some("reclaim"));
+    fixture.shutdown().await;
+}
+
 #[tokio::test]
 async fn mt019_single_row_claim_leaves_sibling_metadata_untouched() {
     let fixture = Fixture::open().await;
