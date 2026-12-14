@@ -33127,5 +33127,57 @@
       "prior_f16cfdcb": "MISSING everywhere searched (recorded identity sha256 78fc6333...)",
       "gaps": "see r172_remediation_scope_and_mt225_transfer_20261214; batch-11 dispatched"
     }
+  },
+  "r172_remediation_batch11_20261214": {
+    "record_type": "remediation_batch11",
+    "recorded_at": "2026-12-14",
+    "product_base": "f61a0fb95d430a7df77b9dde155fcfbdd52e6a6f",
+    "product_head": "d1b7c73f68ba20470c88384b82cc8dc496f63a28",
+    "commits": {
+      "6c57af62": "item 1 delete llm/ollama.rs per WP012-MT172-OLLAMA-REMOVAL-20261127; 9 imports in 7 files to llm::in_memory::InMemoryLlmClient",
+      "924c1f2d+d1b7c73f": "item 9 HBR-INT-009 behavior-coverage setup on authenticated ModelLane contexts (6c5c4c96 pattern); d1b7c73f reverts coder's own first-attempt read wrapping",
+      "40d1359b": "item 7 forced-cancel five-field scope (ScopedReclaim); durable STOP unchanged",
+      "9a1693ce": "item 6 apply_crdt_compaction with plan validation",
+      "8416aa6a": "item 3 restart resume scoped RETRY_SCHEDULED update, THROW RESTART_RESUME_QUEUE_SCOPE_OR_STATE_MISMATCH before claims/checkpoint; FAILED->RETRY_SCHEDULED removed",
+      "5cf7b645": "item 4 MT loop checkpoints five-field scope, id-conflict/verification-mismatch THROWs, in-statement read-back",
+      "776d84db": "item 5 UserManual receipt keys UMR-MUT-sha256(action,subject,predecessor,target), in-transaction THROW, UNIQUE index kept",
+      "eb4e8346": "item 2 Cloud Hypervisor PersistentRegistrationRollback/SnapshotRollback guards, pending root/snapshot registries, drain on kill",
+      "4efd3d49": "item 10 row-7 local-only and mixed cloud/local SurrealDB tests"
+    },
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-11/report.json",
+    "report_sha256": "b3fe5ed3273af466c5809ca4000479cdd5aeb8853c93ec36e3aa890e8cb10d4c",
+    "compile": "exact WP012-P1-MT-172-COMPILE exit 0 on d1b7c73f, clean tree (coder-run)",
+    "host_lead_verification": [
+      "git ls-remote = d1b7c73f, worktree clean",
+      "diff f61a0fb9..d1b7c73f: 24 files; removed assertions only in deleted llm/ollama.rs (29); no PERMISSIONS/THROW/fence line removed",
+      "no schema change, no repin"
+    ],
+    "host_lead_decisions": {
+      "item8_windows_jail_7s_bound": "SUPERSEDED: keep head's always-join cleanup contract from 3fca9514 (windows_native_jail/adapter.rs:725,766,840,862; sandbox/adapter.rs:284-292); a timeout that returns without joining would drop ownership of a late child, which is weaker; WP-1 POST_RESUME_CLEANUP_TIMEOUT not imported",
+      "item10_disagreement": "test-utils seam allowed for deterministic_debate_adjudication; dispatched as batch-12 with the 3 mt018 setup fixes"
+    },
+    "out_of_allowed_paths": {
+      "covered_by_ollama_decision": [
+        "api/code_nav_index_account_tests.rs",
+        "api/loom.rs",
+        "llm/mod.rs",
+        "workflows.rs",
+        "tests/local_execution_authority_surreal_tests.rs"
+      ],
+      "needs_operator_waiver": [
+        "tests/mt_loop_control_tests.rs",
+        "tests/mt_executor_integration_tests.rs"
+      ]
+    },
+    "not_attributed": [
+      "mixed_model_lane_integration_surreal_tests mt018_* (3) authenticated-Create setup -> batch-12",
+      "kernel_crdt_snapshot_surreal_tests authenticated_document_admits: table model_lane_authority does not exist (prior status UNVERIFIED)",
+      "restart_resume_surreal_tests repeat_safety fixture seeding sequence collision (prior status UNVERIFIED)",
+      "lib llm::tests::runtime_client_direct_stream (failing at batch-09 baseline)",
+      "user_manual_api_tests 2, behavior_coverage 8 (same as batch-10)"
+    ],
+    "unverified": [
+      "item 2 on a live WSL/KVM host (proved via cfg(test) seams)"
+    ]
   }
 }
