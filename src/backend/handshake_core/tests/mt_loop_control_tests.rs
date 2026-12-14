@@ -82,6 +82,7 @@ use handshake_core::process_ledger::mt_loop_control::{
     MtLoopControl, MtLoopControlBudget, MtLoopState, ResumeContext, VerifierFeedbackRef,
     COMPACT_SUMMARY_MAX_BYTES,
 };
+use handshake_core::process_ledger::ReclaimResourceScope;
 use handshake_core::storage::surreal::SurrealStorage;
 use handshake_core::storage::tests::embedded_test_backend;
 use uuid::Uuid;
@@ -484,6 +485,112 @@ async fn enqueue_parent_job(storage: &SurrealStorage, wp_id: &str) -> MicroTaskJ
     id
 }
 
+/// MT-172 batch-11 item 4: checkpoint repos are bound to one exact five-field scope.
+fn checkpoint_scope() -> ReclaimResourceScope {
+    ReclaimResourceScope {
+        account_uuid: Uuid::now_v7(),
+        actor_uuid: Uuid::now_v7(),
+        session_uuid: Uuid::now_v7(),
+        workspace_id: format!("workspace-mt185-{}", Uuid::now_v7().simple()),
+        access_space_uuid: Uuid::now_v7(),
+    }
+}
+
+async fn scoped_repo(storage: &SurrealStorage, scope: &ReclaimResourceScope) -> MtLoopCheckpointRepo {
+    MtLoopCheckpointRepo::open(storage.clone(), scope.clone())
+        .await
+        .expect("open exact-scope checkpoint repo")
+}
+
+fn one_field_foreign_scopes(scope: &ReclaimResourceScope) -> Vec<(&'static str, ReclaimResourceScope)> {
+    let mut owner = scope.clone();
+    owner.account_uuid = Uuid::now_v7();
+    let mut actor = scope.clone();
+    actor.actor_uuid = Uuid::now_v7();
+    let mut session = scope.clone();
+    session.session_uuid = Uuid::now_v7();
+    let mut access_space = scope.clone();
+    access_space.access_space_uuid = Uuid::now_v7();
+    let mut workspace = scope.clone();
+    workspace.workspace_id = format!("workspace-mt185-foreign-{}", Uuid::now_v7().simple());
+    vec![
+        ("owner_account_id", owner),
+        ("actor_principal_id", actor),
+        ("authenticated_session_id", session),
+        ("access_space_id", access_space),
+        ("workspace_id", workspace),
+    ]
+}
+
+/// WP-1 98efa4d0 process_ledger/mt_loop_control.rs:286-700: every checkpoint read is bound to the
+/// writer's exact five-field scope, and a duplicate checkpoint id is refused in the write
+/// statement without changing the stored chain.
+#[tokio::test]
+async fn mt172_checkpoint_repo_reads_are_exact_scope_and_duplicate_ids_are_refused() {
+    let backend = embedded_test_backend()
+        .await
+        .expect("open checkpoint backend");
+    let pool = backend.storage.clone();
+    let scope = checkpoint_scope();
+    let wp = unique_wp_id("scope");
+    let job_id = enqueue_parent_job(&pool, &wp).await;
+    let repo = scoped_repo(&pool, &scope).await;
+    let mut job = MicroTaskJob::queue(&wp, "MT-185", PathBuf::from("a.json"), 6, vec![]);
+    job.job_id = job_id;
+    job.iteration_n = 1;
+    let cp = MtLoopControl::record_checkpoint(
+        &job,
+        MtLoopState::WaitingForVerifier,
+        "scoped compact summary".to_string(),
+        vec![],
+        &MtLoopControlBudget::default(),
+        vec![],
+        Uuid::now_v7(),
+    )
+    .expect("record");
+    repo.persist(&cp).await.expect("persist in exact scope");
+    assert_eq!(repo.get(cp.checkpoint_id).await.expect("owner get"), Some(cp.clone()));
+
+    for (field, foreign) in one_field_foreign_scopes(&scope) {
+        let foreign_repo = scoped_repo(&pool, &foreign).await;
+        assert_eq!(
+            foreign_repo.get(cp.checkpoint_id).await.expect("foreign get"),
+            None,
+            "{field}: foreign scope must not read the checkpoint"
+        );
+        assert_eq!(
+            foreign_repo.latest_for_job(job_id).await.expect("foreign latest"),
+            None,
+            "{field}"
+        );
+        assert!(
+            foreign_repo.chain_for_job(job_id).await.expect("foreign chain").is_empty(),
+            "{field}"
+        );
+        assert_eq!(foreign_repo.count_iterations(job_id).await.expect("foreign count"), 0, "{field}");
+        foreign_repo
+            .persist(&cp)
+            .await
+            .expect_err("a foreign scope cannot write over an existing checkpoint id");
+    }
+
+    let duplicate = repo
+        .persist(&cp)
+        .await
+        .expect_err("a duplicate checkpoint id must be refused");
+    assert!(
+        duplicate.to_string().contains("mt-loop-checkpoint-id-conflict"),
+        "unexpected duplicate refusal: {duplicate}"
+    );
+    assert_eq!(repo.count_iterations(job_id).await.expect("owner count"), 1);
+    assert_eq!(
+        repo.chain_for_job(job_id).await.expect("owner chain"),
+        vec![cp.clone()],
+        "refused writes leave the owner chain unchanged"
+    );
+    assert_eq!(repo.latest_for_job(job_id).await.expect("owner latest"), Some(cp));
+}
+
 #[tokio::test]
 async fn mt_185_persisted_checkpoint_survives_repo_handle_churn() {
     // RED-TEAM minimum control #2 surrogate: the row lives in the embedded store,
@@ -493,12 +600,13 @@ async fn mt_185_persisted_checkpoint_survives_repo_handle_churn() {
         .await
         .expect("open checkpoint backend");
     let pool = backend.storage.clone();
+    let scope = checkpoint_scope();
 
     let wp = unique_wp_id("persist");
     let job_id = enqueue_parent_job(&pool, &wp).await;
 
     let cp = {
-        let repo = MtLoopCheckpointRepo::new(pool.clone());
+        let repo = scoped_repo(&pool, &scope).await;
         let cp = MtLoopControl::record_checkpoint(
             &{
                 let mut j = MicroTaskJob::queue(&wp, "MT-185", PathBuf::from("a.json"), 6, vec![]);
@@ -524,7 +632,7 @@ async fn mt_185_persisted_checkpoint_survives_repo_handle_churn() {
     };
 
     // Fresh repo handle on the same store — proxy for restart.
-    let fresh_repo = MtLoopCheckpointRepo::new(pool.clone());
+    let fresh_repo = scoped_repo(&pool, &scope).await;
     let fetched = fresh_repo
         .get(cp.checkpoint_id)
         .await
@@ -539,10 +647,11 @@ async fn mt_185_latest_for_job_returns_most_recent() {
         .await
         .expect("open checkpoint backend");
     let pool = backend.storage.clone();
+    let scope = checkpoint_scope();
 
     let wp = unique_wp_id("latest");
     let job_id = enqueue_parent_job(&pool, &wp).await;
-    let repo = MtLoopCheckpointRepo::new(pool.clone());
+    let repo = scoped_repo(&pool, &scope).await;
 
     // Three sequential checkpoints; the third should win latest_for_job.
     let mut latest_cp_id = None;
@@ -581,10 +690,11 @@ async fn mt_185_chain_for_job_returns_ascending_order() {
         .await
         .expect("open checkpoint backend");
     let pool = backend.storage.clone();
+    let scope = checkpoint_scope();
 
     let wp = unique_wp_id("chain");
     let job_id = enqueue_parent_job(&pool, &wp).await;
-    let repo = MtLoopCheckpointRepo::new(pool.clone());
+    let repo = scoped_repo(&pool, &scope).await;
 
     let mut ordered_ids = Vec::new();
     for iter_n in 0..4 {
@@ -660,10 +770,11 @@ async fn mt_185_concurrent_checkpoints_do_not_double_count_retries() {
         .await
         .expect("open checkpoint backend");
     let pool = backend.storage.clone();
+    let scope = checkpoint_scope();
 
     let wp = unique_wp_id("concurrent");
     let job_id = enqueue_parent_job(&pool, &wp).await;
-    let repo = Arc::new(MtLoopCheckpointRepo::new(pool.clone()));
+    let repo = Arc::new(scoped_repo(&pool, &scope).await);
 
     let mut handles = Vec::new();
     for iter_n in 0..4u32 {
@@ -717,13 +828,14 @@ async fn mt_185_cross_executor_resume_byte_identical() {
         .await
         .expect("open checkpoint backend");
     let pool = backend.storage.clone();
+    let scope = checkpoint_scope();
 
     let wp = unique_wp_id("xresume");
     let job_id = enqueue_parent_job(&pool, &wp).await;
 
     let session_writer = Uuid::now_v7();
     let cp = {
-        let repo = MtLoopCheckpointRepo::new(pool.clone());
+        let repo = scoped_repo(&pool, &scope).await;
         let mut j = MicroTaskJob::queue(&wp, "MT-185", PathBuf::from("a.json"), 6, vec![]);
         j.job_id = job_id;
         j.iteration_n = 2;
@@ -754,8 +866,8 @@ async fn mt_185_cross_executor_resume_byte_identical() {
     // Two distinct executor "personas" — different sessions, same store.
     let _session_a = Uuid::now_v7();
     let _session_b = Uuid::now_v7();
-    let repo_a = MtLoopCheckpointRepo::new(pool.clone());
-    let repo_b = MtLoopCheckpointRepo::new(pool.clone());
+    let repo_a = scoped_repo(&pool, &scope).await;
+    let repo_b = scoped_repo(&pool, &scope).await;
     let cp_a = repo_a.get(cp.checkpoint_id).await.expect("fa").unwrap();
     let cp_b = repo_b.get(cp.checkpoint_id).await.expect("fb").unwrap();
     let ctx_a = MtLoopControl::resume_from(&cp_a);

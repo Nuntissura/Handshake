@@ -702,7 +702,19 @@ async fn mt_189_embedded_orchestrator_persists_completion_and_releases_claim() {
     let queue = handshake_core::mt_executor::MicroTaskQueue::new(backend.storage.clone());
     let scheduler = FairScheduler::new(StarvationConfig::default());
     let mailbox_repo = RoleMailboxRepository::new(backend.storage.clone());
-    let checkpoint_repo = MtLoopCheckpointRepo::new(backend.storage.clone());
+    // MT-172 batch-11 item 4: checkpoint repos are bound to one exact five-field scope.
+    let checkpoint_repo = MtLoopCheckpointRepo::open(
+        backend.storage.clone(),
+        handshake_core::process_ledger::ReclaimResourceScope {
+            account_uuid: Uuid::now_v7(),
+            actor_uuid: Uuid::now_v7(),
+            session_uuid: Uuid::now_v7(),
+            workspace_id: format!("workspace-mt189-{}", Uuid::now_v7().simple()),
+            access_space_uuid: Uuid::now_v7(),
+        },
+    )
+    .await
+    .expect("open exact-scope checkpoint repo");
     let backpressure = BackpressureGuard::new(BackpressureConfig {
         inbox_cap: 100_000,
         tokens_per_second: 100_000,

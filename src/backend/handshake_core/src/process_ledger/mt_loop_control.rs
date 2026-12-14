@@ -60,6 +60,7 @@ use uuid::Uuid;
 
 use crate::mt_executor::job::{CompletionSignal, EscalationTier, MicroTaskJob, MicroTaskJobId};
 use crate::mt_executor::queue::job_record;
+use crate::process_ledger::ReclaimResourceScope;
 use crate::storage::surreal::{SurrealStorage, SurrealStorageError};
 
 /// Evidence pointer reused from the MT-179 mailbox-family surface so loop
@@ -291,14 +292,20 @@ impl MtLoopControl {
 
 // ---------------------------- store-backed repo ------------------------------
 
-/// Embedded-store checkpoint repository. Writes to `kernel_mt_loop_checkpoint`
-/// declared in `storage/surreal/schema.surql`; `job_id` is a
-/// `record<kernel_micro_task_job>` REFERENCE with ON DELETE CASCADE and the
-/// compact-summary byte bound is a schema ASSERT, so both previous DB-level
-/// constraints survive the port.
+/// Exact-scope embedded-store checkpoint repository. Writes to
+/// `kernel_mt_loop_checkpoint` declared in `storage/surreal/schema.surql`;
+/// `job_id` is a `record<kernel_micro_task_job>` REFERENCE with ON DELETE
+/// CASCADE and the compact-summary byte bound is a schema ASSERT. Every row is
+/// written with the five-field ResourceScope (owner account, actor principal,
+/// authenticated session, AccessSpace, workspace; the optional fields declared
+/// in `process_ledger_schema.surql`), and every read is bound to that exact
+/// scope. A write refuses a duplicate checkpoint id and reads the stored row
+/// back inside the same statement (WP-1 98efa4d0
+/// process_ledger/mt_loop_control.rs:286-700).
 #[derive(Clone)]
 pub struct MtLoopCheckpointRepo {
     storage: SurrealStorage,
+    resource_scope: ReclaimResourceScope,
 }
 
 #[derive(Debug, Error)]
@@ -311,6 +318,10 @@ pub enum CheckpointRepoError {
     LoopControl(#[from] LoopControlError),
     #[error("checkpoint parse: {0}")]
     Parse(String),
+    #[error("checkpoint schema bootstrap failed: {0}")]
+    Bootstrap(String),
+    #[error("checkpoint row has invalid durable identity: {0}")]
+    InvalidIdentity(String),
 }
 
 /// One `kernel_mt_loop_checkpoint` record; mirrors the `SCHEMAFULL` table.
@@ -326,10 +337,39 @@ struct LoopCheckpointRow {
     evidence_pointers: Vec<serde_json::Value>,
     created_at_utc: DateTime<Utc>,
     created_by_session: Uuid,
+    owner_account_id: String,
+    actor_principal_id: String,
+    authenticated_session_id: String,
+    access_space_id: String,
+    workspace_id: String,
+}
+
+#[derive(Clone)]
+struct CheckpointScopeFields {
+    owner_account_id: String,
+    actor_principal_id: String,
+    authenticated_session_id: String,
+    access_space_id: String,
+    workspace_id: String,
+}
+
+impl CheckpointScopeFields {
+    fn from_scope(scope: &ReclaimResourceScope) -> Self {
+        Self {
+            owner_account_id: scope.account_uuid.to_string(),
+            actor_principal_id: scope.actor_uuid.to_string(),
+            authenticated_session_id: scope.session_uuid.to_string(),
+            access_space_id: scope.access_space_uuid.to_string(),
+            workspace_id: scope.workspace_id.clone(),
+        }
+    }
 }
 
 impl LoopCheckpointRow {
-    fn from_checkpoint(checkpoint: &MtLoopCheckpoint) -> Result<Self, CheckpointRepoError> {
+    fn from_checkpoint(
+        checkpoint: &MtLoopCheckpoint,
+        scope: CheckpointScopeFields,
+    ) -> Result<Self, CheckpointRepoError> {
         Ok(Self {
             checkpoint_id: checkpoint.checkpoint_id,
             job_id: job_record(checkpoint.job_id.as_uuid()),
@@ -349,6 +389,11 @@ impl LoopCheckpointRow {
                 .collect::<Result<_, _>>()?,
             created_at_utc: checkpoint.created_at_utc,
             created_by_session: checkpoint.created_by_session,
+            owner_account_id: scope.owner_account_id,
+            actor_principal_id: scope.actor_principal_id,
+            authenticated_session_id: scope.authenticated_session_id,
+            access_space_id: scope.access_space_id,
+            workspace_id: scope.workspace_id,
         })
     }
 
@@ -369,9 +414,13 @@ impl LoopCheckpointRow {
         Ok(MtLoopCheckpoint {
             checkpoint_id: self.checkpoint_id,
             job_id: MicroTaskJobId(job_uuid),
-            iteration_n: u32::try_from(self.iteration_n).unwrap_or(u32::MAX),
+            iteration_n: u32::try_from(self.iteration_n).map_err(|_| {
+                CheckpointRepoError::InvalidIdentity("negative or oversized iteration_n".to_owned())
+            })?,
             state_at_checkpoint: state,
-            retry_budget_remaining: u32::try_from(self.retry_budget_remaining).unwrap_or(u32::MAX),
+            retry_budget_remaining: u32::try_from(self.retry_budget_remaining).map_err(|_| {
+                CheckpointRepoError::InvalidIdentity("negative or oversized retry budget".to_owned())
+            })?,
             verifier_feedback_history: history,
             compact_summary: self.compact_summary,
             evidence_pointers: pointers,
@@ -382,30 +431,136 @@ impl LoopCheckpointRow {
 }
 
 #[derive(SurrealValue)]
-struct CreateCheckpointBindings {
+struct PersistCheckpointBindings {
     record: RecordId,
-    content: surrealdb::types::Value,
-}
-
-#[derive(SurrealValue)]
-struct CheckpointIdBinding {
-    checkpoint_id: Uuid,
-}
-
-#[derive(SurrealValue)]
-struct JobRecordBinding {
     job: RecordId,
+    checkpoint_id: Uuid,
+    content: surrealdb::types::Value,
+    owner_account_id: String,
+    actor_principal_id: String,
+    authenticated_session_id: String,
+    access_space_id: String,
+    workspace_id: String,
+}
+
+#[derive(SurrealValue)]
+struct CheckpointIdBindings {
+    checkpoint_id: Uuid,
+    owner_account_id: String,
+    actor_principal_id: String,
+    authenticated_session_id: String,
+    access_space_id: String,
+    workspace_id: String,
+}
+
+#[derive(SurrealValue)]
+struct JobRecordBindings {
+    job: RecordId,
+    owner_account_id: String,
+    actor_principal_id: String,
+    authenticated_session_id: String,
+    access_space_id: String,
+    workspace_id: String,
 }
 
 const CHECKPOINT_TABLE: &str = "kernel_mt_loop_checkpoint";
 
+/// Scoped duplicate-id refusal, CREATE and in-statement read-back. The THROWs
+/// abort the whole statement, so a conflicting or unverifiable write commits nothing.
+const PERSIST_CHECKPOINT: &str = "RETURN { \
+    LET $existing = (SELECT VALUE id FROM $record \
+        WHERE owner_account_id = $owner_account_id \
+          AND actor_principal_id = $actor_principal_id \
+          AND authenticated_session_id = $authenticated_session_id \
+          AND access_space_id = $access_space_id \
+          AND workspace_id = $workspace_id); \
+    IF array::len($existing) != 0 { THROW 'mt-loop-checkpoint-id-conflict'; }; \
+    CREATE $record CONTENT $content RETURN NONE; \
+    LET $stored = (SELECT checkpoint_id, job_id, iteration_n, state_at_checkpoint, \
+        retry_budget_remaining, verifier_feedback_history, compact_summary, \
+        evidence_pointers, created_at_utc, created_by_session, owner_account_id, \
+        actor_principal_id, authenticated_session_id, access_space_id, workspace_id \
+        FROM $record \
+        WHERE checkpoint_id = $checkpoint_id \
+          AND job_id = $job \
+          AND owner_account_id = $owner_account_id \
+          AND actor_principal_id = $actor_principal_id \
+          AND authenticated_session_id = $authenticated_session_id \
+          AND access_space_id = $access_space_id \
+          AND workspace_id = $workspace_id); \
+    IF array::len($stored) != 1 { THROW 'mt-loop-checkpoint-verification-mismatch'; }; \
+    RETURN $stored; \
+};";
+
+const GET_CHECKPOINT: &str = "SELECT checkpoint_id, job_id, iteration_n, state_at_checkpoint, \
+     retry_budget_remaining, verifier_feedback_history, compact_summary, \
+     evidence_pointers, created_at_utc, created_by_session, owner_account_id, \
+     actor_principal_id, authenticated_session_id, access_space_id, workspace_id \
+     FROM kernel_mt_loop_checkpoint WHERE checkpoint_id = $checkpoint_id \
+     AND owner_account_id = $owner_account_id \
+     AND actor_principal_id = $actor_principal_id \
+     AND authenticated_session_id = $authenticated_session_id \
+     AND access_space_id = $access_space_id \
+     AND workspace_id = $workspace_id;";
+
+const LATEST_CHECKPOINT: &str = "SELECT checkpoint_id, job_id, iteration_n, state_at_checkpoint, \
+     retry_budget_remaining, verifier_feedback_history, compact_summary, \
+     evidence_pointers, created_at_utc, created_by_session, owner_account_id, \
+     actor_principal_id, authenticated_session_id, access_space_id, workspace_id \
+     FROM kernel_mt_loop_checkpoint WHERE job_id = $job \
+     AND owner_account_id = $owner_account_id \
+     AND actor_principal_id = $actor_principal_id \
+     AND authenticated_session_id = $authenticated_session_id \
+     AND access_space_id = $access_space_id \
+     AND workspace_id = $workspace_id \
+     ORDER BY created_at_utc DESC LIMIT 1;";
+
+const CHECKPOINT_CHAIN: &str = "SELECT checkpoint_id, job_id, iteration_n, state_at_checkpoint, \
+     retry_budget_remaining, verifier_feedback_history, compact_summary, \
+     evidence_pointers, created_at_utc, created_by_session, owner_account_id, \
+     actor_principal_id, authenticated_session_id, access_space_id, workspace_id \
+     FROM kernel_mt_loop_checkpoint WHERE job_id = $job \
+     AND owner_account_id = $owner_account_id \
+     AND actor_principal_id = $actor_principal_id \
+     AND authenticated_session_id = $authenticated_session_id \
+     AND access_space_id = $access_space_id \
+     AND workspace_id = $workspace_id \
+     ORDER BY created_at_utc ASC, checkpoint_id ASC;";
+
+const COUNT_CHECKPOINTS: &str = "SELECT VALUE count() FROM kernel_mt_loop_checkpoint \
+     WHERE job_id = $job \
+     AND owner_account_id = $owner_account_id \
+     AND actor_principal_id = $actor_principal_id \
+     AND authenticated_session_id = $authenticated_session_id \
+     AND access_space_id = $access_space_id \
+     AND workspace_id = $workspace_id GROUP ALL;";
+
 impl MtLoopCheckpointRepo {
-    pub fn new(storage: SurrealStorage) -> Self {
-        Self { storage }
+    pub fn new(storage: SurrealStorage, resource_scope: ReclaimResourceScope) -> Self {
+        Self {
+            storage,
+            resource_scope,
+        }
+    }
+
+    /// Bootstraps the process-ledger schema (which declares the five scope
+    /// fields on `kernel_mt_loop_checkpoint`) before returning the repo.
+    pub async fn open(
+        storage: SurrealStorage,
+        resource_scope: ReclaimResourceScope,
+    ) -> Result<Self, CheckpointRepoError> {
+        crate::storage::surreal::SurrealProcessLedgerStore::open(storage.clone())
+            .await
+            .map_err(|error| CheckpointRepoError::Bootstrap(error.to_string()))?;
+        Ok(Self::new(storage, resource_scope))
     }
 
     pub fn storage(&self) -> &SurrealStorage {
         &self.storage
+    }
+
+    pub fn resource_scope(&self) -> &ReclaimResourceScope {
+        &self.resource_scope
     }
 
     async fn query<R, B>(
@@ -424,116 +579,149 @@ impl MtLoopCheckpointRepo {
             .await
     }
 
+    fn scope_fields(&self) -> CheckpointScopeFields {
+        CheckpointScopeFields::from_scope(&self.resource_scope)
+    }
+
+    fn job_bindings(&self, job_id: MicroTaskJobId) -> JobRecordBindings {
+        let scope = self.scope_fields();
+        JobRecordBindings {
+            job: job_record(job_id.as_uuid()),
+            owner_account_id: scope.owner_account_id,
+            actor_principal_id: scope.actor_principal_id,
+            authenticated_session_id: scope.authenticated_session_id,
+            access_space_id: scope.access_space_id,
+            workspace_id: scope.workspace_id,
+        }
+    }
+
+    fn validate_row_scope(&self, row: &LoopCheckpointRow) -> Result<(), CheckpointRepoError> {
+        let scope = self.scope_fields();
+        if row.owner_account_id != scope.owner_account_id
+            || row.actor_principal_id != scope.actor_principal_id
+            || row.authenticated_session_id != scope.authenticated_session_id
+            || row.access_space_id != scope.access_space_id
+            || row.workspace_id != scope.workspace_id
+        {
+            return Err(CheckpointRepoError::InvalidIdentity(
+                "checkpoint resource scope mismatch".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn row_to_checkpoint(
+        &self,
+        row: LoopCheckpointRow,
+    ) -> Result<MtLoopCheckpoint, CheckpointRepoError> {
+        self.validate_row_scope(&row)?;
+        row.into_checkpoint()
+    }
+
     /// Insert one checkpoint. Pre-validates against the budget so a runaway
     /// loop fails before we round-trip to the store. `CREATE` (not `UPSERT`)
-    /// keeps the append-only contract: a duplicate checkpoint id fails
-    /// exactly as the original INSERT did.
+    /// keeps the append-only contract; a duplicate checkpoint id is refused
+    /// with `mt-loop-checkpoint-id-conflict`, and the stored row is read back
+    /// in scope in the same statement (`mt-loop-checkpoint-verification-mismatch`).
     pub async fn persist(&self, checkpoint: &MtLoopCheckpoint) -> Result<(), CheckpointRepoError> {
         if checkpoint.compact_summary.as_bytes().len() > COMPACT_SUMMARY_MAX_BYTES {
             return Err(CheckpointRepoError::LoopControl(
                 LoopControlError::SummaryTooLarge(checkpoint.compact_summary.as_bytes().len()),
             ));
         }
-        let row = LoopCheckpointRow::from_checkpoint(checkpoint)?;
-        let _: Vec<surrealdb::types::Value> = self
+        let scope = self.scope_fields();
+        let row = LoopCheckpointRow::from_checkpoint(checkpoint, scope.clone())?;
+        let rows: Vec<LoopCheckpointRow> = self
             .query(
-                "CREATE $record CONTENT $content RETURN AFTER;",
-                CreateCheckpointBindings {
+                PERSIST_CHECKPOINT,
+                PersistCheckpointBindings {
                     record: RecordId::new(
                         CHECKPOINT_TABLE,
                         surrealdb::types::Uuid::from(checkpoint.checkpoint_id),
                     ),
+                    job: job_record(checkpoint.job_id.as_uuid()),
+                    checkpoint_id: checkpoint.checkpoint_id,
                     content: row.into_value(),
+                    owner_account_id: scope.owner_account_id,
+                    actor_principal_id: scope.actor_principal_id,
+                    authenticated_session_id: scope.authenticated_session_id,
+                    access_space_id: scope.access_space_id,
+                    workspace_id: scope.workspace_id,
                 },
             )
             .await?;
+        if rows.len() != 1 {
+            return Err(CheckpointRepoError::InvalidIdentity(
+                "checkpoint write did not return exactly one scoped row".to_owned(),
+            ));
+        }
+        self.validate_row_scope(&rows[0])?;
         Ok(())
     }
 
-    /// Fetch one checkpoint by id.
+    /// Fetch one checkpoint by id, inside the repo's exact scope.
     pub async fn get(
         &self,
         checkpoint_id: Uuid,
     ) -> Result<Option<MtLoopCheckpoint>, CheckpointRepoError> {
+        let scope = self.scope_fields();
         let rows: Vec<LoopCheckpointRow> = self
             .query(
-                "SELECT checkpoint_id, job_id, iteration_n, state_at_checkpoint, \
-                 retry_budget_remaining, verifier_feedback_history, compact_summary, \
-                 evidence_pointers, created_at_utc, created_by_session \
-                 FROM kernel_mt_loop_checkpoint WHERE checkpoint_id = $checkpoint_id;",
-                CheckpointIdBinding { checkpoint_id },
+                GET_CHECKPOINT,
+                CheckpointIdBindings {
+                    checkpoint_id,
+                    owner_account_id: scope.owner_account_id,
+                    actor_principal_id: scope.actor_principal_id,
+                    authenticated_session_id: scope.authenticated_session_id,
+                    access_space_id: scope.access_space_id,
+                    workspace_id: scope.workspace_id,
+                },
             )
             .await?;
         rows.into_iter()
             .next()
-            .map(LoopCheckpointRow::into_checkpoint)
+            .map(|row| self.row_to_checkpoint(row))
             .transpose()
     }
 
     /// Latest checkpoint for a job, by `created_at_utc DESC`. Returns None
-    /// if the job has no checkpoints yet.
+    /// if the job has no checkpoints in this scope yet.
     pub async fn latest_for_job(
         &self,
         job_id: MicroTaskJobId,
     ) -> Result<Option<MtLoopCheckpoint>, CheckpointRepoError> {
-        let rows: Vec<LoopCheckpointRow> = self
-            .query(
-                "SELECT checkpoint_id, job_id, iteration_n, state_at_checkpoint, \
-                 retry_budget_remaining, verifier_feedback_history, compact_summary, \
-                 evidence_pointers, created_at_utc, created_by_session \
-                 FROM kernel_mt_loop_checkpoint WHERE job_id = $job \
-                 ORDER BY created_at_utc DESC LIMIT 1;",
-                JobRecordBinding {
-                    job: job_record(job_id.as_uuid()),
-                },
-            )
-            .await?;
+        let rows: Vec<LoopCheckpointRow> =
+            self.query(LATEST_CHECKPOINT, self.job_bindings(job_id)).await?;
         rows.into_iter()
             .next()
-            .map(LoopCheckpointRow::into_checkpoint)
+            .map(|row| self.row_to_checkpoint(row))
             .transpose()
     }
 
-    /// Full ordered chain of checkpoints for a job. Useful for audit /
-    /// debugger views.
+    /// Full ordered chain of checkpoints for a job in this scope. Useful for
+    /// audit / debugger views.
     pub async fn chain_for_job(
         &self,
         job_id: MicroTaskJobId,
     ) -> Result<Vec<MtLoopCheckpoint>, CheckpointRepoError> {
-        let rows: Vec<LoopCheckpointRow> = self
-            .query(
-                "SELECT checkpoint_id, job_id, iteration_n, state_at_checkpoint, \
-                 retry_budget_remaining, verifier_feedback_history, compact_summary, \
-                 evidence_pointers, created_at_utc, created_by_session \
-                 FROM kernel_mt_loop_checkpoint WHERE job_id = $job \
-                 ORDER BY created_at_utc ASC, checkpoint_id ASC;",
-                JobRecordBinding {
-                    job: job_record(job_id.as_uuid()),
-                },
-            )
-            .await?;
+        let rows: Vec<LoopCheckpointRow> =
+            self.query(CHECKPOINT_CHAIN, self.job_bindings(job_id)).await?;
         rows.into_iter()
-            .map(LoopCheckpointRow::into_checkpoint)
+            .map(|row| self.row_to_checkpoint(row))
             .collect()
     }
 
-    /// Atomic count of recorded retry-driving checkpoints for a job. Useful
-    /// for the cross-executor "concurrent checkpoints don't double-count
-    /// retries" invariant: the counter is computed from the store rows
-    /// directly so two executors racing on the same job can't both think
+    /// Atomic count of recorded retry-driving checkpoints for a job in this
+    /// scope. Useful for the cross-executor "concurrent checkpoints don't
+    /// double-count retries" invariant: the counter is computed from the store
+    /// rows directly so two executors racing on the same job can't both think
     /// they hold the last retry slot.
     pub async fn count_iterations(
         &self,
         job_id: MicroTaskJobId,
     ) -> Result<i64, CheckpointRepoError> {
         let counts: Vec<i64> = self
-            .query(
-                "SELECT VALUE count() FROM kernel_mt_loop_checkpoint \
-                 WHERE job_id = $job GROUP ALL;",
-                JobRecordBinding {
-                    job: job_record(job_id.as_uuid()),
-                },
-            )
+            .query(COUNT_CHECKPOINTS, self.job_bindings(job_id))
             .await?;
         Ok(counts.into_iter().next().unwrap_or(0))
     }
@@ -543,6 +731,29 @@ impl MtLoopCheckpointRepo {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn durable_checkpoint_queries_bind_all_five_scope_fields() {
+        for statement in [
+            PERSIST_CHECKPOINT,
+            GET_CHECKPOINT,
+            LATEST_CHECKPOINT,
+            CHECKPOINT_CHAIN,
+            COUNT_CHECKPOINTS,
+        ] {
+            for predicate in [
+                "owner_account_id = $owner_account_id",
+                "actor_principal_id = $actor_principal_id",
+                "authenticated_session_id = $authenticated_session_id",
+                "access_space_id = $access_space_id",
+                "workspace_id = $workspace_id",
+            ] {
+                assert!(statement.contains(predicate), "missing {predicate}");
+            }
+        }
+        assert!(PERSIST_CHECKPOINT.contains("THROW 'mt-loop-checkpoint-id-conflict'"));
+        assert!(PERSIST_CHECKPOINT.contains("THROW 'mt-loop-checkpoint-verification-mismatch'"));
+    }
 
     fn sample_job(iter_n: u32) -> MicroTaskJob {
         let mut j = MicroTaskJob::queue("WP-A", "MT-1", PathBuf::from("a.json"), 6, vec![]);
