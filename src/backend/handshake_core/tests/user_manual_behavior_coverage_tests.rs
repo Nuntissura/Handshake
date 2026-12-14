@@ -2,6 +2,7 @@
 //! coverage matrix/contract entries, real UserManual rows, and the
 //! ModelLane schema registry.
 
+mod account_session_support;
 mod surreal_test_store_support;
 
 use handshake_core::process_ledger::{
@@ -15,7 +16,16 @@ use handshake_core::swarm_orchestration::resource_scope::{
     AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId, ResourceScope,
     WorkspaceScopeRef,
 };
-use handshake_core::storage::surreal::SurrealDatabase;
+use handshake_core::storage::surreal::resource_authority::{
+    AuthorizationRequest, ResourceAction, ResourceKind,
+};
+use handshake_core::storage::surreal::{SurrealDatabase, SurrealStorage};
+use handshake_core::swarm_orchestration::model_lane::{
+    ModelLaneDiagnosticTierPosture, ModelLaneResult,
+};
+use handshake_core::swarm_orchestration::resource_scope::ExactResourceScopeAttribution;
+use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation;
+use handshake_core::user_manual::BehaviorCoverageRow;
 use handshake_core::user_manual::registry::{wp009_surface_registry, SurfaceGroup};
 use handshake_core::user_manual::seed::{
     ensure_seeded, projected_manual_pages, seed_corpus, seeded_page_content_hash,
@@ -61,20 +71,165 @@ fn canonical_manual_rows() -> (Vec<UserManualPage>, Vec<UserManualToolEntry>) {
     (pages, corpus.tools)
 }
 
-async fn embedded_model_lane_store() -> (IsolatedSurrealTestStore, ModelLaneStore) {
-    let mut scope = IsolatedSurrealTestStore::create()
+/// Authenticated ModelLane evidence context (MT-172 batch-11 item 9). Current contract:
+/// `ModelLaneStore::record_run` requires the original authenticated Workspace Create record-user
+/// operation (swarm_orchestration/model_lane.rs record_run, "ModelLane source creation requires
+/// its original authenticated Create operation"). Setup follows the CG-32 pattern of 6c5c4c96
+/// (model_lane_launch_surreal_tests.rs authenticated_launch_harness): a real Owner session on the
+/// live binding, a workspace from the canonical producer, the store bound to the storage's own
+/// lifecycle registry, and genuinely authorized Workspace Create (fs.write) / Read (fs.read)
+/// operations. Writes run under Create, evidence reads under Read.
+struct EvidenceContext {
+    store: ModelLaneStore,
+    create: AuthenticatedModelLaneTestOperation,
+    read: AuthenticatedModelLaneTestOperation,
+}
+
+impl EvidenceContext {
+    async fn record_run(&self, input: NewModelLaneRun) -> ModelLaneResult<()> {
+        self.create.run(self.store.record_run(input)).await.map(|_| ())
+    }
+
+    async fn record_diagnostic_tier_status(
+        &self,
+        input: NewModelLaneDiagnosticTierStatus,
+    ) -> ModelLaneResult<()> {
+        self.create
+            .run(self.store.record_diagnostic_tier_status(input))
+            .await
+            .map(|_| ())
+    }
+
+    async fn verify_evidence(
+        &self,
+        run_id: &str,
+        rows: &[BehaviorCoverageRow],
+    ) -> Result<Vec<ModelLaneDiagnosticTierPosture>, Vec<BehaviorCoverageError>> {
+        self.read
+            .run(async { Ok(verify_model_lane_behavior_evidence(&self.store, run_id, rows).await) })
+            .await
+            .expect("authorized Workspace Read for the run-level evidence gate")
+    }
+}
+
+fn evidence_workspace_authorization(
+    owner: &account_session_support::OwnerSession,
+    workspace_id: &str,
+    action: ResourceAction,
+    capability: &str,
+) -> AuthorizationRequest {
+    use sha2::{Digest, Sha256};
+    AuthorizationRequest {
+        session_token: owner.session_token.clone(),
+        channel_binding_hash: Some(hex::encode(Sha256::digest(
+            owner.channel_binding_token.as_bytes(),
+        ))),
+        capability_id: capability.to_owned(),
+        resource_kind: ResourceKind::Workspace,
+        external_resource_id: workspace_id.to_owned(),
+        action,
+    }
+}
+
+/// Create a workspace for `owner` through the canonical `POST /workspaces` producer and return
+/// the authenticated evidence context bound to that owner's exact five-field scope.
+async fn evidence_context(
+    storage: &SurrealStorage,
+    owner: &account_session_support::OwnerSession,
+    name: &str,
+) -> EvidenceContext {
+    use axum::body::{to_bytes, Body};
+    use axum::http::Request;
+    use handshake_core::capabilities::CapabilityRegistry;
+    use std::sync::Arc;
+    use tower::ServiceExt;
+    use uuid::Uuid;
+
+    let bootstrap = handshake_core::AccountBootstrapState::new(
+        Arc::new(SurrealDatabase::new(storage.clone())),
+        storage.clone(),
+        Arc::new(CapabilityRegistry::new()),
+    );
+    let mut request = Request::post("/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({"name": format!("MT-011 evidence {name}")}).to_string(),
+        ))
+        .expect("build workspace producer request");
+    request.headers_mut().extend(owner.headers());
+    let response = handshake_core::api::workspaces::bootstrap_routes(bootstrap)
+        .oneshot(request)
+        .await
+        .expect("dispatch workspace producer");
+    assert_eq!(
+        response.status(),
+        axum::http::StatusCode::CREATED,
+        "workspace producer must create the evidence workspace"
+    );
+    let body: serde_json::Value = serde_json::from_slice(
+        &to_bytes(response.into_body(), 128 * 1024)
+            .await
+            .expect("bounded workspace producer response"),
+    )
+    .expect("workspace producer JSON");
+    let workspace_id = body["id"]
+        .as_str()
+        .expect("workspace producer returned canonical ID")
+        .to_owned();
+    handshake_core::storage::surreal::bootstrap_production_schemas(storage)
+        .await
+        .expect("compose the production module schemas");
+    let scope = ResourceScope::new(
+        OwnerAccountId::from_uuid(Uuid::parse_str(&owner.account_id).expect("owner UUID")),
+        ActorPrincipalId::from_uuid(Uuid::parse_str(&owner.principal_id).expect("actor UUID")),
+    )
+    .with_session(AuthenticatedSessionRef::from_uuid(
+        Uuid::parse_str(&owner.session_id).expect("session UUID"),
+    ))
+    .with_access_space(AccessSpaceRef::from_uuid(
+        Uuid::parse_str(&owner.access_space_id).expect("access space UUID"),
+    ))
+    .with_workspace(WorkspaceScopeRef::new(workspace_id.clone()).expect("created workspace"));
+    let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope)
+        .expect("complete native account workspace scope");
+    let lifecycle = storage.resource_access_lifecycle();
+    lifecycle
+        .register_active(exact.clone())
+        .expect("register active authenticated resource-access context");
+    let store = ModelLaneStore::new_scoped_with_lifecycle(storage.clone(), scope, lifecycle);
+    let create = AuthenticatedModelLaneTestOperation::authorize(
+        storage.clone(),
+        evidence_workspace_authorization(owner, &workspace_id, ResourceAction::Create, "fs.write"),
+        exact.clone(),
+    )
+    .await
+    .expect("authorize canonical workspace Create");
+    let read = AuthenticatedModelLaneTestOperation::authorize(
+        storage.clone(),
+        evidence_workspace_authorization(owner, &workspace_id, ResourceAction::Read, "fs.read"),
+        exact,
+    )
+    .await
+    .expect("authorize canonical workspace Read");
+    EvidenceContext {
+        store,
+        create,
+        read,
+    }
+}
+
+async fn embedded_model_lane_store() -> (
+    IsolatedSurrealTestStore,
+    account_session_support::AccountFixture,
+    EvidenceContext,
+) {
+    let scope = IsolatedSurrealTestStore::create()
         .await
         .expect("allocate isolated embedded SurrealDB behavior-proof scope");
     let storage = scope.storage().clone();
-    let owner_scope = ResourceScope::new(OwnerAccountId::mint(), ActorPrincipalId::mint())
-        .with_session(AuthenticatedSessionRef::mint())
-        .with_access_space(AccessSpaceRef::mint())
-        .with_workspace(
-            WorkspaceScopeRef::new(format!("manual-proof-{}", uuid::Uuid::now_v7()))
-                .expect("valid behavior-proof workspace id"),
-        );
-    let store = ModelLaneStore::new_scoped(storage, owner_scope);
-    (scope, store)
+    let account = account_session_support::AccountFixture::install(&storage).await;
+    let context = evidence_context(&storage, &account, "manual-proof").await;
+    (scope, account, context)
 }
 
 #[tokio::test]
@@ -1138,7 +1293,7 @@ fn evidence_tier(
 /// flip with evidence validated against real durable records.
 #[tokio::test]
 async fn model_lane_run_level_hbr_int_009_evidence_passes_coverage_when_durable_records_exist() {
-    let (mut surreal_scope, store) = embedded_model_lane_store().await;
+    let (mut surreal_scope, _account, store) = embedded_model_lane_store().await;
     let schema_registry = canonical_model_lane_schema_registry();
     let matrix = model_lane_behavior_coverage_matrix(&schema_registry)
         .expect("generate ModelLane behavior coverage from the compiled schema registry");
@@ -1173,7 +1328,7 @@ async fn model_lane_run_level_hbr_int_009_evidence_passes_coverage_when_durable_
             .expect("record run-level HBR-INT-009 tier");
     }
 
-    let postures = verify_model_lane_behavior_evidence(&store, run_id, &matrix)
+    let postures = store.verify_evidence(run_id, &matrix)
         .await
         .unwrap_or_else(|errors| {
             panic!(
@@ -1210,14 +1365,14 @@ async fn model_lane_run_level_hbr_int_009_evidence_passes_coverage_when_durable_
 /// tautological negative test that could never fail on hardcoded WIRED literals.
 #[tokio::test]
 async fn model_lane_run_level_hbr_int_009_evidence_fails_closed_when_absent_or_incomplete() {
-    let (mut surreal_scope, store) = embedded_model_lane_store().await;
+    let (mut surreal_scope, _account, store) = embedded_model_lane_store().await;
     let schema_registry = canonical_model_lane_schema_registry();
     let matrix = model_lane_behavior_coverage_matrix(&schema_registry)
         .expect("generate ModelLane behavior coverage from the compiled schema registry");
 
     // (a) ABSENT: a run with no durable HBR-INT-009 records fails closed.
     let absent_run = "run-mt011-evidence-absent";
-    let errors = verify_model_lane_behavior_evidence(&store, absent_run, &matrix)
+    let errors = store.verify_evidence(absent_run, &matrix)
         .await
         .expect_err("absent run-level HBR-INT-009 evidence must fail closed");
     assert!(
@@ -1244,7 +1399,7 @@ async fn model_lane_run_level_hbr_int_009_evidence_fails_closed_when_absent_or_i
         ))
         .await
         .expect("record only the FlightRecorder tier");
-    let errors = verify_model_lane_behavior_evidence(&store, incomplete_run, &matrix)
+    let errors = store.verify_evidence(incomplete_run, &matrix)
         .await
         .expect_err("Flight-Recorder-only run-level evidence must fail closed");
     assert!(
@@ -1259,7 +1414,7 @@ async fn model_lane_run_level_hbr_int_009_evidence_fails_closed_when_absent_or_i
     // before any DB lookup.
     let mut gamed = matrix.clone();
     gamed[0].internal_diagnostics_posture = DiagnosticTierPosture::Wired;
-    let errors = verify_model_lane_behavior_evidence(&store, absent_run, &gamed)
+    let errors = store.verify_evidence(absent_run, &gamed)
         .await
         .expect_err("a per-behavior WIRED literal must be rejected by the run-level evidence gate");
     assert!(
@@ -2022,7 +2177,7 @@ fn diagnostic_tier_evidence_uri_binding_is_exact_and_rejects_every_cross_tier_su
 /// `model_lane_diagnostic_tier_statuses` keeps one row per (run, behavior, tier).
 #[tokio::test]
 async fn model_lane_run_level_hbr_int_009_evidence_rejects_cross_tier_uri_scheme_substitution() {
-    let (mut surreal_scope, store) = embedded_model_lane_store().await;
+    let (mut surreal_scope, _account, store) = embedded_model_lane_store().await;
     let schema_registry = canonical_model_lane_schema_registry();
     let matrix = model_lane_behavior_coverage_matrix(&schema_registry)
         .expect("generate ModelLane behavior coverage from the compiled schema registry");
@@ -2103,7 +2258,7 @@ async fn model_lane_run_level_hbr_int_009_evidence_rejects_cross_tier_uri_scheme
                 });
         }
 
-        let errors = verify_model_lane_behavior_evidence(&store, run_id, &matrix)
+        let errors = store.verify_evidence(run_id, &matrix)
             .await
             .err()
             .unwrap_or_else(|| {
@@ -2150,7 +2305,7 @@ async fn model_lane_run_level_hbr_int_009_evidence_rejects_cross_tier_uri_scheme
             .await
             .expect("record tier-native run-level evidence");
     }
-    let postures = verify_model_lane_behavior_evidence(&store, ok_run, &matrix)
+    let postures = store.verify_evidence(ok_run, &matrix)
         .await
         .unwrap_or_else(|errors| {
             panic!("tier-native run-level evidence must PASS the gate: {errors:?}")
@@ -2190,7 +2345,7 @@ async fn model_lane_run_level_hbr_int_009_evidence_rejects_cross_tier_uri_scheme
             .await
             .expect("record run-level tier with a deferred Palmistry tier");
     }
-    let errors = verify_model_lane_behavior_evidence(&store, deferred_run, &matrix)
+    let errors = store.verify_evidence(deferred_run, &matrix)
         .await
         .expect_err("a DEFERRED tier must not satisfy RUN_LEVEL_WIRED coverage");
     assert!(
@@ -2390,7 +2545,7 @@ async fn user_manual_behavior_coverage_matrix_is_machine_readable_and_fails_on_a
 
 /// Seed one run plus its complete, tier-native run-level HBR-INT-009 envelope
 /// through `store`, so the rows carry whatever scope that store stamps.
-async fn seed_scoped_diagnostic_envelope(store: &ModelLaneStore, run_id: &str) {
+async fn seed_scoped_diagnostic_envelope(store: &EvidenceContext, run_id: &str) {
     store
         .record_run(evidence_run(run_id))
         .await
@@ -2432,28 +2587,32 @@ async fn diagnostic_tier_evidence_is_owner_scoped_and_is_not_a_cross_account_sid
     let matrix = model_lane_behavior_coverage_matrix(&canonical_model_lane_schema_registry())
         .expect("generate ModelLane behavior coverage from the compiled schema registry");
 
-    let alice = OwnerAccountId::mint();
-    let bob = OwnerAccountId::mint();
+    // Two real authenticated accounts on the same store (CG-32 pattern): alice owns the
+    // installed live binding, bob is a second Owner provisioned on that binding.
+    let alice_account = account_session_support::AccountFixture::install(&storage).await;
+    let bob_account = account_session_support::OwnerSession::provision(
+        &storage,
+        alice_account.binding_token(),
+    )
+    .await;
+    let alice = OwnerAccountId::from_uuid(
+        uuid::Uuid::parse_str(&alice_account.account_id).expect("alice owner UUID"),
+    );
+    let bob = OwnerAccountId::from_uuid(
+        uuid::Uuid::parse_str(&bob_account.account_id).expect("bob owner UUID"),
+    );
     assert_ne!(alice, bob, "the two owning accounts must be distinct");
-    let alice_scope = ResourceScope::new(alice, ActorPrincipalId::mint())
-        .with_session(AuthenticatedSessionRef::mint())
-        .with_access_space(AccessSpaceRef::mint())
-        .with_workspace(WorkspaceScopeRef::new("ws-mt011-alice").unwrap());
-    let bob_scope = ResourceScope::new(bob, ActorPrincipalId::mint())
-        .with_session(AuthenticatedSessionRef::mint())
-        .with_access_space(AccessSpaceRef::mint())
-        .with_workspace(WorkspaceScopeRef::new("ws-mt011-bob").unwrap());
-    let alice_store = ModelLaneStore::new_scoped(storage.clone(), alice_scope);
-    let bob_store = ModelLaneStore::new_scoped(storage.clone(), bob_scope);
+    let alice_store = evidence_context(&storage, &alice_account, "ws-mt011-alice").await;
+    let bob_store = evidence_context(&storage, &bob_account, "ws-mt011-bob").await;
 
     let alice_run = "run-mt011-priv-alice";
     let bob_run = "run-mt011-priv-bob";
     seed_scoped_diagnostic_envelope(&alice_store, alice_run).await;
     seed_scoped_diagnostic_envelope(&bob_store, bob_run).await;
-    verify_model_lane_behavior_evidence(&alice_store, alice_run, &matrix)
+    alice_store.verify_evidence(alice_run, &matrix)
         .await
         .expect("the owning account must prove its own run-level evidence");
-    let errors = verify_model_lane_behavior_evidence(&alice_store, bob_run, &matrix)
+    let errors = alice_store.verify_evidence(bob_run, &matrix)
         .await
         .expect_err("alice must not read bob's diagnostic tier evidence");
     let rendered = errors
@@ -2472,38 +2631,25 @@ async fn diagnostic_tier_evidence_is_owner_scoped_and_is_not_a_cross_account_sid
             "a cross-account diagnostic denial leaked `{secret}`: {rendered}"
         );
     }
-    verify_model_lane_behavior_evidence(&bob_store, alice_run, &matrix)
+    bob_store.verify_evidence(alice_run, &matrix)
         .await
         .expect_err("bob must not read alice's diagnostic tier evidence");
-    verify_model_lane_behavior_evidence(&bob_store, bob_run, &matrix)
+    bob_store.verify_evidence(bob_run, &matrix)
         .await
         .expect("bob must still prove his own run-level evidence");
 
-    let ws_owner = OwnerAccountId::mint();
-    let session = AuthenticatedSessionRef::mint();
-    let access_space = AccessSpaceRef::mint();
-    let alpha_store = ModelLaneStore::new_scoped(
-        storage.clone(),
-        ResourceScope::new(ws_owner, ActorPrincipalId::mint())
-            .with_session(session)
-            .with_access_space(access_space)
-            .with_workspace(WorkspaceScopeRef::new("ws-mt011-alpha").unwrap()),
-    );
-    let beta_store = ModelLaneStore::new_scoped(
-        storage.clone(),
-        ResourceScope::new(ws_owner, ActorPrincipalId::mint())
-            .with_session(session)
-            .with_access_space(access_space)
-            .with_workspace(WorkspaceScopeRef::new("ws-mt011-beta").unwrap()),
-    );
+    // Same owner account, principal, session and AccessSpace; two canonical workspaces of that
+    // owner, so the two contexts differ only in the workspace field.
+    let alpha_store = evidence_context(&storage, &alice_account, "ws-mt011-alpha").await;
+    let beta_store = evidence_context(&storage, &alice_account, "ws-mt011-beta").await;
     let alpha_run = "run-mt011-priv-alpha";
     let beta_run = "run-mt011-priv-beta";
     seed_scoped_diagnostic_envelope(&alpha_store, alpha_run).await;
     seed_scoped_diagnostic_envelope(&beta_store, beta_run).await;
-    verify_model_lane_behavior_evidence(&alpha_store, alpha_run, &matrix)
+    alpha_store.verify_evidence(alpha_run, &matrix)
         .await
         .expect("the owning workspace must prove its own run-level evidence");
-    verify_model_lane_behavior_evidence(&alpha_store, beta_run, &matrix)
+    alpha_store.verify_evidence(beta_run, &matrix)
         .await
         .expect_err("one workspace must not read another workspace's diagnostic evidence");
 
@@ -2512,4 +2658,5 @@ async fn diagnostic_tier_evidence_is_owner_scoped_and_is_not_a_cross_account_sid
         .cleanup()
         .await
         .expect("clean exact embedded SurrealDB privacy-proof scope");
+    drop(alice_account);
 }
