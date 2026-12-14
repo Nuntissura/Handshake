@@ -1,0 +1,1607 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "artifact_policy": {
+    "authority_surface": "MACHINE_CONTRACT",
+    "legacy_markdown_policy": "SAFETY_NET_ONLY_DO_NOT_COPY_FORWARD",
+    "projection_creation": "ON_DEMAND_OR_CONTRACT_BOUND",
+    "operator_facing_authority": false,
+    "model_created_markdown_authority_allowed": false
+  },
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-225",
+  "created_at_utc": "2026-12-14T00:34:07Z",
+  "updated_at_utc": "2026-12-14T00:34:07Z",
+  "identity": {
+    "mt_id": "MT-225",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Move the Flight Recorder durable event store from DuckDB to Handshake-managed SurrealDB",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "wp_pin": "896f4e15",
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "1.18.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "operator_decision_ref": "packet.json#/operator_decisions_20261214_flight_recorder_surrealdb",
+    "post_pin_scope": "Operator decision recorded after the pin applies under packet.json#/governance_pin/exceptions. It does not re-pin WP-012, re-judge settled verdicts or change MT-172 scope or acceptance."
+  },
+  "context_capsule": {
+    "owning_module": "src/backend/handshake_core (flight_recorder store and its consumers)",
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md -> v02.229",
+      "07-6-development-roadmap.md:17-19 [ROAD-SDB-001]",
+      "11-shared-dev-platform-and-oss-foundations.md:16-18 [OSS-SDB-001]",
+      "01-vision-and-context.md:44 (Data Authority Decision v02.205)",
+      "02-system-architecture.md:2772, 2775, 2792, 2309, 2401",
+      "05-security-and-observability.md:1035, 1234",
+      "11-shared-dev-platform-and-oss-foundations.md:4610-4620, 4745-4757, 4522",
+      "HANDSHAKE_BUILD_RULES.json HBR-INT-009"
+    ],
+    "read_context": [
+      "MT-225.json#/source_evidence",
+      "MT-225.json#/research_basis",
+      "MT-225.json#/transferred_items",
+      "packet.json#/operator_decisions_20261214_flight_recorder_surrealdb",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/remediation/b4-semantic-review.json (source_index 25)"
+    ],
+    "pillar_refs": [
+      "HBR-INT-009",
+      "HBR-PRIV-001",
+      "HBR-PRIV-002",
+      "HBR-PRIV-003",
+      "HBR-PRIV-005",
+      "HBR-PRIV-006",
+      "HBR-SWARM-001",
+      "HBR-QUIET-001",
+      "HBR-MAN-004",
+      "HBR-VIS-004"
+    ],
+    "consumed_capability_refs": [
+      "Existing SurrealDB EventLedger append with idempotency key and payload_hash (storage/surreal/event_ledger.rs; schema.surql:1148-1157)",
+      "Existing terminal EventLedger mirror (flight_recorder/event_ledger.rs EventLedgerFlightRecorderMirror)",
+      "Existing SurrealDB span repository (flight_recorder/span_repo.rs, MT-197) and kernel_model_session_span table (schema.surql:1470)",
+      "Existing record-user scope and ResourceScopeQuery account-facing filters (EventFilter.resource_scope, flight_recorder/mod.rs:6569-6601)",
+      "Existing SurrealDB role_mailbox_* tables (schema.surql:1267-1331)",
+      "Existing per-module schema files and schema revision modules (palmistry_schema.surql, schema_revision171.rs)"
+    ],
+    "module_maintenance_refs": [
+      "MT-225.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "Handshake builds with no DuckDB crate and no duckdb-flight-recorder feature; the Flight Recorder records, queries, retains and exports events from Handshake-managed SurrealDB with the same results on a fixture corpus, record-user permissions, idempotent replay and the HBR-INT-009 Tier 1 role kept. Independently validated.",
+    "requirement_refs": [
+      "Operator 2026-12-14: \"i prefer surrealdb for handshake in general\"; \"later microtask\"",
+      "07-6-development-roadmap.md:19; 11-shared-dev-platform-and-oss-foundations.md:18; Codex CX-503R",
+      "MT-172 B4 class-c gap flight_recorder/duckdb.rs (MT-225.json#/transferred_items/0)"
+    ],
+    "acceptance_refs": [
+      "AC225-1",
+      "AC225-2",
+      "AC225-3",
+      "AC225-4",
+      "AC225-5",
+      "AC225-6",
+      "AC225-7",
+      "AC225-8",
+      "AC225-9",
+      "AC225-10",
+      "AC225-11",
+      "AC225-12",
+      "AC225-13"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC225-1",
+        "text": "Dependency and feature removal. The duckdb and libduckdb-sys packages, and the arrow* packages that only duckdb pulls, are absent from src/backend/handshake_core/Cargo.lock and from the two other lockfiles that resolve handshake_core (app/src-tauri/Cargo.lock, src/frontend/handshake_native_composition_tests/Cargo.lock). Cargo.toml has no duckdb dependency (b5b03d61 line 236), no duckdb-flight-recorder feature (line 356), no reference from app-runtime (355) or surreal-test-support (359), and no required-features entry naming it (6 bins at 109-139, 13 test targets at 372-597 and 912). lib.rs has no duckdb_build_stub or extern crate self as duckdb. `cargo tree -i duckdb` matches nothing for each manifest. A case-insensitive search of src/, app/, tests/ and .github/ for DuckDbFlightRecorder, duckdb::, duckdb-flight-recorder and duckdb_connection returns nothing. Lockfile diffs only remove packages; no unrelated package version changes."
+      },
+      {
+        "id": "AC225-2",
+        "text": "SurrealDB is the only store. Every Flight Recorder durable table now held in DuckDB (events, diagnostics, fr_events, terminal_output, tool_payloads) is a SCHEMAFULL table in Handshake-managed SurrealDB, deployed through the existing schema revision/rollout path, with indexes for every filter the queries use. No build, test, bin or proof opens or creates a DuckDB file or any second live database. The FlightRecorder trait no longer exposes duckdb_connection(); the direct-SQL consumers (mcp/fr_events.rs, mcp/gate.rs, mex/runtime.rs, terminal/mod.rs, workflows.rs md_insert_fr_event_best_effort, bundles/exporter.rs, api/memory.rs wrapper, app session_transcript.rs) use typed store methods. AppState and the Database trait expose no backend-specific connection type (02-system-architecture.md:2309, :2401)."
+      },
+      {
+        "id": "AC225-3",
+        "text": "Typed event families and trace correlation kept. FlightRecorderEvent, FlightRecorderEventType, the FR-EVT payload validators and the FrEventId registry are unchanged except for removed DuckDB cfg gates. A round-trip test records and reads back one event of every FlightRecorderEventType with identical fields, NFC-normalized strings and microsecond timestamps. trace_id, job_id, workflow_id, model_session_id, session_span_id, activity_span_id and wsids correlation queries return the same rows as before, and FR-EVT-004 navigation links (job trace to terminal commands to edited documents, diagnostics to Problems) still resolve (11-shared-dev-platform-and-oss-foundations.md:4745-4757). The terminal EventLedger mirror (flight_recorder/event_ledger.rs) keeps its receipts and idempotency keys."
+      },
+      {
+        "id": "AC225-4",
+        "text": "Query and API equivalence on a fixture corpus. A checked-in fixture corpus covering every event type, multiple workspaces, accounts, sessions, equal-microsecond timestamps and more than 200 matching rows is recorded through the DuckDB store at the pre-change baseline commit and its outputs are captured as golden files. The same corpus through the SurrealDB store returns equal results after canonicalization for: list_events with each EventFilter field (storage-level filters applied before the 200-row window; newest first; reverse ingest order at equal microsecond), list_session_scoped_events, list_session_events_for_scope, list_resource_scoped_events, delete_workspace_events counts, DiagnosticsStore record/list_problems/get/list, GET /flight_recorder and GET /events responses, the two workspace-scoped POST ingestion routes, the session transcript Flight Recorder lane and the debug bundle export. Any difference is listed with its cause and needs Operator approval before PASS."
+      },
+      {
+        "id": "AC225-5",
+        "text": "Idempotent replay in the SurrealDB store (transferred from MT-172 B4). Re-recording an event with the same event_id and identical canonical content returns Ok and leaves exactly one row. The same event_id with divergent content is rejected with a stable error and the stored row is unchanged byte for byte. Two concurrent identical records produce one row and two Ok results. Tests named identical_event_id_and_content_is_an_idempotent_success and same_event_id_with_divergent_content_is_rejected_without_overwrite (the WP-1 98efa4d0 names) exist and pass, plus a concurrency test."
+      },
+      {
+        "id": "AC225-6",
+        "text": "Record-user permissions on the Flight Recorder tables. Account-facing reads run under an authenticated record-user context (02-system-architecture.md:2772) and the tables' PERMISSIONS FOR select filter by the caller's ResourceGrant (fr.read) and workspace/AccessSpace scope, so the event viewer itself filters by grant (:2792). Create is limited to the recorder path, update is NONE (append-only), delete is limited to retention and workspace deletion. No root, system, namespace-owner or database-owner session runs an ordinary Flight Recorder flow (:2775). Denial tests: a second account in the same project, an unrelated account, a viewer without fr.read and a revoked or expired session each get the constant-shape denial with no rows, counts or existence leaked; a scan of the Flight Recorder store code finds no privileged-session use."
+      },
+      {
+        "id": "AC225-7",
+        "text": "Retention enforced. enforce_retention deletes rows older than the configured window from every Flight Recorder table in bounded batches through a non-privileged service path and returns the exact purge count; the window stays configurable and keeps its current value (7 days at b5b03d61, configuration.rs:118) unless the Operator decides OI225-2. Raw diagnostics are kept at least as long as the events that reference them (11:4522). When evidence is missing because of retention, the API and the debug bundle report it (retention_report.json, 11:4755-4757). A clock-controlled test proves purge count, survivors and the diagnostics rule."
+      },
+      {
+        "id": "AC225-8",
+        "text": "Export bundle kept; analytic export is a disposable projection. The debug bundle export (bundles/exporter.rs, including the workflow-correlated path that today requires a DuckDB connection) produces the same content from SurrealDB. If an on-demand analytic export is added, its default format is JSONL (no new dependency); Parquet only after the Operator approves the added parquet/arrow crates (OI225-4). The export is written on request under the caller's grant with an export capability (05-security-and-observability.md:1035), carries a manifest naming authority none, source store, query, scope, generated_at, row count and sha256, is never read back by product code and never runs a live second database. A test or code search proves no reader exists."
+      },
+      {
+        "id": "AC225-9",
+        "text": "HBR-INT-009 Tier 1 posture kept. The Flight Recorder stays the backend business-event ledger and is WIRED for every behavior that wrote to it before; record_event stays off hot paths (existing async drain in swarm_orchestration/events.rs and fire-and-forget telemetry, 11:4619); sink errors are returned, not masked. INTERNAL_DIAGNOSTICS and PALMISTRY tiers get a recorded disposition with reason."
+      },
+      {
+        "id": "AC225-10",
+        "text": "Performance at 30-day volume. On a fixture sized to 30 days of measured event volume (OI225-5), p95 latency of list_events (each filter), list_session_events_for_scope, list_resource_scoped_events and the GET /flight_recorder route, ingest throughput, and one retention purge are measured for the SurrealDB store and compared with the DuckDB baseline measured on the same fixture and host at the pre-change commit. Each result is within the budget recorded in this contract before claim (OI225-5)."
+      },
+      {
+        "id": "AC225-11",
+        "text": "Existing data and mixed builds. The new build never opens, migrates, moves or deletes an existing DuckDB file; old files stay on disk untouched. History recorded before the upgrade is not in the new store unless the Operator selects an import option in OI225-1, and any import path must not link a database engine. Every crate, script and CI job that named the removed feature is updated in the same change, so a stale consumer fails at compile time instead of silently running without a recorder."
+      },
+      {
+        "id": "AC225-12",
+        "text": "User manual. The same change updates the in-product UserManual (typed content in user_manual/seed.rs and USER_MANUAL_VERSION in user_manual/mod.rs, bumped above the value at claim; 2.0.39 at b5b03d61, 2.0.40 at f61a0fb9) to state that the Flight Recorder lives in Handshake-managed SurrealDB, the retention window and how to change it, who can read events, what the export is and that it is not authority, and that old DuckDB files from earlier builds are left on disk and are not read. Seed entries that name DuckDB (seed.rs:788, :1488 at b5b03d61) are corrected."
+      },
+      {
+        "id": "AC225-13",
+        "text": "Native GUI regression. The native Flight Recorder pane (src/frontend/handshake_native/src/flight_recorder_pane.rs) and its existing tests, including tests/test_flight_recorder_authz.rs, pass unchanged against the new backend; the route response shape is unchanged."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Storage authority migration across 90+ files with permission, idempotency, retention and performance proof.",
+    "sized_for_declared_tier": false,
+    "sizing_note": "Too large for one execution unit. Execute as the picotasks in MT-225.json#/execution/picotasks, one writer per shared file.",
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "attempts_counted_per_failing_check_not_per_hypothesis": true,
+    "written_diagnosis_required_before_further_attempts": true,
+    "post_diagnosis_runs": {
+      "probe": 1,
+      "confirm": 1
+    },
+    "max_fix_rounds_per_mt": 3,
+    "exhausted_budget_outcome": "blocked_with_diagnosis",
+    "automatic_new_allowance_granted": false
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_ref": "src/backend/handshake_core/src/flight_recorder",
+    "module_change_stage": "host_adaptation",
+    "module_change_note": "handshake_core, app/src-tauri and the composition-test crate are host code. No standalone reusable module is changed; if one is found to own a touched capability, open its standalone_source change first (CX-MODULE-LIFECYCLE-001/002).",
+    "product_worktree": "../wtc-native-editors-v1",
+    "product_worktree_note": "Actual directory at authoring; packet.json#/source_control/worktree_dir still names ../wtc-WP-KERNEL-012.",
+    "product_branch": "feat/WP-KERNEL-012",
+    "baseline_commit": "b5b03d612c99b3c972cb2d96a00dc9aa6a84e9da",
+    "baseline_role": "Read-only inspection baseline for source_evidence (branch tip at authoring). The worktree had uncommitted coder edits in user_manual/mod.rs and tests/model_lane_launch_surreal_tests.rs that were not inspected. The branch tip moved to f61a0fb95d430a7df77b9dde155fcfbdd52e6a6f during authoring (7a11e7e0, f61a0fb9: MT-172 B5 test change and UserManual 2.0.40); that diff touches only user_manual/mod.rs and tests/model_lane_launch_surreal_tests.rs and contains no DuckDB lines. Re-read exact preimages at claim.",
+    "foreground_or_interactive_tools_forbidden": true,
+    "depends_on": [
+      "MT-172",
+      "MT-174",
+      "MT-154",
+      "MT-120"
+    ],
+    "depends_on_reason": {
+      "MT-172": "Owns flight_recorder/duckdb.rs and api/flight_recorder.rs; FAIL_V1 at authoring.",
+      "MT-174": "Owns flight_recorder/mod.rs; BLOCKED at authoring.",
+      "MT-154": "Owns api/flight_recorder.rs; FAIL_V4 at authoring.",
+      "MT-120": "Owns api/flight_recorder.rs; BLOCKED on MT-043 at authoring."
+    },
+    "start_precondition": "MT-172 validated PASS and no other open MT holding a write on the same flight_recorder file, or the host lead records a single-writer allocation the Operator accepts. Then: research verification gaps closed, open_items OI225-1..OI225-5 decided, baseline captured (PT225-01), write paths allocated by the host lead.",
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "No write grant before the start precondition and host-lead allocation. Candidate paths are in scope.allowed_paths.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path not allocated by the host lead at claim time",
+      "Any new or retained DuckDB, SQLite, PostgreSQL or other database engine dependency, file or connection in any build, test, bin or proof path (CX-503R; 11-shared-dev-platform-and-oss-foundations.md:18)",
+      "A second live database or a DuckDB projection kept alongside SurrealDB without prior explicit Operator approval (11:18)",
+      "Root, system, namespace-owner or database-owner SurrealDB sessions in any ordinary Flight Recorder read or write flow (02-system-architecture.md:2775)",
+      "Any product code path that reads an exported file back as Flight Recorder state",
+      "Deleting, moving or rewriting an existing on-disk DuckDB Flight Recorder file (data/flight_recorder.db, swarm_flight_recorder.duckdb, distillation_jobs.duckdb) from product code or tests",
+      "Changing FlightRecorderEvent, FlightRecorderEventType, FR-EVT payload validators or the FrEventId registry beyond removing DuckDB-only cfg gates (HBR-INT-009 Tier 1: no event-schema re-open)",
+      "MT-172 scope, acceptance, tests or verdict records",
+      "Unrelated version bumps in any Cargo.lock"
+    ],
+    "stop_conditions": [
+      "Any design that keeps DuckDB or adds another database or a database-engine import path",
+      "Any design that needs a privileged SurrealDB session in an ordinary Flight Recorder flow",
+      "Equivalence differences that change API results without Operator approval",
+      "A performance budget row fails after two attempts (CX-EXEC-003)",
+      "Open item OI225-1, OI225-2 or OI225-3 undecided when its picotask starts",
+      "Write path or shared-file writer disputed"
+    ],
+    "picotasks": [
+      {
+        "id": "PT225-01",
+        "title": "Capture the baseline before any change",
+        "files": [
+          "src/backend/handshake_core/tests/ (new fixture corpus and golden files; names chosen at claim)"
+        ],
+        "steps": [
+          "Check out the claim baseline (b5b03d61 or later recorded sha) with the duckdb feature still present.",
+          "Write a deterministic fixture corpus: every FlightRecorderEventType, 3 workspaces, 2 accounts plus 1 unrelated account, sessions with model_session_id and swarm instance_id, more than 200 rows for one filter, two events with the same microsecond timestamp, NFC-sensitive strings, diagnostics linked to events.",
+          "Run every query listed in AC225-4 through DuckDbFlightRecorder and the HTTP routes; save canonical JSON outputs as golden files.",
+          "Record the 30-day volume figure from OI225-5 and run the baseline timings for AC225-10."
+        ],
+        "done_when": "Fixture and golden files are committed; baseline timings recorded under Handshake_Artifacts/WP-KERNEL-012/MT-225/<owner_slug>/baseline/."
+      },
+      {
+        "id": "PT225-02",
+        "title": "Define the SurrealDB Flight Recorder schema",
+        "files": [
+          "src/backend/handshake_core/src/storage/surreal/ (new FR schema .surql + schema revision module)",
+          "src/backend/handshake_core/src/storage/surreal/schema.rs",
+          "src/backend/handshake_core/src/storage/surreal/schema.surql"
+        ],
+        "steps": [
+          "Mirror the DuckDB columns of events, diagnostics, fr_events, terminal_output and tool_payloads (duckdb.rs:244-372 at b5b03d61) as SCHEMAFULL tables with typed fields; keep event_id as record id; add a DEFINE SEQUENCE for ingest order (pattern: kernel_event_sequence, schema.surql:1010).",
+          "Add indexes for trace_id, job_id, model_session_id, session_span_id, event_type, timestamp and workspace scope; store the bare query parameters so the 3.2 planner uses the index (MT-153 note, storage/surreal/event_ledger.rs:114-115).",
+          "Write PERMISSIONS per AC225-6 (select by grant and scope, create by recorder, update NONE, delete by retention/workspace delete only).",
+          "Register the revision through the existing schema revision path; remove the DuckDB rows from NON_CATALOG_TABLE_WRITES in schema.rs (18418-18419 at b5b03d61)."
+        ],
+        "done_when": "Schema compiles into the composed catalog; schema catalog tests pass."
+      },
+      {
+        "id": "PT225-03",
+        "title": "Implement the SurrealDB recorder for the FlightRecorder trait",
+        "files": [
+          "src/backend/handshake_core/src/flight_recorder/ (new store module)",
+          "src/backend/handshake_core/src/flight_recorder/mod.rs"
+        ],
+        "steps": [
+          "Implement record_event, list_events, list_session_scoped_events, list_session_events_for_scope, list_resource_scoped_events, delete_workspace_events and enforce_retention with the same semantics as duckdb.rs:536-1440.",
+          "Apply filters in the query before the 200-row limit; order by timestamp desc then ingest sequence desc.",
+          "Run account-facing reads inside the existing record-user scope helper; never a privileged session."
+        ],
+        "done_when": "Store unit tests ported from duckdb.rs test module (1539-2347) pass on SurrealDB."
+      },
+      {
+        "id": "PT225-04",
+        "title": "Idempotent replay (transferred MT-172 B4)",
+        "files": [
+          "src/backend/handshake_core/src/flight_recorder/ (new store module)"
+        ],
+        "steps": [
+          "In one transaction: read the row by event_id; if absent create it; if present compare a canonical content hash (pattern: payload_hash in storage/surreal/event_ledger.rs:340); equal returns Ok, different returns a stable rejection and writes nothing.",
+          "Do not use INSERT IGNORE: documented only since SurrealDB 3.3.4 and it hides divergence; the crate pins 3.2.0.",
+          "Add the two named tests from AC225-5 and a concurrent duplicate test."
+        ],
+        "done_when": "The three tests pass."
+      },
+      {
+        "id": "PT225-05",
+        "title": "Diagnostics store on SurrealDB",
+        "files": [
+          "src/backend/handshake_core/src/flight_recorder/ (new store module)"
+        ],
+        "steps": [
+          "Port impl DiagnosticsStore for DuckDbFlightRecorder (duckdb.rs:1448-1505) including fingerprint grouping for list_problems.",
+          "Keep diagnostics at least as long as referencing events (11:4522)."
+        ],
+        "done_when": "Diagnostics golden outputs match."
+      },
+      {
+        "id": "PT225-06",
+        "title": "Replace duckdb_connection() consumers with typed methods",
+        "files": [
+          "src/backend/handshake_core/src/flight_recorder/mod.rs",
+          "src/backend/handshake_core/src/mcp/fr_events.rs",
+          "src/backend/handshake_core/src/mcp/gate.rs",
+          "src/backend/handshake_core/src/mex/runtime.rs",
+          "src/backend/handshake_core/src/terminal/mod.rs",
+          "src/backend/handshake_core/src/workflows.rs",
+          "src/backend/handshake_core/src/api/memory.rs",
+          "src/backend/handshake_core/src/flight_recorder/event_ledger.rs",
+          "app/src-tauri/src/commands/session_transcript.rs"
+        ],
+        "steps": [
+          "Add typed trait methods for terminal output, tool payload and fr_events writes/reads (store_terminal_output_redacted, store_tool_payload_redacted, fr_events insert/list).",
+          "Change each consumer listed by `git grep -n \"duckdb_connection()\"` (16 call sites at b5b03d61) to the typed method; keep redaction.",
+          "Remove duckdb_connection() from the trait and from EventLedgerFlightRecorderMirror."
+        ],
+        "done_when": "No duckdb_connection reference remains; consumers' existing tests pass."
+      },
+      {
+        "id": "PT225-07",
+        "title": "Role mailbox DuckDB tables",
+        "files": [
+          "src/backend/handshake_core/src/role_mailbox.rs",
+          "src/backend/handshake_core/tests/role_mailbox_tests.rs"
+        ],
+        "steps": [
+          "Apply the Operator/host-lead decision from OI225-3: move role_mailbox_body_artifacts, role_mailbox_threads, role_mailbox_messages and spec_session_log_entries (role_mailbox.rs:426-466) onto the existing SurrealDB role_mailbox_* tables (schema.surql:1267-1331) or retire the DuckDB export surface.",
+          "Coordinate the single writer with MT-171, which lists role_mailbox.rs."
+        ],
+        "done_when": "role_mailbox.rs has no DuckDB use; its tests pass without the feature."
+      },
+      {
+        "id": "PT225-08",
+        "title": "Retention through a non-privileged service path",
+        "files": [
+          "src/backend/handshake_core/src/flight_recorder/ (new store module)",
+          "src/backend/handshake_core/src/backend_runtime/configuration.rs"
+        ],
+        "steps": [
+          "Delete expired rows per table in bounded batches; return the total.",
+          "Keep the window configurable; default unchanged until OI225-2 is decided.",
+          "Report missing evidence for the debug bundle retention_report.json."
+        ],
+        "done_when": "MT225-RETENTION passes."
+      },
+      {
+        "id": "PT225-09",
+        "title": "Export bundle and optional JSONL export",
+        "files": [
+          "src/backend/handshake_core/src/bundles/exporter.rs",
+          "src/backend/handshake_core/src/api/flight_recorder.rs"
+        ],
+        "steps": [
+          "Rewrite the workflow-correlated query (exporter.rs:500-530) on the typed store.",
+          "If requested by the host lead, add an on-demand JSONL export with the manifest of AC225-8; no reader."
+        ],
+        "done_when": "MT225-EXPORT passes."
+      },
+      {
+        "id": "PT225-10",
+        "title": "Runtime wiring",
+        "files": [
+          "src/backend/handshake_core/src/backend_runtime/configuration.rs",
+          "src/backend/handshake_core/src/backend_runtime/mod.rs",
+          "src/backend/handshake_core/src/backend_runtime/proof_transport.rs",
+          "src/backend/handshake_core/src/logging.rs",
+          "src/backend/handshake_core/src/swarm_orchestration/events.rs",
+          "src/backend/handshake_core/src/swarm_orchestration/operator_chat.rs",
+          "src/backend/handshake_core/src/flight_recorder/mod.rs",
+          "app/src-tauri/src/lib.rs",
+          "app/src-tauri/src/commands/distillation.rs",
+          "app/src-tauri/src/commands/swarm_runtime.rs",
+          "app/src-tauri/src/commands/terminal.rs"
+        ],
+        "steps": [
+          "Replace init_flight_recorder (configuration.rs:99-122) with construction of the SurrealDB recorder on the Handshake-managed store.",
+          "Replace DuckDB recorders in app/src-tauri/src/lib.rs (466-467, 1073-1079).",
+          "Move the shutdown_proof module (flight_recorder/mod.rs:17-382) and its cfg gates to the new store or retire it with the host lead's decision.",
+          "Leave old DuckDB files untouched."
+        ],
+        "done_when": "Backend and app start with the SurrealDB recorder; MT225-MIGRATION-NO-TOUCH passes."
+      },
+      {
+        "id": "PT225-11",
+        "title": "Remove the dependency, feature and stub",
+        "files": [
+          "src/backend/handshake_core/Cargo.toml",
+          "src/backend/handshake_core/Cargo.lock",
+          "app/src-tauri/Cargo.lock",
+          "src/frontend/handshake_native_composition_tests/Cargo.lock",
+          "src/backend/handshake_core/src/lib.rs",
+          ".github/workflows/ci.yml",
+          "tests/dependency_policy/mt249_code_intelligence.spec.ts",
+          "tests/dependency_policy/source_control_panel.spec.ts",
+          "tests/visual/mt250-workspace-search-real-backend.spec.ts",
+          "tests/visual/mt254-node-debug-session-real-backend.spec.ts",
+          "tests/visual/mt261-loom-canvas-real-backend.spec.ts",
+          "tests/visual/mt262-block-collection-views.spec.ts",
+          "src/frontend/handshake_native/tests/run_mt027_argus_proof.ps1"
+        ],
+        "steps": [
+          "Delete the duckdb dependency, the feature and every required-features mention.",
+          "Delete duckdb_build_stub and extern crate self as duckdb from lib.rs.",
+          "Update each lockfile with a minimal resolve (a plain cargo check without --locked removes unused packages without upgrading others); verify the diff is removal-only.",
+          "Remove the feature from CI and the Playwright/PowerShell launch strings; drop the DuckDB path-length logic from run_mt027_argus_proof.ps1."
+        ],
+        "done_when": "MT225-COMPILE and MT225-DEPENDENCY-ABSENT pass."
+      },
+      {
+        "id": "PT225-12a",
+        "title": "Migrate in-crate tests and harness",
+        "files": [
+          "src/backend/handshake_core/src/api/authority.rs",
+          "src/backend/handshake_core/src/api/code_nav_index_account_tests.rs",
+          "src/backend/handshake_core/src/api/jobs.rs",
+          "src/backend/handshake_core/src/api/loom.rs",
+          "src/backend/handshake_core/src/api/memory.rs",
+          "src/backend/handshake_core/src/api/workspaces.rs",
+          "src/backend/handshake_core/src/session_transcript/mod.rs",
+          "src/backend/handshake_core/src/mex/conformance.rs",
+          "src/backend/handshake_core/src/swarm_orchestration/tests/ac9_lifecycle_surreal_tests.rs",
+          "src/backend/handshake_core/src/swarm_orchestration/tests/ac9_policy_surreal_tests.rs",
+          "src/backend/handshake_core/src/test_harness/ac9_role_authority.rs",
+          "src/backend/handshake_core/src/test_harness/mod.rs",
+          "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics.rs",
+          "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics/mounted_cancel.rs"
+        ],
+        "steps": [
+          "Replace DuckDbFlightRecorder::new_in_memory/new_on_path with the SurrealDB recorder on the test store helper.",
+          "Drop duckdb-flight-recorder cfg gates; keep each test's assertion."
+        ],
+        "done_when": "Files compile under the MT225-COMPILE command; assertions unchanged."
+      },
+      {
+        "id": "PT225-12b",
+        "title": "Migrate integration tests",
+        "files": [
+          "src/backend/handshake_core/tests/surreal_test_store_support/mod.rs",
+          "the 25 files under src/backend/handshake_core/tests/ listed in scope.allowed_paths"
+        ],
+        "steps": [
+          "Same replacement as PT225-12a; add one shared helper in surreal_test_store_support instead of per-file setup.",
+          "Replace direct duckdb::params! reads in mcp_e2e_tests.rs, mcp_gate_tests.rs and micro_task_executor_tests.rs with typed store reads."
+        ],
+        "done_when": "Files compile; assertions unchanged."
+      },
+      {
+        "id": "PT225-12c",
+        "title": "Migrate bins and the Tauri app tests",
+        "files": [
+          "src/backend/handshake_core/src/bin/capability_registry_workflow.rs",
+          "the six mt2xx fixture bins",
+          "app/src-tauri/src/commands/session_transcript.rs",
+          "app/src-tauri/src/commands/swarm_runtime.rs",
+          "app/src-tauri/src/commands/terminal.rs"
+        ],
+        "steps": [
+          "Construct the SurrealDB recorder in each bin; remove the required-features entry.",
+          "Replace in-memory DuckDB recorders in the app crate tests."
+        ],
+        "done_when": "Bins and app crate compile."
+      },
+      {
+        "id": "PT225-13",
+        "title": "Delete duckdb.rs and stale comments",
+        "files": [
+          "src/backend/handshake_core/src/flight_recorder/duckdb.rs",
+          "comment-only paths in scope.allowed_paths"
+        ],
+        "steps": [
+          "Delete duckdb.rs after its tests were ported in PT225-03/05.",
+          "Correct comments that name DuckDB as the Flight Recorder store."
+        ],
+        "done_when": "Case-insensitive search for duckdb in src/, app/, tests/, .github/ returns only the manual's old-file note."
+      },
+      {
+        "id": "PT225-14",
+        "title": "Performance at 30-day volume",
+        "files": [
+          "src/backend/handshake_core/tests/ (MT-225 perf fixture; name chosen at claim)"
+        ],
+        "steps": [
+          "Run the fixture from PT225-01 at the 30-day size against the candidate; compare with the baseline numbers.",
+          "If a budget row fails, add the missing index or batching, not a cache or second store."
+        ],
+        "done_when": "MT225-PERF-30D passes."
+      },
+      {
+        "id": "PT225-15",
+        "title": "User manual and HBR-INT-009 record",
+        "files": [
+          "src/backend/handshake_core/src/user_manual/seed.rs",
+          "src/backend/handshake_core/src/user_manual/mod.rs"
+        ],
+        "steps": [
+          "Write the AC225-12 content; bump USER_MANUAL_VERSION.",
+          "Record the per-tier HBR-INT-009 outcomes in this contract's hbr_int_009_tier_obligations results."
+        ],
+        "done_when": "MT225-USER-MANUAL and MT225-HBR-INT-009 pass."
+      }
+    ],
+    "picotask_order": "PT225-01 first (needs the old build). PT225-02 then 03/04/05. PT225-06..10 after 03. PT225-11 and 12a/12b/12c together after 06..10 (the feature removal breaks every unported consumer). PT225-13 after 12. PT225-14 and 15 last."
+  },
+  "proof": {
+    "parent_proof_refs": [
+      "MT-172.json#/proof"
+    ],
+    "checks": [
+      {
+        "check_id": "MT225-COMPILE",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC225-1",
+          "AC225-2"
+        ],
+        "command_or_method": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --bins --features app-runtime,surreal-test-support,test-utils -j 1; then cargo check --locked --manifest-path app/src-tauri/Cargo.toml -j 1; then cargo check --locked --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --tests -j 1. CARGO_TARGET_DIR is the WP-012 shared target named at dispatch (HSK-ART-002); logs under Handshake_Artifacts/WP-KERNEL-012/MT-225/<owner_slug>/. Compile/static only (CX-EXEC-014).",
+        "expected": "All three compile with no duckdb-flight-recorder feature anywhere; no runtime verdict.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Result log and its sha256 under Handshake_Artifacts/WP-KERNEL-012/MT-225/<owner_slug>/",
+          "Canonical before/after row queries for every asserted row"
+        ]
+      },
+      {
+        "check_id": "MT225-DEPENDENCY-ABSENT",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC225-1"
+        ],
+        "command_or_method": "For each of the three manifests: cargo tree --locked --manifest-path <manifest> -i duckdb (expect 'did not match any packages'). git grep -n -i -E 'DuckDbFlightRecorder|duckdb::|duckdb-flight-recorder|duckdb_connection' <candidate> -- src app tests .github (expect no output). git grep -n -E '^name = \"(duckdb|libduckdb-sys)\"' <candidate> -- '*Cargo.lock' (expect no output). git diff <baseline>..<candidate> -- '*Cargo.lock' shows only removed [[package]] blocks.",
+        "expected": "No duckdb package, feature or API reference; lockfile diff is removal-only.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Result log and its sha256 under Handshake_Artifacts/WP-KERNEL-012/MT-225/<owner_slug>/",
+          "Canonical before/after row queries for every asserted row"
+        ]
+      },
+      {
+        "check_id": "MT225-EQUIVALENCE",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC225-3",
+          "AC225-4",
+          "AC225-13"
+        ],
+        "command_or_method": "cargo nextest run --locked --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,surreal-test-support,test-utils --test <MT-225 equivalence test target bound at dispatch> against the checked-in fixture corpus and golden files captured at the baseline commit; plus the native Flight Recorder pane tests named at dispatch.",
+        "expected": "Every query, route, transcript lane and bundle output equals its golden file after canonicalization; any difference is listed and Operator-approved.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Result log and its sha256 under Handshake_Artifacts/WP-KERNEL-012/MT-225/<owner_slug>/",
+          "Canonical before/after row queries for every asserted row"
+        ]
+      },
+      {
+        "check_id": "MT225-IDEMPOTENT-REPLAY",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC225-5"
+        ],
+        "command_or_method": "cargo nextest run --locked --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,surreal-test-support,test-utils <target bound at dispatch> -E 'test(identical_event_id_and_content_is_an_idempotent_success) | test(same_event_id_with_divergent_content_is_rejected_without_overwrite) | test(<concurrency test name>)'",
+        "expected": "Identical replay Ok with one row; divergent replay rejected with the stored row unchanged; concurrent duplicates yield one row.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Result log and its sha256 under Handshake_Artifacts/WP-KERNEL-012/MT-225/<owner_slug>/",
+          "Canonical before/after row queries for every asserted row"
+        ]
+      },
+      {
+        "check_id": "MT225-PERMISSIONS",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC225-6"
+        ],
+        "command_or_method": "Real embedded SurrealDB with record-user sessions: two accounts in one project plus an unrelated account, a viewer without fr.read, and a revoked session read and write the Flight Recorder through the API and the store; compare against canonical row queries; scan the store module for privileged-session use.",
+        "expected": "Constant-shape denials with no rows, counts or existence leaked; no privileged session in ordinary flows.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Result log and its sha256 under Handshake_Artifacts/WP-KERNEL-012/MT-225/<owner_slug>/",
+          "Canonical before/after row queries for every asserted row"
+        ]
+      },
+      {
+        "check_id": "MT225-RETENTION",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC225-7"
+        ],
+        "command_or_method": "Clock-controlled fixture with rows on both sides of the window in every Flight Recorder table and diagnostics referenced by surviving events; run enforce_retention; read survivors and the retention report.",
+        "expected": "Exact purge count; survivors match; referenced diagnostics kept; missing evidence reported.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Result log and its sha256 under Handshake_Artifacts/WP-KERNEL-012/MT-225/<owner_slug>/",
+          "Canonical before/after row queries for every asserted row"
+        ]
+      },
+      {
+        "check_id": "MT225-EXPORT",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC225-8"
+        ],
+        "command_or_method": "Run the debug bundle export on the fixture (workflow-correlated and plain) and, if implemented, the on-demand JSONL export; inspect the manifest; search product code for any reader of the export path.",
+        "expected": "Bundle content equals the golden bundle; export manifest says authority none; no reader exists; export denied without the export grant.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Result log and its sha256 under Handshake_Artifacts/WP-KERNEL-012/MT-225/<owner_slug>/",
+          "Canonical before/after row queries for every asserted row"
+        ]
+      },
+      {
+        "check_id": "MT225-PERF-30D",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC225-10"
+        ],
+        "command_or_method": "Run the 30-day-volume fixture through the baseline DuckDB build (pre-change commit) and the candidate on the same host, idle, with the scheduling recorded (CX-HOST-006); measure p95 per query, ingest throughput and one purge. Declared as an extra build proof (CX-VAL-005) because it needs the baseline build.",
+        "expected": "Every measurement within the budget recorded before claim (OI225-5).",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Both commits, host profile, fixture size and seed",
+          "Raw timing samples and their sha256 under Handshake_Artifacts/WP-KERNEL-012/MT-225/<owner_slug>/",
+          "Budget table with pass/fail per row"
+        ]
+      },
+      {
+        "check_id": "MT225-HBR-INT-009",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC225-9"
+        ],
+        "command_or_method": "Wire test or code inspection per behavior that wrote to the Flight Recorder at baseline: event still recorded through the SurrealDB recorder; async path kept; sink error surfaced. Record per-tier outcomes.",
+        "expected": "Tier 1 WIRED for every prior behavior; tiers 2 and 3 have recorded dispositions.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Result log and its sha256 under Handshake_Artifacts/WP-KERNEL-012/MT-225/<owner_slug>/",
+          "Canonical before/after row queries for every asserted row"
+        ]
+      },
+      {
+        "check_id": "MT225-MIGRATION-NO-TOUCH",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC225-11"
+        ],
+        "command_or_method": "Start the candidate backend and the Tauri app crate test harness against a data directory that holds a DuckDB Flight Recorder file from the baseline build; hash the file before and after; list files opened (Process Monitor or equivalent read-only trace).",
+        "expected": "The DuckDB file is byte-identical and never opened; the new store receives new events.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Result log and its sha256 under Handshake_Artifacts/WP-KERNEL-012/MT-225/<owner_slug>/",
+          "Canonical before/after row queries for every asserted row"
+        ]
+      },
+      {
+        "check_id": "MT225-USER-MANUAL",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC225-12"
+        ],
+        "command_or_method": "Diff the same-change UserManual entries and USER_MANUAL_VERSION; run the manual consistency test named by the manual owner (user_manual_content_tests at dispatch); no-context walkthrough of reading events, retention and export.",
+        "expected": "Manual matches shipped behavior; version bumped; no entry names DuckDB as the store.",
+        "timeout_seconds": null,
+        "on_timeout": "record_timeout_no_automatic_retry",
+        "evidence_required": [
+          "Exact candidate commit/tree, toolchain and command",
+          "Result log and its sha256 under Handshake_Artifacts/WP-KERNEL-012/MT-225/<owner_slug>/",
+          "Canonical before/after row queries for every asserted row"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true,
+    "command_binding": "Command shapes follow WP-012 (MT-172 compile and nextest commands). Test target and test names are bound per check at dispatch; the methods above are acceptance requirements, not run permission. Results under Handshake_Artifacts/WP-KERNEL-012/MT-225/<owner_slug>/; the cargo target is the WP-012 shared target (HSK-ART-002).",
+    "extra_build_proofs": [
+      "MT225-PERF-30D (baseline DuckDB build at the pre-change commit)",
+      "PT225-01 golden capture (baseline build)"
+    ],
+    "relevant_input_paths": [
+      "src/backend/handshake_core/src/flight_recorder/duckdb.rs",
+      "src/backend/handshake_core/src/flight_recorder/mod.rs",
+      "src/backend/handshake_core/src/flight_recorder/event_ledger.rs",
+      "src/backend/handshake_core/src/flight_recorder/",
+      "src/backend/handshake_core/src/storage/surreal/",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "src/backend/handshake_core/src/api/flight_recorder.rs",
+      "src/backend/handshake_core/src/backend_runtime/configuration.rs",
+      "src/backend/handshake_core/src/backend_runtime/mod.rs",
+      "src/backend/handshake_core/src/backend_runtime/proof_transport.rs",
+      "src/backend/handshake_core/src/bundles/exporter.rs",
+      "src/backend/handshake_core/src/lib.rs",
+      "src/backend/handshake_core/src/logging.rs",
+      "src/backend/handshake_core/src/mcp/fr_events.rs",
+      "src/backend/handshake_core/src/mcp/gate.rs",
+      "src/backend/handshake_core/src/mex/conformance.rs",
+      "src/backend/handshake_core/src/mex/runtime.rs",
+      "src/backend/handshake_core/src/role_mailbox.rs",
+      "src/backend/handshake_core/src/session_transcript/mod.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/events.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/operator_chat.rs",
+      "src/backend/handshake_core/src/terminal/mod.rs",
+      "src/backend/handshake_core/src/workflows.rs",
+      "src/backend/handshake_core/src/user_manual/seed.rs",
+      "src/backend/handshake_core/src/user_manual/mod.rs",
+      "src/backend/handshake_core/src/api/authority.rs",
+      "src/backend/handshake_core/src/api/code_nav_index_account_tests.rs",
+      "src/backend/handshake_core/src/api/jobs.rs",
+      "src/backend/handshake_core/src/api/loom.rs",
+      "src/backend/handshake_core/src/api/memory.rs",
+      "src/backend/handshake_core/src/api/workspaces.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/tests/ac9_lifecycle_surreal_tests.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/tests/ac9_policy_surreal_tests.rs",
+      "src/backend/handshake_core/src/test_harness/ac9_role_authority.rs",
+      "src/backend/handshake_core/src/test_harness/mod.rs",
+      "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics.rs",
+      "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics/mounted_cancel.rs",
+      "src/backend/handshake_core/src/bin/capability_registry_workflow.rs",
+      "src/backend/handshake_core/src/bin/mt249_code_intelligence_fixture.rs",
+      "src/backend/handshake_core/src/bin/mt250_workspace_search_fixture.rs",
+      "src/backend/handshake_core/src/bin/mt253_source_control_fixture.rs",
+      "src/backend/handshake_core/src/bin/mt254_debug_session_fixture.rs",
+      "src/backend/handshake_core/src/bin/mt261_loom_canvas_fixture.rs",
+      "src/backend/handshake_core/src/bin/mt262_block_collection_views_fixture.rs",
+      "src/backend/handshake_core/Cargo.toml",
+      "src/backend/handshake_core/Cargo.lock",
+      "app/src-tauri/Cargo.lock",
+      "src/frontend/handshake_native_composition_tests/Cargo.lock",
+      "src/backend/handshake_core/tests/surreal_test_store_support/mod.rs",
+      "src/backend/handshake_core/tests/",
+      "src/backend/handshake_core/tests/crash_recovery_e2e/runtime_chaos.rs",
+      "src/backend/handshake_core/tests/crash_recovery_e2e/runtime_child.rs",
+      "src/backend/handshake_core/tests/distillation_corpus_extractor_tests.rs",
+      "src/backend/handshake_core/tests/kernel_crdt_snapshot_surreal_tests.rs",
+      "src/backend/handshake_core/tests/loom_search_v2_tests.rs",
+      "src/backend/handshake_core/tests/mcp_e2e_tests.rs",
+      "src/backend/handshake_core/tests/mcp_gate_tests.rs",
+      "src/backend/handshake_core/tests/mex_tests.rs",
+      "src/backend/handshake_core/tests/micro_task_executor_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_context_bundle_surreal_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_launch_surreal_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_launch_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_navigation_api_surreal_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_navigation_surreal_tests.rs",
+      "src/backend/handshake_core/tests/model_runtime_registry_api_tests.rs",
+      "src/backend/handshake_core/tests/model_session_scheduler_tests.rs",
+      "src/backend/handshake_core/tests/mt154_non_loom_route_authority_tests.rs",
+      "src/backend/handshake_core/tests/mt172_security_negative_tests.rs",
+      "src/backend/handshake_core/tests/operator_chat_capture_surreal_tests.rs",
+      "src/backend/handshake_core/tests/role_mailbox_tests.rs",
+      "src/backend/handshake_core/tests/role_registry_append_only_tests.rs",
+      "src/backend/handshake_core/tests/runtime_chat_events_tests.rs",
+      "src/backend/handshake_core/tests/swarm_lane_diagnostics_surreal_tests.rs",
+      "src/backend/handshake_core/tests/terminal_guards_tests.rs",
+      "src/backend/handshake_core/tests/terminal_session_tests.rs",
+      "app/src-tauri/src/lib.rs",
+      "app/src-tauri/src/commands/distillation.rs",
+      "app/src-tauri/src/commands/session_transcript.rs",
+      "app/src-tauri/src/commands/swarm_runtime.rs",
+      "app/src-tauri/src/commands/terminal.rs",
+      ".github/workflows/ci.yml",
+      "tests/dependency_policy/mt249_code_intelligence.spec.ts",
+      "tests/dependency_policy/source_control_panel.spec.ts",
+      "tests/visual/mt250-workspace-search-real-backend.spec.ts",
+      "tests/visual/mt254-node-debug-session-real-backend.spec.ts",
+      "tests/visual/mt261-loom-canvas-real-backend.spec.ts",
+      "tests/visual/mt262-block-collection-views.spec.ts",
+      "src/frontend/handshake_native/tests/run_mt027_argus_proof.ps1",
+      "app/src-tauri/src/commands/peft.rs",
+      "app/src/lib/ipc/session_transcript.ts",
+      "src/backend/handshake_core/src/api/bundles.rs",
+      "src/backend/handshake_core/src/dependency_policy/manifest_tripwires.rs",
+      "src/backend/handshake_core/src/distillation/flight_recorder_ledger.rs",
+      "src/backend/handshake_core/src/role_mailbox_v1/mod.rs",
+      "src/backend/handshake_core/src/storage/block_view_outbox.rs",
+      "src/backend/handshake_core/tests/wp_kernel_012_native_editor_routes_tests.rs",
+      "src/frontend/handshake_native/src/editor_pane_factories.rs"
+    ]
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-225.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "refinement_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/refinement.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md",
+    "microtask_projection": null
+  },
+  "markdown_projection": {
+    "path": null,
+    "status": "NOT_REQUESTED",
+    "source_hash": null,
+    "generated_at_utc": null,
+    "generator": null
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-172",
+      "MT-174",
+      "MT-154",
+      "MT-120"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Host lead after the start precondition: decide open items, capture baseline (PT225-01), allocate picotasks."
+  },
+  "scope": {
+    "summary": "Replace the DuckDB Flight Recorder store (duckdb.rs, DuckDbFlightRecorder, the duckdb crate and the duckdb-flight-recorder feature) with a SurrealDB-backed recorder in Handshake-managed SurrealDB, move every direct DuckDB consumer to typed store methods, and keep event families, trace correlation, retention, API/UI query results, the export bundle and the HBR-INT-009 Tier 1 role.",
+    "allowed_paths": [
+      "src/backend/handshake_core/src/flight_recorder/duckdb.rs (delete after every consumer moved)",
+      "src/backend/handshake_core/src/flight_recorder/mod.rs",
+      "src/backend/handshake_core/src/flight_recorder/event_ledger.rs",
+      "src/backend/handshake_core/src/flight_recorder/ (new sibling module for the SurrealDB-backed recorder; name not chosen, no canonical name verified)",
+      "src/backend/handshake_core/src/storage/surreal/ (new sibling Flight Recorder schema .surql and schema revision module, following palmistry_schema.surql and schema_revision171.rs; names not chosen)",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "src/backend/handshake_core/src/api/flight_recorder.rs",
+      "src/backend/handshake_core/src/backend_runtime/configuration.rs",
+      "src/backend/handshake_core/src/backend_runtime/mod.rs",
+      "src/backend/handshake_core/src/backend_runtime/proof_transport.rs",
+      "src/backend/handshake_core/src/bundles/exporter.rs",
+      "src/backend/handshake_core/src/lib.rs",
+      "src/backend/handshake_core/src/logging.rs",
+      "src/backend/handshake_core/src/mcp/fr_events.rs",
+      "src/backend/handshake_core/src/mcp/gate.rs",
+      "src/backend/handshake_core/src/mex/conformance.rs",
+      "src/backend/handshake_core/src/mex/runtime.rs",
+      "src/backend/handshake_core/src/role_mailbox.rs",
+      "src/backend/handshake_core/src/session_transcript/mod.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/events.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/operator_chat.rs",
+      "src/backend/handshake_core/src/terminal/mod.rs",
+      "src/backend/handshake_core/src/workflows.rs",
+      "src/backend/handshake_core/src/user_manual/seed.rs",
+      "src/backend/handshake_core/src/user_manual/mod.rs",
+      "src/backend/handshake_core/src/api/authority.rs",
+      "src/backend/handshake_core/src/api/code_nav_index_account_tests.rs",
+      "src/backend/handshake_core/src/api/jobs.rs",
+      "src/backend/handshake_core/src/api/loom.rs",
+      "src/backend/handshake_core/src/api/memory.rs",
+      "src/backend/handshake_core/src/api/workspaces.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/tests/ac9_lifecycle_surreal_tests.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/tests/ac9_policy_surreal_tests.rs",
+      "src/backend/handshake_core/src/test_harness/ac9_role_authority.rs",
+      "src/backend/handshake_core/src/test_harness/mod.rs",
+      "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics.rs",
+      "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics/mounted_cancel.rs",
+      "src/backend/handshake_core/src/bin/capability_registry_workflow.rs",
+      "src/backend/handshake_core/src/bin/mt249_code_intelligence_fixture.rs",
+      "src/backend/handshake_core/src/bin/mt250_workspace_search_fixture.rs",
+      "src/backend/handshake_core/src/bin/mt253_source_control_fixture.rs",
+      "src/backend/handshake_core/src/bin/mt254_debug_session_fixture.rs",
+      "src/backend/handshake_core/src/bin/mt261_loom_canvas_fixture.rs",
+      "src/backend/handshake_core/src/bin/mt262_block_collection_views_fixture.rs",
+      "src/backend/handshake_core/Cargo.toml",
+      "src/backend/handshake_core/Cargo.lock",
+      "app/src-tauri/Cargo.lock",
+      "src/frontend/handshake_native_composition_tests/Cargo.lock",
+      "src/backend/handshake_core/tests/surreal_test_store_support/mod.rs",
+      "src/backend/handshake_core/tests/ (new MT-225 test target(s) and fixture corpus; names not chosen)",
+      "src/backend/handshake_core/tests/crash_recovery_e2e/runtime_chaos.rs",
+      "src/backend/handshake_core/tests/crash_recovery_e2e/runtime_child.rs",
+      "src/backend/handshake_core/tests/distillation_corpus_extractor_tests.rs",
+      "src/backend/handshake_core/tests/kernel_crdt_snapshot_surreal_tests.rs",
+      "src/backend/handshake_core/tests/loom_search_v2_tests.rs",
+      "src/backend/handshake_core/tests/mcp_e2e_tests.rs",
+      "src/backend/handshake_core/tests/mcp_gate_tests.rs",
+      "src/backend/handshake_core/tests/mex_tests.rs",
+      "src/backend/handshake_core/tests/micro_task_executor_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_context_bundle_surreal_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_launch_surreal_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_launch_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_navigation_api_surreal_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_navigation_surreal_tests.rs",
+      "src/backend/handshake_core/tests/model_runtime_registry_api_tests.rs",
+      "src/backend/handshake_core/tests/model_session_scheduler_tests.rs",
+      "src/backend/handshake_core/tests/mt154_non_loom_route_authority_tests.rs",
+      "src/backend/handshake_core/tests/mt172_security_negative_tests.rs",
+      "src/backend/handshake_core/tests/operator_chat_capture_surreal_tests.rs",
+      "src/backend/handshake_core/tests/role_mailbox_tests.rs",
+      "src/backend/handshake_core/tests/role_registry_append_only_tests.rs",
+      "src/backend/handshake_core/tests/runtime_chat_events_tests.rs",
+      "src/backend/handshake_core/tests/swarm_lane_diagnostics_surreal_tests.rs",
+      "src/backend/handshake_core/tests/terminal_guards_tests.rs",
+      "src/backend/handshake_core/tests/terminal_session_tests.rs",
+      "app/src-tauri/src/lib.rs",
+      "app/src-tauri/src/commands/distillation.rs",
+      "app/src-tauri/src/commands/session_transcript.rs",
+      "app/src-tauri/src/commands/swarm_runtime.rs",
+      "app/src-tauri/src/commands/terminal.rs",
+      ".github/workflows/ci.yml",
+      "tests/dependency_policy/mt249_code_intelligence.spec.ts",
+      "tests/dependency_policy/source_control_panel.spec.ts",
+      "tests/visual/mt250-workspace-search-real-backend.spec.ts",
+      "tests/visual/mt254-node-debug-session-real-backend.spec.ts",
+      "tests/visual/mt261-loom-canvas-real-backend.spec.ts",
+      "tests/visual/mt262-block-collection-views.spec.ts",
+      "src/frontend/handshake_native/tests/run_mt027_argus_proof.ps1",
+      "app/src-tauri/src/commands/peft.rs (comment only)",
+      "app/src/lib/ipc/session_transcript.ts (comment only)",
+      "src/backend/handshake_core/src/api/bundles.rs (comment only)",
+      "src/backend/handshake_core/src/dependency_policy/manifest_tripwires.rs (comment only)",
+      "src/backend/handshake_core/src/distillation/flight_recorder_ledger.rs (doc comment only)",
+      "src/backend/handshake_core/src/role_mailbox_v1/mod.rs (doc comment only)",
+      "src/backend/handshake_core/src/storage/block_view_outbox.rs (comment only)",
+      "src/backend/handshake_core/tests/wp_kernel_012_native_editor_routes_tests.rs (comment only)",
+      "src/frontend/handshake_native/src/editor_pane_factories.rs (comment only)"
+    ],
+    "allowed_paths_count": 98,
+    "allowed_paths_status": "CANDIDATE_PATHS_FROM_READ_ONLY_INSPECTION_NOT_GRANTED",
+    "allowed_paths_basis": "git grep at b5b03d612c99b3c972cb2d96a00dc9aa6a84e9da for DuckDbFlightRecorder, duckdb::, duckdb-flight-recorder, duckdb_connection and the word duckdb over src/, app/, tests/, .github/ and lockfiles; .GOV paths, the repo-root record wp-kernel-005-ready-for-validation-v2.json and the prose-only fixture tests/fixtures/hbr/HANDSHAKE_BUILD_RULES.json excluded. Test targets ai_ready_data_arch_tests and local_account_http_setup_tests need only the Cargo.toml required-features change.",
+    "read_only_context_paths": [
+      "src/backend/handshake_core/src/flight_recorder/span_repo.rs (already SurrealDB, MT-197)",
+      "src/backend/handshake_core/src/flight_recorder/spans.rs",
+      "src/backend/handshake_core/src/flight_recorder/fr_emitter.rs",
+      "src/backend/handshake_core/src/flight_recorder/fr_event_registry.rs",
+      "src/backend/handshake_core/src/storage/surreal/event_ledger.rs",
+      "src/frontend/handshake_native/src/flight_recorder_pane.rs",
+      "src/frontend/handshake_native/tests/test_flight_recorder_authz.rs"
+    ],
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path not allocated by the host lead at claim time",
+      "Any new or retained DuckDB, SQLite, PostgreSQL or other database engine dependency, file or connection in any build, test, bin or proof path (CX-503R; 11-shared-dev-platform-and-oss-foundations.md:18)",
+      "A second live database or a DuckDB projection kept alongside SurrealDB without prior explicit Operator approval (11:18)",
+      "Root, system, namespace-owner or database-owner SurrealDB sessions in any ordinary Flight Recorder read or write flow (02-system-architecture.md:2775)",
+      "Any product code path that reads an exported file back as Flight Recorder state",
+      "Deleting, moving or rewriting an existing on-disk DuckDB Flight Recorder file (data/flight_recorder.db, swarm_flight_recorder.duckdb, distillation_jobs.duckdb) from product code or tests",
+      "Changing FlightRecorderEvent, FlightRecorderEventType, FR-EVT payload validators or the FrEventId registry beyond removing DuckDB-only cfg gates (HBR-INT-009 Tier 1: no event-schema re-open)",
+      "MT-172 scope, acceptance, tests or verdict records",
+      "Unrelated version bumps in any Cargo.lock"
+    ],
+    "acceptance_criteria": [
+      "AC225-1: Dependency and feature removal. The duckdb and libduckdb-sys packages, and the arrow* packages that only duckdb pulls, are absent from src/backend/handshake_core/Cargo.lock and from the two other lockfiles that resolve handshake_core (app/src-tauri/Cargo.lock, src/frontend/handshake_native_composition_tests/Cargo.lock). Cargo.toml has no duckdb dependency (b5b03d61 line 236), no duckdb-flight-recorder feature (line 356), no reference from app-runtime (355) or surreal-test-support (359), and no required-features entry naming it (6 bins at 109-139, 13 test targets at 372-597 and 912). lib.rs has no duckdb_build_stub or extern crate self as duckdb. `cargo tree -i duckdb` matches nothing for each manifest. A case-insensitive search of src/, app/, tests/ and .github/ for DuckDbFlightRecorder, duckdb::, duckdb-flight-recorder and duckdb_connection returns nothing. Lockfile diffs only remove packages; no unrelated package version changes.",
+      "AC225-2: SurrealDB is the only store. Every Flight Recorder durable table now held in DuckDB (events, diagnostics, fr_events, terminal_output, tool_payloads) is a SCHEMAFULL table in Handshake-managed SurrealDB, deployed through the existing schema revision/rollout path, with indexes for every filter the queries use. No build, test, bin or proof opens or creates a DuckDB file or any second live database. The FlightRecorder trait no longer exposes duckdb_connection(); the direct-SQL consumers (mcp/fr_events.rs, mcp/gate.rs, mex/runtime.rs, terminal/mod.rs, workflows.rs md_insert_fr_event_best_effort, bundles/exporter.rs, api/memory.rs wrapper, app session_transcript.rs) use typed store methods. AppState and the Database trait expose no backend-specific connection type (02-system-architecture.md:2309, :2401).",
+      "AC225-3: Typed event families and trace correlation kept. FlightRecorderEvent, FlightRecorderEventType, the FR-EVT payload validators and the FrEventId registry are unchanged except for removed DuckDB cfg gates. A round-trip test records and reads back one event of every FlightRecorderEventType with identical fields, NFC-normalized strings and microsecond timestamps. trace_id, job_id, workflow_id, model_session_id, session_span_id, activity_span_id and wsids correlation queries return the same rows as before, and FR-EVT-004 navigation links (job trace to terminal commands to edited documents, diagnostics to Problems) still resolve (11-shared-dev-platform-and-oss-foundations.md:4745-4757). The terminal EventLedger mirror (flight_recorder/event_ledger.rs) keeps its receipts and idempotency keys.",
+      "AC225-4: Query and API equivalence on a fixture corpus. A checked-in fixture corpus covering every event type, multiple workspaces, accounts, sessions, equal-microsecond timestamps and more than 200 matching rows is recorded through the DuckDB store at the pre-change baseline commit and its outputs are captured as golden files. The same corpus through the SurrealDB store returns equal results after canonicalization for: list_events with each EventFilter field (storage-level filters applied before the 200-row window; newest first; reverse ingest order at equal microsecond), list_session_scoped_events, list_session_events_for_scope, list_resource_scoped_events, delete_workspace_events counts, DiagnosticsStore record/list_problems/get/list, GET /flight_recorder and GET /events responses, the two workspace-scoped POST ingestion routes, the session transcript Flight Recorder lane and the debug bundle export. Any difference is listed with its cause and needs Operator approval before PASS.",
+      "AC225-5: Idempotent replay in the SurrealDB store (transferred from MT-172 B4). Re-recording an event with the same event_id and identical canonical content returns Ok and leaves exactly one row. The same event_id with divergent content is rejected with a stable error and the stored row is unchanged byte for byte. Two concurrent identical records produce one row and two Ok results. Tests named identical_event_id_and_content_is_an_idempotent_success and same_event_id_with_divergent_content_is_rejected_without_overwrite (the WP-1 98efa4d0 names) exist and pass, plus a concurrency test.",
+      "AC225-6: Record-user permissions on the Flight Recorder tables. Account-facing reads run under an authenticated record-user context (02-system-architecture.md:2772) and the tables' PERMISSIONS FOR select filter by the caller's ResourceGrant (fr.read) and workspace/AccessSpace scope, so the event viewer itself filters by grant (:2792). Create is limited to the recorder path, update is NONE (append-only), delete is limited to retention and workspace deletion. No root, system, namespace-owner or database-owner session runs an ordinary Flight Recorder flow (:2775). Denial tests: a second account in the same project, an unrelated account, a viewer without fr.read and a revoked or expired session each get the constant-shape denial with no rows, counts or existence leaked; a scan of the Flight Recorder store code finds no privileged-session use.",
+      "AC225-7: Retention enforced. enforce_retention deletes rows older than the configured window from every Flight Recorder table in bounded batches through a non-privileged service path and returns the exact purge count; the window stays configurable and keeps its current value (7 days at b5b03d61, configuration.rs:118) unless the Operator decides OI225-2. Raw diagnostics are kept at least as long as the events that reference them (11:4522). When evidence is missing because of retention, the API and the debug bundle report it (retention_report.json, 11:4755-4757). A clock-controlled test proves purge count, survivors and the diagnostics rule.",
+      "AC225-8: Export bundle kept; analytic export is a disposable projection. The debug bundle export (bundles/exporter.rs, including the workflow-correlated path that today requires a DuckDB connection) produces the same content from SurrealDB. If an on-demand analytic export is added, its default format is JSONL (no new dependency); Parquet only after the Operator approves the added parquet/arrow crates (OI225-4). The export is written on request under the caller's grant with an export capability (05-security-and-observability.md:1035), carries a manifest naming authority none, source store, query, scope, generated_at, row count and sha256, is never read back by product code and never runs a live second database. A test or code search proves no reader exists.",
+      "AC225-9: HBR-INT-009 Tier 1 posture kept. The Flight Recorder stays the backend business-event ledger and is WIRED for every behavior that wrote to it before; record_event stays off hot paths (existing async drain in swarm_orchestration/events.rs and fire-and-forget telemetry, 11:4619); sink errors are returned, not masked. INTERNAL_DIAGNOSTICS and PALMISTRY tiers get a recorded disposition with reason.",
+      "AC225-10: Performance at 30-day volume. On a fixture sized to 30 days of measured event volume (OI225-5), p95 latency of list_events (each filter), list_session_events_for_scope, list_resource_scoped_events and the GET /flight_recorder route, ingest throughput, and one retention purge are measured for the SurrealDB store and compared with the DuckDB baseline measured on the same fixture and host at the pre-change commit. Each result is within the budget recorded in this contract before claim (OI225-5).",
+      "AC225-11: Existing data and mixed builds. The new build never opens, migrates, moves or deletes an existing DuckDB file; old files stay on disk untouched. History recorded before the upgrade is not in the new store unless the Operator selects an import option in OI225-1, and any import path must not link a database engine. Every crate, script and CI job that named the removed feature is updated in the same change, so a stale consumer fails at compile time instead of silently running without a recorder.",
+      "AC225-12: User manual. The same change updates the in-product UserManual (typed content in user_manual/seed.rs and USER_MANUAL_VERSION in user_manual/mod.rs, bumped above the value at claim; 2.0.39 at b5b03d61, 2.0.40 at f61a0fb9) to state that the Flight Recorder lives in Handshake-managed SurrealDB, the retention window and how to change it, who can read events, what the export is and that it is not authority, and that old DuckDB files from earlier builds are left on disk and are not read. Seed entries that name DuckDB (seed.rs:788, :1488 at b5b03d61) are corrected.",
+      "AC225-13: Native GUI regression. The native Flight Recorder pane (src/frontend/handshake_native/src/flight_recorder_pane.rs) and its existing tests, including tests/test_flight_recorder_authz.rs, pass unchanged against the new backend; the route response shape is unchanged."
+    ],
+    "proof_targets": [
+      "MT225-COMPILE",
+      "MT225-DEPENDENCY-ABSENT",
+      "MT225-EQUIVALENCE",
+      "MT225-IDEMPOTENT-REPLAY",
+      "MT225-PERMISSIONS",
+      "MT225-RETENTION",
+      "MT225-EXPORT",
+      "MT225-PERF-30D",
+      "MT225-HBR-INT-009",
+      "MT225-MIGRATION-NO-TOUCH",
+      "MT225-USER-MANUAL"
+    ],
+    "existing_vs_missing": {
+      "existing_refs": [
+        "MT-225.json#/source_evidence"
+      ],
+      "missing": [
+        "SurrealDB tables for events, diagnostics, fr_events, terminal_output and tool_payloads.",
+        "A SurrealDB implementation of FlightRecorder and DiagnosticsStore.",
+        "Typed store methods replacing duckdb_connection() for 16 call sites.",
+        "Idempotent identical-event replay (absent in DuckDB store too).",
+        "Record-user table permissions for Flight Recorder reads (DuckDB store filters in Rust/SQL).",
+        "An on-demand export marked as non-authoritative projection."
+      ]
+    }
+  },
+  "transferred_items": [
+    {
+      "id": "TI225-1",
+      "from": "MT-172 B4",
+      "text": "MT-172 B4 semantic-review class-c gap flight_recorder/duckdb.rs (idempotent replay of identical events, WP-1 lines 550-625) is transferred here; MT-225 must make identical-event replay idempotent in the SurrealDB store.",
+      "evidence_file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/remediation/b4-semantic-review.json",
+      "evidence_pointer": "paths entry source_index 25 (class c, severity medium); gap.wp1_lines '98efa4d0 flight_recorder/duckdb.rs:550-625 (existing-row comparison), tests 1541-1600'",
+      "verified_at_authoring": "Evidence file read 2026-12-14; insert_event at b5b03d61 duckdb.rs:536-639 is a plain INSERT with event_id PRIMARY KEY (246), so identical replay returns SinkError.",
+      "acceptance_ref": "AC225-5",
+      "mt172_record_change": "None made. MT-172.json not edited by this pass; recording the transfer in MT-172 is the host lead's action."
+    }
+  ],
+  "gui_obligation": {
+    "operator_surface_required": false,
+    "gui_creation_required": false,
+    "argus_required": false,
+    "trace_projection_required_when_non_ui": true,
+    "surfaces": [
+      "src/frontend/handshake_native/src/flight_recorder_pane.rs (existing; regression only)"
+    ],
+    "argus_targets": [],
+    "not_applicable_reason": "No GUI change: the Flight Recorder routes keep their response shape. The native Flight Recorder pane is covered by regression proof (AC225-13). If a slice changes any visible field, retention notice or export control, HBR-VIS rules and Argus apply to that slice and the GUI owner must be named."
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true,
+    "manual_version_bump_required": true,
+    "target_entries": [
+      "src/backend/handshake_core/src/user_manual/seed.rs (entries naming DuckDB at 788 and 1488; Flight Recorder durability entry at 1938-1946; access entry at 792; b5b03d61 lines)",
+      "src/backend/handshake_core/src/user_manual/mod.rs::USER_MANUAL_VERSION (2.0.39 at b5b03d61; 2.0.40 at f61a0fb9)"
+    ],
+    "expected_evidence": [
+      "Same-change manual diff covering AC225-12 topics and version bump",
+      "Manual consistency test result",
+      "Single authorized manual writer named at allocation (MT-224 also targets these files)"
+    ]
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "resources_touched": [
+      "Flight Recorder events, diagnostics, fr_events, terminal output and tool payload rows",
+      "Debug bundles and on-demand exports",
+      "Role mailbox rows if OI225-3 moves them"
+    ],
+    "identity_and_scope_contexts": [
+      "Account, Principal, session, AccessSpace and workspace of the reader",
+      "Recorder service principal for writes and retention"
+    ],
+    "enforcement_boundaries": [
+      "Record-user table permissions plus ResourceBroker; no privileged session",
+      "Storage-level scope filters before the result window",
+      "Export capability grant"
+    ],
+    "same_project_private_resource_cases": [
+      "A second account in the same project cannot read another account's private workspace events."
+    ],
+    "cross_account_negative_cases": [
+      "An unrelated account gets the constant denial; counts and existence are not revealed."
+    ],
+    "derived_resource_non_widening_cases": [
+      "Exports and debug bundles contain only rows the requester may read."
+    ],
+    "revocation_and_context_switch_cases": [
+      "A revoked or expired session cannot read on its next request."
+    ],
+    "remote_saas_mcp_sync_cases": [
+      "None added. MCP tool payload rows keep redaction."
+    ],
+    "metadata_side_channel_cases": [
+      "Denials, purge counts and export manifests reveal no restricted rows."
+    ],
+    "expected_evidence": [
+      "MT225-PERMISSIONS",
+      "MT225-EXPORT"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT225-HBR-INT-009",
+      "obligation_or_reason": "Tier 1 Flight Recorder stays WIRED; tiers 2 and 3 dispositions recorded."
+    },
+    {
+      "rule_ref": "HBR-PRIV-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT225-PERMISSIONS",
+      "obligation_or_reason": "Rows carry owner account/Principal/Space linkage used by permissions."
+    },
+    {
+      "rule_ref": "HBR-PRIV-002",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT225-PERMISSIONS",
+      "obligation_or_reason": "Default deny for reads without grant or with stale session."
+    },
+    {
+      "rule_ref": "HBR-PRIV-003",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT225-PERMISSIONS",
+      "obligation_or_reason": "Two accounts in one project plus one unrelated account."
+    },
+    {
+      "rule_ref": "HBR-PRIV-005",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT225-EQUIVALENCE",
+      "obligation_or_reason": "Typed actor and scope attribution preserved on every event."
+    },
+    {
+      "rule_ref": "HBR-PRIV-006",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT225-PERMISSIONS",
+      "obligation_or_reason": "Revoked session denied on next read."
+    },
+    {
+      "rule_ref": "HBR-SWARM-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT225-IDEMPOTENT-REPLAY",
+      "obligation_or_reason": "Concurrent writers to the shared recorder; duplicate replay."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT225-MIGRATION-NO-TOUCH",
+      "obligation_or_reason": "Recorder and retention run headless."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT225-USER-MANUAL",
+      "obligation_or_reason": "Same-change UserManual update with a named writer."
+    },
+    {
+      "rule_ref": "HBR-VIS-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT225-EQUIVALENCE",
+      "obligation_or_reason": "Bind durable TraceProjection proof or record a justified disposition before claim."
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "WIRED",
+      "reason": "This MT moves the Tier 1 store; every behavior that recorded before must still record, with event schemas unchanged.",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "reason": "Expected NOT_APPLICABLE (storage change only); confirm per slice.",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "reason": "Expected NOT_APPLICABLE (no watched process changes); confirm per slice.",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "handoff": {
+    "coder_session": null,
+    "wp_validator_session": null,
+    "review_request_receipt_id": null,
+    "review_response_receipt_id": null,
+    "worker_final_status": null,
+    "next_actor": "Host lead after the start precondition."
+  },
+  "red_team": {
+    "required": true,
+    "profile": "STORAGE_AUTHORITY_MIGRATION",
+    "risks": [
+      "RT225-1 data loss during migration: Events recorded by earlier builds become unreachable after the switch, a code path deletes or overwrites the old DuckDB file, or a partial cut-over drops events recorded between old and new paths.",
+      "RT225-2 query performance at 30-day volume: SurrealDB queries without the right index (or with $object.field parameters the 3.2 planner does not fold into index lookups) scan the whole table; list_events, session replay or retention purge become slow at FR-EVT-004 default volume.",
+      "RT225-3 permission leaks: Moving from Rust-side filters to table permissions opens a path where a record-user, a privileged session or a no-cap discovery seam returns another account's events, counts or existence.",
+      "RT225-4 mixed old and new builds: The Tauri app crate, the composition-test crate or a script still built at an older commit records into DuckDB while the backend reads SurrealDB, splitting the timeline; or a consumer keeps compiling without a recorder.",
+      "RT225-5 export misuse as authority: An exported JSONL/Parquet file or debug bundle is read back as Flight Recorder state, or becomes a standing second database.",
+      "RT225-6 replay overwrite: Idempotent replay is implemented as an upsert, so a divergent event with a reused event_id silently overwrites evidence.",
+      "RT225-7 hot-path and store contention: Synchronous Flight Recorder writes into the authoritative SurrealDB store add latency to job or UI paths or contend with authoritative transactions."
+    ],
+    "minimum_controls": [
+      "RT225-1: Product code never opens or deletes old DuckDB files (forbidden path; MT225-MIGRATION-NO-TOUCH hashes the file). Cut-over is one commit. History handling is an explicit Operator decision (OI225-1); retention is 7 days at b5b03d61, which bounds the history at stake. Manual states where old files are (AC225-11, AC225-12).",
+      "RT225-2: Indexes for every filter, bare query parameters (MT-153 lesson), filters before limit; measured against the DuckDB baseline on the same host and fixture (AC225-10, MT225-PERF-30D).",
+      "RT225-3: PERMISSIONS on every Flight Recorder table, reads under record-user scope, privileged-session scan, two-account and unrelated-account denial tests (AC225-6).",
+      "RT225-4: Feature removed in the same change from all three crates, CI and scripts so stale consumers fail at compile time; lockfile dependency check per manifest (AC225-1, AC225-11).",
+      "RT225-5: Export manifest says authority none; export requires a grant; no reader in product code (code search in MT225-EXPORT); no live second database (AC225-8).",
+      "RT225-6: Compare-then-create in one transaction, divergent replay rejected, row unchanged (AC225-5).",
+      "RT225-7: Keep the existing async drain and fire-and-forget telemetry paths; batch writes; measure ingest throughput (AC225-9, AC225-10); store placement decided with measurement (OI225-11)."
+    ]
+  },
+  "operator_authority": {
+    "approval_ref": "packet.json#/operator_decisions_20261214_flight_recorder_surrealdb",
+    "decided_on": "2026-12-14",
+    "verbatim": [
+      {
+        "id": "Q1",
+        "quote": "i prefer surrealdb for handshake in general"
+      },
+      {
+        "id": "Q2",
+        "quote": "later microtask",
+        "note": "Answer to whether the Flight Recorder move to SurrealDB should be a later microtask inside WP-012 or a note."
+      },
+      {
+        "id": "Q3",
+        "quote": "no new work packet",
+        "note": "Earlier Operator statement; this is a microtask inside WP-KERNEL-012."
+      }
+    ],
+    "decision": "New MT-225 inside WP-KERNEL-012; no new work packet. Keeping DuckDB as a projection is not selected.",
+    "scope_approval_recorded": true,
+    "implementation_state": "PLANNED_NOT_STARTED",
+    "runtime_permission_inferred": false,
+    "new_attempts_granted": false,
+    "preservation": "MT-172 scope, acceptance, tests and verdict path are unchanged by this contract. No source lease, build slot or runtime execution is granted."
+  },
+  "spec_basis": {
+    "current_spec_entrypoint": ".GOV/spec/SPEC_CURRENT.md",
+    "spec_version": "v02.229",
+    "anchors": [
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/07-6-development-roadmap.md",
+        "section": "7.6.0 [ROAD-SDB-001]",
+        "lines": "17, 19",
+        "meaning": "Durable records use Handshake-managed SurrealDB with EventLedger semantics. 'DuckDB may survive only as a bounded rebuildable diagnostic/analytics projection that is never authority.' Permits, does not require, a DuckDB projection."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/11-shared-dev-platform-and-oss-foundations.md",
+        "section": "11.0 [OSS-SDB-001]",
+        "lines": "16, 18",
+        "meaning": "SurrealDB is the only durable database authority; any additional database, including DuckDB projections, requires prior explicit Operator approval. Typed store boundaries, SCHEMAFULL SurrealQL, record-user permissions plus ResourceBroker, SurrealKit rollouts."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/01-vision-and-context.md",
+        "section": "Data Authority Decision (v02.205)",
+        "lines": "44",
+        "meaning": "SurrealDB is the exclusive durable product authority; EventLedger persisted in SurrealDB."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/02-system-architecture.md",
+        "section": "2.3.13.12.4",
+        "lines": "2772, 2775",
+        "meaning": "Record-user context before protected queries; privileged SurrealDB sessions must not run ordinary protected flows."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/02-system-architecture.md",
+        "section": "2.3.13.12.6",
+        "lines": "2792",
+        "meaning": "Auth and grant events go to EventLedger/Flight Recorder with typed attribution; 'Logs and event viewers MUST themselves filter by ResourceGrant.'"
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/02-system-architecture.md",
+        "section": "AppState / Database trait",
+        "lines": "2309, 2401",
+        "meaning": "AppState and Database must not expose DuckDbConnection or other backend-specific types."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/05-security-and-observability.md",
+        "section": "Flight Recorder controls",
+        "lines": "1035, 1234",
+        "meaning": "Retention periods and export controls with capability grants for export; Flight Recorder is mandatory append-only observability but not replay/promotion authority (EventLedger is)."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/11-shared-dev-platform-and-oss-foundations.md",
+        "section": "11.5 Flight Recorder Event Shapes & Retention",
+        "lines": "4610-4620",
+        "meaning": "Trace invariant, spans, redaction, async telemetry; retention 'traces older than 7 days SHOULD be purged' (4620). Lines 4616 and 4618 still say DuckDB."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/11-shared-dev-platform-and-oss-foundations.md",
+        "section": "11.5 FR-EVT-004",
+        "lines": "4745-4757",
+        "meaning": "Retain events for a configurable window (default 30 days); navigation links; missing evidence reported in retention_report.json."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/11-shared-dev-platform-and-oss-foundations.md",
+        "section": "S-01",
+        "lines": "4522",
+        "meaning": "Raw diagnostics retained at least as long as referencing Flight Recorder events."
+      },
+      {
+        "path": ".GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json",
+        "section": "HBR-INT-009 (rules[16])",
+        "lines": "n/a (JSON)",
+        "meaning": "Three-tier diagnostic model; Tier 1 Flight Recorder is the kept-as-is backend business-event ledger, 'no schema re-open'; tiers 2 and 3 supplement, never replace, it."
+      },
+      {
+        "path": ".GOV/codex/Handshake_Codex_v1.4.md",
+        "section": "CX-503R",
+        "lines": "45",
+        "meaning": "SurrealDB/EventLedger is the exclusive database authority; any additional database needs prior explicit Operator approval."
+      }
+    ],
+    "superseded_text": [
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/02-system-architecture.md",
+        "lines": "69",
+        "text_summary": "Flight Recorder subsystem using DuckDB (or similar)."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/02-system-architecture.md",
+        "lines": "2451",
+        "text_summary": "AppState example with fr_pool: Arc<Mutex<DuckDbConnection>> (contradicts 2309 in the same module)."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/02-system-architecture.md",
+        "lines": "2954",
+        "text_summary": "Technology table: DuckDB 0.9+ for analytical queries, Flight Recorder."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/06-mechanical-integrations.md",
+        "lines": "971, 1179",
+        "text_summary": "DuckDB-based flight recorder (Docling logging); architecture diagram box 'DuckDB Flight Recorder (logs)'."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/11-shared-dev-platform-and-oss-foundations.md",
+        "lines": "3942-3992",
+        "text_summary": "11.3.6 Logging Sink (DuckDB Integration): DuckDB vs SQLite, Appender batch ingestion, DuckDB logs schema, Flight Recorder UI running SQL, canonical fr_events tables (DuckDB)."
+      },
+      {
+        "path": ".GOV/spec/master-spec-v02.229/spec-modules/11-shared-dev-platform-and-oss-foundations.md",
+        "lines": "4616, 4618",
+        "text_summary": "Span start/end events recorded in DuckDB; trace metadata committed to the DuckDB sink."
+      }
+    ],
+    "supersession_rule": "These passages predate the v02.205 exclusive database law; 07-6:19 and 11:18 (and Codex CX-503R) supersede them as implementation choices while their product behavior stays required. Contract reading, not a spec edit.",
+    "line_verification": "All lines read on 2026-12-14 in the v02.229 module files.",
+    "spec_gaps": [
+      "Retention default conflict: 11:4620 says 7 days SHOULD purge; 11:4748 (FR-EVT-004) says configurable, default 30 days. Code uses 7 (configuration.rs:118 at b5b03d61). See OI225-2.",
+      "Older passages listed in superseded_text still name DuckDB; a spec enrichment would remove the contradiction (OI225-10).",
+      "HBR-INT-009 'no schema re-open' is read here as event-schema (payload shapes and event families), not storage-table schema. UNVERIFIED reading; confirm with the HBR owner if contested."
+    ]
+  },
+  "research_basis": {
+    "status": "RECORDED",
+    "recorded_at_utc": "2026-12-14T00:34:07Z",
+    "required_before": "Implementation start (Handshake research-first rule; GLOBAL-RESEARCH-048).",
+    "sources_checked": [
+      {
+        "source": "SurrealDB DEFINE TABLE reference",
+        "url": "https://surrealdb.com/docs/reference/query-language/statements/define/table.md",
+        "finding": "Syntax for DROP, AS SELECT table views, CHANGEFEED duration, PERMISSIONS (apply to record users, not system users; refused writes return [] with OK), SCHEMAFULL. View tables read-only since 3.2.0; views updated only by writes to the FROM table. No TTL clause. Page describes 4.x."
+      },
+      {
+        "source": "SurrealDB INSERT reference",
+        "url": "https://surrealdb.com/docs/reference/query-language/statements/insert.md",
+        "finding": "Duplicate id fails without IGNORE; INSERT IGNORE skips duplicates and returns only inserted rows; IGNORE documented since v3.3.4."
+      },
+      {
+        "source": "SurrealDB IoT and telemetry patterns",
+        "url": "https://surrealdb.com/docs/learn/data-models/time-series/iot-and-telemetry-patterns.md",
+        "finding": "Array-based record ids ordered by key enable range reads; latest-N by reverse range scan; no TTL or deletion guidance."
+      },
+      {
+        "source": "SurrealDB time series pages (using as time series database, aggregation queries, time buckets)",
+        "url": "https://surrealdb.com/docs/learn/data-models/time-series/aggregation-queries",
+        "finding": "Metrics via table views, live queries, drop tables and events; docs state specialised TSDBs have more advanced retention policies than SurrealDB."
+      },
+      {
+        "source": "SurrealDB blog: It's about time - time series in SurrealDB (2024)",
+        "url": "https://surrealdb.com/blog/its-about-time-time-series-in-surrealdb",
+        "finding": "Same four metric options; drop raw data after computing views."
+      },
+      {
+        "source": "Stack Overflow (2023 archive mirror): Is there a TTL feature in SurrealDB",
+        "url": "https://kiwix.lema.org/stackoverflow.com_en_all_2023-11/questions/76395902/is-there-a-time-to-live-ttl-feature-in-surrealdb",
+        "finding": "No built-in TTL; maintainer suggested a garbage-collector job. No later evidence of shipped TTL found."
+      },
+      {
+        "source": "Kurrent (EventStoreDB) appending events docs and forum threads",
+        "url": "https://docs.kurrent.io/clients/tcp/dotnet/21.2/appending.html",
+        "finding": "Same event id with identical append parameters is acknowledged without a duplicate; idempotency described as best effort; distinct parameters are not deduplicated."
+      },
+      {
+        "source": "OpenTelemetry protocol file exporter spec and collector fileexporter README",
+        "url": "https://opentelemetry.io/docs/reference/specification/protocol/file-exporter",
+        "finding": "JSON Lines, UTF-8, one value per line, .jsonl; rotation by size/days; ordering not guaranteed; status Development."
+      },
+      {
+        "source": "Zed telemetry docs",
+        "url": "https://zed.dev/docs/telemetry",
+        "finding": "Local-first editor keeps a locally viewable telemetry log and local minidumps; storage format not documented."
+      },
+      {
+        "source": "VS Code log folders (third-party descriptions)",
+        "url": "https://skills.sh/microsoft/vscode/code-oss-logs",
+        "finding": "Logs written as files in timestamped per-session folders; official docs not retrieved."
+      },
+      {
+        "source": "Apache Arrow Rust parquet crate ArrowWriter",
+        "url": "https://arrow.apache.org/rust/parquet/arrow/arrow_writer/struct.ArrowWriter.html",
+        "finding": "Parquet export without DuckDB requires building Arrow RecordBatches and the parquet + arrow crates."
+      },
+      {
+        "source": "Product repo at b5b03d612c99b3c972cb2d96a00dc9aa6a84e9da",
+        "url": "n/a (local git)",
+        "finding": "In all three lockfiles arrow* crates are pulled only by duckdb; SurrealDB pinned =3.2.0 with kv-rocksdb; existing EventLedger uses UNIQUE idempotency index plus payload_hash; MT-153 found the 3.2 planner folds only bare parameters into index lookups."
+      }
+    ],
+    "patterns_found": [
+      "Typed SCHEMAFULL event table with indexed correlation fields and an ordered sequence, as the existing kernel_event_ledger does.",
+      "Idempotency by stable event id plus content-hash comparison, with divergent duplicates rejected (event stores; existing EventLedger payload_hash).",
+      "Retention as an application job deleting expired rows in batches; SurrealDB has no built-in TTL in the docs checked.",
+      "Pre-computed table views (AS SELECT) for aggregates, updated on writes to the source table; optional, not needed for equivalence.",
+      "Local-first editors keep diagnostics locally and expose them through the app; file exports use JSON Lines."
+    ],
+    "reuse_opportunities": [
+      "storage/surreal/event_ledger.rs idempotency and payload_hash pattern",
+      "schema revision modules and per-module .surql files",
+      "record-user scope helpers and ResourceScopeQuery",
+      "span_repo.rs (already SurrealDB) for span queries",
+      "existing async drain in swarm_orchestration/events.rs",
+      "serde_json for JSONL export (no new dependency)"
+    ],
+    "rejected_options": [
+      {
+        "option": "Keep DuckDB as a rebuildable diagnostic/analytics projection next to SurrealDB",
+        "reason": "Rejected by Operator preference (2026-12-14) and the database law: 11:18 requires prior explicit Operator approval for any additional database including DuckDB projections; not approved. Reopen only on explicit Operator approval."
+      },
+      {
+        "option": "Write Flight Recorder events only into kernel_event_ledger",
+        "reason": "EventLedger is replay/promotion authority (05:1234) with its own permission functions; mixing high-volume diagnostics into it widens its permission surface and retention would delete authority rows. Separate Flight Recorder tables in the same managed store are selected; the terminal mirror into EventLedger is kept."
+      },
+      {
+        "option": "INSERT IGNORE for idempotent replay",
+        "reason": "Documented only since 3.3.4 (crate pins 3.2.0) and it cannot detect divergent content."
+      },
+      {
+        "option": "Upsert (UPSERT / ON DUPLICATE KEY UPDATE)",
+        "reason": "Overwrites evidence on divergent replay (RT225-6)."
+      },
+      {
+        "option": "CHANGEFEED-based retention",
+        "reason": "CHANGEFEED duration bounds the change log, not table rows."
+      },
+      {
+        "option": "Parquet as the default export",
+        "reason": "Adds parquet and arrow crates back after removing them with duckdb; JSONL needs no new dependency. Parquet stays an Operator option (OI225-4)."
+      },
+      {
+        "option": "One-shot DuckDB-to-SurrealDB importer inside handshake_core",
+        "reason": "Would keep the duckdb crate linked. Any import must not link a database engine (OI225-1)."
+      }
+    ],
+    "selected_approach": "A SurrealDB-backed implementation of FlightRecorder and DiagnosticsStore in handshake_core, on dedicated SCHEMAFULL Flight Recorder tables in the Handshake-managed SurrealDB store, deployed by a schema revision; typed trait methods replace duckdb_connection(); compare-then-create idempotent replay; record-user table permissions; batched retention job through a non-privileged service path; debug bundle from the store and optional on-demand JSONL export marked as non-authoritative; duckdb crate, feature and stub removed in the same change.",
+    "risks_ref": "MT-225.json#/red_team/risks",
+    "mitigations_ref": "MT-225.json#/red_team/minimum_controls",
+    "validation_plan_ref": "MT-225.json#/proof",
+    "verification_gaps": [
+      "UNVERIFIED: the SurrealDB docs read describe 4.x; behavior of PERMISSIONS, sequences, view tables and index use must be confirmed on the pinned surrealdb =3.2.0 at claim.",
+      "UNVERIFIED: no source-level inspection of surrealdb 3.2.0 or of a field implementation of a SurrealDB-backed event log was done in this pass (GLOBAL-RESEARCH-023).",
+      "UNVERIFIED: no SurrealDB 3.x write-throughput or range-scan benchmark at Flight Recorder volume was found; AC225-10 measures it.",
+      "UNVERIFIED: VS Code log layout comes from third-party pages, not official docs."
+    ]
+  },
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "source_evidence": [
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/Cargo.toml",
+      "lines": "236, 355-356, 359, 109-139, 372-597, 912",
+      "observed": "duckdb = 1.4.3 optional bundled (236); app-runtime and surreal-test-support enable duckdb-flight-recorder (355, 359); feature = dep:duckdb (356); 6 bins and 13 test targets require it (ai_ready_data_arch_tests, mcp_e2e_tests, mcp_gate_tests, mex_tests, micro_task_executor_tests, model_session_scheduler_tests, role_mailbox_tests, role_registry_append_only_tests, runtime_chat_events_tests, terminal_guards_tests, terminal_session_tests, distillation_corpus_extractor_tests, local_account_http_setup_tests). surrealdb = 3.2.0 kv-rocksdb (228)."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "Cargo.lock x3",
+      "lines": "n/a",
+      "observed": "duckdb/libduckdb-sys 1.4.3 (handshake_core), 1.10503.1 (app/src-tauri), 1.10506.1 (composition tests); in each, the only non-arrow user of arrow crates is duckdb and the only user of duckdb is handshake_core."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/lib.rs",
+      "lines": "8-80+",
+      "observed": "When runtime-full is on and the duckdb feature is off, extern crate self as duckdb plus duckdb_build_stub returns 'enable duckdb-flight-recorder' errors."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/flight_recorder/duckdb.rs",
+      "lines": "25-27, 208-372, 536-639, 757-797, 1371-1505",
+      "observed": "DuckDbFlightRecorder(conn, retention_days); tables events (event_id UUID PK, ingest_sequence), diagnostics, fr_events, terminal_output, tool_payloads with indexes; insert_event is a plain INSERT (identical replay fails); purge_retention deletes from four tables by retention_days; implements FlightRecorder and DiagnosticsStore; test module 1539-2347."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/flight_recorder/mod.rs",
+      "lines": "6, 16-18, 6569-6700",
+      "observed": "EventFilter with resource_scope; FlightRecorder trait methods record_event, delete_workspace_events, duckdb_connection, enforce_retention (7-day doc), list_events (200 cap), list_session_scoped_events, list_session_events_for_scope, list_resource_scoped_events; shutdown_proof module gated on the duckdb feature."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/flight_recorder/event_ledger.rs",
+      "lines": "5, 27-150",
+      "observed": "EventLedgerFlightRecorderMirror mirrors terminal_command events into kernel EventLedger via Database::append_kernel_event with idempotency key terminal-fr-mirror:<event_id>; delegates other methods (including duckdb_connection) to the inner recorder. Extension point for a SurrealDB-backed recorder."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/flight_recorder/span_repo.rs",
+      "lines": "1-12",
+      "observed": "MT-197 span repository already on embedded SurrealDB; no DuckDB reference in span_repo.rs, spans.rs, fr_emitter.rs or fr_event_registry.rs."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/backend_runtime/configuration.rs",
+      "lines": "99-122",
+      "observed": "init_flight_recorder opens data/flight_recorder.db (HANDSHAKE_DATA_DIR or repo data/) with retention 7."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "app/src-tauri/src/lib.rs",
+      "lines": "466-467, 1073-1079",
+      "observed": "Tauri app opens distillation_jobs.duckdb and swarm_flight_recorder.duckdb under app data root."
+    },
+    {
+      "status": "VERIFIED",
+      "search_scope": "src/, app/ at b5b03d612c99b3c972cb2d96a00dc9aa6a84e9da",
+      "query": "duckdb_connection()",
+      "result": "16 call sites: app session_transcript.rs:578; api/memory.rs:2200,2239; bundles/exporter.rs:504; event_ledger.rs:126; mcp/fr_events.rs:26,291; mcp/gate.rs:898,1824; mex/runtime.rs:167,328,361; role_mailbox.rs:563; terminal/mod.rs:495; workflows.rs:24452; plus 4 in tests/micro_task_executor_tests.rs."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/role_mailbox.rs",
+      "lines": "2, 426-466, 555-570",
+      "observed": "Role mailbox creates role_mailbox_body_artifacts, role_mailbox_threads, role_mailbox_messages and spec_session_log_entries in the Flight Recorder DuckDB connection."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "lines": "992-1157, 1267-1331, 1470",
+      "observed": "kernel_event_ledger with UNIQUE event_id, sequence, idempotency_key and payload_hash indexes; SurrealDB role_mailbox_* tables; kernel_model_session_span."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/storage/surreal/schema.rs",
+      "lines": "18413-18419",
+      "observed": "NON_CATALOG_TABLE_WRITES lists DuckDB SQL writes for flight_recorder/duckdb.rs events and role_mailbox.rs role_mailbox_messages."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/api/flight_recorder.rs",
+      "lines": "220-249",
+      "observed": "Routes GET /flight_recorder, GET /events and workspace-scoped POST runtime_chat_event and native_editor_event behind authorize_flight_recorder_request."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/frontend/handshake_native/src/flight_recorder_pane.rs",
+      "lines": "n/a (file listing)",
+      "observed": "Native GUI consumes the Flight Recorder API; tests/test_flight_recorder_authz.rs exists."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "src/backend/handshake_core/src/user_manual/mod.rs",
+      "lines": "89",
+      "observed": "USER_MANUAL_VERSION = 2.0.39 at b5b03d612c99b3c972cb2d96a00dc9aa6a84e9da."
+    },
+    {
+      "status": "VERIFIED",
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/remediation/b4-semantic-review.json",
+      "lines": "paths[source_index 25]",
+      "observed": "Class c, severity medium: no-overwrite present, idempotent-replay success absent; owner was MT-172 reland slice S6 with no delivery record."
+    },
+    {
+      "status": "VERIFIED",
+      "search_scope": "WP-012 MT-*.json non-PASS contracts",
+      "query": "flight_recorder/ and DuckDB consumer paths in scope.allowed_paths or execution.allowed_write_paths",
+      "result": "flight_recorder paths: MT-172 (duckdb.rs, api/flight_recorder.rs; FAIL_V1), MT-174 (flight_recorder/mod.rs; BLOCKED), MT-154 (api/flight_recorder.rs; FAIL_V4), MT-120 (api/flight_recorder.rs; BLOCKED). Consumer-file overlap: MT-079, 140, 142, 153, 155, 157, 158, 159, 167, 168, 169, 171, 173, 196, 201, 204, 205, 206, 207, 208, 211, 212, 213, 224."
+    },
+    {
+      "status": "UNVERIFIED",
+      "path": "deployed data directories",
+      "lines": "n/a",
+      "observed": "Actual size and event rate of existing Flight Recorder DuckDB files on Operator machines not inspected."
+    }
+  ],
+  "open_items": [
+    {
+      "id": "OI225-1",
+      "item": "Existing DuckDB history: (a) cold start, old files left untouched (proposal), or (b) export JSONL with the last DuckDB build and import it into SurrealDB with a path that links no database engine. Operator decision."
+    },
+    {
+      "id": "OI225-2",
+      "item": "Retention default: 11:4620 (7 days SHOULD) vs 11:4748 FR-EVT-004 (default 30 days); code uses 7. MT-225 keeps 7 configurable unless the Operator decides; a spec decision removes the conflict."
+    },
+    {
+      "id": "OI225-3",
+      "item": "Role mailbox DuckDB tables in role_mailbox.rs: move to the existing SurrealDB role_mailbox_* tables or retire the DuckDB export surface. Removing the crate forces this. MT-171 lists role_mailbox.rs."
+    },
+    {
+      "id": "OI225-4",
+      "item": "Analytic export format: JSONL (no new dependency) as default; Parquet only if the Operator approves adding parquet and arrow crates."
+    },
+    {
+      "id": "OI225-5",
+      "item": "30-day volume figure and performance budget: no measured event rate exists. Host lead measures row counts and rate from a real data directory with the pre-change build and records the fixture size and budget (proposal: each p95 no worse than 2x the DuckDB baseline on the same host) before claim. Budget figure is a proposal, not a verified requirement."
+    },
+    {
+      "id": "OI225-6",
+      "item": "Research verification gaps in research_basis.verification_gaps must be closed on surrealdb 3.2.0 before implementation."
+    },
+    {
+      "id": "OI225-7",
+      "item": "Refinement: refinement.json has no entries for MT-213..MT-225. If a refinement with spec anchors and red-team section is required before activation (GLOBAL-BUILD-074..082), author it before claim."
+    },
+    {
+      "id": "OI225-8",
+      "item": "MT-172.json#/lifecycle/blocks lists MT-224 but not MT-225, and the B4 transfer is not recorded in MT-172.json; this pass was not allowed to edit MT-172.json."
+    },
+    {
+      "id": "OI225-9",
+      "item": "Shared-file writers: 24 other open MTs list at least one consumer file (see source_evidence); one writer per shared file must be allocated at claim. MT-224 shares user_manual/seed.rs, user_manual/mod.rs, operator_chat.rs and tests/model_lane_launch_surreal_tests.rs."
+    },
+    {
+      "id": "OI225-10",
+      "item": "Spec enrichment: replace DuckDB wording in the passages listed in spec_basis.superseded_text (CX-SPEC-TRUTH-001, GLOBAL-BUILD-083). Needs explicit Operator instruction (CX-105)."
+    },
+    {
+      "id": "OI225-11",
+      "item": "Store placement: Flight Recorder tables in the same SurrealDB namespace/database as authoritative tables, or a separate database in the same managed engine. Decide with the AC225-10 measurement."
+    },
+    {
+      "id": "OI225-12",
+      "item": "depends_on includes MT-120 (BLOCKED on MT-043) and MT-154 (FAIL_V4) because they list api/flight_recorder.rs; the Operator may instead accept a single-writer allocation so MT-225 is not held by them."
+    }
+  ]
+}

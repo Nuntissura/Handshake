@@ -4669,7 +4669,9 @@
     "shell_gaps_addition_ref": "packet.json#/operator_decisions_20261127_shell_gaps/execution_record_20261127",
     "authored_count_note_20261127": "Numeric MT contract files: 214 before and 215 after the MT-222 addition; authored_count above is historical and unchanged.",
     "delegated_launch_addition_ref": "packet.json#/operator_decisions_20261211_delegated_launch",
-    "authored_count_note_20261211": "Numeric MT contract files: 216 before and 217 after the MT-224 addition; authored_count above is historical and unchanged."
+    "authored_count_note_20261211": "Numeric MT contract files: 216 before and 217 after the MT-224 addition; authored_count above is historical and unchanged.",
+    "flight_recorder_surrealdb_addition_ref": "packet.json#/operator_decisions_20261214_flight_recorder_surrealdb",
+    "authored_count_note_20261214": "Numeric MT contract files: 217 before and 218 after the MT-225 addition; authored_count above is historical and unchanged."
   },
   "packet_acceptance_matrix": {
     "schema": "PACKET_ACCEPTANCE_MATRIX_V1",
@@ -15497,6 +15499,63 @@
     "numbering": {
       "allocated": "MT-224",
       "next_unallocated_id": "MT-225"
+    }
+  },
+  "operator_decisions_20261214_flight_recorder_surrealdb": {
+    "decision_id": "WP012-MT225-FLIGHT-RECORDER-SURREALDB-20261214",
+    "recorded_on": "2026-12-14",
+    "recorded_by": "governance bookkeeper (kernel JSON only; no product code)",
+    "operator_verbatim": [
+      {
+        "id": "Q1",
+        "quote": "i prefer surrealdb for handshake in general"
+      },
+      {
+        "id": "Q2",
+        "quote": "later microtask",
+        "note": "Answer to whether the Flight Recorder move to SurrealDB should be a later microtask inside WP-012 or a note."
+      },
+      {
+        "id": "Q3",
+        "quote": "no new work packet",
+        "note": "Earlier Operator statement."
+      }
+    ],
+    "decision": "New MT inside WP-KERNEL-012; no new work packet. Move the Flight Recorder durable event store from DuckDB to Handshake-managed SurrealDB and remove the duckdb dependency and the duckdb-flight-recorder feature.",
+    "allocated_mt": "MT-225",
+    "contract_ref": "MT-225.json",
+    "purpose": "Flight Recorder on SurrealDB with event families, trace correlation, retention, API/UI queries, export bundle and HBR-INT-009 Tier 1 role kept; on-demand analytic export only as a disposable projection.",
+    "transferred_from": "MT-172 B4 class-c gap flight_recorder/duckdb.rs (MT-225.json#/transferred_items/0)",
+    "depends_on": [
+      "MT-172",
+      "MT-174",
+      "MT-154",
+      "MT-120"
+    ],
+    "dependency": "MT-172 validated PASS and single-writer allocation for flight_recorder paths -> MT-225 may start; MT-172 scope and acceptance unchanged",
+    "closure_refs": [
+      "AC225-1",
+      "AC225-2",
+      "AC225-3",
+      "AC225-4",
+      "AC225-5",
+      "AC225-6",
+      "AC225-7",
+      "AC225-8",
+      "AC225-9",
+      "AC225-10",
+      "AC225-11",
+      "AC225-12",
+      "AC225-13"
+    ],
+    "status": "PENDING",
+    "state": "CONTRACT_RECORDED_PENDING_PREDECESSORS",
+    "open_items_ref": "MT-225.json#/open_items",
+    "research_basis_ref": "MT-225.json#/research_basis",
+    "historical_counts": "packet.json#/microtasks/contract_glob discovers MT-225.json. mt_plan and tracker arrays are historical and are not rewritten, matching the MT-222, MT-223 and MT-224 additions.",
+    "numbering": {
+      "allocated": "MT-225",
+      "next_unallocated_id": "MT-226"
     }
   }
 }

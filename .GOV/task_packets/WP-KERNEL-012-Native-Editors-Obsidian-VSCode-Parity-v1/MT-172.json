@@ -2625,7 +2625,7 @@
     "status": "FAIL_V1",
     "blocked_on": "Independent WP Validator FAIL_V1 on b5b03d61 (2026-12-13): blocking findings B1-B7 in r172_validator_verdict_20261213; awaiting operator decision on remediation and the scope waiver.",
     "depends_on": [],
-    "blocks": ["MT-224"],
+    "blocks": ["MT-224", "MT-225"],
     "active": true,
     "validator_verdict": "FAIL_V1 (r172_validator_verdict_20261213)",
     "claimed_by": "KERNEL_BUILDER_PHASE02_IMPORT_OWNER",
@@ -33050,5 +33050,34 @@
       "operator_decision": "remediate validator findings B1-B7",
       "effect": "later remediation commits outside allowed_paths still require their own record"
     }
+  },
+  "r172_remediation_scope_and_mt225_transfer_20261214": {
+    "record_type": "remediation_scope_decisions",
+    "recorded_at": "2026-12-14",
+    "b4_semantic_review": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/remediation/b4-semantic-review.json",
+      "sha256": "84bcb2d922201990ef753dd103dcfb311f036bd7887c1bf2f3f904b6dae0d458",
+      "result": "52 flagged changed paths: 37 present in other form, 7 class-c gaps never imported (left conflict_not_written at import 34fb6f34; not covered by WP012-MT172-RESTORE-20261125), 8 non-executable; 12 missing paths class b; Ollama removal (WP012-MT172-OLLAMA-REMOVAL-20261127) not delivered"
+    },
+    "operator_verbatim": [
+      "Fix all, grant waiver",
+      "i prefer surrealdb for handshake in general",
+      "later microtask"
+    ],
+    "transferred_to_MT-225": "class-c gap flight_recorder/duckdb.rs (identical-event replay idempotency, WP-1 lines 550-625); MT-225 moves the Flight Recorder to SurrealDB and removes DuckDB (packet.json#/operator_decisions_20261214_flight_recorder_surrealdb)",
+    "mt172_remediation_scope": [
+      "sandbox/cloud_hypervisor/adapter.rs rollback guards",
+      "process_ledger/restart_resume.rs queue scope/state THROW",
+      "process_ledger/mt_loop_control.rs scoped verified checkpoint transaction",
+      "user_manual/store.rs predecessor-fingerprinted receipt keys",
+      "kernel/crdt/snapshot.rs apply_crdt_compaction plan validation",
+      "mt_executor/cancellation.rs forced-cancel scope",
+      "llm/ollama.rs deletion per operator decision",
+      "Windows jail adapter 7 s post-resume bound (host-lead decision: restore)"
+    ],
+    "host_lead_decisions": {
+      "writer_batch_reject_on_identity_conflict": "keep (stricter, fail closed)"
+    },
+    "lifecycle": "MT-172 now also blocks MT-225"
   }
 }
