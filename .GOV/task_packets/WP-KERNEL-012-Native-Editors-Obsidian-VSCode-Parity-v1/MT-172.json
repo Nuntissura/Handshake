@@ -33079,5 +33079,53 @@
       "writer_batch_reject_on_identity_conflict": "keep (stricter, fail closed)"
     },
     "lifecycle": "MT-172 now also blocks MT-225"
+  },
+  "r172_remediation_batch10_and_b1_b2_b4_20261214": {
+    "record_type": "remediation_batch10_and_b1_b2_b4_decisions",
+    "recorded_at": "2026-12-14",
+    "batch10": {
+      "product_base": "b5b03d612c99b3c972cb2d96a00dc9aa6a84e9da",
+      "product_head": "f61a0fb95d430a7df77b9dde155fcfbdd52e6a6f",
+      "commits": {
+        "7a11e7e0": "B5: restore HBR-PRIV-005 foreign actor principal, authenticated session, AccessSpace and workspace dimensions with real authenticated contexts in model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope; 8 lane kinds x 5 dimensions NotFound byte-identical, non-leaking; added non-mutation checks; owner-account fix from 6c5c4c96 kept",
+        "f61a0fb9": "B3: USER_MANUAL_VERSION 2.0.39 -> 2.0.40 accounting for 89283d08 and 9bba86ac"
+      },
+      "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-10/report.json",
+      "report_sha256": "1dea37f732319abeb05cd853fd568b6fc1031c849870ecfcc16cf0ff7d3ae182",
+      "host_lead_verification": [
+        "git ls-remote = f61a0fb9; worktree clean",
+        "diff b5b03d61..f61a0fb9: 2 files (tests/model_lane_launch_surreal_tests.rs +272/-5, user_manual/mod.rs version line); no assertion line removed; no B5-DIAG marker remains"
+      ],
+      "results": {
+        "B5_launch_test": "pass on final head (3115 s)",
+        "user_manual_content_tests": "10 pass / 2 fail (MT-196 main.rs 37501; MT-198 code-nav 403 vs 400)",
+        "user_manual_api_tests": "17 pass / 2 fail (legacy bridge rows lack manual_version; /model-access/providers 404) owner UNVERIFIED",
+        "user_manual_behavior_coverage_tests": "14 pass / 12 fail (98 named-surface violations same as batch-07, none from 2.0.36-2.0.40 lines; 4 HBR-INT-009 tests fail setup on ModelLane original Create contract -> batch-11 item 9)",
+        "manual_no_context_harness": "2/2 (covers legacy model_manual, not UserManual: obligation UNVERIFIED)",
+        "lib_user_manual": "27/0"
+      },
+      "hbr_int_009_posture": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-10/hbr_int_009_posture.json (2.0.38-2.0.40; Tier 1 tied to proving tests; Tiers 2/3 stated posture, contract obligation DEFERRED)",
+      "still_open": "navigation_denials owner positive control at model_lane_navigation_surreal_tests.rs:373 (category a, blocked_with_diagnosis)"
+    },
+    "b1": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/remediation/b1-wp1-packet-row-dispositions.json",
+      "sha256": "64e5cc8e72e1ce083f17fdf0ed106188179bf23c2d1c33dbba76220342e21d15",
+      "decision": "host lead accepts the per-row proposals: 20 CONSUMED_IN_COMBINED_WP012 (17 MT-172; row 11 MT-212; row 16 INTEGRATION_VALIDATOR; row 22 MT-172 via consumed check 21), 2 SUPERSEDED (row 8 PostgreSQL authority by SurrealDB per spec 02:2270/2273; row 19), 1 EXPLICIT_NON_CONSUMPTION_PHASE08 (row 15 WP-1 MT-contract governance fields), row 7 UNRESOLVED -> SurrealDB validation-case tests added in batch-11 item 10; row 20 Ollama removal delivered in batch-11 item 1",
+      "supersedes": "the 24 P08-A1 rows of Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/final/phase08-dispositions.json (withdrawn per validator B1); other 129 dispositions unchanged"
+    },
+    "b2": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/remediation/b2-consumed-owner-bindings.json",
+      "sha256": "4cccf5ee8adb7ab9ced2ecf512aecfde823d9699dc5778dbe80b446674dcdb24",
+      "decision": "host lead binds consuming MTs as proposed (MT-172: 0,4-13,16,17,24,23-MT-level; MT-171: 1,2; MT-174: 3 with proof command UNBOUND; MT-175: 15; original WP012 MTs MT-107/081/089/090/093/094: 14,18-22); verdict actor = WP_VALIDATOR of the consuming MT, INTEGRATION_VALIDATOR for whole-WP; record 23 proof = per-row B1 selectors; AC9 owner = MT-172 (MT-224 must preserve the cases); 'validator association retained failure' blocker owner = MT-172 host lead, further attempts need the operator (budget spent)",
+      "open": "record 3 proof command UNBOUND; record 14 PASS_V1 reuse not justified (re-verify under MT-107 owner); record 22 status/verdict inconsistency in MT-094"
+    },
+    "b4": {
+      "reconciliation": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/remediation/b4-final-head-reconciliation-b5b03d61.json",
+      "reconciliation_sha256": "f2109fb5df5d142979689f59e57c2d10686b5ba429a7ae44c117e7fd2ab93411",
+      "flags_sha256": "7e62d45a3be5642bb7d4d4210a4c084e249655e8afc2cb570d7b397aaafcc750",
+      "generator": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/closeout/remediation/b4-reconcile.py (rerun on final head)",
+      "prior_f16cfdcb": "MISSING everywhere searched (recorded identity sha256 78fc6333...)",
+      "gaps": "see r172_remediation_scope_and_mt225_transfer_20261214; batch-11 dispatched"
+    }
   }
 }
