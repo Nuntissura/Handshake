@@ -1308,7 +1308,7 @@ pub mod local_account_http_test_support {
             surreal: backend.storage.clone(),
             flight_recorder: recorder.clone(),
             diagnostics: recorder,
-            llm_client: Arc::new(crate::llm::ollama::InMemoryLlmClient::new("ok".into())),
+            llm_client: Arc::new(crate::llm::in_memory::InMemoryLlmClient::new("ok".into())),
             capability_registry: Arc::new(crate::capabilities::CapabilityRegistry::new()),
             session_registry: Arc::new(crate::workflows::SessionRegistry::new(
                 crate::workflows::SessionSchedulerConfig::default(),
@@ -1688,7 +1688,7 @@ mod local_account_http_tests {
             surreal: backend.storage.clone(),
             flight_recorder: recorder.clone(),
             diagnostics: recorder,
-            llm_client: Arc::new(crate::llm::ollama::InMemoryLlmClient::new("ok".into())),
+            llm_client: Arc::new(crate::llm::in_memory::InMemoryLlmClient::new("ok".into())),
             capability_registry: Arc::new(crate::capabilities::CapabilityRegistry::new()),
             session_registry: Arc::new(crate::workflows::SessionRegistry::new(
                 crate::workflows::SessionSchedulerConfig::default(),
@@ -1908,7 +1908,7 @@ mod local_account_http_tests {
             surreal: backend.storage.clone(),
             flight_recorder: recorder.clone(),
             diagnostics: recorder,
-            llm_client: Arc::new(crate::llm::ollama::InMemoryLlmClient::new("ok".into())),
+            llm_client: Arc::new(crate::llm::in_memory::InMemoryLlmClient::new("ok".into())),
             capability_registry: Arc::new(crate::capabilities::CapabilityRegistry::new()),
             session_registry: Arc::new(crate::workflows::SessionRegistry::new(
                 crate::workflows::SessionSchedulerConfig::default(),

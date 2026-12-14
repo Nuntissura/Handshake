@@ -413,7 +413,7 @@ impl crate::diagnostics::DiagnosticsStore for NoopRecorder {
             let recorder = Arc::new(NoopRecorder);
             let state = crate::AppState {
                 storage: backend.database.clone(), surreal: backend.storage.clone(), flight_recorder: recorder.clone(), diagnostics: recorder,
-                llm_client: Arc::new(crate::llm::ollama::InMemoryLlmClient::new("unused".into())),
+                llm_client: Arc::new(crate::llm::in_memory::InMemoryLlmClient::new("unused".into())),
                 capability_registry: Arc::new(crate::capabilities::CapabilityRegistry::new()),
                 session_registry: Arc::new(crate::workflows::SessionRegistry::new(crate::workflows::SessionSchedulerConfig::default())),
             };

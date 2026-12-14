@@ -30108,7 +30108,7 @@ mod tests {
     use super::*;
     use crate::capabilities::CapabilityRegistry;
     use crate::flight_recorder::{EventFilter, FlightRecorder, FlightRecorderEvent};
-    use crate::llm::ollama::InMemoryLlmClient;
+    use crate::llm::in_memory::InMemoryLlmClient;
     use crate::runtime_governance::{RUNTIME_GOVERNANCE_DEFAULT_ROOT, RUNTIME_GOVERNANCE_ROOT_ENV};
     use crate::storage::{
         tests::embedded_test_backend, AccessMode, Database, JobKind, JobMetrics, JobState,

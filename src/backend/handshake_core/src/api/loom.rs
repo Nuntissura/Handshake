@@ -6789,7 +6789,7 @@ mod tests {
     use crate::api::MountedRequestExt;
     use crate::capabilities::CapabilityRegistry;
     use crate::flight_recorder::{duckdb::DuckDbFlightRecorder, EventFilter};
-    use crate::llm::ollama::InMemoryLlmClient;
+    use crate::llm::in_memory::InMemoryLlmClient;
     use crate::storage::{tests::embedded_test_backend, Database, NewWorkspace};
     use axum::{
         body::{to_bytes, Body},

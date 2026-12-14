@@ -686,7 +686,7 @@ mod tests {
     use crate::capabilities::CapabilityRegistry;
     use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
     use crate::jobs::create_job;
-    use crate::llm::ollama::InMemoryLlmClient;
+    use crate::llm::in_memory::InMemoryLlmClient;
     use crate::storage::{
         tests::embedded_test_backend, AiJob, JobKind, JobState, ModelSessionState,
         SessionMessageRole,

@@ -1578,7 +1578,7 @@ pub(crate) mod tests {
     use crate::flight_recorder::{
         duckdb::DuckDbFlightRecorder, EventFilter, FlightRecorderEventType,
     };
-    use crate::llm::ollama::InMemoryLlmClient;
+    use crate::llm::in_memory::InMemoryLlmClient;
     use crate::storage::knowledge::{
         KnowledgeRichDocument, KnowledgeStore, NewKnowledgeRichDocument,
     };

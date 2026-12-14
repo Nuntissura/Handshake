@@ -10,8 +10,6 @@ pub mod guard;
 #[cfg(any(test, feature = "test-utils"))]
 pub mod in_memory;
 pub mod local_router;
-#[cfg(any(test, feature = "test-utils"))]
-pub mod ollama;
 pub mod openai_compat;
 pub mod registry;
 
