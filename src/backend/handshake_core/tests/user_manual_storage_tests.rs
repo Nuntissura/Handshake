@@ -71,6 +71,210 @@ async fn manual_receipt_exists(db: &SurrealDatabase, event_id: &str) -> bool {
     false
 }
 
+async fn page_receipt_count(db: &SurrealDatabase, slug: &str) -> usize {
+    db.list_kernel_events_for_aggregate("user_manual_entry", slug)
+        .await
+        .expect("list page receipt events")
+        .iter()
+        .filter(|event| event.event_type == KernelEventType::KnowledgeUserManualEntryRecorded)
+        .count()
+}
+
+fn mt022_fixture_page(slug: &str, variant: &str) -> handshake_core::user_manual::store::NewUserManualPage {
+    use handshake_core::user_manual::store::{NewManualSection, NewUserManualPage};
+    NewUserManualPage {
+        slug: slug.to_owned(),
+        title: format!("Predecessor-bound manual {variant}"),
+        page_kind: "surface_guide",
+        audience: "model",
+        spec_anchors: vec![format!("MT-022-AC9-{variant}")],
+        sections: vec![NewManualSection {
+            section_kind: "purpose",
+            title: "Purpose".to_owned(),
+            body_md: format!("Product-global UserManual transition {variant}."),
+            body_json: None,
+        }],
+        anchors: Vec::new(),
+    }
+}
+
+/// MT-172 batch-11 item 5 (WP-1 98efa4d0 tests/user_manual_storage_tests.rs:331-430): an
+/// identical committed retry appends no receipt, and a receipt already committed for the same
+/// predecessor-fingerprinted mutation (a concurrent stale writer) makes the write fail closed
+/// without materializing the page.
+#[tokio::test]
+async fn mt022_page_receipt_retry_is_stable_and_orphan_receipt_fails_closed() {
+    let backend = manual_test_backend().await.expect("manual backend");
+    let store = UserManualStore::new(&backend.db);
+    let page = mt022_fixture_page("fixture-receipt-retry", "retry");
+
+    let (page_id, changed) = store
+        .upsert_page(&page, USER_MANUAL_VERSION, "current")
+        .await
+        .expect("commit page mutation");
+    assert!(changed);
+    let first = store
+        .get_page_by_slug(&page.slug)
+        .await
+        .expect("read committed page")
+        .expect("committed page exists")
+        .0;
+    let first_receipt = first
+        .ledger_event_id
+        .clone()
+        .expect("committed page carries receipt evidence");
+    let receipts_before_retry = page_receipt_count(&backend.db, &page.slug).await;
+    assert_eq!(receipts_before_retry, 1);
+
+    let retried = store
+        .upsert_page(&page, USER_MANUAL_VERSION, "current")
+        .await
+        .expect("retry identical committed mutation");
+    assert_eq!(retried, (page_id, false));
+    let after_retry = store
+        .get_page_by_slug(&page.slug)
+        .await
+        .expect("read retried page")
+        .expect("retried page exists")
+        .0;
+    assert_eq!(after_retry.ledger_event_id.as_deref(), Some(first_receipt.as_str()));
+    assert_eq!(
+        page_receipt_count(&backend.db, &page.slug).await,
+        receipts_before_retry,
+        "identical committed retry must not append evidence"
+    );
+
+    let orphan_page = mt022_fixture_page("fixture-orphan-receipt", "orphan");
+    let orphan_receipt =
+        handshake_core::user_manual::fixtures::inject_page_receipt_without_mutation(
+            &backend.db,
+            &orphan_page,
+        )
+        .await
+        .expect("inject bounded orphan receipt counterfactual");
+    assert!(
+        manual_receipt_exists_for(&backend.db, &orphan_page.slug, &orphan_receipt).await,
+        "orphan receipt canonical re-read"
+    );
+    let error = store
+        .upsert_page(&orphan_page, USER_MANUAL_VERSION, "current")
+        .await
+        .expect_err("receipt without mutation must fail closed");
+    assert!(
+        error
+            .to_string()
+            .contains("receipt already exists without this mutation"),
+        "unexpected fail-closed error: {error}"
+    );
+    assert!(store
+        .get_page_by_slug(&orphan_page.slug)
+        .await
+        .expect("read absent orphan-receipt page")
+        .is_none());
+    assert_eq!(page_receipt_count(&backend.db, &orphan_page.slug).await, 1);
+}
+
+async fn manual_receipt_exists_for(db: &SurrealDatabase, slug: &str, event_id: &str) -> bool {
+    db.list_kernel_events_for_aggregate("user_manual_entry", slug)
+        .await
+        .expect("list page receipt events")
+        .iter()
+        .any(|event| {
+            event.event_id == event_id
+                && event.event_type == KernelEventType::KnowledgeUserManualEntryRecorded
+        })
+}
+
+/// MT-172 batch-11 item 5 (WP-1 98efa4d0 tests/user_manual_storage_tests.rs:445-560): A -> B ->
+/// A transitions each append exactly one receipt, because the second A is bound to predecessor B
+/// and therefore derives a different mutation key than the first A; identical retries append none.
+#[tokio::test]
+async fn mt022_product_global_a_b_a_retry_and_predecessor_receipts() {
+    let backend = manual_test_backend().await.expect("manual backend");
+    let store = UserManualStore::new(&backend.db);
+    let slug = "fixture-predecessor-bound-reopen";
+    let page_a = mt022_fixture_page(slug, "A");
+    let page_b = mt022_fixture_page(slug, "B");
+
+    let (page_id, changed) = store
+        .upsert_page(&page_a, USER_MANUAL_VERSION, "current")
+        .await
+        .expect("commit first A");
+    assert!(changed);
+    let first_a_receipt = store
+        .get_page_by_slug(slug)
+        .await
+        .expect("read first A")
+        .expect("first A exists")
+        .0
+        .ledger_event_id
+        .expect("first A has canonical receipt");
+    let after_first_a = page_receipt_count(&backend.db, slug).await;
+    assert_eq!(
+        store
+            .upsert_page(&page_a, USER_MANUAL_VERSION, "current")
+            .await
+            .expect("retry first A"),
+        (page_id.clone(), false)
+    );
+    assert_eq!(page_receipt_count(&backend.db, slug).await, after_first_a);
+
+    assert_eq!(
+        store
+            .upsert_page(&page_b, USER_MANUAL_VERSION, "current")
+            .await
+            .expect("commit B"),
+        (page_id.clone(), true)
+    );
+    let b_receipt = store
+        .get_page_by_slug(slug)
+        .await
+        .expect("read B")
+        .expect("B exists")
+        .0
+        .ledger_event_id
+        .expect("B has canonical receipt");
+    assert_ne!(b_receipt, first_a_receipt);
+    let after_b = page_receipt_count(&backend.db, slug).await;
+    assert_eq!(after_b, after_first_a + 1);
+    assert_eq!(
+        store
+            .upsert_page(&page_b, USER_MANUAL_VERSION, "current")
+            .await
+            .expect("retry B"),
+        (page_id.clone(), false)
+    );
+    assert_eq!(page_receipt_count(&backend.db, slug).await, after_b);
+
+    assert_eq!(
+        store
+            .upsert_page(&page_a, USER_MANUAL_VERSION, "current")
+            .await
+            .expect("commit predecessor-bound second A"),
+        (page_id.clone(), true)
+    );
+    let second_a_receipt = store
+        .get_page_by_slug(slug)
+        .await
+        .expect("read second A")
+        .expect("second A exists")
+        .0
+        .ledger_event_id
+        .expect("second A has canonical receipt");
+    assert_ne!(second_a_receipt, first_a_receipt);
+    assert_ne!(second_a_receipt, b_receipt);
+    let after_second_a = page_receipt_count(&backend.db, slug).await;
+    assert_eq!(after_second_a, after_b + 1);
+    assert_eq!(
+        store
+            .upsert_page(&page_a, USER_MANUAL_VERSION, "current")
+            .await
+            .expect("retry second A"),
+        (page_id, false)
+    );
+    assert_eq!(page_receipt_count(&backend.db, slug).await, after_second_a);
+}
+
 async fn remove_route_anchor_via_typed_store(db: &SurrealDatabase, route: &str) -> bool {
     // MT-141 disposition: the public typed store has no child-anchor delete
     // operation. Re-seed every canonical page that carries this route anchor

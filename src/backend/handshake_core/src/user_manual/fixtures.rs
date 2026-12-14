@@ -67,6 +67,19 @@ pub async fn delete_page(db: &SurrealDatabase, slug: &str) -> StorageResult<u64>
     Ok(rows.len() as u64)
 }
 
+/// Commit the receipt of an (absent -> page) mutation without the page, as a
+/// concurrent stale writer would have; a later `upsert_page` of the same page
+/// must collide on the predecessor-fingerprinted receipt key and fail closed.
+#[cfg(feature = "test-utils")]
+pub async fn inject_page_receipt_without_mutation(
+    db: &SurrealDatabase,
+    page: &super::store::NewUserManualPage,
+) -> StorageResult<String> {
+    UserManualStore::new(db)
+        .fixture_inject_page_receipt_without_mutation(page, super::USER_MANUAL_VERSION)
+        .await
+}
+
 pub async fn insert_orphan_page(db: &SurrealDatabase) -> StorageResult<String> {
     #[derive(SurrealValue)]
     struct Bindings {
