@@ -526,6 +526,250 @@ async fn real_foreign_account_context(
     ForeignAccountContext { store, read, nav }
 }
 
+/// The record-user store and Workspace Read operations (fs.read and model_lane.navigation.read) of
+/// `session` on `workspace_id`. `AuthenticatedModelLaneTestOperation::authorize` requires the live
+/// authorization decision to name this session's account, principal, session and AccessSpace, so
+/// the context is a real authenticated one, never a synthetic tuple.
+async fn authenticated_probe_context(
+    harness: &Harness,
+    session: &account_session_support::OwnerSession,
+    binding: &str,
+    workspace_id: &str,
+) -> ForeignAccountContext {
+    use handshake_core::storage::surreal::resource_authority::ResourceAction;
+    use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation;
+    use uuid::Uuid;
+    let scope = ResourceScope::new(
+        OwnerAccountId::from_uuid(Uuid::parse_str(&session.account_id).expect("probe owner UUID")),
+        ActorPrincipalId::from_uuid(Uuid::parse_str(&session.principal_id).expect("probe actor UUID")),
+    )
+    .with_session(AuthenticatedSessionRef::from_uuid(
+        Uuid::parse_str(&session.session_id).expect("probe session UUID"),
+    ))
+    .with_access_space(AccessSpaceRef::from_uuid(
+        Uuid::parse_str(&session.access_space_id).expect("probe access space UUID"),
+    ))
+    .with_workspace(WorkspaceScopeRef::new(workspace_id).expect("probe workspace"));
+    let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope)
+        .expect("complete probe five-field scope");
+    register_active_context(&harness.lifecycle, &scope);
+    let store = ModelLaneStore::new_scoped_with_lifecycle(harness.storage.clone(), scope, harness.lifecycle.clone());
+    let read = AuthenticatedModelLaneTestOperation::authorize(
+        harness.storage.clone(),
+        workspace_authorization(session, binding, workspace_id, ResourceAction::Read, "fs.read"),
+        exact.clone(),
+    )
+    .await
+    .expect("authorize the probe context's workspace Read");
+    let nav = AuthenticatedModelLaneTestOperation::authorize(
+        harness.storage.clone(),
+        workspace_authorization(session, binding, workspace_id, ResourceAction::Read, "model_lane.navigation.read"),
+        exact,
+    )
+    .await
+    .expect("authorize the probe context's workspace navigation Read");
+    ForeignAccountContext { store, read, nav }
+}
+
+/// The canonical navigation grant producer (as in `authenticated_launch_harness`) for `session` on a
+/// workspace it already reads through its own fs.read grant.
+async fn grant_workspace_navigation(
+    harness: &Harness,
+    session: &account_session_support::OwnerSession,
+    binding: &str,
+    workspace_id: &str,
+) {
+    use handshake_core::storage::surreal::resource_authority::{ResourceAction, ResourceGrantSpec};
+    let owning = harness
+        .storage
+        .authorize_protected_resource(workspace_authorization(session, binding, workspace_id, ResourceAction::Read, "fs.read"))
+        .await
+        .expect("resolve the probe session's own workspace grant");
+    harness
+        .storage
+        .grant_resource(
+            &session.account_id,
+            &session.access_space_id,
+            ResourceGrantSpec {
+                principal_id: session.principal_id.clone(),
+                resource_id: owning.resource_id,
+                actions: vec![ResourceAction::Read],
+                capability_ids: vec!["model_lane.navigation.read".into()],
+                expires_at: None,
+                delegation_chain: owning.delegation_chain,
+            },
+        )
+        .await
+        .expect("probe workspace navigation grant");
+}
+
+/// MT-172 validator FAIL_V1 B5 (HBR-PRIV-005): the four foreign dimensions the CG-32 rewrite
+/// (6c5c4c96) dropped, each as a real authenticated record-user context on the launch's store:
+/// * actor principal: a second enabled principal of the same account in the same AccessSpace,
+///   holding a real fs.read + navigation grant on the launch workspace (a principal cannot hold
+///   another principal's session, so its own session differs too);
+/// * authenticated session: a second session issued to the same account, principal and AccessSpace,
+///   on the launch workspace (exactly one field differs);
+/// * AccessSpace: the same account and principal in a second AccessSpace, through a session issued
+///   in that space (grants and protected resources are AccessSpace-bound, so its workspace is the
+///   one it created there);
+/// * workspace: the launch owner's own session on a second workspace it created (exactly one field
+///   differs).
+/// A synthetic tuple (`foreign_exact_scopes`) is rejected before the scope predicate because the
+/// record user's authorization decision must name the store's tuple; these contexts reach it.
+async fn real_one_dimension_foreign_contexts(
+    harness: &Harness,
+    auth: &AuthenticatedLaunch,
+    name: &str,
+) -> Vec<(&'static str, ForeignAccountContext)> {
+    use handshake_core::api::workspaces;
+    use handshake_core::storage::surreal::resource_authority::{ResourceAction, ResourceGrantSpec};
+    use sha2::{Digest, Sha256};
+    let ttl = Duration::from_secs(3600);
+    let binding = auth.account.binding_token();
+    let binding_hash = hex::encode(Sha256::digest(binding.as_bytes()));
+    let owner: &account_session_support::OwnerSession = &auth.account.owner;
+    // OwnerSession::provision_with_capabilities uses one key as account, principal and AccessSpace key.
+    let owner_key = owner.actor_id.as_str();
+    let launch_workspace = harness.exact.workspace_id.as_str().to_owned();
+    let as_session = |token: String, session_id: String, principal_id: String, access_space_id: String, actor_id: String| {
+        account_session_support::OwnerSession {
+            session_token: token,
+            channel_binding_token: binding.to_owned(),
+            account_id: owner.account_id.clone(),
+            principal_id,
+            access_space_id,
+            session_id,
+            actor_id,
+        }
+    };
+    let create_workspace = |session: account_session_support::OwnerSession, label: &'static str| {
+        let routes = workspaces::bootstrap_routes(auth.bootstrap.clone());
+        async move {
+            let created = cancellation_proof_post(
+                &routes,
+                &session,
+                "/workspaces",
+                json!({"name": format!("B5 {label} MT-003 {name}")}),
+                axum::http::StatusCode::CREATED,
+            )
+            .await;
+            created["id"].as_str().expect("canonical workspace producer returned an ID").to_owned()
+        }
+    };
+
+    // actor principal
+    let principal_key = format!("{owner_key}-b5-principal");
+    let principal = harness
+        .storage
+        .provision_principal(
+            owner_key,
+            &principal_key,
+            "human_account",
+            &principal_key,
+            "Operator",
+            &["fs.read".to_owned(), "model_lane.navigation.read".to_owned()],
+            owner_key,
+            Some(&binding_hash),
+            ttl,
+        )
+        .await
+        .expect("provision a second principal in the launch owner's account and AccessSpace");
+    assert_eq!(principal.identity.account_id, owner.account_id, "same account");
+    assert_eq!(principal.identity.access_space_id, owner.access_space_id, "same AccessSpace");
+    assert_ne!(principal.identity.principal_id, owner.principal_id, "another principal");
+    let launch_resource = harness
+        .storage
+        .authorize_protected_resource(workspace_authorization(owner, binding, &launch_workspace, ResourceAction::Read, "fs.read"))
+        .await
+        .expect("resolve the launch workspace resource");
+    harness
+        .storage
+        .grant_resource(
+            &owner.account_id,
+            &owner.access_space_id,
+            ResourceGrantSpec {
+                principal_id: principal.identity.principal_id.clone(),
+                resource_id: launch_resource.resource_id,
+                actions: vec![ResourceAction::Read],
+                capability_ids: vec!["fs.read".into(), "model_lane.navigation.read".into()],
+                expires_at: None,
+                // A session's delegation chain is its own principal (issue_authenticated_session).
+                delegation_chain: vec![principal.identity.principal_id.clone()],
+            },
+        )
+        .await
+        .expect("grant the second principal Read on the launch workspace");
+    let principal_session = as_session(
+        principal.session.token.clone(),
+        principal.session.session_id.clone(),
+        principal.identity.principal_id.clone(),
+        principal.identity.access_space_id.clone(),
+        principal_key.clone(),
+    );
+    let principal_context = authenticated_probe_context(harness, &principal_session, binding, &launch_workspace).await;
+
+    // authenticated session
+    let other_session = harness
+        .storage
+        .issue_authenticated_session(&owner.account_id, &owner.principal_id, &owner.access_space_id, Some(&binding_hash), ttl)
+        .await
+        .expect("issue a second session to the launch owner");
+    assert_ne!(other_session.session_id, owner.session_id, "another session");
+    let session_session = as_session(
+        other_session.token.clone(),
+        other_session.session_id.clone(),
+        owner.principal_id.clone(),
+        owner.access_space_id.clone(),
+        owner.actor_id.clone(),
+    );
+    let session_context = authenticated_probe_context(harness, &session_session, binding, &launch_workspace).await;
+
+    // AccessSpace
+    let space_key = format!("{owner_key}-b5-space");
+    let space = harness
+        .storage
+        .provision_principal(
+            owner_key,
+            owner_key,
+            "human_account",
+            owner_key,
+            "Operator",
+            &["fs.read".to_owned(), "model_lane.navigation.read".to_owned()],
+            &space_key,
+            Some(&binding_hash),
+            ttl,
+        )
+        .await
+        .expect("provision a second AccessSpace for the launch owner's account and principal");
+    assert_eq!(space.identity.account_id, owner.account_id, "same account");
+    assert_eq!(space.identity.principal_id, owner.principal_id, "same principal");
+    assert_ne!(space.identity.access_space_id, owner.access_space_id, "another AccessSpace");
+    let space_session = as_session(
+        space.session.token.clone(),
+        space.session.session_id.clone(),
+        owner.principal_id.clone(),
+        space.identity.access_space_id.clone(),
+        owner.actor_id.clone(),
+    );
+    let space_workspace = create_workspace(space_session.clone(), "access-space").await;
+    grant_workspace_navigation(harness, &space_session, binding, &space_workspace).await;
+    let space_context = authenticated_probe_context(harness, &space_session, binding, &space_workspace).await;
+
+    // workspace
+    let second_workspace = create_workspace(owner.clone(), "workspace").await;
+    assert_ne!(second_workspace, launch_workspace, "another workspace");
+    grant_workspace_navigation(harness, owner, binding, &second_workspace).await;
+    let workspace_context = authenticated_probe_context(harness, owner, binding, &second_workspace).await;
+
+    vec![
+        ("actor principal", principal_context),
+        ("authenticated session", session_context),
+        ("AccessSpace", space_context),
+        ("workspace", workspace_context),
+    ]
+}
+
 fn exact_scope(label: &str) -> ResourceScope {
     ResourceScope::new(OwnerAccountId::mint(), ActorPrincipalId::mint())
         .with_session(AuthenticatedSessionRef::mint())
@@ -898,6 +1142,9 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
     let read = auth.read_on(&harness.storage, &harness.exact).await;
     let nav = auth.navigation_on(&harness.storage, &harness.exact).await;
     let foreign = real_foreign_account_context(&harness, &auth, "all-lane-kinds").await;
+    // MT-172 validator FAIL_V1 B5: every HBR-PRIV-005 dimension, each a real authenticated context.
+    let mut foreign_contexts = vec![("owner account", foreign)];
+    foreign_contexts.extend(real_one_dimension_foreign_contexts(&harness, &auth, "all-lane-kinds").await);
     let registry = DexterityLaunchAdapterRegistry::standard();
     let (ledger, drain) = LedgerBatcher::manual_for_tests(
         LedgerBatcherConfig {
@@ -1073,9 +1320,13 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
         .await
         .expect("the exact launch owner must navigate its own EventLedger authority");
 
-        // --- HBR-PRIV-005: a real authenticated foreign account context observes absence ---
-        {
-            let dimension = "owner account";
+        // --- HBR-PRIV-005: a real authenticated foreign context per dimension observes absence ---
+        let receipts_before_probes = read
+            .run(harness.store.test_scoped_authority_receipts(&launch.run_id, 16))
+            .await
+            .expect("scoped launch receipts before the foreign probes");
+        for (dimension, foreign) in &foreign_contexts {
+            let dimension = *dimension;
             let foreign_store = &foreign.store;
             assert_absent_without_scope_leak(
                 foreign.read.run(foreign_store.replay_run(&launch.run_id)).await,
@@ -1088,7 +1339,7 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
             assert_eq!(
                 format!("{:?} / {}", foreign_lane.as_ref().err(), foreign_lane.as_ref().err().map(ToString::to_string).unwrap_or_default()),
                 format!("{:?} / {}", nonexistent.as_ref().err(), nonexistent.as_ref().err().map(ToString::to_string).unwrap_or_default()),
-                "foreign navigation must be byte-identical to a nonexistent lane"
+                "foreign {dimension} navigation must be byte-identical to a nonexistent lane"
             );
             assert_absent_without_scope_leak(foreign_lane, dimension, &harness.exact);
             let denial = assert_absent_without_scope_leak(
@@ -1105,6 +1356,21 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
                 "foreign {dimension} EventLedger lookup leaked hidden launch metadata: {denial}"
             );
         }
+        // The denials mutate nothing: the exact owner's receipts and durable stamps are unchanged.
+        assert_eq!(
+            read.run(harness.store.test_scoped_authority_receipts(&launch.run_id, 16))
+                .await
+                .expect("scoped launch receipts after the foreign probes"),
+            receipts_before_probes,
+            "adapter {adapter_kind:?}: foreign probes must not mutate the launch's authority receipts"
+        );
+        for aggregate_id in [run.run_id.as_str(), lane.lane_id.as_str()] {
+            assert_eq!(
+                harness.persisted_scope(aggregate_id).await,
+                expected_scope,
+                "adapter {adapter_kind:?}: foreign probes must not retarget {aggregate_id}"
+            );
+        }
         covered.push(adapter_kind);
     }
 
@@ -1117,6 +1383,7 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
         .drain_all()
         .await
         .expect("drain the all-lane-kind proof");
+    drop(foreign_contexts);
     drop(read);
     drop(auth);
     harness.cleanup().await;
