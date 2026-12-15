@@ -1,23 +1,96 @@
 {
   "crate": "hsk-studio-harness-core (motion_commands.rs enable_animation and toggle on an absent anchor or position, member() point_of_interest, text_slot), hsk-studio-composite (track_apply.rs put(), with the lead's approval), the implied-value seam the lead approves",
   "lane": "SMB-MOTION-IMPLIED-VALUES-1",
-  "status": null,
-  "phase": "paused",
+  "status": "READY_FOR_VALIDATION",
+  "phase": "validation",
   "worktree": "wt-studio-lanes/smb-pr-sequence-session-1",
   "base": "89f27330",
   "commits": [
-    "0a09b69e red: harness tests/motion_implied_values.rs (new), composite tests/track_apply.rs (d), harness-core port trait ImpliedValues + Run::motion_command_with as a no-op"
+    "c8ec3b552df92efa91ec026c7d1625440e6ea249 red: harness tests/motion_implied_values.rs (new), composite tests/track_apply.rs (d), harness-core port trait ImpliedValues + Run::motion_command_with as a no-op",
+    "d4b36e62843017cb6df90fc743b58f14e39b507f fix harness-core: motion_commands.rs (port call for an absent anchor or position on enable/add/toggle-add, point_of_interest and text animator rulings)",
+    "89073e161902dd2c6174af84149487784dcda3f9 fix composite + harness-view: layer_anchor_position accessor and its test, track_apply put(), delivery.rs ImpliedFromComposite, edit.rs media branch",
+    "e359fcd7618e21f9985dfa1c42502319564fe8e7 red (review f6b041c2): F1 default-feature test, F1/F3/F4 media test, F5 lint",
+    "92f86448a7fd6d57f353c7b4c72ec1748ac5ce08 test: binding rename in the review media test (json! null)",
+    "1c73fbd8e1bd550f9b7ec5eb227459e2b14a6dde fix F1: harness-core implied_value refuses camera and light; composite accessor doc"
   ],
-  "capabilities_done": [],
+  "capabilities_done": [
+    "Media viewer keys absent anchor and position using the composite evaluator. A missing camera or light default refuses property_default_unknown before evaluation.",
+    "Preserve static values on track application. Avoid creating a missing point of interest or text fill from the caller key and apply neutral defaults for other absent text parameters."
+  ],
   "tests": {
-    "red_proof": "red-proof-smb-motion-implied-values-1-89f27330-wt.log (owner folder smb-pr-sequence-session-1): harness default motion_implied_values 6 run 1 passed 5 failed (exit 100; helper closure refactored to fn text_stream after this step, same assertions); composite [motion] track_apply 6 run 5 passed 1 failed (exit 100); harness [media] motion_implied_values 8 run 1 passed 7 failed (exit 100, the committed file); the passing guard test an_absent_position_under_a_keyed_anchor_is_refused_before_the_port refuses at base too"
+    "red_proof": "red-proof-smb-motion-implied-values-1-89f27330-wt.log (owner folder smb-pr-sequence-session-1): harness default motion_implied_values 6 run 1 passed 5 failed (exit 100; helper closure refactored to fn text_stream after this step, same assertions); composite [motion] track_apply 6 run 5 passed 1 failed (exit 100); harness [media] motion_implied_values 8 run 1 passed 7 failed (exit 100, the committed file); the passing guard test an_absent_position_under_a_keyed_anchor_is_refused_before_the_port refuses at base too",
+    "focused": "focused-smb-motion-implied-values-1-0a09b69e-wt.log (owner folder smb-pr-sequence-session-1; run on 0a09b69e plus the then-uncommitted fix, committed unchanged as d4b9fe0e and f6b041c2; one D: hold, lock wait 3375 s): clippy harness-core --tests, composite [motion] --tests, harness-view [media], harness [media] --test motion_implied_values all exit 0; nextest harness-core 82 run 82 passed (exit 0); harness default motion_implied_values 6, fix_animation_values 7, motion_commands 11, motion_commands_2 11 = 35 run 35 passed (exit 0); composite [motion] track_apply + composition_adapter 15 run 15 passed (exit 0); harness [media] motion_implied_values 8, motion_commands 14, motion_records_session 3 = 25 run 25 passed (exit 0)",
+    "review_fix": "review f6b041c2 fixes. Hold 1 (review-fix-smb-motion-implied-values-1-9e0864af-wt.log, lock wait in the task output): RED at 9e0864af default features harness motion_implied_values 7 run 6 passed 1 failed (a_camera_or_light_anchor_or_position_is_refused_before_the_port, exit 100); then the F1 fix applied as a patch: clippy harness-core --tests, composite [motion] --tests, harness-view [media], harness [media] --test motion_implied_values exit 0; nextest harness-core 82/82 (exit 0); harness default motion_implied_values + fix_animation_values + motion_commands + motion_commands_2 36/36 (exit 0); composite [motion] track_apply + composition_adapter 15/15 (exit 0); harness [media] motion_implied_values + motion_commands + motion_records_session 27 run 26 passed 1 failed (exit 100): the new media test's own typo (binding `null` read by json! as JSON null; set_parent refused nothing_to_change). Hold 2 (review-fix2-smb-motion-implied-values-1-9e0864af-wt.log, lock wait 11207 s) with the binding renamed: clippy harness [media] --test motion_implied_values exit 0; nextest harness [media] --test motion_implied_values 10 run 10 passed (exit 0). The media red of the camera refusal was not run (media once per the lead); the default-feature red proves F1",
+    "bundled": {
+      "sha": "00ceffe469561acdefcf830f4d538cc15d15c6a3",
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-pr-sequence-session-1/bundled-smb-motion-implied-values-1-00ceffe4.log",
+      "result": "BUNDLED_RESULT all=0 at 00ceffe4. harness-core 82, composite [motion] 241, harness default 36 and media 27, harness-view [viewer] lib 40. Additional cargo check harness-view [media] exit 0.",
+      "passed": 426,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    "landing": {
+      "argv": [
+        "cargo nextest run --locked -p hsk-studio-harness-core",
+        "cargo nextest run --locked -p hsk-studio-harness --test motion_implied_values --test fix_animation_values --test motion_commands --test motion_commands_2",
+        "cargo nextest run --locked -p hsk-studio-harness --features media --test motion_implied_values --test motion_commands --test motion_records_session",
+        "cargo nextest run --locked -p hsk-studio-harness-view --features viewer --lib",
+        "cargo check --locked -p hsk-studio-harness-view --features media",
+        "cargo nextest run --locked -p hsk-studio-composite --features motion --test track_apply --test composition_adapter -E \"test(=layer_anchor_position_is_the_transform_group_the_scene_draws) | test(=created_streams_keep_the_layers_prior_value_never_the_first_key)\"",
+        "bash tools/lane-check.sh --owner smb-pr-sequence-session-1 --disk d --per-sha HEAD~1"
+      ],
+      "sha": "1c73fbd8e1bd550f9b7ec5eb227459e2b14a6dde",
+      "exit": 0,
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-pr-sequence-session-1/smb-motion-implied-values-1-1c73fbd8e1bd550f9b7ec5eb227459e2b14a6dde-landing.log",
+      "result": [
+        "Summary [   7.114s] 82 tests run: 82 passed, 0 skipped",
+        "Summary [   1.711s] 36 tests run: 36 passed, 0 skipped",
+        "Summary [   0.454s] 27 tests run: 27 passed, 0 skipped",
+        "Summary [   2.398s] 56 tests run: 56 passed, 0 skipped",
+        "Summary [   0.041s] 2 tests run: 2 passed, 13 skipped",
+        "PER_SHA lane=smb-pr-sequence-session-1 range=92f86448..1c73fbd8 shas=1 workspace=handshake-studio-assets started=2026-12-15T06:19:06Z",
+        "PER_SHA 1c73fbd8 changed=[hsk-studio-composite hsk-studio-harness-core] dependents=[hsk-studio-harness hsk-studio-harness-view hsk-studio-interop-fig hsk-studio-pulse hsk-studio-render-cpu hsk-studio-render-gpu]",
+        "PER_SHA 1c73fbd8 default ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-composite+motion ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness-core+import-tiff ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-render-gpu+test-faults ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-render-gpu+shared-device ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-render-gpu+shared-device+test-faults ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness-view+viewer ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness-view+audio-batch+desktop ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+import-psd ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+import-psd+import-raw ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+import-tiff ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+import-raw+import-tiff ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+import-pdf ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+import-raster ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+viewer ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+desktop+viewer ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+media ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+media-native ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+audio-device ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+audio-batch ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+layout-ui ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+studio-aac ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+os-encode ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+audio-plugin ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+audio-batch+audio-device ok",
+        "PER_SHA 1c73fbd8 features:hsk-studio-harness+import-affinity ok",
+        "PER_SHA_RESULT OK shas=1 range=92f86448..1c73fbd8"
+      ],
+      "passed": 203,
+      "failed": 0,
+      "filtered": 13,
+      "lock_wait_s": 2093
+    }
   },
   "verdicts": [],
   "blockers": [],
-  "lock_wait_s": 0,
+  "lock_wait_s": 5468,
   "bg_pids": [],
-  "next": "PAUSED (Operator, via lead). Tip 0a09b69e (red, committed). Fix uncommitted in the lane tree: harness-core src/motion_commands.rs, composite src/track_apply.rs + src/temporal/composition.rs + tests/composition_adapter.rs, harness-view src/view/delivery.rs + src/view/edit.rs. The focused hold was QUEUED (not started) and was cancelled (its dead queue ticket is removed by any waiter). RESUME: start the focused hold again: bash <scratch>/smb-motion-implied-values-1/focus_outer.sh (clippy harness-core --tests, composite [motion] --tests, harness-view [media], harness [media] --test motion_implied_values; nextest harness-core; harness --test motion_implied_values fix_animation_values motion_commands motion_commands_2; composite [motion] --test track_apply composition_adapter; harness [media] --test motion_implied_values motion_commands motion_records_session); on green commit the fix as 2 commits (harness-core; composite + harness-view), then REVIEW READY",
-  "updated_at": "2026-11-13T18:08:39Z",
+  "next": "Independent validation of d94626b8..1c73fbd8. Preserve four notes.next_lane_candidates.",
+  "updated_at": "2026-12-15T06:36:59Z",
   "host_integration": {
     "schema_id": "hsk.studio_mt_host_integration@1",
     "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
@@ -62,6 +135,34 @@
       "STU-MOT-038 (module 14 :27695-27705): Add or delete at current time captures the current evaluated value, so adding a keyframe never changes the render; Enable animation creates the first keyframe at the current time",
       "STU-MOT-020b (:27569-27571): disabling every keyframe returns exactly the prior static value"
     ],
-    "paused_at_note": "focused hold cancelled while queued; nothing pushed"
+    "paused_at_note": "focused hold cancelled while queued; nothing pushed",
+    "resumed_at_note": "2026-11-14 fresh builder resumed; the uncommitted fix was checked against the rulings; one edit added before the run: delivery.rs ImpliedFromComposite maps a fired cancel to the port's `canceled` code (composite's own code is composite_canceled)",
+    "menu_coverage": "no catalog row added or renamed: none changed",
+    "review_f6b041c2": "FIX_FIRST answered: F1 option b (refuse camera and light anchor and position before the port; the centre rule is inline in camera_at and lights_at and a camera or light as parent takes [0,0], so no single renderer value without copying the rule); F3 accepted by the lead (layer alone), equality with the full-records evaluator asserted for a raster with a parent and a matte; F4 parented raster, non-empty nested composition, camera case; F5 two borrows dropped",
+    "next_lane_candidates": [
+      "F2: one implied camera/light position rule in composite (drawn at the composition centre, but [0,0] as a parent through parent_3d/own_3d); then key a camera or light position (and anchor) from it through the port. Parity gap until then (lead 2026-11-14): After Effects keys a camera's position from the stopwatch; Studio refuses property_default_unknown (F1 option b)",
+      "F7: camera_solve.rs:608 seeds a new stream's static value from the first key; same class in apply_corner_pin and apply_planar_mask",
+      "E: viewer-level port so native-host [document] and viewer-only drives key (deliberation)",
+      "F: per-layer content read in composite (deliberation)"
+    ],
+    "pre_rebase_commits": [
+      "0a09b69e red: harness tests/motion_implied_values.rs (new), composite tests/track_apply.rs (d), harness-core port trait ImpliedValues + Run::motion_command_with as a no-op",
+      "d4b9fe0e fix harness-core: motion_commands.rs (port call for an absent anchor or position on enable/add/toggle-add, point_of_interest and text animator rulings)",
+      "f6b041c2 fix composite + harness-view: layer_anchor_position accessor and its test, track_apply put(), delivery.rs ImpliedFromComposite, edit.rs media branch",
+      "9e0864af red (review f6b041c2): F1 default-feature test, F1/F3/F4 media test, F5 lint",
+      "8fb0d28f test: binding rename in the review media test (json! null)",
+      "00ceffe4 fix F1: harness-core implied_value refuses camera and light; composite accessor doc"
+    ],
+    "landing_base": "d94626b8154c2bcdc419ab7702bcb7c6cf517c7f",
+    "pre_rebase_bundle": {
+      "path": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-pr-sequence-session-1/smb-motion-implied-values-1-00ceffe4-before-rebase.bundle",
+      "sha256": "6452EEC41BDA40D61A6DF2BEC6FCD18534347DE0CFBFB9C9AF757214A6785EFD",
+      "verified": true,
+      "prerequisite": "89f273309efd128fbef2ee8b057c0674755bec8d",
+      "tip": "00ceffe469561acdefcf830f4d538cc15d15c6a3"
+    },
+    "rebase": "Origin moved in harness-core, harness-view, harness. Composite unchanged. git range-diff 89f27330..00ceffe4 d94626b8..1c73fbd8 returned six identical patches.",
+    "review_recheck": "Lead confirmed both independent reviewers cleared 00ceffe4 including F1 and F3-F5 before release. Earlier record requested a recheck at the same tip. No new catalog commands.",
+    "published": "Verified codex/handshake-studio-assets by fresh fetch and source read after guarded push. No new or renamed catalog commands."
   }
 }

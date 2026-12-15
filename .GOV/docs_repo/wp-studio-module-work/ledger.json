@@ -2,7 +2,7 @@
  "schema": "hsk.studio_module_build_ledger@1",
  "wp_id": "WP-KERNEL-STUDIO",
  "assignment": "STUDIO-MODULE-BUILD",
- "updated_at": "2026-12-15T05:18:11Z",
+ "updated_at": "2026-12-15T06:37:46Z",
  "status_values": "CX-STATUS-001: READY_FOR_VALIDATION|PASS_Vn|FAIL_Vn|BLOCKED|NEEDS_NEW_APPROACH; null before first submission",
  "phase_values": "brief|build|validation|done",
  "writers": "lead edits lanes; builders/validator append to their lane only via lead or with lane_id-scoped edit",
@@ -20383,8 +20383,8 @@
   },
   {
    "lane_id": "SMB-MOTION-IMPLIED-VALUES-1",
-   "status": null,
-   "phase": "build",
+   "status": "READY_FOR_VALIDATION",
+   "phase": "validation",
    "crate": "hsk-studio-harness-core (motion_commands.rs enable_animation and toggle on an absent anchor or position, member() point_of_interest, text_slot), hsk-studio-composite (track_apply.rs put(), with the lead's approval), the implied-value seam the lead approves",
    "lane_file": "builders/lanes/hsk-studio-motion-implied-values-1.json",
    "brief": "builders/briefs/lane-smb-motion-implied-values-1.md",
@@ -20392,7 +20392,7 @@
    "base": "89f27330",
    "disk_planned": "D",
    "host_integration": "see lane file",
-   "updated_at": "2026-11-13T17:08:44Z",
+   "updated_at": "2026-12-15T06:37:46Z",
    "closes": [
     "ledger direction.next_lane_candidates 2026-11-13T15:35:24Z PRIORITY enable_animation and toggle-on of an absent anchor or position",
     "ledger direction.next_lane_candidates 2026-11-13T15:35:24Z camera and light point_of_interest",
@@ -20401,7 +20401,8 @@
     "MT-33887 (STU-MOT-038 enable animation; candidate)",
     "MT-33885 (STU-MOT-038 add or delete at current time; candidate)",
     "MT-33869 (STU-MOT-020b; candidate)"
-   ]
+   ],
+   "claim": "d94626b8..1c73fbd8"
   },
   {
    "lane_id": "SMB-GUI-GESTURE-GATE-1",
@@ -23368,6 +23369,26 @@
     "added_at": "2026-12-15T05:18:11Z",
     "item": "F7: Next/Previous Marker when the program monitor shows another sequence than the timeline can leave the playhead where it was",
     "owner": "SMB-PR-TIMELINE-FIXES-1"
+   },
+   {
+    "added_at": "2026-12-15T06:37:46Z",
+    "item": "F2: one implied camera/light position rule in composite (drawn at the composition centre, but [0,0] as a parent through parent_3d/own_3d); then key a camera or light position (and anchor) from it through the port. Parity gap until then (lead 2026-11-14): After Effects keys a camera's position from the stopwatch; Studio refuses property_default_unknown (F1 option b)",
+    "owner": "SMB-MOTION-IMPLIED-VALUES-1"
+   },
+   {
+    "added_at": "2026-12-15T06:37:46Z",
+    "item": "F7: camera_solve.rs:608 seeds a new stream's static value from the first key; same class in apply_corner_pin and apply_planar_mask",
+    "owner": "SMB-MOTION-IMPLIED-VALUES-1"
+   },
+   {
+    "added_at": "2026-12-15T06:37:46Z",
+    "item": "E: viewer-level port so native-host [document] and viewer-only drives key (deliberation)",
+    "owner": "SMB-MOTION-IMPLIED-VALUES-1"
+   },
+   {
+    "added_at": "2026-12-15T06:37:46Z",
+    "item": "F: per-layer content read in composite (deliberation)",
+    "owner": "SMB-MOTION-IMPLIED-VALUES-1"
    }
   ],
   "pause_20261103": {
