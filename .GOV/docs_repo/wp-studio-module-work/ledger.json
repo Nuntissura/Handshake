@@ -2,7 +2,7 @@
  "schema": "hsk.studio_module_build_ledger@1",
  "wp_id": "WP-KERNEL-STUDIO",
  "assignment": "STUDIO-MODULE-BUILD",
- "updated_at": "2026-12-15T04:58:32Z",
+ "updated_at": "2026-12-15T05:18:11Z",
  "status_values": "CX-STATUS-001: READY_FOR_VALIDATION|PASS_Vn|FAIL_Vn|BLOCKED|NEEDS_NEW_APPROACH; null before first submission",
  "phase_values": "brief|build|validation|done",
  "writers": "lead edits lanes; builders/validator append to their lane only via lead or with lane_id-scoped edit",
@@ -20362,8 +20362,8 @@
   },
   {
    "lane_id": "SMB-PR-TIMELINE-FIXES-1",
-   "status": null,
-   "phase": "build",
+   "status": "READY_FOR_VALIDATION",
+   "phase": "validation",
    "crate": "hsk-studio-pulse (annotate.rs next_marker and prev_marker; merge_sync.rs and timeline_edit.rs transition keep on a group move), hsk-studio-harness-view (view/timeline/nest.rs Open Nested mapping; view/timeline.rs marker dispatch lines only)",
    "lane_file": "builders/lanes/hsk-studio-pr-timeline-fixes-1.json",
    "brief": "builders/briefs/lane-smb-pr-timeline-fixes-1.md",
@@ -20371,14 +20371,15 @@
    "base": "89f27330",
    "disk_planned": "D",
    "host_integration": "see lane file",
-   "updated_at": "2026-11-13T17:08:44Z",
+   "updated_at": "2026-12-15T05:18:11Z",
    "closes": [
     "ledger direction.next_lane_candidates 2026-11-06T16:40:02Z F-R58-6 Open Nested on a reversed nested clip",
     "ledger direction.next_lane_candidates 2026-11-06T17:40:58Z F-PR59-2 NextMarker can stick",
     "ledger direction.next_lane_candidates 2026-11-05T14:24:14Z F-R56-12 group move of both clips of a transition",
     "MT-33737 (STU-VID-035; read, candidate for the navigation rows)",
     "MT-33726 (STU-VID-029; read, candidate for the group move row)"
-   ]
+   ],
+   "claim": "1b840fd1..d94626b8"
   },
   {
    "lane_id": "SMB-MOTION-IMPLIED-VALUES-1",
@@ -23352,6 +23353,21 @@
     "added_at": "2026-12-15T04:35:00Z",
     "item": "Check Owner::poisoned documentation in both renderer owners against create_pane, pane_extent and release_pane behavior before changing any public contract.",
     "owner": "SMB-VK-UI-PASS-1"
+   },
+   {
+    "added_at": "2026-12-15T05:18:11Z",
+    "item": "F2: a transition kept under an unknown outgoing source length cannot be shown after its cut (frame_layers insufficient_handle)",
+    "owner": "SMB-PR-TIMELINE-FIXES-1"
+   },
+   {
+    "added_at": "2026-12-15T05:18:11Z",
+    "item": "F4: pulse exports the nested entry grid rule (NestGrids) so harness-view nest.rs NestedGrid is not a second copy",
+    "owner": "SMB-PR-TIMELINE-FIXES-1"
+   },
+   {
+    "added_at": "2026-12-15T05:18:11Z",
+    "item": "F7: Next/Previous Marker when the program monitor shows another sequence than the timeline can leave the playhead where it was",
+    "owner": "SMB-PR-TIMELINE-FIXES-1"
    }
   ],
   "pause_20261103": {

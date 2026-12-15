@@ -1,39 +1,137 @@
 {
   "crate": "hsk-studio-pulse (annotate.rs next_marker and prev_marker; merge_sync.rs and timeline_edit.rs transition keep on a group move), hsk-studio-harness-view (view/timeline/nest.rs Open Nested mapping; view/timeline.rs marker dispatch lines only)",
   "lane": "SMB-PR-TIMELINE-FIXES-1",
-  "status": null,
-  "phase": "paused",
+  "status": "READY_FOR_VALIDATION",
+  "phase": "validation",
   "worktree": "wt-studio-lanes/smb-folio-angle-unbounded-1",
   "base": "89f27330",
   "commits": [
     {
-      "sha": "2a7c2177",
+      "sha": "bffc39be32dc217fa64c9e61fc7ddc99c7ddb807",
       "kind": "red",
       "crate": "harness-view",
       "what": "tests/viewer_timeline_fixes.rs F-R58-6 Open Nested red (run red at 89f27330, log smb-pr-timeline-fixes-1-red-89f27330.log)"
     },
     {
-      "sha": "85b147dd",
+      "sha": "988832576d04df22942e06749293ae6e77b4a32c",
       "kind": "red",
       "crate": "pulse",
       "what": "tests/timeline_fixes.rs F-R56-12 m7 and F-PR59-2 c5 red (run red at 2a7c2177, log smb-pr-timeline-fixes-1-red2-2a7c2177.log)"
+    },
+    {
+      "sha": "1fd02218d615ddeb455490e63519ed6e2c2bc60b",
+      "kind": "fix",
+      "crate": "pulse",
+      "what": "annotate.rs next_marker_in / prev_marker_in compare on the presented frame grid within the range (F-PR59-2); timeline_edit.rs propose keeps the transition of an unchanged cut when only an unknown source length stands against it (F-R56-12); merge_sync.rs doc"
+    },
+    {
+      "sha": "fea2634b98444e664f2824dd8cd418af99490125",
+      "kind": "fix",
+      "crate": "harness-view",
+      "what": "nest.rs Open Nested opens at the nested frame the program monitor shows (F-R58-6); timeline.rs NextMarker / PreviousMarker dispatch through next_marker_in / prev_marker_in with the monitor scheduler's range; tests/viewer_timeline_fixes.rs adds the Viewer marker test"
+    },
+    {
+      "sha": "531b7f41cc9c1a0996163a28802cc9b449120149",
+      "kind": "red",
+      "crate": "pulse, harness-view",
+      "what": "new test functions for review 06485ee9 F1, F3, F5 (run red at 91b9788b, log smb-pr-timeline-fixes-1-red3-91b9788b.log) and the F4 mixed-rate row (green at the red commit: drift guard)"
+    },
+    {
+      "sha": "0518b22ef020ae01d62b574a0a87f5d5cef4fef0",
+      "kind": "fix",
+      "crate": "pulse",
+      "what": "review F1 (known_handles_suffice), F3 (pruning's overlap rule after a put-back), F6 (landing, next_marker, prev_marker docs)"
+    },
+    {
+      "sha": "d94626b8154c2bcdc419ab7702bcb7c6cf517c7f",
+      "kind": "fix",
+      "crate": "harness-view",
+      "what": "review F5: Open Nested answers the monitor's refusal code where the monitor refuses the parent frame; nothing changes"
     }
   ],
-  "capabilities_done": [],
+  "capabilities_done": [
+    "Open Nested matches the program monitor and respects its refusal codes.",
+    "Next and Previous Marker compare using the presented frame grid within the scheduled range.",
+    "Unchanged cuts retain their transitions when a source length is unknown and known handles suffice."
+  ],
   "tests": {
     "red": {
       "harness-view viewer_timeline_fixes open_nested_lands_on_the_nested_frame_the_program_monitor_shows_r58_v1": "FAIL at 89f27330 (30 rows one frame past; forward controls equal)",
       "pulse timeline_fixes a_group_move_of_both_clips_keeps_their_transition_whatever_the_extent_r56_m7": "FAIL at 2a7c2177 (extent None only: dropped tr-1)",
-      "pulse timeline_fixes next_and_previous_marker_move_the_playhead_or_answer_none_r59_c5": "FAIL at 2a7c2177 (5 of 7 rows stuck)"
+      "pulse timeline_fixes next_and_previous_marker_move_the_playhead_or_answer_none_r59_c5": "FAIL at 2a7c2177 (5 of 7 rows stuck)",
+      "pulse timeline_fixes a_group_move_ends_a_transition_whose_known_handle_is_short_r56_m7_f1": "FAIL at 91b9788b (extent None: kept tr-1)",
+      "pulse timeline_fixes an_unchanged_cut_wins_over_a_later_overlapping_transition_as_pruning_rules_r56_m7_f3": "FAIL at 91b9788b (extent None: dropped tr-1, kept tr-2)",
+      "harness-view viewer_timeline_fixes open_nested_refuses_where_the_program_monitor_refuses_the_frame_r58_v1_f5": "FAIL at 91b9788b (Open Nested answered Ok and opened seq-inner)"
     },
-    "logs": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-pr-timeline-fixes-1/"
+    "logs": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-pr-timeline-fixes-1/",
+    "focused": {
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-pr-timeline-fixes-1/smb-pr-timeline-fixes-1-focused-85b147dd.log",
+      "ran_on": "85b147dd + the then uncommitted fix; committed unchanged as 6ef0f282 and 06485ee9",
+      "clippy_exit": 0,
+      "pulse": "78 run, 78 passed, 0 skipped, exit 0 (timeline_fixes merge_sync media_markers marker_track_kind editing edit_footprint track_nudge)",
+      "harness_view_viewer": "7 run, 7 passed, 0 skipped, exit 0 (viewer_timeline_fixes viewer_timeline_nest viewer_timeline_nest_2)"
+    },
+    "focused_review_fix": {
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-pr-timeline-fixes-1/smb-pr-timeline-fixes-1-focused-3c740cc8.log",
+      "ran_on": "3c740cc8",
+      "clippy_exit": 0,
+      "pulse": "80 run, 80 passed, 0 skipped, exit 0",
+      "harness_view_viewer": "9 run, 9 passed, 0 skipped, exit 0"
+    },
+    "bundled": {
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-pr-timeline-fixes-1/smb-pr-timeline-fixes-1-bundled-3c740cc8.log",
+      "sha": "3c740cc8",
+      "lane_check_1": "step 0 clean, clippy (pulse, harness-view [viewer], dependents harness, interop-media, native-host) exit 0; pulse suite + harness-view [viewer] suite: 399 run, 399 passed, 1 skipped, exit 0 (pulse 204, harness-view 195)",
+      "lane_check_2": "harness [viewer] harness_drive: 22 run, 22 passed, 0 skipped, exit 0"
+    },
+    "landing": {
+      "argv": [
+        "cargo nextest run --locked -p hsk-studio-harness-view --features viewer",
+        "cargo nextest run --locked -p hsk-studio-pulse --test timeline_fixes",
+        "cargo nextest run --locked -p hsk-studio-harness --features viewer --test harness_drive",
+        "tools/lane-check.sh --owner smb-folio-angle-unbounded-1 --disk d --per-sha HEAD~1"
+      ],
+      "sha": "d94626b8154c2bcdc419ab7702bcb7c6cf517c7f",
+      "exit": 0,
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-pr-timeline-fixes-1/smb-pr-timeline-fixes-1-d94626b8154c2bcdc419ab7702bcb7c6cf517c7f-landing.log",
+      "result": [
+        "Summary [  16.324s] 211 tests run: 211 passed, 1 skipped",
+        "Summary [   0.066s] 4 tests run: 4 passed, 0 skipped",
+        "Summary [  33.487s] 22 tests run: 22 passed, 0 skipped",
+        "PER_SHA lane=smb-folio-angle-unbounded-1 range=0518b22e..d94626b8 shas=1 workspace=handshake-studio-assets started=2026-12-15T05:00:16Z",
+        "PER_SHA d94626b8 changed=[hsk-studio-harness-view] dependents=[hsk-studio-harness hsk-studio-native-host]",
+        "PER_SHA d94626b8 default ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness-view+viewer ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness-view+audio-batch+desktop ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+import-psd ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+import-psd+import-raw ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+import-tiff ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+import-raw+import-tiff ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+import-pdf ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+import-raster ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+viewer ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+desktop+viewer ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+media ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+media-native ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+audio-device ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+audio-batch ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+layout-ui ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+studio-aac ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+os-encode ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+audio-plugin ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+audio-batch+audio-device ok",
+        "PER_SHA d94626b8 features:hsk-studio-harness+import-affinity ok",
+        "PER_SHA d94626b8 features:hsk-studio-native-host+document ok",
+        "PER_SHA_RESULT OK shas=1 range=0518b22e..d94626b8"
+      ]
+    }
   },
   "verdicts": [],
   "blockers": [],
-  "lock_wait_s": 0,
+  "lock_wait_s": 21886,
   "bg_pids": [],
-  "next": "PAUSED 2026-11-13 by Operator via coordinator. Tip 85b147dd (local only, nothing pushed). Fix written but UNCOMMITTED in the lane tree (pulse src/annotate.rs, src/merge_sync.rs, src/timeline_edit.rs; harness-view src/view/timeline.rs NextMarker/PreviousMarker dispatch and its import line, src/view/timeline/nest.rs, tests/viewer_timeline_fixes.rs one added Viewer marker test). The queued focused hold was cancelled before it got the lock (no result). RESUME: rerun the focused hold (one D: hold: clippy -p pulse -p harness-view [viewer] --tests; nextest pulse --test timeline_fixes merge_sync media_markers marker_track_kind editing edit_footprint track_nudge; nextest harness-view --features viewer --test viewer_timeline_fixes viewer_timeline_nest viewer_timeline_nest_2), then commit the fix (pulse commit, harness-view commit) only when green, then REVIEW READY to the lead.",
-  "updated_at": "2026-11-13T18:08:32Z",
+  "next": "Independent validation of 1b840fd1..d94626b8. Preserve three notes.next_lane_candidates.",
+  "updated_at": "2026-12-15T05:17:53Z",
   "host_integration": {
     "schema_id": "hsk.studio_mt_host_integration@1",
     "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
@@ -63,6 +161,83 @@
       "MT-33737 (STU-VID-035; read, candidate for the navigation rows)",
       "MT-33726 (STU-VID-029; read, candidate for the group move row)"
     ],
-    "reuses_tree_and_target": "smb-folio-angle-unbounded-1"
+    "reuses_tree_and_target": "smb-folio-angle-unbounded-1",
+    "menu_coverage": "adds or renames no catalog command",
+    "review_notes": [
+      "timeline_edit.rs propose keeps unchanged cuts for every carrying edit, not only the group move (a cut neither of whose clips moved is also kept under an unknown source length)",
+      "public pulse next_marker / prev_marker now answer by landing frame within play_range; new pub next_marker_in / prev_marker_in",
+      "harness-view view/timeline.rs: the dispatch lines plus the pulse import line",
+      "harness tests: git grep NextMarker, OpenNested, plan_move_clips in crates/hsk-studio-harness/tests finds none; harness_drive and project_bin only read state timeline",
+      "known_handles_suffice scans the track's clips once per put-back candidate through transition_handles (accepted by the lead at this size)"
+    ],
+    "rulings_20261114": [
+      "1 propose keeps unchanged cuts for every carrying edit: ACCEPTED (wider than the brief's group move)",
+      "2 F1 fixed 1949d728",
+      "3 F2 no change, next-lane candidate",
+      "4 F3 fixed 1949d728",
+      "5 F4 local NestedGrid accepted, mixed-rate row added 91b9788b",
+      "6 F5 fixed 3c740cc8: typed refusal (the timeline command contract Err(code))",
+      "7 F6 docs 1949d728; changed meaning of next_marker / prev_marker ACCEPTED",
+      "8 F7 next-lane candidate",
+      "9 bundled scope: pulse suite, harness-view [viewer] suite, harness harness_drive"
+    ],
+    "next_lane_candidates": [
+      "F2: a transition kept under an unknown outgoing source length cannot be shown after its cut (frame_layers insufficient_handle)",
+      "F4: pulse exports the nested entry grid rule (NestGrids) so harness-view nest.rs NestedGrid is not a second copy",
+      "F7: Next/Previous Marker when the program monitor shows another sequence than the timeline can leave the playhead where it was"
+    ],
+    "pre_rebase_commits": [
+      {
+        "sha": "2a7c2177",
+        "kind": "red",
+        "crate": "harness-view",
+        "what": "tests/viewer_timeline_fixes.rs F-R58-6 Open Nested red (run red at 89f27330, log smb-pr-timeline-fixes-1-red-89f27330.log)"
+      },
+      {
+        "sha": "85b147dd",
+        "kind": "red",
+        "crate": "pulse",
+        "what": "tests/timeline_fixes.rs F-R56-12 m7 and F-PR59-2 c5 red (run red at 2a7c2177, log smb-pr-timeline-fixes-1-red2-2a7c2177.log)"
+      },
+      {
+        "sha": "6ef0f282",
+        "kind": "fix",
+        "crate": "pulse",
+        "what": "annotate.rs next_marker_in / prev_marker_in compare on the presented frame grid within the range (F-PR59-2); timeline_edit.rs propose keeps the transition of an unchanged cut when only an unknown source length stands against it (F-R56-12); merge_sync.rs doc"
+      },
+      {
+        "sha": "06485ee9",
+        "kind": "fix",
+        "crate": "harness-view",
+        "what": "nest.rs Open Nested opens at the nested frame the program monitor shows (F-R58-6); timeline.rs NextMarker / PreviousMarker dispatch through next_marker_in / prev_marker_in with the monitor scheduler's range; tests/viewer_timeline_fixes.rs adds the Viewer marker test"
+      },
+      {
+        "sha": "91b9788b",
+        "kind": "red",
+        "crate": "pulse, harness-view",
+        "what": "new test functions for review 06485ee9 F1, F3, F5 (run red at 91b9788b, log smb-pr-timeline-fixes-1-red3-91b9788b.log) and the F4 mixed-rate row (green at the red commit: drift guard)"
+      },
+      {
+        "sha": "1949d728",
+        "kind": "fix",
+        "crate": "pulse",
+        "what": "review F1 (known_handles_suffice), F3 (pruning's overlap rule after a put-back), F6 (landing, next_marker, prev_marker docs)"
+      },
+      {
+        "sha": "3c740cc8",
+        "kind": "fix",
+        "crate": "harness-view",
+        "what": "review F5: Open Nested answers the monitor's refusal code where the monitor refuses the parent frame; nothing changes"
+      }
+    ],
+    "landing_base": "1b840fd1a00a9a8eb2fd957480cb511fcc110790",
+    "pre_rebase_bundle": {
+      "path": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-folio-angle-unbounded-1/smb-pr-timeline-fixes-1-3c740cc8cc26247f86100ee02b22aa0526902fb2-before-rebase.bundle",
+      "sha256": "2B02FA4EEF709F2C7A555D39E87473D44A05ACDB4E2A771B3F7198A51C1C5E49",
+      "verified": true,
+      "prerequisite": "89f273309efd128fbef2ee8b057c0674755bec8d",
+      "tip": "3c740cc8cc26247f86100ee02b22aa0526902fb2"
+    },
+    "rebase": "Moved harness-view and harness, unchanged pulse. git range-diff 89f27330..3c740cc8 1b840fd1..d94626b8 returned seven unchanged patches. Fresh fetch after guarded push verified codex/handshake-studio-assets tip."
   }
 }
