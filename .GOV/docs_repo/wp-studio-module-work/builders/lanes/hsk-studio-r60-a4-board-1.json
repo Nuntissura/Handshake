@@ -157,8 +157,8 @@
   "blockers": [],
   "lock_wait_s": 415,
   "bg_pids": [],
-  "next": "Independent validation of 08c3921a..7cbf69ce.",
-  "updated_at": "2026-12-15T09:38:39Z",
+  "next": "Independent round validation remains due.",
+  "updated_at": "2026-12-15T11:59:01Z",
   "host_integration": {
     "schema_id": "hsk.studio_mt_host_integration@1",
     "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
@@ -508,6 +508,60 @@
       "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-pr-nudge-1/smb-r60-a4-board-1/smb-r60-a4-board-1-7cbf69cef75e52f74ab0ba6e3daaf0197caed599-publication.log",
       "lock_wait_s": 0,
       "result": "Guarded non-force publication. Re-fetched origin/codex/handshake-studio-assets, compared FETCH_HEAD and tree, then read the remote ref independently."
+    },
+    "r60_a4_replay": {
+      "at": "2026-12-15T11:59:01Z",
+      "revision": "4848753e0fc42e615cdc0fb33943f8445e5c1956",
+      "tree": "8084b3eeede466e8bea83b14db020ad1a7628489",
+      "scope": "Original failures only. Independent replay, no round verdict.",
+      "results": "WP-KERNEL-STUDIO/studio-round/validator-R60-a4-recheck/20261215T112615Z-4848753e0fc4/results.json",
+      "sha256": "50aef5a6e8c0fb6c236dc8ac79009722627417074fbac85b5927b7b55651530b",
+      "cases": [
+        {
+          "finding": "connector-reattaches-to-reused-node-id",
+          "unit": "r60a4_a_p1_board",
+          "results": {
+            "r60a4_a_a_connector_broken_by_a_delete_never_attaches_to_a_node_that_reuses_the_deleted_id": "PASS",
+            "r60a4_a_a_connector_broken_by_layers_delete_never_attaches_to_a_node_that_reuses_the_deleted_id": "PASS"
+          },
+          "log_sha256": "406df4076f02a06bea239237a8f96c1ecf2c101a65d37a7bb365792531d65bd5"
+        },
+        {
+          "finding": "board-edit-mutates-duplicate-copy",
+          "unit": "r60a4_a_p2_board",
+          "results": {
+            "r60a4_a_moving_a_board_node_leaves_its_duplicate_where_it_is": "PASS",
+            "r60a4_a_recolouring_a_board_node_leaves_its_duplicate_as_it_is": "PASS"
+          },
+          "log_sha256": "8a7f504f3ea23ff544565d3f22eb44d21ad815573611c940148613527cdbab2c"
+        },
+        {
+          "finding": "undo-name-not-catalog-id",
+          "unit": "r60a4_a_p3_board",
+          "results": {
+            "r60a4_a_board_add_is_named_by_its_catalog_id": "PASS"
+          },
+          "log_sha256": "d64987c616fabe76d398cf623a57c31a2598d3e1173b515fb8dc8a1f20c405d2"
+        },
+        {
+          "finding": "instance-undo-leaves-orphan-records",
+          "unit": "r60a4_a_p2_prune",
+          "results": {
+            "r60a4_a_undo_of_a_design_file_instance_command_leaves_no_record_of_the_copies_it_removed": "PASS",
+            "r60a4_a_switch_and_undo_cycles_keep_the_entries_level": "PASS"
+          },
+          "log_sha256": "bdd7de84de7f633495df4e886c18e1bf4ee1f770bfd46dc9042cf2a67ccb0cfc"
+        },
+        {
+          "finding": "profile-shrinks-silently",
+          "unit": "r60a4_e_p1_guimenu",
+          "results": {
+            "r60a4_e_p1_profile_keeps_a_grown_flag_after_its_layers_are_deleted": "PASS",
+            "r60a4_e_p1_the_frame_never_loses_a_profile_flag_unrecorded": "PASS"
+          },
+          "log_sha256": "f7318af8a78cae26281b7d79883c056a8cc2ee44ff375fcf06c9ff56d13251cd"
+        }
+      ]
     }
   }
 }

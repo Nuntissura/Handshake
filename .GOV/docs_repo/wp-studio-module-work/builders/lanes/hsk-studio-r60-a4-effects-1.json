@@ -111,8 +111,8 @@
   "blockers": [],
   "lock_wait_s": 141,
   "bg_pids": [],
-  "next": "Independent validation of 7cbf69ce..861e31ec.",
-  "updated_at": "2026-12-15T10:19:52Z",
+  "next": "Independent round validation remains due.",
+  "updated_at": "2026-12-15T11:59:01Z",
   "host_integration": {
     "schema_id": "hsk.studio_mt_host_integration@1",
     "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
@@ -280,6 +280,40 @@
       "argv": "git push origin 861e31eca615ce0c4b68f63ad1e4603652e9e411:refs/heads/codex/handshake-studio-assets",
       "result": "Guarded fast-forward, fresh origin fetch matching SHA and tree, independent remote ref read, both exact assertions read back.",
       "tree": "c2af4356686213a1dd9156c98be6d3642e502ad9"
+    },
+    "r60_a4_replay": {
+      "at": "2026-12-15T11:59:01Z",
+      "revision": "4848753e0fc42e615cdc0fb33943f8445e5c1956",
+      "tree": "8084b3eeede466e8bea83b14db020ad1a7628489",
+      "scope": "Original failures only. Independent replay, no round verdict.",
+      "results": "WP-KERNEL-STUDIO/studio-round/validator-R60-a4-recheck/20261215T112615Z-4848753e0fc4/results.json",
+      "sha256": "50aef5a6e8c0fb6c236dc8ac79009722627417074fbac85b5927b7b55651530b",
+      "cases": [
+        {
+          "finding": "dng-packet-refused-without-crop",
+          "unit": "r60a4_b_p2_psfilter",
+          "results": {
+            "r60a4_b_a_dng_export_without_a_crop_embeds_a_valid_caller_packet_byte_for_byte": "PASS"
+          },
+          "log_sha256": "08d6a506bd3c6e73aeb2fff55ffef232607c1e07aab273e40bb7f1a4148ade5a"
+        },
+        {
+          "finding": "undo-name-not-catalog-id",
+          "unit": "r60a4_b_p1_psfilter",
+          "results": {
+            "r60a4_b_effect_rows_commit_under_their_catalog_id": "PASS"
+          },
+          "log_sha256": "da2b0d21024735a4c974a4edcca7ab1c671d2e9a58301b7797c3f4e6da8ddd38"
+        },
+        {
+          "finding": "accepted-smart-filter-unrenderable-after-move",
+          "unit": "r60a4_b_p3_psfilter",
+          "results": {
+            "r60a4_b_a_moved_layer_with_an_accepted_liquify_entry_still_exports": "PASS"
+          },
+          "log_sha256": "b5acea0aff361bae5948dd93d15df1f385300f4fc62079828005820b51abdbd0"
+        }
+      ]
     }
   }
 }

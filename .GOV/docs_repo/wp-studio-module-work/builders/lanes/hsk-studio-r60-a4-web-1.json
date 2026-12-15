@@ -97,8 +97,8 @@
   "blockers": [],
   "lock_wait_s": 9016,
   "bg_pids": [],
-  "next": "Independent validator rerun of the five named Web findings on the published Studio union.",
-  "updated_at": "2026-12-15T10:52:30Z",
+  "next": "Independent round validation remains due. Retain the original failed assertion and compare the supplemental result with the approved repair direction.",
+  "updated_at": "2026-12-15T11:59:01Z",
   "host_integration": {
     "schema_id": "hsk.studio_mt_host_integration@1",
     "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
@@ -315,6 +315,65 @@
         "**[STU-WEB-118] Link management.** Studio MUST maintain a site-wide link graph and MUST offer: update-links-on-move (rewriting every referring document when a file is moved or renamed, in one transaction with a receipt), change-link-site-wide, a broken-link report, an orphaned-file report, and an external-link report. Link rewriting MUST honour the site's `site_relative_link_base`.",
         "**[STU-WEB-119] Synchronisation contract.** Studio MUST offer put, get, and a two-way synchronise that compares local and remote by modification time and size, presents the resulting action list for review, and applies it transactionally per file with a per-file receipt. Dependent-file inclusion (images, stylesheets, scripts a page references) MUST be an explicit option, defaulting to prompt. Synchronisation MUST run as a headless bounded job under the quiet law (14.20): no foreground window, no focus steal, progress and per-file outcome observable through structured job state ([STU-AUT-012])."
       ]
+    },
+    "r60_a4_replay": {
+      "at": "2026-12-15T11:59:01Z",
+      "revision": "4848753e0fc42e615cdc0fb33943f8445e5c1956",
+      "tree": "8084b3eeede466e8bea83b14db020ad1a7628489",
+      "scope": "Original failures only. Independent replay, no round verdict.",
+      "results": "WP-KERNEL-STUDIO/studio-round/validator-R60-a4-recheck/20261215T112615Z-4848753e0fc4/results.json",
+      "sha256": "50aef5a6e8c0fb6c236dc8ac79009722627417074fbac85b5927b7b55651530b",
+      "cases": [
+        {
+          "finding": "move-backslash-spelling-unreported",
+          "unit": "r60a4_c_p1_website2",
+          "results": {
+            "r60a4_c_a_backslash_spelling_is_never_left_unreported": "PASS",
+            "r60a4_c_a_percent_5c_spelling_is_never_left_unreported": "PASS"
+          },
+          "log_sha256": "58284b99c91800a3fc3fdf5e0121a7a17b89e98ef41c94024433bd086ebbafbd"
+        },
+        {
+          "finding": "skipped-site-files-unreported",
+          "unit": "r60a4_c_p2_website2",
+          "results": {
+            "r60a4_c_a_page_in_a_skipped_folder_makes_the_move_receipt_incomplete": "PASS",
+            "r60a4_c_a_sync_put_never_skips_a_site_file_silently": "PASS"
+          },
+          "log_sha256": "5907bc06af7f59404a2a10af59a96d0de353e79fff8b864275ba9bffe669dcfc"
+        },
+        {
+          "finding": "locked-region-guard-fails-open",
+          "unit": "r60a4_c_p4_website2",
+          "results": {
+            "r60a4_c_the_locked_region_guard_survives_a_marker_inserted_in_an_editable_region": "PASS"
+          },
+          "log_sha256": "99426ffb5ad2238d99189266e4c61424d127b10076fdb1329053e3fbca01b302"
+        },
+        {
+          "finding": "bom-open-page-blocks-site-writers",
+          "unit": "r60a4_c_p5_webcode",
+          "results": {
+            "r60a4_c_an_open_bom_page_never_blocks_a_site_move": "PASS"
+          },
+          "log_sha256": "931075c0e3412ae90b3688ce9ca26563e2083b3ac737e676fb6a6a9cdbff1750"
+        },
+        {
+          "finding": "move-leaves-a-reference-to-from-broken",
+          "unit": "r60a3_h_p1_probe",
+          "results": {
+            "r60a3_h_p1_a_move_never_leaves_a_denied_reference_to_from": "FAIL"
+          },
+          "log_sha256": "8c72ed4d752da12c830c25b5a2b3fbb42dcfb54c00172955d7e8c33d81b5059b"
+        }
+      ],
+      "supplement": {
+        "log": "WP-KERNEL-STUDIO/studio-round/validator-R60-a4-recheck/contract-4848753e/r60a3_h_contract_4848753e-4848753e0fc42e615cdc0fb33943f8445e5c1956.log",
+        "sha256": "6a6c7c9ceeef98beef1c4ec8bfb6d5048fc660a47a090a3277d5054fc7249ba5",
+        "result": "PASS",
+        "observation": "The base-href control rewrote the link. Moving the backslash target left the HTML unchanged and reported index.html line 1 as ambiguous_path with complete=false."
+      },
+      "limitation": "The move names the denied reference and marks the receipt incomplete. The old assertion requires refusal or rewriting. The file moves and the denied link remains stale."
     }
   }
 }

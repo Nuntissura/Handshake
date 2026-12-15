@@ -115,8 +115,8 @@
   "blockers": [],
   "lock_wait_s": 8468,
   "bg_pids": [],
-  "next": "Await independent validation. Trunk check completed at 4848753e.",
-  "updated_at": "2026-12-15T11:34:39Z",
+  "next": "Independent round validation remains due. Retain the original failed assertion and compare the supplemental result with the approved repair direction.",
+  "updated_at": "2026-12-15T11:59:01Z",
   "host_integration": {
     "schema_id": "hsk.studio_mt_host_integration@1",
     "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
@@ -357,6 +357,66 @@
         "sha256": "8a2cfd2f8d4c1bb6302e7b60a0d84425e1ccc43f2f21b3c51ff923316df03f57"
       },
       "result": "Non-force push after exact remote and tip check, fetch and independent ls-remote both confirmed publication and tree."
+    },
+    "r60_a4_replay": {
+      "at": "2026-12-15T11:59:01Z",
+      "revision": "4848753e0fc42e615cdc0fb33943f8445e5c1956",
+      "tree": "8084b3eeede466e8bea83b14db020ad1a7628489",
+      "scope": "Original failures only. Independent replay, no round verdict.",
+      "results": "WP-KERNEL-STUDIO/studio-round/validator-R60-a4-recheck/20261215T112615Z-4848753e0fc4/results.json",
+      "sha256": "50aef5a6e8c0fb6c236dc8ac79009722627417074fbac85b5927b7b55651530b",
+      "cases": [
+        {
+          "finding": "actualtext-copied-per-glyph-unbounded",
+          "unit": "r60a4_d_p3_charattr",
+          "results": {
+            "r60a4_d_one_actual_text_over_many_glyphs_is_not_copied_per_glyph": "FAIL"
+          },
+          "log_sha256": "b39edab9716d53b67eb10a11b003fcfedf5b4e0124ced7a00a66529980ab5dbe"
+        },
+        {
+          "finding": "insertion-point-read-disagrees-with-typing",
+          "unit": "r60a4_d_p2_charattr",
+          "results": {
+            "r60a4_d_insertion_point_read_at_an_override_end_matches_the_typed_character": "PASS",
+            "r60a4_d_insertion_point_read_at_an_override_start_matches_the_typed_character": "PASS"
+          },
+          "log_sha256": "02c6ff20a182fc518657a264c26c837aebb49c67e766c54278db63854c4911d6"
+        },
+        {
+          "finding": "cell-story-override-blocks-cell-edit",
+          "unit": "r60a4_d_p2_charattr",
+          "results": {
+            "r60a4_d_a_cell_story_override_does_not_block_a_later_cell_edit": "PASS"
+          },
+          "log_sha256": "02c6ff20a182fc518657a264c26c837aebb49c67e766c54278db63854c4911d6"
+        },
+        {
+          "finding": "layout-export-not-admitted-bound-port",
+          "unit": "r60a4_f_p4_layoutpdf",
+          "results": {
+            "r60a4_f_p4a_layout_pdf_with_no_document_open_asks_the_bound_port_before_writing": "PASS",
+            "r60a4_f_p4b_render_pdf_page_with_no_document_open_asks_the_bound_port_before_writing": "PASS"
+          },
+          "log_sha256": "9c68dd66c68d63ff67f75c0aab677f07478bfca3454667b91dd6773fbc201d8e"
+        },
+        {
+          "finding": "negative-space-table-cell-extent",
+          "unit": "r60a4_d_p1_negspace",
+          "results": {
+            "r60a4_d_a_cell_with_a_lifted_last_paragraph_is_as_tall_as_its_deepest_line": "PASS",
+            "r60a4_d_cell_vertical_justification_keeps_a_lifted_cell_inside_its_row": "PASS"
+          },
+          "log_sha256": "1e15876475ae41cd8a577fd41fab0b449b38d337b9a4d49098742b5ec249afd0"
+        }
+      ],
+      "supplement": {
+        "log": "WP-KERNEL-STUDIO/studio-round/validator-R60-a4-recheck/contract-4848753e/r60a4_d_contract_4848753e-4848753e0fc42e615cdc0fb33943f8445e5c1956.log",
+        "sha256": "fa22bd63145f78917ace829d2f1ee3c942530f850a4f4b076178e9af10fc2648",
+        "result": "PASS",
+        "observation": "The original 38,826-byte input retained 256 complete text values of 4,096 bytes and reported Budget at exactly 1 MiB."
+      },
+      "limitation": "PDF ActualText stops at 256 full 4096-byte copies and emits Budget. The old setup demands at least 10000 annotated glyphs. The rest of the affected page can be omitted."
     }
   }
 }
