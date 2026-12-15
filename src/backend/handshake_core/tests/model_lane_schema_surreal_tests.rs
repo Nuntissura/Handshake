@@ -8,6 +8,7 @@
 //! SQLite, mock, in-memory, or structs-only fallback in this proof path.
 
 mod model_lane_schema_pg_tests;
+mod account_session_support;
 mod model_lane_cloud_support;
 mod surreal_test_store_support;
 
@@ -33,9 +34,13 @@ use handshake_core::process_ledger::{
     LedgerBatcher, LedgerBatcherConfig, NoopOverflowSink, ProcessEngineKind,
     ProcessOwnershipRecordId, ProcessStart, drain_and_join_ledger_writer, LedgerDrainJoinOutcome,
 };
+use handshake_core::storage::surreal::resource_authority::{
+    AuthorizationRequest, ResourceAction, ResourceKind,
+};
 use handshake_core::storage::surreal::{
     RowFilter, SurrealStorage, SurrealTestInspector, SurrealProcessLedgerStore,
 };
+use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation;
 use handshake_core::swarm_orchestration::model_lane::{
     DexterityLaunchContract, LaunchAuthority, ModelLaneAuthority, ModelLaneAuthorityTestCorruption,
     ModelLaneKind, ModelLaneLocusBinding, ModelLaneMessageKind, ModelLaneMessageRecord, ModelLaneRecord,
@@ -61,12 +66,47 @@ const TASK_BOARD_ID: &str = "task-board://wp-1";
 /// on the embedded substrate (the PostgreSQL-era `KE-` prefix is superseded).
 const MODEL_LANE_EVENT_ID_PREFIX: &str = "evt-model-lane-";
 
+/// Authenticated schema harness (MT-172 batch-13). Current contract:
+/// `ModelLaneStore::record_run` / `record_lane` / `record_message` / `record_prepared_launch`
+/// require the original authenticated Workspace Create record-user operation
+/// (swarm_orchestration/model_lane.rs record_run: "ModelLane source creation requires its original
+/// authenticated Create operation"; record_lane: "ModelLane initial write requires its original
+/// Create authority"), and the cloud ProjectionPlan/ConsentReceipt seed requires a record user.
+/// Setup follows the CG-32 pattern of 0228e615 / 924c1f2d (mixed_model_lane_integration_surreal_tests.rs,
+/// user_manual_behavior_coverage_tests.rs): a real Owner session on the live binding, a workspace
+/// from the canonical `POST /workspaces` producer, the production module schemas composed after
+/// it, the store on an active lifecycle registry, and genuinely authorized Workspace Create
+/// (fs.write) and Read (fs.read) operations. Writes run under Create, reads under Read; negative
+/// cases run under the same operation so the denial is the dimension under test.
 struct Harness {
     isolated: Option<IsolatedSurrealTestStore>,
     storage: SurrealStorage,
     scope: ResourceScope,
     lifecycle: ResourceAccessLifecycleRegistry,
     store: ModelLaneStore,
+    create: AuthenticatedModelLaneTestOperation,
+    read: AuthenticatedModelLaneTestOperation,
+    /// Last: dropping it restores the binding env and releases the binding lock.
+    account: account_session_support::AccountFixture,
+}
+
+fn schema_workspace_authorization(
+    account: &account_session_support::OwnerSession,
+    workspace_id: &str,
+    action: ResourceAction,
+    capability: &str,
+) -> AuthorizationRequest {
+    use sha2::{Digest, Sha256};
+    AuthorizationRequest {
+        session_token: account.session_token.clone(),
+        channel_binding_hash: Some(hex::encode(Sha256::digest(
+            account.channel_binding_token.as_bytes(),
+        ))),
+        capability_id: capability.to_owned(),
+        resource_kind: ResourceKind::Workspace,
+        external_resource_id: workspace_id.to_owned(),
+        action,
+    }
 }
 
 impl Harness {
@@ -81,15 +121,42 @@ impl Harness {
         let isolated = IsolatedSurrealTestStore::create()
             .await.expect("allocate exact ModelLane embedded store");
         let storage = isolated.storage().clone();
-        Self::with_storage(label, Some(isolated), storage)
-    }
-
-    fn with_storage(
-        label: &str,
-        isolated: Option<IsolatedSurrealTestStore>,
-        storage: SurrealStorage,
-    ) -> Self {
-        let scope = exact_scope(label);
+        handshake_core::storage::surreal::bootstrap_production_schemas(&storage)
+            .await
+            .expect("bootstrap canonical production schemas");
+        let account = account_session_support::AccountFixture::install(&storage).await;
+        let recorder = Arc::new(
+            handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+                .expect("create bounded schema fixture recorder"),
+        );
+        let state = handshake_core::AppState {
+            storage: Arc::new(handshake_core::storage::surreal::SurrealDatabase::new(
+                storage.clone(),
+            )),
+            surreal: storage.clone(),
+            flight_recorder: recorder.clone(),
+            diagnostics: recorder,
+            llm_client: Arc::new(handshake_core::llm::InMemoryLlmClient::new(
+                format!("schema-{label}"),
+            )),
+            capability_registry: Arc::new(handshake_core::capabilities::CapabilityRegistry::new()),
+            session_registry: Arc::new(handshake_core::workflows::SessionRegistry::new_from_env()),
+        };
+        let workspace_id = account.create_workspace(&state).await;
+        drop(state);
+        handshake_core::storage::surreal::bootstrap_production_schemas(&storage)
+            .await
+            .expect("administratively prepare canonical metadata before business operations");
+        let uuid = |value: &str| uuid::Uuid::parse_str(value).expect("actual canonical UUID");
+        let scope = ResourceScope::new(
+            OwnerAccountId::from_uuid(uuid(&account.account_id)),
+            ActorPrincipalId::from_uuid(uuid(&account.principal_id)),
+        )
+        .with_session(AuthenticatedSessionRef::from_uuid(uuid(&account.session_id)))
+        .with_access_space(AccessSpaceRef::from_uuid(uuid(&account.access_space_id)))
+        .with_workspace(WorkspaceScopeRef::new(workspace_id.clone()).expect("canonical workspace"));
+        let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope)
+            .expect("actual complete attribution");
         let lifecycle = ResourceAccessLifecycleRegistry::new();
         register_active_context(&lifecycle, &scope);
         let store = ModelLaneStore::new_scoped_with_lifecycle(
@@ -97,12 +164,29 @@ impl Harness {
             scope.clone(),
             lifecycle.clone(),
         );
+        let create = AuthenticatedModelLaneTestOperation::authorize(
+            storage.clone(),
+            schema_workspace_authorization(&account, &workspace_id, ResourceAction::Create, "fs.write"),
+            exact.clone(),
+        )
+        .await
+        .expect("authorize canonical workspace Create");
+        let read = AuthenticatedModelLaneTestOperation::authorize(
+            storage.clone(),
+            schema_workspace_authorization(&account, &workspace_id, ResourceAction::Read, "fs.read"),
+            exact,
+        )
+        .await
+        .expect("authorize canonical workspace Read");
         Self {
-            isolated,
+            isolated: Some(isolated),
             storage,
             scope,
             lifecycle,
             store,
+            create,
+            read,
+            account,
         }
     }
 
@@ -138,6 +222,17 @@ impl Harness {
     }
 
     async fn seed_cloud_authority(&self, label: &str, lane_id: &str) {
+        // The cloud ProjectionPlan/ConsentReceipt producers require a record user
+        // (storage/surreal/model_lane.rs record_cloud_projection_plan): seed under Create.
+        self.create.run(async {
+            self.seed_cloud_authority_unscoped(label, lane_id).await;
+            Ok(())
+        })
+        .await
+        .expect("authenticate Workspace Create for the cloud authority seed");
+    }
+
+    async fn seed_cloud_authority_unscoped(&self, label: &str, lane_id: &str) {
         model_lane_cloud_support::seed_cloud_lane_authority(
             &self.store,
             model_lane_cloud_support::CloudLaneAuthoritySpec {
@@ -160,11 +255,14 @@ impl Harness {
 
     async fn cleanup(mut self) {
         drop(self.store);
+        drop(self.create);
+        drop(self.read);
         drop(self.storage);
         if let Some(isolated) = self.isolated.take() {
             isolated.shutdown_and_cleanup().await
                 .expect("close and clean exact ModelLane embedded store");
         }
+        drop(self.account);
     }
 }
 
@@ -185,10 +283,7 @@ async fn model_lane_schema_persists_and_replays_eventledger_rows() {
     model_lane_schema_pg_tests::replay_assert!(condition, run.run_id != run.event_ledger_stream_id);
     model_lane_schema_pg_tests::replay_assert!(equal, message.to_lane, ModelLaneTarget::Lane("lane-cloud".into()));
 
-    let stored_run = harness
-        .store
-        .record_run(run.clone())
-        .await
+    let stored_run = harness.create.run(harness.store.record_run(run.clone())).await
         .expect("record run");
     model_lane_schema_pg_tests::replay_assert!(condition,
         stored_run
@@ -242,7 +337,7 @@ async fn model_lane_schema_persists_and_replays_eventledger_rows() {
             LaunchAuthority::ValidatorRunner,
         ),
     ] {
-        let stored = harness.store.record_lane(lane).await.expect("record lane");
+        let stored = harness.create.run(harness.store.record_lane(lane)).await.expect("record lane");
         model_lane_schema_pg_tests::replay_assert!(condition, stored
             .event_ledger_event_id
             .starts_with(MODEL_LANE_EVENT_ID_PREFIX));
@@ -250,20 +345,14 @@ async fn model_lane_schema_persists_and_replays_eventledger_rows() {
         stored_lanes.push(stored);
     }
 
-    let stored_message = harness
-        .store
-        .record_message(message.clone())
-        .await
+    let stored_message = harness.create.run(harness.store.record_message(message.clone())).await
         .expect("record message");
     model_lane_schema_pg_tests::replay_assert!(condition, stored_message
         .event_ledger_event_id
         .starts_with(MODEL_LANE_EVENT_ID_PREFIX));
     model_lane_schema_pg_tests::replay_assert!(condition, stored_message.event_ledger_seq > stored_run.event_ledger_seq);
 
-    let replay = harness
-        .store
-        .replay_run(&run.run_id)
-        .await
+    let replay = harness.read.run(harness.store.replay_run(&run.run_id)).await
         .expect("replay exact scoped run");
     model_lane_schema_pg_tests::replay_assert!(equal, replay.run.run_id, run.run_id);
     model_lane_schema_pg_tests::replay_assert!(equal, replay.lanes.len(), 6);
@@ -312,10 +401,7 @@ async fn model_lane_schema_persists_and_replays_eventledger_rows() {
         ]
     );
     model_lane_schema_pg_tests::replay_assert!(equal,
-        harness
-            .store
-            .record_message(message.clone())
-            .await
+        harness.create.run(harness.store.record_message(message.clone())).await
             .expect("identical retry"),
         stored_message
     );
@@ -323,10 +409,7 @@ async fn model_lane_schema_persists_and_replays_eventledger_rows() {
     // Every durable row is event-backed in the same exact five-field scope:
     // run + six lanes + message = eight canonical receipts joined to their
     // authority rows and bound to the declared EventLedger stream.
-    let receipts = harness
-        .store
-        .test_scoped_authority_receipts(&run.run_id, 64)
-        .await
+    let receipts = harness.read.run(harness.store.test_scoped_authority_receipts(&run.run_id, 64)).await
         .expect("read exact scoped authority receipts");
     model_lane_schema_pg_tests::replay_assert!(equal, receipts.len(), 8, "run + six lanes + message must be event-backed");
     model_lane_schema_pg_tests::replay_assert!(equal,
@@ -466,10 +549,7 @@ async fn model_lane_schema_persists_and_replays_eventledger_rows() {
         model_lane_schema_pg_tests::replay_assert!(condition, !index.kind.to_ascii_uppercase().contains("UNIQUE"));
     }
 
-    let registry = harness
-        .store
-        .schema_registry_rows()
-        .await
+    let registry = harness.read.run(harness.store.schema_registry_rows()).await
         .expect("read exact scoped schema registry");
     for schema_id in [
         "hsk.model_lane_run@1",
@@ -490,6 +570,8 @@ async fn model_lane_schema_persists_and_replays_eventledger_rows() {
     model_lane_schema_pg_tests::replay_assert!(equal, decoded, replay.messages[0]);
 
     drop(harness.store);
+    drop(harness.create);
+    drop(harness.read);
     drop(harness.storage);
     let isolated = harness
         .isolated
@@ -497,20 +579,44 @@ async fn model_lane_schema_persists_and_replays_eventledger_rows() {
         .expect("restart proof requires an exclusive embedded scope");
     isolated.reopen().await.expect("close and reopen same captured store configuration");
     let reopened_storage = isolated.storage().clone();
+    // Reconcile canonical administrative schemas, then re-read the persisted grants for the same
+    // authenticated tuple on the reopened storage (as 0228e615 Harness::reopen).
+    handshake_core::storage::surreal::bootstrap_production_schemas(&reopened_storage)
+        .await
+        .expect("reconcile canonical administrative schemas before authenticated reopen operations");
+    let reopened_exact = ExactResourceScopeAttribution::try_from_resource_scope(&harness.scope)
+        .expect("actual complete attribution");
+    let reopened_workspace = harness.scope.workspace.as_ref().expect("exact workspace").as_str().to_owned();
+    let reopened_create = AuthenticatedModelLaneTestOperation::authorize(
+        reopened_storage.clone(),
+        schema_workspace_authorization(&harness.account, &reopened_workspace, ResourceAction::Create, "fs.write"),
+        reopened_exact.clone(),
+    )
+    .await
+    .expect("reauthorize canonical workspace Create after reopen");
+    let reopened_read = AuthenticatedModelLaneTestOperation::authorize(
+        reopened_storage.clone(),
+        schema_workspace_authorization(&harness.account, &reopened_workspace, ResourceAction::Read, "fs.read"),
+        reopened_exact,
+    )
+    .await
+    .expect("reauthorize canonical workspace Read after reopen");
     register_active_context(&harness.lifecycle, &harness.scope);
     let reopened = ModelLaneStore::new_scoped_with_lifecycle(
         reopened_storage.clone(),
         harness.scope.clone(),
         harness.lifecycle.clone(),
     );
-    let restarted = reopened
-        .replay_run(&run.run_id)
+    let restarted = reopened_read
+        .run(reopened.replay_run(&run.run_id))
         .await
         .expect("replay survives same-store restart");
     model_lane_schema_pg_tests::replay_assert!(equal, restarted.run, stored_run);
     model_lane_schema_pg_tests::replay_assert!(equal, restarted.lanes, stored_lanes);
     model_lane_schema_pg_tests::replay_assert!(equal, restarted.messages, vec![stored_message]);
     harness.store = reopened;
+    harness.create = reopened_create;
+    harness.read = reopened_read;
     harness.storage = reopened_storage;
     harness.cleanup().await;
 }
@@ -624,9 +730,16 @@ async fn dexterity_launch_records_real_swarm_spawn_session_runtime_path() {
         lane_recovery_hint_ref: Some("usermanual://model-lane-schema#lane-recovery".into()),
     });
 
-    let spawned = coordinator
-        .spawn_session(request)
+    // The Dexterity launch persists its run/lane pair under the original authenticated
+    // Workspace Create operation (as model_lane_launch_surreal_tests.rs spawn proofs).
+    let spawned = harness
+        .create
+        .run_with_configured_registry(
+            Arc::new(handshake_core::capabilities::CapabilityRegistry::new()),
+            async { Ok(coordinator.spawn_session(request).await) },
+        )
         .await
+        .expect("authenticate Workspace Create")
         .expect("Dexterity-recorded spawn_session succeeds");
     model_lane_schema_pg_tests::runtime_assert!(equal, spawned, instance_id);
     model_lane_schema_pg_tests::runtime_assert!(equal,
@@ -635,10 +748,7 @@ async fn dexterity_launch_records_real_swarm_spawn_session_runtime_path() {
         "successful spawn remains live until drained"
     );
 
-    let replay = harness
-        .store
-        .replay_run("run-runtime-001")
-        .await
+    let replay = harness.read.run(harness.store.replay_run("run-runtime-001")).await
         .expect("Dexterity replay from real spawn");
     model_lane_schema_pg_tests::runtime_assert!(equal, replay.run.context_bundle_id, bundle.context_bundle_id);
     model_lane_schema_pg_tests::runtime_assert!(equal,
@@ -659,10 +769,7 @@ async fn dexterity_launch_records_real_swarm_spawn_session_runtime_path() {
         vec![format!("toolgate://{}", tool_decision.tool_decision_id)]
     );
     model_lane_schema_pg_tests::runtime_assert!(equal, harness.ledger_rows_where("session_run_id", "mlane-stream-runtime-001").await, 2);
-    let receipts = harness
-        .store
-        .test_scoped_authority_receipts("run-runtime-001", 16)
-        .await
+    let receipts = harness.read.run(harness.store.test_scoped_authority_receipts("run-runtime-001", 16)).await
         .expect("runtime launch receipts");
     model_lane_schema_pg_tests::runtime_assert!(equal,
         receipts
@@ -893,9 +1000,7 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
 
     let mut missing_locus = sample_run("missing-locus");
     missing_locus.locus_binding = None;
-    let err = store
-        .record_run(missing_locus)
-        .await
+    let err = harness.create.run(store.record_run(missing_locus)).await
         .expect_err("missing Locus binding must fail closed before persistence");
     model_lane_schema_pg_tests::denial_assert!(condition,
         err.to_string().contains("locus"),
@@ -908,21 +1013,17 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
         .as_mut()
         .expect("sample has locus")
         .work_packet_id = "WP-WRONG".into();
-    let err = store
-        .record_run(mismatched_locus)
-        .await
+    let err = harness.create.run(store.record_run(mismatched_locus)).await
         .expect_err("mismatched Locus WP must fail closed");
     model_lane_schema_pg_tests::denial_assert!(condition,
         err.to_string().contains("work_packet_id"),
         "expected Locus WP validation error, got {err}"
     );
 
-    let err = store
-        .record_prepared_launch((
+    let err = harness.create.run(store.record_prepared_launch((
             sample_run("prepared-mismatch-run"),
             sample_lane("prepared-mismatch-lane"),
-        ))
-        .await
+        ))).await
         .expect_err("prepared launch must reject mismatched run/lane ids");
     model_lane_schema_pg_tests::denial_assert!(condition,
         err.to_string().contains("run_id"),
@@ -934,34 +1035,26 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
         vec![default_lane_id(label), "lane-cloud".to_owned()],
         true,
     );
-    store
-        .record_run(run.clone())
-        .await
+    harness.create.run(store.record_run(run.clone())).await
         .expect("record canonical run");
     let mut divergent_run_retry = run.clone();
     divergent_run_retry.idempotency_key = "idem-run-divergent".into();
-    let err = store
-        .record_run(divergent_run_retry)
-        .await
+    let err = harness.create.run(store.record_run(divergent_run_retry)).await
         .expect_err("same run_id with divergent idempotency must fail closed");
     model_lane_schema_pg_tests::denial_assert!(condition,
         err.to_string().contains("idempotency"),
         "expected run idempotency conflict, got {err}"
     );
-    store
-        .record_lane(sample_lane(label))
-        .await
+    harness.create.run(store.record_lane(sample_lane(label))).await
         .expect("record source lane");
     harness.seed_cloud_authority(label, "lane-cloud").await;
-    store
-        .record_lane(scoped_lane(
+    harness.create.run(store.record_lane(scoped_lane(
             label,
             "lane-cloud",
             ModelLaneKind::CloudModel,
             RuntimeBinding::Cloud,
             LaunchAuthority::CloudLane,
-        ))
-        .await
+        ))).await
         .expect("record cloud lane");
 
     let mut unsupported_provider = scoped_lane(
@@ -972,9 +1065,7 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
         LaunchAuthority::ModelRuntime,
     );
     unsupported_provider.provider_kind = ModelLaneProviderKind::Other;
-    let err = store
-        .record_lane(unsupported_provider)
-        .await
+    let err = harness.create.run(store.record_lane(unsupported_provider)).await
         .expect_err("unsupported provider must fail closed");
     model_lane_schema_pg_tests::denial_assert!(condition,
         err.to_string().contains("provider_kind"),
@@ -989,9 +1080,7 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
         LaunchAuthority::ModelRuntime,
     );
     missing_capability_snapshot.effective_capability_snapshot_ref = None;
-    let err = store
-        .record_lane(missing_capability_snapshot)
-        .await
+    let err = harness.create.run(store.record_lane(missing_capability_snapshot)).await
         .expect_err("missing capability snapshot must fail closed");
     model_lane_schema_pg_tests::denial_assert!(condition,
         err.to_string()
@@ -1001,9 +1090,7 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
 
     let mut missing_hash = sample_message_with(label, "msg-missing-hash");
     missing_hash.payload_sha256.clear();
-    let err = store
-        .record_message(missing_hash)
-        .await
+    let err = harness.create.run(store.record_message(missing_hash)).await
         .expect_err("missing payload hash must fail closed");
     model_lane_schema_pg_tests::denial_assert!(condition,
         err.to_string().contains("payload_sha256"),
@@ -1012,9 +1099,7 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
 
     let mut missing_crdt = crdt_posture_message(label, "msg-missing-crdt");
     missing_crdt.crdt_base_snapshot_ref = None;
-    let err = store
-        .record_message(missing_crdt)
-        .await
+    let err = harness.create.run(store.record_message(missing_crdt)).await
         .expect_err("proposal missing CRDT base snapshot must fail closed");
     model_lane_schema_pg_tests::denial_assert!(condition,
         err.to_string().contains("crdt_base_snapshot_ref"),
@@ -1024,9 +1109,7 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
     let mut non_proposal_with_partial_crdt = crdt_posture_message(label, "msg-partial-crdt-status");
     non_proposal_with_partial_crdt.kind = ModelLaneMessageKind::Status;
     non_proposal_with_partial_crdt.crdt_base_snapshot_ref = None;
-    let err = store
-        .record_message(non_proposal_with_partial_crdt)
-        .await
+    let err = harness.create.run(store.record_message(non_proposal_with_partial_crdt)).await
         .expect_err("every CRDT-targeting message kind must fail closed on partial metadata");
     model_lane_schema_pg_tests::denial_assert!(condition,
         err.to_string().contains("crdt_base_snapshot_ref"),
@@ -1035,7 +1118,7 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
 
     let mut missing_state_vector = crdt_posture_message(label, "msg-missing-state-vector");
     missing_state_vector.crdt_state_vector = None;
-    let err = store.record_message(missing_state_vector).await
+    let err = harness.create.run(store.record_message(missing_state_vector)).await
         .expect_err("CRDT update requires its state vector");
     model_lane_schema_pg_tests::denial_assert!(condition, err.to_string().contains("crdt_state_vector"),
         "expected state-vector completeness denial, got {err}");
@@ -1049,9 +1132,7 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
     proposal_ref_only.crdt_base_snapshot_ref = None;
     proposal_ref_only.crdt_state_vector = None;
     proposal_ref_only.crdt_stale_base_ref = None;
-    let err = store
-        .record_message(proposal_ref_only)
-        .await
+    let err = harness.create.run(store.record_message(proposal_ref_only)).await
         .expect_err("proposal-only CRDT metadata must not bypass authority resolution");
     model_lane_schema_pg_tests::denial_assert!(condition,
         err.to_string().contains("crdt_update_ref"),
@@ -1064,9 +1145,7 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
     stale_ref_only.crdt_state_vector = None;
     stale_ref_only.crdt_proposal_ref = None;
     stale_ref_only.crdt_stale_base_ref = Some("crdt-stale-base://mt002/stale-only".into());
-    let err = store
-        .record_message(stale_ref_only)
-        .await
+    let err = harness.create.run(store.record_message(stale_ref_only)).await
         .expect_err("stale-only CRDT metadata must not bypass authority resolution");
     model_lane_schema_pg_tests::denial_assert!(condition,
         err.to_string().contains("crdt_update_ref"),
@@ -1078,16 +1157,12 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
     advisory_proposal.proposal_ref = None;
     advisory_proposal.authority = ModelLaneAuthority::Advisory;
     advisory_proposal.idempotency_key = "idem-message-mt002-advisory-without-crdt".into();
-    store
-        .record_message(advisory_proposal)
-        .await
+    harness.create.run(store.record_message(advisory_proposal)).await
         .expect("ordinary advisory Proposal without CRDT posture is valid");
 
     let mut malformed_trace = sample_message_with(label, "msg-malformed-trace");
     malformed_trace.parent_span_id = Some(malformed_trace.message_span_id.clone());
-    let err = store
-        .record_message(malformed_trace)
-        .await
+    let err = harness.create.run(store.record_message(malformed_trace)).await
         .expect_err("malformed trace linkage must fail closed");
     model_lane_schema_pg_tests::denial_assert!(condition,
         err.to_string().contains("parent_span_id"),
@@ -1098,9 +1173,10 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
     let left_store = store.clone();
     let right_store = store.clone();
     let (first_left, first_right) = (first.clone(), first);
+    let create = &harness.create;
     let (left, right) = tokio::join!(
-        async move { left_store.record_message(first_left).await },
-        async move { right_store.record_message(first_right).await }
+        async move { create.run(left_store.record_message(first_left)).await },
+        async move { create.run(right_store.record_message(first_right)).await }
     );
     let left = left.expect("left concurrent message insert");
     let right = right.expect("right concurrent idempotent replay");
@@ -1109,9 +1185,7 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
     model_lane_schema_pg_tests::denial_assert!(equal, left.event_ledger_event_id, right.event_ledger_event_id);
     model_lane_schema_pg_tests::denial_assert!(equal, harness.ledger_rows_where("event_id", &left.event_ledger_event_id).await, 1,
         "same-key concurrency creates one canonical receipt");
-    let message_receipts = store
-        .test_scoped_authority_receipts(&run.run_id, 32)
-        .await
+    let message_receipts = harness.read.run(store.test_scoped_authority_receipts(&run.run_id, 32)).await
         .expect("message receipts after concurrent retry")
         .into_iter()
         .filter(|receipt| receipt.record_kind == "message")
@@ -1124,18 +1198,14 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
     let canonical_key = cloud_target_message(label, &message_id(label)).idempotency_key;
     let mut retry = cloud_target_message(label, "msg-retry");
     retry.idempotency_key = canonical_key.clone();
-    let replayed = store
-        .record_message(retry)
-        .await
+    let replayed = harness.create.run(store.record_message(retry)).await
         .expect("same idempotency key + same payload is idempotent");
     model_lane_schema_pg_tests::denial_assert!(equal, replayed.message_id, message_id(label));
 
     let mut conflicting = cloud_target_message(label, "msg-conflict");
     conflicting.idempotency_key = canonical_key;
     conflicting.payload_sha256 = "f".repeat(64);
-    let err = store
-        .record_message(conflicting)
-        .await
+    let err = harness.create.run(store.record_message(conflicting)).await
         .expect_err("same idempotency key + different payload must fail closed");
     model_lane_schema_pg_tests::denial_assert!(condition,
         err.to_string().contains("idempotency"),
@@ -1144,20 +1214,16 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
 
     let coordinator_label = "coordinator-positive";
     let coordinator_run = sample_run(coordinator_label);
-    store
-        .record_prepared_launch((coordinator_run.clone(), sample_lane(coordinator_label)))
-        .await
+    harness.create.run(store.record_prepared_launch((coordinator_run.clone(), sample_lane(coordinator_label)))).await
         .expect("separate exact-scoped Coordinator launch pair");
-    let coordinator_message = store
-        .record_message(sample_message_with(coordinator_label, "msg-coordinator-positive"))
-        .await
+    let coordinator_message = harness.create.run(store.record_message(sample_message_with(coordinator_label, "msg-coordinator-positive"))).await
         .expect("positive Coordinator-target message remains supported");
     model_lane_schema_pg_tests::denial_assert!(equal,
         coordinator_message.to_lane, ModelLaneTarget::Coordinator);
     model_lane_schema_pg_tests::denial_assert!(equal,
         coordinator_message.routing.as_ref().expect("Coordinator routing").target_session,
         coordinator_session_id(coordinator_label));
-    let coordinator_replay = store.replay_run(&coordinator_run.run_id).await
+    let coordinator_replay = harness.read.run(store.replay_run(&coordinator_run.run_id)).await
         .expect("separate Coordinator run replays");
     model_lane_schema_pg_tests::denial_assert!(equal, coordinator_replay.messages.len(), 1);
     model_lane_schema_pg_tests::denial_assert!(equal,
@@ -1166,8 +1232,10 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
         harness.ledger_rows_where("event_id", &coordinator_message.event_ledger_event_id).await, 1);
 
     let incomplete = ResourceScope::new(OwnerAccountId::mint(), ActorPrincipalId::mint());
-    let denied = ModelLaneStore::new_scoped(harness.storage.clone(), incomplete)
-        .record_run(sample_run("incomplete-scope"))
+    let incomplete_store = ModelLaneStore::new_scoped(harness.storage.clone(), incomplete);
+    let denied = harness
+        .create
+        .run(incomplete_store.record_run(sample_run("incomplete-scope")))
         .await
         .expect_err("incomplete five-field scope must fail closed");
     model_lane_schema_pg_tests::denial_assert!(condition, denied.to_string().contains("exact owner"));
