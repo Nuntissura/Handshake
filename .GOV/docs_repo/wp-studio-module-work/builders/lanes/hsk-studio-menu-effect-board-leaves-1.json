@@ -1,19 +1,141 @@
 {
   "crate": "hsk-studio-harness-view (view/menu_tree.rs leaves, rules, run_catalog arms and the board container in Profile::of; view/commands.rs run_command outcome)",
   "lane": "SMB-MENU-EFFECT-BOARD-LEAVES-1",
-  "status": null,
-  "phase": "build",
+  "status": "READY_FOR_VALIDATION",
+  "phase": "validation",
   "worktree": "wt-studio-lanes/smb-pr-entry-references-1",
   "base": "5655345b",
-  "commits": [],
-  "capabilities_done": [],
-  "tests": {},
+  "commits": [
+    {
+      "sha": "57a874697ebcc58c60d79b58f91b4fe8f3be0f7d",
+      "subject": "harness, harness-view, SMB-MENU-EFFECT-BOARD-LEAVES-1: red tests for the Disable All Effects and New Board leaves, the board container gate and the canceled command outcome (STU-SHL-013, STU-SHL-047, review F5 of 2adb7501)"
+    },
+    {
+      "sha": "4fd116311ae44dd0eae9c026c9a24313a86689dc",
+      "subject": "harness-view, SMB-MENU-EFFECT-BOARD-LEAVES-1: Disable All Effects and New Board run their catalog commands, the board container gates New Board, and a canceled command is recorded canceled (STU-SHL-013, STU-SHL-031, STU-SHL-047, STU-FX-007, STU-WB-001)"
+    },
+    {
+      "sha": "c546a70f9c0ec8544bae0e4ba68729aad00cf887",
+      "subject": "Assert the existing prototype recovery hint alongside the menu refusal outcome"
+    }
+  ],
+  "capabilities_done": [
+    "EFFECTS > Effect Stack > Disable All Effects runs effect.toggle {layer: selected, enabled: false} (whole stack), requires selection:>=1",
+    "DOCUMENT > Boards > New Board runs board.add with the command's defaults, requires container:board",
+    "Profile::of derives ContainerKind::Board from Run::whiteboard_mode (a read error: absent)",
+    "effect.toggle and board.add are leaves: in CATALOG_COMMANDS and reached_commands, out of PALETTE_ONLY",
+    "Viewer::run_command passes the outcome code canceled for a canceled refusal that reached no Run operation (review F5 of 2adb7501)"
+  ],
+  "tests": {
+    "red": {
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-pr-entry-references-1/red-proof-smb-menu-effect-board-leaves-1-3b8aec89.log",
+      "results": [
+        {
+          "passed": 0,
+          "failed": 5,
+          "skipped": 0
+        },
+        {
+          "passed": 0,
+          "failed": 2,
+          "skipped": 56
+        }
+      ]
+    },
+    "focused_initial": {
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-pr-entry-references-1/focused-smb-menu-effect-board-leaves-1-67696d9f.log",
+      "results": [
+        {
+          "passed": 35,
+          "failed": 0,
+          "skipped": 0
+        },
+        {
+          "passed": 1,
+          "failed": 1,
+          "skipped": 56
+        },
+        {
+          "passed": 23,
+          "failed": 0,
+          "skipped": 0
+        }
+      ]
+    },
+    "focused_resume": {
+      "argv": "cargo nextest run --locked -p hsk-studio-harness-view --features viewer --lib -E \"test(view::commands::tests::)\"",
+      "sha": "a369ff1d35944eca13973cffea2a916c13559061",
+      "exit": 0,
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-pr-entry-references-1/smb-menu-effect-board-leaves-1/smb-menu-effect-board-leaves-1-a369ff1d-focused-resume.log",
+      "passed": 2,
+      "failed": 0,
+      "skipped": 56
+    },
+    "bundled": {
+      "sha": "c546a70f9c0ec8544bae0e4ba68729aad00cf887",
+      "exit": 0,
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-pr-entry-references-1/smb-menu-effect-board-leaves-1/smb-menu-effect-board-leaves-1-c546a70f9c0ec8544bae0e4ba68729aad00cf887-bundle-landing.log",
+      "results": [
+        {
+          "argv": "tools/lane-check.sh --owner smb-pr-entry-references-1 --disk d -- cargo nextest run --locked -p hsk-studio-harness-view --features viewer",
+          "passed": 222,
+          "failed": 0,
+          "skipped": 1
+        },
+        {
+          "argv": "tools/lane-check.sh --owner smb-pr-entry-references-1 --disk d -- cargo nextest run --locked -p hsk-studio-harness --features viewer --test menu_effect_board_leaves --test board --test viewer_raster_effects --test harness_drive_menu",
+          "passed": 36,
+          "failed": 0,
+          "skipped": 0
+        },
+        {
+          "argv": "tools/lane-check.sh --owner smb-pr-entry-references-1 --disk d -- cargo nextest run --locked -p hsk-studio-native-host --features document --test gui_menu",
+          "passed": 23,
+          "failed": 0,
+          "skipped": 0
+        }
+      ],
+      "result": "Step 0, registry, tested package and dependent Clippy completed. Compiler warnings in log. One existing ignored child-process helper in harness-view atomic_writer_processes.rs.",
+      "process_prerequisite": "cargo build --locked -p hsk-studio-harness --features viewer --example studio-harness"
+    },
+    "landing": {
+      "sha": "c546a70f9c0ec8544bae0e4ba68729aad00cf887",
+      "exit": 0,
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-pr-entry-references-1/smb-menu-effect-board-leaves-1/smb-menu-effect-board-leaves-1-c546a70f9c0ec8544bae0e4ba68729aad00cf887-bundle-landing.log",
+      "argv": "tools/lane-check.sh --owner smb-pr-entry-references-1 --disk d --per-sha HEAD~1",
+      "result": "PER_SHA_RESULT OK shas=1 range=4fd11631..c546a70f"
+    },
+    "landing_units": [
+      "default ok",
+      "features:hsk-studio-harness-view+viewer ok",
+      "features:hsk-studio-harness-view+audio-batch+desktop ok",
+      "features:hsk-studio-harness+import-psd ok",
+      "features:hsk-studio-harness+import-psd+import-raw ok",
+      "features:hsk-studio-harness+import-tiff ok",
+      "features:hsk-studio-harness+import-raw+import-tiff ok",
+      "features:hsk-studio-harness+import-pdf ok",
+      "features:hsk-studio-harness+import-raster ok",
+      "features:hsk-studio-harness+viewer ok",
+      "features:hsk-studio-harness+desktop+viewer ok",
+      "features:hsk-studio-harness+media ok",
+      "features:hsk-studio-harness+media-native ok",
+      "features:hsk-studio-harness+audio-device ok",
+      "features:hsk-studio-harness+audio-batch ok",
+      "features:hsk-studio-harness+layout-ui ok",
+      "features:hsk-studio-harness+studio-aac ok",
+      "features:hsk-studio-harness+os-encode ok",
+      "features:hsk-studio-harness+audio-plugin ok",
+      "features:hsk-studio-harness+audio-batch+audio-device ok",
+      "features:hsk-studio-harness+import-affinity ok",
+      "features:hsk-studio-native-host+document ok"
+    ]
+  },
   "verdicts": [],
   "blockers": [],
-  "lock_wait_s": 0,
+  "lock_wait_s": 3080,
   "bg_pids": [],
-  "next": "builder: red first, one bundled run on D:, push when green",
-  "updated_at": "2026-11-14T08:35:55Z",
+  "next": "Independent Studio validation at a candidate containing c546a70f. Exact undo catalog labels follow in separate R60 repairs. No MT verdict claimed.",
+  "updated_at": "2026-12-15T07:58:16Z",
   "host_integration": {
     "schema_id": "hsk.studio_mt_host_integration@1",
     "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
@@ -42,6 +164,75 @@
     "closes_candidates": [
       "none read at prep (UNVERIFIED): grep the STU-SHL-013, STU-FX-011a and board MT rows; read, no claim"
     ],
-    "reuses_tree_and_target": "smb-pr-entry-references-1"
+    "reuses_tree_and_target": "smb-pr-entry-references-1",
+    "menu_coverage": "BOTH: the menu_tree.rs entries are in the lane (two LEAVES rows, two PALETTE_ONLY rows removed), and native-host [document] gui_menu (MENU-INV-1) runs in the focused, bundled and landing holds.",
+    "readings": [
+      "Disable All Effects -> effect.toggle {layer: selected, enabled: false} is a READING, not spec-given: STU-SHL-031 lists the leaf (module line 31739) and STU-FX-007 lists STUDIO_EFFECT_TOGGLE; the spec maps neither to the other. The brief names STU-FX-011a for it; that clause (line 19423) is about placed assets and says nothing on the toggle.",
+      "A whiteboard document's profile holds artboard AND board: its boards are Folio artboards (board.add is Run::add_artboard), and removing artboard would grey the artboard-gated leaves that run there today. STU-WB-001 calls whiteboard mode distinct from the artboard mode; the spec gives no signature for it. Its signature {artboard, board} is none of STU-SHL-054's seven named shapes, so named_shape is None (before: the {artboard} shape).",
+      "The effect leaf requires only selection:>=1 (the brief's red test wants the command's own effect_instance_unknown on a layer without a stack), not layer_kind:raster.",
+      "An undo name is read as: the label's first word is the catalog id. effect.toggle's label is `effect.toggle raster_records` (harness-core harness.rs tiles_and_entry_step, `{op} {token}`), as for every entry-only effect step; viewer_raster_effects.rs:76 asserts starts_with."
+    ],
+    "brief_corrections": [
+      "harness tests/harness_drive_menu.rs:152 does not spawn the native host binary: binary() is the studio-harness example (or the desktop bin), and its LEAVES list is 22 fixed ids, so a new leaf is not enumerated there. No native-host src line is needed: gui/mod.rs:334 outcome_command reads menu_tree::CATALOG_COMMANDS, which the lane grows.",
+      "board.add does not name its undo step board.add at the base: view/board.rs:595 calls Run::add_artboard, whose step label is `add_artboard <name>` and whose command id is artboard.add (harness-core harness/containers.rs:613-634, container_edit). The brief's `ONE undo step named board.add` needs code outside the owned paths (view/board.rs board_add and a harness-core container step that takes the op and command). The lane's test asserts one undo step and prints the name; OPEN for the lead.",
+      "The F5 red test cannot be in crates/hsk-studio-harness/tests: the viewer's cancel token is a private field (view/mod.rs:265) and no public call cancels it. It is a unit test of harness-view view/commands.rs (an owned file), as the cancel tests of view/commands/prototype.rs are.",
+      "view/commands.rs:144, not :143, is the line (Err(_) => Err(\"command_refused\")); run_command is :134-156.",
+      "A command that reaches no Run operation in a viewer with NO open document has no observe frame at all (Run::emit_own needs a session), so the canceled outcome shows only in the record's error code there; the unit test opens a document first."
+    ],
+    "v4_06": {
+      "class": "a typed Viewer command reached through the menus' shared executor loses its refusal code (the newest record is the generic command_refused)",
+      "regex": "run_catalog\\(|execute\\(",
+      "sites": [
+        "view/menu_tree.rs Viewer::run_menu_leaf_in: fixed (keeps the typed row's code and detail)",
+        "view/menu_tree.rs run_catalog (pub; harness cli/drive.rs:192 and :336, native-host tests/gui_menu.rs:651): text form `<code>: <detail>`; drive.rs never routes effect.toggle or board.add there (they are action::command rows, so drive.rs:172 typed() runs them): not applicable",
+        "view/commands.rs Viewer::run_command outcome: fixed for canceled; other codes unchanged by the brief's contract"
+      ]
+    },
+    "cut": [
+      "No process (JSONL) test of the two leaves: the drive surface's menu_leaf calls the same Viewer::run_menu_leaf (harness cli/drive.rs:376); harness_drive_menu's fixed list is not extended (drive.rs menu rows are out of scope).",
+      "No canceled no-path capture test: one canceled route (prototype.start_session) proves the outcome code; both go through the same line."
+    ],
+    "not_proven": [
+      "board.add's undo step named board.add (see brief_corrections; open for the lead)"
+    ],
+    "mts": "Read MT-263, MT-521, MT-32797, MT-32802, MT-32807, MT-33623, MT-34434, MT-34481, MT-35742..35744, MT-35875..35877. No claim.",
+    "resume_ruling_11": "Lead approved correcting only the mistaken null test expectation. The preexisting prototype.rs:171 reply has the exact prototype.start_session first hint. The byte-preservation check now pins that hint, the refusal code and recorded outcome. No reply changed.",
+    "v4_06_hint": {
+      "class": "incorrect prototype_closed detail in test",
+      "regex": "prototype_closed",
+      "file": "hsk-studio-harness-view/src/view/commands.rs",
+      "sites": [
+        "249 exact hint asserted"
+      ]
+    },
+    "followups": "Lead assigned exact board.add and effect.toggle catalog label proof to separate R60 repairs. One-step checks remain here.",
+    "bundle_targets": "hsk-studio-harness-view [viewer] suite; hsk-studio-harness [viewer] menu_effect_board_leaves board viewer_raster_effects harness_drive_menu; hsk-studio-native-host [document] gui_menu.",
+    "original_focused_queue": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-pr-entry-references-1/smb-menu-effect-board-leaves-1/smb-menu-effect-board-leaves-1-a369ff1d35944eca13973cffea2a916c13559061-focused.log",
+    "review_20261215": {
+      "tip": "a369ff1d35944eca13973cffea2a916c13559061",
+      "evidence": "Studio lead reports no blocking findings in code-check or red-team review of this tip.",
+      "integration": "R60 board and effect corrections own exact board.add and effect.toggle undo-label proof."
+    },
+    "landing_20261215": {
+      "base": "1fec0c9bd125cb7744aa2af623054bf76110ec2b",
+      "tree": "3f22263d939a80eca0183b7a40980fa9c6f9dae5",
+      "reviewed_commits": [
+        {
+          "sha": "3b8aec89",
+          "subject": "red tests: Disable All Effects and New Board leaves, the board container gate, the canceled command outcome"
+        },
+        {
+          "sha": "67696d9f",
+          "subject": "fix: two leaves run effect.toggle and board.add, Profile::of derives the board container, run_command records a canceled refusal as canceled"
+        },
+        {
+          "sha": "a369ff1d35944eca13973cffea2a916c13559061",
+          "subject": "Assert the existing prototype recovery hint alongside the menu refusal outcome"
+        }
+      ],
+      "unchanged_patch_ids": true,
+      "origin": "codex/handshake-studio-assets",
+      "origin_sha": "c546a70f9c0ec8544bae0e4ba68729aad00cf887"
+    }
   }
 }

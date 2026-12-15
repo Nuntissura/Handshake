@@ -2,7 +2,7 @@
  "schema": "hsk.studio_module_build_ledger@1",
  "wp_id": "WP-KERNEL-STUDIO",
  "assignment": "STUDIO-MODULE-BUILD",
- "updated_at": "2026-12-15T07:18:23Z",
+ "updated_at": "2026-12-15T07:58:49Z",
  "status_values": "CX-STATUS-001: READY_FOR_VALIDATION|PASS_Vn|FAIL_Vn|BLOCKED|NEEDS_NEW_APPROACH; null before first submission",
  "phase_values": "brief|build|validation|done",
  "writers": "lead edits lanes; builders/validator append to their lane only via lead or with lane_id-scoped edit",
@@ -20448,8 +20448,8 @@
   },
   {
    "lane_id": "SMB-MENU-EFFECT-BOARD-LEAVES-1",
-   "status": null,
-   "phase": "build",
+   "status": "READY_FOR_VALIDATION",
+   "phase": "validation",
    "crate": "hsk-studio-harness-view (view/menu_tree.rs leaves, rules, run_catalog arms and the board container in Profile::of; view/commands.rs run_command outcome)",
    "lane_file": "builders/lanes/hsk-studio-menu-effect-board-leaves-1.json",
    "brief": "builders/briefs/lane-smb-menu-effect-board-leaves-1.md",
@@ -20457,13 +20457,14 @@
    "base": "5655345b",
    "disk_planned": "D",
    "host_integration": "see lane file",
-   "updated_at": "2026-11-14T08:35:55Z",
+   "updated_at": "2026-12-15T07:58:49Z",
    "closes": [
     "ledger direction.next_lane_candidates 2026-11-13T16:46:23Z Disable All Effects -> effect.toggle",
     "ledger direction.next_lane_candidates 2026-11-13T16:46:23Z New Board -> board.add with the board-container gate",
     "ledger direction.next_lane_candidates 2026-11-14T07:44:47Z F5 run_command canceled outcome",
     "none read at prep (UNVERIFIED): grep the STU-SHL-013, STU-FX-011a and board MT rows; read, no claim"
-   ]
+   ],
+   "claim": "1fec0c9b..c546a70f"
   },
   {
    "lane_id": "SMB-ID-STABILITY-REVISIONS-1",
