@@ -1,0 +1,45 @@
+{
+  "crate": "harness-view, harness-core, harness",
+  "lane": "SMB-R60-A4-EFFECTS-1",
+  "status": null,
+  "phase": "build",
+  "worktree": "wt-studio-lanes/smb-layout-composer-depth-1",
+  "base": "1b840fd1a00a9a8eb2fd957480cb511fcc110790",
+  "commits": [],
+  "capabilities_done": [],
+  "tests": {},
+  "verdicts": [],
+  "blockers": [],
+  "lock_wait_s": 0,
+  "bg_pids": [],
+  "next": "builder: red first, one bundled run on C:, push when green",
+  "updated_at": "2026-12-15T04:58:32Z",
+  "host_integration": {
+    "schema_id": "hsk.studio_mt_host_integration@1",
+    "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
+    "spec_version": "v02.229",
+    "gui_host": "none",
+    "gpu": "none",
+    "diagnostics": {
+      "internal_diagnostics": "Preserve typed refusals and existing bounded diagnostics, including host and model-visible receipts.",
+      "flight_recorder": "none",
+      "palmistry": "none"
+    },
+    "control_descriptors": "none",
+    "attribution": "Preserve existing actor attribution and catalog IDs. Retain one-step undo and redo.",
+    "jobs": "Preserve host job admission for adjustments and transforms, checking admission before committing changes.",
+    "settings": "none",
+    "refactor_exposure": "high"
+  },
+  "notes": {
+    "dispatched_at": "2026-12-15T04:58:32Z",
+    "disk": "C",
+    "closes": [
+      "SMB-PS-FILTER-ADJUST-COMMANDS-1 r60a4_b_p2_psfilter dng-packet-refused-without-crop",
+      "SMB-PS-FILTER-ADJUST-COMMANDS-1 r60a4_b_p1_psfilter undo-name-not-catalog-id",
+      "SMB-PS-FILTER-ADJUST-COMMANDS-1 r60a4_b_p3_psfilter accepted-smart-filter-unrenderable-after-move"
+    ],
+    "closes_candidates": [],
+    "reuses_tree_and_target": "smb-layout-composer-depth-1"
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "crate": "harness-view, native-host, harness",
+  "lane": "SMB-R60-A4-BOARD-1",
+  "status": null,
+  "phase": "build",
+  "worktree": "wt-studio-lanes/smb-pr-nudge-1",
+  "base": "1b840fd1a00a9a8eb2fd957480cb511fcc110790",
+  "commits": [],
+  "capabilities_done": [],
+  "tests": {},
+  "verdicts": [],
+  "blockers": [],
+  "lock_wait_s": 0,
+  "bg_pids": [],
+  "next": "builder: red first, one bundled run on C:, push when green",
+  "updated_at": "2026-12-15T04:58:32Z",
+  "host_integration": {
+    "schema_id": "hsk.studio_mt_host_integration@1",
+    "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
+    "spec_version": "v02.229",
+    "gui_host": "Existing native-host GUI frame and profile receipts. No new UI or Desktop integration.",
+    "gpu": "none",
+    "diagnostics": {
+      "internal_diagnostics": "Preserve typed refusals and existing bounded diagnostics, including host and model-visible receipts.",
+      "flight_recorder": "none",
+      "palmistry": "none"
+    },
+    "control_descriptors": "none",
+    "attribution": "Preserve existing actor attribution and catalog IDs. Retain one-step undo and redo.",
+    "jobs": "Retain existing admission, frame receipts and one-step mutations.",
+    "settings": "none",
+    "refactor_exposure": "high"
+  },
+  "notes": {
+    "dispatched_at": "2026-12-15T04:58:32Z",
+    "disk": "C",
+    "closes": [
+      "SMB-BOARD-1 r60a4_a_p1_board connector-reattaches-to-reused-node-id",
+      "SMB-BOARD-1 r60a4_a_p2_board board-edit-mutates-duplicate-copy",
+      "SMB-BOARD-1 r60a4_a_p3_board undo-name-not-catalog-id",
+      "SMB-FIX-LAYER-RECORD-PRUNE-1 r60a4_a_p2_prune instance-undo-leaves-orphan-records",
+      "SMB-GUI-MENU-1 r60a4_e_p1_guimenu profile-shrinks-silently"
+    ],
+    "closes_candidates": [],
+    "reuses_tree_and_target": "smb-pr-nudge-1"
+  }
+}
