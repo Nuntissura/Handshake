@@ -1,19 +1,73 @@
 {
   "crate": "kumihimo-ui",
   "lane": "SMB-FIX-DISABLED-RELEASE-1",
-  "status": null,
-  "phase": "build",
+  "status": "READY_FOR_VALIDATION",
+  "phase": "validation",
   "worktree": "wt-studio-lanes/smb-type-authored-token-1",
   "base": "d32d0574a827b9bc71eb38e0149b84b1ced36a7a",
-  "commits": [],
-  "capabilities_done": [],
-  "tests": {},
+  "commits": [
+    {
+      "sha": "e29bbc7f7ff6e4b1b8e239d177dd210747f72868",
+      "subject": "Cover Studio release after a control or its ancestor becomes disabled"
+    },
+    {
+      "sha": "1b840fd1a00a9a8eb2fd957480cb511fcc110790",
+      "subject": "Recheck effective availability on Studio pointer release"
+    }
+  ],
+  "capabilities_done": [
+    "Refuse pointer release on controls disabled directly or through an ancestor between press and release. Keep disabled hits and release ownership."
+  ],
+  "tests": {
+    "red_proof": {
+      "argv": "cargo nextest run --locked -p kumihimo-ui --test tree --no-fail-fast -E \"test(release_)\"",
+      "sha": "ccc8bd705fb442f056d5faf8a715b672355218f5",
+      "exit": 100,
+      "passed": 2,
+      "failed": 2,
+      "filtered": 7,
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-type-authored-token-1/smb-fix-disabled-release-1-ccc8bd705fb442f056d5faf8a715b672355218f5-focused.log"
+    },
+    "focused_green": {
+      "argv": "cargo nextest run --locked -p kumihimo-ui --test tree --no-fail-fast -E \"test(release_)\"",
+      "sha": "6435f255dac16a72a6f56342e6f13e1ae921e51b",
+      "exit": 0,
+      "passed": 4,
+      "failed": 0,
+      "filtered": 7,
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-type-authored-token-1/smb-fix-disabled-release-1-6435f255dac16a72a6f56342e6f13e1ae921e51b-focused.log"
+    },
+    "bundled": {
+      "argv": "tools/lane-check.sh --owner smb-type-authored-token-1 --disk d -- cargo nextest run -p kumihimo-ui",
+      "sha": "6435f255dac16a72a6f56342e6f13e1ae921e51b",
+      "exit": 0,
+      "passed": 45,
+      "failed": 0,
+      "skipped": 0,
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-type-authored-token-1/smb-fix-disabled-release-1-6435f255dac16a72a6f56342e6f13e1ae921e51b-bundled.log",
+      "result": "Step 0 and registry clean, clippy --tests on kumihimo-ui and direct dependents hsk-studio-native-host, hsk-studio-ui-text, hsk-studio-vulkan. No doc examples or catalog changes.",
+      "warnings": "Clippy exited zero. Warnings in other crates, including hsk-studio-type, native-host, observe and vulkan. No changed-file diagnostics."
+    },
+    "landing": {
+      "argv": [
+        "tools/lane-check.sh --owner smb-type-authored-token-1 --disk d --per-sha HEAD~1",
+        "cargo nextest run --locked -p kumihimo-ui --test tree -E \"test(release_refuses_) | test(release_activates_)\""
+      ],
+      "sha": "1b840fd1a00a9a8eb2fd957480cb511fcc110790",
+      "exit": 0,
+      "passed": 3,
+      "failed": 0,
+      "filtered": 8,
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-type-authored-token-1/smb-fix-disabled-release-1-1b840fd1a00a9a8eb2fd957480cb511fcc110790-landing.log",
+      "result": "PER_SHA_RESULT OK shas=1 range=e29bbc7f..1b840fd1. Step 0, registry, default closure including three direct dependents, native-host document and the three new tests passed."
+    }
+  },
   "verdicts": [],
   "blockers": [],
-  "lock_wait_s": 0,
+  "lock_wait_s": 1,
   "bg_pids": [],
-  "next": "builder: red first, one bundled run on D:, push when green",
-  "updated_at": "2026-12-15T04:23:58Z",
+  "next": "Independent validation of 26837449..1b840fd1.",
+  "updated_at": "2026-12-15T04:37:32Z",
   "host_integration": {
     "schema_id": "hsk.studio_mt_host_integration@1",
     "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
@@ -38,6 +92,46 @@
       "SMB-UI-TREE-1 follow-up: Refuse release after disable during a press"
     ],
     "closes_candidates": [],
-    "reuses_tree_and_target": "smb-type-authored-token-1"
+    "reuses_tree_and_target": "smb-type-authored-token-1",
+    "spec_basis": [
+      "v02.229 STU-SHL-101 \"The topmost widget under the pointer at PRESS-DOWN claims the gesture for its ENTIRE duration.\"",
+      "STU-SHL-019 \"Every node whose availability_state is not AVAILABLE MUST carry a machine-readable reason record\" (AC-REACH-05, B4). Preserve hit information used by native-host/src/gui/mod.rs:1043-1046.",
+      "Canonical codex/handpick 3da67c7a Kumihimo/product/kumihimo-ui/src/tree.rs:518 and tests/refusals_and_focus.rs:8-36. No change to public signatures or catalog commands."
+    ],
+    "v4_06": {
+      "failure_class": "Release after effective disable still activated the pressed author ID",
+      "regex": "pointer_up|hit_test",
+      "count": 11,
+      "sites": [
+        "src/hit.rs:7 not applicable, raw hit needed for disabled remedies",
+        "src/tree.rs:522 not applicable, hover only",
+        "src/tree.rs:527 not applicable, press already filters effective disability",
+        "src/tree.rs:541 fixed, release clears press",
+        "src/tree.rs:544 fixed, release filters effective disability",
+        "tests/tree.rs:51 not applicable, test name",
+        "tests/tree.rs:55 not applicable, raw hit coverage",
+        "tests/tree.rs:68 not applicable, enabled release",
+        "tests/tree.rs:70 not applicable, release outside",
+        "tests/tree.rs:89 not applicable, disabled hit is retained",
+        "tests/tree.rs:91 not applicable, regression assertion for release refusal and enabled control"
+      ]
+    },
+    "pre_bundle_review": {
+      "sha": "6435f255dac16a72a6f56342e6f13e1ae921e51b",
+      "code_check": "No blocker per lead",
+      "red_team": "No blocker per lead. Public manual mutation can form a cyclic parent chain that stalls effectively_disabled. Builder::add assigns parents from the stack of existing nodes, excluding such cycles on normal builds. No changes to tree construction."
+    },
+    "pre_rebase_commits": [
+      {
+        "sha": "ccc8bd705fb442f056d5faf8a715b672355218f5",
+        "subject": "Cover Studio release after a control or its ancestor becomes disabled"
+      },
+      {
+        "sha": "6435f255dac16a72a6f56342e6f13e1ae921e51b",
+        "subject": "Recheck effective availability on Studio pointer release"
+      }
+    ],
+    "landing_base": "26837449915846dce43f6ff19a29195614c6a830",
+    "rebase": "Origin moved only in hsk-studio-vulkan. git range-diff d32d0574..6435f255 26837449..1b840fd1 shows ccc8bd70 = e29bbc7f and 6435f255 = 1b840fd1. Fresh fetch verified codex/handshake-studio-assets tip and released guard."
   }
 }

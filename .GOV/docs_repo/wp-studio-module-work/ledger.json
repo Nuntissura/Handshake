@@ -2,7 +2,7 @@
  "schema": "hsk.studio_module_build_ledger@1",
  "wp_id": "WP-KERNEL-STUDIO",
  "assignment": "STUDIO-MODULE-BUILD",
- "updated_at": "2026-12-15T04:35:00Z",
+ "updated_at": "2026-12-15T04:37:51Z",
  "status_values": "CX-STATUS-001: READY_FOR_VALIDATION|PASS_Vn|FAIL_Vn|BLOCKED|NEEDS_NEW_APPROACH; null before first submission",
  "phase_values": "brief|build|validation|done",
  "writers": "lead edits lanes; builders/validator append to their lane only via lead or with lane_id-scoped edit",
@@ -20499,8 +20499,8 @@
   },
   {
    "lane_id": "SMB-FIX-DISABLED-RELEASE-1",
-   "status": null,
-   "phase": "build",
+   "status": "READY_FOR_VALIDATION",
+   "phase": "validation",
    "crate": "kumihimo-ui",
    "lane_file": "builders/lanes/hsk-studio-fix-disabled-release-1.json",
    "brief": "builders/briefs/lane-smb-fix-disabled-release-1.md",
@@ -20508,10 +20508,11 @@
    "base": "d32d0574a827b9bc71eb38e0149b84b1ced36a7a",
    "disk_planned": "D",
    "host_integration": "see lane file",
-   "updated_at": "2026-12-15T04:23:58Z",
+   "updated_at": "2026-12-15T04:37:51Z",
    "closes": [
     "SMB-UI-TREE-1 follow-up: Refuse release after disable during a press"
-   ]
+   ],
+   "claim": "26837449..1b840fd1"
   },
   {
    "lane_id": "SMB-FIX-PENDING-STAGING-1",
