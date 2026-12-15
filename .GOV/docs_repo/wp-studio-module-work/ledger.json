@@ -2,7 +2,7 @@
  "schema": "hsk.studio_module_build_ledger@1",
  "wp_id": "WP-KERNEL-STUDIO",
  "assignment": "STUDIO-MODULE-BUILD",
- "updated_at": "2026-12-15T07:58:49Z",
+ "updated_at": "2026-12-15T08:30:44Z",
  "status_values": "CX-STATUS-001: READY_FOR_VALIDATION|PASS_Vn|FAIL_Vn|BLOCKED|NEEDS_NEW_APPROACH; null before first submission",
  "phase_values": "brief|build|validation|done",
  "writers": "lead edits lanes; builders/validator append to their lane only via lead or with lane_id-scoped edit",
@@ -20468,8 +20468,8 @@
   },
   {
    "lane_id": "SMB-ID-STABILITY-REVISIONS-1",
-   "status": null,
-   "phase": "build",
+   "status": "READY_FOR_VALIDATION",
+   "phase": "validation",
    "crate": "hsk-studio-session (session.rs revision vector: addresses of layers that left the document); hsk-studio-chronicle only if the budget rule needs it",
    "lane_file": "builders/lanes/hsk-studio-id-stability-revisions-1.json",
    "brief": "builders/briefs/lane-smb-id-stability-revisions-1.md",
@@ -20477,11 +20477,12 @@
    "base": "5655345b",
    "disk_planned": "D",
    "host_integration": "see lane file",
-   "updated_at": "2026-11-14T08:35:55Z",
+   "updated_at": "2026-12-15T08:30:44Z",
    "closes": [
     "ledger direction.next_lane_candidates 2026-11-13T13:38:07Z SMB-LAYER-ID-STABILITY-1, finding (3) only: chronicle retired-address pruning (Budget.revisions); the rest stays open",
     "none read at prep (UNVERIFIED): grep the chronicle and session MT rows; read, no claim"
-   ]
+   ],
+   "claim": "c546a70f..2afd2d1e"
   },
   {
    "lane_id": "SMB-LAYER-RECORD-PRUNE-2",
@@ -23416,6 +23417,16 @@
     "added_at": "2026-12-15T07:18:23Z",
     "item": "STU-SHL-042..044: shortcut resolution ranks, shipped shortcut sets, Shortcut Conflict Report",
     "owner": "SMB-PALETTE-MODEL-1"
+   },
+   {
+    "added_at": "2026-12-15T08:30:44Z",
+    "item": "ABA residual (lead ruling 2026-11-14, item 6): a revision floor in chronicle revision_at for a never-seen placement, or never-reuse layer ids, so that a retired id reused while a caller still holds a stale step cannot reach the stale revisions again (STU-CON-024)",
+    "owner": "SMB-ID-STABILITY-REVISIONS-1"
+   },
+   {
+    "added_at": "2026-12-15T08:30:44Z",
+    "item": "chronicle lib.rs Property::Placement doc says 'a caller that deletes layers keeps their vector entries, as the session does': now true only until the caller retires them (chronicle is not an owned path in this lane)",
+    "owner": "SMB-ID-STABILITY-REVISIONS-1"
    }
   ],
   "pause_20261103": {

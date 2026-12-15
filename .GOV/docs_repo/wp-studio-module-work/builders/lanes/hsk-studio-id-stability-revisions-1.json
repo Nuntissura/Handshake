@@ -1,19 +1,45 @@
 {
   "crate": "hsk-studio-session (session.rs revision vector: addresses of layers that left the document); hsk-studio-chronicle only if the budget rule needs it",
   "lane": "SMB-ID-STABILITY-REVISIONS-1",
-  "status": null,
-  "phase": "build",
+  "status": "READY_FOR_VALIDATION",
+  "phase": "validation",
   "worktree": "wt-studio-lanes/smb-pr-edit-footprint-1",
-  "base": "5655345b",
-  "commits": [],
-  "capabilities_done": [],
-  "tests": {},
+  "base": "c546a70f9c0ec8544bae0e4ba68729aad00cf887",
+  "commits": [
+    {
+      "sha": "595414825dd10f75ef55e5b9dfd47f5cdf1f588d",
+      "what": "red tests: hsk-studio-session tests/revision_retirement.rs (6 tests) and hsk-studio-harness-core tests/run_revision_retirement.rs (2 tests); to compile: Session::retire_revisions stub, Session::revision_budget and set_revision_budget, Run::revision_entries and set_revision_budget"
+    },
+    {
+      "sha": "2afd2d1ed0cbb2a8c689159da80cd1c54908549e",
+      "what": "Retire absent Studio revision entries once no retained history can restore them"
+    }
+  ],
+  "capabilities_done": [
+    "Retain live and history-reachable node revisions. Defer retirement while a commit is pending or redo is held outside the stacks. After successful operations above half of the declared revision budget, retire entries for absent, unreachable nodes."
+  ],
+  "tests": {
+    "sha": "2afd2d1ed0cbb2a8c689159da80cd1c54908549e",
+    "argv": [
+      "tools/lane-check.sh --owner smb-pr-edit-footprint-1 --disk d -- cargo nextest run -p hsk-studio-session",
+      "cargo nextest run --locked -p hsk-studio-harness-core --features import --test run_revision_retirement --test run_and_entry_redo --test run_catalog_step --test action_record_replay -E 'not binary(action_record_replay) | test(replay_is_one_undo_step) | test(a_failing_step)'",
+      "cargo nextest run --locked -p hsk-studio-harness --features viewer --test viewer_design_history --test viewer_design_components --test viewer_design_variables -E 'test(one_undo_step_restores) | test(undo_back_across_compactions) | test(redo_after_the_undo) | test(a_state_refused_after_the_sync) | test(measured_probe) | test(three_hundred_syncs) | test(r1_) | test(detach_keeps_the_frame) | test(f6_a_stale_override) | test(a_native_state_whose_children) | test(a_sync_moves_an_explicit_mode) | test(a_sync_with_no_room) | test(r2_reopen_after_more_than_1024)'",
+      "tools/lane-check.sh --owner smb-pr-edit-footprint-1 --disk d --per-sha HEAD~1"
+    ],
+    "exit": 0,
+    "passed": 222,
+    "failed": 0,
+    "skipped": 37,
+    "log": "smb-id-stability-revisions-1/smb-id-stability-revisions-1/bundle-smb-id-stability-revisions-1-2afd2d1ed0cbb2a8c689159da80cd1c54908549e.log",
+    "composition": "Session 194, core with import 13, viewer design 15. Two ignored session timing measurements. Four unselected core and 31 unselected viewer tests. No new menu commands.",
+    "clippy": "Step 0, registry, Session and default harness, harness-core, harness-view, kernel-bindings dependent checks succeeded. Existing warnings in observe, harness/containers and type, outside changed lines."
+  },
   "verdicts": [],
   "blockers": [],
-  "lock_wait_s": 0,
+  "lock_wait_s": 2930,
   "bg_pids": [],
-  "next": "builder: red first, one bundled run on D:, push when green",
-  "updated_at": "2026-11-14T08:35:55Z",
+  "next": "Independent Studio validation at the next frozen round. No host or Desktop claim.",
+  "updated_at": "2026-12-15T08:30:22Z",
   "host_integration": {
     "schema_id": "hsk.studio_mt_host_integration@1",
     "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
@@ -40,6 +66,143 @@
     "closes_candidates": [
       "none read at prep (UNVERIFIED): grep the chronicle and session MT rows; read, no claim"
     ],
-    "reuses_tree_and_target": "smb-pr-edit-footprint-1"
+    "reuses_tree_and_target": "smb-pr-edit-footprint-1",
+    "spec_basis": [
+      "STU-CON-024 (read 2026-11-14, spec module 14 line 22715): the caller supplies the current revision vector; a change followed by a restoration of the same value still increments its revision and conflicts with an older read (ABA check)",
+      "STU-CON-025 (line 22721-22723): an inverse's reads bind each changed property to its post-edit value and incremented revision; reversing a property advances its revision again",
+      "STU-CON-026 (line 22725): caller-declared budgets are checked before allocation; a budget failure leaves the snapshot and the caller's vector unchanged"
+    ],
+    "facts_checked_at_5655345b": [
+      "chronicle lib.rs:951 prepare refuses BudgetExceeded when revisions.len() > b.revisions (default 8192, :378): confirmed by reading, not run",
+      "session.rs publish (:2271-2303) only pushes entries; rebuilt only at open (:792) and resync (:2642): confirmed by reading",
+      "the test named in publish's doc (layer_structure_edits_commit_undo_and_keep_revisions, tests/structure.rs) does not exist in hsk-studio-session; the only tests/structure.rs is hsk-studio-chronicle's: the doc citation is stale",
+      "chronicle finish (:1225-1234): an inverse reads every changed address at its post-edit revision, so the undo of a delete reads the deleted layer's placement at its tombstone revision; revision_at (:1105-1118) reads a placement the vector and the document do not hold as 0, so a dropped tombstone makes that undo refuse revision_conflict",
+      "session PendingCommit.slots hold vector indices (Slot::Existing(usize, u64), :484-487, published later at :2390): a retirement must not shift indices while a commit is pending",
+      "harness-core Run keeps undo_stack and redo_stack as unbounded Vecs (harness.rs:445-447; no cap found by grep); redo_stack is cleared by each new command"
+    ],
+    "lead_ruling_20261114": "shape A approved: Session::retire_revisions(&mut self, reachable: &BTreeSet<String>) -> usize drops only entries whose node is absent from the live document and not reachable, nothing while a commit is pending, no revision and no receipt; shape B rejected; the Run call site is in this lane (harness-core harness.rs approved, small hunk): node ids named by the inverses of both stacks, retire past a high-water mark derived from the budget; red tests: the five session tests plus a harness-core test of the user-visible claim and the redo guard; r2 and the DS tests stay green and unedited and run in focused; the retire count is the return value, no new observe event; the ABA residual is not fixed here (next-lane candidate); the stale citation in publish's doc is corrected",
+    "beyond_brief_paths": [
+      {
+        "path": "crates/hsk-studio-harness-core/src/harness.rs",
+        "why": "the Run call site of Session::retire_revisions (retire_unreachable_revisions, called from push; a redo_aside flag set by keeping_redo_without_new_step and catalog_step) and two small accessors the tests use (Run::revision_entries, Run::set_revision_budget)",
+        "approved_at": "2026-11-14",
+        "ruling": "lead ruling 2026-11-14, item 2: the Run call site is in this lane, an approved hunk in harness-core harness.rs"
+      },
+      {
+        "path": "crates/hsk-studio-harness-core/tests/run_revision_retirement.rs",
+        "why": "new test file: the harness-core level red tests the lead asked for (ruling item 3)",
+        "approved_at": "2026-11-14",
+        "ruling": "lead ruling 2026-11-14, item 3"
+      }
+    ],
+    "api_added": [
+      "hsk-studio-session: Session::retire_revisions, Session::revision_budget, Session::set_revision_budget (additive)",
+      "hsk-studio-harness-core: Run::revision_entries, Run::set_revision_budget (additive)"
+    ],
+    "small_test_budget": "Run opens its sessions with the default budgets and had no knob; the harness-core tests set a budget of 96 entries through Run::set_revision_budget (Session::set_revision_budget), because 8192-entry cycles through Run cost a full scan of the vector per read in a debug build and would not fit the 120 s per-test cap",
+    "finding_run_refreshes_inverse_revisions": "harness-core Run::submit_inverse (harness.rs about :2735-2750) rewrites every read of an inverse to the session's current vector revision (0 when the vector has no entry) before submitting it, as chronicle's own tests/structure.rs Doc::undo does; so through Run a dropped entry would not make an undo refuse (the expected values still guard it). The session contract (an inverse submitted as chronicle wrote it) is what tests/revision_retirement.rs tests 2 and 3 pin.",
+    "next_lane_candidates": [
+      "ABA residual (lead ruling 2026-11-14, item 6): a revision floor in chronicle revision_at for a never-seen placement, or never-reuse layer ids, so that a retired id reused while a caller still holds a stale step cannot reach the stale revisions again (STU-CON-024)",
+      "chronicle lib.rs Property::Placement doc says 'a caller that deletes layers keeps their vector entries, as the session does': now true only until the caller retires them (chronicle is not an owned path in this lane)"
+    ],
+    "red": {
+      "sha": "caaf792e00b82a7f57caba38341eb5a76da8d2d4",
+      "log": "red-smb-id-stability-revisions-1-caaf792e.log",
+      "failed": 8,
+      "session": 6,
+      "harness_core": 2,
+      "observed": "Session fresh-id rename budget_exceeded, Run cycle 14 rename budget_exceeded, retained and cleared history counts wrong."
+    },
+    "focused": {
+      "sha": "a25a5a67f25e1b44d544ac383a65abfd8ba0706e",
+      "log": "smb-id-stability-revisions-1/focused-smb-id-stability-revisions-1-a25a5a67f25e1b44d544ac383a65abfd8ba0706e.log",
+      "script": "smb-id-stability-revisions-1/focused.sh",
+      "proof": "35 session (1 ignored timing), 13 harness-core with import (4 filtered), 15 viewer design guards (31 filtered). All eight former failures passed, including the 400-cycle Run test. r2 and both measured probes ran.",
+      "pre_rebase": {
+        "sha": "a25a5a67f25e1b44d544ac383a65abfd8ba0706e",
+        "argv": [
+          "cargo nextest run --locked -p hsk-studio-session --test revision_retirement --test session_contract",
+          "cargo nextest run --locked -p hsk-studio-harness-core --features import --test run_revision_retirement --test run_and_entry_redo --test run_catalog_step --test action_record_replay -E 'not binary(action_record_replay) | test(replay_is_one_undo_step) | test(a_failing_step)'",
+          "cargo nextest run --locked -p hsk-studio-harness --features viewer --test viewer_design_history --test viewer_design_components --test viewer_design_variables -E 'test(one_undo_step_restores) | test(undo_back_across_compactions) | test(redo_after_the_undo) | test(a_state_refused_after_the_sync) | test(measured_probe) | test(three_hundred_syncs) | test(r1_) | test(detach_keeps_the_frame) | test(f6_a_stale_override) | test(a_native_state_whose_children) | test(a_sync_moves_an_explicit_mode) | test(a_sync_with_no_room) | test(r2_reopen_after_more_than_1024)'"
+        ],
+        "exit": 0,
+        "passed": 63,
+        "failed": 0,
+        "skipped": 36,
+        "log": "smb-id-stability-revisions-1/smb-id-stability-revisions-1/focused-smb-id-stability-revisions-1-a25a5a67f25e1b44d544ac383a65abfd8ba0706e.log"
+      }
+    },
+    "menu": "No command added or renamed. No MT claim: read MT-30050 placement and MT-35581 retained history as context.",
+    "v4_06": {
+      "failure_class": "Deleted node revisions remain after history releases them",
+      "regex": "self.revisions\\.(push|retain)|self.revisions =|chronicle::seed_revisions|take\\(&mut self.redo_stack\\)|retire_unreachable_revisions\\(",
+      "sites": {
+        "session.rs": {
+          "792": "n/a open seeds live ids",
+          "1748": "n/a container slot calculation",
+          "2279": "n/a new slot must survive publication",
+          "2296": "n/a structural seed",
+          "2299": "n/a created-node properties",
+          "2641": "n/a resync reseed",
+          "3520": "fixed, retire absent unreachable addresses only without pending commits"
+        },
+        "harness.rs": {
+          "571": "fixed, successful operation boundary",
+          "576": "fixed, over half budget retain both stacks including groups and container/layout inverses",
+          "905": "fixed, replay redo held until restoration or discard",
+          "1405": "fixed, preserve compound-command redo",
+          "1412": "fixed, cleanup after compound success",
+          "1691": "fixed, preserve catalog redo through rollback"
+        }
+      }
+    },
+    "remaining": "No change to mint sites, Chronicle budget, identity reuse ABA residual, no-op sync, DS records or intended history retention. Live and retained history alone can still exceed the budget.",
+    "pre_rebase": {
+      "base": "5655345b",
+      "commits": [
+        "caaf792e",
+        "a25a5a67f25e1b44d544ac383a65abfd8ba0706e"
+      ]
+    },
+    "first_bundle": {
+      "sha": "c6ae368955d4068d38504f117b40b868c2585f74",
+      "exit": 101,
+      "log": "smb-id-stability-revisions-1/smb-id-stability-revisions-1/bundle-smb-id-stability-revisions-1-c6ae368955d4068d38504f117b40b868c2585f74.log",
+      "failure": "Clippy denied arithmetic_side_effects at session.rs:3524 before tests.",
+      "fix": "Use saturating_sub on retained vector length. No lint suppression. Original red and rebased production commit preserved in before-retain-count-c6ae3689.bundle."
+    },
+    "review": "Lead cleared both independent reviews again for the one-line saturating subtraction before the bundled run.",
+    "landing": {
+      "result": "PER_SHA_RESULT OK shas=1 range=59541482..2afd2d1e",
+      "units": [
+        "PER_SHA 2afd2d1e changed=[hsk-studio-harness-core hsk-studio-session] dependents=[hsk-studio-harness hsk-studio-harness-view hsk-studio-kernel-bindings]",
+        "PER_SHA 2afd2d1e default ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness-core+import-tiff ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-kernel-bindings+test-faults ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-kernel-bindings+ckc-test-double ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness-view+viewer ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness-view+audio-batch+desktop ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+import-psd ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+import-psd+import-raw ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+import-tiff ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+import-raw+import-tiff ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+import-pdf ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+import-raster ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+viewer ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+desktop+viewer ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+media ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+media-native ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+audio-device ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+audio-batch ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+layout-ui ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+studio-aac ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+os-encode ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+audio-plugin ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+audio-batch+audio-device ok",
+        "PER_SHA 2afd2d1e features:hsk-studio-harness+import-affinity ok"
+      ],
+      "origin": "codex/handshake-studio-assets",
+      "tree": "32ff06524db3370bebfae5ebb8970dc231d2fbb3"
+    }
   }
 }
