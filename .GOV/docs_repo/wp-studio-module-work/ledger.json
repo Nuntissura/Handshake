@@ -2,7 +2,7 @@
  "schema": "hsk.studio_module_build_ledger@1",
  "wp_id": "WP-KERNEL-STUDIO",
  "assignment": "STUDIO-MODULE-BUILD",
- "updated_at": "2026-12-15T08:59:56Z",
+ "updated_at": "2026-12-15T09:39:04Z",
  "status_values": "CX-STATUS-001: READY_FOR_VALIDATION|PASS_Vn|FAIL_Vn|BLOCKED|NEEDS_NEW_APPROACH; null before first submission",
  "phase_values": "brief|build|validation|done",
  "writers": "lead edits lanes; builders/validator append to their lane only via lead or with lane_id-scoped edit",
@@ -20579,8 +20579,8 @@
   },
   {
    "lane_id": "SMB-R60-A4-BOARD-1",
-   "status": null,
-   "phase": "build",
+   "status": "READY_FOR_VALIDATION",
+   "phase": "validation",
    "crate": "harness-view, native-host, harness",
    "lane_file": "builders/lanes/hsk-studio-r60-a4-board-1.json",
    "brief": "builders/briefs/lane-smb-r60-a4-board-1.md",
@@ -20588,14 +20588,15 @@
    "base": "1b840fd1a00a9a8eb2fd957480cb511fcc110790",
    "disk_planned": "C",
    "host_integration": "see lane file",
-   "updated_at": "2026-12-15T04:58:32Z",
+   "updated_at": "2026-12-15T09:39:04Z",
    "closes": [
     "SMB-BOARD-1 r60a4_a_p1_board connector-reattaches-to-reused-node-id",
     "SMB-BOARD-1 r60a4_a_p2_board board-edit-mutates-duplicate-copy",
     "SMB-BOARD-1 r60a4_a_p3_board undo-name-not-catalog-id",
     "SMB-FIX-LAYER-RECORD-PRUNE-1 r60a4_a_p2_prune instance-undo-leaves-orphan-records",
     "SMB-GUI-MENU-1 r60a4_e_p1_guimenu profile-shrinks-silently"
-   ]
+   ],
+   "claim": "08c3921a..7cbf69ce"
   },
   {
    "lane_id": "SMB-R60-A4-EFFECTS-1",
