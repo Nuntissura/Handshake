@@ -4,13 +4,11 @@ mod surreal_test_store_support;
 
 use chrono::{DateTime, Utc};
 use handshake_core::capabilities::CapabilityRegistry;
-use handshake_core::storage::knowledge::{KnowledgeStore, NewKnowledgeRichDocument};
-use handshake_core::storage::surreal::{SurrealDatabase, SurrealStorage};
-use handshake_core::storage::surreal::local_accounts::{password_verifier, LocalSessionContext};
+use handshake_core::storage::surreal::SurrealStorage;
+use handshake_core::storage::surreal::local_accounts::LocalSessionContext;
 use handshake_core::storage::surreal::resource_authority::{
     AuthorizationRequest, ResourceAction, ResourceKind,
 };
-use handshake_core::storage::NewWorkspace;
 use handshake_core::swarm_orchestration::model_lane::{
     ModelLaneAuthority, ModelLaneAuthorityTestCorruption, ModelLaneDiagnosticTier,
     ModelLaneDiagnosticTierState, ModelLaneMessageKind, ModelLaneNavigationScalar, ModelLaneRecoveryEventRecord,
@@ -25,7 +23,8 @@ use handshake_core::swarm_orchestration::resource_scope::{
     WorkspaceScopeRef, ExactResourceScopeAttribution, ResourceAccessLifecycleRegistry,
 };
 use handshake_core::test_harness::crdt_workspace::{
-    build_surreal_admissible_crdt_posture_authenticated, AuthenticatedModelLaneTestOperation,
+    build_surreal_admissible_crdt_posture_authenticated, AuthenticatedModelLaneFixture,
+    AuthenticatedModelLaneTestOperation,
     SurrealAdmissibleCrdtPosture,
 };
 use serde_json::json;
@@ -44,83 +43,25 @@ struct Harness {
 }
 
 impl Harness {
+    /// MT-172 batch-13, CX-VERIFY-004: authority (real Owner session, real workspace and
+    /// document producers, module schemas, active lifecycle) comes from the canonical shared
+    /// fixture `test_harness::crdt_workspace::AuthenticatedModelLaneFixture`. The principal is
+    /// additionally delegated the navigation and recovery capabilities these cases exercise.
     async fn create(label: &str) -> Self {
         let isolated = IsolatedSurrealTestStore::create()
             .await
             .expect("allocate recovery scope");
         let storage = isolated.storage().clone();
-        let password = format!("recovery-password-{}", uuid::Uuid::now_v7());
-        let verifier_password = password.clone();
-        let verifier = tokio::task::spawn_blocking(move || password_verifier(&verifier_password))
-            .await.expect("password worker").expect("production password verifier");
-        let registry = std::sync::Arc::new(CapabilityRegistry::new());
-        let capabilities = registry.profile_by_id("Operator")
-            .expect("production Operator profile").allowed.clone();
-        let account_name = format!("recovery-{label}");
-        let identity = storage.setup_local_owner(&account_name, verifier, capabilities)
-            .await.expect("normal first Owner setup");
-        // Current setup contract (api/authority.rs setup_owner): first-Owner setup is
-        // setup_local_owner followed by the canonical reconciliation service principal; without
-        // it the seeded setup stays incomplete ("seeded owner setup must be incomplete before
-        // recovery", api/authority.rs tests).
-        storage.provision_reconciliation_principal(&[], None)
-            .await.expect("complete first Owner setup with the reconciliation service principal");
-        let credential = storage.login_local_owner(&account_name, password)
-            .await.expect("normal Owner password login");
-        assert_eq!(credential.account_id, identity.account_id);
-        assert_eq!(credential.principal_id, identity.principal_id);
-        assert_eq!(credential.access_space_id, identity.access_space_id);
-        let channel_hash = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(
-            uuid::Uuid::now_v7().as_bytes(),
-        ));
-        let session = storage.exchange_session_credential(
-            &credential.account_id, &credential.principal_id, &credential.access_space_id,
-            &credential.token, &channel_hash, std::time::Duration::from_secs(3600),
-        ).await.expect("consume genuine login credential");
-        let context = storage.authenticate_local_session(&session.token, &channel_hash)
-            .await.expect("authenticate issued session");
-        assert_eq!(context.session_id, session.session_id);
-        let workspace = AuthenticatedModelLaneTestOperation::create_workspace(
-            &storage, &session.token, &channel_hash,
-            NewWorkspace { name: format!("recovery-{label}") },
-        )
-            .await.expect("canonical workspace and creator grant");
-        // IsolatedSurrealTestStore::create bootstraps only the base schema; ModelLane records
-        // need the production module schemas, composed after the workspace exists so its
-        // registry rows are seeded (as model_lane_launch_surreal_tests.rs
-        // authenticated_launch_harness).
-        handshake_core::storage::surreal::bootstrap_production_schemas(&storage)
-            .await.expect("compose the production module schemas");
-        let scope = exact_scope(&context, &workspace.id);
-        let lifecycle = storage.resource_access_lifecycle();
-        let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope)
-            .expect("canonical five-field scope");
-        lifecycle.register_active(exact.clone()).expect("activate authenticated workspace");
-        let store = ModelLaneStore::new_scoped_with_lifecycle(
-            storage.clone(), scope.clone(), lifecycle.clone(),
-        );
-        let workspace_create = AuthenticatedModelLaneTestOperation::authorize(
-            storage.clone(), AuthorizationRequest {
-                session_token: session.token.clone(), channel_binding_hash: Some(channel_hash.clone()),
-                capability_id: "fs.write".into(), resource_kind: ResourceKind::Workspace,
-                external_resource_id: workspace.id.clone(), action: ResourceAction::Create,
-            }, exact,
-        ).await.expect("authorize original workspace Create");
-        let document = workspace_create.run_with_configured_registry(registry.clone(), async {
-            Ok(SurrealDatabase::new(storage.clone()).create_knowledge_rich_document(
-                NewKnowledgeRichDocument {
-                    workspace_id: workspace.id.clone(), document_id: None,
-                    title: format!("Recovery {label}"),
-                    schema_version: handshake_core::knowledge_document::block_tree::DOCUMENT_SCHEMA_VERSION.to_string(),
-                    content_json: json!({"type": "doc", "content": []}),
-                    crdt_document_id: None, crdt_snapshot_id: None, promotion_receipt_event_id: None,
-                    project_ref: None, folder_ref: None, authority_label: Some("promoted".into()),
-                    owner_actor_kind: Some(context.actor_kind.clone()), owner_actor_id: Some(context.actor_id.clone()),
-                },
-            ).await.expect("canonical rich document and creator grant"))
-        }).await.expect("create document under original authority");
-        Self { isolated, storage, scope, lifecycle, session_token: session.token,
-            channel_hash, document_id: document.rich_document_id, capabilities: registry, store }
+        let fixture = AuthenticatedModelLaneFixture::create(
+            &storage, &format!("recovery-{label}"),
+            &["model_lane.navigation.read", "model_lane.recovery.execute"],
+        ).await.expect("canonical authenticated ModelLane fixture");
+        let document_id = fixture.create_document(&format!("Recovery {label}"))
+            .await.expect("canonical rich document and creator grant");
+        Self { isolated, storage, scope: fixture.identity.scope.clone(), lifecycle: fixture.lifecycle.clone(),
+            session_token: fixture.identity.session_token.clone(),
+            channel_hash: fixture.identity.channel_binding_hash.clone(), document_id,
+            capabilities: fixture.capabilities.clone(), store: fixture.store() }
     }
 
     async fn operation(&self, capability: &str, kind: ResourceKind, external: &str,

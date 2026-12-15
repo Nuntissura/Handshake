@@ -10,21 +10,40 @@ use handshake_core::swarm_orchestration::model_lane::{
 };
 use handshake_core::swarm_orchestration::resource_scope::{
     AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
-    OwnerAccountId, ResourceScope, WorkspaceScopeRef,
+    OwnerAccountId, ResourceAccessLifecycleRegistry, ResourceScope, WorkspaceScopeRef,
 };
 use handshake_core::test_harness::crdt_workspace::{
-    build_surreal_admissible_crdt_posture, build_surreal_admissible_crdt_posture_with_model,
+    build_surreal_admissible_crdt_posture_authenticated,
+    build_surreal_admissible_crdt_posture_with_model, AuthenticatedModelLaneFixture,
+    AuthenticatedModelLaneTestOperation,
     SurrealAdmissibleCrdtPosture,
 };
 use serde_json::json;
 use surreal_test_store_support::IsolatedSurrealTestStore;
 
+/// Authenticated diagnostics harness (MT-172 batch-13, CX-VERIFY-004). Current contract:
+/// `ModelLaneStore::record_run` / `record_lane` / `record_message` require the original
+/// authenticated Workspace Create record-user operation (swarm_orchestration/model_lane.rs
+/// record_run: "ModelLane source creation requires its original authenticated Create operation"),
+/// CRDT producers run under the authenticated RichDocument Update operation, and a store built
+/// with the legacy `new_scoped` constructor stays fail-closed on lifecycle. Authority and the
+/// rich document come from the canonical shared fixture
+/// `test_harness::crdt_workspace::AuthenticatedModelLaneFixture` (real Owner session, real
+/// workspace and document producers, module schemas, active lifecycle). Writes run under
+/// Create, reads under Read; the posture comes from
+/// `build_surreal_admissible_crdt_posture_authenticated`.
 struct Harness {
     isolated: IsolatedSurrealTestStore,
     storage: SurrealStorage,
     exact: ExactResourceScopeAttribution,
     store: ModelLaneStore,
     posture: SurrealAdmissibleCrdtPosture,
+    lifecycle: ResourceAccessLifecycleRegistry,
+    create: AuthenticatedModelLaneTestOperation,
+    read: AuthenticatedModelLaneTestOperation,
+    document_update: AuthenticatedModelLaneTestOperation,
+    document_id: String,
+    fixture: AuthenticatedModelLaneFixture,
 }
 
 impl Harness {
@@ -33,17 +52,34 @@ impl Harness {
             .await
             .expect("allocate diagnostics database");
         let storage = isolated.storage().clone();
-        let exact = exact_scope(label);
-        let store = ModelLaneStore::new_scoped(storage.clone(), resource_scope(&exact));
-        let posture = build_surreal_admissible_crdt_posture(
+        let fixture = AuthenticatedModelLaneFixture::create(&storage, &format!("diagnostics-{label}"), &[])
+            .await
+            .expect("canonical authenticated ModelLane fixture");
+        let document_id = fixture
+            .create_document(&format!("Diagnostics {label}"))
+            .await
+            .expect("canonical rich document and creator grant");
+        let exact = fixture.identity.exact.clone();
+        let store = fixture.store();
+        let create = fixture.workspace_create().await.expect("authorize canonical workspace Create");
+        let read = fixture.workspace_read().await.expect("authorize canonical workspace Read");
+        let document_update = fixture
+            .document_update(&document_id)
+            .await
+            .expect("authorize canonical document Update");
+        let posture = build_surreal_admissible_crdt_posture_authenticated(
             &store,
             exact.workspace_id.as_str(),
             &format!("diagnostics-{label}"),
+            "model://local/mt018",
+            &document_id,
+            &create,
+            &document_update,
         )
         .await
         .expect("seed canonical diagnostics run and lane");
-        store
-            .record_message(posture.message.clone())
+        create
+            .run(store.record_message(posture.message.clone()))
             .await
             .expect("record canonical diagnostics message");
         Self {
@@ -52,11 +88,30 @@ impl Harness {
             exact,
             store,
             posture,
+            lifecycle: fixture.lifecycle.clone(),
+            create,
+            read,
+            document_update,
+            document_id,
+            fixture,
         }
+    }
+
+    /// A store for this harness's exact scope on the same active lifecycle registry.
+    fn scoped_store(&self) -> ModelLaneStore {
+        ModelLaneStore::new_scoped_with_lifecycle(
+            self.storage.clone(),
+            resource_scope(&self.exact),
+            self.lifecycle.clone(),
+        )
     }
 
     async fn close(self) {
         drop(self.store);
+        drop(self.create);
+        drop(self.read);
+        drop(self.document_update);
+        drop(self.fixture);
         drop(self.storage);
         self.isolated
             .shutdown_and_cleanup()
@@ -150,16 +205,16 @@ async fn assert_original_lane_anchor(
 async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts() {
     let harness = Harness::create("hbr").await;
     harness
-        .store
-        .record_diagnostic_tier_status(tier_status(
+        .create
+        .run(harness.store.record_diagnostic_tier_status(tier_status(
             &harness.posture,
             ModelLaneDiagnosticTier::FlightRecorder,
-        ))
+        )))
         .await
         .expect("record FlightRecorder tier");
     let flight_only = harness
-        .store
-        .diagnostics_projection(&harness.posture.run_id)
+        .read
+        .run(harness.store.diagnostics_projection(&harness.posture.run_id))
         .await
         .expect_err("FlightRecorder-only posture must fail HBR-INT-009");
     assert!(
@@ -172,22 +227,22 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
         ModelLaneDiagnosticTier::Palmistry,
     ] {
         harness
-            .store
-            .record_diagnostic_tier_status(tier_status(&harness.posture, tier))
+            .create
+            .run(harness.store.record_diagnostic_tier_status(tier_status(&harness.posture, tier)))
             .await
             .expect("complete HBR tier posture");
     }
     let projection = harness
-        .store
-        .diagnostics_projection(&harness.posture.run_id)
+        .read
+        .run(harness.store.diagnostics_projection(&harness.posture.run_id))
         .await
         .expect("project canonical diagnostics");
     assert_eq!(projection.run.run_id, harness.posture.run_id);
     assert_eq!(projection.diagnostic_tiers.len(), 3);
     assert_eq!(
         harness
-            .store
-            .latest_diagnostics_projection()
+            .read
+            .run(harness.store.latest_diagnostics_projection())
             .await
             .expect("resolve latest diagnostics inside owner scope"),
         projection
@@ -198,17 +253,17 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
         .all(|tier| tier.evidence_ref.starts_with("eventledger://")));
     let model_id = handshake_core::model_runtime::ModelId::new_v7();
     let catalog = anchor_catalog(model_id.clone(), [0x5a; 32], true);
-    let bound = ModelLaneStore::new_scoped(harness.storage.clone(), resource_scope(&harness.exact))
-        .with_model_catalog(catalog.clone());
-    let legacy = bound
-        .replay_run(&harness.posture.run_id)
+    let bound = harness.scoped_store().with_model_catalog(catalog.clone());
+    let legacy = harness
+        .read
+        .run(bound.replay_run(&harness.posture.run_id))
         .await
         .unwrap()
         .lanes
         .into_iter()
         .find(|lane| lane.lane_id == harness.posture.lane_id)
         .unwrap();
-    bound.record_lane(legacy.inner).await.unwrap();
+    harness.create.run(bound.record_lane(legacy.inner)).await.unwrap();
     assert_original_lane_anchor(
         &harness.storage,
         &harness.exact,
@@ -216,8 +271,9 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
         None,
     )
     .await;
-    let missing = bound
-        .diagnostics_projection_with_model_catalog(&harness.posture.run_id, Some(&catalog))
+    let missing = harness
+        .read
+        .run(bound.diagnostics_projection_with_model_catalog(&harness.posture.run_id, Some(&catalog)))
         .await
         .unwrap();
     let legacy_lane = missing
@@ -236,25 +292,33 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
         .unwrap()
         .contains("persisted artifact"));
 
-    let unknown = build_surreal_admissible_crdt_posture(
+    let unknown = build_surreal_admissible_crdt_posture_authenticated(
         &bound,
         harness.exact.workspace_id.as_str(),
         "diagnostics-unknown-registered-origin",
+        "model://local/mt018",
+        &harness.document_id,
+        &harness.create,
+        &harness.document_update,
     )
     .await
     .unwrap();
     assert_original_lane_anchor(&harness.storage, &harness.exact, &unknown.lane_id, None).await;
 
-    let registered = build_surreal_admissible_crdt_posture_with_model(
+    let registered = build_surreal_admissible_crdt_posture_authenticated(
         &bound,
         harness.exact.workspace_id.as_str(),
         "diagnostics-original-anchor",
         &model_id.to_string(),
+        &harness.document_id,
+        &harness.create,
+        &harness.document_update,
     )
     .await
     .unwrap();
-    bound
-        .record_message(registered.message.clone())
+    harness
+        .create
+        .run(bound.record_message(registered.message.clone()))
         .await
         .unwrap();
     for tier in [
@@ -262,8 +326,9 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
         ModelLaneDiagnosticTier::InternalDiagnostics,
         ModelLaneDiagnosticTier::Palmistry,
     ] {
-        bound
-            .record_diagnostic_tier_status(tier_status(&registered, tier))
+        harness
+            .create
+            .run(bound.record_diagnostic_tier_status(tier_status(&registered, tier)))
             .await
             .unwrap();
     }
@@ -274,20 +339,21 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
         Some(&"5a".repeat(32)),
     )
     .await;
-    let replay = bound.replay_run(&registered.run_id).await.unwrap();
+    let replay = harness.read.run(bound.replay_run(&registered.run_id)).await.unwrap();
     let lane = replay
         .lanes
         .into_iter()
         .find(|lane| lane.lane_id == registered.lane_id)
         .unwrap();
-    let retried = bound.record_lane(lane.inner.clone()).await.unwrap();
+    let retried = harness.create.run(bound.record_lane(lane.inner.clone())).await.unwrap();
     assert_eq!(retried.event_ledger_event_id, lane.event_ledger_event_id);
     let different_id = handshake_core::model_runtime::ModelId::new_v7();
     assert_ne!(different_id.to_string(), model_id.to_string());
     let reminted_catalog = anchor_catalog(different_id, [0x5a; 32], true);
     for current in [&catalog, &reminted_catalog] {
-        let projected = bound
-            .diagnostics_projection_with_model_catalog(&registered.run_id, Some(current))
+        let projected = harness
+            .read
+            .run(bound.diagnostics_projection_with_model_catalog(&registered.run_id, Some(current)))
             .await
             .unwrap();
         let projected_lane = projected
@@ -310,8 +376,9 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
         handshake_core::model_runtime::ModelRegistry::default(),
     ));
     for current in [Some(unloaded.as_ref()), Some(deleted.as_ref()), None] {
-        let projected = bound
-            .diagnostics_projection_with_model_catalog(&registered.run_id, current)
+        let projected = harness
+            .read
+            .run(bound.diagnostics_projection_with_model_catalog(&registered.run_id, current))
             .await
             .unwrap();
         let projected_lane = projected
@@ -329,25 +396,26 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
             Some("5a".repeat(32).as_str())
         );
     }
-    let drifted =
-        ModelLaneStore::new_scoped(harness.storage.clone(), resource_scope(&harness.exact))
-            .with_model_catalog(anchor_catalog(model_id, [0x6b; 32], true));
+    let drifted = harness
+        .scoped_store()
+        .with_model_catalog(anchor_catalog(model_id, [0x6b; 32], true));
     assert!(matches!(
-        drifted.record_lane(lane.inner.clone()).await,
+        harness.create.run(drifted.record_lane(lane.inner.clone())).await,
         Err(ModelLaneError::IdempotencyConflict(_))
     ));
     let mut changed_model = lane.inner.clone();
     changed_model.model_id = Some(handshake_core::model_runtime::ModelId::new_v7().to_string());
     assert!(matches!(
-        bound.record_lane(changed_model).await,
+        harness.create.run(bound.record_lane(changed_model)).await,
         Err(ModelLaneError::IdempotencyConflict(_))
     ));
-    bound
-        .record_lane_terminal_status(
+    harness
+        .create
+        .run(bound.record_lane_terminal_status(
             &registered.lane_id,
             handshake_core::swarm_orchestration::model_lane::ModelLaneStatus::Failed,
             "anchor-restart-proof",
-        )
+        ))
         .await
         .unwrap();
     assert_original_lane_anchor(
@@ -360,10 +428,10 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
     let mut restart = lane.inner;
     restart.restart_generation += 1;
     assert!(matches!(
-        drifted.record_lane(restart.clone()).await,
+        harness.create.run(drifted.record_lane(restart.clone())).await,
         Err(ModelLaneError::IdempotencyConflict(_))
     ));
-    bound.record_lane(restart).await.unwrap();
+    harness.create.run(bound.record_lane(restart)).await.unwrap();
     assert_original_lane_anchor(
         &harness.storage,
         &harness.exact,
@@ -387,8 +455,9 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
         assert!(label.contains("unchanged-provider-id"));
         assert!(reason.is_none());
     }
-    let original_lane = bound
-        .replay_run(&registered.run_id)
+    let original_lane = harness
+        .read
+        .run(bound.replay_run(&registered.run_id))
         .await
         .unwrap()
         .lanes
@@ -403,12 +472,23 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
         store,
         exact,
         posture,
+        lifecycle,
+        create,
+        read,
+        document_update,
+        document_id: _,
+        fixture,
     } = harness;
+    let identity = fixture.identity.clone();
     let original_scope_path = isolated.scope_path().to_owned();
     let original_marker_path = isolated.owner_marker_path_for_proof().to_owned();
     let original_marker = std::fs::read(&original_marker_path).unwrap();
     let original_config = storage.config().clone();
     drop(store);
+    drop(create);
+    drop(read);
+    drop(document_update);
+    drop(fixture);
     drop(storage);
     isolated
         .reopen()
@@ -422,8 +502,21 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
     );
     let reopened_storage = isolated.storage().clone();
     assert_eq!(reopened_storage.config(), &original_config);
-    let reopened = ModelLaneStore::new_scoped(reopened_storage.clone(), resource_scope(&exact))
-        .with_model_catalog(reminted_catalog.clone());
+    // The canonical fixture re-attaches the same authenticated tuple to the reopened storage
+    // (module schemas reconciled, tuple re-registered ACTIVE); the new Read re-reads the grants.
+    let reopened_fixture = AuthenticatedModelLaneFixture::attach(identity, &reopened_storage)
+        .await
+        .expect("canonical authenticated fixture on the reopened storage");
+    let reopened_read = reopened_fixture
+        .workspace_read()
+        .await
+        .expect("reauthorize canonical workspace Read after reopen");
+    let reopened = ModelLaneStore::new_scoped_with_lifecycle(
+        reopened_storage.clone(),
+        resource_scope(&exact),
+        lifecycle.clone(),
+    )
+    .with_model_catalog(reminted_catalog.clone());
     assert_original_lane_anchor(
         &reopened_storage,
         &exact,
@@ -432,8 +525,8 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
     )
     .await;
     assert_original_lane_anchor(&reopened_storage, &exact, &posture.lane_id, None).await;
-    let reopened_lane = reopened
-        .replay_run(&registered.run_id)
+    let reopened_lane = reopened_read
+        .run(reopened.replay_run(&registered.run_id))
         .await
         .unwrap()
         .lanes
@@ -449,8 +542,8 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
         reopened_lane.event_ledger_seq,
         original_lane.event_ledger_seq
     );
-    let reopened_projection = reopened
-        .diagnostics_projection_with_model_catalog(&registered.run_id, Some(&reminted_catalog))
+    let reopened_projection = reopened_read
+        .run(reopened.diagnostics_projection_with_model_catalog(&registered.run_id, Some(&reminted_catalog)))
         .await
         .unwrap();
     let reopened_projected_lane = reopened_projection
@@ -471,6 +564,8 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
         "reopen retains original model UUID despite new catalog UUID"
     );
     drop(reopened);
+    drop(reopened_read);
+    drop(reopened_fixture);
     drop(reopened_storage);
     isolated.shutdown_and_cleanup().await.unwrap();
     assert!(!original_scope_path.exists());

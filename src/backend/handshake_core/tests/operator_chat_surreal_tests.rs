@@ -316,6 +316,61 @@ fn build_service(
     }
 }
 
+/// Service over a spawned (durably acknowledging) ProcessLedger writer (MT-172 batch-13).
+/// Current contract: session teardown persists its STOP row with a durable store acknowledgement
+/// (swarm_orchestration/coordinator.rs persist_session_stop -> stop_with_durable_ack;
+/// process_ledger/writer.rs ProcessLedgerDurabilityAck: "Queue acceptance alone is not
+/// durability"), which a manually drained ledger can never provide while the launch is in
+/// flight. The writer is the production one on the same injected SurrealProcessLedgerStore.
+struct DurableServiceHarness {
+    service: Arc<OperatorChatLaunchService>,
+    coordinator: Arc<SwarmCoordinator>,
+    probe: Arc<LaunchProbe>,
+    ledger: LedgerBatcher,
+    writer_join: Option<tokio::task::JoinHandle<Result<(), handshake_core::process_ledger::ProcessLedgerError>>>,
+}
+
+fn build_service_durable(
+    store: ModelLaneStore,
+    process_scope: ReclaimResourceScope,
+    mode: RuntimeMode,
+    catalog: Arc<ModelCatalog>,
+    process_store: Arc<SurrealProcessLedgerStore>,
+) -> DurableServiceHarness {
+    let (ledger, writer_join) = LedgerBatcher::spawn(
+        process_store,
+        Arc::new(NoopOverflowSink),
+        LedgerBatcherConfig::default(),
+    );
+    let probe = Arc::new(LaunchProbe::default());
+    let access = store.access().clone();
+    let coordinator = Arc::new(SwarmCoordinator::new_with_model_lane_store(
+        SwarmConfig::new(RunBudget::defaulted(8)),
+        Arc::new(ProofFactory {
+            ledger: ledger.clone(),
+            process_scope,
+            access,
+            mode,
+            probe: probe.clone(),
+        }),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger.clone(),
+        store,
+    ));
+    let service = Arc::new(OperatorChatLaunchService::new(
+        coordinator.clone(),
+        catalog,
+        Arc::new(CapturingRecorder::default()),
+    ));
+    DurableServiceHarness {
+        service,
+        coordinator,
+        probe,
+        ledger,
+        writer_join: Some(writer_join),
+    }
+}
+
 async fn open_scope(
     label: &str,
 ) -> (
@@ -511,6 +566,44 @@ async fn cleanup_scope(mut isolated: IsolatedSurrealTestStore, storage: SurrealS
     assert!(diagnostics.database_absent);
     assert!(diagnostics.namespace_absent_after_reopen);
     assert!(diagnostics.error.is_none());
+}
+
+/// Authenticated route scope (MT-172 batch-13, CX-VERIFY-004). Current contract: Dexterity
+/// launch persistence writes the ModelLane run/lane pair through `ModelLaneStore`
+/// (swarm_orchestration/coordinator.rs record_prepared_launch), which requires the module schemas
+/// (`IsolatedSurrealTestStore::create` bootstraps only the base schema, so `model_lane_authority`
+/// is absent) and the original authenticated Workspace Create record-user operation
+/// (model_lane.rs record_run: "ModelLane source creation requires its original authenticated
+/// Create operation"). Authority comes from the canonical shared fixture
+/// `test_harness::crdt_workspace::AuthenticatedModelLaneFixture` (real Owner session, real
+/// workspace producer, module schemas, active lifecycle).
+async fn open_authenticated_scope(
+    label: &str,
+) -> (
+    IsolatedSurrealTestStore,
+    SurrealStorage,
+    ReclaimResourceScope,
+    Arc<SurrealProcessLedgerStore>,
+    handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture,
+) {
+    let isolated = IsolatedSurrealTestStore::create()
+        .await
+        .expect("allocate isolated embedded Surreal scope");
+    let storage = isolated.storage().clone();
+    let fixture = handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture::create(
+        &storage,
+        &format!("operator-chat-{label}"),
+        &[],
+    )
+    .await
+    .expect("canonical authenticated ModelLane fixture");
+    let process_scope = process_scope(&fixture.identity.scope);
+    let process_store = Arc::new(
+        SurrealProcessLedgerStore::open(storage.clone())
+            .await
+            .expect("open ProcessLedger on the same injected storage"),
+    );
+    (isolated, storage, process_scope, process_store, fixture)
 }
 
 #[tokio::test]
@@ -981,56 +1074,80 @@ async fn operator_chat_surreal_five_field_stale_revoked_denials_are_non_mutating
 
 #[tokio::test]
 async fn operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end() {
-    let (isolated, storage, scope, process_scope, process_store) = open_scope("all-routes").await;
-    let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope)
-        .expect("all five scope dimensions");
-    let (store, _lifecycle) = active_store(storage.clone(), scope);
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("all-routes").await;
+    let exact = fixture.identity.exact.clone();
+    let store = fixture.store();
+    let create = fixture.workspace_create().await.expect("authorize canonical workspace Create");
+    let read = fixture.workspace_read().await.expect("authorize canonical workspace Read");
     let (catalog, local_model_id) = registered_local_catalog();
-    let harness = build_service(
+    let mut harness = build_service_durable(
         store.clone(),
         process_scope.clone(),
         RuntimeMode::Complete,
         catalog,
+        process_store.clone(),
     );
 
-    let local = harness
-        .service
-        .launch(&selection(
-            OperatorChatLaneKind::Local,
-            local_model_id,
-            "owner-local",
-        ))
+    // Each route launch runs under the original authenticated Workspace Create operation.
+    let local = create
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(harness
+                .service
+                .launch(&selection(
+                    OperatorChatLaneKind::Local,
+                    local_model_id,
+                    "owner-local",
+                ))
+                .await)
+        })
         .await
+        .expect("authenticate Workspace Create")
         .expect("local route launches");
-    let cloud = harness
-        .service
-        .launch_scoped(
-            &selection(
-                OperatorChatLaneKind::Cloud,
-                "claude-sonnet-4-byok",
-                "owner-cloud",
-            ),
-            &exact,
-        )
+    let cloud = create
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(harness
+                .service
+                .launch_scoped(
+                    &selection(
+                        OperatorChatLaneKind::Cloud,
+                        "claude-sonnet-4-byok",
+                        "owner-cloud",
+                    ),
+                    &exact,
+                )
+                .await)
+        })
         .await
+        .expect("authenticate Workspace Create")
         .expect("cloud route launches with exact scope");
-    let cli = harness
-        .service
-        .launch(&selection(
-            OperatorChatLaneKind::Cli,
-            "gpt-5-codex",
-            "owner-cli",
-        ))
+    let cli = create
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(harness
+                .service
+                .launch(&selection(
+                    OperatorChatLaneKind::Cli,
+                    "gpt-5-codex",
+                    "owner-cli",
+                ))
+                .await)
+        })
         .await
+        .expect("authenticate Workspace Create")
         .expect("CLI route launches");
-    let subagent = harness
-        .service
-        .launch(&selection(
-            OperatorChatLaneKind::Subagent,
-            "subagent://operator-chat/coder",
-            "owner-subagent",
-        ))
+    let subagent = create
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(harness
+                .service
+                .launch(&selection(
+                    OperatorChatLaneKind::Subagent,
+                    "subagent://operator-chat/coder",
+                    "owner-subagent",
+                ))
+                .await)
+        })
         .await
+        .expect("authenticate Workspace Create")
         .expect("subagent no-OS route launches");
 
     for (launched, expected_kind, expected_binding, expected_authority, expected_provider) in [
@@ -1063,8 +1180,8 @@ async fn operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end() {
             ModelLaneProviderKind::Subagent,
         ),
     ] {
-        let replay = store
-            .replay_run(&launched.run_id)
+        let replay = read
+            .run(store.replay_run(&launched.run_id))
             .await
             .expect("route run replays from the injected store");
         let lane = replay
@@ -1088,19 +1205,26 @@ async fn operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end() {
         }
     }
     assert_eq!(harness.probe.factory_calls.load(Ordering::SeqCst), 3);
-    harness
-        .drain
-        .drain_available_to(process_store.clone())
-        .await
-        .expect("flush three process-backed route lifecycles");
+    assert!(
+        matches!(
+            handshake_core::process_ledger::drain_and_join_ledger_writer(
+                &harness.ledger,
+                harness.writer_join.take().expect("spawned ledger writer"),
+                Duration::from_secs(5),
+            )
+            .await,
+            handshake_core::process_ledger::LedgerDrainJoinOutcome::Flushed
+        ),
+        "flush three process-backed route lifecycles"
+    );
     assert_eq!(
         table_count(&storage, "kernel_process_lifecycle").await,
         3,
         "subagent route must not fabricate a process lifecycle"
     );
     for launched in [&local, &cloud, &cli] {
-        let replay = store
-            .replay_run(&launched.run_id)
+        let replay = read
+            .run(store.replay_run(&launched.run_id))
             .await
             .expect("route replay");
         let process_uuid = replay
@@ -1120,6 +1244,9 @@ async fn operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end() {
     drop(harness);
     drop(store);
     drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
     cleanup_scope(isolated, storage).await;
 }
 

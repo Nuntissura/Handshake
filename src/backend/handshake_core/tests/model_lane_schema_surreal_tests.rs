@@ -8,7 +8,6 @@
 //! SQLite, mock, in-memory, or structs-only fallback in this proof path.
 
 mod model_lane_schema_pg_tests;
-mod account_session_support;
 mod model_lane_cloud_support;
 mod surreal_test_store_support;
 
@@ -34,13 +33,12 @@ use handshake_core::process_ledger::{
     LedgerBatcher, LedgerBatcherConfig, NoopOverflowSink, ProcessEngineKind,
     ProcessOwnershipRecordId, ProcessStart, drain_and_join_ledger_writer, LedgerDrainJoinOutcome,
 };
-use handshake_core::storage::surreal::resource_authority::{
-    AuthorizationRequest, ResourceAction, ResourceKind,
-};
 use handshake_core::storage::surreal::{
     RowFilter, SurrealStorage, SurrealTestInspector, SurrealProcessLedgerStore,
 };
-use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation;
+use handshake_core::test_harness::crdt_workspace::{
+    AuthenticatedModelLaneFixture, AuthenticatedModelLaneTestOperation,
+};
 use handshake_core::swarm_orchestration::model_lane::{
     DexterityLaunchContract, LaunchAuthority, ModelLaneAuthority, ModelLaneAuthorityTestCorruption,
     ModelLaneKind, ModelLaneLocusBinding, ModelLaneMessageKind, ModelLaneMessageRecord, ModelLaneRecord,
@@ -66,18 +64,16 @@ const TASK_BOARD_ID: &str = "task-board://wp-1";
 /// on the embedded substrate (the PostgreSQL-era `KE-` prefix is superseded).
 const MODEL_LANE_EVENT_ID_PREFIX: &str = "evt-model-lane-";
 
-/// Authenticated schema harness (MT-172 batch-13). Current contract:
+/// Authenticated schema harness (MT-172 batch-13, CX-VERIFY-004). Current contract:
 /// `ModelLaneStore::record_run` / `record_lane` / `record_message` / `record_prepared_launch`
 /// require the original authenticated Workspace Create record-user operation
 /// (swarm_orchestration/model_lane.rs record_run: "ModelLane source creation requires its original
 /// authenticated Create operation"; record_lane: "ModelLane initial write requires its original
 /// Create authority"), and the cloud ProjectionPlan/ConsentReceipt seed requires a record user.
-/// Setup follows the CG-32 pattern of 0228e615 / 924c1f2d (mixed_model_lane_integration_surreal_tests.rs,
-/// user_manual_behavior_coverage_tests.rs): a real Owner session on the live binding, a workspace
-/// from the canonical `POST /workspaces` producer, the production module schemas composed after
-/// it, the store on an active lifecycle registry, and genuinely authorized Workspace Create
-/// (fs.write) and Read (fs.read) operations. Writes run under Create, reads under Read; negative
-/// cases run under the same operation so the denial is the dimension under test.
+/// Authority comes from the canonical shared fixture
+/// `test_harness::crdt_workspace::AuthenticatedModelLaneFixture` (real Owner session, real
+/// workspace producer, module schemas, active lifecycle). Writes run under Create, reads under
+/// Read; negative cases run under the same Create so the denial is the dimension under test.
 struct Harness {
     isolated: Option<IsolatedSurrealTestStore>,
     storage: SurrealStorage,
@@ -86,27 +82,7 @@ struct Harness {
     store: ModelLaneStore,
     create: AuthenticatedModelLaneTestOperation,
     read: AuthenticatedModelLaneTestOperation,
-    /// Last: dropping it restores the binding env and releases the binding lock.
-    account: account_session_support::AccountFixture,
-}
-
-fn schema_workspace_authorization(
-    account: &account_session_support::OwnerSession,
-    workspace_id: &str,
-    action: ResourceAction,
-    capability: &str,
-) -> AuthorizationRequest {
-    use sha2::{Digest, Sha256};
-    AuthorizationRequest {
-        session_token: account.session_token.clone(),
-        channel_binding_hash: Some(hex::encode(Sha256::digest(
-            account.channel_binding_token.as_bytes(),
-        ))),
-        capability_id: capability.to_owned(),
-        resource_kind: ResourceKind::Workspace,
-        external_resource_id: workspace_id.to_owned(),
-        action,
-    }
+    fixture: AuthenticatedModelLaneFixture,
 }
 
 impl Harness {
@@ -121,72 +97,20 @@ impl Harness {
         let isolated = IsolatedSurrealTestStore::create()
             .await.expect("allocate exact ModelLane embedded store");
         let storage = isolated.storage().clone();
-        handshake_core::storage::surreal::bootstrap_production_schemas(&storage)
+        let fixture = AuthenticatedModelLaneFixture::create(&storage, label, &[])
             .await
-            .expect("bootstrap canonical production schemas");
-        let account = account_session_support::AccountFixture::install(&storage).await;
-        let recorder = Arc::new(
-            handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
-                .expect("create bounded schema fixture recorder"),
-        );
-        let state = handshake_core::AppState {
-            storage: Arc::new(handshake_core::storage::surreal::SurrealDatabase::new(
-                storage.clone(),
-            )),
-            surreal: storage.clone(),
-            flight_recorder: recorder.clone(),
-            diagnostics: recorder,
-            llm_client: Arc::new(handshake_core::llm::InMemoryLlmClient::new(
-                format!("schema-{label}"),
-            )),
-            capability_registry: Arc::new(handshake_core::capabilities::CapabilityRegistry::new()),
-            session_registry: Arc::new(handshake_core::workflows::SessionRegistry::new_from_env()),
-        };
-        let workspace_id = account.create_workspace(&state).await;
-        drop(state);
-        handshake_core::storage::surreal::bootstrap_production_schemas(&storage)
-            .await
-            .expect("administratively prepare canonical metadata before business operations");
-        let uuid = |value: &str| uuid::Uuid::parse_str(value).expect("actual canonical UUID");
-        let scope = ResourceScope::new(
-            OwnerAccountId::from_uuid(uuid(&account.account_id)),
-            ActorPrincipalId::from_uuid(uuid(&account.principal_id)),
-        )
-        .with_session(AuthenticatedSessionRef::from_uuid(uuid(&account.session_id)))
-        .with_access_space(AccessSpaceRef::from_uuid(uuid(&account.access_space_id)))
-        .with_workspace(WorkspaceScopeRef::new(workspace_id.clone()).expect("canonical workspace"));
-        let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope)
-            .expect("actual complete attribution");
-        let lifecycle = ResourceAccessLifecycleRegistry::new();
-        register_active_context(&lifecycle, &scope);
-        let store = ModelLaneStore::new_scoped_with_lifecycle(
-            storage.clone(),
-            scope.clone(),
-            lifecycle.clone(),
-        );
-        let create = AuthenticatedModelLaneTestOperation::authorize(
-            storage.clone(),
-            schema_workspace_authorization(&account, &workspace_id, ResourceAction::Create, "fs.write"),
-            exact.clone(),
-        )
-        .await
-        .expect("authorize canonical workspace Create");
-        let read = AuthenticatedModelLaneTestOperation::authorize(
-            storage.clone(),
-            schema_workspace_authorization(&account, &workspace_id, ResourceAction::Read, "fs.read"),
-            exact,
-        )
-        .await
-        .expect("authorize canonical workspace Read");
+            .expect("canonical authenticated ModelLane fixture");
+        let create = fixture.workspace_create().await.expect("authorize canonical workspace Create");
+        let read = fixture.workspace_read().await.expect("authorize canonical workspace Read");
         Self {
             isolated: Some(isolated),
             storage,
-            scope,
-            lifecycle,
-            store,
+            scope: fixture.identity.scope.clone(),
+            lifecycle: fixture.lifecycle.clone(),
+            store: fixture.store(),
             create,
             read,
-            account,
+            fixture,
         }
     }
 
@@ -257,12 +181,12 @@ impl Harness {
         drop(self.store);
         drop(self.create);
         drop(self.read);
+        drop(self.fixture);
         drop(self.storage);
         if let Some(isolated) = self.isolated.take() {
             isolated.shutdown_and_cleanup().await
                 .expect("close and clean exact ModelLane embedded store");
         }
-        drop(self.account);
     }
 }
 
@@ -572,6 +496,8 @@ async fn model_lane_schema_persists_and_replays_eventledger_rows() {
     drop(harness.store);
     drop(harness.create);
     drop(harness.read);
+    let identity = harness.fixture.identity.clone();
+    drop(harness.fixture);
     drop(harness.storage);
     let isolated = harness
         .isolated
@@ -579,28 +505,14 @@ async fn model_lane_schema_persists_and_replays_eventledger_rows() {
         .expect("restart proof requires an exclusive embedded scope");
     isolated.reopen().await.expect("close and reopen same captured store configuration");
     let reopened_storage = isolated.storage().clone();
-    // Reconcile canonical administrative schemas, then re-read the persisted grants for the same
-    // authenticated tuple on the reopened storage (as 0228e615 Harness::reopen).
-    handshake_core::storage::surreal::bootstrap_production_schemas(&reopened_storage)
-        .await
-        .expect("reconcile canonical administrative schemas before authenticated reopen operations");
-    let reopened_exact = ExactResourceScopeAttribution::try_from_resource_scope(&harness.scope)
-        .expect("actual complete attribution");
-    let reopened_workspace = harness.scope.workspace.as_ref().expect("exact workspace").as_str().to_owned();
-    let reopened_create = AuthenticatedModelLaneTestOperation::authorize(
-        reopened_storage.clone(),
-        schema_workspace_authorization(&harness.account, &reopened_workspace, ResourceAction::Create, "fs.write"),
-        reopened_exact.clone(),
-    )
-    .await
-    .expect("reauthorize canonical workspace Create after reopen");
-    let reopened_read = AuthenticatedModelLaneTestOperation::authorize(
-        reopened_storage.clone(),
-        schema_workspace_authorization(&harness.account, &reopened_workspace, ResourceAction::Read, "fs.read"),
-        reopened_exact,
-    )
-    .await
-    .expect("reauthorize canonical workspace Read after reopen");
+    // The canonical fixture re-attaches the same authenticated tuple to the reopened storage
+    // (module schemas reconciled, tuple re-registered ACTIVE); new operations re-read the grants.
+    let reopened_fixture = AuthenticatedModelLaneFixture::attach(identity, &reopened_storage).await
+        .expect("canonical authenticated fixture on the reopened storage");
+    let reopened_create = reopened_fixture.workspace_create().await
+        .expect("reauthorize canonical workspace Create after reopen");
+    let reopened_read = reopened_fixture.workspace_read().await
+        .expect("reauthorize canonical workspace Read after reopen");
     register_active_context(&harness.lifecycle, &harness.scope);
     let reopened = ModelLaneStore::new_scoped_with_lifecycle(
         reopened_storage.clone(),
@@ -617,6 +529,7 @@ async fn model_lane_schema_persists_and_replays_eventledger_rows() {
     harness.store = reopened;
     harness.create = reopened_create;
     harness.read = reopened_read;
+    harness.fixture = reopened_fixture;
     harness.storage = reopened_storage;
     harness.cleanup().await;
 }
