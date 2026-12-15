@@ -1,19 +1,66 @@
 {
-  "crate": "hsk-studio-harness-core (harness.rs Run::play_action restructure, batch.rs action automation) and hsk-studio-harness-view (view/layer_records.rs reference scan)",
+  "crate": "hsk-studio-harness-core, hsk-studio-harness-view, hsk-studio-harness and hsk-studio-session (verified import bytes accessor)",
   "lane": "SMB-LAYER-RECORD-PRUNE-2",
-  "status": null,
-  "phase": "build",
+  "status": "READY_FOR_VALIDATION",
+  "phase": "validation",
   "worktree": "wt-studio-lanes/smb-sentinels-native-1",
-  "base": "5655345b",
-  "commits": [],
-  "capabilities_done": [],
-  "tests": {},
+  "base": "2afd2d1ed0cbb2a8c689159da80cd1c54908549e",
+  "commits": [
+    {
+      "sha": "8481b8a148de9d88842fb741be1b21c500cf4d4a",
+      "subject": "SMB-LAYER-RECORD-PRUNE-2 red: a batch that plays a recorded delete writes no record of the deleted layers"
+    },
+    {
+      "sha": "b56b7f4d3747cebb1b1248329a6ea1a8dd2d7333",
+      "subject": "SMB-LAYER-RECORD-PRUNE-2 guards: a played action inside structure_step prunes in one step; canonical ids never nest"
+    },
+    {
+      "sha": "1399d973b36003d92f016ccf0c6e14011a450b25",
+      "subject": "SMB-LAYER-RECORD-PRUNE-2: prune each viewer-enabled batch restructure in its own step"
+    },
+    {
+      "sha": "061ae2350b8260b2edc8b2ea4e3b329f44211cad",
+      "subject": "SMB-LAYER-RECORD-PRUNE-2: cover immutable raster imports and receipt-only path references"
+    },
+    {
+      "sha": "a87ef2eb64defaf5e1e151d83424c138b602622d",
+      "subject": "SMB-LAYER-RECORD-PRUNE-2: borrow verified import records and receipts for batch pruning"
+    },
+    {
+      "sha": "08c3921a59967883dba7b70db42703e85b3f84f8",
+      "subject": "SMB-LAYER-RECORD-PRUNE-2: register replay wrapper and post-open revision budget in existing command rows"
+    }
+  ],
+  "capabilities_done": [
+    "Viewer-enabled Action and CommandSequence use the same per-step record prune under the original Run.",
+    "One-step replay and undo/redo restore dependent records and preserve bystanders. A refused entry write or later reference failure rolls back the action.",
+    "Per-input warnings are deduplicated. Existing feature-off batch and standalone playback wrappers remain available.",
+    "Imported raster records are superseded by a pruned session override only when affected. Receipt-only references survive, verified import bytes remain intact.",
+    "Conservative glued-ID matching retained under the F4 ruling.",
+    "Existing action.play and document.open method lists cover the playback wrapper and post-open session revision budget respectively. No catalog command added or renamed."
+  ],
+  "tests": {
+    "sha": "08c3921a59967883dba7b70db42703e85b3f84f8",
+    "argv": [
+      "bash",
+      "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-sentinels-native-1/smb-layer-record-prune-2/import-review/corpus-landing.sh",
+      "08c3921a59967883dba7b70db42703e85b3f84f8",
+      "--with-landing"
+    ],
+    "exit": 0,
+    "passed": 341,
+    "failed": 0,
+    "skipped": 1,
+    "composition": "319 core and viewer checks plus 22 harness viewer tests. Focused command coverage test repeated in suite and counted once. One viewer subprocess entry intentionally ignored.",
+    "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-sentinels-native-1/smb-layer-record-prune-2/import-review/smb-layer-record-prune-2-08c3921a59967883dba7b70db42703e85b3f84f8-bundle-and-landing-20261215T084034Z.log",
+    "per_sha": "PER_SHA_RESULT OK shas=1 range=a87ef2eb..08c3921a"
+  },
   "verdicts": [],
   "blockers": [],
-  "lock_wait_s": 0,
+  "lock_wait_s": 7072,
   "bg_pids": [],
-  "next": "builder: red first, one bundled run on D:, push when green",
-  "updated_at": "2026-11-14T08:35:55Z",
+  "next": "Independent validation of the published revision. HANDOFF item 17 checks complete.",
+  "updated_at": "2026-12-15T08:59:44Z",
   "host_integration": {
     "schema_id": "hsk.studio_mt_host_integration@1",
     "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
@@ -41,6 +88,207 @@
     "closes_candidates": [
       "none read at prep (UNVERIFIED): read, no claim"
     ],
-    "reuses_tree_and_target": "smb-sentinels-native-1"
+    "reuses_tree_and_target": "smb-sentinels-native-1",
+    "original_blocker": "2026-11-14T08:40:51Z shape/scope proposal sent to the lead before any code or cargo (READ at 5655345b, nothing run): (F2) Run::play_action has no Viewer caller: only harness-core batch.rs:1014/:1028 (a bare Run opened from bytes; CLI harness/src/cli.rs:685) and harness-core tests; Viewer exposes only &Run (view/mod.rs:905) and action.play is MenuPathPending (menu_tree.rs:772). A Viewer-set hook would have no product caller, and a future Viewer play path needs no hook (structure_step around run.play_action joins the one group step). The reachable orphan path is the batch, which has no Viewer to prune with. (F4) candidate ids are canonical 41-byte DomainIds (accord lib.rs:251-274; path ids parsed at vector.rs:715), so none can be a strict part of another canonical id; exact-boundary matching only changes glued tokens, where a reference cannot be told from another object: keep-on-doubt leaves nothing to narrow, and brief red test (b) inverts the landed unit test layer_records.rs:578. Waiting for the lead's ruling on scope.",
+    "scope_resolution": "Lead decision 1dbee2d0, callback shape confirmed before implementation. SMB-PRUNE2-F2 covers both viewer-enabled batch automation forms. SMB-PRUNE2-F4 retains ambiguous glued references and fixed-length ID guards. No new catalog commands, menu changes, public GUI commands or dependencies.",
+    "spec": [
+      "STU-AUT-109: a recorded step MUST replay through the identical command path as the original edit.",
+      "STU-AUT-132: Every processed input emits a receipt carrying the input identity, the applied automation and its resolved parameters, each output target's artifact manifest id, the elapsed time, and the outcome."
+    ],
+    "sibling_sites": {
+      "sha": "08c3921a",
+      "failure_class": "A played restructure can delete a layer without removing its records in its own undo step.",
+      "regex": "Call::Restructure|\\.play_action(_with_restructure)?\\(|\\brun_batch(_with_restructure)?\\(",
+      "paths": [
+        "hsk-studio-harness-core/src",
+        "hsk-studio-harness-view/src",
+        "hsk-studio-harness/src"
+      ],
+      "matches": 15,
+      "sites": [
+        "core/action.rs:988 N/A decodes a typed call only",
+        "core/batch.rs:852,853 N/A default wrapper with no viewer",
+        "core/batch.rs:857,1025,1039 fixed callback forwarded through Action and CommandSequence",
+        "core/harness.rs:857 N/A default wrapper",
+        "core/harness.rs:937 fixed per-step dispatch on original Run",
+        "view/hosted.rs:1427,1441 N/A audio queue",
+        "view/layer_records.rs:821,826 N/A existing GUI structure-step test guard",
+        "view/layer_records.rs:852 N/A new direct callback test",
+        "harness/cli.rs:686 fixed viewer callback",
+        "harness/cli.rs:688 N/A feature-off default wrapper"
+      ]
+    },
+    "red": {
+      "sha": "4f3f474c",
+      "cli_exit": 100,
+      "failed": 1,
+      "guards_exit": 0,
+      "guards": 7,
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-sentinels-native-1/smb-layer-record-prune-2-red-4f3f474c.log"
+    },
+    "integration": [
+      "Preserve a25a5a67 redo_aside guard through play_inner success and refusal.",
+      "5704b3c5 board edits design/instance.rs:1137 and place.rs:742 are separate from borrowed accessors.",
+      "Round features include viewer on both harness and harness-view. Harness binaries for bundle: layer_record_prune_2, fix_layer_record_prune, harness_batch_cli."
+    ],
+    "focused": {
+      "queued_at": "2026-12-15T05:43:37Z",
+      "owner": "smb-sentinels-native-1",
+      "disk": "d",
+      "jobs": 2,
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-sentinels-native-1/smb-layer-record-prune-2/smb-layer-record-prune-2-e769518fd6ad4c22c8f973d3368e214e0a62bc39-focused-20261215T054337Z.log",
+      "status": "EXIT_FOCUSED=0",
+      "checks": [
+        "viewer studio-harness example",
+        "viewer layer_record_prune_2 and fix_layer_record_prune",
+        "core action_record_replay and business_events_run",
+        "viewer lib layer_records",
+        "default harness_batch_cli"
+      ],
+      "sha": "e769518f",
+      "passed": 41,
+      "failed": 0,
+      "started_at": "2026-12-15T06:37:04Z",
+      "ended_at": "2026-12-15T06:44:51Z"
+    },
+    "import_review": {
+      "decision": "Lead FIX_FIRST on e769518f and approval to extend hsk-studio-session/src/session.rs with Session::import_bytes(role) beside imports() following package/src/read.rs:102-105. Only verified typed entries. Core delegate gated by import. No new dependency or second package read.",
+      "red": {
+        "sha": "f68c96be",
+        "exit": 100,
+        "passed": 0,
+        "failed": 2,
+        "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-sentinels-native-1/smb-layer-record-prune-2/import-review/smb-layer-record-prune-2-f68c96be8f3c64a5dc53326fa9a09d81726a8574-red-20261215T064525Z.log",
+        "failure": "layer_record_prune_2.rs:296 missing raster override, :340 receipt-only path pruned"
+      },
+      "sha": "08c3921a",
+      "failure_class": "A package opened in a bare Run can retain immutable import metadata not supplied to the prune.",
+      "regex": "raster_records_without\\(|\\.import_bytes\\(.*ImportRole::(Records|Receipt)\\)|Prune \\{ run",
+      "paths": [
+        "hsk-studio-harness-core/src",
+        "hsk-studio-harness-view/src",
+        "hsk-studio-harness/src",
+        "hsk-studio-session/src"
+      ],
+      "matches": 8,
+      "sites": [
+        "view/layer_records.rs:245,313,333 fixed lazy receipt read and raster fallback on actual deletion",
+        "view/layer_records.rs:278 N/A viewer supplies decoded import state",
+        "view/mod.rs:607,613 N/A viewer reads the package at open",
+        "view/place.rs:807,818 fixed session override takes precedence over immutable import fallback"
+      ]
+    },
+    "green": {
+      "queued_at": "2026-12-15T07:28:37Z",
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-sentinels-native-1/smb-layer-record-prune-2/import-review/smb-layer-record-prune-2-b5fbddd38d2784658a5f7c9f653e3e4c246d8629-green-20261215T072837Z.log",
+      "bundle_runner": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-sentinels-native-1/smb-layer-record-prune-2/import-review/bundle.sh",
+      "started_at": "2026-12-15T08:00:57Z",
+      "ended_at": "2026-12-15T08:07:05Z",
+      "sha": "b5fbddd38d2784658a5f7c9f653e3e4c246d8629",
+      "exit": 0,
+      "checks": [
+        "viewer studio-harness example built",
+        "viewer layer_record_prune_2 and fix_layer_record_prune 19/19",
+        "session_contract import_entries_round_trip 1/1",
+        "core action_record_replay and business_events_run 13/13",
+        "viewer lib layer_records 8/8",
+        "default harness_batch_cli 3/3"
+      ],
+      "proof": {
+        "argv": [
+          "bash",
+          "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-sentinels-native-1/smb-layer-record-prune-2/import-review/green.sh",
+          "b5fbddd38d2784658a5f7c9f653e3e4c246d8629"
+        ],
+        "sha": "b5fbddd38d2784658a5f7c9f653e3e4c246d8629",
+        "exit": 0,
+        "passed": 44,
+        "failed": 0
+      }
+    },
+    "pre_rebase": {
+      "base": "5655345b",
+      "commits": [
+        {
+          "sha": "e43e4ae1",
+          "subject": "SMB-LAYER-RECORD-PRUNE-2 red: a batch that plays a recorded delete writes no record of the deleted layers"
+        },
+        {
+          "sha": "4f3f474c",
+          "subject": "SMB-LAYER-RECORD-PRUNE-2 guards: a played action inside structure_step prunes in one step; canonical ids never nest"
+        },
+        {
+          "sha": "e769518f",
+          "subject": "SMB-LAYER-RECORD-PRUNE-2: prune each viewer-enabled batch restructure in its own step"
+        },
+        {
+          "sha": "f68c96be",
+          "subject": "SMB-LAYER-RECORD-PRUNE-2: cover immutable raster imports and receipt-only path references"
+        },
+        {
+          "sha": "b5fbddd3",
+          "subject": "SMB-LAYER-RECORD-PRUNE-2: borrow verified import records and receipts for batch pruning"
+        }
+      ],
+      "backup": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-sentinels-native-1/smb-layer-record-prune-2/import-review/smb-layer-record-prune-2-b5fbddd3-before-rebase.bundle",
+      "patches": "Five commits replayed on verified 2afd2d1e. Exact zero-context additions and removals preserved in each. Git tree 640966e39205497c5a9f846cbf01ba40654b08fd equals the isolated candidate. ID redo guards surround the shared prune."
+    },
+    "initial_bundle": {
+      "sha": "a87ef2eb64defaf5e1e151d83424c138b602622d",
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-sentinels-native-1/smb-layer-record-prune-2/import-review/smb-layer-record-prune-2-a87ef2eb64defaf5e1e151d83424c138b602622d-bundle-and-landing-20261215T083134Z.log",
+      "exit": 100,
+      "passed": 512,
+      "failed": 1,
+      "skipped": 3,
+      "diagnosis": "action_records.rs:328 corpus_lists_every_run_operation_with_recordability found two public mutating methods absent in RUN_COMMANDS. Lead authorized core/src/action/commands/automation.rs:6 and document.rs:59. Added existing method names as alternatives for action.play and document.open respectively. No flags, commands, tests or exceptions changed.",
+      "session_passed": 194
+    },
+    "session_suite": {
+      "sha": "a87ef2eb64defaf5e1e151d83424c138b602622d",
+      "passed": 194,
+      "failed": 0,
+      "skipped": 2,
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-sentinels-native-1/smb-layer-record-prune-2/import-review/smb-layer-record-prune-2-a87ef2eb64defaf5e1e151d83424c138b602622d-bundle-and-landing-20261215T083134Z.log",
+      "reason": "Session suite from the first bundle reused. Only two method name lists in dependent harness-core changed afterward. The session tests ignore two timing measurements."
+    },
+    "corpus_repair": {
+      "sha": "08c3921a59967883dba7b70db42703e85b3f84f8",
+      "failure_class": "A mutating public Run method lacks a command mapping.",
+      "regex": "pub fn (play_action_with_restructure|set_revision_budget)\\(| / (play_action_with_restructure|set_revision_budget)\"",
+      "paths": [
+        "hsk-studio-harness-core/src"
+      ],
+      "matches": 4,
+      "sites": [
+        "harness.rs:861,1132 mapped by the corresponding existing command rows",
+        "action/commands/automation.rs:6 fixed action.play",
+        "action/commands/document.rs:59 fixed document.open"
+      ],
+      "proof": "action_records::corpus_lists_every_run_operation_with_recordability, focused and bundled"
+    },
+    "publication": {
+      "ref": "refs/heads/codex/handshake-studio-assets",
+      "sha": "08c3921a59967883dba7b70db42703e85b3f84f8",
+      "tree": "09546f80667cc88e60aefe7f6e4c3b9433e4a01e",
+      "verified_at": "2026-12-15T08:55:16Z",
+      "evidence": "Guarded fast-forward from 2afd2d1e. Fresh fetch, ls-remote, Git object tree, ten changed paths and both method rows verified."
+    },
+    "review": "Lead confirmed code-check and red-team clear for b5fbddd3 and the two-row correction at 08c3921a.",
+    "trunk_check": {
+      "authority": "HANDOFF item 17",
+      "sha": "08c3921a59967883dba7b70db42703e85b3f84f8",
+      "started_at": "2026-12-15T08:55:35Z",
+      "ended_at": "2026-12-15T08:59:29Z",
+      "disk": "d",
+      "jobs": 2,
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-sentinels-native-1/smb-layer-record-prune-2/import-review/smb-layer-record-prune-2-08c3921a59967883dba7b70db42703e85b3f84f8-trunk-20261215T085535Z.log",
+      "commands": [
+        "cargo check --locked --workspace --tests",
+        "cargo check --locked --tests -p hsk-studio-harness --features viewer",
+        "cargo check --locked --tests -p hsk-studio-native-host --features document"
+      ],
+      "exit": 0,
+      "verified": "Clean worktree, remote matched before and after the checks."
+    }
   }
 }
