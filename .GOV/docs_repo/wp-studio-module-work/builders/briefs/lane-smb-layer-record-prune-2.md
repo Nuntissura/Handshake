@@ -1,7 +1,7 @@
 ---
 file_id: LANE-SMB-LAYER-RECORD-PRUNE-2
 file_kind: lane_brief
-updated_at: 2026-11-14T08:35:55Z
+updated_at: 2026-12-15T05:24:35Z
 wp: WP-KERNEL-STUDIO
 lane: SMB-LAYER-RECORD-PRUNE-2
 lane_file: builders/lanes/hsk-studio-layer-record-prune-2.json
@@ -14,6 +14,12 @@ binding_rules: builders/briefs/wave-parity-2-common.md (HOST INTEGRATION (1)-(7)
 <topic id="target" status="active" summary="A played action's restructure prunes the records of the layers it removes like every other structure step, and the layer-record reference scan matches ids at exact boundaries">
 
 ## Target
+
+### Lead decision 2026-12-15
+
+- [SMB-PRUNE2-F2] The original scope request is answered. The failing e43e4ae1 CLI test and 4f3f474c guards show that the viewer-enabled headless batch needs the shared prune. Use a typed borrowed callback around each successful restructure on the original Run. Carry it through both Action and CommandSequence, with the original snapshot, history depth and entries available to layer_records. Keep one implementation in the viewer. Preserve one-step replay, rollback, bystanders, bounded warnings and default builds. Keep existing API wrappers and BatchPorts callers compatible. Exercise both automation variants and fault rollback.
+- [SMB-PRUNE2-PATHS] In addition to the owned paths below, allow only the viewer-enabled batch hookup in harness/src/cli.rs, borrowed prune helpers in harness-view/src/view/place.rs and harness-view/src/view/design/instance.rs, and relevant action and rollback tests. No new dependency or public GUI command. Check the ID retirement changes in harness.rs and the board repair in design/instance.rs at integration.
+- [SMB-PRUNE2-F4] Preserve the 2026-11-14 ruling captured in 4f3f474c. Canonical 41-byte IDs cannot strictly contain one another. Keep ambiguous glued references and the hostile-input guards. This supersedes the older F4 narrowing and red (b) below.
 
 A played action's restructure prunes the records of the layers it removes, in the same step, and the reference scan matches ids at exact boundaries (hsk-studio-harness-core harness.rs, batch.rs; hsk-studio-harness-view view/layer_records.rs)
 
