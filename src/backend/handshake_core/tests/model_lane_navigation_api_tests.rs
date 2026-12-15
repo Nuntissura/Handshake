@@ -1223,8 +1223,11 @@ fn navigation_handoff_draft(label: &str) -> lane::NewModelLaneContextBundleHando
         authority_state: lane::ModelLaneAuthority::PromotionCandidate,
         selection_state: lane::ModelLaneHandoffSelectionState::Selected,
         reason_code: "navigation_source_selected".into(),
-        decision_ref: None,
-        reviewer_ref: None,
+        // A Selected handoff names its decision and reviewer (model_lane.rs
+        // validate_context_bundle_handoff); neither participates in the context-bundle identity
+        // derivation. Same draft as model_lane_navigation_surreal_tests.rs navigation_handoff_draft.
+        decision_ref: Some(format!("decision://mt018/navigation/{label}")),
+        reviewer_ref: Some(format!("reviewer://mt018/navigation/{label}")),
         replay_hint: "read canonical authorized source".into(),
         crdt_payload: None,
         loom_refs: Vec::new(),
