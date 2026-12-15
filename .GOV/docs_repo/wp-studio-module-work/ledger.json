@@ -2,7 +2,7 @@
  "schema": "hsk.studio_module_build_ledger@1",
  "wp_id": "WP-KERNEL-STUDIO",
  "assignment": "STUDIO-MODULE-BUILD",
- "updated_at": "2026-12-15T09:39:04Z",
+ "updated_at": "2026-12-15T10:20:13Z",
  "status_values": "CX-STATUS-001: READY_FOR_VALIDATION|PASS_Vn|FAIL_Vn|BLOCKED|NEEDS_NEW_APPROACH; null before first submission",
  "phase_values": "brief|build|validation|done",
  "writers": "lead edits lanes; builders/validator append to their lane only via lead or with lane_id-scoped edit",
@@ -20600,8 +20600,8 @@
   },
   {
    "lane_id": "SMB-R60-A4-EFFECTS-1",
-   "status": null,
-   "phase": "build",
+   "status": "READY_FOR_VALIDATION",
+   "phase": "validation",
    "crate": "harness-view, harness-core, harness",
    "lane_file": "builders/lanes/hsk-studio-r60-a4-effects-1.json",
    "brief": "builders/briefs/lane-smb-r60-a4-effects-1.md",
@@ -20609,12 +20609,13 @@
    "base": "1b840fd1a00a9a8eb2fd957480cb511fcc110790",
    "disk_planned": "C",
    "host_integration": "see lane file",
-   "updated_at": "2026-12-15T04:58:32Z",
+   "updated_at": "2026-12-15T10:20:13Z",
    "closes": [
     "SMB-PS-FILTER-ADJUST-COMMANDS-1 r60a4_b_p2_psfilter dng-packet-refused-without-crop",
     "SMB-PS-FILTER-ADJUST-COMMANDS-1 r60a4_b_p1_psfilter undo-name-not-catalog-id",
     "SMB-PS-FILTER-ADJUST-COMMANDS-1 r60a4_b_p3_psfilter accepted-smart-filter-unrenderable-after-move"
-   ]
+   ],
+   "claim": "7cbf69ce..861e31ec"
   }
  ],
  "research_derived_lanes_policy": "Operator 2026-10-11: engine research may create extra MTs; each concrete finding becomes a lane SMB-<CRATE>-ENG-<n> with source note ref and target improvement; dispatched like any lane",
@@ -23429,6 +23430,11 @@
     "added_at": "2026-12-15T08:30:44Z",
     "item": "chronicle lib.rs Property::Placement doc says 'a caller that deletes layers keeps their vector entries, as the session does': now true only until the caller retires them (chronicle is not an owned path in this lane)",
     "owner": "SMB-ID-STABILITY-REVISIONS-1"
+   },
+   {
+    "added_at": "2026-12-15T10:20:13Z",
+    "item": "place.rs:1374 asset.update_all_modified recomputes tiles with the stored matrix and retains smart filters. The placed mesh test confirms these records coexist. Source inspection confirms the relink branch lacks bounds admission. UNVERIFIED whether a specific changed linked source triggers the same export refusal at runtime. Review separately per lead.",
+    "owner": "SMB-R60-A4-EFFECTS-1"
    }
   ],
   "pause_20261103": {
