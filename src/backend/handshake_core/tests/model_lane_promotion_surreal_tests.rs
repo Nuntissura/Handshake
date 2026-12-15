@@ -197,6 +197,7 @@ impl Harness {
         let database: Arc<dyn Database> = Arc::new(SurrealDatabase::new(storage.clone()));
         self.fixture.bootstrap = Some(AccountBootstrapState::new(database, storage.clone(),
             capability_registry));
+        authenticated_promotion_fixture::PublicPromotionFixture::register_active_scope(&storage, &self.scope);
         self.store.0 = Some(AuthenticatedPromotionStore {
             store: ModelLaneStore::new_scoped_with_lifecycle(storage.clone(), self.scope.clone(),
                 storage.resource_access_lifecycle()),
@@ -1518,8 +1519,13 @@ mod authenticated_promotion_fixture {
         pub(super) async fn create() -> Self {
             let root = surreal_test_store_support::canonical_artifacts_root_for_proof()
                 .expect("verified promotion artifact root");
+            // Short leaf: under the canonical artifacts root the embedded store path
+            // (<leaf>/surreal-test-store-<65>/embedded/<RocksDB file>) must stay below Windows
+            // MAX_PATH, or dunce keeps the \\?\ prefix that storage::surreal
+            // validate_supported_storage_path refuses ("SDK-incompatible Windows verbatim drive
+            // prefix"); the former 31-character leaf reached 260 characters on this host.
             let owner = root.join("WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1")
-                .join("MT-004").join("authenticated-promotion-fixture");
+                .join("MT-004").join("apf");
             assert!(owner.starts_with(&root));
             std::fs::create_dir_all(&owner).expect("create assigned promotion fixture descendant");
             let isolated = IsolatedSurrealTestStore::create_in(&owner).await.expect("isolated promotion database");
@@ -1569,6 +1575,7 @@ mod authenticated_promotion_fixture {
             ).with_session(AuthenticatedSessionRef::from_uuid(id(&session.identity, "session_id")))
                 .with_access_space(AccessSpaceRef::from_uuid(id(&session.identity, "access_space_id")))
                 .with_workspace(WorkspaceScopeRef::new(field(&workspace, "id")).expect("returned workspace id")));
+            Self::register_active_scope(self.isolated.storage(), self.scope.as_ref().expect("actual workspace scope"));
         }
 
         pub(super) async fn additional_workspace(&self, label: &str) -> ResourceScope {
@@ -1578,7 +1585,20 @@ mod authenticated_promotion_fixture {
             assert_eq!(status, StatusCode::CREATED, "canonical additional workspace and owning grant");
             let mut scope = self.scope.as_ref().expect("original canonical account/session tuple").clone();
             scope.workspace = Some(WorkspaceScopeRef::new(field(&workspace, "id")).expect("real returned workspace"));
+            Self::register_active_scope(self.isolated.storage(), &scope);
             scope
+        }
+
+        /// Current lifecycle contract (MT-172 batch-13): a store built with
+        /// `new_scoped_with_lifecycle` exposes its exact read scope only while that tuple is
+        /// registered ACTIVE (swarm_orchestration/resource_scope.rs `exact_read_scope` ->
+        /// `require_active`). CX-VERIFY-004: the registration is the canonical shared fixture's
+        /// (`test_harness::crdt_workspace::AuthenticatedModelLaneFixture::register_active`); this
+        /// fixture's HTTP setup/login/session/workspace ceremony stays local (recorded in the
+        /// batch-13 report as a remaining per-test setup).
+        pub(super) fn register_active_scope(storage: &SurrealStorage, scope: &ResourceScope) {
+            handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture::register_active(storage, scope)
+                .expect("register the authenticated workspace context active");
         }
 
         pub(super) fn authorization(&self) -> AuthorizationRequest {
