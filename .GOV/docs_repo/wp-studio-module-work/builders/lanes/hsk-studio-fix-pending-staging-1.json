@@ -1,0 +1,43 @@
+{
+  "crate": "hsk-studio-vulkan",
+  "lane": "SMB-FIX-PENDING-STAGING-1",
+  "status": null,
+  "phase": "build",
+  "worktree": "wt-studio-lanes/smb-layout-blank-line-lookups-1",
+  "base": "d32d0574a827b9bc71eb38e0149b84b1ced36a7a",
+  "commits": [],
+  "capabilities_done": [],
+  "tests": {},
+  "verdicts": [],
+  "blockers": [],
+  "lock_wait_s": 0,
+  "bg_pids": [],
+  "next": "builder: red first, one bundled run on D:, push when green",
+  "updated_at": "2026-12-15T04:23:58Z",
+  "host_integration": {
+    "schema_id": "hsk.studio_mt_host_integration@1",
+    "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
+    "spec_version": "v02.229",
+    "gui_host": "none",
+    "gpu": "none",
+    "diagnostics": {
+      "internal_diagnostics": "Preserve existing behavior and refusal reporting.",
+      "flight_recorder": "none",
+      "palmistry": "none"
+    },
+    "control_descriptors": "none",
+    "attribution": "not_applicable",
+    "jobs": "none",
+    "settings": "none",
+    "refactor_exposure": "low"
+  },
+  "notes": {
+    "dispatched_at": "2026-12-15T04:23:58Z",
+    "disk": "D",
+    "closes": [
+      "SMB-VK-UI-PASS-1 follow-up: Retain GPU staging until submitted work settles"
+    ],
+    "closes_candidates": [],
+    "reuses_tree_and_target": "smb-layout-blank-line-lookups-1"
+  }
+}

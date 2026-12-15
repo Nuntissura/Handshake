@@ -2,7 +2,7 @@
  "schema": "hsk.studio_module_build_ledger@1",
  "wp_id": "WP-KERNEL-STUDIO",
  "assignment": "STUDIO-MODULE-BUILD",
- "updated_at": "2026-11-14T08:35:55Z",
+ "updated_at": "2026-12-15T04:23:58Z",
  "status_values": "CX-STATUS-001: READY_FOR_VALIDATION|PASS_Vn|FAIL_Vn|BLOCKED|NEEDS_NEW_APPROACH; null before first submission",
  "phase_values": "brief|build|validation|done",
  "writers": "lead edits lanes; builders/validator append to their lane only via lead or with lane_id-scoped edit",
@@ -20496,6 +20496,38 @@
     "ledger direction.next_lane_candidates 2026-11-13T17:13:35Z F4 exact-boundary id matching",
     "none read at prep (UNVERIFIED): read, no claim"
    ]
+  },
+  {
+   "lane_id": "SMB-FIX-DISABLED-RELEASE-1",
+   "status": null,
+   "phase": "build",
+   "crate": "kumihimo-ui",
+   "lane_file": "builders/lanes/hsk-studio-fix-disabled-release-1.json",
+   "brief": "builders/briefs/lane-smb-fix-disabled-release-1.md",
+   "worktree": "wt-studio-lanes/smb-type-authored-token-1",
+   "base": "d32d0574a827b9bc71eb38e0149b84b1ced36a7a",
+   "disk_planned": "D",
+   "host_integration": "see lane file",
+   "updated_at": "2026-12-15T04:23:58Z",
+   "closes": [
+    "SMB-UI-TREE-1 follow-up: Refuse release after disable during a press"
+   ]
+  },
+  {
+   "lane_id": "SMB-FIX-PENDING-STAGING-1",
+   "status": null,
+   "phase": "build",
+   "crate": "hsk-studio-vulkan",
+   "lane_file": "builders/lanes/hsk-studio-fix-pending-staging-1.json",
+   "brief": "builders/briefs/lane-smb-fix-pending-staging-1.md",
+   "worktree": "wt-studio-lanes/smb-layout-blank-line-lookups-1",
+   "base": "d32d0574a827b9bc71eb38e0149b84b1ced36a7a",
+   "disk_planned": "D",
+   "host_integration": "see lane file",
+   "updated_at": "2026-12-15T04:23:58Z",
+   "closes": [
+    "SMB-VK-UI-PASS-1 follow-up: Retain GPU staging until submitted work settles"
+   ]
   }
  ],
  "research_derived_lanes_policy": "Operator 2026-10-11: engine research may create extra MTs; each concrete finding becomes a lane SMB-<CRATE>-ENG-<n> with source note ref and target improvement; dispatched like any lane",
@@ -23608,7 +23640,9 @@
     "lane/smb-palette-model-1",
     "lane/smb-menu-effect-board-leaves-1",
     "lane/smb-id-stability-revisions-1",
-    "lane/smb-layer-record-prune-2"
+    "lane/smb-layer-record-prune-2",
+    "lane/smb-fix-disabled-release-1",
+    "lane/smb-fix-pending-staging-1"
    ],
    "target_reuse": {
     "SMB-PR-ROUTING-REPAIR-1": {
@@ -23949,6 +23983,16 @@
      "tree": "smb-sentinels-native-1",
      "branch": "lane/smb-layer-record-prune-2",
      "previous_branch": "lane/smb-fix-layer-record-prune-1"
+    },
+    "SMB-FIX-DISABLED-RELEASE-1": {
+     "tree": "smb-type-authored-token-1",
+     "branch": "lane/smb-fix-disabled-release-1",
+     "previous_branch": "lane/smb-type-authored-token-1"
+    },
+    "SMB-FIX-PENDING-STAGING-1": {
+     "tree": "smb-layout-blank-line-lookups-1",
+     "branch": "lane/smb-fix-pending-staging-1",
+     "previous_branch": "lane/smb-layout-blank-line-lookups-1"
     }
    },
    "why": {
