@@ -11,6 +11,7 @@
 - [HSK-START-008] Kernel-first startup does not expand role write, validation, process, Git or merge authority. Preserve existing directories and worktrees unless a separately authorized action names them.
 - [HSK-START-009] Future module/asset work follows Codex CX-MODULE-LIFECYCLE-001/002 and HBR-MODULE-LIFECYCLE-001–007: standalone canonical source before distinct pinned host adoption; preserve in-flight WP pins.
 - [HSK-START-010] Apply Codex CX-VERIFY-001–003 for minimum sufficient checks, valid proof reuse and closure without extra repo ceremony; preserve required product acceptance and independent verdicts.
+- [HSK-START-011] Apply Codex CX-VERIFY-004–006 (Operator 2026-12-15): one canonical shared authenticated test fixture for every test that needs account/session/workspace authority, fixed once when the authority contract changes; fix batches run only affected suites and the full test round runs once per MT closure and at integration; cargo `-j` in proof commands is execution configuration, so run parallel jobs bounded by memory and use `-j 1` only after a recorded memory failure.
 ## Handshake Repo Guardrails (HARD RULES)
 
 ### Adult production boundary

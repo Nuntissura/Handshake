@@ -148,6 +148,12 @@
 
 [CX-VERIFY-003] Once the active contract and required proof are satisfied, close that scope without extra paperwork, unrelated refactors or infrastructure. Route new scope through the existing authorized contract-change path; a concrete violation invalidates only its affected proof.
 
+[CX-VERIFY-004] Tests that need authenticated authority (account, principal, session, AccessSpace, workspace, authorized operation) obtain it through the one canonical shared authenticated test fixture under `test-utils`/`surreal-test-support`, which drives the real producers (real Owner session, real workspace producer, real authorized operation). Do not hand-build per-test authority setup or fixture literals. When an authority or setup contract changes, change the shared fixture once and move the affected tests onto it in the same change; per-test repairs of one setup failure class are not allowed while the shared fixture can carry the fix. The fixture creates genuine authority only and never weakens a check. (Operator 2026-12-15.)
+
+[CX-VERIFY-005] Tiered test proof: a fix batch runs only the affected suites (test targets whose inputs the batch changed, plus the cases it fixes); the full test round of the WP union runs once per MT closure on the stable final candidate and again for integration. A fix batch never triggers a full round, and a full-round regression is fixed under the affected-suite tier and confirmed at the next closure round. Independent validator verdicts still run the contract's required proof. (Operator 2026-12-15.)
+
+[CX-VERIFY-006] The cargo `-j`/`--jobs` value in a proof command is execution configuration, not an acceptance input: any executor, validators included, may run compile and test proof with parallel jobs bounded by available memory, and the result counts as the exact command. Use `-j 1` only when a recorded memory failure (for example os error 1455) requires it; all other flags (features, `--locked`, targets, manifest, toolchain) stay exact. (Operator 2026-12-15.)
+
 [CX-EXEC-003B] CX-EXEC-003 also applies to a steering role's own rounds: a round that produces no pushed commit or verdict forces a changed approach in the next round.
 
 [CX-EXEC-006] Deliverable progress is only pushed product commits and MT status/verdict changes. A report where neither changed says `no direct progress`. Process liveness, gate exits, compiles and reports are not progress.

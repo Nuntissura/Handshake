@@ -21,6 +21,15 @@
 
 ## Entries
 
+### 2026.12.15.01 / GOV-CHANGE-20261215-01
+
+- Status: APPLIED
+- Scope: Repo Governance
+- Tasks: Operator request 2026-12-15 (WP-KERNEL-012 test-cost reduction)
+- Summary: Added Codex `[CX-VERIFY-004..006]` and root `[HSK-START-011]` in AGENTS.md and CLAUDE.md: one shared authenticated test fixture, tiered test proof (affected suites per fix batch, one full round per MT closure and integration), and cargo `-j` as execution configuration (parallel jobs bounded by memory; `-j 1` only after a recorded memory failure).
+- Contract impact: MT proof commands keep their flags; their `-j` value no longer binds executors. Fix batches no longer run full union rounds. Product test setup for authenticated authority converges on one fixture (implementation is product work in the owning MT).
+- Operator verbatim: "change the governance rules so it fits ... better"; "perhaps als place it in the agents.md and claude.md of the gov kernel repo."
+
 ### 2026.09.12.01 / GOV-CHANGE-20260912-01
 
 - Status: APPLIED
