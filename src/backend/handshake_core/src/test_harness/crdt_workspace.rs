@@ -143,6 +143,226 @@ impl AuthenticatedModelLaneTestOperation {
     }
 }
 
+/// Owner capability set delegated to the canonical fixture principal (same set as
+/// tests/account_session_support `OWNER_CAPABILITIES`). The first Workspace create also mints
+/// the flight_recorder creator grant (fr.*), which `fn::mt120_creator_grant` admits only when
+/// the session and principal hold every granted capability (504de974).
+#[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
+pub const AUTHENTICATED_FIXTURE_OWNER_CAPABILITIES: [&str; 7] = [
+    "fs.read", "fs.write", "fr.read", "fr.ingest.runtime_chat", "fr.ingest.native_editor",
+    "memory.read", "memory.propose",
+];
+
+/// CX-VERIFY-004: the one canonical shared authenticated ModelLane test fixture.
+///
+/// It obtains genuine authority from the real producers only, in the current contract order:
+/// the canonical reconciliation service principal (api/authority.rs `setup_owner` composition),
+/// a real Owner principal and persisted channel-bound session (`provision_principal`), a real
+/// Workspace with its creator grant from the account-workspace producer
+/// (`create_account_workspace`, the producer behind `POST /workspaces`), the production module
+/// schemas composed after the workspace exists (model_lane_launch_surreal_tests.rs
+/// `authenticated_launch_harness`), and the exact five-field tuple registered ACTIVE on the
+/// storage's own lifecycle registry (`resource_scope.rs` `exact_read_scope` -> `require_active`).
+/// Operations are re-authorized per invocation by [`AuthenticatedModelLaneTestOperation`]. The
+/// fixture creates authority; it never grants, bypasses or weakens a check.
+#[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
+pub struct AuthenticatedModelLaneFixture {
+    pub storage: crate::storage::surreal::SurrealStorage,
+    pub lifecycle: crate::swarm_orchestration::resource_scope::ResourceAccessLifecycleRegistry,
+    pub capabilities: Arc<crate::capabilities::CapabilityRegistry>,
+    pub identity: AuthenticatedModelLaneIdentity,
+}
+
+/// The persisted authenticated tuple of an [`AuthenticatedModelLaneFixture`], without a storage
+/// handle, so a test can close and reopen its store and re-attach the same tuple.
+#[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
+#[derive(Clone, Debug)]
+pub struct AuthenticatedModelLaneIdentity {
+    pub scope: crate::swarm_orchestration::resource_scope::ResourceScope,
+    pub exact: crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
+    pub session_token: String,
+    pub channel_binding_hash: String,
+    pub account_id: String,
+    pub principal_id: String,
+    pub access_space_id: String,
+    pub session_id: String,
+    pub actor_kind: String,
+    pub actor_id: String,
+    pub workspace_id: String,
+}
+
+#[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
+impl AuthenticatedModelLaneFixture {
+    /// Provision a real Owner session and Workspace on `storage` (base schema already bootstrapped,
+    /// as by `IsolatedSurrealTestStore::create`). `extra_capabilities` are additionally delegated to
+    /// the principal (for example `model_lane.navigation.read`, `model_lane.recovery.execute`).
+    pub async fn create(
+        storage: &crate::storage::surreal::SurrealStorage,
+        label: &str,
+        extra_capabilities: &[&str],
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<Self> {
+        use crate::swarm_orchestration::model_lane::ModelLaneError;
+        use crate::swarm_orchestration::resource_scope::{
+            AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
+            OwnerAccountId, ResourceScope, WorkspaceScopeRef,
+        };
+        use sha2::{Digest, Sha256};
+        fn setup(stage: &'static str) -> impl Fn(crate::storage::surreal::resource_authority::ResourceAuthorityError) -> ModelLaneError {
+            move |error| ModelLaneError::AuthorityDenied(format!("authenticated fixture {stage}: {error}"))
+        }
+        if !storage.reconciliation_principal_is_provisioned().await.map_err(setup("reconciliation read"))? {
+            storage.provision_reconciliation_principal(&[], None).await
+                .map_err(setup("reconciliation principal"))?;
+        }
+        let key = format!("authenticated-fixture-{label}-{}", uuid::Uuid::now_v7());
+        let channel_binding_hash = format!("{:x}", Sha256::digest(
+            format!("authenticated-fixture-binding-{}", uuid::Uuid::now_v7()).as_bytes()));
+        let mut delegated = AUTHENTICATED_FIXTURE_OWNER_CAPABILITIES.map(str::to_owned).to_vec();
+        delegated.extend(extra_capabilities.iter().map(|capability| (*capability).to_owned()));
+        let principal = storage.provision_principal(
+            &key, &key, "human_account", &key, "Operator", &delegated, &key,
+            Some(&channel_binding_hash), std::time::Duration::from_secs(3600),
+        ).await.map_err(setup("Owner principal and session"))?;
+        let context = storage.authenticate_local_session(&principal.session.token, &channel_binding_hash)
+            .await.map_err(setup("session authentication"))?;
+        let workspace = AuthenticatedModelLaneTestOperation::create_workspace(
+            storage, &principal.session.token, &channel_binding_hash,
+            crate::storage::NewWorkspace { name: format!("authenticated-fixture-{label}") },
+        ).await.map_err(setup("workspace producer"))?;
+        crate::storage::surreal::bootstrap_production_schemas(storage).await.map_err(|error|
+            ModelLaneError::AuthorityDenied(format!("authenticated fixture module schemas: {error}")))?;
+        let uuid = |value: &str| uuid::Uuid::parse_str(value).map_err(|_|
+            ModelLaneError::AuthorityDenied("authenticated fixture identity is not a UUID".into()));
+        let scope = ResourceScope::new(
+            OwnerAccountId::from_uuid(uuid(&principal.identity.account_id)?),
+            ActorPrincipalId::from_uuid(uuid(&principal.identity.principal_id)?),
+        )
+        .with_session(AuthenticatedSessionRef::from_uuid(uuid(&principal.session.session_id)?))
+        .with_access_space(AccessSpaceRef::from_uuid(uuid(&principal.identity.access_space_id)?))
+        .with_workspace(WorkspaceScopeRef::new(workspace.id.clone()).map_err(|_|
+            ModelLaneError::AuthorityDenied("authenticated fixture workspace id is blank".into()))?);
+        let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope).map_err(|_|
+            ModelLaneError::AuthorityDenied("authenticated fixture scope is incomplete".into()))?;
+        Self::register_active(storage, &scope)?;
+        Ok(Self {
+            storage: storage.clone(), lifecycle: storage.resource_access_lifecycle(),
+            capabilities: Arc::new(crate::capabilities::CapabilityRegistry::new()),
+            identity: AuthenticatedModelLaneIdentity {
+                scope, exact, session_token: principal.session.token, channel_binding_hash,
+                account_id: principal.identity.account_id, principal_id: principal.identity.principal_id,
+                access_space_id: principal.identity.access_space_id, session_id: principal.session.session_id,
+                actor_kind: context.actor_kind.clone(), actor_id: context.actor_id.clone(),
+                workspace_id: workspace.id,
+            },
+        })
+    }
+
+    /// Register an authenticated five-field tuple ACTIVE on `storage`'s own lifecycle registry
+    /// (idempotent for an active tuple). Also used by fixtures whose authority comes from the
+    /// mounted HTTP producers.
+    pub fn register_active(
+        storage: &crate::storage::surreal::SurrealStorage,
+        scope: &crate::swarm_orchestration::resource_scope::ResourceScope,
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<()> {
+        use crate::swarm_orchestration::model_lane::ModelLaneError;
+        let exact = crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution::try_from_resource_scope(scope)
+            .map_err(|_| ModelLaneError::AuthorityDenied("authenticated fixture scope is incomplete".into()))?;
+        storage.resource_access_lifecycle().register_active(exact).map(|_| ())
+            .map_err(|error| ModelLaneError::AuthorityDenied(format!("authenticated fixture lifecycle: {error:?}")))
+    }
+
+    /// Re-attach a persisted authenticated tuple to a reopened `storage`: module schemas
+    /// reconciled and the tuple re-registered ACTIVE there; each new operation re-reads the
+    /// persisted grants. Drop the original fixture (and every handle) before the reopen.
+    pub async fn attach(
+        identity: AuthenticatedModelLaneIdentity,
+        storage: &crate::storage::surreal::SurrealStorage,
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<Self> {
+        crate::storage::surreal::bootstrap_production_schemas(storage).await.map_err(|error|
+            crate::swarm_orchestration::model_lane::ModelLaneError::AuthorityDenied(
+                format!("authenticated fixture module schemas after reopen: {error}")))?;
+        Self::register_active(storage, &identity.scope)?;
+        Ok(Self {
+            storage: storage.clone(), lifecycle: storage.resource_access_lifecycle(),
+            capabilities: Arc::new(crate::capabilities::CapabilityRegistry::new()), identity,
+        })
+    }
+
+    /// The fixture's exact-scope ModelLane store on the active lifecycle registry.
+    pub fn store(&self) -> crate::swarm_orchestration::model_lane::ModelLaneStore {
+        crate::swarm_orchestration::model_lane::ModelLaneStore::new_scoped_with_lifecycle(
+            self.storage.clone(), self.identity.scope.clone(), self.lifecycle.clone())
+    }
+
+    /// A store for another `scope` on the same lifecycle registry, registered ACTIVE so a denial
+    /// is the exact-scope row predicate rather than an unknown lifecycle.
+    pub fn store_for(
+        &self,
+        scope: crate::swarm_orchestration::resource_scope::ResourceScope,
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<crate::swarm_orchestration::model_lane::ModelLaneStore> {
+        Self::register_active(&self.storage, &scope)?;
+        Ok(crate::swarm_orchestration::model_lane::ModelLaneStore::new_scoped_with_lifecycle(
+            self.storage.clone(), scope, self.lifecycle.clone()))
+    }
+
+    /// A genuinely authorized operation on a resource of this fixture's tuple.
+    pub async fn operation(
+        &self,
+        kind: crate::storage::surreal::resource_authority::ResourceKind,
+        external_resource_id: &str,
+        action: crate::storage::surreal::resource_authority::ResourceAction,
+        capability: &str,
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<AuthenticatedModelLaneTestOperation> {
+        AuthenticatedModelLaneTestOperation::authorize(self.storage.clone(),
+            crate::storage::surreal::resource_authority::AuthorizationRequest {
+                session_token: self.identity.session_token.clone(),
+                channel_binding_hash: Some(self.identity.channel_binding_hash.clone()),
+                capability_id: capability.to_owned(), resource_kind: kind,
+                external_resource_id: external_resource_id.to_owned(), action,
+            }, self.identity.exact.clone()).await
+    }
+
+    /// The original Workspace Create (fs.write) operation.
+    pub async fn workspace_create(&self) -> crate::swarm_orchestration::model_lane::ModelLaneResult<AuthenticatedModelLaneTestOperation> {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        self.operation(ResourceKind::Workspace, &self.identity.workspace_id, ResourceAction::Create, "fs.write").await
+    }
+
+    /// The Workspace Read (fs.read) operation.
+    pub async fn workspace_read(&self) -> crate::swarm_orchestration::model_lane::ModelLaneResult<AuthenticatedModelLaneTestOperation> {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        self.operation(ResourceKind::Workspace, &self.identity.workspace_id, ResourceAction::Read, "fs.read").await
+    }
+
+    /// A real rich document and its creator grant from the knowledge producer, created under the
+    /// original Workspace Create operation; returns the canonical rich document id.
+    pub async fn create_document(&self, title: &str) -> crate::swarm_orchestration::model_lane::ModelLaneResult<String> {
+        use crate::storage::knowledge::{KnowledgeStore, NewKnowledgeRichDocument};
+        use crate::swarm_orchestration::model_lane::ModelLaneError;
+        let create = self.workspace_create().await?;
+        let storage = self.storage.clone();
+        let input = NewKnowledgeRichDocument {
+            workspace_id: self.identity.workspace_id.clone(), document_id: None, title: title.to_owned(),
+            schema_version: crate::knowledge_document::block_tree::DOCUMENT_SCHEMA_VERSION.to_string(),
+            content_json: json!({"type": "doc", "content": []}),
+            crdt_document_id: None, crdt_snapshot_id: None, promotion_receipt_event_id: None,
+            project_ref: None, folder_ref: None, authority_label: Some("promoted".into()),
+            owner_actor_kind: Some(self.identity.actor_kind.clone()), owner_actor_id: Some(self.identity.actor_id.clone()),
+        };
+        let document = create.run_with_configured_registry(self.capabilities.clone(), async move {
+            crate::storage::surreal::SurrealDatabase::new(storage).create_knowledge_rich_document(input).await
+                .map_err(|error| ModelLaneError::AuthorityDenied(format!("authenticated fixture document producer: {error}")))
+        }).await?;
+        Ok(document.rich_document_id)
+    }
+
+    /// The RichDocument Update (fs.write) operation for `document_id`.
+    pub async fn document_update(&self, document_id: &str) -> crate::swarm_orchestration::model_lane::ModelLaneResult<AuthenticatedModelLaneTestOperation> {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        self.operation(ResourceKind::RichDocument, document_id, ResourceAction::Update, "fs.write").await
+    }
+}
+
 
 #[cfg(feature = "test-utils")]
 use yrs::updates::decoder::Decode;
