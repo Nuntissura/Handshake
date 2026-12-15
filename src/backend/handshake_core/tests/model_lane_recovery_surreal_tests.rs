@@ -59,6 +59,12 @@ impl Harness {
         let account_name = format!("recovery-{label}");
         let identity = storage.setup_local_owner(&account_name, verifier, capabilities)
             .await.expect("normal first Owner setup");
+        // Current setup contract (api/authority.rs setup_owner): first-Owner setup is
+        // setup_local_owner followed by the canonical reconciliation service principal; without
+        // it the seeded setup stays incomplete ("seeded owner setup must be incomplete before
+        // recovery", api/authority.rs tests).
+        storage.provision_reconciliation_principal(&[], None)
+            .await.expect("complete first Owner setup with the reconciliation service principal");
         let credential = storage.login_local_owner(&account_name, password)
             .await.expect("normal Owner password login");
         assert_eq!(credential.account_id, identity.account_id);
@@ -79,6 +85,12 @@ impl Harness {
             NewWorkspace { name: format!("recovery-{label}") },
         )
             .await.expect("canonical workspace and creator grant");
+        // IsolatedSurrealTestStore::create bootstraps only the base schema; ModelLane records
+        // need the production module schemas, composed after the workspace exists so its
+        // registry rows are seeded (as model_lane_launch_surreal_tests.rs
+        // authenticated_launch_harness).
+        handshake_core::storage::surreal::bootstrap_production_schemas(&storage)
+            .await.expect("compose the production module schemas");
         let scope = exact_scope(&context, &workspace.id);
         let lifecycle = storage.resource_access_lifecycle();
         let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope)
