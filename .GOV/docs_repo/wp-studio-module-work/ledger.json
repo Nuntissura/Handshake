@@ -2,7 +2,7 @@
  "schema": "hsk.studio_module_build_ledger@1",
  "wp_id": "WP-KERNEL-STUDIO",
  "assignment": "STUDIO-MODULE-BUILD",
- "updated_at": "2026-12-15T04:23:58Z",
+ "updated_at": "2026-12-15T04:35:00Z",
  "status_values": "CX-STATUS-001: READY_FOR_VALIDATION|PASS_Vn|FAIL_Vn|BLOCKED|NEEDS_NEW_APPROACH; null before first submission",
  "phase_values": "brief|build|validation|done",
  "writers": "lead edits lanes; builders/validator append to their lane only via lead or with lane_id-scoped edit",
@@ -20515,8 +20515,8 @@
   },
   {
    "lane_id": "SMB-FIX-PENDING-STAGING-1",
-   "status": null,
-   "phase": "build",
+   "status": "READY_FOR_VALIDATION",
+   "phase": "validation",
    "crate": "hsk-studio-vulkan",
    "lane_file": "builders/lanes/hsk-studio-fix-pending-staging-1.json",
    "brief": "builders/briefs/lane-smb-fix-pending-staging-1.md",
@@ -20524,10 +20524,11 @@
    "base": "d32d0574a827b9bc71eb38e0149b84b1ced36a7a",
    "disk_planned": "D",
    "host_integration": "see lane file",
-   "updated_at": "2026-12-15T04:23:58Z",
+   "updated_at": "2026-12-15T04:35:00Z",
    "closes": [
     "SMB-VK-UI-PASS-1 follow-up: Retain GPU staging until submitted work settles"
-   ]
+   ],
+   "claim": "d32d0574..26837449"
   }
  ],
  "research_derived_lanes_policy": "Operator 2026-10-11: engine research may create extra MTs; each concrete finding becomes a lane SMB-<CRATE>-ENG-<n> with source note ref and target improvement; dispatched like any lane",
@@ -23262,6 +23263,16 @@
     "added_at": "2026-11-14T07:44:47Z",
     "item": "F5 (review 2adb7501 of SMB-PROTOTYPE-PLAY-CANCEL-1): harness-view view/commands.rs:143 run_command records every refusal as command_refused, so a canceled command (prototype.start_session, a no-path capture) is recorded as a validation failure; pass Err(\"canceled\") when the refusal code is canceled (pre-existing)",
     "owner": "a later lane that owns harness-view view/commands.rs"
+   },
+   {
+    "added_at": "2026-12-15T04:35:00Z",
+    "item": "Review Presenter::drop at hsk-studio-vulkan/src/present.rs:603-607 against Kumihimo. If the idle wait fails after capture submission times out, preserve the swapchain and capture resources until work settles. Exercise fault injection and GPU validation. Distinct from the repaired owner and UiPass staging.",
+    "owner": "SMB-VK-HOST-1"
+   },
+   {
+    "added_at": "2026-12-15T04:35:00Z",
+    "item": "Check Owner::poisoned documentation in both renderer owners against create_pane, pane_extent and release_pane behavior before changing any public contract.",
+    "owner": "SMB-VK-UI-PASS-1"
    }
   ],
   "pause_20261103": {

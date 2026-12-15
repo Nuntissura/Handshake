@@ -1,19 +1,38 @@
 {
   "crate": "hsk-studio-vulkan",
   "lane": "SMB-FIX-PENDING-STAGING-1",
-  "status": null,
-  "phase": "build",
+  "status": "READY_FOR_VALIDATION",
+  "phase": "validation",
   "worktree": "wt-studio-lanes/smb-layout-blank-line-lookups-1",
   "base": "d32d0574a827b9bc71eb38e0149b84b1ced36a7a",
-  "commits": [],
-  "capabilities_done": [],
-  "tests": {},
+  "commits": [
+    {
+      "sha": "357094978fee98dfee8b89f5e8f4ef30a6fd5b55",
+      "subject": "Exercise staging lifetime on refused Vulkan copy waits"
+    },
+    {
+      "sha": "26837449915846dce43f6ff19a29195614c6a830",
+      "subject": "Retain Studio Vulkan copy buffers until submission settlement"
+    }
+  ],
+  "capabilities_done": [
+    "Upload and readback staging retained through timeout and ambiguous submission errors. Poison blocks reuse. Teardown drains before destruction."
+  ],
+  "tests": {
+    "sha": "26837449915846dce43f6ff19a29195614c6a830",
+    "exit": 0,
+    "argv": "tools/lane-check.sh --owner smb-layout-blank-line-lookups-1 --disk d -- cargo nextest run -p hsk-studio-vulkan --success-output immediate",
+    "log": "smb-layout-blank-line-lookups-1/smb-fix-pending-staging-1/smb-fix-pending-staging-1-bundle-26837449915846dce43f6ff19a29195614c6a830.log",
+    "passed": 32,
+    "failed": 0,
+    "skipped": 0
+  },
   "verdicts": [],
   "blockers": [],
-  "lock_wait_s": 0,
+  "lock_wait_s": 14,
   "bg_pids": [],
-  "next": "builder: red first, one bundled run on D:, push when green",
-  "updated_at": "2026-12-15T04:23:58Z",
+  "next": "Independent Studio validation at the next frozen round. No Desktop integration or host claim.",
+  "updated_at": "2026-12-15T04:34:34Z",
   "host_integration": {
     "schema_id": "hsk.studio_mt_host_integration@1",
     "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
@@ -38,6 +57,93 @@
       "SMB-VK-UI-PASS-1 follow-up: Retain GPU staging until submitted work settles"
     ],
     "closes_candidates": [],
-    "reuses_tree_and_target": "smb-layout-blank-line-lookups-1"
+    "reuses_tree_and_target": "smb-layout-blank-line-lookups-1",
+    "focused": {
+      "red": {
+        "sha": "357094978fee98dfee8b89f5e8f4ef30a6fd5b55",
+        "exit": 100,
+        "passed": 0,
+        "failed": 2,
+        "argv": "cargo nextest run --locked -p hsk-studio-vulkan --lib copy_timeout --no-capture",
+        "log": "smb-layout-blank-line-lookups-1/smb-fix-pending-staging-1/smb-fix-pending-staging-1-red-357094978fee98dfee8b89f5e8f4ef30a6fd5b55.log"
+      },
+      "green": {
+        "sha": "26837449915846dce43f6ff19a29195614c6a830",
+        "exit": 0,
+        "passed": 4,
+        "failed": 0,
+        "argv": "cargo nextest run --locked -p hsk-studio-vulkan --lib -E 'test(copy_timeout) | test(pending_copy) | test(failed_submit)' --no-capture",
+        "log": "smb-layout-blank-line-lookups-1/smb-fix-pending-staging-1/smb-fix-pending-staging-1-green-26837449915846dce43f6ff19a29195614c6a830.log"
+      }
+    },
+    "lead_ruling": "UiPass::drop in src/ui.rs approved by lead to protect persistent staging. No changes to present.rs. Bundle includes ui_pass.",
+    "spec_basis": [
+      "v02.229 STU-ARC-024: A transient in-process adapter behind the same port MAY serve asset-local proof only, bounded by [STU-ARC-032].",
+      "STU-ARC-032: Studio GPU proof obtained through the transient adapter of [STU-ARC-024] is asset-local evidence and never host acceptance.",
+      "MT-36250 AC-HOST-005/006 read as context. No host claim."
+    ],
+    "owner": "Kumihimo/product/kumihimo-vulkan at 3da67c7a. Preserved Studio API. Ordinary release returns the error and keeps the pane on failed idle, only teardown retries.",
+    "validation": "Both injected wait refusals follow completed offscreen fence waits. Validation on, zero errors and warnings. Nine forced-disabled implicit loader notes per process (NV optimus/present, EOS, OW overlay/OBS, Valve steam overlay/fossilize, repeated OW overlay/OBS). Expected loader filter notices only. No actual device loss or forced hang.",
+    "menu": "No catalog commands changed.",
+    "inventory": "No worktree or branch inventory changes across focused, bundled and tip checks.",
+    "v4_06": {
+      "failure_class": "Release of staging before submitted GPU work settles",
+      "regex": "submit_wait|destroy\\(|device_wait_idle",
+      "tip": "26837449915846dce43f6ff19a29195614c6a830",
+      "count": 29,
+      "sites": {
+        "owner.rs": {
+          "344": "fixed, teardown waits for completion or loss",
+          "431": "n/a, buffer primitive owned by its callers",
+          "533": "fixed, submitted state persists through refused waits",
+          "539": "fixed, wrapper preserves poison",
+          "568": "fixed, queue result and fence wait tracked separately",
+          "601": "fixed, drain before fence destruction",
+          "1048": "fixed, free before submit on failed write",
+          "1115": "fixed, track upload completion",
+          "1120": "fixed, only settled upload freed",
+          "1235": "fixed, failed idle leaves pane owned",
+          "1280": "fixed, track readback completion",
+          "1286": "fixed, only settled readback freed",
+          "1297": "fixed, release staging after drain",
+          "1307": "fixed, submitter teardown after drain"
+        },
+        "ui.rs": {
+          "863": "n/a, texture primitive",
+          "1171": "n/a, unused images after successful draw",
+          "1207": "n/a, page replacement gated by draw poison check",
+          "1228": "n/a, grow preceding submission, draw refuses poisoned owner",
+          "1260": "fixed, persistent upload uses tracked submitter",
+          "1379": "n/a, image replacement gated by owner poison check",
+          "1514": "fixed, persistent pass uses tracked submitter",
+          "1547": "fixed, teardown after settlement",
+          "1550": "fixed, teardown after settlement",
+          "1554": "fixed, persistent buffers dropped after settlement"
+        },
+        "present.rs": {
+          "117": "n/a, constructor failure before submission",
+          "172": "n/a, separate swapchain idle ignores error, outside lane per lead",
+          "189": "n/a, persistent presenter capture, separate idle risk",
+          "511": "fixed, shared submitter tracks completion; capture owned by presenter",
+          "607": "fixed, shared submitter drains before fence teardown"
+        }
+      }
+    },
+    "landing": {
+      "sha": "26837449915846dce43f6ff19a29195614c6a830",
+      "exit": 0,
+      "argv": "tools/lane-check.sh --owner smb-layout-blank-line-lookups-1 --disk d --per-sha HEAD~1",
+      "log": "smb-layout-blank-line-lookups-1/smb-fix-pending-staging-1/smb-fix-pending-staging-1-per-sha-26837449915846dce43f6ff19a29195614c6a830.log",
+      "result": "PER_SHA_RESULT OK shas=1 range=35709497..26837449"
+    },
+    "remote": {
+      "branch": "codex/handshake-studio-assets",
+      "revision": "26837449915846dce43f6ff19a29195614c6a830",
+      "tree": "ed6199d4ce1cf4c97843dfb07a8fb7499b8a1717"
+    },
+    "review": "Lead cleared code-check and red team before the bundle and released this tip for guarded non-force push.",
+    "presenter_risk": "Independent presenter capture and swapchain disposal still ignore a refused idle at present.rs:172. Not addressed in this lane per lead.",
+    "bundled_validation": "RTX 3090, NVIDIA 621.01, validation on. All five ui_pass tests passed, including capped staging splits. Zero unexpected errors or validation warnings. Existing validation_messenger_counts_a_known_error deliberately triggers VUID-vkResetFences-fenceCount-arraylength once. Forced-disabled layer loader notes as listed in validation.",
+    "clippy": "Default dependent hsk-studio-native-host included. Existing warnings on untouched sites: Vulkan owner.rs:43 derivable default, :867 large error, present.rs:567 complex type. Also 2 observe and 13 native-host warnings in unchanged crates. No lint at a changed site."
   }
 }
