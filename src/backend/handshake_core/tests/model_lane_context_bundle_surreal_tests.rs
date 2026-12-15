@@ -76,7 +76,11 @@ impl Harness {
         let status = response.status();
         let body: serde_json::Value = response.json().await.expect("canonical document response");
         server.abort(); let _ = server.await;
-        assert_eq!(status, reqwest::StatusCode::CREATED, "actual document producer failed: {body}");
+        // Current producer contract (api/knowledge_documents.rs create_document returns Json, so
+        // 200 OK; handshake_document::operations::create_document body carries `created: true`),
+        // as in mixed_model_lane_integration_surreal_tests.rs (0228e615).
+        assert_eq!(status, reqwest::StatusCode::OK, "actual document producer failed: {body}");
+        assert_eq!(body["created"], true, "document producer created the document: {body}");
         let document_id = body["document"]["rich_document_id"].as_str().expect("canonical document ID").to_owned();
         let scope = ResourceScope::new(
             OwnerAccountId::from_uuid(uuid::Uuid::parse_str(&account.account_id).expect("actual account UUID")),
