@@ -1,0 +1,47 @@
+{
+  "crate": "harness-core, harness",
+  "lane": "SMB-R60-A4-WEB-1",
+  "status": null,
+  "phase": "build",
+  "worktree": "wt-studio-lanes/smb-type-authored-token-1",
+  "base": "1b840fd1a00a9a8eb2fd957480cb511fcc110790",
+  "commits": [],
+  "capabilities_done": [],
+  "tests": {},
+  "verdicts": [],
+  "blockers": [],
+  "lock_wait_s": 0,
+  "bg_pids": [],
+  "next": "builder: red first, one bundled run on D:, push when green",
+  "updated_at": "2026-12-15T04:42:04Z",
+  "host_integration": {
+    "schema_id": "hsk.studio_mt_host_integration@1",
+    "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
+    "spec_version": "v02.229",
+    "gui_host": "none",
+    "gpu": "none",
+    "diagnostics": {
+      "internal_diagnostics": "Preserve typed refusals and existing bounded diagnostics, including host and model-visible receipts.",
+      "flight_recorder": "none",
+      "palmistry": "none"
+    },
+    "control_descriptors": "none",
+    "attribution": "Preserve existing actor attribution and catalog IDs. Retain one-step undo and redo.",
+    "jobs": "Preserve the host-bound web writer and sync job admissions, including denial before work.",
+    "settings": "none",
+    "refactor_exposure": "high"
+  },
+  "notes": {
+    "dispatched_at": "2026-12-15T04:42:04Z",
+    "disk": "D",
+    "closes": [
+      "SMB-WEB-SITE-2 r60a4_c_p1_website2 move-backslash-spelling-unreported",
+      "SMB-WEB-SITE-2 r60a4_c_p2_website2 skipped-site-files-unreported",
+      "SMB-WEB-SITE-2 r60a4_c_p4_website2 locked-region-guard-fails-open",
+      "SMB-WEB-CODE-1 r60a4_c_p5_webcode bom-open-page-blocks-site-writers",
+      "SMB-WEB-SITE-1 r60a3_h_p1_probe move-leaves-a-reference-to-from-broken"
+    ],
+    "closes_candidates": [],
+    "reuses_tree_and_target": "smb-type-authored-token-1"
+  }
+}

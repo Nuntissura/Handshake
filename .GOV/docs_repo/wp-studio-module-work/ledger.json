@@ -2,7 +2,7 @@
  "schema": "hsk.studio_module_build_ledger@1",
  "wp_id": "WP-KERNEL-STUDIO",
  "assignment": "STUDIO-MODULE-BUILD",
- "updated_at": "2026-12-15T04:37:51Z",
+ "updated_at": "2026-12-15T04:42:04Z",
  "status_values": "CX-STATUS-001: READY_FOR_VALIDATION|PASS_Vn|FAIL_Vn|BLOCKED|NEEDS_NEW_APPROACH; null before first submission",
  "phase_values": "brief|build|validation|done",
  "writers": "lead edits lanes; builders/validator append to their lane only via lead or with lane_id-scoped edit",
@@ -20530,6 +20530,46 @@
     "SMB-VK-UI-PASS-1 follow-up: Retain GPU staging until submitted work settles"
    ],
    "claim": "d32d0574..26837449"
+  },
+  {
+   "lane_id": "SMB-R60-A4-WEB-1",
+   "status": null,
+   "phase": "build",
+   "crate": "harness-core, harness",
+   "lane_file": "builders/lanes/hsk-studio-r60-a4-web-1.json",
+   "brief": "builders/briefs/lane-smb-r60-a4-web-1.md",
+   "worktree": "wt-studio-lanes/smb-type-authored-token-1",
+   "base": "1b840fd1a00a9a8eb2fd957480cb511fcc110790",
+   "disk_planned": "D",
+   "host_integration": "see lane file",
+   "updated_at": "2026-12-15T04:42:04Z",
+   "closes": [
+    "SMB-WEB-SITE-2 r60a4_c_p1_website2 move-backslash-spelling-unreported",
+    "SMB-WEB-SITE-2 r60a4_c_p2_website2 skipped-site-files-unreported",
+    "SMB-WEB-SITE-2 r60a4_c_p4_website2 locked-region-guard-fails-open",
+    "SMB-WEB-CODE-1 r60a4_c_p5_webcode bom-open-page-blocks-site-writers",
+    "SMB-WEB-SITE-1 r60a3_h_p1_probe move-leaves-a-reference-to-from-broken"
+   ]
+  },
+  {
+   "lane_id": "SMB-R60-A4-LAYOUT-1",
+   "status": null,
+   "phase": "build",
+   "crate": "press-read, layout, harness-view, harness",
+   "lane_file": "builders/lanes/hsk-studio-r60-a4-layout-1.json",
+   "brief": "builders/briefs/lane-smb-r60-a4-layout-1.md",
+   "worktree": "wt-studio-lanes/smb-layout-blank-line-lookups-1",
+   "base": "1b840fd1a00a9a8eb2fd957480cb511fcc110790",
+   "disk_planned": "D",
+   "host_integration": "see lane file",
+   "updated_at": "2026-12-15T04:42:04Z",
+   "closes": [
+    "SMB-TYPE-CHARACTER-ATTRIBUTES-1 r60a4_d_p3_charattr actualtext-copied-per-glyph-unbounded",
+    "SMB-TYPE-CHARACTER-ATTRIBUTES-1 r60a4_d_p2_charattr insertion-point-read-disagrees-with-typing",
+    "SMB-TYPE-CHARACTER-ATTRIBUTES-1 r60a4_d_p2_charattr cell-story-override-blocks-cell-edit",
+    "SMB-LAYOUT-PDF-HOST-1 r60a4_f_p4_layoutpdf layout-export-not-admitted-bound-port",
+    "SMB-TYPE-INDENT-SPACING-1 r60a4_d_p1_negspace negative-space-table-cell-extent"
+   ]
   }
  ],
  "research_derived_lanes_policy": "Operator 2026-10-11: engine research may create extra MTs; each concrete finding becomes a lane SMB-<CRATE>-ENG-<n> with source note ref and target improvement; dispatched like any lane",
@@ -23654,7 +23694,9 @@
     "lane/smb-id-stability-revisions-1",
     "lane/smb-layer-record-prune-2",
     "lane/smb-fix-disabled-release-1",
-    "lane/smb-fix-pending-staging-1"
+    "lane/smb-fix-pending-staging-1",
+    "lane/smb-r60-a4-web-1",
+    "lane/smb-r60-a4-layout-1"
    ],
    "target_reuse": {
     "SMB-PR-ROUTING-REPAIR-1": {
@@ -24005,6 +24047,16 @@
      "tree": "smb-layout-blank-line-lookups-1",
      "branch": "lane/smb-fix-pending-staging-1",
      "previous_branch": "lane/smb-layout-blank-line-lookups-1"
+    },
+    "SMB-R60-A4-WEB-1": {
+     "tree": "smb-type-authored-token-1",
+     "branch": "lane/smb-r60-a4-web-1",
+     "previous_branch": "lane/smb-fix-disabled-release-1"
+    },
+    "SMB-R60-A4-LAYOUT-1": {
+     "tree": "smb-layout-blank-line-lookups-1",
+     "branch": "lane/smb-r60-a4-layout-1",
+     "previous_branch": "lane/smb-fix-pending-staging-1"
     }
    },
    "why": {

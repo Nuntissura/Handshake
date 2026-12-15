@@ -1,0 +1,47 @@
+{
+  "crate": "press-read, layout, harness-view, harness",
+  "lane": "SMB-R60-A4-LAYOUT-1",
+  "status": null,
+  "phase": "build",
+  "worktree": "wt-studio-lanes/smb-layout-blank-line-lookups-1",
+  "base": "1b840fd1a00a9a8eb2fd957480cb511fcc110790",
+  "commits": [],
+  "capabilities_done": [],
+  "tests": {},
+  "verdicts": [],
+  "blockers": [],
+  "lock_wait_s": 0,
+  "bg_pids": [],
+  "next": "builder: red first, one bundled run on D:, push when green",
+  "updated_at": "2026-12-15T04:42:04Z",
+  "host_integration": {
+    "schema_id": "hsk.studio_mt_host_integration@1",
+    "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
+    "spec_version": "v02.229",
+    "gui_host": "none",
+    "gpu": "none",
+    "diagnostics": {
+      "internal_diagnostics": "Preserve typed refusals and existing bounded diagnostics, including host and model-visible receipts.",
+      "flight_recorder": "none",
+      "palmistry": "none"
+    },
+    "control_descriptors": "none",
+    "attribution": "Preserve existing actor attribution and catalog IDs. Retain one-step undo and redo.",
+    "jobs": "Use the bound viewer JobPort and a derived resource for both export and rendering. Reject before work on refusal.",
+    "settings": "none",
+    "refactor_exposure": "high"
+  },
+  "notes": {
+    "dispatched_at": "2026-12-15T04:42:04Z",
+    "disk": "D",
+    "closes": [
+      "SMB-TYPE-CHARACTER-ATTRIBUTES-1 r60a4_d_p3_charattr actualtext-copied-per-glyph-unbounded",
+      "SMB-TYPE-CHARACTER-ATTRIBUTES-1 r60a4_d_p2_charattr insertion-point-read-disagrees-with-typing",
+      "SMB-TYPE-CHARACTER-ATTRIBUTES-1 r60a4_d_p2_charattr cell-story-override-blocks-cell-edit",
+      "SMB-LAYOUT-PDF-HOST-1 r60a4_f_p4_layoutpdf layout-export-not-admitted-bound-port",
+      "SMB-TYPE-INDENT-SPACING-1 r60a4_d_p1_negspace negative-space-table-cell-extent"
+    ],
+    "closes_candidates": [],
+    "reuses_tree_and_target": "smb-layout-blank-line-lookups-1"
+  }
+}
