@@ -2,7 +2,7 @@
  "schema": "hsk.studio_module_build_ledger@1",
  "wp_id": "WP-KERNEL-STUDIO",
  "assignment": "STUDIO-MODULE-BUILD",
- "updated_at": "2026-12-15T06:37:46Z",
+ "updated_at": "2026-12-15T07:18:23Z",
  "status_values": "CX-STATUS-001: READY_FOR_VALIDATION|PASS_Vn|FAIL_Vn|BLOCKED|NEEDS_NEW_APPROACH; null before first submission",
  "phase_values": "brief|build|validation|done",
  "writers": "lead edits lanes; builders/validator append to their lane only via lead or with lane_id-scoped edit",
@@ -20429,8 +20429,8 @@
   },
   {
    "lane_id": "SMB-PALETTE-MODEL-1",
-   "status": null,
-   "phase": "build",
+   "status": "READY_FOR_VALIDATION",
+   "phase": "validation",
    "crate": "hsk-studio-harness-view (view/palette.rs, new: the command palette's egui-free model over the menu tree and the catalog)",
    "lane_file": "builders/lanes/hsk-studio-palette-model-1.json",
    "brief": "builders/briefs/lane-smb-palette-model-1.md",
@@ -20438,12 +20438,13 @@
    "base": "5655345b",
    "disk_planned": "D",
    "host_integration": "see lane file",
-   "updated_at": "2026-11-14T08:35:55Z",
+   "updated_at": "2026-12-15T07:18:23Z",
    "closes": [
     "ledger direction.next_lane_candidates 2026-11-13T09:27:50Z STU-SHL-041 palette model (the breadcrumb, the shared availability and the matcher; STU-SHL-042..044 and the surface stay open)",
     "ledger direction.next_lane_candidates 2026-11-13T09:27:50Z MENU-INV-6 palette (model level)",
     "none read at prep (UNVERIFIED): grep the STU-SHL-041 MT rows; read, no claim"
-   ]
+   ],
+   "claim": "1c73fbd8..1fec0c9b"
   },
   {
    "lane_id": "SMB-MENU-EFFECT-BOARD-LEAVES-1",
@@ -23389,6 +23390,31 @@
     "added_at": "2026-12-15T06:37:46Z",
     "item": "F: per-layer content read in composite (deliberation)",
     "owner": "SMB-MOTION-IMPLIED-VALUES-1"
+   },
+   {
+    "added_at": "2026-12-15T07:18:23Z",
+    "item": "FIRST: run palette_only rows through the catalog command path (Viewer::run_command) with real availability, so the commands with no menu leaf are usable from the palette (lead ruling 8)",
+    "owner": "SMB-PALETTE-MODEL-1"
+   },
+   {
+    "added_at": "2026-12-15T07:18:23Z",
+    "item": "breadcrumb matching in the palette matcher (for example `layer dup`), lead ruling 6",
+    "owner": "SMB-PALETTE-MODEL-1"
+   },
+   {
+    "added_at": "2026-12-15T07:18:23Z",
+    "item": "palette state_json projection and row author_id menu.{command_id} (MENU-INV-5), with the palette surface lane (lead ruling 7)",
+    "owner": "SMB-PALETTE-MODEL-1"
+   },
+   {
+    "added_at": "2026-12-15T07:18:23Z",
+    "item": "the palette surface and keyboard handling in native-host src/gui and STU-SHL-109 test 7b (after SMB-GUI-GESTURE-GATE-1)",
+    "owner": "SMB-PALETTE-MODEL-1"
+   },
+   {
+    "added_at": "2026-12-15T07:18:23Z",
+    "item": "STU-SHL-042..044: shortcut resolution ranks, shipped shortcut sets, Shortcut Conflict Report",
+    "owner": "SMB-PALETTE-MODEL-1"
    }
   ],
   "pause_20261103": {

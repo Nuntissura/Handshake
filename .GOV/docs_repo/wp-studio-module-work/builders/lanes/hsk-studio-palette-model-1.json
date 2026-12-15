@@ -1,19 +1,110 @@
 {
   "crate": "hsk-studio-harness-view (view/palette.rs, new: the command palette's egui-free model over the menu tree and the catalog)",
   "lane": "SMB-PALETTE-MODEL-1",
-  "status": null,
-  "phase": "build",
+  "status": "READY_FOR_VALIDATION",
+  "phase": "validation",
   "worktree": "wt-studio-lanes/smb-ai-distort-effects-1",
   "base": "5655345b",
-  "commits": [],
-  "capabilities_done": [],
-  "tests": {},
+  "commits": [
+    {
+      "sha": "9f39c3dbe6eef86437a193de0b107ad34411876e",
+      "subject": "harness-view, SMB-PALETTE-MODEL-1: red tests for the command palette's model (STU-SHL-041, MENU-INV-6)"
+    },
+    {
+      "sha": "d158555f9d974bde65f4746a727cb6fdc138155d",
+      "subject": "harness-view, SMB-PALETTE-MODEL-1: the command palette's model: rows, breadcrumb, the menu's own availability, one matcher and a once-built index (STU-SHL-041, MENU-INV-6)"
+    },
+    {
+      "sha": "1fec0c9bd125cb7744aa2af623054bf76110ec2b",
+      "subject": "Compare exact menu and palette results on one shared input document"
+    }
+  ],
+  "capabilities_done": [
+    "Palette model from evaluated menu, shared availability, breadcrumb and palette-only rows, static mask index and bounded matcher, execution delegated to menu leaves."
+  ],
+  "tests": {
+    "red": {
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-ai-distort-effects-1/SMB-PALETTE-MODEL-1-red-ef1ba759.log",
+      "results": [
+        {
+          "passed": 0,
+          "failed": 9,
+          "skipped": 0
+        }
+      ]
+    },
+    "focused_initial": {
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-ai-distort-effects-1/SMB-PALETTE-MODEL-1-focused-0906c7bd.log",
+      "results": [
+        {
+          "passed": 8,
+          "failed": 1,
+          "skipped": 0
+        }
+      ]
+    },
+    "focused_resume": {
+      "argv": "cargo nextest run --locked -p hsk-studio-harness-view --features viewer --test viewer_palette",
+      "sha": "2271ccb7b25bb199b5100caaa1de2c4b89d50118",
+      "exit": 0,
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-ai-distort-effects-1/smb-palette-model-1/smb-palette-model-1-2271ccb7-focused-resume.log",
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0
+    },
+    "bundled": {
+      "sha": "1fec0c9bd125cb7744aa2af623054bf76110ec2b",
+      "exit": 0,
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-ai-distort-effects-1/smb-palette-model-1/smb-palette-model-1-1fec0c9bd125cb7744aa2af623054bf76110ec2b-bundle-landing.log",
+      "results": [
+        {
+          "argv": "tools/lane-check.sh --owner smb-ai-distort-effects-1 --disk d -- cargo nextest run --locked -p hsk-studio-harness-view --features viewer",
+          "passed": 220,
+          "failed": 0,
+          "skipped": 1
+        }
+      ],
+      "result": "Step 0, registry, tested package and dependent Clippy completed. See log for compiler warnings.",
+      "warnings": "Two nonfatal sort_by_key suggestions at src/view/palette.rs:382 and tests/viewer_palette.rs:55. One existing ignored test in harness-view (atomic_writer_processes.rs child entry)."
+    },
+    "landing_units": [
+      "default ok",
+      "features:hsk-studio-harness-view+viewer ok",
+      "features:hsk-studio-harness-view+audio-batch+desktop ok",
+      "features:hsk-studio-harness+import-psd ok",
+      "features:hsk-studio-harness+import-psd+import-raw ok",
+      "features:hsk-studio-harness+import-tiff ok",
+      "features:hsk-studio-harness+import-raw+import-tiff ok",
+      "features:hsk-studio-harness+import-pdf ok",
+      "features:hsk-studio-harness+import-raster ok",
+      "features:hsk-studio-harness+viewer ok",
+      "features:hsk-studio-harness+desktop+viewer ok",
+      "features:hsk-studio-harness+media ok",
+      "features:hsk-studio-harness+media-native ok",
+      "features:hsk-studio-harness+audio-device ok",
+      "features:hsk-studio-harness+audio-batch ok",
+      "features:hsk-studio-harness+layout-ui ok",
+      "features:hsk-studio-harness+studio-aac ok",
+      "features:hsk-studio-harness+os-encode ok",
+      "features:hsk-studio-harness+audio-plugin ok",
+      "features:hsk-studio-harness+audio-batch+audio-device ok",
+      "features:hsk-studio-harness+import-affinity ok",
+      "features:hsk-studio-native-host+document ok"
+    ],
+    "landing": {
+      "sha": "1fec0c9bd125cb7744aa2af623054bf76110ec2b",
+      "exit": 0,
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-ai-distort-effects-1/smb-palette-model-1/smb-palette-model-1-1fec0c9bd125cb7744aa2af623054bf76110ec2b-bundle-landing.log",
+      "argv": "tools/lane-check.sh --owner smb-ai-distort-effects-1 --disk d --per-sha HEAD~1",
+      "result": "PER_SHA_RESULT OK shas=1 range=d158555f..1fec0c9b"
+    }
+  },
   "verdicts": [],
   "blockers": [],
-  "lock_wait_s": 0,
+  "lock_wait_s": 2777,
   "bg_pids": [],
-  "next": "builder: red first, one bundled run on D:, push when green",
-  "updated_at": "2026-11-14T08:35:55Z",
+  "next": "Independent Studio validation at a candidate containing 1fec0c9b. No MT verdict claimed.",
+  "updated_at": "2026-12-15T07:17:44Z",
   "host_integration": {
     "schema_id": "hsk.studio_mt_host_integration@1",
     "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
@@ -39,8 +130,97 @@
       "ledger direction.next_lane_candidates 2026-11-13T09:27:50Z MENU-INV-6 palette (model level)"
     ],
     "closes_candidates": [
-      "none read at prep (UNVERIFIED): grep the STU-SHL-041 MT rows; read, no claim"
+      "MT-34475 (STU-SHL-041, PENDING, primary_owner controls, AC-001 breadcrumb, AC-002 matcher and index): read 2026-11-14T08:47:09Z, no claim"
     ],
-    "reuses_tree_and_target": "smb-ai-distort-effects-1"
+    "reuses_tree_and_target": "smb-ai-distort-effects-1",
+    "brief_corrections": [
+      "LEAVES is at menu_tree.rs:521-536 (brief :520-535); ALIASES :540 (brief :539)",
+      "action::ui_seed is defined at harness-core src/action/ui_seed.rs:19 (seed.rs:22 is its call site in Viewer::ui_catalog); action::command at harness-core src/action/commands.rs:235",
+      "view is `pub mod view` (lib.rs:15) and menu_tree is `pub mod` (view/mod.rs:125): `pub mod palette;` needs no src/lib.rs line",
+      "the evaluated bar's leaves differ from the template's under SHELL_FILLED (Open Recent, Panels are grafted from the shell at menu_tree.rs:3305); recent files are data_label items (shell.rs:968)",
+      "the brief's example breadcrumb `Object > Layer > Duplicate Layer` is `OBJECT > Layer > Duplicate Layer…` in the designed tree (menu_tree.rs:2085, :2131, :2133)"
+    ],
+    "lead_rulings_20261114": "shape approved; matcher new from the spec wording; index (A) 64-bit character mask; own OnceLock; shell-grafted leaves from the bar; alias rows; label-only haystack; state_json and author_id cut; palette_only rows listed, not run, availability None (this slice only)",
+    "spec_basis": [
+      "STU-SHL-041 (14-studio-creative-suite.md:31859): breadcrumb, ONE availability evaluation, subsequence matcher with contiguity and word-boundary bonuses, index built once, the predicate stays the definition",
+      "MENU-INV-6 (:31542)",
+      "MENU-INV-4 (:31540)",
+      "STU-SHL-013 (:31525) palette_only with a typed reason"
+    ],
+    "spec_debt": [
+      {
+        "clause": "STU-SHL-041",
+        "gap": "the clause asks for a prefix/trigram index and, in the same sentence group, defines matching as subsequence matching; a trigram or prefix index is exact for substring or prefix matching only: a scattered subsequence match shares no trigram with the label, so such an index cannot answer the defined predicate",
+        "reading": "the index is a per-row 64-bit character-presence mask (a-z bits 0-25, 0-9 bits 26-35, every other character on one shared bit 63), an exact prefilter for subsequence matching; rows that pass run the definition (lead ruling 2, option A)",
+        "spec_should_say": "an index that is an exact accelerator of the subsequence predicate (for example a character-presence mask per row), or name prefix/trigram postings only as an optional fast path for contiguous hits"
+      },
+      {
+        "clause": "STU-SHL-041",
+        "gap": "'built once in the same OnceLock that holds the command set': the command set here is the designed tree's OnceLock in view/menu_tree.rs (template()), a file another lane owns, and the catalog (action::ui_seed) has no OnceLock",
+        "reading": "the palette has its own OnceLock (view/palette.rs index()) holding its row set and its index together; tests/viewer_palette.rs the_static_row_set_is_the_designed_tree_plus_palette_only_and_is_built_once holds it equal to template() leaves plus PALETTE_ONLY (lead ruling 3)",
+        "spec_should_say": "the index is built once beside the command set it indexes and a test holds the two equal; or the two statics are merged when menu_tree.rs is free"
+      },
+      {
+        "clause": "STU-SHL-041",
+        "gap": "'the shared fuzzy matcher extracted from the existing symbol palette ... not a fourth independent implementation': no symbol palette and no fuzzy matcher exists in the Studio product repository (git grep at 5655345b); handshake_main has only LoomSearchV2 (Postgres and TypeScript)",
+        "reading": "a new matcher written from the clause's own wording, the first in this repository (lead ruling 1)",
+        "spec_should_say": "where the shared matcher lives, or that Studio's palette matcher is the shared one for later palettes"
+      }
+    ],
+    "limits": [
+      "palette_only rows are listed and NOT run (refused palette_only_not_runnable) and carry no availability (None): lead ruling 8, this slice only",
+      "the matcher reads the label only (no breadcrumb matching)",
+      "no Unicode normalisation: characters are lower-cased one by one",
+      "no palette surface, no state_json projection, no row author_id (MENU-INV-5)"
+    ],
+    "next_lane_candidates": [
+      "FIRST: run palette_only rows through the catalog command path (Viewer::run_command) with real availability, so the commands with no menu leaf are usable from the palette (lead ruling 8)",
+      "breadcrumb matching in the palette matcher (for example `layer dup`), lead ruling 6",
+      "palette state_json projection and row author_id menu.{command_id} (MENU-INV-5), with the palette surface lane (lead ruling 7)",
+      "the palette surface and keyboard handling in native-host src/gui and STU-SHL-109 test 7b (after SMB-GUI-GESTURE-GATE-1)",
+      "STU-SHL-042..044: shortcut resolution ranks, shipped shortcut sets, Shortcut Conflict Report"
+    ],
+    "mt_owner_mismatch": "MT-34475 (STU-SHL-041) names primary_owner controls; this lane builds the model in hsk-studio-harness-view view/palette.rs as the brief says; no MT edit",
+    "beyond_brief_paths": [],
+    "menu_coverage": "no catalog command added or renamed",
+    "red_commit_shape": "the red commit ef1ba759 carries view/palette.rs as the public shape only (no row, no matcher, every run refused) and the one view/mod.rs line, so the nine red tests compile and fail (RED COMMITS: a pushed red commit must compile)",
+    "resume_ruling_11": "Lead approved correcting only the fixture mismatch. Two independently generated document IDs caused divergent layer IDs and undo records. Both viewers now load one package. Full MenuRun equality includes params, result and exact undo name. Each generated ID is checked against its live layer and undo history. Refusals stay typed.",
+    "v4_06": {
+      "class": "comparing undo labels across distinct new documents",
+      "regex": "by_palette\\.run\\(\\)\\.history|let \\(mut by_palette, mut by_menu\\)",
+      "file": "hsk-studio-harness-view/tests/viewer_palette.rs",
+      "sites": [
+        "396 identical package and initial selection",
+        "418 exact undo history preserved"
+      ]
+    },
+    "bundle_targets": "hsk-studio-harness-view [viewer] suite including viewer_palette.",
+    "original_focused_queue": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-ai-distort-effects-1/smb-palette-model-1/smb-palette-model-1-2271ccb7b25bb199b5100caaa1de2c4b89d50118-focused.log",
+    "review_20261215": {
+      "tip": "2271ccb7b25bb199b5100caaa1de2c4b89d50118",
+      "evidence": "Studio lead reports no blocking findings in code-check or red-team review of this tip.",
+      "integration": "R60 board and effect corrections own exact board.add and effect.toggle undo-label proof."
+    },
+    "landing_20261215": {
+      "base": "1c73fbd8e1bd550f9b7ec5eb227459e2b14a6dde",
+      "tree": "302b74faace5e816025f8483866fb0e8403f3b4a",
+      "reviewed_commits": [
+        {
+          "sha": "ef1ba759",
+          "subject": "harness-view, SMB-PALETTE-MODEL-1: red tests for the command palette's model (STU-SHL-041, MENU-INV-6)"
+        },
+        {
+          "sha": "0906c7bdbb9c019a7b8e37fc28066151b16d67a5",
+          "subject": "harness-view, SMB-PALETTE-MODEL-1: the command palette's model: rows, breadcrumb, the menu's own availability, one matcher and a once-built index (STU-SHL-041, MENU-INV-6)"
+        },
+        {
+          "sha": "2271ccb7b25bb199b5100caaa1de2c4b89d50118",
+          "subject": "Compare exact menu and palette results on one shared input document"
+        }
+      ],
+      "unchanged_patch_ids": true,
+      "origin": "codex/handshake-studio-assets",
+      "origin_sha": "1fec0c9bd125cb7744aa2af623054bf76110ec2b"
+    }
   }
 }
