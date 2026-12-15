@@ -1,19 +1,104 @@
 {
   "crate": "harness-core, harness",
   "lane": "SMB-R60-A4-WEB-1",
-  "status": null,
-  "phase": "build",
+  "status": "READY_FOR_VALIDATION",
+  "phase": "validation",
   "worktree": "wt-studio-lanes/smb-type-authored-token-1",
-  "base": "1b840fd1a00a9a8eb2fd957480cb511fcc110790",
-  "commits": [],
-  "capabilities_done": [],
-  "tests": {},
+  "base": "861e31eca615ce0c4b68f63ad1e4603652e9e411",
+  "commits": [
+    {
+      "sha": "b6bf7fab444b4bc44e3d68eab7f1b1077b2f838f",
+      "subject": "Cover Studio Web move receipts, sync omissions, template locks and BOM pages"
+    },
+    {
+      "sha": "4238076e9ecab646c4cb38601a9dd816cb016b23",
+      "subject": "Preserve Studio Web template locks and BOM state and report incomplete site operations"
+    },
+    {
+      "sha": "25a4f3e0dd8804a68eb52485a1c20ecbb01bd37d",
+      "subject": "Cover long skipped names and ordinary Web edits with malformed library comments"
+    },
+    {
+      "sha": "acaad9d3565d334283b6a8997c03a53838341f78",
+      "subject": "Keep full Web scan identities, guard instance comments and preserve BOM bytes across site rewrites"
+    }
+  ],
+  "capabilities_done": [
+    "SMB-WEB-SITE-2 r60a4_c_p1_website2 move-backslash-spelling-unreported",
+    "SMB-WEB-SITE-2 r60a4_c_p2_website2 skipped-site-files-unreported",
+    "SMB-WEB-SITE-2 r60a4_c_p4_website2 locked-region-guard-fails-open",
+    "SMB-WEB-CODE-1 r60a4_c_p5_webcode bom-open-page-blocks-site-writers",
+    "SMB-WEB-SITE-1 r60a3_h_p1_probe move-leaves-a-reference-to-from-broken"
+  ],
+  "tests": {
+    "red": {
+      "argv": "cargo nextest run --locked -p hsk-studio-harness --test web_site_depth --no-fail-fast -E test(web_repair_)",
+      "sha": "beea8cf3a6898ef053120399707ed878ed795978",
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-type-authored-token-1/smb-r60-a4-web-1/smb-r60-a4-web-1-red-beea8cf3a6898ef053120399707ed878ed795978.log",
+      "exit": 100,
+      "status": "5/5 failed as expected. Empty left_denied, move and sync marked complete despite omissions, marker accepted, document_changed_on_disk for unchanged BOM page.",
+      "lock_wait_s": 2832
+    },
+    "focused": {
+      "argv": "cargo nextest run --locked -p hsk-studio-harness --test web_site_depth --no-fail-fast -E test(web_repair_)",
+      "sha": "f9bb94049ae031e7857f868b07d9d385ead38c8c",
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-type-authored-token-1/smb-r60-a4-web-1/smb-r60-a4-web-1-focused-f9bb94049ae031e7857f868b07d9d385ead38c8c.log",
+      "exit": 100,
+      "status": "4 passed, 1 failed. Fixed the open-file comparison. The site parser still rejected the BOM before the doctype with document_unreadable (ignored_token).",
+      "lock_wait_s": 3190
+    },
+    "review_red": {
+      "argv": "cargo nextest run --locked -p hsk-studio-harness --test web_site_depth --no-fail-fast -E test(web_repair_move_classifies_) | test(web_repair_sync_distinguishes_) | test(web_repair_limits_)",
+      "sha": "b6f6382615a107b2caba6cbbb060c3cb9906b11a",
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-type-authored-token-1/smb-r60-a4-web-1/smb-r60-a4-web-1-review-red-b6f6382615a107b2caba6cbbb060c3cb9906b11a.log",
+      "exit": 100,
+      "status": "3/3 failed as expected. Long file misclassified complete, same sync digest across rename, unrelated edit refused template_markup_invalid.",
+      "lock_wait_s": 923
+    },
+    "review_focused": {
+      "argv": "cargo nextest run --locked -p hsk-studio-harness --test web_site_depth --no-fail-fast -E test(web_repair_)",
+      "sha": "aef4e33bcd02cad0e3c2aa78fbc1278ecc399a45",
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-type-authored-token-1/smb-r60-a4-web-1/smb-r60-a4-web-1-review-focused-aef4e33bcd02cad0e3c2aa78fbc1278ecc399a45.log",
+      "exit": 0,
+      "status": "8/8 passed. Includes all original and review cases.",
+      "lock_wait_s": 2071
+    },
+    "bundled": {
+      "sha": "acaad9d3565d334283b6a8997c03a53838341f78",
+      "script": "smb-r60-a4-web-1-landing.sh --proof 861e31eca615ce0c4b68f63ad1e4603652e9e411",
+      "example": "cargo build --locked -p hsk-studio-harness --features viewer --example studio-harness",
+      "argv": "lane-check.sh --owner smb-type-authored-token-1 --disk d -- cargo nextest run --locked -p hsk-studio-harness-core -p hsk-studio-harness --features hsk-studio-harness/viewer --lib --test web_code --test web_host --test web_site --test web_site_depth --test action_batch --test action_record_replay --test action_records --test business_events_run --test diag_sink --test folio_report --test named_colour_book --test run_and_entry_redo --test run_attribution --test run_catalog_step --test run_restructure_and_entry --test run_revision_retirement --test tiff_export_outcomes --no-fail-fast -E 'package(=hsk-studio-harness-core) | binary(=web_code) | binary(=web_host) | binary(=web_site) | binary(=web_site_depth)'",
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-type-authored-token-1/smb-r60-a4-web-1/smb-r60-a4-web-1-landing-acaad9d3565d334283b6a8997c03a53838341f78.log",
+      "exit": 0,
+      "passed": 173,
+      "failed": 0,
+      "skipped": 0,
+      "core": 94,
+      "web_code": 15,
+      "web_host": 9,
+      "web_site": 22,
+      "web_site_depth": 33,
+      "jobs": 1,
+      "step0": "clean",
+      "registry": "in sync",
+      "clippy_exit": 0
+    },
+    "per_sha": {
+      "argv": "lane-check.sh --owner smb-type-authored-token-1 --disk d --per-sha HEAD~1",
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-type-authored-token-1/smb-r60-a4-web-1/smb-r60-a4-web-1-landing-acaad9d3565d334283b6a8997c03a53838341f78.log",
+      "sha": "acaad9d3565d334283b6a8997c03a53838341f78",
+      "exit": 0,
+      "passed": 22,
+      "failed": 0,
+      "result": "PER_SHA_RESULT OK shas=1 range=25a4f3e0..acaad9d3"
+    }
+  },
   "verdicts": [],
   "blockers": [],
-  "lock_wait_s": 0,
+  "lock_wait_s": 9016,
   "bg_pids": [],
-  "next": "builder: red first, one bundled run on D:, push when green",
-  "updated_at": "2026-12-15T04:42:04Z",
+  "next": "Independent validator rerun of the five named Web findings on the published Studio union.",
+  "updated_at": "2026-12-15T10:52:30Z",
   "host_integration": {
     "schema_id": "hsk.studio_mt_host_integration@1",
     "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
@@ -42,6 +127,194 @@
       "SMB-WEB-SITE-1 r60a3_h_p1_probe move-leaves-a-reference-to-from-broken"
     ],
     "closes_candidates": [],
-    "reuses_tree_and_target": "smb-type-authored-token-1"
+    "reuses_tree_and_target": "smb-type-authored-token-1",
+    "ruling_11": "Lead approved only setting overwrite=true for existing page save after the BOM move. web_commands.rs:582 requires that input. Preserve assertions.",
+    "V4_06": {
+      "sha": "acaad9d3565d334283b6a8997c03a53838341f78",
+      "classes": [
+        "denied path spellings omitted from rewrite receipts",
+        "skipped sources omitted from rewrite and sync receipts or truncated before classification and hashing",
+        "edits invalidate instance guard or overreach to standalone pages",
+        "open and on-disk BOM state disagree during parse, rewrite or reopen"
+      ],
+      "scope": "crates/hsk-studio-harness-core/**/*.rs",
+      "regex": "\\b(left_denied|not_scanned|open_on_disk|reopen_written|locked_guard|guarded_patch|synchronize|patched|markup_body|marker_comments|skipped_rows|edit_rows)\\(|self\\.bom\\b|set\\.(bom|disk_text)\\(|walk\\(&?(root|remote)(, cancel|: &Path)|\\b(out|set|walked)\\.skipped\\b|fn (bom\\(|disk_text\\(|skipped_rows<)",
+      "match_count": 65,
+      "sites": {
+        "src/web_site.rs:704": "fixed: retain full skipped paths in sorted walks and directory tracking",
+        "src/web_site.rs:727": "fixed: retain full skipped paths in sorted walks and directory tracking",
+        "src/web_site.rs:740": "fixed: retain full skipped paths in sorted walks and directory tracking",
+        "src/web_site.rs:743": "fixed: retain full skipped paths in sorted walks and directory tracking",
+        "src/web_site.rs:756": "fixed: retain full skipped paths in sorted walks and directory tracking",
+        "src/web_site.rs:760": "fixed: retain full skipped paths in sorted walks and directory tracking",
+        "src/web_site.rs:922": "fixed: retain full skipped paths in sorted walks and directory tracking",
+        "src/web_site.rs:924": "fixed: retain full skipped paths in sorted walks and directory tracking",
+        "src/web_site.rs:1398": "fixed: shorten names only when formatting display rows",
+        "src/web_site.rs:1878": "fixed: shorten names only when formatting display rows",
+        "src/web_site.rs:4219": "fixed: shorten names only when formatting display rows",
+        "src/web_site.rs:1399": "not-applicable: counts only",
+        "src/web_site.rs:1584": "fixed: classify skipped files and directories before clipping receipt rows",
+        "src/web_site.rs:1874": "fixed: classify skipped files and directories before clipping receipt rows",
+        "src/web_site.rs:1875": "fixed: classify skipped files and directories before clipping receipt rows",
+        "src/web_site.rs:2027": "fixed: classify skipped files and directories before clipping receipt rows",
+        "src/web_site.rs:3314": "fixed: classify skipped files and directories before clipping receipt rows",
+        "src/web_site.rs:3440": "fixed: classify skipped files and directories before clipping receipt rows",
+        "src/web_site.rs:1566": "fixed: compare exact open body and expected BOM before site writes",
+        "src/web_site.rs:1914": "fixed: compare exact open body and expected BOM before site writes",
+        "src/web_site.rs:1923": "fixed: compare exact open body and expected BOM before site writes",
+        "src/web_site.rs:2020": "fixed: compare exact open body and expected BOM before site writes",
+        "src/web_site.rs:3214": "fixed: compare exact open body and expected BOM before site writes",
+        "src/web_site.rs:3364": "fixed: compare exact open body and expected BOM before site writes",
+        "src/web_site.rs:794": "fixed: parse markup without its UTF-8 signature",
+        "src/web_site.rs:802": "fixed: parse markup without its UTF-8 signature",
+        "src/web_site.rs:3333": "fixed: parse markup without its UTF-8 signature",
+        "src/web_site.rs:4280": "fixed: parse markup without its UTF-8 signature",
+        "src/web_site.rs:969": "fixed: restore original markup BOM for disk writes",
+        "src/web_site.rs:973": "fixed: restore original markup BOM for disk writes",
+        "src/web_site.rs:974": "fixed: restore original markup BOM for disk writes",
+        "src/web_site.rs:1839": "fixed: restore original markup BOM for disk writes",
+        "src/web_site.rs:3304": "fixed: restore original markup BOM for disk writes",
+        "src/web_site.rs:3433": "fixed: restore original markup BOM for disk writes",
+        "src/web_site.rs:1824": "fixed: include BOM length in disk receipt offsets",
+        "src/web_site.rs:2961": "fixed: include BOM length in disk receipt offsets",
+        "src/web_site.rs:3296": "fixed: include BOM length in disk receipt offsets",
+        "src/web_site.rs:3428": "fixed: include BOM length in disk receipt offsets",
+        "src/web_site.rs:1629": "fixed: keep BOM separately on reopen and refresh from sync downloads",
+        "src/web_site.rs:1934": "fixed: keep BOM separately on reopen and refresh from sync downloads",
+        "src/web_site.rs:2048": "fixed: keep BOM separately on reopen and refresh from sync downloads",
+        "src/web_site.rs:3335": "fixed: keep BOM separately on reopen and refresh from sync downloads",
+        "src/web_site.rs:3455": "fixed: keep BOM separately on reopen and refresh from sync downloads",
+        "src/web_site.rs:4282": "fixed: keep BOM separately on reopen and refresh from sync downloads",
+        "src/web_site.rs:4283": "fixed: keep BOM separately on reopen and refresh from sync downloads",
+        "src/web_site.rs:1583": "fixed: report denied separators relative to base in move and change-link",
+        "src/web_site.rs:1848": "fixed: report denied separators relative to base in move and change-link",
+        "src/web_site.rs:2026": "fixed: report denied separators relative to base in move and change-link",
+        "src/web_site.rs:1995": "fixed: sync retains skipped sources in plan digest and receipt for put and get",
+        "src/web_site.rs:4133": "fixed: sync retains skipped sources in plan digest and receipt for put and get",
+        "src/web_site.rs:4142": "fixed: sync retains skipped sources in plan digest and receipt for put and get",
+        "src/web_site.rs:4144": "fixed: sync retains skipped sources in plan digest and receipt for put and get",
+        "src/web_site.rs:3113": "fixed: clear prior BOM on new template instance",
+        "src/web_site.rs:2207": "fixed: use parsed instance comments to gate edit checks",
+        "src/web_site.rs:2225": "fixed: use parsed instance comments to gate edit checks",
+        "src/web_site.rs:3131": "fixed: use parsed instance comments to gate edit checks",
+        "src/web_site.rs:3128": "fixed: validate both sides of non-regenerating instance edits before committing",
+        "src/web_site.rs:3130": "fixed: validate both sides of non-regenerating instance edits before committing",
+        "src/web_commands.rs:455": "not-applicable: initial open already separates BOM",
+        "src/web_commands.rs:498": "fixed: send edits through guarded patch",
+        "src/web_commands.rs:550": "not-applicable: undo and redo replay recorded patches",
+        "src/web_commands.rs:591": "not-applicable: serialization already writes the file or type BOM",
+        "src/web_commands.rs:603": "fixed: retain type BOM after successful save",
+        "src/web_commands.rs:871": "not-applicable: pure patch calculation without host mutation",
+        "src/web_code.rs:469": "not-applicable: format dry run only"
+      }
+    },
+    "review_fix_first": {
+      "tip": "f9bb94049ae031e7857f868b07d9d385ead38c8c",
+      "review_red": "b6f6382615a107b2caba6cbbb060c3cb9906b11a",
+      "candidate": "aef4e33bcd02cad0e3c2aa78fbc1278ecc399a45",
+      "repairs": [
+        "Retain skipped paths until presentation. Classify and hash the full name.",
+        "Use parsed instance comments to guard edits. Standalone malformed library comments do not block unrelated edits.",
+        "Strip BOM before markup parsing. Preserve it for disk writes and compensate receipt byte offsets."
+      ],
+      "remaining": "Lead confirmed both reviewers cleared aef4e33b. All three owned paths unchanged through rebase. Independent validator rerun pending."
+    },
+    "V4_06_previous": {
+      "sha": "f9bb94049ae031e7857f868b07d9d385ead38c8c",
+      "classes": [
+        "denied path spellings omitted from rewrite receipts",
+        "skipped sources omitted from rewrite and sync receipts",
+        "edits invalidate instance guard",
+        "open and on-disk BOM state disagree"
+      ],
+      "scope": "crates/hsk-studio-harness-core/**/*.rs",
+      "regex": "\\b(left_denied|not_scanned|open_on_disk|reopen_written|locked_guard|guarded_patch|synchronize|patched)\\(|self\\.bom\\b|walk\\(&?(root|remote)(, cancel|: &Path)",
+      "match_count": 38,
+      "sites": {
+        "src/web_site.rs:704": "fixed: walker records skipped directories for all site rewrite receipts",
+        "src/web_site.rs:917": "fixed: walker records skipped directories for all site rewrite receipts",
+        "src/web_site.rs:1570": "fixed: walker records skipped directories for all site rewrite receipts",
+        "src/web_site.rs:1858": "fixed: walker records skipped directories for all site rewrite receipts",
+        "src/web_site.rs:2022": "fixed: walker records skipped directories for all site rewrite receipts",
+        "src/web_site.rs:3300": "fixed: walker records skipped directories for all site rewrite receipts",
+        "src/web_site.rs:3426": "fixed: walker records skipped directories for all site rewrite receipts",
+        "src/web_site.rs:1552": "fixed: compare the exact open body and expected BOM before site writes",
+        "src/web_site.rs:1898": "fixed: compare the exact open body and expected BOM before site writes",
+        "src/web_site.rs:1907": "fixed: compare the exact open body and expected BOM before site writes",
+        "src/web_site.rs:2015": "fixed: compare the exact open body and expected BOM before site writes",
+        "src/web_site.rs:3200": "fixed: compare the exact open body and expected BOM before site writes",
+        "src/web_site.rs:3350": "fixed: compare the exact open body and expected BOM before site writes",
+        "src/web_site.rs:1615": "fixed: reopen after site writes with one BOM tracked separately and raw bytes retained on parse fallback",
+        "src/web_site.rs:1919": "fixed: reopen after site writes with one BOM tracked separately and raw bytes retained on parse fallback",
+        "src/web_site.rs:1923": "fixed: reopen after site writes with one BOM tracked separately and raw bytes retained on parse fallback",
+        "src/web_site.rs:1927": "fixed: reopen after site writes with one BOM tracked separately and raw bytes retained on parse fallback",
+        "src/web_site.rs:2043": "fixed: reopen after site writes with one BOM tracked separately and raw bytes retained on parse fallback",
+        "src/web_site.rs:3321": "fixed: reopen after site writes with one BOM tracked separately and raw bytes retained on parse fallback",
+        "src/web_site.rs:3441": "fixed: reopen after site writes with one BOM tracked separately and raw bytes retained on parse fallback",
+        "src/web_site.rs:4268": "fixed: reopen after site writes with one BOM tracked separately and raw bytes retained on parse fallback",
+        "src/web_site.rs:1569": "fixed: report denied separators relative to base in move and change-link",
+        "src/web_site.rs:1832": "fixed: report denied separators relative to base in move and change-link",
+        "src/web_site.rs:2021": "fixed: report denied separators relative to base in move and change-link",
+        "src/web_site.rs:1990": "fixed: sync retains skipped sources in plan digest and receipt for put and get",
+        "src/web_site.rs:4119": "fixed: sync retains skipped sources in plan digest and receipt for put and get",
+        "src/web_site.rs:4128": "fixed: sync retains skipped sources in plan digest and receipt for put and get",
+        "src/web_site.rs:4130": "fixed: sync retains skipped sources in plan digest and receipt for put and get",
+        "src/web_site.rs:3099": "fixed: clear prior BOM on new template instance",
+        "src/web_site.rs:3114": "fixed: validate both sides of non-regenerating instance edits before committing",
+        "src/web_site.rs:3116": "fixed: validate both sides of non-regenerating instance edits before committing",
+        "src/web_commands.rs:455": "not-applicable: initial open already separates BOM",
+        "src/web_commands.rs:498": "fixed: send edits through guarded patch",
+        "src/web_commands.rs:550": "not-applicable: undo and redo replay recorded patches",
+        "src/web_commands.rs:591": "not-applicable: serialization already writes the file or type BOM",
+        "src/web_commands.rs:603": "fixed: retain type BOM after successful save",
+        "src/web_commands.rs:871": "not-applicable: pure patch calculation without host mutation",
+        "src/web_code.rs:469": "not-applicable: format dry run only"
+      }
+    },
+    "publication": {
+      "review_base": "1b840fd1a00a9a8eb2fd957480cb511fcc110790",
+      "review_tip": "aef4e33bcd02cad0e3c2aa78fbc1278ecc399a45",
+      "review_bundle": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-type-authored-token-1/smb-r60-a4-web-1/smb-r60-a4-web-1-reviewed-aef4e33bcd02cad0e3c2aa78fbc1278ecc399a45.bundle",
+      "patches": [
+        {
+          "reviewed": "beea8cf3a6898ef053120399707ed878ed795978",
+          "patch_id": "a8ed16591b506979d533371ad5043f840f10505a",
+          "published": "b6bf7fab444b4bc44e3d68eab7f1b1077b2f838f"
+        },
+        {
+          "reviewed": "f9bb94049ae031e7857f868b07d9d385ead38c8c",
+          "patch_id": "1713822ec72b78bcda178535c87d67250d058662",
+          "published": "4238076e9ecab646c4cb38601a9dd816cb016b23"
+        },
+        {
+          "reviewed": "b6f6382615a107b2caba6cbbb060c3cb9906b11a",
+          "patch_id": "07a4958bedd39a305388a3133810a28120cd5f63",
+          "published": "25a4f3e0dd8804a68eb52485a1c20ecbb01bd37d"
+        },
+        {
+          "reviewed": "aef4e33bcd02cad0e3c2aa78fbc1278ecc399a45",
+          "patch_id": "6614223518977283fbaec1fbfb325079da8846ab",
+          "published": "acaad9d3565d334283b6a8997c03a53838341f78"
+        }
+      ],
+      "base": "861e31eca615ce0c4b68f63ad1e4603652e9e411",
+      "sha": "acaad9d3565d334283b6a8997c03a53838341f78",
+      "branch": "origin/codex/handshake-studio-assets",
+      "tree": "f16fa17160b3fca60601009eb71db9d34c4664f7",
+      "verification": "Fresh fetch, ls-remote, fetched commit, tree and empty diff agreed immediately after guarded fast-forward."
+    },
+    "residual_risks": [
+      "BOM move, save and external replacement exercised. Individual BOM combinations for template, library and sync not exercised separately.",
+      "Clippy exited zero with unrelated warnings, including harness/containers.rs:985. No warnings in the three changed files."
+    ],
+    "spec_basis": {
+      "version": "v02.230",
+      "module": "14-studio-creative-suite.md",
+      "clauses": [
+        "**[STU-WEB-094] Locked-region model.** An instance's non-editable content is a LOCKED region. Locked regions are the `*LOCKED*` selector target of [STU-WEB-034] and the `inside_locked` selection scope of [STU-WEB-035]. Studio MUST refuse a text edit inside a locked region with a typed error naming the region and the owning template, and MUST offer detach as the remedy.",
+        "**[STU-WEB-118] Link management.** Studio MUST maintain a site-wide link graph and MUST offer: update-links-on-move (rewriting every referring document when a file is moved or renamed, in one transaction with a receipt), change-link-site-wide, a broken-link report, an orphaned-file report, and an external-link report. Link rewriting MUST honour the site's `site_relative_link_base`.",
+        "**[STU-WEB-119] Synchronisation contract.** Studio MUST offer put, get, and a two-way synchronise that compares local and remote by modification time and size, presents the resulting action list for review, and applies it transactionally per file with a per-file receipt. Dependent-file inclusion (images, stylesheets, scripts a page references) MUST be an explicit option, defaulting to prompt. Synchronisation MUST run as a headless bounded job under the quiet law (14.20): no foreground window, no focus steal, progress and per-file outcome observable through structured job state ([STU-AUT-012])."
+      ]
+    }
   }
 }

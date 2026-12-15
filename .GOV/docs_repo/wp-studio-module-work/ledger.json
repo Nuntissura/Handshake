@@ -2,7 +2,7 @@
  "schema": "hsk.studio_module_build_ledger@1",
  "wp_id": "WP-KERNEL-STUDIO",
  "assignment": "STUDIO-MODULE-BUILD",
- "updated_at": "2026-12-15T10:20:13Z",
+ "updated_at": "2026-12-15T10:52:40Z",
  "status_values": "CX-STATUS-001: READY_FOR_VALIDATION|PASS_Vn|FAIL_Vn|BLOCKED|NEEDS_NEW_APPROACH; null before first submission",
  "phase_values": "brief|build|validation|done",
  "writers": "lead edits lanes; builders/validator append to their lane only via lead or with lane_id-scoped edit",
@@ -20539,8 +20539,8 @@
   },
   {
    "lane_id": "SMB-R60-A4-WEB-1",
-   "status": null,
-   "phase": "build",
+   "status": "READY_FOR_VALIDATION",
+   "phase": "validation",
    "crate": "harness-core, harness",
    "lane_file": "builders/lanes/hsk-studio-r60-a4-web-1.json",
    "brief": "builders/briefs/lane-smb-r60-a4-web-1.md",
@@ -20548,14 +20548,15 @@
    "base": "1b840fd1a00a9a8eb2fd957480cb511fcc110790",
    "disk_planned": "D",
    "host_integration": "see lane file",
-   "updated_at": "2026-12-15T04:42:04Z",
+   "updated_at": "2026-12-15T10:52:40Z",
    "closes": [
     "SMB-WEB-SITE-2 r60a4_c_p1_website2 move-backslash-spelling-unreported",
     "SMB-WEB-SITE-2 r60a4_c_p2_website2 skipped-site-files-unreported",
     "SMB-WEB-SITE-2 r60a4_c_p4_website2 locked-region-guard-fails-open",
     "SMB-WEB-CODE-1 r60a4_c_p5_webcode bom-open-page-blocks-site-writers",
     "SMB-WEB-SITE-1 r60a3_h_p1_probe move-leaves-a-reference-to-from-broken"
-   ]
+   ],
+   "claim": "861e31ec..acaad9d3"
   },
   {
    "lane_id": "SMB-R60-A4-LAYOUT-1",
