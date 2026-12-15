@@ -33,7 +33,7 @@ Use the canonical Kumihimo/product implementation at codex/handpick 3da67c7a as 
 
 ## Owned paths (lane worktree `wt-studio-lanes/smb-layout-blank-line-lookups-1`, branch `lane/smb-fix-pending-staging-1`, base d32d0574a827b9bc71eb38e0149b84b1ced36a7a)
 
-Only crates/hsk-studio-vulkan/src/owner.rs including unit tests and if needed crates/hsk-studio-vulkan/tests/owner_offscreen.rs.
+Only crates/hsk-studio-vulkan/src/owner.rs including unit tests and if needed crates/hsk-studio-vulkan/tests/owner_offscreen.rs. The V4-06 sweep also found that UiPass::drop frees persistent staging after an unchecked idle wait (src/ui.rs:1544-1560). Include only its call to the canonical teardown helper, as in Kumihimo/product/kumihimo-vulkan/src/ui.rs:1501. Cover ui_pass in the bundle. Leave present.rs unchanged.
 
 </topic>
 
