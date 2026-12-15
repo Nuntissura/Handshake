@@ -1,19 +1,122 @@
 {
   "crate": "press-read, layout, harness-view, harness",
   "lane": "SMB-R60-A4-LAYOUT-1",
-  "status": null,
-  "phase": "build",
+  "status": "READY_FOR_VALIDATION",
+  "phase": "validation",
   "worktree": "wt-studio-lanes/smb-layout-blank-line-lookups-1",
-  "base": "1b840fd1a00a9a8eb2fd957480cb511fcc110790",
-  "commits": [],
-  "capabilities_done": [],
-  "tests": {},
+  "base": "acaad9d3565d334283b6a8997c03a53838341f78",
+  "commits": [
+    {
+      "sha": "0832a4d132df59238bc37c5225fd94c5734cde56",
+      "subject": "SMB-R60-A4-LAYOUT-1 red tests for PDF retention and admission, caret formatting, cell edits and lifted rows"
+    },
+    {
+      "sha": "25ecf2fddddaf5a25578a484da357041afea3514",
+      "subject": "SMB-R60-A4-LAYOUT-1 bound PDF glyph text, admit exports and repair layout edits and extents"
+    },
+    {
+      "sha": "dfeabf5d3b5d33daacdd5e14c66b209947924710",
+      "subject": "SMB-R60-A4-LAYOUT-1 reproduce paragraph-start and shared cell formatting regressions"
+    },
+    {
+      "sha": "4848753e0fc42e615cdc0fb33943f8445e5c1956",
+      "subject": "SMB-R60-A4-LAYOUT-1 use current paragraph at caret and preserve surviving table style spans"
+    }
+  ],
+  "capabilities_done": [
+    "actualtext-copied-per-glyph-unbounded",
+    "insertion-point-read-disagrees-with-typing",
+    "cell-story-override-blocks-cell-edit",
+    "layout-export-not-admitted-bound-port",
+    "negative-space-table-cell-extent"
+  ],
+  "tests": {
+    "red": {
+      "sha": "f1ca0ec0e92a19e62587d706e584f697fabc1395",
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-layout-blank-line-lookups-1/smb-r60-a4-layout-1/smb-r60-a4-layout-1-f1ca0ec0e92a19e62587d706e584f697fabc1395-focused.log",
+      "sha256": "48f0c505d330d0ea9751f8ff8dfbef6c365af947efcbcf6d0b2ebc530e4e7a57",
+      "exit": 100,
+      "commands": [
+        "cargo nextest run --locked --no-fail-fast -p hsk-studio-press-read --test actual_text_budget -E \"test(layout_repair_)\" || rc=$?",
+        "cargo nextest run --locked --no-fail-fast -p hsk-studio-layout --test longdoc_tables -E \"test(layout_repair_)\" || rc=$?",
+        "cargo nextest run --locked --no-fail-fast -p hsk-studio-harness --features viewer --test layout_character_attributes --test layout_pdf_host -E \"test(layout_repair_)\" || rc=$?"
+      ],
+      "results": {
+        "press-read actual_text_budget": "2 failed. Lines 110-113 and 131-134. Third page accepted an extra 8192 UTF-8 bytes and the 4096-byte span was retained 20000 times instead of 256.",
+        "layout longdoc_tables": "2 failed. Lines 4832-4835 and 4853-4856. Row height 12 instead of 24. Baselines [38,50,38] instead of [26,38,26].",
+        "harness viewer layout_character_attributes and layout_pdf_host": "5 failed. Lines 9725-9728, 9746-9749, 9767-9770, 9788-9789, 9807-9810. Caret tracking at bytes 1 and 3 opposite to typing, PDF and PNG port asks both zero, shorter cell rejected layout_records_rejected."
+      }
+    },
+    "green": {
+      "sha": "fe0b18c4264c49dd00cda092f325c1c6ded96818",
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-layout-blank-line-lookups-1/smb-r60-a4-layout-1/smb-r60-a4-layout-1-fe0b18c4264c49dd00cda092f325c1c6ded96818-focused.log",
+      "sha256": "6440d2cf0c4eb1a8181b19283d0c1d5cd86c24aa65f78f596fc85a30fb81d38a",
+      "exit": 0,
+      "results": "Original 9 red cases passed. Same focus.sh commands as red.",
+      "summaries": [
+        "Summary [   0.069s] 2 tests run: 2 passed, 0 skipped",
+        "Summary [   0.034s] 2 tests run: 2 passed, 3 skipped",
+        "Summary [   0.147s] 5 tests run: 5 passed, 11 skipped"
+      ]
+    },
+    "review_red": {
+      "sha": "57394a48d771c53e36b5deb50529eae73f3fbdd9",
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-layout-blank-line-lookups-1/smb-r60-a4-layout-1/smb-r60-a4-layout-1-57394a48d771c53e36b5deb50529eae73f3fbdd9-review-focused.log",
+      "sha256": "520c91d6d4589cca292b5b39159cbab28865457181e3c14134e80076d69663eb",
+      "exit": 100,
+      "results": "review-focus.sh red selected layout_repair_review_. Current paragraph style at insertion, coalesced formatting in a shorter first cell, UTF-8 middle cell replacement and merge each failed.",
+      "summaries": [
+        "Summary [   0.180s] 4 tests run: 0 passed, 4 failed, 6 skipped"
+      ]
+    },
+    "review_green": {
+      "sha": "4ce93cfaab5b213d2365a613bab1e0a843989579",
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-layout-blank-line-lookups-1/smb-r60-a4-layout-1/smb-r60-a4-layout-1-4ce93cfaab5b213d2365a613bab1e0a843989579-review-focused.log",
+      "sha256": "bf64eed7a4b5d323559a07eb23a56495b8f3f23db2859e0d3a6f4ae88b02764c",
+      "exit": 0,
+      "results": "review-focus.sh green selected all layout_repair_ tests in layout_character_attributes. Includes single-step undo/redo and byte-identical prior records after undo.",
+      "summaries": [
+        "Summary [   0.113s] 7 tests run: 7 passed, 3 skipped"
+      ]
+    },
+    "bundle": {
+      "sha": "4848753e0fc42e615cdc0fb33943f8445e5c1956",
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-layout-blank-line-lookups-1/smb-r60-a4-layout-1/smb-r60-a4-layout-1-4848753e0fc42e615cdc0fb33943f8445e5c1956-bundle.log",
+      "sha256": "181fefa7c19a4debb26b94ebeddab6c590c9f7c8f5880628ebe1a4443d460087",
+      "exit": 0,
+      "command": "cargo build --locked -p hsk-studio-harness --example studio-harness --features viewer, then lane-check.sh --owner smb-layout-blank-line-lookups-1 --disk d -- cargo nextest run --locked --no-fail-fast -p hsk-studio-press-read -p hsk-studio-layout -p hsk-studio-harness-view -p hsk-studio-harness --features hsk-studio-harness/viewer,hsk-studio-harness-view/viewer --lib --test actual_text_budget --test adjust_layout --test alternate_layout --test blank_line_lookups --test character_override_edits --test cjk_kinsoku --test cjk_mojikumi --test composer_depth --test composer_depth_diff --test composer_wiring --test derived_text --test empty_story_edits --test fix_negative_space --test frame_autosize --test hyphenation --test id_flattener_preset --test id_index_contract --test id_prepress_find_change --test id_prepress_grids --test id_prepress_vjust --test id_toc_contract --test id_trap_persist --test id_trap_preset --test indent_spacing --test layout_anchors_xrefs --test layout_book --test layout_columns --test layout_find --test layout_preflight --test layout_styles_grep --test liquid_layout --test longdoc_graphics --test longdoc_notes_index --test longdoc_numbering_toc --test longdoc_running_notes --test longdoc_tables --test marker_lookups --test parent_adapter --test pdf_export_prefs --test print_booklet --test stream_sentinels --test threaded_reflow --test typeset --test atomic_writer_processes --test audio_import_budget --test develop_retouch_entry --test r60_followups_jobs --test settings_catalog --test viewer_artboard_export --test viewer_attribution --test viewer_composition_token --test viewer_develop_spot --test viewer_fig_edit --test viewer_fig_edit_persist --test viewer_fill_hdr --test viewer_inert_routing --test viewer_info --test viewer_job_admission --test viewer_mint_skips_inert --test viewer_palette --test viewer_proof --test viewer_retime_output --test viewer_shell_rows --test viewer_side_panels --test viewer_timeline --test viewer_timeline_audio --test viewer_timeline_audio_2 --test viewer_timeline_audio_3 --test viewer_timeline_export_media --test viewer_timeline_fixes --test viewer_timeline_lane_grid --test viewer_timeline_move_keeps --test viewer_timeline_nest --test viewer_timeline_nest_2 --test viewer_timeline_nudge --test viewer_timeline_rate --test viewer_timeline_trim --test viewer_vector_text --test viewer_vector_text_entry --test viewer_vector_text_tools --test viewer_view_polish --test layout_character_attributes --test layout_character_review --test layout_delete_cascade --test layout_pdf_host --test layout_persist --test layout_place --test viewer_layout_preflight --test viewer_layout_styles --test viewer_layout_tables_find --test viewer_layout_threads --test viewer_layout_ui --test viewer_layout_ui_2 --test r60_layout_followups --test harness_drive_typed --test viewer_text",
+      "summary": "Summary [ 143.806s] 762 tests run: 762 passed, 4 skipped",
+      "layout_repair_tests": 13,
+      "targets": 96,
+      "jobs": 1
+    },
+    "per_sha": {
+      "sha": "4848753e0fc42e615cdc0fb33943f8445e5c1956",
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-layout-blank-line-lookups-1/smb-r60-a4-layout-1/smb-r60-a4-layout-1-4848753e0fc42e615cdc0fb33943f8445e5c1956-landing.log",
+      "sha256": "564c1b3857e9c074f3615c2106a4c17daf27bc1a9d7acb2d393d9dd73d43d023",
+      "exit": 0,
+      "argv": "lane-check.sh --owner smb-layout-blank-line-lookups-1 --disk d --per-sha HEAD~1",
+      "result": "PER_SHA_RESULT OK shas=1 range=dfeabf5d..4848753e"
+    },
+    "handoff_17": {
+      "sha": "4848753e0fc42e615cdc0fb33943f8445e5c1956",
+      "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-layout-blank-line-lookups-1/smb-r60-a4-layout-1/smb-r60-a4-layout-1-4848753e0fc42e615cdc0fb33943f8445e5c1956-trunk.log",
+      "sha256": "1184cacdd9a65b8ee0a58785bd6c0138fb8496b92c538666fab8951fef56187d",
+      "argv": [
+        "cargo check --locked --workspace --tests",
+        "cargo check --locked --tests -p hsk-studio-harness --features viewer",
+        "cargo check --locked --tests -p hsk-studio-native-host --features document"
+      ],
+      "exit": 0,
+      "jobs": 1
+    }
+  },
   "verdicts": [],
   "blockers": [],
-  "lock_wait_s": 0,
+  "lock_wait_s": 8468,
   "bg_pids": [],
-  "next": "builder: red first, one bundled run on D:, push when green",
-  "updated_at": "2026-12-15T04:42:04Z",
+  "next": "Await independent validation. Trunk check completed at 4848753e.",
+  "updated_at": "2026-12-15T11:34:39Z",
   "host_integration": {
     "schema_id": "hsk.studio_mt_host_integration@1",
     "direction_ref": "STUDIO-INTEGRATION-REFACTOR-INVENTORY-20261030",
@@ -42,6 +145,218 @@
       "SMB-TYPE-INDENT-SPACING-1 r60a4_d_p1_negspace negative-space-table-cell-extent"
     ],
     "closes_candidates": [],
-    "reuses_tree_and_target": "smb-layout-blank-line-lookups-1"
+    "reuses_tree_and_target": "smb-layout-blank-line-lookups-1",
+    "spec_basis": [
+      "14-studio-creative-suite.md rechecked at v02.230, STU-TYP-185 line 8833 | `space_before` | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | 0 | points | UNKNOWN |",
+      "STU-TYP-222 lines 9264-9266 Every read over a range that spans differing values MUST return the `mixed` marker with the distinct values and their extents, never a first-wins or last-wins value. Every write over such a range MUST be all-or-nothing.",
+      "wave-parity-2-common HOST INTEGRATION (6) and lane-smb-r60-a4-layout-1.md five repair directions."
+    ],
+    "actual_text_budget": "Lead approved aggregate byte budget. The immutable high-volume D-P3 probe requires at least 10000 Some(String) glyphs containing 4096 bytes each and at most 1048576 summed bytes. Their minimum is 40960000 bytes. The accepted bounded-recording path keeps Option<String>, stops before allocation with VectorNote::Budget and preserves each retained value. Independent probe unchanged. Replacement coverage in actual_text_budget.rs checks exact 256 copies and UTF-8 across pages including exact limit and below-budget values. Do not claim original probe passes.",
+    "residual_risks": [
+      "Detached file resources use absolute path bytes, Windows ASCII folded, without opening files. Aliases through symlinks may have different IDs.",
+      "Budgeted pages retain partial results with explicit Budget. Original high-volume probe incompatible as noted.",
+      "Table reconstruction preserves local overrides on surviving bytes and drops those on replaced bytes. Splitting beyond MAX_CHARACTER_OVERRIDES refuses atomically via folio_budget_exceeded."
+    ],
+    "review": {
+      "tip": "4ce93cfaab5b213d2365a613bab1e0a843989579",
+      "stage": "reviewed",
+      "independent": "Lead confirmed both reviewers clear for release of 4ce93cfa",
+      "focused": "9 initial tests and 7 character tests including 4 review cases after corrections",
+      "bundle": "4848753e0fc42e615cdc0fb33943f8445e5c1956"
+    },
+    "v4_06": {
+      "sha": "4848753e0fc42e615cdc0fb33943f8445e5c1956",
+      "sweeps": [
+        {
+          "failure_class": "Uncharged marked text copies",
+          "scope": "crates/hsk-studio-press-read/src",
+          "regex": "actual_stack|actual_text_bytes|\\.actual_text\\.clone\\(",
+          "count": 12,
+          "sites": [
+            {
+              "file": "vector_read.rs",
+              "lines": [
+                265,
+                573
+              ],
+              "disposition": "fixed: borrow span text from page walk"
+            },
+            {
+              "file": "vector_read.rs",
+              "lines": [
+                266,
+                459,
+                461,
+                466,
+                688,
+                711,
+                727
+              ],
+              "disposition": "fixed: check and carry retained UTF-8 byte budget across pages before copying"
+            },
+            {
+              "file": "vector_read.rs",
+              "lines": [
+                568,
+                595,
+                710
+              ],
+              "disposition": "not applicable: absent marks, pop and empty stack do not copy text"
+            }
+          ]
+        },
+        {
+          "failure_class": "Insertion read differs from typing",
+          "scope": "crates/hsk-studio-harness-view/src",
+          "regex": "let probe = if a |res\\.at\\(story, probe|paragraphs\\.partition_point\\(\\|p\\| p.end <=",
+          "count": 4,
+          "sites": [
+            {
+              "file": "layout_ui.rs",
+              "lines": [
+                1554
+              ],
+              "disposition": "not applicable: collecting nonempty range boundaries"
+            },
+            {
+              "file": "layout_ui.rs",
+              "lines": [
+                1573,
+                1574,
+                1581
+              ],
+              "disposition": "fixed: current paragraph at a, preceding character at caret with local overrides excluded at zero"
+            }
+          ]
+        },
+        {
+          "failure_class": "Table story replacement with stale local ranges",
+          "scope": "crates/hsk-studio-harness-view/src",
+          "regex": "\\*slot = story|commit\\(&mut d, &mut t|remap_overrides\\(|merged\\.parts",
+          "count": 11,
+          "sites": [
+            {
+              "file": "layout_ui/tables.rs",
+              "lines": [
+                126,
+                202,
+                240,
+                352,
+                370,
+                400,
+                418,
+                429,
+                454,
+                466
+              ],
+              "disposition": "fixed: intersect each surviving source portion, including joined cells, with overlapping ranges and move into destination order within aggregate count cap"
+            },
+            {
+              "file": "layout_ui/tables.rs",
+              "lines": [
+                315
+              ],
+              "disposition": "not applicable: new table has no prior story overrides"
+            }
+          ]
+        },
+        {
+          "failure_class": "Resource-less layout jobs",
+          "scope": "crates/hsk-studio-harness-view/src",
+          "regex": "as_export_job\\(",
+          "count": 4,
+          "sites": [
+            {
+              "file": "view/layout_export.rs",
+              "lines": [
+                983,
+                1265,
+                1276,
+                1308
+              ],
+              "disposition": "fixed: admit PDF, IDML and page render by session document or derived SDOC before work"
+            }
+          ]
+        },
+        {
+          "failure_class": "First/last line used as block extent with signed spacing",
+          "scope": "crates/hsk-studio-layout/src",
+          "regex": "(?:lines|taken)\\.last\\(|block_bounds\\(|fn end_of\\(|let bottom = lines|lines\\.first\\(",
+          "count": 6,
+          "sites": [
+            {
+              "file": "table.rs",
+              "lines": [
+                364,
+                369,
+                639,
+                986
+              ],
+              "disposition": "fixed: whole block bounds for height, vertical placement and split pieces"
+            },
+            {
+              "file": "story_tables.rs",
+              "lines": [
+                76
+              ],
+              "disposition": "fixed: deepest line in last occupied frame before table"
+            },
+            {
+              "file": "endnotes.rs",
+              "lines": [
+                298
+              ],
+              "disposition": "fixed: deepest line for stacked sidenotes"
+            }
+          ]
+        }
+      ]
+    },
+    "review_runner": "At 57394a48 the red nextest status was 100 with four expected failures. Outer wrapper returned 7 because the caret assertion compares the full fields object, not just tracking. Verified all four assertions directly (tracking 0 instead of 50) before applying review-fix.patch manually and running review-focus.sh green in its own hold.",
+    "integration": {
+      "original_base": "1b840fd1a00a9a8eb2fd957480cb511fcc110790",
+      "reviewed": "4ce93cfaab5b213d2365a613bab1e0a843989579",
+      "backup": {
+        "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-layout-blank-line-lookups-1/smb-r60-a4-layout-1/smb-r60-a4-layout-1-4ce93cfaab5b213d2365a613bab1e0a843989579-released.bundle",
+        "sha256": "33a5622e184c88d7826066d40bb98446f78baebda12e554306ec6f68421ed7ff"
+      },
+      "bundle_verify": "git bundle verify and list-heads matched prerequisite and reviewed HEAD",
+      "range_diff": [
+        "1:  f1ca0ec0 = 1:  0832a4d1 SMB-R60-A4-LAYOUT-1 red tests for PDF retention and admission, caret formatting, cell edits and lifted rows",
+        "2:  fe0b18c4 = 2:  25ecf2fd SMB-R60-A4-LAYOUT-1 bound PDF glyph text, admit exports and repair layout edits and extents",
+        "3:  57394a48 = 3:  dfeabf5d SMB-R60-A4-LAYOUT-1 reproduce paragraph-start and shared cell formatting regressions",
+        "4:  4ce93cfa = 4:  4848753e SMB-R60-A4-LAYOUT-1 use current paragraph at caret and preserve surviving table style spans"
+      ],
+      "original_commits": [
+        {
+          "sha": "f1ca0ec0e92a19e62587d706e584f697fabc1395",
+          "subject": "SMB-R60-A4-LAYOUT-1 red tests for PDF retention and admission, caret formatting, cell edits and lifted rows"
+        },
+        {
+          "sha": "fe0b18c4264c49dd00cda092f325c1c6ded96818",
+          "subject": "SMB-R60-A4-LAYOUT-1 bound PDF glyph text, admit exports and repair layout edits and extents"
+        },
+        {
+          "sha": "57394a48d771c53e36b5deb50529eae73f3fbdd9",
+          "subject": "SMB-R60-A4-LAYOUT-1 reproduce paragraph-start and shared cell formatting regressions"
+        },
+        {
+          "sha": "4ce93cfaab5b213d2365a613bab1e0a843989579",
+          "subject": "SMB-R60-A4-LAYOUT-1 use current paragraph at caret and preserve surviving table style spans"
+        }
+      ]
+    },
+    "publication": {
+      "argv": "git push origin 4848753e0fc42e615cdc0fb33943f8445e5c1956:refs/heads/codex/handshake-studio-assets",
+      "sha": "4848753e0fc42e615cdc0fb33943f8445e5c1956",
+      "tree": "8084b3eeede466e8bea83b14db020ad1a7628489",
+      "exit": 0,
+      "outer": {
+        "sha": "4ce93cfaab5b213d2365a613bab1e0a843989579",
+        "log": "Handshake_Artifacts/WP-KERNEL-STUDIO/smb-layout-blank-line-lookups-1/smb-r60-a4-layout-1/smb-r60-a4-layout-1-4ce93cfaab5b213d2365a613bab1e0a843989579-acaad9d3565d334283b6a8997c03a53838341f78-bundle-land-hold.log",
+        "sha256": "8a2cfd2f8d4c1bb6302e7b60a0d84425e1ccc43f2f21b3c51ff923316df03f57"
+      },
+      "result": "Non-force push after exact remote and tip check, fetch and independent ls-remote both confirmed publication and tree."
+    }
   }
 }
