@@ -13286,6 +13286,25 @@ impl HandshakeApp {
         let (viewport_rect, declared_viewport) = self.snapshot_viewport();
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
+        // MT-121 (FAIL_V4 B2): when the pass is laid out against the LIVE window, also project that
+        // window's layout memory - `Memory::data` (panel rects, scroll offsets, per-widget and app
+        // context state) and `Memory::areas()` (remembered and anchored Area geometry) - plus its
+        // zoom factor, native pixels_per_point and input clock. Without them the pass laid out
+        // memory-positioned surfaces as if shown for the first time (the bottom-right stash
+        // affordance 541pt and the Handpick header 9pt from where they render) on a 1.0 pixel grid.
+        // A declared-fallback pass keeps a fresh memory: live layout state measured against a
+        // rejected viewport would not describe the declared one. Focus, interaction and the
+        // open-popup slot stay behind; see `accessibility::layout_projection`.
+        let layout_source = self.frame_ctx.as_ref().filter(|_| {
+            declared_viewport.source == crate::accessibility::ViewportSource::LiveWindow
+        });
+        if let Some(live_ctx) = layout_source {
+            crate::accessibility::project_live_layout_memory(live_ctx, &ctx);
+        }
+        // MT-121: `RawInput::default()` leaves `screen_rect: None`, which makes egui lay the whole
+        // capture pass out in a synthetic 10000x10000 viewport. Declare the real one instead, with the
+        // live viewport's native pixels_per_point and input clock when the pass is a live one.
+        let raw_input = crate::accessibility::capture_raw_input(layout_source, viewport_rect);
         // Snapshot capture renders on an isolated egui context to avoid replaying live-frame side
         // effects. Carry the live per-document Reading-mode store into that context so Argus observes
         // the same editor mode the operator sees. Without this projection a live Reading view was
@@ -13321,12 +13340,6 @@ impl HandshakeApp {
         self.active_mounted_code_panel()
             .set_snapshot_capture_mode(true);
         self.capturing_snapshot = true;
-        // MT-121: `RawInput::default()` leaves `screen_rect: None`, which makes egui lay the whole
-        // capture pass out in a synthetic 10000x10000 viewport. Declare the real one instead.
-        let raw_input = egui::RawInput {
-            screen_rect: Some(viewport_rect),
-            ..Default::default()
-        };
         let output = ctx.run(raw_input, |ctx| self.ui(ctx));
         self.capturing_snapshot = false;
         if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {

@@ -2474,11 +2474,26 @@ COORDINATE CONTRACT (MT-121). Every bounds value argus.inspect publishes - node.
 is measured in egui POINTS, top-left origin, and is VIEWPORT-RELATIVE. The viewport those coordinates \
 belong to is published on the snapshot itself as the top-level viewport object \
 {x, y, w, h, source}, so a model never has to guess the window size. source names where the \
-measurement came from: live_window means the coordinates were laid out against the real window the \
-operator sees and are directly comparable to an argus.screenshot frame; declared_fallback means no live \
+measurement came from: live_window means the capture pass was laid out against the real window the \
+operator sees - its size, its display scale (pixels_per_point) and its layout memory (panel sizes, \
+remembered and anchored Area positions, scroll offsets and other per-widget state) are projected into \
+the pass - and every uniquely addressed control's published bounds match the live frame's own \
+AccessKit bounds within 1 point (proven at scales 1.0 and 1.25 in a 1400x900 headless harness, \
+WP-KERNEL-012 MT-121). Bounds are points; argus.screenshot pixels are physical pixels, so multiply by \
+the window's pixels_per_point before overlaying them, and that pixel overlay is not separately proven. \
+declared_fallback means no live \
 window viewport existed at capture time (headless capture, or before the shell rendered its first \
-frame) and the shell's own declared default window size 1280x800 was used instead - the geometry is \
-internally consistent but was not measured against a live window. The capture pass NEVER falls back to \
+frame) and the shell's own declared default window size 1280x800 was used instead, at scale 1.0 and \
+with an empty layout memory - the geometry is internally consistent but was not measured against a \
+live window, and memory-positioned surfaces may sit where a first frame would put them. The \
+published tree is the tree of THAT window: width-responsive controls collapse exactly as they do on \
+screen, and values derived from the visible extent (for example the code_editor_minimap value \
+'lines a-b of n') describe the declared viewport. Example: when the rich-editor formatting toolbar \
+does not fit, its trailing toolbar-btn-* buttons are absent and one toolbar-btn-overflow control is \
+present instead; argus.click{target:'toolbar-btn-overflow'} opens a menu whose items are \
+toolbar-overflow-<command id>. A different window size can therefore publish a different set of \
+author_ids - re-inspect after a resize instead of assuming an id seen at another size exists. The \
+capture pass NEVER falls back to \
 egui's unsized 10000x10000 default viewport; a snapshot whose viewport is absent (null) carries \
 coordinates that must not be treated as window-relative at all. A node's origin always lies inside the \
 declared viewport; a node's full rect may extend past an edge when it is a clipped child of a scroll \

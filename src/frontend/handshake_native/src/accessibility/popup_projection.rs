@@ -31,10 +31,12 @@
 //! ## Why this cannot break the MT-121 coordinate contract (AC-135-3)
 //!
 //! The obvious blunt fix — cloning the whole live `Memory` into the capture context — is rejected
-//! here. `Memory` also carries focus, per-widget interaction state, area geometry, and the
-//! `data` map that scroll offsets and countless widget states live in. Importing those would change
-//! how the capture pass lays out, so published `UiNodeBounds` would stop describing the frame the
-//! operator sees, which is precisely the falsehood MT-121 was created to remove.
+//! here. `Memory` also carries focus and per-widget interaction state, which describe operator
+//! INTENT rather than layout. The live LAYOUT memory (`Memory::data` and `Memory::areas()`) and the
+//! display scale ARE projected, by the separate [`super::layout_projection`] (MT-121 FAIL_V4 B2):
+//! measured against the rendered frame, a fresh layout memory is what moved memory-positioned
+//! surfaces off their rendered position, so importing it makes published `UiNodeBounds` describe
+//! the frame the operator sees rather than drift from it. This module owns only the popup slot.
 //!
 //! [`OpenPopupProjection`] is therefore a two-field value: the popup's `egui::Id` and its optional
 //! stored anchor position. Nothing else crosses the context boundary. The anchor is REQUIRED, not

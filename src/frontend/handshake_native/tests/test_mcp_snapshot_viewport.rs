@@ -538,3 +538,308 @@ fn mt121_repeat_headless_capture_does_not_launder_the_fallback_into_a_live_claim
         "the snapshot context is not a window and must never be reported as one: {viewport:?}"
     );
 }
+
+/// `(author_id, role)` -> occurrence count, read off the harness's LIVE AccessKit tree: the frame the
+/// operator sees, not a second capture pass.
+fn rendered_frame_identity(
+    harness: &Harness<'_, HandshakeApp>,
+) -> std::collections::BTreeMap<(String, String), usize> {
+    let mut identity = std::collections::BTreeMap::new();
+    for node in harness.root().children_recursive() {
+        let accesskit = node.accesskit_node();
+        if let Some(author_id) = accesskit.author_id() {
+            *identity
+                .entry((author_id.to_owned(), format!("{:?}", accesskit.role())))
+                .or_insert(0) += 1;
+        }
+    }
+    identity
+}
+
+/// True for a published-only Argus completion OBSERVER declaration: a node the snapshot path appends
+/// after collecting the capture pass's AccessKit tree (`HandshakeApp::project_mt0xx_*_completion`),
+/// never a widget of any frame. Recognised by its construction, not by a list of ids: a direct child
+/// of the snapshot root, role `Status`, no bounds, no children, and a `node_id` derived from its own
+/// author_id (`egui::Id::new(author_id).value()`).
+fn is_published_only_observer(node: &handshake_native::accessibility::UiTreeNode) -> bool {
+    node.role == "Status"
+        && node.bounds.is_none()
+        && node.children.is_empty()
+        && node
+            .author_id
+            .as_deref()
+            .is_some_and(|author_id| node.node_id == egui::Id::new(author_id).value())
+}
+
+/// `(author_id, role)` -> occurrence count of the published MCP snapshot. `UiTreeNode::role` is the
+/// same `{:?}` rendering of the AccessKit role (`accessibility::snapshot::leaf_node`).
+///
+/// A direct child of the snapshot root that has the published-only observer construction
+/// ([`is_published_only_observer`]) AND has no counterpart anywhere in the live rendered frame is an
+/// appended observer declaration rather than a widget; it is left out of the multiset and returned
+/// separately. A node of that shape that IS rendered (for example an always-mounted status widget) is
+/// compared like every other node.
+fn published_identity(
+    snapshot: &UiTreeSnapshot,
+    rendered: &std::collections::BTreeMap<(String, String), usize>,
+) -> (
+    std::collections::BTreeMap<(String, String), usize>,
+    Vec<String>,
+) {
+    let observers: Vec<String> = snapshot
+        .root
+        .children
+        .iter()
+        .filter(|node| is_published_only_observer(node))
+        .filter_map(|node| node.author_id.clone())
+        .filter(|author_id| !rendered.keys().any(|(id, _)| id == author_id))
+        .collect();
+    let mut identity = std::collections::BTreeMap::new();
+    for node in snapshot.iter_nodes() {
+        let Some(author_id) = node.author_id.as_ref() else {
+            continue;
+        };
+        if is_published_only_observer(node) && observers.contains(author_id) {
+            continue;
+        }
+        *identity
+            .entry((author_id.clone(), node.role.clone()))
+            .or_insert(0) += 1;
+    }
+    (identity, observers)
+}
+
+/// Human-readable difference between two identity multisets (empty when equal).
+fn identity_difference(
+    published: &std::collections::BTreeMap<(String, String), usize>,
+    rendered: &std::collections::BTreeMap<(String, String), usize>,
+) -> Vec<String> {
+    let keys: std::collections::BTreeSet<&(String, String)> =
+        published.keys().chain(rendered.keys()).collect();
+    keys.into_iter()
+        .filter_map(|key| {
+            let p = published.get(key).copied().unwrap_or(0);
+            let r = rendered.get(key).copied().unwrap_or(0);
+            (p != r).then(|| format!("  {} role={} published={p} rendered={r}", key.0, key.1))
+        })
+        .collect()
+}
+
+/// MT-121 FAIL_V4 B1 (AC-121-3) — the published tree IDENTITY is the live frame's identity.
+///
+/// Sizing the capture pass changed the published author_id set relative to the pre-fix 10000pt tree:
+/// at 1400x900 the rich-editor toolbar's width-responsive overflow
+/// (`rich_editor/formatting/toolbar.rs`) collapses 11 `toolbar-btn-*` buttons into
+/// `toolbar-btn-overflow`, exactly as the real window does. That delta is the CORRECT result - the
+/// pre-fix tree described controls the operator's window does not show. The contract this guard
+/// enforces is therefore "published identity == the live rendered frame's identity", not "published
+/// identity == the pre-fix tree": every `(author_id, role)` pair, with its multiplicity, must be
+/// identical on both sides. Restoring the unsized capture puts the 11 collapsed buttons back into the
+/// published tree while the live frame still shows the overflow control, and this test fails.
+///
+/// Scope of the comparison: the snapshot's AccessKit-derived tree. The snapshot path also appends
+/// published-only Argus completion observer declarations (`mt033.argus-action-completion` and
+/// siblings) that belong to no rendered frame by design; a root-level node with exactly that
+/// construction ([`is_published_only_observer`]) that has no rendered counterpart is excluded and
+/// listed in the output. The class is bounds-less root-level `Status` nodes only, so it cannot hide a
+/// laid-out control such as the toolbar buttons this guard is about.
+#[test]
+fn mt121_published_author_id_role_set_equals_the_live_rendered_frame() {
+    let mut harness = shell_harness();
+    let rendered = rendered_frame_identity(&harness);
+    let snapshot = harness.state_mut().capture_mcp_snapshot_for_navigation();
+    let (published, observers) = published_identity(&snapshot, &rendered);
+
+    // Non-vacuity: the live frame really is the responsive (collapsed) toolbar state this guard is
+    // about, and both sides carry a realistic population of stable ids.
+    assert!(
+        rendered.keys().any(|(id, _)| id == "toolbar-btn-overflow"),
+        "precondition: at {HARNESS_W}x{HARNESS_H} the live rich-editor toolbar shows its overflow control"
+    );
+    assert!(
+        rendered.len() >= 100 && published.len() >= 100,
+        "precondition: both trees carry the shell's stable ids (rendered={}, published={})",
+        rendered.len(),
+        published.len()
+    );
+
+    let difference = identity_difference(&published, &rendered);
+    assert!(
+        difference.is_empty(),
+        "the published (author_id, role) multiset must equal the live rendered frame's; {} \
+differences:\n{}",
+        difference.len(),
+        difference.join("\n")
+    );
+    println!(
+        "MT-121 B1 identity: rendered_pairs={} published_pairs={} differences=0 \
+(toolbar-btn-overflow present on both sides); published-only observers excluded ({}): {observers:?}",
+        rendered.len(),
+        published.len(),
+        observers.len()
+    );
+}
+
+/// Every author_id that occurs exactly once in BOTH the live rendered frame and the published
+/// snapshot and carries bounds on both sides, with the larger axis delta and a readable report.
+fn published_vs_rendered_bounds(
+    harness: &Harness<'_, HandshakeApp>,
+    snapshot: &UiTreeSnapshot,
+) -> Vec<(String, f32, String)> {
+    let mut rendered: std::collections::HashMap<String, Vec<egui::accesskit::Rect>> =
+        std::collections::HashMap::new();
+    for node in harness.root().children_recursive() {
+        let accesskit = node.accesskit_node();
+        if let (Some(author_id), Some(bounds)) = (accesskit.author_id(), accesskit.raw_bounds()) {
+            rendered
+                .entry(author_id.to_owned())
+                .or_default()
+                .push(bounds);
+        }
+    }
+    let mut compared = Vec::new();
+    for node in snapshot.iter_nodes() {
+        let (Some(author_id), Some(published)) = (node.author_id.as_ref(), node.bounds) else {
+            continue;
+        };
+        if snapshot.author_id_match_count(author_id) != 1 {
+            continue;
+        }
+        let Some([r]) = rendered.get(author_id).map(Vec::as_slice) else {
+            continue;
+        };
+        let (rx, ry, rw, rh) = (
+            r.x0 as f32,
+            r.y0 as f32,
+            (r.x1 - r.x0) as f32,
+            (r.y1 - r.y0) as f32,
+        );
+        let delta = [
+            (published.x - rx).abs(),
+            (published.y - ry).abs(),
+            (published.w - rw).abs(),
+            (published.h - rh).abs(),
+        ]
+        .into_iter()
+        .fold(0.0_f32, f32::max);
+        compared.push((
+            author_id.clone(),
+            delta,
+            format!(
+                "  {author_id} max_delta={delta:.3} published=(x={:.3}, y={:.3}, w={:.3}, h={:.3}) \
+rendered=(x={rx:.3}, y={ry:.3}, w={rw:.3}, h={rh:.3})",
+                published.x, published.y, published.w, published.h
+            ),
+        ));
+    }
+    compared
+}
+
+/// MT-121 FAIL_V4 B2 (AC-121-4/5) — EVERY published bound matches the live rendered frame within 1pt,
+/// at the given display scale.
+///
+/// Before the layout-memory projection (`accessibility::layout_projection`) the capture pass ran with
+/// an empty `egui::Memory` and no display scale: the bottom-right anchored stash affordance
+/// (`hsk.drawer.affordance`, an `egui::Area` whose anchor needs its remembered size) was published
+/// 541pt from where it rendered, the Handpick header controls (`handpick.*`, inside a panel whose
+/// height is remembered state) 9pt off, and at 1.25 the pixel grid drifted further. This guard
+/// compares all ids, not one named control, so it fails if ANY published geometry leaves the frame.
+fn assert_all_published_bounds_match_the_rendered_frame(pixels_per_point: f32) {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(HARNESS_W, HARNESS_H))
+        .with_pixels_per_point(pixels_per_point)
+        .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), ok_app());
+    harness.run();
+    let snapshot = harness.state_mut().capture_mcp_snapshot_for_navigation();
+    let viewport = snapshot.viewport.expect("declared viewport");
+    assert_eq!(viewport.source, ViewportSource::LiveWindow);
+
+    let compared = published_vs_rendered_bounds(&harness, &snapshot);
+    // Non-vacuity: the comparison covers the shell's population of stable ids, including the two
+    // surfaces the validator measured off-frame.
+    assert!(
+        compared.len() >= 100,
+        "only {} ids were comparable; the guard must cover the shell's stable ids",
+        compared.len()
+    );
+    for required in [
+        "hsk.drawer.affordance",
+        "handpick.scopes",
+        "handpick.notes.open",
+    ] {
+        assert!(
+            compared.iter().any(|(id, _, _)| id == required),
+            "'{required}' must be part of the published-vs-rendered comparison"
+        );
+    }
+
+    let tolerance = 1.0_f32;
+    let mut off: Vec<&(String, f32, String)> = compared
+        .iter()
+        .filter(|(_, delta, _)| *delta > tolerance)
+        .collect();
+    off.sort_by(|a, b| b.1.total_cmp(&a.1));
+    assert!(
+        off.is_empty(),
+        "at pixels_per_point={pixels_per_point}, {} of {} published bounds are more than {tolerance}pt \
+from the live rendered frame:\n{}",
+        off.len(),
+        compared.len(),
+        off.iter().map(|(_, _, line)| line.as_str()).collect::<Vec<_>>().join("\n")
+    );
+    let worst = compared
+        .iter()
+        .map(|(_, delta, _)| *delta)
+        .fold(0.0_f32, f32::max);
+    println!(
+        "MT-121 B2 ppp={pixels_per_point}: compared={} over_1pt=0 worst_delta={worst:.3}",
+        compared.len()
+    );
+}
+
+#[test]
+fn mt121_all_published_bounds_match_the_rendered_frame_at_scale_1_0() {
+    assert_all_published_bounds_match_the_rendered_frame(1.0);
+}
+
+#[test]
+fn mt121_all_published_bounds_match_the_rendered_frame_at_scale_1_25() {
+    assert_all_published_bounds_match_the_rendered_frame(1.25);
+}
+
+/// MT-121 FAIL_V4 B1/B2 (AC-121-5) — the Agent Tool Reference COORDINATE CONTRACT states only what the
+/// guards above prove. It must not claim pixel-for-pixel comparability with an `argus.screenshot`
+/// frame (the screenshot is physical pixels; the proof is published-vs-rendered AccessKit bounds in
+/// points), it must name the projected live inputs and the proven scales, and it must tell a
+/// no-context model that width-responsive controls such as the rich-editor toolbar collapse into
+/// `toolbar-btn-overflow` at real window sizes.
+#[test]
+fn mt121_manual_coordinate_contract_states_only_proven_claims() {
+    let section = editors_manual_section();
+    let body = section
+        .topics
+        .iter()
+        .find(|topic| topic.heading == AGENT_TOOL_REFERENCE_HEADING)
+        .map(|topic| topic.body.clone())
+        .expect("the editors manual section carries the Agent Tool Reference topic");
+
+    assert!(
+        !body.contains("directly comparable to an argus.screenshot frame"),
+        "the manual must not claim screenshot comparability that no proof establishes"
+    );
+    for required in [
+        "COORDINATE CONTRACT (MT-121)",
+        "pixels_per_point",
+        "layout memory",
+        "within 1 point",
+        "1.0 and 1.25",
+        "toolbar-btn-overflow",
+        "toolbar-overflow-",
+        "re-inspect",
+    ] {
+        assert!(
+            body.contains(required),
+            "the MT-121 coordinate contract must state '{required}'"
+        );
+    }
+}

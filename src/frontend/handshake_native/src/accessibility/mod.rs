@@ -37,6 +37,7 @@
 
 pub mod editor_action_registry;
 pub mod knowledge_action_registry;
+pub mod layout_projection;
 mod live;
 pub mod popup_projection;
 mod registry;
@@ -56,6 +57,7 @@ pub use knowledge_action_registry::{
     KnowledgeSurface, CANVAS_CONTROL_CATALOG, COLLECTION_CONTROL_CATALOG, GRAPH_CONTROL_CATALOG,
     VIEWPORT_LOOKAHEAD,
 };
+pub use layout_projection::{capture_raw_input, project_live_layout_memory};
 pub use live::{
     emit_chrome_node, emit_interactive_node, emit_pane_node, ChromeWidget, STATUS_BAR_NODE_ID,
     TITLE_BAR_NODE_ID,
