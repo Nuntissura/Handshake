@@ -21,6 +21,15 @@
 
 ## Entries
 
+### 2026.12.16.04 / GOV-CHANGE-20261216-04
+
+- Status: APPLIED
+- Scope: Repo Governance
+- Tasks: Operator request 2026-12-16 (remove retired rules)
+- Summary: Deleted retired rule text from live authority: Codex `[CX-GIT-001B]`, `[CX-GP-001]`, `[CX-GP-002]`, `[CX-GP-005]` and the two parenthetical pointers to them in `[CX-VAL-010]` and `[CX-DIAG-TOOL-002]`; root `[HSK-START-012]` and one duplicated 'Legacy refresh/reseed recipes are retired' line in AGENTS.md and CLAUDE.md. Removed IDs are not reused; their history stays in git and this changelog.
+- Contract impact: none; rules that actively forbid reviving retired obligations (CX-AUTH-002/004/006/008, CX-GOV-002, HSK-START-007) stay.
+- Operator verbatim: "remove retired rules, it is just context bloat"
+
 ### 2026.12.16.03 / GOV-CHANGE-20261216-03
 
 - Status: APPLIED

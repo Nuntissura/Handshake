@@ -12,7 +12,6 @@
 - [HSK-START-009] Future module/asset work follows Codex CX-MODULE-LIFECYCLE-001/002 and HBR-MODULE-LIFECYCLE-001–007: standalone canonical source before distinct pinned host adoption; preserve in-flight WP pins.
 - [HSK-START-010] Apply Codex CX-VERIFY-001–003 for minimum sufficient checks, valid proof reuse and closure without extra repo ceremony; preserve required product acceptance and independent verdicts.
 - [HSK-START-011] Apply Codex CX-VERIFY-004–006 (Operator 2026-12-15): one canonical shared authenticated test fixture for every test that needs account/session/workspace authority, fixed once when the authority contract changes; fix batches run only affected suites and the full test round runs once per MT closure and at integration; cargo `-j` in proof commands is execution configuration, so run parallel jobs bounded by memory and use `-j 1` only after a recorded memory failure.
-- [HSK-START-012] (retired 2026-12-16; Codex CX-GIT-001 stands: no agent creates a branch or worktree.)
 - [HSK-START-013] Apply Codex CX-GIT-001C (Operator 2026-12-16): no agent creates a branch without the Operator's explicit, recorded approval for that exact branch; before the session ends it merges the branch into its canonical branch without force, pushes, verifies containment, deletes the branch locally and remotely, removes all its trash (worktree, clone, branch-only target, temp folders, links, stashes, processes) and records that. This approval covers only that branch's merge, deletion and trash removal; all other deletion still needs the Operator-approved target list below.
 ## Handshake Repo Guardrails (HARD RULES)
 
@@ -76,7 +75,6 @@
 - Use `just delete-local-worktree <worktree_id> "<approval>"` for assistant-driven worktree deletion, with `<approval>` set to `approved` or `proceed` after the action/target list has been presented. Never delete worktree directories directly with `rm`, `del`, or `Remove-Item`.
 - [HSK-TOPO-003] Follow CX-122 for authorized worktree removal: inspect actual path types and detach a legacy junction only if present; absence of a junction is not a defect.
 - If `git worktree remove` or `just delete-local-worktree` fails, STOP. Do not switch to manual filesystem cleanup inside the shared worktree root.
-- Legacy refresh/reseed recipes are retired; HSK-TOPO-001 and current Codex Git permissions govern active work.
 - Legacy refresh/reseed recipes are retired; HSK-TOPO-001 and current Codex Git permissions govern active work.
 - [HSK-TOPO-002] Author repo authority and workflow control files in the kernel on `gov_kernel`; keep product build configuration in the assigned product worktree (CX-113A).
 - In `wt-gov-kernel`, the bare command name `orcstart` means the repo-root launcher `./orcstart.cmd`, which is a symlink to `.GOV/operator/scripts/orcstart.cmd`. That governed launcher must inject the `ORCHESTRATOR - Startup Prompt` block from `.GOV/operator/docs_local/Handshake_Role_Startup_Prompts.md`. Do not reinterpret `orcstart` as `just orcstart` unless the Operator explicitly says `just orcstart` or otherwise names a Just recipe.
