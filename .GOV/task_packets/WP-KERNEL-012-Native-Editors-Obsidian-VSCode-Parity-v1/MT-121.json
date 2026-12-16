@@ -48,7 +48,7 @@
     "state_effect": "BLOCKED -> READY_FOR_VALIDATION; next_actor WP_VALIDATOR"
   },
   "lifecycle": {
-    "status": "FAIL_V5",
+    "status": "READY_FOR_VALIDATION",
     "active": false,
     "depends_on": [],
     "blocks": [],
@@ -2031,6 +2031,51 @@
       "val/MT-121v5/{t,cf,h}",
       "MT-121/wpv5/target",
       "MT-122/wpv6/target"
+    ],
+    "recorded_at_utc": "2026-12-16"
+  },
+  "r121_remediation_r10_20261216": {
+    "schema_id": "hsk.mt_remediation_record@1",
+    "role": "CODER",
+    "recorded_by": "host lead (report hash, diff scope and assert delta verified; ff-integrated and pushed)",
+    "commit": "e84fd5da455bede8d287e8ea6f80ac6de2bd5b55",
+    "base": "8431f9de09c7e87fedfbe537a753053db220622f",
+    "report_path": "Handshake_Artifacts/WP-KERNEL-012/MT-121/r10/report.json",
+    "report_sha256": "fed23bfab31264e5eab3bfc8dc93b752f2cc113d5fcb5aeac8ed447b46c2a809",
+    "files": [
+      "src/accessibility/layout_projection.rs (fix, module doc, guards)",
+      "src/app.rs (call-site comment only)",
+      "tests/backend_proof_support/mod.rs (NB-5 + unit test)",
+      "tests/test_mcp_snapshot_viewport.rs (scale 1.5 bounds guard)"
+    ],
+    "host_lead_checks": "no removed assert/expect/panic/test/ignore lines; +14 assert lines; all files inside allowed_paths",
+    "MT121-V5-B1_fix": "allowlist: project_live_layout_memory (layout_projection.rs:74) round-trips Memory::data through egui's persistence format so only insert_persisted widget state crosses (panel rects, scroll offsets, collapsing/resize/text-edit state, Reading-mode store); Memory::areas() and zoom copied as plain data; no insert_temp entry crosses (InteractionBus, divider-witness buffer, frame error ring, pending frame-event queues, future handles); serialization failure yields an empty map, never a live clone; capture pass creates its own bus and collecting() is false; module doc states NB-3 (HandshakeApp-reached state) is outside this projection. Side finding: r09 also shared TextEditState undo history Arc<Mutex<TextEditUndoer>>; now rebuilt fresh.",
+    "guards": [
+      "isolation_guards::mt121_layout_projection_gives_the_capture_context_no_live_handle (layout_projection.rs:257; anti-vacuity positive control)",
+      "isolation_guards::mt121_capture_pass_leaves_live_witness_bus_and_error_ring_untouched (layout_projection.rs:319)"
+    ],
+    "red_green": "RED on 8431f9de log 03 exit 101 0/2 (8 leaks listed; full-pass guard: live witness buffer written); GREEN logs 04 and 20, 2/2",
+    "proof_at_e84fd5da": {
+      "PC-121-01": "0 (13/13; bounds 1.0/1.25/1.5 119 ids over_1pt=0 worst 0.000; identity 229=229)",
+      "PC-121-02": "0 (15/15)",
+      "PC-121-03": "0 (18/18 live, queue 2 at start)",
+      "PC-121-04": "101: 35 passed, 1 failed (round-trip POST /knowledge/documents timeout class, BLOCKED on MT-032 per host_lead_decision_20261216_ac3_pc04); no abort, 28 later tests ran; cleanup warns instead of panicking"
+    },
+    "NB-5_fix": "LiveBackend::delete_workspace uses fallible workspace_delete_request (mod.rs:4537); during unwinding unauthorized_workspace_cleanup (:4559) warns and returns status 0 (never success); outside unwinding it still panics with the same message; unit test failure_path_workspace_cleanup_with_an_ended_session_keeps_the_original_failure (:3643)",
+    "not_verified": [
+      "visible-window run",
+      "other scales/sizes, pop-out viewports",
+      "per-frame cost of the serialization round trip (NB-1)",
+      "temp-only egui caches (Grid column sizes) on surfaces outside the 119-id comparison",
+      "NB-3 pre-existing",
+      "other live suites using the fixture failure path"
+    ],
+    "hygiene_for_operator_deletion": [
+      "MT-121/r10/Handshake_Artifacts (stray, HSK-ART-004, NB-6 class)",
+      "MT-121/r10/h",
+      "MT-121/r10/target (4.8G)",
+      "MT-121/r10/btarget (390M)",
+      "MT-121/r10/{e,runtime,stage-binding,workspace-root,tmp}"
     ],
     "recorded_at_utc": "2026-12-16"
   }
