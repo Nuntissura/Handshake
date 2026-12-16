@@ -25,7 +25,7 @@
     "generator": "NONE_JSON_AUTHORITY_ONLY"
   },
   "lifecycle": {
-    "status": "FAIL_V2",
+    "status": "READY_FOR_VALIDATION",
     "active": false,
     "depends_on": [
       "MT-083",
@@ -485,7 +485,7 @@
       "screenshot (none produced)",
       "gameplan check"
     ],
-    "next_actor": "CODER (B1-B5) after host-lead/Operator settlement of B1 scope and B3 wgpu-vs-Vulkan; then WP_VALIDATOR"
+    "next_actor": "WP_VALIDATOR: rerun on 4b7fb901 (r096_remediation_r03_20261216) with proof_commands_amendment_20261216"
   },
   "host_lead_decision_20261216_b1_b3": {
     "schema_id": "hsk.host_lead_decision@1",
@@ -496,5 +496,70 @@
     "B3_wgpu_vs_vulkan": "Operator decisions D7 (pure Vulkan, no wgpu) and D1 (no egui) take precedence over the AC-016-5 'wgpu screenshot' wording (host_integration.direction_ref). The AC-016-5 final screenshot obligation is the Diagnostics Panel captured on the Vulkan shell host (host_integration.gui_host vulkan_shell_client) and remains OPEN under this MT's host_integration obligation; it is not dropped. Until that panel is mounted on the Vulkan host, a capture through the existing screenshot harness on the current host is interim inspected evidence only and does not close AC-016-5.",
     "out_of_scope_paths": "repairing src/frontend/palmistry/tests/test_end_to_end_live.rs (validator B2) is accepted by the host lead although outside MT-096 allowed paths, because B2 names it as the failing proof site; changes limited to following the current launcher/watcher protocol.",
     "proof_command_fix": "PT-016-A and PT-016-D filters replaced in the coder's proof by --test test_three_tier_end_to_end and --test test_three_tier_privacy_allowlist (validator B5); contract proof_commands amendment proposed by the coder, not edited by it."
+  },
+  "r096_remediation_r03_20261216": {
+    "schema_id": "hsk.mt_remediation_record@1",
+    "role": "CODER",
+    "recorded_by": "host lead (report hash, diff scope and assert delta verified; ff-integrated and pushed)",
+    "commit": "4b7fb901495c67b84e4a419cec3002680c968caf",
+    "base": "add2b2b459684756fc081a6666b7565d3f10041d",
+    "report_path": "Handshake_Artifacts/WP-KERNEL-012/MT-096/r03/report.json",
+    "report_sha256": "f69a1f273a754a9ed3ed54abbd2e9b782680cb47c32a28bd11a1500a67b819a2",
+    "files": [
+      "src/frontend/handshake_native/Cargo.toml (test-only windows-sys 0.61 features; Cargo.lock unchanged)",
+      "handshake_native/src/diagnostics/test_seams.rs (doc only)",
+      "handshake_native/tests/test_three_tier_end_to_end.rs",
+      "handshake_native/tests/test_three_tier_privacy_allowlist.rs",
+      "palmistry/tests/test_end_to_end_support.rs",
+      "palmistry/tests/test_end_to_end_live.rs (outside allowed paths; host-lead accepted for B2 in host_lead_decision_20261216_b1_b3)"
+    ],
+    "host_lead_checks": "no product code changed; assert/panic count privacy_allowlist 61->95, end_to_end 42->88; privacy helpers kept (assert_no_free_text, assert_allowed_keys_recursive, assert_all_numeric) and scanner_rejects_planted_free_text_and_urls counterfactual present; no git worktree registered by the coder",
+    "findings_addressed": {
+      "B1": "two ignored live tests start the shipped handshake-native binary on a test-created desktop (0 foreground hits); the app launches its signed palmistry.exe on the V2 ring; freeze: UI thread suspended, watcher records NotResponding stale 5105 ms with last counter 34 and survives, then clean close exit 0/0 CleanShutdown; crash: injected access violation 0xC0000005, CrashContextMinidump record + 470 KB minidump + crash survivor record; minidump reader validates 70 threads/101 modules/main module/faulting thread/pid",
+      "B2": "freeze-test os error 231: helper set non-blocking after Shutdown write; fixed with timeout-bounded blocking read. crash test: validator TMP made AF_UNIX socket path 159 bytes > 107 limit (environment); test now states the limit. native launch test: not reproduced at add2b2b4 or 54eb7067 (UNVERIFIED cause; no timeouts changed; failure message names launcher error)",
+      "B3": "settings field found by stable id; scenario5 needs account login + backend-confirmed workspace activation; authenticated-fixture panel test written behind feature integration, compile/clippy checked, not run; no interim screenshot",
+      "B4": "privacy scan mandatory and recursive over real live output; fails on zero files, missing artifact class or unclassified file; allowed keys derived by serializing production record types; final run 7 runs (4 rings, 9 survivor, 9 FR-forward bodies, 2 crash records, 2 dumps)",
+      "B5": "proof_commands amendment proposed; adopted below as proof_commands_amendment_20261216"
+    },
+    "manifest_at_4b7fb901": {
+      "AC-016-1": "PASS",
+      "AC-016-2": "PASS",
+      "AC-016-3": "PASS",
+      "AC-016-4": "PASS",
+      "AC-016-5": "OPEN_VULKAN_HOST_CAPTURE",
+      "AC-016-6": "NEEDS_MANAGED_RESOURCE_PROOF"
+    },
+    "coder_proof": "all exit 0 at 4b7fb901: palmistry build, clippy --all-targets -D warnings, support 5, live 2/2; native live 3/3, minidump reader 1/1, privacy 7/7, default capstone 4, test_seams 2/2; clippy clean on touched test files",
+    "not_run": [
+      "handshake-native full suite (ICO-012-002)",
+      "crate-wide handshake-native clippy (ICO-012-001)",
+      "AC-016-5 authenticated panel test",
+      "FR-forward live round-trip"
+    ],
+    "routed_findings": {
+      "startup_freeze_record": "one run recorded NotResponding during app startup (heartbeat 0, ~6 s Vulkan/font setup) -> MT-091/MT-094 owners",
+      "panel_without_workspace": "Diagnostics Panel cannot open with no active workspace (backend down at first start) -> MT-087 owner"
+    },
+    "hygiene_for_operator_deletion": [
+      "MT-096/r03/red-base/Handshake_Artifacts (stray, HSK-ART-004)",
+      "MT-096/r03/red-54/Handshake_Artifacts (stray)",
+      "MT-096/r03/h54 (diagnostic clone)",
+      "MT-096/r03/target-diag",
+      "D:/hv96/r3 (short TMP outside artifacts root)"
+    ],
+    "recorded_at_utc": "2026-12-16"
+  },
+  "proof_commands_amendment_20261216": {
+    "schema_id": "hsk.proof_commands_amendment@1",
+    "recorded_by": "host lead",
+    "reason": "FAIL_V2 B5: PT-016-A filter three_tier_end_to_end and PT-016-D filter three_tier_privacy_allowlist matched zero tests; selectors corrected so the declared clauses actually execute. Acceptance clauses unchanged.",
+    "supersedes_selectors_in": "PT-016-A..D proof target text",
+    "proof_commands": {
+      "env": "CARGO_TARGET_DIR=<Handshake_Artifacts>/WP-KERNEL-012/MT-096/<owner>/target; HANDSHAKE_ARTIFACTS_ROOT=<Handshake_Artifacts>; optional HANDSHAKE_TEST_ARTIFACTS_ROOT=<owner scope>/handshake-test; HANDSHAKE_PALMISTRY_EXE=$CARGO_TARGET_DIR/debug/palmistry.exe; TMP and TEMP at most 51 characters (AF_UNIX crash socket); Vulkan-capable interactive Windows host for the live gates",
+      "PT-016-A": "cargo test --locked -p palmistry --bin palmistry (build) && cargo test --locked -p handshake-native --test test_three_tier_end_to_end -- --ignored --test-threads=1 (live_real_binary freeze + crash + unsigned launch)",
+      "PT-016-B": "cargo test --locked -p palmistry --test test_end_to_end_support -- --ignored --exact native_crash_minidump_reader_validation (after PT-016-A)",
+      "PT-016-C": "cargo test --locked -p handshake-native --test test_three_tier_end_to_end -- --test-threads=1 (scenario1, scenario3, seam review, scenario5 manifest; run after PT-016-A/B and PT-016-D scan)",
+      "PT-016-D": "cargo test --locked -p handshake-native --test test_three_tier_privacy_allowlist -- --include-ignored --test-threads=1 (after PT-016-A), then PT-016-C for the manifest; cargo test --locked -p palmistry --test test_end_to_end_support -- --test-threads=1; cargo test --locked -p palmistry --test test_end_to_end_live -- --ignored --test-threads=1; cargo clippy --locked -p palmistry --all-targets -- -D warnings; handshake-native crate-wide clippy per the MT-092 host-lead transfer to integration closeout; AC-016-5 panel (needs live backend): HSK_TEST_BACKEND_BIN=<built handshake_core> cargo test --locked -p handshake-native --features integration,wgpu_screenshots --test test_three_tier_end_to_end -- --ignored --exact scenario5_diagnostics_panel_live_with_authenticated_fixture"
+    }
   }
 }
