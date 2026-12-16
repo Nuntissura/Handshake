@@ -25,7 +25,7 @@
     "generator": "NONE_JSON_AUTHORITY_ONLY"
   },
   "lifecycle": {
-    "status": "FAIL_V2",
+    "status": "READY_FOR_VALIDATION",
     "active": false,
     "depends_on": [
       "MT-089"
@@ -676,5 +676,42 @@
     ],
     "environment_notes": "validator junction D:\\hv92 -> val/MT-092/tmp/short left in place (tool blocked rmdir); 3 early runs wrote survivor records to C: default per-user dir",
     "next": "coder remediation of B1/B2 in MT-092 paths; B3 routed to owners of palmistry/src/control.rs and handshake-native lib lint"
+  },
+  "r092_remediation_r08_20261216": {
+    "record_type": "remediation",
+    "recorded_at": "2026-12-16",
+    "for_verdict": "validation_v2_20261216 (FAIL_V2)",
+    "product_base": "8d07bb2036731d0ea37a9ca9d061e6fe56d19076",
+    "product_head": "7326268647db27bf537817e07293b608d5dab811",
+    "commits": {
+      "48d5439e": "B1 keep-alive: empty user message (kind 2) every 500 ms from arming, stopped/joined after GUI exit, ignored by Palmistry handler; Client::ping rejected (shares socket with request_dump ACK); stale timeout kept; false doc comment fixed. B2 test helper keeps pipe blocking and bounds the reply read on a thread (set_nonblocking after write intermittently hit os error 231). N1 socket path length check both sides, N2 production callback exercised, N5 artifact root via HANDSHAKE_ARTIFACTS_ROOT or discovery, N7 per-test survivor dir",
+      "c4509386": "lint-only, outside allowed_paths: palmistry/src/control.rs (Box identity in large variant, wire JSON unchanged; irrefutable if-let -> let; assert!), palmistry/src/child_registry.rs (test-only is_empty), palmistry/tests/test_lifecycle.rs (deref boxed field)",
+      "73262686": "crash tests spawn ping directly as dummy parent (cmd /C ping leaked ping.exe)"
+    },
+    "new_test": "production_client_idle_past_stale_timeout_still_gets_reader_validated_dump (un-ignored; real watcher, real handshake-native --crash-client-armed-probe, 4 s idle, simulate_exception, minidump reader parse + rich record); control run with keep-alive disabled fails sim_handled=false",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-092/r08/report.json",
+    "report_sha256": "e25ebae9394b7d6fb699ae0280c22e6f2a261342d2f52f370a45929969e0aae6",
+    "proof": {
+      "PT-012-A": "pass (lib 9; test_crash_capture 6 + 2 pre-existing ignored)",
+      "PT-012-B": "pass 3 parallel + 3 serial",
+      "PT-012-C": "pass 5/5 on c4509386 (handshake-native unchanged at head)",
+      "PT-012-D": "local-only scan pass; cargo tree -d pass; builds pass; palmistry clippy pass; handshake-native crate clippy FAIL 103 lib + 108 lib-test errors, none in MT-092 files; MT-092 files zero warnings"
+    },
+    "host_lead_verification": [
+      "wtc fast-forwarded 8d07bb20 -> 73262686 and pushed; ls-remote 73262686",
+      "4 removed assert lines replaced by equivalent asserts (Box deref, assert!(x)); test_crash_capture +16 assert lines, 0 removed"
+    ],
+    "ac_012_6_host_lead_decision": "handshake-native crate-wide clippy -D warnings cannot be met inside MT-092: errors sit in Operator-committed companion files (app.rs, backend_client.rs), in forbidden handshake_runtime_instance, in too-many-arguments signatures and in other MTs' dead code. AC-012-6 for handshake-native is judged on MT-092-owned files (zero warnings); crate-wide handshake-native clippy is transferred to WP-012 integration closeout. Operator may overrule.",
+    "waiver_requested": [
+      "src/frontend/palmistry/src/control.rs",
+      "src/frontend/palmistry/src/child_registry.rs",
+      "src/frontend/palmistry/tests/test_lifecycle.rs"
+    ],
+    "known_unrelated": "test_lifecycle explicit_v2_binary_uses_real_default_reader_and_rejects_wrong_nonce and current_owned_v2_child_private_seed_signs_exact_identity_and_keeps_control fail identically on base 8d07bb20 (cause UNVERIFIED)",
+    "unverified": [
+      "Windows reason for client-side os error 231",
+      "keep-alive under >2 s thread starvation",
+      "non-Windows behaviour"
+    ]
   }
 }
