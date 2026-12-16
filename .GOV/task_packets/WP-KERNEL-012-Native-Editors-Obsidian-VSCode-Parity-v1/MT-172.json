@@ -669,7 +669,7 @@
       "claimed_by": "KERNEL_BUILDER_PHASE02_IMPORT_OWNER",
       "claimed_at_utc": "2026-10-10T05:29:10.632262+00:00",
       "completed_by": null,
-      "next_actor": "Delivery one existing changed-input core command after fresh admission; Review exact MT139 afterward; measured pins then original fresh/reopen proofs"
+      "next_actor": "Host lead: batch-14 at 8decc695 recorded (r172_batch14_20261216); run lane F + app-runtime check on 8decc695, resolve row 3 foreign_scope hang, decide rows 6 and 18 (spec), then independent MT-172 re-verdict"
     }
   },
   "round42_parameter_equality_source_release_20261012": {
@@ -33315,5 +33315,45 @@
     "membership_fence_relocation": "AUTHORIZED 2026-12-16: statement-context fence conjuncts in RECOVERY_MESSAGE_MEMBERSHIP_QUERY (~model_lane.rs:476) and RECOVERY_CHECKPOINT_MEMBERSHIP_QUERY (~515) may be removed because the model_lane_authority SELECT permission (fn::wp012_model_lane_source_access recovery_execute block ~model_lane_schema.surql:2061-2065) already requires the run fence in permission context for reads; conditions: cite the clause at each site; FAIL-CLOSED mandatory (rows filtered by permission must never read as empty-membership success; explicit expected-membership check, deny with the existing error otherwise); proof: row 3 passes, no-fence recover_run_after_restart denied with no write, foreign run/account membership denied, RED with the SELECT fence removed. Site 9538 stays a known defect unless needed, same rule.",
     "other_batch14_decisions_20261216": "Row 18 lane-lease writes: no purpose invented; coder establishes a Master Spec/MT-contract anchor for record_lane_lease and whether production calls it; with an anchor, one narrow lease write branch (auth identity, original_operation, run + lane fence, hsk.model_lane_lease@1, receipt pairing, negatives, RED); without, row 18 BLOCKED_ON_SPEC. Row 4/9 missing-artifact: no product reordering (missing crdt_payload rejected first is fail-closed); fixture supplies valid crdt_payload so the test isolates the missing artifact ref. Row 4 persists 0 ms budget error: recheck on a quiet disk, report as product finding if reproducible, no budget widening. Row 2 NULL->NONE error_code mapping and row 10 navigation-selection binding accepted as data-shape/binding fixes with no new authority; row 10 attempts exhausted after attempt 2.",
     "known_defect_inventory": "every other statement-context fence call site is listed with file:line in batch-14 report.json as a known defect, not fixed in this batch"
+  },
+  "r172_batch14_20261216": {
+    "schema_id": "hsk.mt_remediation_record@1",
+    "role": "CODER (batch-14)",
+    "recorded_by": "host lead (report sha256 verified; commit message and diff stat inspected)",
+    "commit": "8decc6956ddd2215965f39e25ab6b3bc5fb70158 (committed in wtc and pushed by the batch-14 coder as its brief authorized; e84fd5da..8decc695, no force; ls-remote verified)",
+    "report_path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-14/report.json",
+    "report_sha256": "457b0de2ba77204aa8a05441b9725919c05ea123db23e46b3cd5f06c401a1a17",
+    "diff_scope": "9 files +780 -27: schema.surql (recovery_event write branch + read admission, checkpoint-receipt read-at-create admission and write fence in fn::wp012_model_lane_receipt), model_lane_schema.surql (checkpoint write fence run+lane, error_code NULL->NONE, CRDT lease SELECT purposes recovery_execute/source_read), storage model_lane.rs (statement-context run fence removed at RECORD_RECOVERY_CHECKPOINT_QUERY, run_event_high_watermark, both membership queries, run_contains_event_sequence, each citing its permission-context enforcement; membership queries fail closed when the run's own receipt is invisible; test-utils seams), cloud_model_lane_schema.surql (two dead fence conjuncts removed per amendment cloud_checkpoint_membership; file owned by MT-173), schema.rs pins GENERATED 5edcfcbe->3f60ebb8, BASE 6d1a7922->8772e485, FINAL e4417759->3584383b (4596/937), swarm model_lane.rs and surreal.rs (navigation-read posture, selection binding), tests (three new proof tests, rows 4/9 fixture crdt_payload citing WP-1 MT-005.json:219/:442, row 4 typed routing). No existing assertion changed; DIAG-B14 probes removed.",
+    "host_lead_review_item": "run_contains_event_sequence fence relocation was done under membership_fence_relocation clause (d) without separate confirmation; fail-closed (invisible row -> false -> IntegrityViolation). Accepted provisionally; the independent MT-172 validator must confirm it.",
+    "rows": {
+      "14": "PASS (both schema tests)",
+      "17": "PASS (dexterity test)",
+      "3": "OPEN: recovery_rejects_ordinary passes; new membership test passes (no held run fence, foreign account, other run denied with no recovery write; positive control recovers); foreign_scope hangs past the 180 s case deadline (last log sign-in NotFound 19:24:12Z), stopped at 1313 s",
+      "4_9": "OPEN: missing-artifact and fabricated pass; persists '0 ms operation budget' reproduced only on a loaded disk, quiet-disk recheck not run; mt018 not rerun",
+      "2": "OPEN: replays pass the recovery event (error_code fix proven), stop at the lane lease (row 18 gap); operator_chat replay misses the launched local lane",
+      "5": "OPEN diagnosis: AC9 designate fails ValidatorAssociationRetained; inner SWARM_EVENT_SINK_FAILED terminal swarm Flight Recorder producer is fenced",
+      "6": "PRODUCT FINDING: /swarm/model-lanes/diagnostics/:run_id (api/diagnostics.rs:471-478) is gated on diagnostics.read (:288, :306-310); [WP012-P2-AUTH-R2-001] covers only the eight navigation GET routes; test unchanged; second selector not run",
+      "10": "STOPPED: attempt 2 fails at line 1093; both attempts used",
+      "12": "OPEN unverified: both behavior-coverage tests pass; mt224 not rerun",
+      "18": "BLOCKED_ON_SPEC: record_lane_lease (swarm model_lane.rs:8276) installs no purpose ($purpose = NONE); no Master Spec anchor (only 13-tailor:10106); R2-001/R2-002 do not cover lease writes; WP-1 MT-007 names no purpose; no production caller. Also blocks replays (line 166) and mixed-race (line 1381)"
+    },
+    "wp1_moved_tests": "recovery_serializes blocked by lane-lease gap; concurrent_recovery_child times out at 10 s (second recovery polls run fence every 10 ms; latency vs deadlock unverified)",
+    "red": "hR1 read admissions removed -> red on both tests; hR2 recovery_event write branch removed -> red; checkpoint write fences removed with read admission kept -> NOT red (fenced read admission still denies tampered writes); read-admission fences also neutralised -> red on drop_lane_proofs, run-fence tampers still denied by an unidentified earlier layer (unverified); row 3 both permission-context run fences removed -> red",
+    "fresh_clone": "hF at 8decc695 passes the exact cargo check (exit 0)",
+    "not_run_on_8decc695": [
+      "--features app-runtime check (row-22 command)",
+      "lane F: mt139/proof_7, launch x2, cloud policy x2, mt018, row 6 second selector, mt224, quiet-disk row 4 recheck"
+    ],
+    "iv_followups": [
+      "workspace serialization (cloud membership option b)",
+      "non-empty cloud-membership negative",
+      "generic checkpoint-receipt owner read path (schema.surql ~10454-10500)",
+      "unidentified run-fence enforcement layer",
+      "row 6 diagnostics route authority mapping (product finding)"
+    ],
+    "scratch_for_operator_deletion": [
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-14/{hA,hR1,hR2,hF,h14}",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-13/h"
+    ]
   }
 }
