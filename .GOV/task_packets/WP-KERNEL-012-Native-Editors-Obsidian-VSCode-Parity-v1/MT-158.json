@@ -52,13 +52,13 @@
   },
   "validation_v4": {"schema_id":"hsk.mt_validation_verdict@1","decision":"inconclusive","verdict":null,"validated_by":"WP_VALIDATOR-SOL-MEDIUM","validated_at_utc":"2026-09-26T15:54:37Z","candidate_commit":"49eac54e03d2a94abf5aa3ced025e2947f9adc8b","started_at":"2026-09-26T12:09:56.9854857Z","completed_at":"2026-09-26T15:40:57.0864701Z","results_ref":"../Handshake_Artifacts/WP-KERNEL-012/MT-109/wpv-c3x/junit-49eac54e03d2a94abf5aa3ced025e2947f9adc8b-native.xml","source_of_truth":"MT-158.scope.acceptance_criteria/proof_targets and own proof/ proof_commands","junit_provenance":{"native_sha256":"B435DAD2C6647E7D50C7083D035D43B61B864B0AE7B09D42095263EAD08D3F9C","core_sha256":"CD420357013FF59A89EA4440C394A8951404DD3700A75D7D066C385D118B7897","freshness":"Both export-local/copy match and after own invocation marker; full49e archive"},"exact_proof_gaps":["Own feature setsA/B/C compile and current clippy proof/reuse not established; frozen union builds feature setB only","Green pins/isolation/Locus runtime does not replace full feature-matrix floor"],"status_effect":"READY_FOR_VALIDATION and null validator_verdict unchanged; submission retained; no infrastructure-driven transition","reuse_disposition":"No unrecorded relevant-input-path/static/special proof reuse credited","runtime_provenance_ref":"MT-032.json#validation_v11.input_provenance","attempt_disposition":"One final union consumed; no additional test/build/probe to fill gaps","verdict_events":[{"event":"accepted","idempotency_key":"MT-158-49eac54e-union-inconclusive-v4","at_utc":"2026-09-26T15:54:37Z","payload_ref":"MT-158.json#validation_v4","decision":"inconclusive"},{"event":"completed","idempotency_key":"MT-158-49eac54e-union-inconclusive-v4","at_utc":"2026-09-26T15:56:26Z","state_ref":"MT-158.json#lifecycle","decision":"inconclusive","state_observed":"READY_FOR_VALIDATION; validator_verdict null; submission retained"}]},
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "FAIL_V4",
     "depends_on": [
       "MT-154"
     ],
     "blocks": [],
     "active": true,
-    "validator_verdict": null,
+    "validator_verdict": "FAIL_V4 (validation_v4_20261216 at 54eb7067: B1 dependency/iteration ownership unproven, B2 resume/viewer/child-job unproven, B3 manual bullet)",
     "validated_by": "WP_VALIDATOR-C7V-20260923-2345",
     "validated_at_utc": "2026-09-24T07:17:06.256Z",
     "completed_by": null,
@@ -76,7 +76,7 @@
       "reason": "dependency MT-154-WS-DELETE-INDEX fixed in 56573ecb (feat e85a69fc)"
     },
     "prior_validator_verdict": "FAIL_V3",
-    "next_actor": "WP_VALIDATOR"
+    "next_actor": "CODER (MT-158 B1-B3 together with MT-159 B1-B3; shared test file) -> WP_VALIDATOR"
   },
   "closure_unit": {
     "outcome": "A Locus job (job_kind locus_operation) can be created and resumed only through an authenticated account session holding the named workspace's write grant. The job and every Locus row it writes (work_packets, micro_tasks, mt_iterations, dependencies, the dependency-graph anchor) are written by the account's record user and are private to that account.",
@@ -2397,5 +2397,35 @@
     ],
     "refactor_exposure": "none: Locus job path under account session; nothing moves to the Vulkan shell from this MT. Read by the Locus chips and drilldown (MT-068).",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "validation_v4_20261216": {
+    "schema_id": "hsk.mt_validation_record@1",
+    "role": "WP_VALIDATOR",
+    "recorded_by": "host lead (verdict sha256 verified against verdict.sha256)",
+    "verdict": "FAIL_V4",
+    "failure_class": "NEEDS_MANAGED_RESOURCE_PROOF",
+    "head": "54eb7067bfda96cb7aac6c4d1714a291ff56c75b",
+    "verdict_path": "Handshake_Artifacts/WP-KERNEL-012/val/MT-158/verdict.json",
+    "verdict_sha256": "41efbd4efe428f8f19c37478f3779c77901a36eccf1106c85afbbc913eb62411",
+    "blocking": {
+      "B1": "AC-158-3/AC-158-4: no runtime proof of mt_iterations / dependencies ownership and permissions, cross-account dependency-edge denial, or per-account work_packet_dependencies|account:<id> graph anchor vs root global anchor; MT-158-ISOLATION tests (tests/mt154_non_loom_route_authority_tests.rs:2526, :2569) only create/read one work_packets row; schema.surql :821 :845 :4786 :9954 read correct but unproven. Fix: mt158_* tests on the Matrix harness: account A dependency + iteration via POST /jobs; B cannot see or link to A's work packets (re-read after each denied write); separate anchor per account; add names to MT-158-ISOLATION.",
+      "B2": "AC-158-2: no owner resume of own Locus job under its session (api/jobs.rs:507-584), no viewer (no fs.write) negative, no child Locus job under an account session inheriting the parent workspace (workflows.rs:6005-6040). Fix: positive and negative tests.",
+      "B3": "HBR-MAN: user_manual/seed.rs:874 'Other job kinds are unchanged' contradicts create_new_job requiring session + workspace grant for every job kind since MT-159 (seed.rs:885). Fix or remove the bullet."
+    },
+    "executed": {
+      "MT-158-CHECK-SETS": "A/B/C exit 0",
+      "MT-158-PINS": "6/6 exit 0",
+      "MT-158-ISOLATION": "mt158_locus_job_rows_are_private_to_the_creating_account PASS; mt158_locus_jobs_require_account_session BLOCKED_ENVIRONMENT (900 s schema bootstrap stall, D: saturated)",
+      "MT-158-CLIPPY": "exit 101, 73 pre-existing errors none on MT-158 lines; test file lint unverified (crate-wide lint carried by the WP closeout)",
+      "MT-158-REGRESSION": "BLOCKED_ENVIRONMENT",
+      "MT-154 predecessor-upgrade": "BLOCKED_ENVIRONMENT"
+    },
+    "non_blocking": {
+      "N4": "AC-158-5 shares MT-154's single schema re-pin; stays open until MT-154's exact-predecessor upgrade test is repaired",
+      "lock_contention": "process-local dependency-add lock is one global key so accounts contend (locus_store.rs:46)",
+      "error_ordering": "malformed job requests get a plain-text error before the authorization check (api/jobs.rs:411-431)",
+      "build_note": "full-debuginfo libhandshake_core ~9.7 GB exceeds link.exe 4 GiB (LNK4003); CARGO_PROFILE_DEV_DEBUG=line-tables-only (contract execution.artifact_isolation.env) gives ~3.08 GB"
+    },
+    "recorded_at_utc": "2026-12-16"
   }
 }
