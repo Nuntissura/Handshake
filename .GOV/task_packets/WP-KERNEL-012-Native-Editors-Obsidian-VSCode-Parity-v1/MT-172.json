@@ -33268,5 +33268,25 @@
     "worktree_finding": "wtc-native-editors-v1 holds foreign uncommitted changes from 2026-12-15 07:56-08:26 (companion API, handshake_companion crate, Cargo.toml/lock, schema.rs, user_manual, frontend); not touched by MT-172 work; builds run from clean clone batch-13/h",
     "unverified": "6 baseline selectors not re-run on c56326f4 binaries (CX-VERIFY-005); row-22 check on 54eb7067 only; see report.json#/unverified",
     "next": "batch-14: fix the product defects behind rows 2/3/4/5/6/7/9/10/12/14/17/18 in MT-172 scope; any PERMISSIONS change needs spec citation and host-lead authorization first"
+  },
+  "host_lead_decision_20261216_recovery_event_ledger_branch": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-16",
+    "scope": "MT-172 batch-14 rows 2/18 (recovery event write) and row 4 (context-bundle advisory routing)",
+    "rows_2_18": {
+      "finding": "RECORD_RECOVERY_EVENT_QUERY creates a kernel_event_ledger row with aggregate_type recovery_event / event_type MODEL_LANE_RECOVERY_EVENT_RECORDED, but no branch of the kernel_event_ledger create permission (fn::wp012_model_lane_receipt, schema.surql ~10231/~10355-10399) admits a recovery_event receipt; the CREATE returns empty and model_lane_authority fails event_ledger_event_id ASSERT record::exists (coder static evidence, batch-14 r2/A-1,B-2,C-2).",
+      "decision": "AUTHORIZED: add one recovery_event write branch to fn::wp012_model_lane_receipt limited to purpose recovery_execute, action update, capability model_lane.recovery.execute, aggregate_type recovery_event, event_type MODEL_LANE_RECOVERY_EVENT_RECORDED, schema hsk.model_lane_recovery_event@2, identity recovery_event_id; same tuple/wsids/payload-hash/authority checks as the generic branch plus held run fence and lane fence when a lane is named (mirror model_lane_schema.surql ~2061-2081). No new ResourceKind/action, no fs.* permission.",
+      "authority": "Master Spec v02.230 11.1.6.1 [WP012-P2-AUTH-R2-002]: model_lane.recovery.execute MUST map to Workspace/Update + recovery_execute for explicit recovery execution including recover_run_after_restart orphan receipts.",
+      "required_proof": [
+        "negative counterfactuals denied with no ledger and no authority row: ordinary/navigation_read purpose; no held run fence; foreign workspace; wrong schema_id/event_type",
+        "RED with branch removed for the positive row 2/18 selectors",
+        "BASE and FINAL mt139 re-pin with revision upgrade declarations and Inverse::Previous restore (precedent 5994cb2a)"
+      ]
+    },
+    "row_4": {
+      "decision": "Production validate_message_routing stays fail-closed. A lane-to-Coordinator message is cross-agent; WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-002.json implementation_notes (line 105) requires typed routing target_role/target_session/correlation_id/requires_ack/ack_for when cross-agent. The test fixture record_advisory_context_source supplies typed routing; no assertion changes."
+    },
+    "row_3_run_fence": "Not authorized yet: coder reports the failing sub-predicate of fn::wp012_context_coordination_fence before any fence change."
   }
 }
