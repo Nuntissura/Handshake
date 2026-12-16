@@ -25,7 +25,7 @@
     "generator": "NONE_JSON_AUTHORITY_ONLY"
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "FAIL_V2",
     "active": false,
     "depends_on": [
       "MT-082",
@@ -34,7 +34,7 @@
     "blocks": [
       "MT-096"
     ],
-    "validator_verdict": "PASS_V1",
+    "validator_verdict": "FAIL_V2 (validation_v2_20261216 at 54eb7067; PASS_V1 of 2026-07-14 at 30d8657a stale)",
     "status_before_v1": "READY_FOR_VALIDATION",
     "validated_by": "INTEGRATION_VALIDATOR acting as WP_VALIDATOR per Operator directive",
     "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
@@ -939,5 +939,44 @@
       "slot-release-by-owner.json": "c414795cd4e10e79b7bde298f5fe8008f0214796590824f553231fd7727c9317"
     },
     "disposition": "Credit this one scoped signed-startup and clean-shutdown result. Production crash writer, mount, parent-death, physical x64 execution and the full MT verdict remain pending. Preserve existing lifecycle and historical verdicts."
+  },
+  "validation_v2_20261216": {
+    "schema_id": "hsk.mt_validation_record@1",
+    "role": "WP_VALIDATOR",
+    "recorded_by": "host lead (verdict hash verified)",
+    "recorded_at_utc": "2026-12-16T08:00:00Z",
+    "verdict": "FAIL_V2",
+    "head": "54eb7067",
+    "verdict_file": "Handshake_Artifacts/WP-KERNEL-012/val/MT-094/verdict.json",
+    "verdict_sha256": "f292de26c7304f7c0d56773d4b7fb3f5ca81fc1de0c59af21bb4828c9a08f524",
+    "supersedes": "PASS_V1 (2026-07-14, head 30d8657a) stale: 9a127a23 and 6439be9d changed launcher, main.rs wiring and tests",
+    "acceptance": {
+      "AC-014-1": "MET",
+      "AC-014-2": "MET with notes",
+      "AC-014-3": "MET with notes",
+      "AC-014-4": "MET",
+      "AC-014-6": "MET",
+      "AC-014-5": "FAIL (MT-094-owned)",
+      "AC-014-7": "BLOCKED on crate-wide clippy outside MT-094 (102 lib / 107 lib-test errors in other MTs' files); none in MT-094 lines"
+    },
+    "blocking": {
+      "B-1_AC-014-5": "watcher start failure records nothing typed: main.rs:533-539 error branch only tracing::warn! (covers missing exe main.rs:518, failed signed spawn, failed signed handshake). Signed launch path handshake_host_ports/palmistry_launch/src/lib.rs:1904-1986 records neither PalmistryHandshake Start nor Degraded marker; only launch_palmistry_or_degrade (lib.rs:2080-2106) records Degraded and production main no longer calls it. AC-014-5 test (test_palmistry_launch.rs:183-220) drives the unused function and asserts no marker. Stale docs lib.rs:31, lib.rs:1621. Remediation: record Degraded marker in main's error branch and on failed signed handshake (pattern handshake_shell/shell/src/palmistry.rs:492-494), record Start marker on verified readiness, retarget the test to the production path and assert the marker.",
+      "B-2_AC-014-7": "crate-wide handshake-native clippy -D warnings red outside MT-094; same class as MT-092 AC-012-6 host-lead scoping (crate-wide clippy to WP-012 integration closeout, pending Operator decision)"
+    },
+    "evidence": "test_palmistry_launch 6/6 incl. both #[ignore] live tests against freshly built palmistry.exe (sha256 de39472a...1431); survivor records CleanShutdown, shutdown_received=true, no crash file; CREATE_NO_WINDOW + null stdio, no Job Object API; install_payload lists palmistry.exe; --lib palmistry 13/13; palmistry_launch 18/18 on LF export",
+    "non_blocking": {
+      "NB-1": "test_focus_audit_quiet::ban_list_matches_product_guard fails: audit list lacks SetFocus, SetWindowPos, ShowWindow, ShowWindowAsync, AttachThreadInput banned by focus_guard.rs",
+      "NB-2": "crate-wide focus audit scans only handshake_native/src; launcher moved to handshake_host_ports (MT-215) covered only by 3-API scan (validator grep found no banned API)",
+      "NB-3": "spawn lacks CREATE_BREAKAWAY_FROM_JOB; under a kill-on-close parent job Palmistry dies with Handshake; 'joins no job' comment wrong for that case",
+      "NB-4": "two palmistry_launch unit tests fail on CRLF checkout (lib.rs:2447 searches LF-only marker); 18/18 on LF export",
+      "NB-5": "signed handshake runs synchronously up to 9 s before the window appears; module doc says worker thread",
+      "NB-6": "HBR-MAN posture unrecorded; manual lacks startup-launch explanation and how to detect a start without the watcher"
+    },
+    "not_checked": [
+      "full -j 2 suite (batch boundary)",
+      "MT-089 survives-parent-death re-run",
+      "physical x64 (validator reports host runs x64 binaries under emulation; UNVERIFIED by host lead)"
+    ],
+    "next_actor": "CODER (B-1; NB-1, NB-4, NB-5 doc fix in same files) -> WP_VALIDATOR rerun"
   }
 }
