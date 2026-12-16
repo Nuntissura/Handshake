@@ -21,6 +21,15 @@
 
 ## Entries
 
+### 2026.12.16.03 / GOV-CHANGE-20261216-03
+
+- Status: APPLIED
+- Scope: Repo Governance
+- Tasks: Operator request 2026-12-16 (approved, recorded, self-removing branches)
+- Summary: Added Codex `[CX-GIT-001C]` and root `[HSK-START-013]` in AGENTS.md and CLAUDE.md. CX-GIT-001 (no branches) stays the default; a branch is allowed only with the Operator's explicit approval for that exact branch, recorded in the governing MT/WP contract (or this changelog for no-WP work) before creation; before the session ends it is merged without force, pushed, verified, deleted locally and remotely, and all its trash (worktree, clone, branch-only target, temp folders, links, stashes, processes) is removed and recorded. Proof evidence and shared targets are kept.
+- Contract impact: replaces the retired CX-GIT-001B; the recorded approval is standing approval under CX-107/108/118/122 and HSK-ART-005 for that branch's merge, deletion and trash removal only.
+- Operator verbatim: "or add that it must have operater explicit approval and recorded and must be merged and removed at the end of the session including its trash"
+
 ### 2026.12.16.02 / GOV-CHANGE-20261216-02
 
 - Status: APPLIED

@@ -13,6 +13,7 @@
 - [HSK-START-010] Apply Codex CX-VERIFY-001–003 for minimum sufficient checks, valid proof reuse and closure without extra repo ceremony; preserve required product acceptance and independent verdicts.
 - [HSK-START-011] Apply Codex CX-VERIFY-004–006 (Operator 2026-12-15): one canonical shared authenticated test fixture for every test that needs account/session/workspace authority, fixed once when the authority contract changes; fix batches run only affected suites and the full test round runs once per MT closure and at integration; cargo `-j` in proof commands is execution configuration, so run parallel jobs bounded by memory and use `-j 1` only after a recorded memory failure.
 - [HSK-START-012] (retired 2026-12-16; Codex CX-GIT-001 stands: no agent creates a branch or worktree.)
+- [HSK-START-013] Apply Codex CX-GIT-001C (Operator 2026-12-16): no agent creates a branch without the Operator's explicit, recorded approval for that exact branch; before the session ends it merges the branch into its canonical branch without force, pushes, verifies containment, deletes the branch locally and remotely, removes all its trash (worktree, clone, branch-only target, temp folders, links, stashes, processes) and records that. This approval covers only that branch's merge, deletion and trash removal; all other deletion still needs the Operator-approved target list below.
 ## Handshake Repo Guardrails (HARD RULES)
 
 ### Adult production boundary
