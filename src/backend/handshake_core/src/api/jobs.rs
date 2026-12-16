@@ -196,6 +196,19 @@ async fn job_workspace_authority(
     ),
     JobRouteError,
 > {
+    let (workspace_id, authority) =
+        job_workspace_context(state, headers, workspace_id, action).await?;
+    Ok((workspace_id, authority.record_user_scope))
+}
+
+/// [`job_workspace_authority`] keeping the whole authorization context (the authenticated
+/// principal, account and session) for writes that record who acted.
+async fn job_workspace_context(
+    state: &AppState,
+    headers: &HeaderMap,
+    workspace_id: Option<String>,
+    action: crate::storage::surreal::resource_authority::ResourceAction,
+) -> Result<(String, crate::api::authority::AuthorizedResourceContext), JobRouteError> {
     let workspace_id = workspace_id.ok_or_else(job_denied)?;
     let authority = crate::api::authority::authorize_request(
         state,
@@ -207,7 +220,7 @@ async fn job_workspace_authority(
     )
     .await
     .map_err(|_| job_denied())?;
-    Ok((workspace_id, authority.record_user_scope))
+    Ok((workspace_id, authority))
 }
 
 /// MT-159: the account session's record-user scope (no workspace) for reading jobs. The `ai_jobs`
@@ -283,6 +296,8 @@ async fn job_artifact_publication_authority(
 pub struct CloudEscalationConsentRequest {
     pub request_id: String,
     pub approved: bool,
+    /// Client-supplied selector only (Master Spec 02-system-architecture.md:2774). The recorded
+    /// consent names the authenticated session's principal, never this value.
     pub user_id: String,
     #[serde(default)]
     pub ui_surface: Option<String>,
@@ -590,11 +605,13 @@ async fn record_cloud_escalation_consent(
     Json(payload): Json<CloudEscalationConsentRequest>,
 ) -> Result<Json<Value>, Response> {
     // MT-159: same resolution and re-authorization as resume; the consent is written by the
-    // account record user.
+    // account record user. The receipt's approver is the authenticated principal of this session:
+    // client-supplied identifiers are selectors only and never authorization (Master Spec
+    // 02-system-architecture.md:2774), so the request body's `user_id` is not recorded.
     let job = visible_job(&state, &headers, &id)
         .await
         .map_err(IntoResponse::into_response)?;
-    let (_, record_user_scope) = job_workspace_authority(
+    let (_, authority) = job_workspace_context(
         &state,
         &headers,
         job_workspace(&job),
@@ -602,6 +619,8 @@ async fn record_cloud_escalation_consent(
     )
     .await
     .map_err(IntoResponse::into_response)?;
+    let approver_principal_id = authority.principal_id.clone();
+    let record_user_scope = authority.record_user_scope;
 
     if !matches!(job.state, JobState::AwaitingUser) {
         tracing::warn!(
@@ -622,7 +641,7 @@ async fn record_cloud_escalation_consent(
                 &job,
                 payload.request_id,
                 payload.approved,
-                payload.user_id,
+                approver_principal_id,
                 payload.ui_surface,
                 payload.notes,
             ),
