@@ -229,10 +229,15 @@ impl Sandbox {
     /// A node script that behaves like the capture adapter: it records that it ran and writes a
     /// real PNG to `--output`.
     fn fake_adapter_script(&self, marker: &Path) -> PathBuf {
-        let png = self.path("source.png");
-        std::fs::write(&png, tiny_png_bytes()).expect("write source png");
+        self.fake_adapter_script_with("fake-adapter.mjs", marker, &tiny_png_bytes())
+    }
+
+    /// [`Sandbox::fake_adapter_script`] under its own script name, marker and PNG.
+    fn fake_adapter_script_with(&self, name: &str, marker: &Path, png_bytes: &[u8]) -> PathBuf {
+        let png = self.path(&format!("{name}.source.png"));
+        std::fs::write(&png, png_bytes).expect("write source png");
         self.script(
-            "fake-adapter.mjs",
+            name,
             &format!(
                 "import {{ copyFileSync, writeFileSync }} from \"node:fs\";\n\
                  const args = process.argv.slice(2);\n\
@@ -257,17 +262,17 @@ fn js_string(path: &Path) -> String {
 }
 
 fn tiny_png_bytes() -> Vec<u8> {
+    png_bytes_of_color([12, 34, 56, 255])
+}
+
+fn png_bytes_of_color(rgba: [u8; 4]) -> Vec<u8> {
     let mut bytes = Vec::new();
-    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
-        4,
-        3,
-        image::Rgba([12, 34, 56, 255]),
-    ))
-    .write_to(
-        &mut std::io::Cursor::new(&mut bytes),
-        image::ImageFormat::Png,
-    )
-    .expect("tiny png writes");
+    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(4, 3, image::Rgba(rgba)))
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .expect("tiny png writes");
     bytes
 }
 
@@ -702,4 +707,161 @@ async fn mt155_hung_adapter_is_killed_and_reaped_within_timeout() {
             "the timed-out adapter pid {pid} must no longer exist: {listing}"
         );
     }
+}
+
+/// The three on-disk artifacts of one capture, as named by the route response.
+fn capture_artifact_paths(result: &Value) -> [PathBuf; 3] {
+    [
+        &result["artifact"]["screenshot_path"],
+        &result["artifact"]["metadata_path"],
+        &result["receipt"]["receipt_path"],
+    ]
+    .map(|path| PathBuf::from(path.as_str().expect("artifact path in response")))
+}
+
+/// MT-155 FAIL_V7 B2 (red_team: denied writes are proven by re-reading the canonical files): a
+/// request_id is single-use. `first` captures it; `second` reuses it and must get 409, run no
+/// adapter, and leave every artifact of `first` byte-identical and still attributed to `first`.
+async fn assert_request_id_reuse_rejected(
+    store: &EmbeddedKnowledgeStore,
+    first: &OwnerSession,
+    second: &OwnerSession,
+    label: &str,
+) {
+    let sandbox = Sandbox::new(label);
+    let first_marker = sandbox.path("first-adapter.marker");
+    let first_script =
+        sandbox.fake_adapter_script_with("first-adapter.mjs", &first_marker, &tiny_png_bytes());
+    let first_hooks = RouteHooksGuard::install(ProductScreenshotRouteTestHooks {
+        timeout: Some(Duration::from_secs(60)),
+        adapter_script_path: Some(first_script),
+        artifact_root: Some(sandbox.artifact_root()),
+    });
+    let server = KernelServer::start(store).await;
+    let body = capture_body(label);
+
+    let (status, first_result) = status_and_json(
+        first
+            .client()
+            .post(server.url())
+            .json(&body)
+            .send()
+            .await
+            .expect("first capture request"),
+    )
+    .await;
+    assert_eq!(
+        status,
+        reqwest::StatusCode::OK,
+        "{label}: first capture must run (requires node on PATH): {first_result}"
+    );
+    assert!(first_marker.exists(), "{label}: first adapter really ran");
+    let first_initiator = json!({"actor_id": first.actor_id, "session_id": first.session_id});
+    assert_eq!(first_result["receipt"]["initiated_by"], first_initiator);
+    let paths = capture_artifact_paths(&first_result);
+    let before: Vec<Vec<u8>> = paths
+        .iter()
+        .map(|path| std::fs::read(path).expect("first capture artifact on disk"))
+        .collect();
+
+    // The second request runs a different server-side adapter (own marker, different PNG), so a
+    // run or an overwrite would be visible.
+    drop(first_hooks);
+    let second_marker = sandbox.path("second-adapter.marker");
+    let second_script = sandbox.fake_adapter_script_with(
+        "second-adapter.mjs",
+        &second_marker,
+        &png_bytes_of_color([200, 10, 10, 255]),
+    );
+    let _second_hooks = RouteHooksGuard::install(ProductScreenshotRouteTestHooks {
+        timeout: Some(Duration::from_secs(60)),
+        adapter_script_path: Some(second_script),
+        artifact_root: Some(sandbox.artifact_root()),
+    });
+    let (status, second_result) = status_and_json(
+        second
+            .client()
+            .post(server.url())
+            .json(&body)
+            .send()
+            .await
+            .expect("reused request_id request"),
+    )
+    .await;
+
+    // Canonical re-read first: the first capture's screenshot, metadata and durable receipt are
+    // unchanged and the durable receipt still names the first principal.
+    for (path, expected) in paths.iter().zip(&before) {
+        let after = std::fs::read(path).expect("first capture artifact still on disk");
+        assert!(
+            &after == expected,
+            "{label}: {} was overwritten by the reused request_id (status {status}: {second_result})",
+            path.display()
+        );
+    }
+    let durable: Value = serde_json::from_slice(
+        &std::fs::read(&paths[2]).expect("re-read durable receipt from disk"),
+    )
+    .expect("durable receipt JSON");
+    assert_eq!(
+        durable["initiated_by"], first_initiator,
+        "{label}: {durable}"
+    );
+    assert!(
+        !second_marker.exists(),
+        "{label}: the reused request_id must not run the adapter"
+    );
+    assert_eq!(
+        status,
+        reqwest::StatusCode::CONFLICT,
+        "{label}: {second_result}"
+    );
+    assert_eq!(
+        second_result["code"], "kernel_product_screenshot_capture_request_id_conflict",
+        "{label}: {second_result}"
+    );
+    assert!(
+        second_result["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("RequestIdConflict")),
+        "{label}: {second_result}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt155_request_id_reused_by_another_principal_is_409_and_overwrites_nothing() {
+    let store = open_store().await;
+    let fixture = AccountFixture::install(&store.storage).await;
+    let principal_a = OwnerSession::provision_with_capabilities(
+        &store.storage,
+        fixture.binding_token(),
+        &[PRODUCT_SCREENSHOT_CAPTURE_EXECUTE_CAPABILITY],
+    )
+    .await;
+    let principal_b = OwnerSession::provision_with_capabilities(
+        &store.storage,
+        fixture.binding_token(),
+        &[PRODUCT_SCREENSHOT_CAPTURE_EXECUTE_CAPABILITY],
+    )
+    .await;
+    assert_ne!(
+        principal_a.account_id, principal_b.account_id,
+        "two distinct accounts"
+    );
+    assert_ne!(principal_a.actor_id, principal_b.actor_id);
+    assert_request_id_reuse_rejected(&store, &principal_a, &principal_b, "cross-principal-reuse")
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt155_request_id_reused_by_same_principal_is_409_and_overwrites_nothing() {
+    let store = open_store().await;
+    let fixture = AccountFixture::install(&store.storage).await;
+    let capturer = OwnerSession::provision_with_capabilities(
+        &store.storage,
+        fixture.binding_token(),
+        &[PRODUCT_SCREENSHOT_CAPTURE_EXECUTE_CAPABILITY],
+    )
+    .await;
+    assert_request_id_reuse_rejected(&store, &capturer, &capturer, "same-principal-reuse").await;
 }
