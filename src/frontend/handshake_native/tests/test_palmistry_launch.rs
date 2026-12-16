@@ -7,8 +7,10 @@
 //! - UNCONDITIONAL (always run): the `main()` WIRING (launch before `run_native`) is proven by a
 //!   SOURCE-SCAN on `main.rs` (AC-014-1); HBR-QUIET spawn flags (CREATE_NO_WINDOW, no focus steal) +
 //!   the not-kill-on-job-close commitment are proven by SOURCE-SCANs on the launcher (AC-014-2/3); the
-//!   install_payload carries `palmistry.exe` (AC-014-6); and GRACEFUL DEGRADATION is proven by pointing
-//!   the launcher at a MISSING binary and asserting it returns `None` WITHOUT panicking (AC-014-5).
+//!   install_payload carries `palmistry.exe` (AC-014-6); and GRACEFUL DEGRADATION is proven through the
+//!   settlement `main()` uses (`watcher_start_or_degrade`, source-scanned on `main.rs`): a missing binary
+//!   and a failed signed spawn each return `None` promptly and record one typed `PalmistryHandshake`
+//!   `Degraded` marker in the internal_diagnostics recorder the panel reads (AC-014-5).
 //! - LIVE SPAWN PROOF (AC-014-1 + AC-014-4): when a built `palmistry` binary is resolvable (the
 //!   `HANDSHAKE_PALMISTRY_EXE` env override or a discovered build output), the test calls
 //!   `launch_palmistry_at()` DIRECTLY against the REAL binary and asserts (a) a real child process
@@ -26,13 +28,29 @@
 mod source_provenance;
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use handshake_diag_ring::{DiagRingWriter, DEFAULT_CAPACITY};
+use handshake_diag_ring::{DiagEventCode, DiagPhase, DiagRingWriter, DEFAULT_CAPACITY};
 use handshake_native::diagnostics::{
-    self, control_socket_name, launch_palmistry_at, launch_palmistry_or_degrade, DiagSession,
-    ShutdownOutcome, ENV_PALMISTRY_EXE,
+    self, control_socket_name, launch_palmistry_at, DiagSession, ShutdownOutcome, ENV_PALMISTRY_EXE,
 };
+
+/// Serializes the tests that count launcher markers in the process-global recorder, so one test's
+/// marker cannot be counted by another running in parallel.
+static MARKER_COUNT_LOCK: Mutex<()> = Mutex::new(());
+
+/// How many `PalmistryHandshake` markers with `phase` the internal_diagnostics recorder holds (the
+/// in-process buffer the Diagnostics Panel reads).
+fn palmistry_handshake_markers(phase: DiagPhase) -> usize {
+    diagnostics::snapshot_last_n(diagnostics::recorder::BUFFER_CAP)
+        .iter()
+        .filter(|event| {
+            event.event_code == DiagEventCode::PalmistryHandshake as u16
+                && event.phase_marker == phase as u8
+        })
+        .count()
+}
 
 // ── Source-of-truth scans (compile-time embeds; disk-agnostic, no cwd dependency) ────────────────────
 
@@ -178,45 +196,108 @@ fn install_payload_includes_palmistry() {
     );
 }
 
-// ── AC-014-5 (graceful degradation): a missing palmistry.exe never blocks or crashes startup ──────────
+// ── AC-014-5 (graceful degradation): a failed watcher start never blocks startup and is recorded typed ──
 
 #[test]
-fn missing_palmistry_degrades_to_none_without_blocking() {
+fn failed_watcher_start_degrades_with_typed_marker_without_blocking() {
     assert_no_local_artifact_dir();
-    // Point the launcher at a binary that does not exist. The production entrypoint
-    // (launch_palmistry_or_degrade) must log + record a typed diagnostic and return None — Handshake
-    // would then start anyway. This is the AC-014-5 graceful-degradation proof at the function boundary.
+    let _markers = MARKER_COUNT_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    // main() settles the whole signed startup (ring, lease, provenance, resolve, signed launch) through
+    // `watcher_start_or_degrade`; this test drives that same settlement with the production resolver and
+    // the production signed launch.
+    let main_code = code_only(MAIN_RS);
+    assert!(
+        main_code.contains("diagnostics::palmistry_launch::watcher_start_or_degrade(startup)"),
+        "AC-014-5: main() must settle the watcher start through watcher_start_or_degrade"
+    );
+    assert!(
+        !main_code.contains("match startup {"),
+        "AC-014-5: main() must not settle the watcher start inline (the typed Degraded marker lives in the settlement)"
+    );
+
     let bogus = std::env::temp_dir().join("handshake-no-such-palmistry-mt094.exe");
     let _ = std::fs::remove_file(&bogus);
 
-    let session = DiagSession {
-        session_id: "mt094-degrade".to_string(),
-        ring_path: std::env::temp_dir().join("mt094-degrade.ring"),
-    };
-    let control_socket = control_socket_name(&session.session_id);
-
-    // Save + restore any pre-existing override so this test cannot disturb the live-spawn test's
-    // binary discovery (which prefers the env override).
+    // (1) Missing palmistry.exe: the production resolver. Save + restore any pre-existing override so this
+    // test cannot disturb the live tests' binary discovery (which prefers the env override).
     let prev = std::env::var_os(ENV_PALMISTRY_EXE);
     std::env::set_var(ENV_PALMISTRY_EXE, &bogus);
-    let started = std::time::Instant::now();
-    let handle = launch_palmistry_or_degrade(&session, &control_socket);
-    let elapsed = started.elapsed();
+    let resolved = diagnostics::resolve_palmistry_exe();
     match prev {
         Some(v) => std::env::set_var(ENV_PALMISTRY_EXE, v),
         None => std::env::remove_var(ENV_PALMISTRY_EXE),
     }
-
+    assert!(resolved.is_err(), "a missing palmistry.exe must not resolve");
+    let degraded_before = palmistry_handshake_markers(DiagPhase::Degraded);
+    let started = std::time::Instant::now();
+    let settled = diagnostics::palmistry_launch::watcher_start_or_degrade(resolved);
     assert!(
-        handle.is_none(),
+        settled.is_none(),
         "AC-014-5: a missing palmistry.exe must degrade to None (Handshake still starts), not block/crash"
     );
-    // The spawn fails fast (no spawn -> no handshake wait), so degradation is near-instant: it must NOT
-    // hang on the watcher (no startup stall reintroduced).
+    assert_eq!(
+        palmistry_handshake_markers(DiagPhase::Degraded),
+        degraded_before + 1,
+        "AC-014-5: a missing palmistry.exe must record one typed PalmistryHandshake Degraded marker"
+    );
+
+    // (2) Failed signed spawn: the production signed launch against the missing binary, with valid
+    // signed inputs (canonical lease, existing v2 ring) so the refusal is the spawn itself.
+    let dir = external_artifact_dir("wp-kernel-012-mt-094");
+    std::fs::create_dir_all(&dir).expect("create external artifact dir");
+    let session_id = uuid::Uuid::now_v7();
+    let native_lease = handshake_runtime_instance::acquire_embedded_runtime_instance_lease(
+        session_id,
+        "mt094-degrade-signed-spawn",
+    )
+    .expect("native lease");
+    let nonce = [0x5a; 16];
+    let ring_path = dir.join(format!("ring-degrade-{session_id}.ring"));
+    let writer = handshake_diag_ring::ring::DiagRingWriterV2::create(&ring_path, DEFAULT_CAPACITY, nonce)
+        .expect("create v2 diag ring");
+    writer.write_heartbeat(1, 2);
+    let session = DiagSession {
+        session_id: session_id.to_string(),
+        ring_path: ring_path.clone(),
+    };
+    let launched = diagnostics::palmistry_launch::launch_palmistry_signed_at(
+        &bogus,
+        &session,
+        &ring_path,
+        &control_socket_name(&session.session_id),
+        &native_lease,
+        uuid::Uuid::now_v7(),
+        nonce,
+        zeroize::Zeroizing::new(vec![0x77; 32]),
+        [0x88; 32],
+    );
+    let spawn_error = launched.as_ref().err().map(std::io::Error::kind);
+    assert_eq!(
+        spawn_error,
+        Some(std::io::ErrorKind::NotFound),
+        "the signed launch of a missing binary must fail at the spawn"
+    );
+    let degraded_before = palmistry_handshake_markers(DiagPhase::Degraded);
+    let settled = diagnostics::palmistry_launch::watcher_start_or_degrade(launched);
+    let elapsed = started.elapsed();
+    assert!(
+        settled.is_none(),
+        "AC-014-5: a failed signed spawn must degrade to None (Handshake still starts)"
+    );
+    assert_eq!(
+        palmistry_handshake_markers(DiagPhase::Degraded),
+        degraded_before + 1,
+        "AC-014-5: a failed signed spawn must record one typed PalmistryHandshake Degraded marker"
+    );
+    // Neither failure spawns or waits on a watcher, so degradation is prompt: no startup stall.
     assert!(
         elapsed < Duration::from_secs(2),
-        "AC-014-5: graceful degradation must be prompt (a missing exe must not block startup); took {elapsed:?}"
+        "AC-014-5: graceful degradation must be prompt (a failed start must not block startup); took {elapsed:?}"
     );
+    drop(writer);
+    let _ = std::fs::remove_file(&ring_path);
 }
 
 // ── AC-014-1 + AC-014-4 (LIVE): real spawn + handshake ack + clean shutdown + no crash record ─────────
@@ -244,6 +325,10 @@ fn unique_session_id() -> String {
             a silent skip."]
 fn live_spawn_handshake_then_clean_shutdown_no_crash() {
     assert_no_local_artifact_dir();
+    // This launch records a Start marker; keep it out of the marker-counting tests' windows.
+    let _markers = MARKER_COUNT_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     // HARD-FAIL (never soft-skip) once this live proof is actually invoked: if the live handshake was
     // asked for but no palmistry binary is discoverable, that is a proof-SETUP failure, not a pass. A
     // silent `return` here would let a green count mask the fact that the real HandshakeHello/Ack never
@@ -362,6 +447,9 @@ fn signed_current_owned_launch_binds_actual_child_and_retains_clean_shutdown() {
     use handshake_native::diagnostics::palmistry_launch::launch_palmistry_signed_at;
     let exe =
         find_palmistry_binary().expect("current watcher binary required; never silently skip");
+    let _markers = MARKER_COUNT_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let dir = external_artifact_dir("wp-kernel-012-mt-094");
     std::fs::create_dir_all(&dir).unwrap();
     let session_id = uuid::Uuid::now_v7();
@@ -393,6 +481,8 @@ fn signed_current_owned_launch_binds_actual_child_and_retains_clean_shutdown() {
     let transport_public =
         curve25519_dalek::montgomery::MontgomeryPoint::mul_base_clamped(*transport_secret)
             .to_bytes();
+    let started_before = palmistry_handshake_markers(DiagPhase::Start);
+    let degraded_before = palmistry_handshake_markers(DiagPhase::Degraded);
     let mut handle = launch_palmistry_signed_at(
         &exe,
         &session,
@@ -408,6 +498,14 @@ fn signed_current_owned_launch_binds_actual_child_and_retains_clean_shutdown() {
     let receipt = handle
         .signed_ready()
         .expect("Hello/Ack alone is not signed readiness");
+    // AC-014-5 / internal_diagnostics: verified signed readiness records one typed Start marker through
+    // the session's marker sink, and no Degraded marker.
+    assert_eq!(
+        palmistry_handshake_markers(DiagPhase::Start),
+        started_before + 1,
+        "verified signed readiness must record one PalmistryHandshake Start marker"
+    );
+    assert_eq!(palmistry_handshake_markers(DiagPhase::Degraded), degraded_before);
     assert_eq!(receipt.identity.session_id, session_id);
     assert_eq!(receipt.identity.process_instance_id, instance);
     assert_eq!(receipt.identity.watcher_pid, handle.child_id());
@@ -479,6 +577,8 @@ fn signed_current_owned_launch_binds_actual_child_and_retains_clean_shutdown() {
     let failed_socket = format!("{prefix}{}", "x".repeat(1024 - prefix.len()));
     assert!(palmistry::control::ControlServer::bind(&failed_socket).is_err());
 
+    let started_before = palmistry_handshake_markers(DiagPhase::Start);
+    let degraded_before = palmistry_handshake_markers(DiagPhase::Degraded);
     let started = std::time::Instant::now();
     let mut failed = launch_palmistry_signed_at(
         &exe,
@@ -499,6 +599,14 @@ fn signed_current_owned_launch_binds_actual_child_and_retains_clean_shutdown() {
     assert!(!failed.handshake_acked());
     assert!(failed.signed_ready().is_none());
     assert!(failed.handshake_error().is_some());
+    // AC-014-5 / internal_diagnostics: a failed signed handshake records one typed Degraded marker and
+    // no Start marker.
+    assert_eq!(
+        palmistry_handshake_markers(DiagPhase::Degraded),
+        degraded_before + 1,
+        "a failed signed handshake must record one PalmistryHandshake Degraded marker"
+    );
+    assert_eq!(palmistry_handshake_markers(DiagPhase::Start), started_before);
     assert!(std::net::UdpSocket::bind((
         native_descriptor.loopback_address,
         native_descriptor.loopback_port,

@@ -50,6 +50,27 @@ fn record_launch_marker(marker: LaunchMarker) {
     );
 }
 
+/// `main()`'s settlement of the signed watcher start (AC-014-5, §5.8.6). A start that failed before or at the
+/// launcher (ring or recorder install, native lease, provenance, missing `palmistry.exe`, refused signed bootstrap,
+/// failed spawn) is logged, records the typed `PalmistryHandshake` `Degraded` marker through this host's recorder (the
+/// internal_diagnostics ring and panel) and returns `None`: Handshake runs without the watcher and receipt signing stays
+/// disabled. A launched watcher's handshake outcome (`Start` on verified signed readiness, `Degraded` on a failed signed
+/// handshake) is recorded by the launcher through [`DiagSession`]'s marker sink, so `Ok` records nothing here.
+pub fn watcher_start_or_degrade<T>(startup: std::io::Result<T>) -> Option<T> {
+    match startup {
+        Ok(started) => Some(started),
+        Err(error) => {
+            tracing::warn!(
+                %error,
+                "signed Palmistry startup unavailable; Handshake continues without the watcher and receipt \
+                 signing remains disabled"
+            );
+            record_degraded_marker(Some(record_launch_marker));
+            None
+        }
+    }
+}
+
 /// Backend adoption of the owned signed watcher, as methods on [`PalmistryHandle`]. The adoption operation lives
 /// in the handle's host slot ([`PalmistryHandle::host_slot_mut`]); the launcher never reads or clears it.
 #[allow(async_fn_in_trait)]

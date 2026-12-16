@@ -23,13 +23,19 @@
 //!    We deliberately add NO job membership (see [`SPAWN_NOT_KILL_ON_JOB_CLOSE`]) so a kill-on-job-close
 //!    job can never terminate the watcher at the instant of the parent's death — the exact moment it
 //!    must survive to record it. (The watcher's survives-parent-death proof is `palmistry`'s AC-009-4.)
-//! 3. **Bounded handshake (AC-014-5).** The startup handshake runs on a worker thread and the caller
-//!    waits on it with an explicit deadline ([`HANDSHAKE_OVERALL_DEADLINE`]). If Palmistry does not ack
-//!    in time, Handshake LOGS + continues degraded — it NEVER hangs startup waiting on the watcher
-//!    (which would reintroduce the very startup stall this whole substrate exists to kill).
-//! 4. **Graceful degradation (AC-014-5).** The watcher is SUPPLEMENTARY (§5.8.6): if `palmistry.exe` is
-//!    missing or the spawn fails, [`launch_palmistry_or_degrade`] logs a warning + records a typed
-//!    internal_diagnostics event and returns `None` — Handshake starts and runs anyway.
+//! 3. **Bounded handshake (AC-014-5).** Every handshake wait has an explicit deadline
+//!    ([`HANDSHAKE_OVERALL_DEADLINE`], 9 s). The signed handshake of [`launch_palmistry_signed_at`] (the
+//!    production start of both hosts) runs on the CALLING thread, so the egui host's `main()` waits up to
+//!    that bound before its window opens; the unsigned [`launch_palmistry_at`] runs it on a worker thread
+//!    and waits with `recv_timeout`. If Palmistry does not answer in time, Handshake LOGS, records the
+//!    Degraded marker and continues degraded — it NEVER hangs startup waiting on the watcher (which would
+//!    reintroduce the very startup stall this whole substrate exists to kill).
+//! 4. **Graceful degradation (AC-014-5).** The watcher is SUPPLEMENTARY (§5.8.6). A launch that cannot
+//!    start the watcher (missing `palmistry.exe`, refused signed bootstrap, failed spawn) returns `Err`; the
+//!    host logs it, records the typed `PalmistryHandshake` `Degraded` marker ([`record_degraded_marker`];
+//!    the egui host's `main()` does this in `watcher_start_or_degrade`) and runs without the watcher. A
+//!    launched watcher's handshake outcome is recorded here through the session's marker sink: `Start` on
+//!    a verified (signed) or acknowledged (unsigned) handshake, `Degraded` on a failed signed handshake.
 //!
 //! # Portability
 //!
@@ -1054,8 +1060,9 @@ fn record_shutdown_marker(sink: Option<LaunchMarkerSink>, child_pid: u32) {
     record_marker(sink, DiagEventCode::Shutdown, DiagPhase::End, DiagSeverity::Info, child_pid as u64);
 }
 
-/// The Degraded marker: the watcher could not be launched and the host continues without it.
-fn record_degraded_marker(sink: Option<LaunchMarkerSink>) {
+/// The Degraded marker: the watcher could not be launched (or its signed handshake failed) and the host continues
+/// without it. Public so a host records a launch that failed before or at the spawn with the same typed marker.
+pub fn record_degraded_marker(sink: Option<LaunchMarkerSink>) {
     record_marker(sink, DiagEventCode::PalmistryHandshake, DiagPhase::Degraded, DiagSeverity::Warn, 0);
 }
 
@@ -1617,8 +1624,9 @@ pub fn resolve_palmistry_exe() -> io::Result<PathBuf> {
     }
 }
 
-/// Spawn `palmistry.exe` (resolved relative to the running exe) and complete the bounded startup
-/// handshake. The production entrypoint `main()` reaches this via [`launch_palmistry_or_degrade`].
+/// Spawn `palmistry.exe` (resolved relative to the running exe) and complete the bounded, unsigned startup
+/// handshake. [`launch_palmistry_or_degrade`] wraps it; the production hosts start the watcher through
+/// [`launch_palmistry_signed_at`] instead.
 /// Returns `Err` only when the SPAWN itself fails (missing/unlaunchable binary) — a handshake that does
 /// not ack still returns `Ok` (the watcher is running; the handshake is just unconfirmed).
 pub fn launch_palmistry<S: PalmistryLaunchSession + ?Sized>(
@@ -1943,6 +1951,7 @@ fn launch_palmistry_at_with_bootstrap<S: PalmistryLaunchSession + ?Sized>(
                     "palmistry signed launch challenge verified"
                 );
                 release_signed_stream(stream);
+                record_handshake_marker(session.marker_sink(), parent_pid);
                 (None, Some(evidence), None)
             }
             Err(error) => {
@@ -1952,6 +1961,7 @@ fn launch_palmistry_at_with_bootstrap<S: PalmistryLaunchSession + ?Sized>(
                     category = "signed_launch_challenge",
                     "palmistry signed launch challenge failed"
                 );
+                record_degraded_marker(session.marker_sink());
                 (None, None, Some(error.to_string()))
             },
         };
@@ -2073,10 +2083,11 @@ fn new_operation_id() -> uuid::Uuid {
     uuid::Uuid::new_v4()
 }
 
-/// The production startup entrypoint `main()` calls: launch the watcher and, on ANY failure, degrade
-/// GRACEFULLY (§5.8.6) — log a warning + record a typed internal_diagnostics event + return `None` so
-/// Handshake starts and runs WITHOUT the watcher. The watcher is supplementary; it must never block or
-/// crash startup (AC-014-5 / RISK-014-5).
+/// Unsigned launch with graceful degradation: launch the watcher and, on ANY failure, degrade GRACEFULLY
+/// (§5.8.6) — log a warning + record a typed internal_diagnostics event + return `None` so Handshake starts
+/// and runs WITHOUT the watcher. The production hosts use [`launch_palmistry_signed_at`] and degrade in the
+/// host (the egui host's `main()` through `watcher_start_or_degrade`). The watcher is supplementary; it must
+/// never block or crash startup (AC-014-5 / RISK-014-5).
 pub fn launch_palmistry_or_degrade<S: PalmistryLaunchSession + ?Sized>(
     session: &S,
     control_socket: &str,
@@ -2441,21 +2452,25 @@ mod tests {
         assert_eq!((degraded[0].code, degraded[0].phase), (DiagEventCode::PalmistryHandshake, DiagPhase::Degraded));
     }
 
-    /// The production part of this file (everything before the test module).
-    fn production_source() -> &'static str {
-        let source = include_str!("lib.rs");
-        &source[..source.find("\n#[cfg(test)]\nmod tests {").expect("test module marker")]
+    /// The production part of this file (everything before the test module), with line endings normalized so the
+    /// split works on CRLF and LF checkouts alike.
+    fn production_source() -> String {
+        let source = include_str!("lib.rs").replace("\r\n", "\n");
+        let end = source.find("\n#[cfg(test)]\nmod tests {").expect("test module marker");
+        source[..end].to_owned()
     }
 
     #[test]
     fn every_launch_site_hands_the_session_sink_to_its_marker() {
         let production = production_source();
-        for site in [
-            "record_handshake_marker(session.marker_sink(), parent_pid)",
-            "record_shutdown_marker(self.marker_sink, self.child.id())",
-            "record_degraded_marker(session.marker_sink())",
+        // Start: the unsigned Ack and the verified signed readiness. Degraded: the failed signed handshake and
+        // `launch_palmistry_or_degrade` (MT-094 FAIL_V2 B-1: the signed launch records its own outcome).
+        for (site, count) in [
+            ("record_handshake_marker(session.marker_sink(), parent_pid)", 2),
+            ("record_shutdown_marker(self.marker_sink, self.child.id())", 1),
+            ("record_degraded_marker(session.marker_sink())", 2),
         ] {
-            assert_eq!(production.matches(site).count(), 1, "launch site missing or duplicated: {site}");
+            assert_eq!(production.matches(site).count(), count, "launch site missing or duplicated: {site}");
         }
         assert_eq!(
             production.matches("record_marker(").count(),

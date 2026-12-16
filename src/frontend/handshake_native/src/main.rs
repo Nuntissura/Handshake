@@ -729,13 +729,13 @@ fn main() -> eframe::Result<()> {
         )?;
         Ok((handle, provenance))
     })();
-    let (palmistry, diagnostic_provenance) = match startup {
-        Ok((handle, provenance)) => (Some(handle), Some(provenance)),
-        Err(error) => {
-            tracing::warn!(%error, "signed Palmistry startup unavailable; receipt signing remains disabled");
-            (None, None)
-        }
-    };
+    // A failed start degrades through the one host settlement (typed Degraded marker, AC-014-5); a launched
+    // watcher's handshake outcome is marked by the launcher through the session's marker sink.
+    let (palmistry, diagnostic_provenance) =
+        match diagnostics::palmistry_launch::watcher_start_or_degrade(startup) {
+            Some((handle, provenance)) => (Some(handle), Some(provenance)),
+            None => (None, None),
+        };
 
     // WP-KERNEL-012 MT-092/MT-094 remediation — LATE-ARM the crash CLIENT (§6.13.6 rendezvous): now
     // that Palmistry is up (its crash server binds the crash socket DERIVED from the control socket by
