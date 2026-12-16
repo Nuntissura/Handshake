@@ -83,12 +83,13 @@ impl Drop for RingGuard {
     }
 }
 
-/// Spawn a long-lived DUMMY PARENT the test can hard-kill (same as test_lifecycle.rs).
+/// Spawn a long-lived DUMMY PARENT the test can hard-kill. On Windows this is `ping` itself, not
+/// `cmd /C ping`: killing a `cmd` wrapper leaves its `ping` child running for the full count.
 fn spawn_dummy_parent() -> Child {
     #[cfg(windows)]
     {
-        Command::new("cmd")
-            .args(["/C", "ping", "-n", "100000", "127.0.0.1"])
+        Command::new("ping")
+            .args(["-n", "100000", "127.0.0.1"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
