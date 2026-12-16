@@ -25,7 +25,7 @@
     "generator": "NONE_JSON_AUTHORITY_ONLY"
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "FAIL_V2",
     "active": false,
     "depends_on": [
       "MT-083",
@@ -40,7 +40,7 @@
       "MT-095"
     ],
     "blocks": [],
-    "validator_verdict": "PASS_V1",
+    "validator_verdict": "FAIL_V2 (validation_v2_20261216 at 54eb7067; PASS_V1 at 30d8657a stale)",
     "status_before_v1": "READY_FOR_VALIDATION",
     "validated_by": "INTEGRATION_VALIDATOR acting as WP_VALIDATOR per Operator directive",
     "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
@@ -444,5 +444,47 @@
       "src/frontend/handshake_native/tests/test_palmistry_launch.rs"
     ],
     "reason": "Commit 9a127a239 edited files that intersect this MT's proof inputs, as announced in #/revalidation_note_20261127; the MT returns to READY_FOR_VALIDATION. validator_verdict, status_before_v1 and other lifecycle fields are left as they were (history)."
+  },
+  "validation_v2_20261216": {
+    "schema_id": "hsk.mt_validation_record@1",
+    "role": "WP_VALIDATOR",
+    "recorded_by": "host lead (verdict hash verified)",
+    "recorded_at_utc": "2026-12-16T09:40:00Z",
+    "verdict": "FAIL_V2",
+    "head": "54eb7067",
+    "verdict_file": "Handshake_Artifacts/WP-KERNEL-012/val/MT-096/verdict.json",
+    "verdict_sha256": "abdc0cbb2f2ad614192e14d53861aff235bbc73c662c26a5a30bbcde1d711bc0",
+    "supersedes": "PASS_V1 at 30d8657a (stale, not reused)",
+    "acceptance": {
+      "AC-016-1": "FAIL",
+      "AC-016-2": "FAIL",
+      "AC-016-3": "PASS (harness)",
+      "AC-016-4": "FAIL",
+      "AC-016-5": "FAIL",
+      "AC-016-6": "FAIL (FR-forward half honestly gated; freeze/crash halves not passed)",
+      "AC-016-7": "PARTIAL (seams gated off shipped build, no tracked PNG, no repo-local target; clippy and full suite not run)"
+    },
+    "blocking": {
+      "B1": "no test drives the real handshake-native binary (main.rs:491-530: V2 ring, signed Palmistry launch) into a freeze or crash watched by the real palmistry.exe; native freeze test only stops stepping a harness for 120 ms with no watcher (tests/test_three_tier_end_to_end.rs:134-228) and can pass without reading the ring back (:174-189); Palmistry live tests use an app-shaped child, V1 ring and unsigned watcher (file outside allowed paths). AC-016-1/2, RISK-016-1 unmet. Fix: bounded live test on the real binary, or Operator decision moving this proof to MT-202 with amended criteria.",
+      "B2": "all three live tests fail and failed again on rerun: freeze test detects the freeze and writes the survivor record (stale 5105 ms, hung-window 'not responding') then fails at palmistry/tests/test_end_to_end_live.rs:691 (shutdown reply os error 231, watcher exit != 0); crash test fails at :800 (victim never connected to crash socket, no minidump); native launch test fails at test_three_tier_end_to_end.rs:844 (startup handshake never acknowledged). Likely MT-214/215 launcher/watcher protocol changes (UNVERIFIED). Fix: repair the three tests against the current protocol, rerun until both verdict files are written.",
+      "B3": "scenario5 panics at :619: 'Search settings' is now a separate label next to the field (src/settings_dialog.rs:1027); no manifest, no screenshot. AC-016-5 asks for a wgpu screenshot, conflicting with the Operator Vulkan-only decision (D7). Fix: target the field by stable id, re-emit and inspect manifest and screenshot; settle wgpu/Vulkan conflict.",
+      "B4": "privacy scan (AC-016-4) runs on hand-written JSON fixtures; real-output scan optional, passes with zero files, one folder deep; its allowed-key list would reject the real survivor record (last_events, child_process_id, child_session_id, last_progress_counter, last_progress_ts_nanos, child_stall_reason_code). Fix: mandatory recursive scan over real output with nonzero count; allowed keys derived from the production record type.",
+      "B5": "PT-016-A filter three_tier_end_to_end and PT-016-D filter three_tier_privacy_allowlist match zero tests. Fix: --test test_three_tier_end_to_end and --test test_three_tier_privacy_allowlist.",
+      "B6": "dependencies MT-092 / MT-094 not passed at validation time (since then: MT-092 PASS_V3 conditional on Operator lint decision; MT-094 r03 at add2b2b4 under re-validation)"
+    },
+    "non_blocking": [
+      "tests resolve artifact paths with '..' from cwd (HSK-ART-001 violation; also seen as stray Handshake_Artifacts in MT-092/MT-094 runs, N-V3-5)",
+      "manifest accepts any old 'pass' verdict file without binding to commit or binary",
+      "all 10 packet HBR rows PENDING; no Argus evidence for the panel"
+    ],
+    "runs": "13 logged steps; builds exit 0; palmistry support 5/5 (1 skipped); native default 3 pass 1 fail 1 skip; privacy 6/6; three live tests and scenario5 exit 101; no LNK4003 in any log",
+    "not_checked": [
+      "clippy -D warnings",
+      "full suite -j 2",
+      "cause of the three live failures",
+      "screenshot (none produced)",
+      "gameplan check"
+    ],
+    "next_actor": "CODER (B1-B5) after host-lead/Operator settlement of B1 scope and B3 wgpu-vs-Vulkan; then WP_VALIDATOR"
   }
 }
