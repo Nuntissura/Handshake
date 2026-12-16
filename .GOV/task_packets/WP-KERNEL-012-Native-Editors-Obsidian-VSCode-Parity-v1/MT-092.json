@@ -25,7 +25,7 @@
     "generator": "NONE_JSON_AUTHORITY_ONLY"
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "FAIL_V2",
     "active": false,
     "depends_on": [
       "MT-089"
@@ -34,7 +34,7 @@
       "MT-093",
       "MT-096"
     ],
-    "validator_verdict": "PASS_V1",
+    "validator_verdict": "FAIL_V2 (validation_v2_20261216; PASS_V1 of 2026-07-14 superseded by reopen)",
     "status_before_v1": "READY_FOR_VALIDATION",
     "validated_by": "INTEGRATION_VALIDATOR acting as WP_VALIDATOR per Operator directive",
     "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
@@ -644,5 +644,37 @@
       "slot-release-by-owner.json": "69fd33a99573e517875493965c38910310cabaa80c3618b897b9254f4e9b1709"
     },
     "disposition": "Credit this as supplemental PT-012-C client-side evidence only. Separate evidence is still required for the production external Palmistry writer and reader, physical x64 execution, the union, and full MT acceptance. Leave the MT lifecycle, validated_by and historical verdicts unchanged."
+  },
+  "validation_v2_20261216": {
+    "record_type": "wp_validator_verdict",
+    "recorded_at": "2026-12-16",
+    "verdict": "FAIL_V2",
+    "validator_verdict_raw": "FAIL",
+    "reviewed_head": "54eb7067bfda96cb7aac6c4d1714a291ff56c75b",
+    "validator_worktree": "wtv12 (detached, clean before and after every run: dirty=0 in every log header/footer)",
+    "verdict_file": "Handshake_Artifacts/WP-KERNEL-012/val/MT-092/verdict.json",
+    "verdict_sha256": "4aee0843032a20a64ea3b98a33d490ccd3a2cc8be54c668270666bf3bd11be5e",
+    "blocking": {
+      "B1": "production crash client is never pinged; Palmistry crash server CRASH_SERVER_STALE_TIMEOUT 2s (crash_capture.rs:355-359, main.rs:1202-1206) drops it; probe logs/17: dump OK at 0/500/1500 ms idle, no dump at 3000/5000 ms. Fix: keep-alive ping or bounded reconnect, correct the false doc comment, un-ignored idle-past-timeout test through make_crash_event/CRASH_CLIENT with reader-validated dump",
+      "B2": "launched_client_connects_to_launched_crash_server_via_derived_socket (test_crash_capture.rs:737-763) fails in suite runs with os error 231 on Shutdown; clean_shutdown_writes_no_crash_record_or_minidump same under parallel cargo test; must be deterministic serial and parallel",
+      "B3": "AC-012-6 clippy -D warnings: palmistry/src/control.rs:397,102 (outside MT-092 paths) and 102 handshake-native lib errors; MT-092 files unlinted (UNVERIFIED); route to owning MTs"
+    },
+    "non_blocking": [
+      "N1 crash-socket path length unchecked (PT-012-A failed under mandated TMP: path too long)",
+      "N2 production crash callback never test-exercised",
+      "N3 AC-012-3 assertions weak",
+      "N5 test helper writes via ..-relative path (HSK-ART-001)",
+      "N7 tests default survivor store to C: without HANDSHAKE_PALMISTRY_SURVIVOR_DIR",
+      "N8 no UserManual obligation in contract",
+      "N9 stale PASS_V1 in lifecycle (corrected here)"
+    ],
+    "passes": [
+      "AC-012-1 dump written and reader-validated (in-crate and --ignored cross-process)",
+      "AC-012-2/3/5/7 (serial)",
+      "PT-012-C 5/5",
+      "AC-012-6 cargo tree -d no duplicate crash-stack families"
+    ],
+    "environment_notes": "validator junction D:\\hv92 -> val/MT-092/tmp/short left in place (tool blocked rmdir); 3 early runs wrote survivor records to C: default per-user dir",
+    "next": "coder remediation of B1/B2 in MT-092 paths; B3 routed to owners of palmistry/src/control.rs and handshake-native lib lint"
   }
 }
