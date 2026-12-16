@@ -882,8 +882,10 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  account (the Locus resolve routes answer 404, exactly like a missing id). No \
                  dependency can link two accounts' work packets.\n\
                  - The dependency graph is versioned per account.\n\
-                 - `POST /jobs/:id/resume` of a Locus job re-checks the job's workspace grant.\n\
-                 - Other job kinds are unchanged.",
+                 - `POST /jobs/:id/resume` of a Locus job re-checks the job's workspace grant; a \
+                 read-only (`fs.read`) principal is refused.\n\
+                 - Every other job kind follows the same session and workspace rule (MT-159, \
+                 \"Every job route runs as the requesting account\").",
                 json!({
                     "routes": ["POST /jobs (job_kind locus_operation)", "POST /jobs/:id/resume (Locus job)"],
                     "authority": ["Workspace", "Create/Update", "fs.write"],
@@ -904,6 +906,8 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  `POST /jobs/:id/resume` and `POST /jobs/:id/cloud_escalation/consent` answer a job \
                  the caller cannot see exactly like an unknown id (constant 403). Resume and consent \
                  re-check the job's workspace write grant.\n\
+                 - The consent receipt's `user_id` is the authenticated session's principal; a \
+                 `user_id` in the request body is ignored.\n\
                  - Locus ids are per account: two accounts may use the same work packet, microtask \
                  or dependency id; each sees only its own row, and a create never reveals that \
                  another account uses an id.\n\
@@ -915,6 +919,7 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                     "authority": {"create": ["Workspace", "Create", "fs.write"], "read": ["account session", "fs.read"], "resume_consent": ["Workspace", "Update", "fs.write"]},
                     "denial": {"status": 403, "body": {"error": "HSK-403-PROTECTED-RESOURCE"}},
                     "owner_scoped_ids": ["work_packets.wp_id", "micro_tasks.mt_id", "mt_iterations.iteration_id", "dependencies.dependency_id"],
+                    "consent_receipt_user_id": "authenticated session principal_id (request body user_id ignored)",
                     "bootstrap_watchdog_s": 900,
                     "proof_tests": "tests/mt154_non_loom_route_authority_tests.rs (mt159_*)"
                 }),
