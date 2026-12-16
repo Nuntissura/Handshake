@@ -264,6 +264,11 @@ impl ChildRegistry {
     pub fn len(&self) -> usize {
         self.children.lock().map(|g| g.len()).unwrap_or(0)
     }
+
+    #[cfg(test)]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 /// Read a bounded unsigned counter from `path`. Returns `None` for missing, unreadable, oversized,

@@ -886,7 +886,7 @@ fn current_owned_v2_child_private_seed_signs_exact_identity_and_keeps_control() 
     else {
         panic!("typed signed readiness required");
     };
-    assert_eq!(signed_identity, identity);
+    assert_eq!(*signed_identity, identity);
     assert_eq!(challenge, [8; 32]);
     assert_eq!(transport_public_key, [9; 32]);
     assert_eq!(

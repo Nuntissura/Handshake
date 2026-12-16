@@ -103,7 +103,9 @@ pub enum ControlReply {
     /// Reply to [`ControlMessage::Ping`].
     Pong,
     ProvenanceReadyV1 {
-        identity: WatcherSigningIdentity,
+        // Boxed so this variant does not size the whole enum (clippy::large_enum_variant); serde
+        // serializes a Box transparently, so the wire shape is unchanged.
+        identity: Box<WatcherSigningIdentity>,
         challenge: [u8; 32],
         transport_public_key: [u8; 32],
         public_verifier: [u8; 32],
@@ -394,7 +396,8 @@ impl ControlServer {
         impl Drop for OwnedConnection {
             fn drop(&mut self) {
                 #[cfg(windows)]
-                if let interprocess::local_socket::Stream::NamedPipe(stream) = &self.0 {
+                {
+                    let interprocess::local_socket::Stream::NamedPipe(stream) = &self.0;
                     stream.inner().assume_flushed();
                 }
             }
@@ -488,7 +491,7 @@ impl ControlServer {
                             *transport_public_key,
                         ) {
                             Ok(signature) => ControlReply::ProvenanceReadyV1 {
-                                identity: signer.identity().clone(),
+                                identity: Box::new(signer.identity().clone()),
                                 challenge: *challenge,
                                 transport_public_key: *transport_public_key,
                                 public_verifier: signer.public_verifier(),
@@ -1179,10 +1182,10 @@ mod signing_bootstrap_tests {
                 panic!("signed challenge read failed: {error:?}; actual peer: {peer_result:?}; whole ControlMessage roundtrip: {wire_roundtrip:?}");
             }
         };
-        assert_eq!(wire_roundtrip.unwrap(), true, "whole producer/consumer message must roundtrip");
+        assert!(wire_roundtrip.unwrap(), "whole producer/consumer message must roundtrip");
         match reply {
             ControlReply::ProvenanceReadyV1 { identity: actual, challenge, transport_public_key, .. } => {
-                assert_eq!(actual, identity());
+                assert_eq!(*actual, identity());
                 assert_eq!(challenge, [8; 32]);
                 assert_eq!(transport_public_key, [9; 32]);
             }
@@ -1212,7 +1215,7 @@ mod signing_bootstrap_tests {
         stream.write(unfragmented.as_bytes(), deadline).unwrap();
         match stream.read_reply(deadline).unwrap() {
             ControlReply::ProvenanceReadyV1 { identity: actual, challenge, transport_public_key, .. } => {
-                assert_eq!(actual, identity());
+                assert_eq!(*actual, identity());
                 assert_eq!(challenge, [10; 32]);
                 assert_eq!(transport_public_key, [9; 32]);
             }
