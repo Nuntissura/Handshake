@@ -1,7 +1,7 @@
 use std::{
     collections::HashSet,
     fs,
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     sync::{
@@ -339,6 +339,12 @@ pub enum ProductScreenshotExecutionError {
         pid: u32,
         reaped: bool,
     },
+    /// MT-155 (FAIL_V7 B2): the request_id is already reserved or already has artifacts under
+    /// the artifact root. A request_id is single-use for every principal; nothing was spawned,
+    /// written or overwritten.
+    RequestIdConflict {
+        request_id: String,
+    },
     Io(std::io::Error),
     Serialize(serde_json::Error),
     /// The native capture evidence failed governed validation (e.g. not captured
@@ -582,19 +588,20 @@ fn execute_product_screenshot_capture_attributed(
     }
 
     let artifact_root = artifact_root.as_ref();
-    let metadata_dir = artifact_root.join("metadata");
-    let receipt_dir = artifact_root.join("receipts");
-    fs::create_dir_all(&metadata_dir)?;
-    fs::create_dir_all(&receipt_dir)?;
+    fs::create_dir_all(artifact_root.join("metadata"))?;
+    fs::create_dir_all(artifact_root.join("receipts"))?;
 
     let file_stem = sanitize_artifact_segment(&request.request_id);
-    let screenshot_path = artifact_root.join(format!("{file_stem}.png"));
-    let metadata_path = metadata_dir.join(format!("{file_stem}.json"));
-    let receipt_path = receipt_dir.join(format!("{file_stem}.json"));
+    let [screenshot_path, metadata_path, receipt_path, _adapter_output_path] =
+        request_artifact_paths(artifact_root, &file_stem);
     let artifact_id = format!("artifact.{file_stem}");
     let receipt_id = format!("receipt.{file_stem}");
 
-    fs::write(&screenshot_path, &adapter_capture.png_bytes)?;
+    write_new_artifact(
+        &screenshot_path,
+        &adapter_capture.png_bytes,
+        &request.request_id,
+    )?;
     let screenshot_sha256 = sha256_prefixed(&adapter_capture.png_bytes);
 
     let metadata = ProductScreenshotMetadataV1 {
@@ -611,7 +618,7 @@ fn execute_product_screenshot_capture_attributed(
         workdir_ref: request.workdir_ref.clone(),
     };
     let metadata_bytes = serde_json::to_vec_pretty(&metadata)?;
-    fs::write(&metadata_path, &metadata_bytes)?;
+    write_new_artifact(&metadata_path, &metadata_bytes, &request.request_id)?;
     let metadata_sha256 = sha256_prefixed(&metadata_bytes);
 
     let artifact = ProductScreenshotArtifactV1 {
@@ -674,7 +681,7 @@ fn execute_product_screenshot_capture_attributed(
         initiated_by,
     };
     let receipt_bytes = serde_json::to_vec_pretty(&receipt)?;
-    fs::write(&receipt_path, receipt_bytes)?;
+    write_new_artifact(&receipt_path, &receipt_bytes, &request.request_id)?;
 
     Ok(ProductScreenshotExecutionResultV1 {
         artifact,
@@ -686,6 +693,87 @@ fn execute_product_screenshot_capture_attributed(
         metadata_path,
         receipt_path,
     })
+}
+
+/// The files one request_id occupies under `artifact_root`: screenshot, metadata, durable receipt
+/// and adapter output.
+fn request_artifact_paths(artifact_root: &Path, file_stem: &str) -> [PathBuf; 4] {
+    [
+        artifact_root.join(format!("{file_stem}.png")),
+        artifact_root
+            .join("metadata")
+            .join(format!("{file_stem}.json")),
+        artifact_root
+            .join("receipts")
+            .join(format!("{file_stem}.json")),
+        artifact_root
+            .join("adapter-output")
+            .join(format!("{file_stem}.png")),
+    ]
+}
+
+/// MT-155 (FAIL_V7 B2): write one artifact file that must not exist yet (`create_new`). An existing
+/// file is never overwritten; it is a [`ProductScreenshotExecutionError::RequestIdConflict`].
+fn write_new_artifact(
+    path: &Path,
+    bytes: &[u8],
+    request_id: &str,
+) -> Result<(), ProductScreenshotExecutionError> {
+    let mut file = match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(ProductScreenshotExecutionError::RequestIdConflict {
+                request_id: request_id.to_string(),
+            })
+        }
+        Err(error) => return Err(error.into()),
+    };
+    file.write_all(bytes)?;
+    Ok(())
+}
+
+/// MT-155 (FAIL_V7 B2): atomically reserve `request_id` under `artifact_root` before anything is
+/// spawned or written. The reservation `reservations/<request_id stem>.reserved` is created with
+/// `create_new` and never released, so a request_id is single-use for every principal (the same
+/// principal included), also after a failed or timed-out capture. A request_id whose artifacts
+/// already exist (or cannot be checked) is rejected too. Fails with
+/// [`ProductScreenshotExecutionError::RequestIdConflict`].
+pub fn reserve_product_screenshot_request(
+    artifact_root: impl AsRef<Path>,
+    request_id: &str,
+) -> Result<(), ProductScreenshotExecutionError> {
+    let artifact_root = artifact_root.as_ref();
+    let file_stem = sanitize_artifact_segment(request_id);
+    if file_stem.is_empty() {
+        return Err(ProductScreenshotExecutionError::InvalidRequest(
+            "request_id is required",
+        ));
+    }
+    let conflict = || ProductScreenshotExecutionError::RequestIdConflict {
+        request_id: request_id.to_string(),
+    };
+    let reservation_dir = artifact_root.join("reservations");
+    fs::create_dir_all(&reservation_dir)?;
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(reservation_dir.join(format!("{file_stem}.reserved")))
+    {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Err(conflict()),
+        Err(error) => return Err(error.into()),
+    }
+    if request_artifact_paths(artifact_root, &file_stem)
+        .iter()
+        .any(|path| path.try_exists().unwrap_or(true))
+    {
+        return Err(conflict());
+    }
+    Ok(())
 }
 
 pub fn capture_product_screenshot_from_browser_adapter(

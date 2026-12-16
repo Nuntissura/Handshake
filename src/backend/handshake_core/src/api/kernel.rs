@@ -14,13 +14,13 @@ use std::sync::{
 use crate::flight_recorder::{EventFilter, FlightRecorderEvent, FlightRecorderEventType};
 use crate::kernel::product_screenshot_capture::{
     capture_product_screenshot_from_browser_adapter_with_options,
-    product_screenshot_route_defaults, ProductScreenshotAdapterRunOptionsV1,
-    ProductScreenshotArtifactV1, ProductScreenshotBrowserAdapterConfigV1,
-    ProductScreenshotDurableReceiptV1, ProductScreenshotExecutionError,
-    ProductScreenshotExecutionProofV1, ProductScreenshotExecutionReceiptV1,
-    ProductScreenshotInitiatorV1, ProductScreenshotRequestV1, PRODUCT_SCREENSHOT_API_COMMAND_REF,
-    PRODUCT_SCREENSHOT_CAPTURE_EXECUTE_CAPABILITY, PRODUCT_SCREENSHOT_DEFAULT_ADAPTER_SCRIPT_PATH,
-    PRODUCT_SCREENSHOT_DEFAULT_NODE_BINARY,
+    product_screenshot_route_defaults, reserve_product_screenshot_request,
+    ProductScreenshotAdapterRunOptionsV1, ProductScreenshotArtifactV1,
+    ProductScreenshotBrowserAdapterConfigV1, ProductScreenshotDurableReceiptV1,
+    ProductScreenshotExecutionError, ProductScreenshotExecutionProofV1,
+    ProductScreenshotExecutionReceiptV1, ProductScreenshotInitiatorV1, ProductScreenshotRequestV1,
+    PRODUCT_SCREENSHOT_API_COMMAND_REF, PRODUCT_SCREENSHOT_CAPTURE_EXECUTE_CAPABILITY,
+    PRODUCT_SCREENSHOT_DEFAULT_ADAPTER_SCRIPT_PATH, PRODUCT_SCREENSHOT_DEFAULT_NODE_BINARY,
 };
 use crate::kernel::session_spawn_tree_dcc::{
     project_session_spawn_tree_dcc, SessionAnnounceBackBadgeV1, SessionRuntimeState,
@@ -505,6 +505,9 @@ pub async fn execute_product_screenshot_capture_api(
         ..
     } = request;
     let result = tokio::task::spawn_blocking(move || {
+        // FAIL_V7 B2: reserve the request_id before anything is spawned or written; a reused
+        // request_id (any principal, the same one included) is a 409 and never overwrites.
+        reserve_product_screenshot_request(&defaults.artifact_root, &capture_request.request_id)?;
         capture_product_screenshot_from_browser_adapter_with_options(
             &capture_request,
             ProductScreenshotBrowserAdapterConfigV1 {
@@ -531,6 +534,10 @@ pub async fn execute_product_screenshot_capture_api(
             ProductScreenshotExecutionError::AdapterTimedOut { .. } => (
                 StatusCode::GATEWAY_TIMEOUT,
                 "kernel_product_screenshot_capture_timeout",
+            ),
+            ProductScreenshotExecutionError::RequestIdConflict { .. } => (
+                StatusCode::CONFLICT,
+                "kernel_product_screenshot_capture_request_id_conflict",
             ),
             _ => (
                 StatusCode::BAD_REQUEST,

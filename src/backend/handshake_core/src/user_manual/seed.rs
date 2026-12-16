@@ -725,11 +725,22 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  - An authorized run keeps the response shape; `receipt.initiated_by` and \
                  `proof.initiated_by` (and the durable receipt file) name the session principal \
                  (`actor_id`, `session_id`).\n\
+                 - A `request.request_id` is single-use. After the checks above and before any \
+                 child process or artifact write, the route atomically reserves it \
+                 (`<artifact root>/reservations/<request_id>.reserved`, created only if absent). \
+                 A request_id that is already reserved or already has a screenshot, metadata, \
+                 receipt or adapter output is rejected with 409 \
+                 `kernel_product_screenshot_capture_request_id_conflict` (`RequestIdConflict`) for \
+                 every caller, the original principal included; nothing is spawned and no file is \
+                 overwritten. Screenshot, metadata and receipt files are only ever created new. \
+                 The reservation is kept after a failed or timed-out capture.\n\
                  - Artifacts go under `<HANDSHAKE_ARTIFACTS_ROOT>/handshake-product/screenshots` \
                  when that variable is absolute.\n\n\
                  Recovery: 401 -> sign in (account session + channel binding); 403 -> have the \
                  Operator provision a principal with the capability; 504 -> check the adapter \
-                 and the page under capture, then retry; 400 with `AdapterDependencyMissing` -> \
+                 and the page under capture, then retry with a new request_id; 409 -> send a new, \
+                 unused request_id (never reuse one, even after a failure); 400 with \
+                 `AdapterDependencyMissing` -> \
                  install Node 20+ / run `pnpm install` in `app/`.",
                 json!({
                     "route": "POST /kernel/product_screenshot_capture/execute",
@@ -741,6 +752,7 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                     "missing_capability": {"status": 403, "body": {"error": "HSK-403-PROTECTED-RESOURCE"}},
                     "caller_path_rejection": {"status": 400, "code": "kernel_product_screenshot_capture_caller_path_rejected"},
                     "timeout": {"seconds": 120, "status": 504, "code": "kernel_product_screenshot_capture_timeout", "error_variant": "AdapterTimedOut"},
+                    "request_id_conflict": {"status": 409, "code": "kernel_product_screenshot_capture_request_id_conflict", "error_variant": "RequestIdConflict", "reservation": "<artifact root>/reservations/<request_id>.reserved", "single_use": true, "owner_exception": false, "released_on_failure": false},
                     "server_defaults": {"node_binary": "node", "adapter_script_path": "app/scripts/handshake-screenshot-capture.mjs"},
                     "attribution_fields": ["receipt.initiated_by.actor_id", "receipt.initiated_by.session_id", "proof.initiated_by.actor_id", "proof.initiated_by.session_id"],
                     "proof_tests": "tests/mt155_product_screenshot_capture_route_auth_tests.rs"
@@ -10513,6 +10525,7 @@ mod tests {
                 .as_str()
                 .expect("code"),
             facts["timeout"]["code"].as_str().expect("code"),
+            facts["request_id_conflict"]["code"].as_str().expect("code"),
         ] {
             assert!(
                 kernel_api.contains(&format!("\"{code}\"")),
@@ -10522,6 +10535,16 @@ mod tests {
         }
         assert!(kernel_api.contains("StatusCode::GATEWAY_TIMEOUT"));
         assert!(capture.contains(facts["timeout"]["error_variant"].as_str().expect("variant")));
+        assert!(kernel_api.contains("StatusCode::CONFLICT"));
+        assert!(kernel_api.contains("reserve_product_screenshot_request("));
+        assert!(capture.contains("pub fn reserve_product_screenshot_request("));
+        assert!(capture.contains(".create_new(true)"));
+        assert!(capture.contains("join(\"reservations\")"));
+        let conflict_variant = facts["request_id_conflict"]["error_variant"]
+            .as_str()
+            .expect("variant");
+        assert!(capture.contains(conflict_variant));
+        assert!(body.contains(conflict_variant));
         assert!(authority.contains("fn session_holds_capability("));
         assert!(authority.contains("capability_id != \"*\""));
         assert!(crate_root
