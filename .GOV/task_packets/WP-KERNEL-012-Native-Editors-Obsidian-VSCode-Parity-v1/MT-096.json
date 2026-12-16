@@ -25,7 +25,7 @@
     "generator": "NONE_JSON_AUTHORITY_ONLY"
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "PASS_V3",
     "active": false,
     "depends_on": [
       "MT-083",
@@ -40,7 +40,7 @@
       "MT-095"
     ],
     "blocks": [],
-    "validator_verdict": "FAIL_V2 (validation_v2_20261216 at 54eb7067; PASS_V1 at 30d8657a stale)",
+    "validator_verdict": "PASS_V3 (validation_v3_20261216 at 4b7fb901; AC-016-5 OPEN_VULKAN_HOST_CAPTURE carried under host_integration; ICO-012-001/002)",
     "status_before_v1": "READY_FOR_VALIDATION",
     "validated_by": "INTEGRATION_VALIDATOR acting as WP_VALIDATOR per Operator directive",
     "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
@@ -485,7 +485,7 @@
       "screenshot (none produced)",
       "gameplan check"
     ],
-    "next_actor": "WP_VALIDATOR: rerun on 4b7fb901 (r096_remediation_r03_20261216) with proof_commands_amendment_20261216"
+    "next_actor": "NONE for MT-096 scope; AC-016-5 Vulkan host capture owned by host_integration (vulkan_shell_client); NB-2/NB-4 small test follow-ups"
   },
   "host_lead_decision_20261216_b1_b3": {
     "schema_id": "hsk.host_lead_decision@1",
@@ -552,6 +552,7 @@
   "proof_commands_amendment_20261216": {
     "schema_id": "hsk.proof_commands_amendment@1",
     "recorded_by": "host lead",
+    "build_step_correction": "WP Validator v3 NB-1: PT-016-A build step is `cargo build --locked -p palmistry --bin palmistry` (replaces `cargo test --locked -p palmistry --bin palmistry (build)`)",
     "reason": "FAIL_V2 B5: PT-016-A filter three_tier_end_to_end and PT-016-D filter three_tier_privacy_allowlist matched zero tests; selectors corrected so the declared clauses actually execute. Acceptance clauses unchanged.",
     "supersedes_selectors_in": "PT-016-A..D proof target text",
     "proof_commands": {
@@ -561,5 +562,63 @@
       "PT-016-C": "cargo test --locked -p handshake-native --test test_three_tier_end_to_end -- --test-threads=1 (scenario1, scenario3, seam review, scenario5 manifest; run after PT-016-A/B and PT-016-D scan)",
       "PT-016-D": "cargo test --locked -p handshake-native --test test_three_tier_privacy_allowlist -- --include-ignored --test-threads=1 (after PT-016-A), then PT-016-C for the manifest; cargo test --locked -p palmistry --test test_end_to_end_support -- --test-threads=1; cargo test --locked -p palmistry --test test_end_to_end_live -- --ignored --test-threads=1; cargo clippy --locked -p palmistry --all-targets -- -D warnings; handshake-native crate-wide clippy per the MT-092 host-lead transfer to integration closeout; AC-016-5 panel (needs live backend): HSK_TEST_BACKEND_BIN=<built handshake_core> cargo test --locked -p handshake-native --features integration,wgpu_screenshots --test test_three_tier_end_to_end -- --ignored --exact scenario5_diagnostics_panel_live_with_authenticated_fixture"
     }
+  },
+  "validation_v3_20261216": {
+    "schema_id": "hsk.mt_validation_record@1",
+    "role": "WP_VALIDATOR",
+    "recorded_by": "host lead (verdict sha256 verified against verdict.sha256)",
+    "verdict": "PASS_V3",
+    "head": "4b7fb901495c67b84e4a419cec3002680c968caf",
+    "verdict_path": "Handshake_Artifacts/WP-KERNEL-012/val/MT-096v3/verdict.json",
+    "verdict_sha256": "633600bd97995ff48e7dd1332027be24176c8a91669a3c65a117f869441631d9",
+    "supersedes": "validation_v2_20261216 (FAIL_V2 at 54eb7067)",
+    "findings": {
+      "B1": "met: shipped handshake-native launches signed palmistry.exe (main.rs:719); freeze detected from the app's real heartbeat (watcher last counter 34 = app V2 ring counter; NotResponding stale 5105 ms), both alive while frozen, clean close exit 0/0 CleanShutdown; crash 0xC0000005, watcher outlives app, CrashContextMinidump on injected thread, 480 KB dump validated (70 threads, 101 modules, faulting thread, pid)",
+      "B2": "met: palmistry live freeze/crash 3/3; native launch 7/7 under load; old non-blocking reader RED 1/5 with os error 231, new reader 0/3; long TMP gives named 107-byte socket-path message",
+      "B3": "met: stable id settings.search; authenticated panel test gated (integration + ignore) and clippy clean; Settings requires login + active workspace (app.rs:38578, :38599)",
+      "B4": "met: mandatory recursive real-output scan, keys from production record types; RED on 4 planted variants",
+      "B5": "met: amended commands run 3, 4(+3 ignored), 7, 1, 5, 2 tests",
+      "B6": "met: MT-092 and MT-094 PASS_V3"
+    },
+    "acceptance": {
+      "AC-016-1": "PASS",
+      "AC-016-2": "PASS",
+      "AC-016-3": "PASS",
+      "AC-016-4": "PASS",
+      "AC-016-5": "OPEN_VULKAN_HOST_CAPTURE (host_lead_decision_20261216_b1_b3; carried under host_integration vulkan_shell_client)",
+      "AC-016-6": "PASS under its gating text (typed SchemaIncompatible blocker, NEEDS_MANAGED_RESOURCE_PROOF recorded honestly)"
+    },
+    "counterfactuals": [
+      "RED-1 stale detection disabled -> freeze test red",
+      "RED-2 crash record write disabled -> crash test red",
+      "RED-3 old reply reader -> 1/5 red os error 231",
+      "RED-4a..d planted free text / unknown key / URL / missing run output -> privacy scan red"
+    ],
+    "non_blocking": {
+      "NB-1": "amended PT-016-A build step must be `cargo build --locked -p palmistry --bin palmistry` (cargo test --bin does not produce debug/palmistry.exe) -> applied to proof_commands_amendment_20261216.build_step_correction",
+      "NB-2": "live tests accept the PalmistryHandshake Start marker as signed-launch proof, but the unsigned path also writes it (palmistry_launch/src/lib.rs:2033); correct only while main.rs always launches signed",
+      "NB-3": "os error 231 with the old reader is intermittent (1/5)",
+      "NB-4": "manifest AC-016-6 verdict is a fixed string, not derived from the test result",
+      "NB-5": "minidump reader checks pid only when MiscInfo stream is present",
+      "NB-6": "live tests leave temp folders, rings and a socket under TMP"
+    },
+    "not_checked": [
+      "full -j 2 suite (ICO-012-002)",
+      "crate-wide handshake-native clippy (ICO-012-001)",
+      "AC-016-5 authenticated panel test run (needs live backend)",
+      "FR-forward live round-trip",
+      "Vulkan-host screenshot",
+      "test_seams unit tests (read only)",
+      "palmistry full suite, non-Windows hosts"
+    ],
+    "hygiene_for_operator_deletion": [
+      "D:/hv96v3",
+      "val/MT-096v3/h",
+      "val/MT-096v3/t",
+      "val/MT-096v3/t-red",
+      "val/MT-096v3/red",
+      "val/MT-096v3/longtmp"
+    ],
+    "recorded_at_utc": "2026-12-16"
   }
 }
