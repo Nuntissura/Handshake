@@ -48,7 +48,7 @@
     "state_effect": "BLOCKED -> READY_FOR_VALIDATION; next_actor WP_VALIDATOR"
   },
   "lifecycle": {
-    "status": "FAIL_V4",
+    "status": "READY_FOR_VALIDATION",
     "active": false,
     "depends_on": [],
     "blocks": [],
@@ -1068,7 +1068,7 @@
     "source_sha": "2258707eaba0f7518d1978a50b143b76445fc40f",
     "gap_closed": "KB-OUT-007: MT-specific executable proof commands (previously only shared boilerplate)",
     "method": "each test fn verified by grep at source_sha (file:line); features from Cargo.toml [[test]] required-features and in-file cfg(feature) gates; nothing executed",
-    "live_backend_env": "requires_live_backend=true commands need HSK_TEST_BACKEND_BIN + HSK_TEST_BACKEND_TARGET_ROOT (<Artifacts>/WP/MT/owner/target), HANDSHAKE_TEST_STAGE_BINDING_ROOT, a WP/MT/owner-shaped HANDSHAKE_ARTIFACTS_ROOT or HANDSHAKE_TEST_ARTIFACTS_ROOT; GPU frames need HANDSHAKE_GPU_SCREENSHOT=1 (else typed DEFERRED). Owned-backend proofs share one global managed-backend-fixture.lock: run them serialized (nextest test-group max-threads=1) with a slow-timeout >= 1200 s",
+    "live_backend_env": "requires_live_backend=true commands need HANDSHAKE_HOST_SCOPE_ID (host_lead_decision_20261216_ac3_pc04) + HSK_TEST_BACKEND_BIN + HSK_TEST_BACKEND_TARGET_ROOT (<Artifacts>/WP/MT/owner/target), HANDSHAKE_TEST_STAGE_BINDING_ROOT, a WP/MT/owner-shaped HANDSHAKE_ARTIFACTS_ROOT or HANDSHAKE_TEST_ARTIFACTS_ROOT; GPU frames need HANDSHAKE_GPU_SCREENSHOT=1 (else typed DEFERRED). Owned-backend proofs share one global managed-backend-fixture.lock: run them serialized (nextest test-group max-threads=1) with a slow-timeout >= 1200 s",
     "core_env": "handshake_core tests need HANDSHAKE_SURREAL_TEST_STORE_ROOT below HANDSHAKE_ARTIFACTS_ROOT; HANDSHAKE_TEST_SURREAL_SYNC=never for fsync-free test stores",
     "commands": [
       {
@@ -1921,5 +1921,67 @@
       "full live-frame author_id set equality (UNVERIFIED; 119/120 bounded ids compared)"
     ],
     "next_actor": "CODER (B1, B2, B3) -> WP_VALIDATOR rerun"
+  },
+  "r121_remediation_r09_20261216": {
+    "schema_id": "hsk.mt_remediation_record@1",
+    "role": "CODER",
+    "recorded_by": "host lead (report hash, diff scope and assert delta verified; ff-integrated and pushed)",
+    "commits": [
+      "6b375026 (B1/B2 live layout memory + display scale projection, guards, manual)",
+      "494bdf21 (B3 shared fixture workspace activation, CX-VERIFY-004)",
+      "8431f9de09c7e87fedfbe537a753053db220622f (B3 bounded MT-099 activation request; host-scope prerequisite named up front)"
+    ],
+    "base": "4b7fb901495c67b84e4a419cec3002680c968caf",
+    "report_path": "Handshake_Artifacts/WP-KERNEL-012/MT-121/r09/report.json",
+    "report_sha256": "d23ac555a342484d03b407c7945cd5da3c4d076436413dcf8d7fdd120bcced73",
+    "files": [
+      "accessibility/layout_projection.rs (new)",
+      "accessibility/mod.rs",
+      "accessibility/popup_projection.rs (doc)",
+      "app.rs (refresh_mcp_snapshot capture pass only)",
+      "manual_content_editors.rs (outside allowed paths; already disclosed in FAIL_V4)",
+      "tests/backend_proof_support/mod.rs",
+      "tests/test_mcp_snapshot_viewport.rs",
+      "tests/test_notes_end_to_end.rs"
+    ],
+    "host_lead_checks": "only removed assert-like line is the per-test activation expect in test_notes_end_to_end.rs, replaced by the shared fixture's typed-ack activation (same parse_workspace_activation_ack binding to account/principal/session/access space/workspace) plus an assert_eq that the fixture activated the proof workspace; +17 assert lines; attached backends are never activated (operator runtime not re-scoped)",
+    "findings_addressed": {
+      "B1": "sized layout kept; responsive delta disclosed (1400x900: toolbar-btn-overflow replaces 11 toolbar-btn-*; 1280x800 fallback also toggle_bullet_list and minimap value); guard mt121_published_author_id_role_set_equals_the_live_rendered_frame 229=229, 0 diffs (17 snapshot-only observer nodes listed); RED with unsized capture restored (logs/13)",
+      "B2": "live Memory::data + areas, zoom, display scale and clock projected into live-window captures; focus, interaction state and popup slot excluded; 119 ids within 1pt at scale 1.0 and 1.25; RED on old code 5 ids at 1.0 (incl. 541pt drawer affordance), 10 at 1.25 (logs/10); manual coordinate contract states only what is proven, guarded by a static test",
+      "B3": "503 workspace_activation_required fixed in the shared fixture; activated runtime requires HANDSHAKE_HOST_SCOPE_ID (fixture fails fast naming it)"
+    },
+    "proof_at_8431f9de": {
+      "PC-121-01": "12/12",
+      "PC-121-02": "15/15",
+      "PC-121-03": "17/17",
+      "PC-121-04": "exit 127: 7/35 pass incl. both screenshot tests; roundtrip seeding create took 16.1 s vs 15 s per-request limit with D: disk queue 5-8 (2.6-4.7 s per create; ~503 creates would overrun 1620 s); failure-path cleanup panics twice and aborts",
+      "notes_case": "exit 101: activation and create work, later GET times out same class"
+    },
+    "not_verified": [
+      "other live suites using the shared fixture",
+      "other snapshot-consumer suites",
+      "scale 1.5",
+      "visible-window run",
+      "overflow menu contents (code reading only)"
+    ],
+    "hygiene_for_operator_deletion": [
+      "MT-121/r09/Handshake_Artifacts (stray, HSK-ART-004)",
+      "MT-121/r09/h (clone)",
+      "MT-121/r09 cargo targets and runtime folders"
+    ],
+    "recorded_at_utc": "2026-12-16"
+  },
+  "host_lead_decision_20261216_ac3_pc04": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-16",
+    "ac_121_3_interpretation": {
+      "conflict": "AC-121-1 requires the capture pass to use the live viewport (or a realistic declared fallback) instead of the synthetic 10000x10000 viewport; at a realistic window the responsive toolbar collapses 11 toolbar-btn-* into toolbar-btn-overflow, so AC-121-3's literal 'no tree SHAPE changes' against the old synthetic tree cannot hold together with AC-121-1.",
+      "decision": "AC-121-3 shape invariance is measured against the live rendered frame for the same state and window size: the published (author_id, role) multiset must equal the live frame (guard mt121_published_author_id_role_set_equals_the_live_rendered_frame, RED with the unsized capture restored). The responsive delta that the operator's own frame shows (toolbar overflow; at the 1280x800 fallback also toggle_bullet_list and the minimap value) is disclosed and accepted. Every other part of AC-121-3 stands: no author_id/role/value change outside that delta, and the MT-113 author-id proofs and MT-029 mounted baselines must be rerun and shown unchanged.",
+      "basis": "MT-121 summary: bounds published to models must describe the actual window instead of the unsized default; publishing 11 buttons the operator cannot see would be the falsehood MT-121 removes."
+    },
+    "live_backend_env_addition": "HANDSHAKE_HOST_SCOPE_ID (non-empty, host-stable) is required for owned-backend live proofs; the activated handshake_core runtime refuses to start without it.",
+    "pc_121_04": "No timeout is widened. The WP Validator runs PC-121-04 with no other cargo build or test round running on the D: disk. If seeding still overruns the 15 s per-request or 1620 s command limit on a quiet disk, PC-121-04 is recorded BLOCKED on backend document-create performance (MT-032) with the measured per-create latency, not failed on MT-121 code.",
+    "cleanup_panic_finding": "the double panic in the failure-path cleanup that aborts the remaining 27 tests is a fixture defect: the validator records it; it is fixed in the shared fixture when next touched."
   }
 }
