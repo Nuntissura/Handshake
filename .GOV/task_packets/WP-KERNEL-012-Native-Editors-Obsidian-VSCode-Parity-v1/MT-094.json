@@ -25,7 +25,7 @@
     "generator": "NONE_JSON_AUTHORITY_ONLY"
   },
   "lifecycle": {
-    "status": "FAIL_V2",
+    "status": "READY_FOR_VALIDATION",
     "active": false,
     "depends_on": [
       "MT-082",
@@ -978,5 +978,54 @@
       "physical x64 (validator reports host runs x64 binaries under emulation; UNVERIFIED by host lead)"
     ],
     "next_actor": "CODER (B-1; NB-1, NB-4, NB-5 doc fix in same files) -> WP_VALIDATOR rerun"
+  },
+  "r094_remediation_r03_20261216": {
+    "schema_id": "hsk.mt_remediation_record@1",
+    "role": "CODER",
+    "recorded_by": "host lead (report hash, diff scope and assert delta verified)",
+    "recorded_at_utc": "2026-12-16T09:00:00Z",
+    "remediates": "validation_v2_20261216 (FAIL_V2 B-1; NB-4, NB-5)",
+    "base": "aafddff2afc2e88935256653bb11d253c109e240",
+    "commit": "add2b2b459684756fc081a6666b7565d3f10041d",
+    "integrated": "fast-forwarded into feat/WP-KERNEL-012 and pushed",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-094/r03/report.json",
+    "report_sha256": "85d9e4d2bef448e1afe79575160f728676328b9bca65819269264c8682a4484d",
+    "files": [
+      "src/frontend/handshake_native/src/main.rs",
+      "src/frontend/handshake_native/src/diagnostics/palmistry_launch.rs",
+      "src/frontend/handshake_native/tests/test_palmistry_launch.rs",
+      "src/frontend/handshake_host_ports/palmistry_launch/src/lib.rs (outside MT-094 allowed paths; MT-215-owned)"
+    ],
+    "host_lead_scope_decision": "lib.rs edit accepted by host lead: B-1 remediation in validation_v2_20261216 names the signed launch path lib.rs:1904-1986 and stale docs lib.rs:31/1621 as the defect site; the edit adds markers and doc/test-helper fixes only; signed handshake verification and spawn flags unchanged. MT-215 owner to be informed at its next validation.",
+    "host_lead_checks": "removed assert lines replaced equivalently: test-module expect kept (now line-ending agnostic); every_launch_site count assertion updated to the new contract (Start 2, Shutdown 1, Degraded 2), record_marker call-count assertion unchanged at 4; +12 assert lines",
+    "fixes": {
+      "B-1": "main.rs settles a failed start through diagnostics::palmistry_launch::watcher_start_or_degrade, which records the typed PalmistryHandshake Degraded marker into internal_diagnostics (ring + panel) for missing exe, refused bootstrap and failed spawn; signed launch records Start on verified readiness and Degraded on failed signed handshake via the session marker sink (Vulkan shell passes no sink, no duplicates); AC-014-5 test drives the production resolver and launch_palmistry_signed_at and asserts exactly one Degraded per case; live signed test asserts one Start on success and one Degraded on failed handshake; stale docs lib.rs:31, :1621 fixed",
+      "NB-4": "test-module split helper ignores line endings (passes on CRLF checkout)",
+      "NB-5": "module doc states the signed handshake runs on the calling thread for up to 9 s before the window opens"
+    },
+    "proof": {
+      "RED": "test_palmistry_launch --include-ignored exit 101 before fix (Degraded count 0 expected 1; Start count 1 expected 2)",
+      "GREEN": "test_palmistry_launch --include-ignored 6/6 against freshly built palmistry.exe (sha256 7245a513...f18921)",
+      "palmistry_launch": "18/18 + 12 + 1 on CRLF checkout",
+      "crash_client_install": "5/5",
+      "focus_audit": "fails ban_list_matches_product_guard (NB-1, outside allowed paths)",
+      "lib_palmistry": "13/13",
+      "clippy_touched": "palmistry_launch -D warnings clean; capped-lint native pass shows 0 findings in main.rs, diagnostics/palmistry_launch.rs, test_palmistry_launch.rs; crate-wide B-2 red (103/109) outside touched files",
+      "survivor_records": "clean shutdown, shutdown_received=true, abnormal_parent_exit=false, no crash file"
+    },
+    "open": {
+      "B-2": "crate-wide handshake-native clippy: pending Operator decision (same as MT-092 AC-012-6)",
+      "NB-1": "test_focus_audit_quiet.rs ban list missing AttachThreadInput, SetFocus, SetWindowPos, ShowWindow, ShowWindowAsync (outside allowed paths; route to file owner)",
+      "NB-2": "launcher test_toolkit_free.rs already scans lib.rs against the full ban list and passes; module doc claim that test_focus_audit_quiet covers it is stale",
+      "NB-3": "CREATE_BREAKAWAY_FROM_JOB: described only (spawn with breakaway, retry without on ERROR_ACCESS_DENIED, typed marker, fix 'joins no job' text); needs a design decision",
+      "NB-6": "HBR-MAN posture and manual text not done",
+      "hygiene": "test artifact path (four .. up from crate) produced nested r03\\h\\..\\Handshake_Artifacts\\handshake-test (HSK-ART-004) holding live survivor records; listed for Operator-approved deletion"
+    },
+    "not_verified": [
+      "full -j 2 suite (closure round)",
+      "MT-089 survives-parent-death re-run (spawn flags unchanged)",
+      "windowed main() (source scan only)"
+    ],
+    "state_effect": "FAIL_V2 -> READY_FOR_VALIDATION; next_actor WP_VALIDATOR"
   }
 }
