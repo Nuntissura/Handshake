@@ -21,6 +21,15 @@
 
 ## Entries
 
+### 2026.12.16.02 / GOV-CHANGE-20261216-02
+
+- Status: APPLIED
+- Scope: Repo Governance
+- Tasks: Operator correction 2026-12-16
+- Summary: Retired Codex `[CX-GIT-001B]` and root `[HSK-START-012]` the same day they were added. `[CX-GIT-001]` stands unchanged: no agent, test or tool creates a branch or worktree.
+- Contract impact: none beyond restoring CX-GIT-001; GOV-CHANGE-20261216-01 is superseded.
+- Operator verbatim: "so ok no branches then, i knew i already hammered that in somewhere"
+
 ### 2026.12.16.01 / GOV-CHANGE-20261216-01
 
 - Status: APPLIED
