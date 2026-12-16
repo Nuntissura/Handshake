@@ -13287,9 +13287,12 @@ impl HandshakeApp {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         // MT-121 (FAIL_V4 B2): when the pass is laid out against the LIVE window, also project that
-        // window's layout memory - `Memory::data` (panel rects, scroll offsets, per-widget and app
-        // context state) and `Memory::areas()` (remembered and anchored Area geometry) - plus its
-        // zoom factor, native pixels_per_point and input clock. Without them the pass laid out
+        // window's layout memory - egui's persistable widget state from `Memory::data` (panel rects,
+        // scroll offsets, collapsing/resize/text-edit state), rebuilt from its serialized form, and
+        // `Memory::areas()` (remembered and anchored Area geometry) - plus its zoom factor, native
+        // pixels_per_point and input clock. Temporary `Memory::data` entries, where the shell keeps
+        // its live shared handles (InteractionBus, divider-witness buffer, frame error ring), are
+        // never copied (FAIL_V5 B1). Without them the pass laid out
         // memory-positioned surfaces as if shown for the first time (the bottom-right stash
         // affordance 541pt and the Handpick header 9pt from where they render) on a 1.0 pixel grid.
         // A declared-fallback pass keeps a fresh memory: live layout state measured against a

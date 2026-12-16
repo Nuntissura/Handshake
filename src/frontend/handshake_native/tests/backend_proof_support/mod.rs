@@ -1854,14 +1854,25 @@ the mounted handshake_core runtime requires an explicit, host-stable scope id"
         self.activated_workspace.borrow().clone()
     }
 
+    /// `DELETE /workspaces/{id}` with the proof account; `0` when the request cannot be sent.
+    ///
+    /// NB-5 (MT-121 FAIL_V5): this is the call every test-side cleanup guard makes from `Drop`. When a
+    /// live proof fails, failure capture ends the proof session before the guard's `Drop` runs, so the
+    /// authorization below fails. On that unwinding path a second panic aborts the whole test process
+    /// and every later test in the binary is lost, so the cleanup records why it could not run and
+    /// returns `0` instead; the original panic keeps unwinding and the test still fails with its own
+    /// message. Outside unwinding an authorization failure panics exactly as before.
     pub fn delete_workspace(&self, workspace_id: &str) -> u16 {
-        self.request_status_with_timeout(
-            self.workspace_ident(
-                self.client
-                    .delete(format!("{}/workspaces/{workspace_id}", self.base)),
-            ),
-            WORKSPACE_CLEANUP_TIMEOUT,
-        )
+        let request = match workspace_delete_request(
+            &self.account_context,
+            &self.client,
+            &self.base,
+            workspace_id,
+        ) {
+            Ok(request) => request,
+            Err(error) => return unauthorized_workspace_cleanup(workspace_id, &error),
+        };
+        self.request_status_with_timeout(request, WORKSPACE_CLEANUP_TIMEOUT)
     }
 
     /// Explicit, asserted teardown used by proof tests before they write PASS. A workspace delete must
@@ -3625,6 +3636,67 @@ mod failure_diagnostic_tests {
     }
     use super::*;
 
+    /// NB-5 (MT-121 FAIL_V5): a cleanup guard whose `Drop` runs while a test failure unwinds, after
+    /// failure capture ended the proof session, must neither abort the process nor replace the
+    /// original failure; the same unauthorized cleanup outside unwinding still panics.
+    #[test]
+    fn failure_path_workspace_cleanup_with_an_ended_session_keeps_the_original_failure() {
+        let account = diagnostic_mock_account("http://127.0.0.1:9");
+        account.invalidate();
+        let client = reqwest::Client::new();
+        let cleanup_status = std::cell::Cell::new(None);
+
+        struct CleanupGuard<'a> {
+            account: &'a handshake_native::local_account::AuthenticatedContext,
+            client: &'a reqwest::Client,
+            status: &'a std::cell::Cell<Option<u16>>,
+        }
+        impl Drop for CleanupGuard<'_> {
+            fn drop(&mut self) {
+                let status = match workspace_delete_request(
+                    self.account,
+                    self.client,
+                    "http://127.0.0.1:9",
+                    "nb5-workspace",
+                ) {
+                    Ok(_) => panic!("an ended proof session must not authorize a request"),
+                    Err(error) => unauthorized_workspace_cleanup("nb5-workspace", &error),
+                };
+                self.status.set(Some(status));
+            }
+        }
+
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = CleanupGuard {
+                account: &account,
+                client: &client,
+                status: &cleanup_status,
+            };
+            panic!("NB-5 original test failure");
+        }));
+        let payload = outcome.expect_err("the original test failure must still fail the test");
+        assert_eq!(
+            payload.downcast_ref::<&str>().copied(),
+            Some("NB-5 original test failure"),
+            "the cleanup must not replace the original failure"
+        );
+        assert_eq!(
+            cleanup_status.get(),
+            Some(0),
+            "the failure-path cleanup must report a non-success status, never a fake success"
+        );
+
+        let error = workspace_delete_request(&account, &client, "http://127.0.0.1:9", "nb5-workspace")
+            .expect_err("an ended proof session must not authorize a request");
+        let outside_unwinding = std::panic::catch_unwind(|| {
+            unauthorized_workspace_cleanup("nb5-workspace", &error)
+        });
+        assert!(
+            outside_unwinding.is_err(),
+            "outside a failure an unauthorized cleanup must still panic"
+        );
+    }
+
     fn unique_runtime_root(label: &str) -> PathBuf {
         external_artifact_root()
             .join("backend-runtime")
@@ -4458,6 +4530,41 @@ mod failure_diagnostic_tests {
         let _ = std::fs::remove_dir(receipt_run);
         std::fs::remove_file(lock_path).expect("remove attached-boundary lock");
     }
+}
+
+/// The authorized `DELETE /workspaces/{id}` request [`LiveBackend::delete_workspace`] sends, with the
+/// same proof-actor headers as every other workspace request.
+fn workspace_delete_request(
+    account: &handshake_native::local_account::AuthenticatedContext,
+    client: &reqwest::Client,
+    base: &str,
+    workspace_id: &str,
+) -> Result<reqwest::RequestBuilder, String> {
+    account
+        .authorize_builder(
+            client.clone(),
+            client.delete(format!("{base}/workspaces/{workspace_id}")),
+        )
+        .map(|request| {
+            request
+                .header("x-hsk-actor-id", "wp-kernel-012-native-proof")
+                .header("x-hsk-actor-kind", "human")
+        })
+}
+
+/// A workspace cleanup whose request could not be authorized. While the thread is already unwinding
+/// from a test failure this records the reason and reports status `0` (never a success status), so
+/// the original failure is the one the test reports and the binary keeps running its other tests.
+/// Outside unwinding it panics with the same message as [`LiveBackend::authenticated`].
+fn unauthorized_workspace_cleanup(workspace_id: &str, error: &str) -> u16 {
+    if thread::panicking() {
+        eprintln!(
+            "WARN: failure-path cleanup of workspace {workspace_id} was not sent: {error}; \
+the original test failure stands"
+        );
+        return 0;
+    }
+    panic!("proof request must use its live account and backend origin: {error:?}");
 }
 
 impl Drop for LiveBackend {

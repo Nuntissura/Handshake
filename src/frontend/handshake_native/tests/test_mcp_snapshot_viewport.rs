@@ -807,6 +807,11 @@ fn mt121_all_published_bounds_match_the_rendered_frame_at_scale_1_25() {
     assert_all_published_bounds_match_the_rendered_frame(1.25);
 }
 
+#[test]
+fn mt121_all_published_bounds_match_the_rendered_frame_at_scale_1_5() {
+    assert_all_published_bounds_match_the_rendered_frame(1.5);
+}
+
 /// MT-121 FAIL_V4 B1/B2 (AC-121-5) — the Agent Tool Reference COORDINATE CONTRACT states only what the
 /// guards above prove. It must not claim pixel-for-pixel comparability with an `argus.screenshot`
 /// frame (the screenshot is physical pixels; the proof is published-vs-rendered AccessKit bounds in
