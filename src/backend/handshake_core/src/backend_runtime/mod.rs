@@ -300,7 +300,9 @@ async fn run(
     let (activation_tx, mut activation_rx) = tokio::sync::mpsc::channel(16);
     let mounted: api::workspace_activation_readiness::MountedApiState =
         Arc::new(tokio::sync::RwLock::new(None));
-    let bootstrap = api::authority::bootstrap_routes(bootstrap_state.clone(), activation_tx)
+    // The server drops its routes before its join resolves. Keep this sender alive so
+    // graceful shutdown drains through the server result instead of a closed mailbox.
+    let bootstrap = api::authority::bootstrap_routes(bootstrap_state.clone(), activation_tx.clone())
         .merge(api::workspaces::bootstrap_routes(bootstrap_state.clone()))
         .merge(Router::new().route("/health", get(bootstrap_health)).with_state(bootstrap_state.clone()))
         .layer(axum::Extension(mounted.clone()));

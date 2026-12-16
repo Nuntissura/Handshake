@@ -2995,7 +2995,7 @@ impl SurrealStorage {
         self.with_data_operation_policy(operation, false).await
     }
 
-    async fn with_data_operation_until_settled<T, F>(&self, operation: F) -> Result<T, SurrealStorageError>
+    pub(crate) async fn with_data_operation_until_settled<T, F>(&self, operation: F) -> Result<T, SurrealStorageError>
     where
         T: Send,
         F: for<'a> FnOnce(SurrealDataContext<'a>) -> SurrealOperation<'a, T> + Send,

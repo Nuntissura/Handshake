@@ -4,6 +4,7 @@
 //! dependency on the handshake_core crate.
 
 use crate::error::AppError;
+pub(crate) mod companion;
 use crate::layout_persistence::{LayoutError, LayoutTransport};
 use crate::settings_dialog::{
     CloudAccessSnapshot, CloudByokRow, CloudCliAuthStatus, CloudCliLoginState, CloudCliRow,

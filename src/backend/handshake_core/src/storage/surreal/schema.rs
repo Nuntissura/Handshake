@@ -5129,6 +5129,10 @@ pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "6f3dfff2786829ca4c54d54680b763289
 // workspace binding and CRDT reviewer receipt branch; batch-07 f1 mt138 canonical catalog.
 // MT-172 batch-08 re-pin (previous 9b8ebf35f6f9bba81b64714ff8bed36488287c32aebc28c3b8cd42b477f27e12): reviewer
 // branch reverted, role-create readback workspace binding; batch-08 f3 mt138 canonical catalog.
+// The complete production schema overrides the shared kernel_event_ledger payload
+// permissions. MT139 measures this projection after all production modules have loaded.
+const PRODUCTION_ATELIER_CATALOG_SHA256: &str =
+    "35ee235319444e75212c4284f56a671053e6264c89d3f068d4f534789ff6dd98";
 const EXPECTED_ATELIER_CATALOG_SHA256: &str =
     "ffe1a5e6542e2b30b9f8568443b5c3e64401129a4a4827821452f3094ee59317";
 const PENDING_SCHEMA_INFO_SHA256: &str =
@@ -5551,13 +5555,21 @@ pub async fn bootstrap_atelier_schema(
                     .cloned()
                     .collect::<BTreeSet<_>>();
 
+                let pin = if present.contains_key(BOOTSTRAP_STATE_TABLE) {
+                    if present_atelier_tables.is_empty() {
+                        return fail_closed(&database, "HANDSHAKE_ATELIER_SCHEMA_MISSING".into()).await;
+                    }
+                    atelier_pin_for_existing_schema(&database).await?
+                } else {
+                    EXPECTED_ATELIER_CATALOG_SHA256
+                };
                 if present_atelier_tables.is_empty() {
                     database
                         .query(format!(
                             "BEGIN TRANSACTION;\n{ddl}\nCOMMIT TRANSACTION;\n"
                         ))
                         .await?;
-                    verify_atelier_catalog(&database, &expected).await?;
+                    verify_atelier_catalog(&database, &expected, pin).await?;
                     return Ok(true);
                 }
 
@@ -5583,7 +5595,7 @@ pub async fn bootstrap_atelier_schema(
                     .await;
                 }
 
-                verify_atelier_catalog(&database, &expected).await?;
+                verify_atelier_catalog(&database, &expected, pin).await?;
                 Ok(false)
             })
         })
@@ -5675,9 +5687,33 @@ async fn atelier_table_definitions(
     }
 }
 
+async fn atelier_pin_for_existing_schema(
+    database: &SurrealAdminContext<'_>,
+) -> Result<&'static str, SurrealStorageError> {
+    let Some(state) = read_context_and_state(database).await? else {
+        return fail_closed(database, "HANDSHAKE_ATELIER_SCHEMA_STATE_MISSING".into()).await;
+    };
+    if state.is_exact_current(&database.config) {
+        return Ok(EXPECTED_ATELIER_CATALOG_SHA256);
+    }
+    if !has_production_identity(&state, &database.config)
+        || state.generated_surql_sha256 != production_generated_sha256()
+        || state.apply_state != "complete"
+    {
+        return fail_closed(database, "HANDSHAKE_ATELIER_SCHEMA_STATE_MISMATCH".into()).await;
+    }
+    let observed = inspect_production_schema(database).await?;
+    if state.info_fingerprint_sha256 != observed.info_fingerprint_sha256 {
+        return fail_closed(database, "HANDSHAKE_ATELIER_SCHEMA_INFO_MISMATCH".into()).await;
+    }
+    verify_production_module_receipts(database).await?;
+    Ok(PRODUCTION_ATELIER_CATALOG_SHA256)
+}
+
 async fn verify_atelier_catalog(
     database: &SurrealAdminContext<'_>,
     expected: &BTreeMap<String, ExpectedAtelierTable>,
+    pin: &'static str,
 ) -> Result<(), SurrealStorageError> {
     let expected_tables = expected.keys().cloned().collect::<BTreeSet<_>>();
     let expected_sequences = ATELIER_REQUIRED_SEQUENCES
@@ -5688,7 +5724,7 @@ async fn verify_atelier_catalog(
         database,
         &expected_tables,
         &expected_sequences,
-        EXPECTED_ATELIER_CATALOG_SHA256,
+        pin,
     )
     .await
 }
@@ -11985,6 +12021,7 @@ mod tests {
                 first, EXPECTED_ATELIER_CATALOG_SHA256,
                 "compiled Atelier fingerprint pin must match a fresh canonical catalog"
             );
+            assert_ne!(first, PRODUCTION_ATELIER_CATALOG_SHA256);
             eprintln!("EXPECTED_ATELIER_CATALOG_SHA256={first}");
         })
         .await
@@ -12775,6 +12812,15 @@ mod tests {
             .expect("apply the exact ordered production module body");
         let final_catalog = storage.with_admin_operation(|database| Box::pin(async move {
             let observed = observe_catalog(&database, "FINAL").await?;
+            let tables = atelier_expected_catalog().into_keys().collect();
+            let sequences = ATELIER_REQUIRED_SEQUENCES.into_iter().map(str::to_owned).collect();
+            let projection = inspect_atelier_catalog_fingerprint(&database, &tables, &sequences).await?;
+            eprintln!("MT139_PRODUCTION_ATELIER_CATALOG_SHA256={projection}");
+            assert_eq!(projection, PRODUCTION_ATELIER_CATALOG_SHA256);
+            let mismatch = verify_atelier_catalog_fingerprint(
+                &database, &tables, &sequences, EXPECTED_ATELIER_CATALOG_SHA256,
+            ).await.expect_err("the shared pin must reject production ledger overrides");
+            assert!(mismatch.to_string().contains("HANDSHAKE_ATELIER_SCHEMA_CATALOG_FINGERPRINT_MISMATCH"));
             eprintln!("MT139_PRODUCTION_SCHEMA_INFO_SHA256={}; fields={}; indexes={}; source={}; inventory={}",
                 observed.info_fingerprint_sha256, observed.fields_defined, observed.indexes_defined,
                 production_source_sha256(), production_catalog_sha256()?);
@@ -14309,6 +14355,7 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(production.table_names, expected_tables);
             assert_eq!(production.tables_defined, expected_tables.len());
+            assert!(!bootstrap_atelier_schema(&storage).await.expect("verified production Atelier"));
             let before_restart = index_names(&storage, "kernel_event_ledger")
                 .await
                 .expect("pre-restart INFO");
@@ -14330,6 +14377,7 @@ mod tests {
                 .await
                 .expect("reuse the exact production catalog and module receipts");
             assert!(production_restarted.reused_existing_schema);
+            assert!(!bootstrap_atelier_schema(&reopened).await.expect("production Atelier after restart"));
             assert_eq!(production_restarted.schema_version, production.schema_version);
             assert_eq!(production_restarted.namespace, production.namespace);
             assert_eq!(production_restarted.database, production.database);

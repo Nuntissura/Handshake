@@ -43,6 +43,9 @@ use crate::project_tabs::{
     fetch_workspaces_authenticated, ProjectItem, ProjectTabBar, ProjectTabColors,
     WorkspaceRootError, PROJECT_TAB_BAR_HEIGHT,
 };
+#[cfg(test)]
+#[path = "backend_client/companion/shell_tests.rs"]
+mod companion_shell_tests;
 use crate::rails::{apply_rail_scrollbar_style, RailColors, RailDimensions};
 use crate::rich_editor::renderer::rich_editor_widget::RichEditorState;
 use crate::split_layout::{
@@ -6222,6 +6225,7 @@ pub struct HandshakeApp {
     /// Clicking a non-active tab drives `active_project_id`, which the MT-009 lifecycle keys on to
     /// save the leaving project's layout and load the entered project's layout.
     project_tabs: ProjectTabBar,
+    browser_import: crate::backend_client::companion::BrowserImport,
     /// MT-125 in-app binding surface for the active workspace's canonical filesystem root. This is
     /// deliberately app-local and non-blocking: no foreground OS picker and no process-cwd fallback.
     workspace_root_dialog: Option<WorkspaceRootDialogState>,
@@ -8504,6 +8508,7 @@ impl HandshakeApp {
             monitor_extent: DEFAULT_MONITOR_EXTENT,
             last_seen_layout: None,
             project_tabs: default_project_tabs(),
+            browser_import: Default::default(),
             workspace_root_dialog: None,
             workspaces_handle,
             // The default seed pane (`pane-a`) is still the MAIN module target, so the switcher starts on MAIN.
@@ -13544,6 +13549,7 @@ impl HandshakeApp {
             monitor_extent: DEFAULT_MONITOR_EXTENT,
             last_seen_layout: None,
             project_tabs: default_project_tabs(),
+            browser_import: Default::default(),
             workspace_root_dialog: None,
             // Headless/test shell: no background fetch (no runtime to spawn on). A test seeds tabs
             // directly via `project_tabs_mut`.
@@ -36494,9 +36500,23 @@ impl HandshakeApp {
             hover_bg: palette.surface_strong, text: palette.text,
             disabled_text: palette.text_subtle, accent: palette.accent, error: palette.error_text,
         };
-        egui::TopBottomPanel::top("handshake_project_tabs")
+        let account = self.local_account.context.clone();
+        let admitted=!self.workspace_activation.required() || self.workspace_activation_is_admitted();
+        let project=admitted.then(||self.project_tabs.projects().iter().find(|p| p.id == self.active_project_id).cloned()).flatten();
+        let available=project.is_some() && account.as_ref().is_some_and(|a| a.is_active());
+        let switched = egui::TopBottomPanel::top("handshake_project_tabs")
             .exact_height(PROJECT_TAB_BAR_HEIGHT)
-            .show(ctx, |ui| self.project_tabs.show(ui, colors)).inner
+            .show(ctx, |ui| {
+                if !available { return self.project_tabs.show(ui, colors); }
+                ui.horizontal(|ui| {
+                    self.browser_import.trigger(ui, self.capturing_snapshot);
+                    self.project_tabs.show(ui, colors)
+                }).inner
+            }).inner;
+        if let Some(runtime)=self.runtime_handle.clone().or_else(||self.rt.as_ref().map(|rt|rt.handle().clone())) {
+            self.browser_import.show(ctx, &runtime, account, &self.rich_doc_base_url, project.as_ref(), self.capturing_snapshot);
+        }
+        switched
     }
 
     /// Poll the in-flight `GET /workspaces` fetch (MT-011) and fold the result into the project-tab

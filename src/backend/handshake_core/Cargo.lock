@@ -3330,6 +3330,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_companion"
+version = "0.1.0"
+dependencies = [
+ "axum 0.7.9",
+ "base64 0.22.1",
+ "chrono",
+ "hex",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "handshake_contact_sheet"
 version = "0.1.0"
 dependencies = [
@@ -3376,6 +3393,7 @@ dependencies = [
  "handshake_ckc_search_metrics",
  "handshake_ckc_sheet_parser",
  "handshake_ckc_sheet_template",
+ "handshake_companion",
  "handshake_contact_sheet",
  "handshake_dexterity",
  "handshake_document",
@@ -3417,6 +3435,7 @@ dependencies = [
  "rappct",
  "regex",
  "reqwest 0.12.24",
+ "ring",
  "secrecy",
  "serde",
  "serde_json",

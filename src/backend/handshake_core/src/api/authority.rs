@@ -96,6 +96,7 @@ async fn account_lifecycle_probe(
 }
 #[derive(Clone, Debug)]
 pub(crate) struct AuthorizedResourceContext {
+    pub(crate) policy_version: i64,
     pub(crate) decision_id: String,
     pub(crate) account_id: String,
     pub(crate) principal_id: String,
@@ -2668,6 +2669,7 @@ async fn authorize_resource_request(
     }
 
     Ok(AuthorizedResourceContext {
+        policy_version: decision.policy_version,
         decision_id: decision.decision_id,
         account_id: decision.account_id,
         principal_id: decision.principal_id,

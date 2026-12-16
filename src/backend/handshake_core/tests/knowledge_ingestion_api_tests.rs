@@ -16,6 +16,9 @@ mod knowledge_ingestion_support;
 #[path = "account_session_support/mod.rs"]
 mod account_session_support;
 
+#[path = "knowledge_ingestion_support/companion.rs"]
+mod companion;
+
 use std::path::Path;
 use std::sync::Arc;
 
@@ -135,7 +138,7 @@ async fn start_server(state: AppState) -> (String, tokio::task::JoinHandle<()>) 
         .await
         .expect("bind loopback listener");
     let addr = listener.local_addr().expect("local addr");
-    let app = ingestion_api::routes(state);
+    let app = ingestion_api::routes(state.clone()).merge(handshake_core::api::companion::routes(state));
     let server = tokio::spawn(async move {
         axum::serve(listener, app)
             .await

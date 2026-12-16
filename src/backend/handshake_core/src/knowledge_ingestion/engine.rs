@@ -289,7 +289,21 @@ macro_rules! owned_index_authority_sql {
 }
 pub(crate) use owned_index_authority_sql;
 
-const PERSIST_CLEAN_INGESTION_BATCH: &str = concat!("BEGIN TRANSACTION; \
+mod companion;
+
+macro_rules! persist_ingestion {
+    ($insert:literal) => { concat!("BEGIN TRANSACTION; ", $insert, owned_index_authority_sql!(), " \
+    INSERT INTO kernel_event_ledger $events RETURN NONE; \
+    FOR $source IN $sources { IF array::len((UPDATE $source.id SET last_index_receipt_event_id = $receipt_event RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; }; \
+    INSERT INTO knowledge_ingestion_receipts $receipts RETURN NONE; \
+    INSERT INTO knowledge_ingestion_spans $spans RETURN NONE; \
+    IF array::len((SELECT VALUE id FROM knowledge_ingestion_receipts WHERE id IN $receipts.id)) != array::len($receipts) OR array::len((SELECT VALUE id FROM knowledge_ingestion_spans WHERE id IN $spans.id)) != array::len($spans) { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+    FOR $fence IN $write_fences { IF array::len((UPDATE $fence SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; };
+    COMMIT TRANSACTION;") };
+}
+const PERSIST_IMPORT: &str = persist_ingestion!("INSERT INTO knowledge_sources $sources RETURN NONE; ");
+
+const PERSIST_CLEAN_INGESTION_BATCH: &str = persist_ingestion!("\
     INSERT INTO knowledge_sources $sources ON DUPLICATE KEY UPDATE \
       workspace_id = $input.workspace_id, root_id = $input.root_id, \
       source_kind = $input.source_kind, relative_path = $input.relative_path, \
@@ -298,14 +312,7 @@ const PERSIST_CLEAN_INGESTION_BATCH: &str = concat!("BEGIN TRANSACTION; \
       redaction_state = $input.redaction_state, parser_status = $input.parser_status, \
       extraction_status = $input.extraction_status, stale = $input.stale, \
       last_index_receipt_event_id = $input.last_index_receipt_event_id, \
-      updated_at = time::now() RETURN NONE; ", owned_index_authority_sql!(), " \
-    INSERT INTO kernel_event_ledger $events RETURN NONE; \
-    FOR $source IN $sources { IF array::len((UPDATE $source.id SET last_index_receipt_event_id = $receipt_event RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; }; \
-    INSERT INTO knowledge_ingestion_receipts $receipts RETURN NONE; \
-    INSERT INTO knowledge_ingestion_spans $spans RETURN NONE; \
-    IF array::len((SELECT VALUE id FROM knowledge_ingestion_receipts WHERE id IN $receipts.id)) != array::len($receipts) OR array::len((SELECT VALUE id FROM knowledge_ingestion_spans WHERE id IN $spans.id)) != array::len($spans) { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
-    FOR $fence IN $write_fences { IF array::len((UPDATE $fence SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; };
-    COMMIT TRANSACTION;");
+      updated_at = time::now() RETURN NONE; ");
 
 pub(crate) fn prepare_code_nav_file(
     root_kind: KnowledgeRootKind,
@@ -365,6 +372,7 @@ impl IngestionEngine {
         fs_anchor: &Path,
         limits: &IngestionLimits,
     ) -> IngestionResult<(Vec<PreparedCodeNavFile>, usize)> {
+        companion::require_filesystem_root(root)?;
         let root_dir = if root.repo_relative_path.is_empty() {
             fs_anchor.to_path_buf()
         } else {
@@ -410,6 +418,7 @@ impl IngestionEngine {
         prepared: &[PreparedCodeNavFile],
     ) -> IngestionResult<Vec<(String, String)>> {
         ctx.validate()?;
+        companion::require_filesystem_root(root)?;
         let start_event_id = self
             .append_receipt_event(
                 ctx,
@@ -1086,6 +1095,7 @@ impl IngestionEngine {
         duration_ms: i64,
         suppress_repair: bool,
     ) -> IngestionResult<FileIngestOutcome> {
+        companion::require_filesystem_root(root)?;
         let (extractor_id, extractor_version) = extractor_identity(extraction.kind);
         let mut provenance = json!({
             "discovered_by": "knowledge_ingestion_v1",
@@ -1277,6 +1287,7 @@ impl IngestionEngine {
                 .ok_or(IngestionError::Storage(
                     crate::storage::StorageError::NotFound("knowledge source root"),
                 ))?;
+        companion::require_filesystem_root(&root)?;
         if root.indexing_eligibility != KnowledgeIndexingEligibility::Eligible {
             return Err(IngestionError::Validation(format!(
                 "root {root_id} is not eligible for indexing ({})",

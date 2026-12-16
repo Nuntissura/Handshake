@@ -176,6 +176,7 @@ pub mod knowledge_code_nav;
 pub mod knowledge_crdt;
 pub mod knowledge_documents;
 pub mod knowledge_ingestion;
+pub mod companion;
 pub mod knowledge_memory;
 pub mod knowledge_retrieval;
 pub mod locus;
@@ -225,6 +226,7 @@ pub fn routes(state: AppState) -> Router {
     let knowledge_crdt_routes = knowledge_crdt::routes(state.clone());
     let knowledge_documents_routes = knowledge_documents::routes(state.clone());
     let knowledge_ingestion_routes = knowledge_ingestion::routes(state.clone());
+    let companion_routes = companion::routes(state.clone());
     let knowledge_memory_routes = knowledge_memory::routes(state.clone());
     let knowledge_retrieval_routes = knowledge_retrieval::routes(state.clone());
     let memory_routes = memory::routes(state.clone());
@@ -265,6 +267,7 @@ pub fn routes(state: AppState) -> Router {
         .merge(knowledge_crdt_routes)
         .merge(knowledge_documents_routes)
         .merge(knowledge_ingestion_routes)
+        .merge(companion_routes)
         .merge(knowledge_memory_routes)
         .merge(knowledge_retrieval_routes)
         .merge(memory_routes)

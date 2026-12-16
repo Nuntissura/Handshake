@@ -837,6 +837,14 @@ fn resolve_node<'a>(
     action: &UiAction,
 ) -> Result<&'a crate::accessibility::UiTreeNode, ActionError> {
     let match_count = snapshot.author_id_match_count(author_id);
+    if matches!(author_id, "companion.pair" | "companion.copy")
+        && matches!(action, UiAction::Click | UiAction::ClickWithPayload { .. })
+    {
+        return Err(ActionError::UnsupportedAction {
+            author_id:author_id.to_owned(),
+            action:"human approval required".to_owned(),
+        });
+    }
     let node = match match_count {
         0 => {
             return Err(ActionError::UnknownTarget {

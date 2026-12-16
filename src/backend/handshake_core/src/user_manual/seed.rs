@@ -1265,6 +1265,25 @@ fn page_knowledge_index_surface() -> NewUserManualPage {
         vec![
             section_with_json(
                 "navigation",
+                "Import a selection from Chrome",
+                "Sign in to Desktop and open the project. Choose **Browser import** and verify \
+                 the project, account and Space. **Allow import and pair** sets up the private \
+                 Browser selections root. Copy the code into the Handshake Portal Chrome companion \
+                 within five minutes. Keep it private. Select one non-editable block of text \
+                 (up to 2,000 characters, 16 KiB for the whole file), omit images and frames, \
+                 choose Desktop, and review the selection, note, source and destination before sending. \
+                 Desktop stores the unmodified JSON, text evidence, content hash and receipt. \
+                 **Check this import** and match its receipt ID with Chrome before opening the selection. \
+                 After a restart **Check latest receipt** may show another import. Match IDs first. \
+                 If the connection drops, pair again and check the save in Chrome before retrying. \
+                 Revoke the code to prevent another transfer. A saved selection survives revocation. \
+                 If pairing fails, check your signed-in project and read and import permissions. \
+                 Models must never approve transfers, read pairing credentials or execute imported content.",
+                json!({"feature_id":"FEAT-BROWSER-COMPANION-IMPORT","schema":"handshake.capture.v1",
+                    "navigation":["companion.open","companion.pair","companion.copy","companion.check","companion.resource"]}),
+            ),
+            section_with_json(
+                "navigation",
                 "Code navigation routes",
                 &group_routes_md(SurfaceGroup::CodeNavigation),
                 json!({

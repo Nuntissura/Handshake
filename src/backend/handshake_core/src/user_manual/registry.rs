@@ -154,6 +154,33 @@ macro_rules! surface {
 const SURFACES: &[SurfaceDescriptor] = &[
     // -- knowledge_ingestion (api/knowledge_ingestion.rs) ------------------
     surface!(
+        "knowledge.companion.pair",
+        SurfaceGroup::KnowledgeIngestion,
+        "POST",
+        "/companion/pair",
+        "Pair the approved browser companion for one reviewed text selection.",
+        "Native operator only. Current project workspace_id, fresh UUIDv7 pairing, approve_external_import true, memory.read and memory.propose.",
+        "A protected single-use pairing code and the authorized destination. Never log the code."
+    ),
+    surface!(
+        "knowledge.companion.operation",
+        SurfaceGroup::KnowledgeIngestion,
+        "POST",
+        "/companion/operation",
+        "Check the exact verified operation for a current pairing.",
+        "Authenticated native channel, current workspace_id and original pairing UUID. Set approve_external_import to false.",
+        "Canonical receipt ID or null. A missing receipt does not prove that an in-flight import failed."
+    ),
+    surface!(
+        "knowledge.companion.revoke",
+        SurfaceGroup::KnowledgeIngestion,
+        "POST",
+        "/companion/revoke",
+        "Revoke this session's active pairing without deleting accepted imports.",
+        "Authenticated native channel, current workspace_id and original pairing UUID. Set approve_external_import to false.",
+        "HTTP 204 on revocation."
+    ),
+    surface!(
         "knowledge.ingestion.roots.list",
         SurfaceGroup::KnowledgeIngestion,
         "GET",
