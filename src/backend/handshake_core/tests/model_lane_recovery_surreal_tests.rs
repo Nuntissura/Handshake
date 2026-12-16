@@ -143,13 +143,13 @@ async fn recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_aft
         .await
         .expect("record source message");
     let event = recovery_event(&posture, &message, "event-replay");
-    let stored_event = harness.create_record(harness
+    let stored_event = harness.recover(harness
         .store
         .record_recovery_event(event.clone()))
         .await
         .expect("record ordered recovery event");
     assert_eq!(
-        harness.create_record(harness
+        harness.recover(harness
             .store
             .record_recovery_event(event))
             .await
@@ -440,7 +440,7 @@ async fn recovery_rejects_cross_stream_checkpoint_and_event_sequence_gap_without
         .expect("pre-gap authority watermark");
     let mut gap = recovery_event(&posture, &message, "event-sequence-gap");
     gap.source_event_ledger_seq = Some(message.event_ledger_seq + 10_000);
-    let gap_result = harness.create_record(harness.store.record_recovery_event(gap)).await;
+    let gap_result = harness.recover(harness.store.record_recovery_event(gap)).await;
     let after = harness.read(harness
         .store
         .test_scoped_authority_receipts(&posture.run_id, 64))
@@ -471,8 +471,11 @@ async fn concurrent_recovery_child_events_receive_unique_canonical_order() {
         .expect("record source message");
 
     let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(3));
-    let first_operation = harness.operation("fs.write", ResourceKind::Workspace,
-        harness.scope.workspace.as_ref().expect("workspace").as_str(), ResourceAction::Create)
+    // Recovery events are written only under the Workspace/Update model_lane.recovery.execute
+    // operation (Master Spec 11.1.6.1 [WP012-P2-AUTH-R2-002]; model_lane_schema.surql ~2061-2081
+    // admits recovery_event writes only for recovery_execute). Host-lead decision 2026-12-16.
+    let first_operation = harness.operation("model_lane.recovery.execute", ResourceKind::Workspace,
+        harness.scope.workspace.as_ref().expect("workspace").as_str(), ResourceAction::Update)
         .await.expect("authorize concurrent recovery child");
     let second_operation = first_operation.clone();
     let first_registry = harness.capabilities.clone();
@@ -915,13 +918,13 @@ async fn recovery_checkpoint_rejects_stale_true_head_and_event_idempotency_confl
     let message = harness.create_record(harness.store.record_message(posture.message.clone()))
         .await.expect("canonical source message");
     let event = recovery_event(&posture, &message, "event-watermark");
-    let stored = harness.create_record(harness.store.record_recovery_event(event.clone()))
+    let stored = harness.recover(harness.store.record_recovery_event(event.clone()))
         .await.expect("canonical ordered event");
     let mut conflict = event;
     conflict.recovery_event_id.push_str("-conflicting");
     let before = harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
         .await.expect("canonical conflict baseline");
-    let error = harness.create_record(harness.store.record_recovery_event(conflict))
+    let error = harness.recover(harness.store.record_recovery_event(conflict))
         .await.expect_err("divergent same-idempotency event must fail");
     assert!(error.to_string().contains("idempotency_key"));
     assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
@@ -1054,7 +1057,7 @@ async fn recovery_rejects_stale_crdt_admission_and_in_bound_recovery_event() {
     let mut event = recovery_event(&posture, &message, "event-stale-crdt");
     event.event_kind = ModelLaneRecoveryEventKind::CrdtUpdateObserved;
     event.crdt_stale_base_ref = Some("crdt-stale-base://recovery/event".into());
-    let event = harness.create_record(harness.store.record_recovery_event(event))
+    let event = harness.recover(harness.store.record_recovery_event(event))
         .await.expect("canonical event records observed stale-base failure");
     let mut checkpoint = checkpoint(&posture, &message, "checkpoint-stale-crdt");
     checkpoint.last_event_ledger_seq = event.event_ledger_seq;
@@ -1261,7 +1264,7 @@ async fn recovery_children_and_ledger_receipts_preserve_all_five_scope_fields_an
     let posture = harness.posture("five-child-scopes").await;
     let message = harness.create_record(harness.store.record_message(posture.message.clone()))
         .await.expect("canonical source");
-    let event = harness.create_record(harness.store.record_recovery_event(
+    let event = harness.recover(harness.store.record_recovery_event(
         recovery_event(&posture, &message, "event-five-child-scopes")))
         .await.expect("canonical recovery event");
     harness.create_record(harness.store.record_lane_lease(
@@ -1314,7 +1317,7 @@ async fn recovery_children_and_ledger_receipts_preserve_all_five_scope_fields_an
         lifecycle.register_active(foreign_exact).expect("isolated component lifecycle only");
         let foreign = ModelLaneStore::new_scoped_with_lifecycle(harness.storage.clone(), foreign_scope, lifecycle);
         let attempted = recovery_event(&posture, &message, &format!("event-foreign-attach-{index}"));
-        assert!(harness.create_record(foreign.record_recovery_event(attempted)).await.is_err());
+        assert!(harness.recover(foreign.record_recovery_event(attempted)).await.is_err());
         assert!(harness.read(foreign.replay_run(&posture.run_id)).await.is_err());
         assert!(harness.diagnostics(foreign.diagnostics_projection(&posture.run_id)).await.is_err());
         assert!(harness.navigation(foreign.navigation_by_recovery(&posture.run_id)).await.is_err());
@@ -1347,7 +1350,7 @@ async fn recovery_serializes_public_append_and_two_recoveries_with_current_orpha
     let posture = harness.posture("mixed-recovery-race").await;
     let message = harness.create_record(harness.store.record_message(posture.message.clone()))
         .await.expect("canonical source message");
-    let baseline = harness.create_record(harness.store.record_recovery_event(
+    let baseline = harness.recover(harness.store.record_recovery_event(
         recovery_event(&posture, &message, "event-before-mixed-race")))
         .await.expect("canonical in-bound recovery event");
     let mut checkpoint = checkpoint(&posture, &message, "checkpoint-mixed-race");
@@ -1369,8 +1372,10 @@ async fn recovery_serializes_public_append_and_two_recoveries_with_current_orpha
         harness.create_record(harness.store.record_lane_lease(input)).await.expect("current canonical lease");
     }
     let workspace = harness.scope.workspace.as_ref().expect("workspace").as_str();
-    let append = harness.operation("fs.write", ResourceKind::Workspace, workspace, ResourceAction::Create)
-        .await.expect("genuine public append authority");
+    // The recovery-event append runs under the Workspace/Update model_lane.recovery.execute
+    // operation (Master Spec 11.1.6.1 [WP012-P2-AUTH-R2-002]; model_lane_schema.surql ~2061-2081).
+    let append = harness.operation("model_lane.recovery.execute", ResourceKind::Workspace, workspace, ResourceAction::Update)
+        .await.expect("genuine recovery-event append authority");
     let recover_a = harness.operation("model_lane.recovery.execute", ResourceKind::Workspace, workspace, ResourceAction::Update)
         .await.expect("genuine recovery authority");
     let recover_b = recover_a.clone();
@@ -1574,7 +1579,7 @@ async fn recovery_rejects_post_checkpoint_crdt_message_as_repair_for_in_bound_mi
         .await.expect("real canonical initial message");
     let mut event = recovery_event(&posture, &message, "event-missing-crdt-base");
     event.event_kind = ModelLaneRecoveryEventKind::CrdtUpdateObserved;
-    let event = harness.create_record(harness.store.record_recovery_event(event))
+    let event = harness.recover(harness.store.record_recovery_event(event))
         .await.expect("canonical observed recovery event missing CRDT base");
     let mut checkpoint = checkpoint(&posture, &message, "checkpoint-before-crdt-repair");
     checkpoint.last_event_ledger_seq = harness.head(&posture.run_id).await;
@@ -1843,10 +1848,10 @@ async fn recovery_denies_persisted_gap_in_complete_canonical_recovery_order_with
     let posture = harness.posture("persisted-order-gap").await;
     let message = harness.create_record(harness.store.record_message(posture.message.clone()))
         .await.expect("genuine recovery source");
-    let first = harness.create_record(harness.store.record_recovery_event(
+    let first = harness.recover(harness.store.record_recovery_event(
         recovery_event(&posture, &message, "event-persisted-gap-first")))
         .await.expect("first admitted recovery event");
-    let second = harness.create_record(harness.store.record_recovery_event(
+    let second = harness.recover(harness.store.record_recovery_event(
         recovery_event(&posture, &message, "event-persisted-gap-second")))
         .await.expect("second admitted recovery event");
     assert_eq!(first.replay_order_seq, 1);

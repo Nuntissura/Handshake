@@ -609,8 +609,10 @@ IF $wp012_original_purpose != 'recovery_execute' OR $wp012_original_subject_kind
 COMMIT TRANSACTION;
 "####;
 
+// The writer runs only inside the protected owned ContextBundle transaction (it requires the
+// recovery head authority), where the engine rejects a nested BEGIN ("Cannot BEGIN a transaction
+// within a transaction", MT-172 batch-14 r1/A-1): the statements carry no BEGIN/COMMIT of their own.
 const RECORD_RECOVERY_CHECKPOINT_QUERY: &str = r#"
-BEGIN TRANSACTION;
     LET $existing = (SELECT aggregate_id, run_id, idempotency_key, record_json, event_id, event_seq, event_stream_version, transaction_seq FROM type::record('model_lane_authority', $record_id) WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id);
 IF array::len($existing) = 1 {
         RETURN $existing;
@@ -634,10 +636,11 @@ IF array::len($existing) = 1 {
         LET $seq = $ledger[0].event_sequence;
         RETURN CREATE type::record('model_lane_authority', $record_id) CONTENT { record_kind: 'recovery_checkpoint', aggregate_id: $aggregate_id, run_id: $run_id, idempotency_key: $idempotency_key, record_json: $checkpoint_record_json, search_terms: $search_terms, event_id: $event_id, event_ledger_event_id: type::record('kernel_event_ledger', $event_id), event_seq: $seq, event_stream_version: 1, transaction_seq: $seq, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id }
     };
-COMMIT TRANSACTION;
 "#;
+// The writer runs only inside the protected owned ContextBundle transaction (it requires the
+// recovery head authority), where the engine rejects a nested BEGIN ("Cannot BEGIN a transaction
+// within a transaction", MT-172 batch-14 r1/A-1): the statements carry no BEGIN/COMMIT of their own.
 const RECORD_RECOVERY_EVENT_QUERY: &str = r#"
-BEGIN TRANSACTION;
     LET $existing = (SELECT aggregate_id, run_id, idempotency_key, record_json, event_id, event_seq, event_stream_version, transaction_seq FROM type::record('model_lane_authority', $record_id) WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id);
 IF array::len($existing) = 1 {
         RETURN $existing;
@@ -658,7 +661,6 @@ IF array::len($existing) = 1 {
             RETURN CREATE type::record('model_lane_authority', $record_id) CONTENT { record_kind: 'recovery_event', aggregate_id: $aggregate_id, run_id: $run_id, idempotency_key: $idempotency_key, record_json: $record_json, search_terms: $search_terms, event_id: $event_id, event_ledger_event_id: type::record('kernel_event_ledger', $event_id), event_seq: $seq, event_stream_version: 1, transaction_seq: $seq, ordering_seq: $expected_replay_order_seq, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id }
         }
     };
-COMMIT TRANSACTION;
 "#;
 const APPEND_CRDT_UPDATE_QUERY: &str = r#"
 BEGIN TRANSACTION;
@@ -6412,7 +6414,7 @@ impl SurrealModelLaneStore {
                         .query_values_at::<StoredRow, _>(
                             RECORD_RECOVERY_CHECKPOINT_QUERY,
                             bindings,
-                            2,
+                            1,
                         )
                         .await
                 })
@@ -6474,6 +6476,9 @@ impl SurrealModelLaneStore {
             });
         }
         validate_identity(&write.aggregate_id, &write.idempotency_key)?;
+        if self.require_recovery_head_authority()? != ContextCoordinationPurpose::RecoveryExecute {
+            return Err(SurrealStorageError::TransactionAuthorityRequired);
+        }
         let expected = write.clone();
         let event_payload_hash = sha256_hex(write.event_payload_json.as_bytes());
         let lane_id = lane_id.unwrap_or_default();
@@ -6511,7 +6516,7 @@ impl SurrealModelLaneStore {
             .with_data_operation(|database| {
                 Box::pin(async move {
                     database
-                        .query_values_at::<StoredRow, _>(RECORD_RECOVERY_EVENT_QUERY, bindings, 2)
+                        .query_values_at::<StoredRow, _>(RECORD_RECOVERY_EVENT_QUERY, bindings, 1)
                         .await
                 })
             })

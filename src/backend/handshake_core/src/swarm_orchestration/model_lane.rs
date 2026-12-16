@@ -4312,12 +4312,36 @@ impl ModelLaneStore {
         let message_write = surreal_message_write(&input, authority.crdt_binding, &scope)?;
         let put = provider.put_message_immutable_guarded(message_write, None, authority.guard, &scope);
         #[cfg(feature = "test-utils")]
-        let (stored, payload_binding) = if tamper == Some(crate::storage::surreal::MessageAdmissionTamper::WrongPurpose) {
+        let put_result = if tamper == Some(crate::storage::surreal::MessageAdmissionTamper::WrongPurpose) {
             crate::storage::surreal::with_model_lane_operation(
-                crate::storage::surreal::ContextCoordinationPurpose::ArtifactBinding, put).await?
-        } else { put.await? };
+                crate::storage::surreal::ContextCoordinationPurpose::ArtifactBinding, put).await
+        } else { put.await };
         #[cfg(not(feature = "test-utils"))]
-        let (stored, payload_binding) = put.await?;
+        let put_result = put.await;
+        let (stored, payload_binding) = match put_result {
+            Ok(written) => written,
+            // Same idempotency key raced to commit: the engine aborts the loser with a
+            // retryable commit conflict and writes nothing. The idempotency key path is the
+            // answer, not a retry: re-read the key once; exactly one committed row whose input
+            // matches is the idempotent replay (validate_surreal_message_retry), anything else
+            // surfaces the original conflict unchanged.
+            Err(error) if crate::storage::surreal::retry::message_marks_transaction_conflict(&error.to_string()) => {
+                let mut committed = provider
+                    .find_by_term(SurrealRecordKind::Message, &idempotency_term, &scope)
+                    .await?;
+                if committed.len() != 1 {
+                    return Err(error.into());
+                }
+                let existing = validate_surreal_message_retry(
+                    surreal_message_record(committed.remove(0))?,
+                    &input,
+                )?;
+                self.validate_surreal_stored_message_authority(&existing, &scope)
+                    .await?;
+                return Ok(existing);
+            }
+            Err(error) => return Err(error.into()),
+        };
         if payload_binding.is_some() {
             return Err(ModelLaneError::IntegrityViolation(
                 "single ModelLaneMessage write returned an unexpected payload binding".into(),
@@ -7431,10 +7455,16 @@ impl ModelLaneStore {
         let payload_json = serde_json::to_string(&payload)?;
         let cloud_scope = cloud_model_lane_scope(&exact);
         let provider = self.provider().await?.clone();
-        let cloud = self.cloud_authority().await?.clone();
+        // The cloud schema-state read is purpose-scoped (model_lane_cloud_schema_state select calls
+        // fn::wp012_cloud_schema_access with the original purpose), so it runs inside the
+        // CloudProjectionPlan operation exactly as record_cloud_projection_plan_surreal does.
+        let store = self.clone();
         provider.with_cloud_authority_transaction(
             crate::storage::surreal::ContextCoordinationPurpose::CloudProjectionPlan, scope,
-            move || async move { cloud.admission_counterfactual(case.as_str(), json, payload_json, &cloud_scope).await.map_err(ModelLaneError::from) },
+            move || async move {
+                let cloud = store.cloud_authority().await?;
+                cloud.admission_counterfactual(case.as_str(), json, payload_json, &cloud_scope).await.map_err(ModelLaneError::from)
+            },
         ).await
     }
 
@@ -7943,7 +7973,58 @@ impl ModelLaneStore {
         Ok(denials)
     }
 
+    /// Explicit recovery execution: a recovery event is written only under the authenticated
+    /// Workspace/Update `model_lane.recovery.execute` operation with
+    /// ContextCoordinationPurpose::RecoveryExecute (Master Spec 11.1.6.1 [WP012-P2-AUTH-R2-002];
+    /// the deployed model_lane_authority write permission admits `recovery_event` rows only for
+    /// `recovery_execute` with a held run fence and, when the event names a lane, a held lane
+    /// fence). The run (and lane) coordination fences are acquired here; inside an already
+    /// fenced recovery execution use `record_recovery_event_in_recovery`.
     pub async fn record_recovery_event(
+        &self,
+        input: NewModelLaneRecoveryEvent,
+    ) -> ModelLaneResult<ModelLaneRecoveryEventRecord> {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        validate_recovery_event(&input)?;
+        let scope = self.surreal_write_scope("record ModelLane recovery event")?;
+        let denied = || ModelLaneError::AuthorityDenied(
+            "recovery event requires the original authenticated Workspace/Update model_lane.recovery.execute operation".into(),
+        );
+        let original = crate::storage::surreal::current_record_user_scope().ok_or_else(denied)?;
+        if original.action != ResourceAction::Update
+            || original.capability_id != "model_lane.recovery.execute"
+            || original.workspace_id.as_deref() != Some(scope.workspace_id.as_str())
+            || original.session_id != scope.authenticated_session_id
+        {
+            return Err(denied());
+        }
+        let subject = crate::storage::surreal::ModelLaneOperationSubject {
+            kind: ResourceKind::Workspace,
+            external_id: scope.workspace_id.clone(),
+        };
+        if crate::storage::surreal::current_model_lane_subject().is_some_and(|current| {
+            current.kind != subject.kind || current.external_id != subject.external_id
+        }) {
+            return Err(ModelLaneError::AuthorityDenied(
+                "recovery event subject differs from its original workspace".into(),
+            ));
+        }
+        let provider = self.provider().await?.clone();
+        let store = self.clone();
+        let run_id = input.run_id.clone();
+        let lane_ids = input.lane_id.iter().cloned().collect::<Vec<_>>();
+        crate::storage::surreal::with_model_lane_subject(subject,
+            provider.with_context_bundle_transaction(
+                crate::storage::surreal::ContextCoordinationPurpose::RecoveryExecute,
+                run_id, lane_ids, scope,
+                move || async move { store.record_recovery_event_in_recovery(input).await },
+            ),
+        ).await
+    }
+
+    /// Recovery-event write inside an already fenced RecoveryExecute operation
+    /// (recover_run_after_restart orphan receipts).
+    async fn record_recovery_event_in_recovery(
         &self,
         mut input: NewModelLaneRecoveryEvent,
     ) -> ModelLaneResult<ModelLaneRecoveryEventRecord> {
@@ -8735,7 +8816,7 @@ impl ModelLaneStore {
         lease: &ModelLaneLeaseRecord,
         authoritative_lane: Option<&ModelLaneRecord>,
     ) -> ModelLaneResult<ModelLaneRecoveryEventRecord> {
-        self.record_recovery_event(NewModelLaneRecoveryEvent {
+        self.record_recovery_event_in_recovery(NewModelLaneRecoveryEvent {
             recovery_event_id: format!(
                 "recovery-event-orphan-{}-{}",
                 checkpoint.checkpoint_id, lease.lease_id

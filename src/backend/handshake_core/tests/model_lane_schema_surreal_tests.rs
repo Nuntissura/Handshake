@@ -458,7 +458,16 @@ async fn model_lane_schema_persists_and_replays_eventledger_rows() {
         ("event_seq", "int"), ("event_stream_version", "int"), ("transaction_seq", "int"),
         ("ordering_seq", "option<int>"), ("owner_account_id", "string"), ("actor_principal_id", "string"),
         ("authenticated_session_id", "string"), ("access_space_id", "string"), ("workspace_id", "string")] {
-        model_lane_schema_pg_tests::replay_assert!(equal, catalog.fields.iter().find(|field| field.name == name).expect("typed authority field").kind, kind);
+        // The pinned engine renders `option<T>` as `none | T` in its STRUCTURE catalog; accept
+        // either spelling of the same optional type, never a required one (Operator
+        // authorization 2026-12-15, precedent 16a61dfb knowledge_graph_tests.rs).
+        let actual_kind = &catalog.fields.iter().find(|field| field.name == name).expect("typed authority field").kind;
+        match kind.strip_prefix("option<").and_then(|inner| inner.strip_suffix('>')) {
+            Some(inner) => { model_lane_schema_pg_tests::replay_assert!(condition,
+                actual_kind == kind || *actual_kind == format!("none | {inner}"),
+                "optional field {name} must stay optional {kind}, got {actual_kind}"); }
+            None => { model_lane_schema_pg_tests::replay_assert!(equal, actual_kind, kind); }
+        }
     }
 
     let ledger_catalog = harness.inspector().table_catalog("kernel_event_ledger").await
@@ -692,12 +701,36 @@ async fn dexterity_launch_records_real_swarm_spawn_session_runtime_path() {
         vec!["run", "lane"],
         "runtime run and lane events must bind to the run's EventLedger stream"
     );
+    // Master Spec 5.7.1: ProcessOwnershipLedger `parent_session_id` is the governed session that
+    // spawned the process, so the process-ownership mirror row (storage/surreal/process_ledger.rs,
+    // session_run_id = parent_session_id) correctly sits on the coordinator stream. No Dexterity
+    // ModelLane row may use it: the only rows there are the exact process mirror rows.
+    let coordinator_stream_rows = {
+        let inspector = harness.inspector();
+        let ledger = inspector.table_selector("kernel_event_ledger").await
+            .expect("kernel_event_ledger is in the embedded catalog");
+        let fields = ["event_type", "aggregate_type", "source_component"].iter()
+            .map(|name| ledger.field(name).expect("ledger field exists")).collect::<Vec<_>>();
+        inspector.project(&ledger, &fields, RowFilter::FieldEquals {
+            field: ledger.field("session_run_id").expect("ledger field exists"),
+            value: "coordinator-session-mt003".to_owned().into(),
+        }).await.expect("project coordinator-stream EventLedger rows")
+    };
+    let field = |row: &handshake_core::storage::surreal::ProjectedRow, name: &str| {
+        row.values.get(name).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned()
+    };
     model_lane_schema_pg_tests::runtime_assert!(equal,
-        harness
-            .ledger_rows_where("session_run_id", "coordinator-session-mt003")
-            .await,
+        coordinator_stream_rows.iter()
+            .filter(|row| field(row, "aggregate_type") != "process_ownership"
+                || field(row, "source_component") != "process_ledger")
+            .count(),
         0,
         "Dexterity EventLedger rows must not use coordinator_session_id as the stream"
+    );
+    model_lane_schema_pg_tests::runtime_assert!(equal,
+        coordinator_stream_rows.iter().map(|row| field(row, "event_type")).collect::<Vec<_>>(),
+        vec!["PROCESS_START".to_owned()],
+        "the coordinator stream holds exactly the live spawn's process-ownership START mirror row"
     );
 
     coordinator
