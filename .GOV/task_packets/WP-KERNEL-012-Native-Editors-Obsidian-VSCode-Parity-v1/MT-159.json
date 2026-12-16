@@ -53,15 +53,15 @@
   },
   "validation_v3": {"schema_id":"hsk.mt_validation_verdict@1","decision":"inconclusive","verdict":null,"validated_by":"WP_VALIDATOR-SOL-MEDIUM","validated_at_utc":"2026-09-26T15:54:37Z","candidate_commit":"49eac54e03d2a94abf5aa3ced025e2947f9adc8b","started_at":"2026-09-26T12:09:56.9854857Z","completed_at":"2026-09-26T15:40:57.0864701Z","results_ref":"../Handshake_Artifacts/WP-KERNEL-012/MT-109/wpv-c3x/junit-49eac54e03d2a94abf5aa3ced025e2947f9adc8b-native.xml","source_of_truth":"MT-159.scope.acceptance_criteria/proof_targets and own proof/ proof_commands","junit_provenance":{"native_sha256":"B435DAD2C6647E7D50C7083D035D43B61B864B0AE7B09D42095263EAD08D3F9C","core_sha256":"CD420357013FF59A89EA4440C394A8951404DD3700A75D7D066C385D118B7897","freshness":"Both export-local/copy match and after own invocation marker; full49e archive"},"exact_proof_gaps":["Own feature setsA/B/C compile and current clippy proof/reuse not established; frozen union builds feature setB only","Green pins/isolation/jobs/Locus runtime does not replace full feature-matrix floor"],"status_effect":"READY_FOR_VALIDATION and null validator_verdict unchanged; submission retained; no infrastructure-driven transition","reuse_disposition":"No unrecorded relevant-input-path/static/special proof reuse credited","runtime_provenance_ref":"MT-032.json#validation_v11.input_provenance","attempt_disposition":"One final union consumed; no additional test/build/probe to fill gaps","verdict_events":[{"event":"accepted","idempotency_key":"MT-159-49eac54e-union-inconclusive-v3","at_utc":"2026-09-26T15:54:37Z","payload_ref":"MT-159.json#validation_v3","decision":"inconclusive"},{"event":"completed","idempotency_key":"MT-159-49eac54e-union-inconclusive-v3","at_utc":"2026-09-26T15:56:26Z","state_ref":"MT-159.json#lifecycle","decision":"inconclusive","state_observed":"READY_FOR_VALIDATION; validator_verdict null; submission retained"}]},
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "FAIL_V4",
     "depends_on": [
       "MT-158"
     ],
     "blocks": [],
     "active": true,
-    "validator_verdict": null,
+    "validator_verdict": "FAIL_V4 (validation_v4_20261216 at 54eb7067: missing executed proof for AC-159-1/3/4/5)",
     "prior_validator_verdict": "FAIL_V2",
-    "next_actor": "WP_VALIDATOR",
+    "next_actor": "CODER: validation_v4_20261216 B1-B3 tests, then WP_VALIDATOR",
     "ready_status_repair": {
       "by": "KERNEL_BUILDER on explicit Operator instruction 2026-09-24",
       "rule": "CX-STATUS-001",
@@ -2319,5 +2319,45 @@
     ],
     "refactor_exposure": "none: remaining jobs routes under account session and Locus id leakage; nothing moves to the Vulkan shell from this MT. Read by the Locus drilldown (MT-068).",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "validation_v4_20261216": {
+    "schema_id": "hsk.mt_validation_record@1",
+    "role": "WP_VALIDATOR",
+    "recorded_by": "host lead (verdict hash verified)",
+    "recorded_at_utc": "2026-12-16T08:30:00Z",
+    "verdict": "FAIL_V4",
+    "head": "54eb7067",
+    "verdict_file": "Handshake_Artifacts/WP-KERNEL-012/val/MT-159/verdict.json",
+    "verdict_sha256": "6a1d1727244d3a3f0327146f16b0023f810cd2cbf993c1054002c2baec6b57b0",
+    "summary": "no product defect found; FAIL because three explicit acceptance clauses have no executed proof, required by red_team.minimum_controls",
+    "blocking": {
+      "MT159-B1_AC-159-1": "no foreign-workspace doc_id case; 'create no ai_jobs row' asserted only for Locus kind, non-Locus denials (anonymous, workspace-less, other-account terminal_exec) check only the 403. Fix: add foreign-doc case; count ai_jobs rows before/after every non-Locus denial.",
+      "MT159-B2_AC-159-4/5": "only wp_id tested across two accounts; mt_id, dependency_id (and iteration_id) untested. Fix: extend mt159_locus_ids_do_not_reveal_existence_across_accounts so both accounts register the same mt_id, add same dependency_id, record same iteration via POST /jobs; each succeeds, sees only its own row, gets missing-id 404 for the other's.",
+      "MT159-B3_AC-159-3": "no authorized owner resume or cloud-escalation consent under record-user scope (engine fact F3: denied record-user write dropped silently); no read-only viewer negative; job row not re-read after cross-account denials. Fix: owner resume + consent with canonical re-read; fs.read-only same-account principal gets 403; re-read job unchanged after denials."
+    },
+    "fix_location": "tests/mt154_non_loom_route_authority_tests.rs (existing mt159 tests)",
+    "proof": {
+      "ISOLATION": "4/4",
+      "PINS": "6/6",
+      "JOBS-INCRATE": "2/2",
+      "CHECK-SETS A/B/C": "exit 0 (B at -j 2 after host memory exhaustion)",
+      "CLIPPY": "1042 crate errors, 0 on MT-159-changed lines; integration test targets never linted (clippy stops at lib)",
+      "REGRESSION": "mt136, mt151, route1_locus pass; micro_task_executor_tests 40/50, 10 UNVERIFIED infra (win32=32 exclusive open of wtv12 held by another process)"
+    },
+    "run_env": "CARGO_PROFILE_DEV_DEBUG=line-tables-only; RUST_MIN_STACK=10485760 (MT-154 WPV harness value); runtime roots on D:",
+    "infrastructure": "full-debuginfo build rlib 9,692,372,506 bytes exceeded MSVC 4 GiB archive limit (LNK4003) — root cause of the corrupted shared val\\t is full debuginfo, not a crashed rustc; results taken from clean line-tables build",
+    "dependency": "MT-158 READY_FOR_VALIDATION (prior FAIL_V3); if MT-158 fails in a way that changes jobs/Locus path, ISOLATION proof here is invalid",
+    "non_blocking": [
+      "several MT-159 commits edit outside allowed_write_paths with no operator decision recorded: handshake_native frontend files, storage/surreal.rs, model_session_scheduler_tests.rs",
+      "SECURITY: consent receipt takes user_id from request body, not the session (jobs.rs:620 -> workflows.rs:11628)",
+      "payload.workspace_id and job_inputs.workspace_id never cross-checked (jobs.rs:168)",
+      "error paths return HTTP 200 with plain-text body (jobs.rs:159-166)",
+      "work_packet_row for root/system callers not owner-keyed (structured_collab_store.rs:93)",
+      "micro_tasks create permission lacks parent-owner check that dependencies and mt_iterations have (schema.surql:834)",
+      "MT-158 manual section says 'Other job kinds are unchanged', untrue since MT-159",
+      "remove_dependency lock key and add/remove replay labels use bare dependency_id (contention only)",
+      "IV-go one re-pin history and lineage_check.js (missing on disk) UNVERIFIED; no PRE_/PREDECESSOR_ constants changed"
+    ],
+    "next_actor": "CODER (B1, B2, B3 tests) -> WP_VALIDATOR rerun"
   }
 }
