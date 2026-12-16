@@ -48,11 +48,11 @@
     "state_effect": "BLOCKED -> READY_FOR_VALIDATION; next_actor WP_VALIDATOR"
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "BLOCKED_ON_DEPENDENCY",
     "active": false,
     "depends_on": [],
     "blocks": [],
-    "validator_verdict": "FAIL_V5 (validation_v5_20261216 at 8431f9de: B1/B2 geometry/B3 closed; new MT121-V5-B1 capture pass shares live Arc handles via projected Memory::data; PC-121-04 BLOCKED on MT-032)",
+    "validator_verdict": "PASS_V6 (validation_v6_20261216 at e84fd5da: MT121-V5-B1 and NB-5 closed; geometry 0.000 delta, identity 229=229; PC-121-04 live round trip BLOCKED on MT-032 per host_lead_decision_20261216_ac3_pc04)",
     "claimed_by": "KERNEL_BUILDER-20260902-175214",
     "completed_by": null,
     "created_by": "KERNEL_BUILDER-20260812-113007",
@@ -193,7 +193,7 @@
     "validated_by": "WP_VALIDATOR-SOL-MEDIUM",
     "validated_at_utc": "2026-09-26T16:11:00Z",
     "validated_commit": "49eac54e03d2a94abf5aa3ced025e2947f9adc8b",
-    "next_actor": "WP_VALIDATOR",
+    "next_actor": "WP_VALIDATOR reruns only PC-121-04 (live MT-029/MT-122 round trip) once MT-032 create performance or a disk with no foreign builds allows it",
     "status_before_remediation_v2": "BLOCKED_ON_DEPENDENCY",
     "ready_for_validation_transition": {
       "at_utc": "2026-09-23T23:27:08.158Z",
@@ -2078,5 +2078,52 @@
       "MT-121/r10/{e,runtime,stage-binding,workspace-root,tmp}"
     ],
     "recorded_at_utc": "2026-12-16"
+  },
+  "validation_v6_20261216": {
+    "schema_id": "hsk.mt_validation_record@1",
+    "role": "WP_VALIDATOR",
+    "recorded_by": "host lead (verdict sha256 verified with sha256sum -c; head e84fd5da confirmed by ls-remote)",
+    "verdict": "PASS_V6",
+    "head": "e84fd5da455bede8d287e8ea6f80ac6de2bd5b55",
+    "verdict_path": "Handshake_Artifacts/WP-KERNEL-012/val/MT-121v6/verdict.json",
+    "verdict_sha256": "4df1b851762e861dfd3e0812a0fab5b9eee2a66812b3446a827a1dc7c49fa5cc",
+    "supersedes": "validation_v5_20261216 (FAIL_V5 at 8431f9de)",
+    "closed": {
+      "MT121-V5-B1": "v5 leak probes at head all clean (no shared bus, capture writes not seen live, focus/popup not copied, divider-witness buffer untouched); with r09 full clone restored in scratch the probes come back true. Guards isolation_guards::mt121_layout_projection_gives_the_capture_context_no_live_handle and mt121_capture_pass_leaves_live_witness_bus_and_error_ring_untouched pass at head (logs/21), fail with r09 restored (logs/68: 8 leaks + witness write). Persisted-type audit: only egui collapsing/panel/resize/scroll/text-edit state and ReadingModeStore reachable; TextEditState.undoer is serde(skip). Serialization-failure fallback is a fresh map (layout_projection.rs:91-98); forced failure makes bounds guards fail (4/119 ids, logs/64) so it is reported, not masked.",
+      "NB-5": "non-panicking failure-path cleanup: unit test passes; live PC-121-04 run prints WARN, no double panic, 28 later tests run"
+    },
+    "geometry_identity": "PC-121-01 13/13 (logs/22): 119 ids worst delta 0.000 at 1.0/1.25/1.5, identity 229=229; all-node probe by egui node id over 9 scenarios: no node over 1pt at head (incl. Ingest egui::Grid 273/273); without projection up to 167 nodes drift",
+    "proof_commands": {
+      "PC-121-01": "exit 0, 13/13",
+      "PC-121-02": "exit 0, 15/15",
+      "PC-121-03": "exit 0, 18/18 live; disk gate 5 samples <=2, in-run 1-6; MT-113 after-remove frame inspected",
+      "PC-121-04": "exit 101, 35/36; BLOCKED on MT-032 per host_lead_decision_20261216_ac3_pc04: POST /knowledge/documents hit the unchanged 15 s limit ~12 min into seeding; gate waited 60 min, foreign cargo/rustc builds raised queue to 5-11; MT-029/MT-122 frames byte-identical to v5; latency reused from v5 (mean 2.84 s/create) under CX-VERIFY-002"
+    },
+    "diff_scope": "4 files inside allowed_paths; no assertion relaxed, no timeout widened (WORKSPACE_CLEANUP_TIMEOUT moved, value unchanged); no test seams (only a #[cfg(test)] module on public APIs); no permission/fence/consent/ledger change",
+    "open_dependency": "PC-121-04 live round trip BLOCKED on MT-032 create latency; rerun on a disk with no foreign builds or after MT-032 speed fix",
+    "non_blocking": {
+      "NB-9": "open submenus are not published to the capture (pre-existing, also absent in pre-MT-121 baseline); makes claims at popup_projection.rs:27, app.rs:13320 and manual_content_editors.rs:1601 (folder-tree 'Move under') false for submenus; owner MT-135",
+      "NB-10": "with a visible Grid the capture runs shell ui() twice per frame (2 passes at Ingest); geometry correct but capture cost and NB-3 side effects double",
+      "NB-11": "egui 256 KiB-per-type persistence cap can drop only older unread persisted entries; on-screen state always crosses (informational)",
+      "NB-1": "per-frame round-trip cost still unmeasured",
+      "NB-2_NB-4_NB-7": "unchanged",
+      "NB-3": "pre-existing, not worsened",
+      "NB-6": "recurred: canonical_argus_driver.rs:233 creates a nested Handshake_Artifacts folder even with HANDSHAKE_PROOF_ARTIFACT_DIR set"
+    },
+    "not_checked": [
+      "visible-window run",
+      "fresh create-latency probe",
+      "other scales, window sizes and pop-out viewports",
+      "single-line text-edit horizontal scroll offset in capture",
+      "submenus inside real shell menus (mechanism proven on small egui context)",
+      "other live suites using the shared fixture",
+      "PC-121-04 on a disk with no foreign builds"
+    ],
+    "scratch_for_operator_deletion": [
+      "Handshake_Artifacts/WP-KERNEL-012/val/MT-121v6/Handshake_Artifacts (NB-6 stray)",
+      "Handshake_Artifacts/WP-KERNEL-012/val/MT-121v6/{t,cf,h}",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv6/target"
+    ],
+    "not_ours_listed_only": "Handshake_Artifacts/WP-KERNEL-012/val/t (dated 2026-12-15)"
   }
 }
