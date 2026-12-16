@@ -2641,6 +2641,791 @@ async fn mt158_locus_job_rows_are_private_to_the_creating_account() {
     );
 }
 
+/// One `POST /jobs` body for a Locus operation on `workspace_id`.
+fn mt158_locus_request(workspace_id: &str, protocol_id: &str, inputs: Value) -> Value {
+    json!({
+        "job_kind": "locus_operation",
+        "protocol_id": protocol_id,
+        "workspace_id": workspace_id,
+        "job_inputs": inputs,
+    })
+}
+
+/// `locus_create_wp_v1` inputs with a caller-chosen title.
+fn mt158_wp_inputs(wp_id: &str, title: &str) -> Value {
+    let mut inputs = mt158_create_wp_request(None, wp_id)["job_inputs"].take();
+    inputs["title"] = json!(title);
+    inputs
+}
+
+/// `locus_register_mts_v1` inputs registering one pending microtask on `wp_id`.
+fn mt158_register_inputs(wp_id: &str, mt_id: &str, name: &str) -> Value {
+    json!({
+        "wp_id": wp_id,
+        "micro_tasks": [{
+            "mt_id": mt_id,
+            "wp_id": wp_id,
+            "name": name,
+            "scope": "MT-158/MT-159 account ownership proof",
+            "files": { "read": [], "modify": [], "create": [] },
+            "status": "pending",
+            "current_iteration": 0,
+            "max_iterations": 1,
+            "escalation": {
+                "current_level": 0,
+                "escalation_chain": [],
+                "escalations_count": 0,
+                "drop_backs_count": 0,
+            },
+        }],
+    })
+}
+
+/// `locus_record_iteration_v1` inputs for iteration 1 at escalation level 0.
+fn mt158_iteration_inputs(wp_id: &str, mt_id: &str, model_id: &str) -> Value {
+    let now = chrono::Utc::now().to_rfc3339();
+    json!({
+        "wp_id": wp_id,
+        "mt_id": mt_id,
+        "iteration": {
+            "iteration": 1,
+            "model_id": model_id,
+            "escalation_level": 0,
+            "started_at": now,
+            "completed_at": now,
+            "duration_ms": 5,
+            "tokens_prompt": 1,
+            "tokens_completion": 1,
+            "claimed_complete": false,
+            "outcome": "RETRY",
+            "output_artifact_ref": Value::Null,
+        },
+    })
+}
+
+/// `locus_add_dependency_v1` inputs.
+fn mt158_dependency_inputs(dependency_id: &str, from_wp_id: &str, to_wp_id: &str, kind: &str) -> Value {
+    json!({
+        "dependency_id": dependency_id,
+        "from_wp_id": from_wp_id,
+        "to_wp_id": to_wp_id,
+        "type": kind,
+    })
+}
+
+/// The `mt_iterations.iteration_id` locus_store derives for (mt_id, iteration 1, escalation 0).
+fn mt158_iteration_id(mt_id: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(format!("{mt_id}\u{0}1\u{0}0").as_bytes()))
+}
+
+/// The caller's job, read back through `GET /jobs/:id` as `client` (record-user read).
+async fn mt158_job(m: &Matrix, client: &reqwest::Client, job_id: &str) -> Value {
+    let (status, job) = status_and_json(
+        client
+            .get(m.url(&format!("/jobs/{job_id}")))
+            .send()
+            .await
+            .expect("read job"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "job {job_id} readable by its account: {job}");
+    job
+}
+
+/// Runs one Locus operation through `POST /jobs` as `client`; the job must complete. Returns the
+/// job re-read through `GET /jobs/:id`.
+async fn mt158_run_locus(
+    m: &Matrix,
+    client: &reqwest::Client,
+    workspace_id: &str,
+    protocol_id: &str,
+    inputs: Value,
+) -> Value {
+    let (status, run) = status_and_json(
+        client
+            .post(m.url("/jobs"))
+            .json(&mt158_locus_request(workspace_id, protocol_id, inputs))
+            .send()
+            .await
+            .expect(protocol_id),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{protocol_id} accepted: {run}");
+    let job_id = run["job_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{protocol_id}: workflow run names its job: {run}"))
+        .to_owned();
+    let job = mt158_job(m, client, &job_id).await;
+    assert_eq!(
+        job["state"], "completed",
+        "{protocol_id} completes under the account session: {job}"
+    );
+    job
+}
+
+/// Runs one Locus operation the store must refuse (it names a row the caller does not own). The
+/// request is authorized on the caller's own workspace, so the job row exists; it must end
+/// `failed` and report no workflow run. Returns that job, found through the caller's own
+/// record-user job list by `inputs[key] == value`.
+async fn mt158_run_refused_locus(
+    m: &Matrix,
+    client: &reqwest::Client,
+    workspace_id: &str,
+    protocol_id: &str,
+    inputs: Value,
+    key: &str,
+) -> Value {
+    let value = inputs[key].clone();
+    let (_, run) = status_and_json(
+        client
+            .post(m.url("/jobs"))
+            .json(&mt158_locus_request(workspace_id, protocol_id, inputs))
+            .send()
+            .await
+            .expect(protocol_id),
+    )
+    .await;
+    assert!(
+        run.get("job_id").is_none(),
+        "{protocol_id} on a row the caller does not own never completes: {run}"
+    );
+    let (status, list) = status_and_json(
+        client
+            .get(m.url("/jobs?job_kind=locus_operation"))
+            .send()
+            .await
+            .expect("list own Locus jobs"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let jobs = list
+        .as_array()
+        .expect("job list")
+        .iter()
+        .filter(|job| job["protocol_id"] == protocol_id && job["job_inputs"][key] == value)
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(jobs.len(), 1, "exactly one {protocol_id} job for {value}: {list}");
+    assert_eq!(jobs[0]["state"], "failed", "{protocol_id} refused: {}", jobs[0]);
+    jobs[0].clone()
+}
+
+/// Canonical root re-read (proof inspector, never the route under test) of the rows of `table`
+/// whose `field` equals `value`, projecting `fields`.
+async fn mt158_rows(
+    m: &Matrix,
+    table: &str,
+    field: &str,
+    value: &str,
+    fields: &[&str],
+) -> Vec<handshake_core::storage::surreal::ProjectedRow> {
+    use handshake_core::storage::surreal::{RowFilter, ScalarValue};
+    let inspector = m.store.storage.test_inspector();
+    let selector = inspector.table_selector(table).await.expect(table);
+    let projection = fields
+        .iter()
+        .map(|name| selector.field(name).expect("projected field"))
+        .collect::<Vec<_>>();
+    inspector
+        .project(
+            &selector,
+            &projection,
+            RowFilter::FieldEquals {
+                field: selector.field(field).expect("filter field"),
+                value: ScalarValue::from(value),
+            },
+        )
+        .await
+        .expect("project rows")
+}
+
+/// Total row count of `table` (root proof re-read).
+async fn mt158_table_rows(m: &Matrix, table: &str) -> u64 {
+    let inspector = m.store.storage.test_inspector();
+    let selector = inspector.table_selector(table).await.expect(table);
+    inspector
+        .row_count(&selector, handshake_core::storage::surreal::RowFilter::All)
+        .await
+        .expect("count rows")
+}
+
+/// The single row of `rows`, asserted to be owned by `account_id` and keyed by that account's
+/// owner scope (`[account:<id>, id]`).
+fn mt158_owned_row<'a>(
+    rows: &'a [handshake_core::storage::surreal::ProjectedRow],
+    account_id: &str,
+    what: &str,
+) -> &'a handshake_core::storage::surreal::ProjectedRow {
+    let owned = rows
+        .iter()
+        .filter(|row| row.values["owner_account_id"].to_string().contains(account_id))
+        .collect::<Vec<_>>();
+    assert_eq!(owned.len(), 1, "{what}: one row owned by {account_id}: {rows:?}");
+    let key = owned[0].record_id.key.to_string();
+    assert!(
+        key.contains("account:") && key.contains(account_id),
+        "{what}: the record key is the owner-scoped [account:<id>, id]: {key}"
+    );
+    owned[0]
+}
+
+/// The `work_packet_dependencies` anchors as (scope_key, version), root re-read.
+async fn mt158_dependency_anchors(m: &Matrix) -> Vec<(String, i64)> {
+    let mut anchors = mt158_rows(
+        m,
+        "storage_graph_anchors",
+        "graph_kind",
+        "work_packet_dependencies",
+        &["anchor_key", "scope_key", "version"],
+    )
+    .await
+    .into_iter()
+    .map(|row| {
+        let scope = row.values["scope_key"].as_str().expect("scope_key").to_owned();
+        assert_eq!(
+            row.values["anchor_key"].as_str(),
+            Some(format!("work_packet_dependencies|{scope}").as_str()),
+            "anchor key names its scope: {row:?}"
+        );
+        (scope, row.values["version"].as_i64().expect("version"))
+    })
+    .collect::<Vec<_>>();
+    anchors.sort();
+    anchors
+}
+
+/// MT-158 B1 / AC-158-3, AC-158-4 (02:2740, LM-RLS-001/002): microtasks, iterations and
+/// dependencies written through `POST /jobs` by account A are owned by A (owner_account_id and the
+/// owner-scoped key), and A's dependency graph is versioned by A's own
+/// `work_packet_dependencies|account:<A>` anchor. Account B cannot link to, register on, record
+/// iterations on or read A's rows (each refused write is followed by a canonical re-read showing no
+/// row was created or changed), and B's own graph gets its own anchor. A root (system) dependency
+/// keeps the single `global` anchor and touches neither account anchor.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt158_locus_dependencies_and_iterations_are_account_owned() {
+    let m = Matrix::start().await;
+    let ws = m.workspace_id.clone();
+    let other_ws = m.other.create_workspace(&m.state).await;
+    let owner = m.owner.client();
+    let other = m.other.client();
+    let (wp_a1, wp_a2, mt_a, dep_a) = (
+        "WP-MT158-OWN-A1",
+        "WP-MT158-OWN-A2",
+        "MT-MT158-OWN-A",
+        "DEP-MT158-OWN-A",
+    );
+
+    for wp in [wp_a1, wp_a2] {
+        mt158_run_locus(&m, &owner, &ws, "locus_create_wp_v1", mt158_wp_inputs(wp, wp)).await;
+    }
+    mt158_run_locus(
+        &m,
+        &owner,
+        &ws,
+        "locus_register_mts_v1",
+        mt158_register_inputs(wp_a1, mt_a, "owner microtask"),
+    )
+    .await;
+    mt158_run_locus(
+        &m,
+        &owner,
+        &ws,
+        "locus_record_iteration_v1",
+        mt158_iteration_inputs(wp_a1, mt_a, "owner-model"),
+    )
+    .await;
+    mt158_run_locus(
+        &m,
+        &owner,
+        &ws,
+        "locus_add_dependency_v1",
+        mt158_dependency_inputs(dep_a, wp_a1, wp_a2, "blocks"),
+    )
+    .await;
+
+    // Canonical re-read: every row is A's (owner field and owner-scoped key).
+    let account_a = m.owner.account_id.clone();
+    let account_b = m.other.account_id.clone();
+    let mts = mt158_rows(&m, "micro_tasks", "mt_id", mt_a, &["owner_account_id", "metadata"]).await;
+    assert_eq!(mts.len(), 1, "{mts:?}");
+    let mt_metadata = mt158_owned_row(&mts, &account_a, "microtask").values["metadata"].clone();
+    let iteration_id = mt158_iteration_id(mt_a);
+    let iterations = mt158_rows(
+        &m,
+        "mt_iterations",
+        "iteration_id",
+        &iteration_id,
+        &["owner_account_id", "mt_id", "model_id"],
+    )
+    .await;
+    assert_eq!(iterations.len(), 1, "{iterations:?}");
+    let iteration = mt158_owned_row(&iterations, &account_a, "iteration");
+    assert_eq!(iteration.values["model_id"], "owner-model");
+    assert!(
+        iteration.values["mt_id"].to_string().contains(&account_a),
+        "the iteration references A's own microtask: {iteration:?}"
+    );
+    let deps = mt158_rows(
+        &m,
+        "dependencies",
+        "dependency_id",
+        dep_a,
+        &["owner_account_id", "from_wp_id", "to_wp_id"],
+    )
+    .await;
+    assert_eq!(deps.len(), 1, "{deps:?}");
+    let dep = mt158_owned_row(&deps, &account_a, "dependency");
+    for end in ["from_wp_id", "to_wp_id"] {
+        assert!(
+            dep.values[end].to_string().contains(&account_a),
+            "the dependency {end} is A's own work packet: {dep:?}"
+        );
+    }
+    let anchors = mt158_dependency_anchors(&m).await;
+    assert_eq!(
+        anchors,
+        vec![(format!("account:{account_a}"), 1)],
+        "A's dependency graph is versioned by A's own anchor, never the global one"
+    );
+
+    // B's writes naming A's rows are refused; each is followed by a canonical re-read.
+    mt158_run_locus(&m, &other, &other_ws, "locus_create_wp_v1", mt158_wp_inputs("WP-MT158-OWN-B1", "b1")).await;
+    let dependencies_before = mt158_table_rows(&m, "dependencies").await;
+    let micro_tasks_before = mt158_table_rows(&m, "micro_tasks").await;
+    let iterations_before = mt158_table_rows(&m, "mt_iterations").await;
+
+    mt158_run_refused_locus(
+        &m,
+        &other,
+        &other_ws,
+        "locus_add_dependency_v1",
+        mt158_dependency_inputs("DEP-MT158-OWN-B-TO-A", "WP-MT158-OWN-B1", wp_a1, "blocks"),
+        "dependency_id",
+    )
+    .await;
+    assert_eq!(mt158_table_rows(&m, "dependencies").await, dependencies_before);
+    assert!(
+        mt158_rows(&m, "dependencies", "dependency_id", "DEP-MT158-OWN-B-TO-A", &["owner_account_id"])
+            .await
+            .is_empty(),
+        "no dependency links B's work packet to A's"
+    );
+    assert_eq!(
+        mt158_dependency_anchors(&m).await,
+        anchors,
+        "a refused cross-account link bumps no anchor"
+    );
+
+    mt158_run_refused_locus(
+        &m,
+        &other,
+        &other_ws,
+        "locus_register_mts_v1",
+        mt158_register_inputs(wp_a1, "MT-MT158-OWN-B-ON-A", "other on owner's packet"),
+        "wp_id",
+    )
+    .await;
+    assert_eq!(mt158_table_rows(&m, "micro_tasks").await, micro_tasks_before);
+    assert!(
+        mt158_rows(&m, "micro_tasks", "mt_id", "MT-MT158-OWN-B-ON-A", &["owner_account_id"])
+            .await
+            .is_empty(),
+        "B registers no microtask on A's work packet"
+    );
+
+    mt158_run_refused_locus(
+        &m,
+        &other,
+        &other_ws,
+        "locus_record_iteration_v1",
+        mt158_iteration_inputs(wp_a1, mt_a, "other-model"),
+        "mt_id",
+    )
+    .await;
+    assert_eq!(mt158_table_rows(&m, "mt_iterations").await, iterations_before);
+    let iterations_after = mt158_rows(
+        &m,
+        "mt_iterations",
+        "iteration_id",
+        &iteration_id,
+        &["owner_account_id", "mt_id", "model_id"],
+    )
+    .await;
+    assert_eq!(iterations_after, iterations, "A's iteration is unchanged");
+    let mts_after =
+        mt158_rows(&m, "micro_tasks", "mt_id", mt_a, &["owner_account_id", "metadata"]).await;
+    assert_eq!(
+        mt158_owned_row(&mts_after, &account_a, "microtask").values["metadata"],
+        mt_metadata,
+        "A's microtask is unchanged"
+    );
+
+    // B cannot read A's microtask (404 identical to a missing id), nor write on A's workspace.
+    let (status, missing) = status_and_json(
+        other
+            .get(m.url(&format!("/workspaces/{other_ws}/locus/microtasks/MT-MT158-OWN-MISSING")))
+            .send()
+            .await
+            .expect("other reads a missing microtask"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
+    let (status, foreign) = status_and_json(
+        other
+            .get(m.url(&format!("/workspaces/{other_ws}/locus/microtasks/{mt_a}")))
+            .send()
+            .await
+            .expect("other reads A's microtask"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{foreign}");
+    assert_eq!(foreign, missing, "A's microtask is indistinguishable from a missing id");
+    let jobs_before = mt158_ai_job_rows(&m).await;
+    let (status, body) = status_and_json(
+        other
+            .post(m.url("/jobs"))
+            .json(&mt158_locus_request(
+                &ws,
+                "locus_add_dependency_v1",
+                mt158_dependency_inputs("DEP-MT158-OWN-B-ON-A-WS", wp_a2, wp_a1, "related"),
+            ))
+            .send()
+            .await
+            .expect("other's dependency job on A's workspace"),
+    )
+    .await;
+    assert_constant_denial(status, &body, "other's dependency job on A's workspace");
+    assert_eq!(mt158_ai_job_rows(&m).await, jobs_before, "no ai_jobs row");
+    assert_eq!(mt158_table_rows(&m, "dependencies").await, dependencies_before);
+
+    // B's own dependency uses B's own anchor; A's anchor is untouched.
+    mt158_run_locus(&m, &other, &other_ws, "locus_create_wp_v1", mt158_wp_inputs("WP-MT158-OWN-B2", "b2")).await;
+    mt158_run_locus(
+        &m,
+        &other,
+        &other_ws,
+        "locus_add_dependency_v1",
+        mt158_dependency_inputs("DEP-MT158-OWN-B", "WP-MT158-OWN-B1", "WP-MT158-OWN-B2", "blocks"),
+    )
+    .await;
+    let deps_b = mt158_rows(&m, "dependencies", "dependency_id", "DEP-MT158-OWN-B", &["owner_account_id"]).await;
+    mt158_owned_row(&deps_b, &account_b, "B's dependency");
+    let mut expected = vec![
+        (format!("account:{account_a}"), 1),
+        (format!("account:{account_b}"), 1),
+    ];
+    expected.sort();
+    assert_eq!(mt158_dependency_anchors(&m).await, expected, "one anchor per account");
+
+    // A root (system) dependency keeps the single global anchor and no account owner.
+    use handshake_core::workflows::locus::types::LocusOperation;
+    for wp in ["WP-MT158-ROOT-1", "WP-MT158-ROOT-2"] {
+        m.state
+            .storage
+            .execute_locus_operation(LocusOperation::CreateWp(
+                serde_json::from_value(mt158_wp_inputs(wp, wp)).expect("root create params"),
+            ))
+            .await
+            .expect("root creates a work packet");
+    }
+    m.state
+        .storage
+        .execute_locus_operation(LocusOperation::AddDependency(
+            serde_json::from_value(mt158_dependency_inputs(
+                "DEP-MT158-ROOT",
+                "WP-MT158-ROOT-1",
+                "WP-MT158-ROOT-2",
+                "blocks",
+            ))
+            .expect("root dependency params"),
+        ))
+        .await
+        .expect("root adds a dependency");
+    let root_deps =
+        mt158_rows(&m, "dependencies", "dependency_id", "DEP-MT158-ROOT", &["owner_account_id"]).await;
+    assert_eq!(root_deps.len(), 1, "{root_deps:?}");
+    assert!(
+        !root_deps[0].values["owner_account_id"].to_string().contains(&account_a)
+            && !root_deps[0].values["owner_account_id"].to_string().contains(&account_b),
+        "a root dependency has no account owner: {root_deps:?}"
+    );
+    expected.push(("global".to_owned(), 1));
+    expected.sort();
+    assert_eq!(
+        mt158_dependency_anchors(&m).await,
+        expected,
+        "root keeps the global anchor; the account anchors are untouched"
+    );
+}
+
+/// MT-158 B2 / AC-158-2 (02:2773, LM-RLS-001): `POST /jobs/:id/resume` of a Locus job re-authorizes
+/// the job's workspace (Update + fs.write) and re-runs it as the owner's record user. A read-only
+/// (fs.read) principal of the same account and another account are refused with the constant 403
+/// and change nothing (canonical re-read of the job and the Locus table); a viewer cannot create a
+/// Locus job either. The owner's resume completes the job and writes the row as the owner.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt158_locus_job_resume_runs_under_the_owner_session() {
+    use handshake_core::storage::{JobState, JobStatusUpdate};
+    let m = Matrix::start().await;
+    let ws = m.workspace_id.clone();
+    let owner = m.owner.client();
+    let other = m.other.client();
+    let viewer = m
+        .viewer()
+        .await
+        .expect("the harness expresses a same-account fs.read viewer")
+        .client();
+    let (wp, mt) = ("WP-MT158-RESUME", "MT-MT158-RESUME");
+
+    // The register job runs before its work packet exists and fails; the work packet is then
+    // created, and the failed job is put into Stalled (root test setup, not proof) so it is
+    // resumable.
+    let failed = mt158_run_refused_locus(
+        &m,
+        &owner,
+        &ws,
+        "locus_register_mts_v1",
+        mt158_register_inputs(wp, mt, "resumed microtask"),
+        "wp_id",
+    )
+    .await;
+    let job_id = failed["job_id"].as_str().expect("job id").to_owned();
+    mt158_run_locus(&m, &owner, &ws, "locus_create_wp_v1", mt158_wp_inputs(wp, wp)).await;
+    m.state
+        .storage
+        .update_ai_job_status(JobStatusUpdate {
+            job_id: uuid::Uuid::parse_str(&job_id).expect("job uuid"),
+            state: JobState::Stalled,
+            error_message: None,
+            status_reason: "mt158 fixture: stalled for resume".to_owned(),
+            metrics: None,
+            workflow_run_id: None,
+            trace_id: None,
+            job_outputs: None,
+        })
+        .await
+        .expect("fixture: stall the job");
+    let stalled = serde_json::to_value(m.state.storage.get_ai_job(&job_id).await.expect("job"))
+        .expect("job json");
+    assert_eq!(stalled["state"], "stalled");
+
+    for (what, client) in [("viewer resume", &viewer), ("other account resume", &other)] {
+        let (status, body) = status_and_json(
+            client
+                .post(m.url(&format!("/jobs/{job_id}/resume")))
+                .send()
+                .await
+                .expect(what),
+        )
+        .await;
+        assert_constant_denial(status, &body, what);
+        let reread = serde_json::to_value(m.state.storage.get_ai_job(&job_id).await.expect("job"))
+            .expect("job json");
+        assert_eq!(reread, stalled, "{what}: the job is unchanged");
+        assert!(
+            mt158_rows(&m, "micro_tasks", "mt_id", mt, &["owner_account_id"]).await.is_empty(),
+            "{what}: no microtask was written"
+        );
+    }
+    let jobs_before = mt158_ai_job_rows(&m).await;
+    let (status, body) = status_and_json(
+        viewer
+            .post(m.url("/jobs"))
+            .json(&mt158_create_wp_request(Some(&ws), "WP-MT158-VIEWER"))
+            .send()
+            .await
+            .expect("viewer Locus job"),
+    )
+    .await;
+    assert_constant_denial(status, &body, "viewer Locus job");
+    assert_eq!(mt158_ai_job_rows(&m).await, jobs_before, "a viewer creates no ai_jobs row");
+
+    let (status, run) = status_and_json(
+        owner
+            .post(m.url(&format!("/jobs/{job_id}/resume")))
+            .send()
+            .await
+            .expect("owner resume"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "owner resume: {run}");
+    assert_eq!(run["job_id"], json!(job_id), "{run}");
+    let job = mt158_job(&m, &owner, &job_id).await;
+    assert_eq!(job["state"], "completed", "the resumed job completes: {job}");
+    let rows = mt158_rows(&m, "micro_tasks", "mt_id", mt, &["owner_account_id"]).await;
+    mt158_owned_row(&rows, &m.owner.account_id, "resumed microtask");
+    let (status, body) = status_and_json(
+        owner
+            .get(m.url(&format!("/workspaces/{ws}/locus/microtasks/{mt}")))
+            .send()
+            .await
+            .expect("owner reads the resumed microtask"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["title"], "resumed microtask", "{body}");
+}
+
+/// MT-158 B2 / AC-158-2 (02:2773, workflows.rs run_child_locus_operation): a micro-task execution
+/// job on account A's workspace, resumed by A through `POST /jobs/:id/resume`, runs as A's record
+/// user and dispatches its child Locus jobs (register, start, iteration, ...) under A's session.
+/// Every child carries exactly the parent's workspace ref; the
+/// `locus_register_mts_v1` child completes and writes the microtask as A (canonical re-read).
+/// Account B lists none of the children.
+///
+/// A micro_task_execution job cannot be created through `POST /jobs` (its contract requires the
+/// micro_task_executor_v1 profile, `storage::validate_job_contract`), so the parent row is test
+/// setup written by root on A's workspace and left Stalled; the proof is A's resume and the
+/// children it dispatches. (The Spec Router path, the other child-job producer, needs artifact
+/// publication, which fails under the route harness session; see the r05 report.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt158_child_locus_job_inherits_the_parent_workspace() {
+    use handshake_core::storage::{
+        AccessMode, EntityRef, JobKind, JobMetrics, JobState, JobStatusUpdate, NewAiJob, SafetyMode,
+    };
+    let m = Matrix::start().await;
+    let ws = m.workspace_id.clone();
+    let owner = m.owner.client();
+    let other = m.other.client();
+    let wp = "WP-MT158-CHILD";
+    mt158_run_locus(&m, &owner, &ws, "locus_create_wp_v1", mt158_wp_inputs(wp, wp)).await;
+
+    let parent = m
+        .state
+        .storage
+        .create_ai_job(NewAiJob {
+            trace_id: uuid::Uuid::now_v7(),
+            job_kind: JobKind::MicroTaskExecution,
+            protocol_id: "micro_task_executor_v1".to_owned(),
+            profile_id: "micro_task_executor_v1".to_owned(),
+            capability_profile_id: "Coder".to_owned(),
+            access_mode: AccessMode::AnalysisOnly,
+            safety_mode: SafetyMode::Normal,
+            entity_refs: vec![EntityRef {
+                entity_id: ws.clone(),
+                entity_kind: "workspace".to_owned(),
+            }],
+            planned_operations: Vec::new(),
+            status_reason: "queued".to_owned(),
+            metrics: JobMetrics::zero(),
+            job_inputs: Some(json!({
+                "wp_id": wp,
+                "wp_scope": {
+                    "in_scope_paths": ["src/backend/handshake_core/src/workflows.rs"],
+                    "out_of_scope": [],
+                    "done_means": ["MT-158 child-job proof"],
+                    "test_plan": ["exit 0"],
+                    "description": "MT-158 child Locus job proof",
+                },
+                "execution_policy": {
+                    "max_iterations_per_mt": 1,
+                    "max_total_iterations": 1,
+                    "max_duration_ms": 600000,
+                    "escalation_chain": [{
+                        "level": 0, "model_id": "mt158-local", "lora_id": null,
+                        "lora_selector": null, "is_cloud": false, "is_hard_gate": false,
+                    }],
+                    "cloud_escalation_allowed": false,
+                },
+            })),
+        })
+        .await
+        .expect("fixture: micro-task execution job on A's workspace");
+    let parent_id = parent.job_id.to_string();
+    m.state
+        .storage
+        .update_ai_job_status(JobStatusUpdate {
+            job_id: parent.job_id,
+            state: JobState::Stalled,
+            error_message: None,
+            status_reason: "mt158 fixture: stalled before its first run".to_owned(),
+            metrics: None,
+            workflow_run_id: None,
+            trace_id: None,
+            job_outputs: None,
+        })
+        .await
+        .expect("fixture: stall the parent");
+
+    let jobs_before_resume = mt158_ai_job_rows(&m).await;
+    // The parent's own outcome (Noop model) is not under test; only the children it dispatches.
+    let resume = owner
+        .post(m.url(&format!("/jobs/{parent_id}/resume")))
+        .timeout(std::time::Duration::from_secs(900))
+        .send()
+        .await;
+    if let Ok(response) = resume {
+        let (status, body) = status_and_json(response).await;
+        assert_ne!(status, StatusCode::FORBIDDEN, "the owner may resume its job: {body}");
+    }
+
+    let (status, list) = status_and_json(
+        owner
+            .get(m.url("/jobs?job_kind=locus_operation"))
+            .send()
+            .await
+            .expect("owner lists its Locus jobs"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let children = list
+        .as_array()
+        .expect("job list")
+        .iter()
+        // Every Locus job on this work packet except the owner's own create is a child of the
+        // resumed parent (each child run gets its own trace id, workflows.rs start_workflow_for_job).
+        .filter(|job| job["job_inputs"]["wp_id"] == wp && job["protocol_id"] != "locus_create_wp_v1")
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(
+        mt158_ai_job_rows(&m).await,
+        jobs_before_resume + children.len() as u64,
+        "the children are the only jobs the resume created"
+    );
+    for protocol in ["locus_register_mts_v1", "locus_start_mt_v1", "locus_record_iteration_v1"] {
+        assert!(
+            children.iter().any(|job| job["protocol_id"] == protocol),
+            "the resumed parent dispatched its {protocol} child under A's session: {list}"
+        );
+    }
+    for child in &children {
+        assert_eq!(
+            child["entity_refs"],
+            json!([{ "entity_id": ws, "entity_kind": "workspace" }]),
+            "every child inherits exactly the parent's workspace ref: {child}"
+        );
+        let child_id = child["job_id"].as_str().expect("child id");
+        let canonical =
+            serde_json::to_value(m.state.storage.get_ai_job(child_id).await.expect("child row"))
+                .expect("child json");
+        assert_eq!(canonical["entity_refs"], child["entity_refs"], "canonical child row");
+    }
+    let register = children
+        .iter()
+        .find(|job| job["protocol_id"] == "locus_register_mts_v1")
+        .expect("register child");
+    assert_eq!(register["state"], "completed", "{register}");
+    let mt_id = register["job_inputs"]["micro_tasks"][0]["mt_id"]
+        .as_str()
+        .expect("registered mt_id")
+        .to_owned();
+    let rows = mt158_rows(&m, "micro_tasks", "mt_id", &mt_id, &["owner_account_id"]).await;
+    mt158_owned_row(&rows, &m.owner.account_id, "child-registered microtask");
+
+    let (status, other_list) =
+        status_and_json(other.get(m.url("/jobs")).send().await.expect("other lists")).await;
+    assert_eq!(status, StatusCode::OK, "{other_list}");
+    for child in &children {
+        let child_id = child["job_id"].as_str().expect("child id");
+        assert!(
+            !other_list.to_string().contains(child_id),
+            "another account never lists A's child job: {other_list}"
+        );
+    }
+    assert!(!other_list.to_string().contains(&parent_id), "{other_list}");
+}
+
 // ---------------------------------------------------------------------------------------------
 // MT-159: every /jobs route and job kind runs under the account session; Locus ids are per account
 // ---------------------------------------------------------------------------------------------
@@ -2855,5 +3640,517 @@ async fn mt159_locus_ids_do_not_reveal_existence_across_accounts() {
     assert_eq!(
         other_row["title"], "other's packet",
         "the second account's create succeeded with its own row: {other_row}"
+    );
+}
+
+/// MT-159 B1 / AC-159-1 (02:2758/:2759): every non-Locus denial at `POST /jobs` happens before any
+/// table access and leaves the ai_jobs row count unchanged (canonical root count before and after
+/// each request): anonymous, workspace-less and other-account requests, a document of another
+/// account named on the caller's own workspace, the same document on the other account's
+/// workspace, and an unknown document. The foreign document answers exactly like the unknown one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt159_job_creation_denials_create_no_ai_jobs_row() {
+    use handshake_core::storage::{NewDocument, WriteContext};
+    let m = Matrix::start().await;
+    let ws = m.workspace_id.clone();
+    let other_ws = m.other.create_workspace(&m.state).await;
+    let owner = m.owner.client();
+    let other = m.other.client();
+    // Test setup (root, not proof): one legacy document in the other account's workspace.
+    let foreign_doc = m
+        .state
+        .storage
+        .create_document(
+            &WriteContext::human(None),
+            NewDocument {
+                workspace_id: other_ws.clone(),
+                title: "MT-159 other account's document".to_owned(),
+            },
+        )
+        .await
+        .expect("fixture: other account's document")
+        .id;
+    let unknown_doc = uuid::Uuid::now_v7().to_string();
+    let request = |job_kind: &str, workspace: Option<&str>, doc: Option<&str>| {
+        let mut body = json!({ "job_kind": job_kind, "protocol_id": "protocol-default" });
+        if let Some(workspace) = workspace {
+            body["workspace_id"] = json!(workspace);
+        }
+        if let Some(doc) = doc {
+            body["doc_id"] = json!(doc);
+        }
+        body
+    };
+    let cases = [
+        (
+            "anonymous terminal job",
+            anonymous(),
+            request("terminal_exec", Some(ws.as_str()), None),
+        ),
+        (
+            "owner terminal job without a workspace",
+            owner.clone(),
+            request("terminal_exec", None, None),
+        ),
+        (
+            "other account's terminal job on the owner's workspace",
+            other.clone(),
+            request("terminal_exec", Some(ws.as_str()), None),
+        ),
+        (
+            "owner job naming another account's document on its own workspace",
+            owner.clone(),
+            request("doc_summarize", Some(ws.as_str()), Some(foreign_doc.as_str())),
+        ),
+        (
+            "owner job on another account's workspace and document",
+            owner.clone(),
+            request("doc_summarize", Some(other_ws.as_str()), Some(foreign_doc.as_str())),
+        ),
+        (
+            "owner job naming an unknown document",
+            owner.clone(),
+            request("doc_summarize", Some(ws.as_str()), Some(unknown_doc.as_str())),
+        ),
+    ];
+    let mut bodies = Vec::new();
+    for (what, client, body) in cases {
+        let before = mt158_ai_job_rows(&m).await;
+        let (status, denial) = status_and_json(
+            client
+                .post(m.url("/jobs"))
+                .json(&body)
+                .send()
+                .await
+                .expect(what),
+        )
+        .await;
+        assert_constant_denial(status, &denial, what);
+        assert_eq!(
+            mt158_ai_job_rows(&m).await,
+            before,
+            "{what}: a denied job request creates no ai_jobs row"
+        );
+        bodies.push(denial);
+    }
+    assert_eq!(
+        bodies[3], bodies[5],
+        "another account's document is indistinguishable from an unknown one"
+    );
+}
+
+/// MT-159 B2 / AC-159-4, AC-159-5 (02:2752/:2759, LM-RLS-001): two accounts use the same wp_id,
+/// mt_id, dependency_id and (derived) iteration_id through `POST /jobs`. Every create succeeds and
+/// yields two independent rows, one per owner (canonical re-read); each account reads only its own
+/// microtask, and an id only the other account uses answers exactly like a missing id: a read gets
+/// the same 404, and removing the other account's dependency fails exactly like removing a missing
+/// one while that row stays in place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt159_locus_mt_dependency_and_iteration_ids_are_per_account() {
+    let m = Matrix::start().await;
+    let ws = m.workspace_id.clone();
+    let other_ws = m.other.create_workspace(&m.state).await;
+    let owner = m.owner.client();
+    let other = m.other.client();
+    let (wp, wp2, mt, dep) = (
+        "WP-MT159-IDS",
+        "WP-MT159-IDS-2",
+        "MT-MT159-IDS",
+        "DEP-MT159-IDS",
+    );
+    for (who, client, workspace) in [("owner", &owner, &ws), ("other", &other, &other_ws)] {
+        for id in [wp, wp2] {
+            mt158_run_locus(&m, client, workspace, "locus_create_wp_v1", mt158_wp_inputs(id, who)).await;
+        }
+        mt158_run_locus(
+            &m,
+            client,
+            workspace,
+            "locus_register_mts_v1",
+            mt158_register_inputs(wp, mt, &format!("{who}'s microtask")),
+        )
+        .await;
+        mt158_run_locus(
+            &m,
+            client,
+            workspace,
+            "locus_record_iteration_v1",
+            mt158_iteration_inputs(wp, mt, &format!("{who}-model")),
+        )
+        .await;
+        mt158_run_locus(
+            &m,
+            client,
+            workspace,
+            "locus_add_dependency_v1",
+            mt158_dependency_inputs(dep, wp, wp2, "blocks"),
+        )
+        .await;
+    }
+
+    let (account_a, account_b) = (m.owner.account_id.clone(), m.other.account_id.clone());
+    let mts = mt158_rows(&m, "micro_tasks", "mt_id", mt, &["owner_account_id", "name"]).await;
+    assert_eq!(mts.len(), 2, "one microtask per account: {mts:?}");
+    assert_eq!(mt158_owned_row(&mts, &account_a, "owner mt").values["name"], "owner's microtask");
+    assert_eq!(mt158_owned_row(&mts, &account_b, "other mt").values["name"], "other's microtask");
+    let iterations = mt158_rows(
+        &m,
+        "mt_iterations",
+        "iteration_id",
+        &mt158_iteration_id(mt),
+        &["owner_account_id", "model_id", "mt_id"],
+    )
+    .await;
+    assert_eq!(iterations.len(), 2, "one iteration per account: {iterations:?}");
+    for (account, model) in [(&account_a, "owner-model"), (&account_b, "other-model")] {
+        let row = mt158_owned_row(&iterations, account, "iteration");
+        assert_eq!(row.values["model_id"], model, "{row:?}");
+        assert!(row.values["mt_id"].to_string().contains(account.as_str()), "{row:?}");
+    }
+    let deps = mt158_rows(
+        &m,
+        "dependencies",
+        "dependency_id",
+        dep,
+        &["owner_account_id", "from_wp_id", "to_wp_id"],
+    )
+    .await;
+    assert_eq!(deps.len(), 2, "one dependency per account: {deps:?}");
+    for account in [&account_a, &account_b] {
+        let row = mt158_owned_row(&deps, account, "dependency");
+        for end in ["from_wp_id", "to_wp_id"] {
+            assert!(row.values[end].to_string().contains(account.as_str()), "{row:?}");
+        }
+    }
+
+    // Each account reads only its own microtask through its own workspace.
+    for (client, workspace, name) in [
+        (&owner, &ws, "owner's microtask"),
+        (&other, &other_ws, "other's microtask"),
+    ] {
+        let (status, body) = status_and_json(
+            client
+                .get(m.url(&format!("/workspaces/{workspace}/locus/microtasks/{mt}")))
+                .send()
+                .await
+                .expect("read own microtask"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["title"], name, "{body}");
+    }
+
+    // Ids only the owner uses are invisible to the other account.
+    mt158_run_locus(
+        &m,
+        &owner,
+        &ws,
+        "locus_register_mts_v1",
+        mt158_register_inputs(wp, "MT-MT159-ONLY-OWNER", "owner only"),
+    )
+    .await;
+    mt158_run_locus(
+        &m,
+        &owner,
+        &ws,
+        "locus_add_dependency_v1",
+        mt158_dependency_inputs("DEP-MT159-ONLY-OWNER", wp, wp2, "related"),
+    )
+    .await;
+    let read = |id: &'static str| {
+        let request = other.get(m.url(&format!("/workspaces/{other_ws}/locus/microtasks/{id}")));
+        async move { status_and_json(request.send().await.expect("other reads")).await }
+    };
+    let (status, foreign) = read("MT-MT159-ONLY-OWNER").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{foreign}");
+    let (status, missing) = read("MT-MT159-MISSING").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
+    assert_eq!(foreign, missing, "the owner's microtask id is indistinguishable from a missing id");
+
+    let foreign_remove = mt158_run_refused_locus(
+        &m,
+        &other,
+        &other_ws,
+        "locus_remove_dependency_v1",
+        json!({ "dependency_id": "DEP-MT159-ONLY-OWNER" }),
+        "dependency_id",
+    )
+    .await;
+    let missing_remove = mt158_run_refused_locus(
+        &m,
+        &other,
+        &other_ws,
+        "locus_remove_dependency_v1",
+        json!({ "dependency_id": "DEP-MT159-MISSING" }),
+        "dependency_id",
+    )
+    .await;
+    assert_eq!(
+        foreign_remove["error_message"], missing_remove["error_message"],
+        "removing the owner's dependency fails exactly like removing a missing one"
+    );
+    let kept = mt158_rows(
+        &m,
+        "dependencies",
+        "dependency_id",
+        "DEP-MT159-ONLY-OWNER",
+        &["owner_account_id"],
+    )
+    .await;
+    assert_eq!(kept.len(), 1, "the owner's dependency stays in place: {kept:?}");
+    mt158_owned_row(&kept, &account_a, "kept dependency");
+}
+
+/// The micro-task executor artifact directory the consent route reads and writes
+/// (workflows.rs `micro_task_job_dir_rel` under the compile-time repo root).
+fn mt159_job_dir(job_id: &str) -> std::path::PathBuf {
+    handshake_core::capability_registry_workflow::repo_root_from_manifest_dir()
+        .expect("repo root")
+        .join("data")
+        .join("micro_task_executor")
+        .join(job_id)
+}
+
+/// Test setup (root writes and a fixture file, never proof): the owner creates a Locus job through
+/// `POST /jobs`; the job is then put into the state the consent route serves, AwaitingUser with one
+/// pending cloud escalation in its progress artifact, the shape the micro-task executor leaves at
+/// `paused_cloud_consent` (workflows.rs). Returns (job id, request id, job directory).
+async fn mt159_job_awaiting_consent(m: &Matrix, wp_id: &str) -> (String, String, std::path::PathBuf) {
+    use handshake_core::storage::{JobState, JobStatusUpdate};
+    let job = mt158_run_locus(
+        m,
+        &m.owner.client(),
+        &m.workspace_id,
+        "locus_create_wp_v1",
+        mt158_wp_inputs(wp_id, wp_id),
+    )
+    .await;
+    let job_id = job["job_id"].as_str().expect("job id").to_owned();
+    m.state
+        .storage
+        .update_ai_job_status(JobStatusUpdate {
+            job_id: uuid::Uuid::parse_str(&job_id).expect("job uuid"),
+            state: JobState::AwaitingUser,
+            error_message: None,
+            status_reason: "paused_cloud_consent".to_owned(),
+            metrics: None,
+            workflow_run_id: None,
+            trace_id: None,
+            job_outputs: None,
+        })
+        .await
+        .expect("fixture: job awaits consent");
+    let request_id = uuid::Uuid::now_v7().to_string();
+    let dir = mt159_job_dir(&job_id);
+    std::fs::create_dir_all(dir.join("cloud_escalation").join(&request_id))
+        .expect("fixture: cloud escalation dir");
+    let now = chrono::Utc::now().to_rfc3339();
+    let progress = json!({
+        "schema_version": "1.0",
+        "wp_id": wp_id,
+        "job_id": job_id,
+        "created_at": now,
+        "updated_at": now,
+        "status": "paused",
+        "policy": {
+            "max_iterations_per_mt": 1,
+            "max_total_iterations": 2,
+            "max_duration_ms": 3600000,
+            "automation_level": "AUTONOMOUS",
+            "escalation_chain": [
+                { "level": 0, "model_id": "local-model", "lora_id": null, "lora_selector": null, "is_cloud": false, "is_hard_gate": false },
+                { "level": 1, "model_id": "cloud-model", "lora_id": null, "lora_selector": null, "is_cloud": true, "is_hard_gate": false }
+            ],
+            "cloud_escalation_allowed": true,
+            "context_pack_policy": { "regen_allowed": false, "regen_required": false, "human_consent_obtained": false },
+            "drop_back_strategy": "smart",
+            "lora_selection": "auto_by_task_tags",
+            "pause_points": [],
+            "enable_distillation": false,
+            "extensions": []
+        },
+        "learning_context": {
+            "skill_bank_snapshot_at_start": now,
+            "loras_available": [],
+            "pending_distillation_jobs": 0
+        },
+        "current_state": {
+            "active_mt": "MT-001",
+            "active_model_level": 1,
+            "total_iterations": 1,
+            "total_escalations": 1,
+            "total_model_swaps": 0,
+            "total_drop_backs": 0,
+            "pending_gov_gate": null,
+            "pending_cloud_escalation": {
+                "schema_version": "hsk.pending_cloud_escalation@0.1",
+                "request_id": request_id,
+                "mt_id": "MT-001",
+                "requested_model_id": "cloud-model",
+                "reason": "local attempts exhausted",
+                "local_attempts": 1,
+                "last_error_summary": "none",
+                "projection_plan": {
+                    "schema_version": "hsk.projection_plan@0.4",
+                    "projection_plan_id": uuid::Uuid::now_v7().to_string(),
+                    "include_artifact_refs": [],
+                    "redactions_applied": ["none"],
+                    "max_bytes": 0,
+                    "payload_sha256": "0".repeat(64),
+                    "created_at": now,
+                    "job_id": job_id
+                },
+                "consent_receipt": null,
+                "cloud_escalation_request": null
+            }
+        },
+        "micro_tasks": [],
+        "aggregate_stats": {
+            "total_mts": 0, "completed_mts": 0, "failed_mts": 0, "skipped_mts": 0,
+            "total_iterations": 1, "total_tokens_prompt": 0, "total_tokens_completion": 0,
+            "total_duration_ms": 0, "escalation_count": 1, "drop_back_count": 0,
+            "distillation_candidates_generated": 0
+        }
+    });
+    std::fs::write(
+        dir.join("progress_artifact.json"),
+        serde_json::to_vec_pretty(&progress).expect("progress json"),
+    )
+    .expect("fixture: progress artifact");
+    (job_id, request_id, dir)
+}
+
+/// The canonical consent receipt the route writes, if any.
+fn mt159_consent_receipt(dir: &std::path::Path, request_id: &str) -> Option<Value> {
+    let path = dir
+        .join("cloud_escalation")
+        .join(request_id)
+        .join("consent_receipt.json");
+    std::fs::read(path)
+        .ok()
+        .map(|bytes| serde_json::from_slice(&bytes).expect("consent receipt json"))
+}
+
+/// Canonical re-read of the job row (root) and its progress artifact bytes.
+async fn mt159_job_snapshot(m: &Matrix, job_id: &str, dir: &std::path::Path) -> (Value, Vec<u8>) {
+    (
+        serde_json::to_value(m.state.storage.get_ai_job(job_id).await.expect("job"))
+            .expect("job json"),
+        std::fs::read(dir.join("progress_artifact.json")).expect("progress artifact"),
+    )
+}
+
+/// MT-159 B3 / AC-159-3 (02:2773, LM-RLS-001): resume and cloud-escalation consent re-authorize the
+/// job's workspace (Update + fs.write). A same-account read-only (fs.read) principal and another
+/// account get the constant 403 on both routes, and each denial is followed by a canonical re-read:
+/// the job row, the progress artifact and the absent receipt are unchanged. The owner's consent is
+/// then recorded under its record-user scope (receipt and progress artifact re-read; the job stays
+/// AwaitingUser). The owner's own resume is proven by mt158_locus_job_resume_runs_under_the_owner_session.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt159_resume_and_consent_denials_leave_the_job_unchanged() {
+    let m = Matrix::start().await;
+    let owner = m.owner.client();
+    let other = m.other.client();
+    let viewer = m
+        .viewer()
+        .await
+        .expect("the harness expresses a same-account fs.read viewer")
+        .client();
+    let (job_id, request_id, dir) = mt159_job_awaiting_consent(&m, "WP-MT159-CONSENT").await;
+    let before = mt159_job_snapshot(&m, &job_id, &dir).await;
+    assert_eq!(before.0["state"], "awaiting_user");
+    let consent = json!({ "request_id": request_id, "approved": true, "user_id": m.owner.principal_id });
+
+    for (what, client) in [
+        ("viewer", &viewer),
+        ("other account", &other),
+    ] {
+        for (route, path) in [
+            ("resume", format!("/jobs/{job_id}/resume")),
+            ("consent", format!("/jobs/{job_id}/cloud_escalation/consent")),
+        ] {
+            let (status, body) = status_and_json(
+                client
+                    .post(m.url(&path))
+                    .json(&consent)
+                    .send()
+                    .await
+                    .expect(route),
+            )
+            .await;
+            assert_constant_denial(status, &body, &format!("{what} {route}"));
+            assert_eq!(
+                mt159_job_snapshot(&m, &job_id, &dir).await,
+                before,
+                "{what} {route}: job and progress unchanged"
+            );
+            assert!(
+                mt159_consent_receipt(&dir, &request_id).is_none(),
+                "{what} {route}: no consent receipt"
+            );
+        }
+    }
+
+    let (status, body) = status_and_json(
+        owner
+            .post(m.url(&format!("/jobs/{job_id}/cloud_escalation/consent")))
+            .json(&consent)
+            .send()
+            .await
+            .expect("owner consent"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "owner consent: {body}");
+    assert_eq!(body["status"], "recorded", "{body}");
+    let receipt = mt159_consent_receipt(&dir, &request_id).expect("the owner's consent receipt");
+    assert_eq!(receipt["approved"], true, "{receipt}");
+    assert_eq!(receipt["user_id"], json!(m.owner.principal_id), "{receipt}");
+    let progress: Value = serde_json::from_slice(
+        &std::fs::read(dir.join("progress_artifact.json")).expect("progress artifact"),
+    )
+    .expect("progress json");
+    assert_eq!(
+        progress["current_state"]["pending_cloud_escalation"]["consent_receipt"]["consent_receipt_id"],
+        receipt["consent_receipt_id"],
+        "the progress artifact records the same receipt: {progress}"
+    );
+    let job = mt158_job(&m, &owner, &job_id).await;
+    assert_eq!(job["state"], "awaiting_user", "consent leaves the job awaiting resume: {job}");
+}
+
+/// MT-159 SECURITY (non-blocking finding of validation_v4_20261216; Master Spec
+/// 02-system-architecture.md:2774 "Client-supplied account ... identifiers are selectors only and
+/// MUST NOT be trusted as authorization"): the owner consents with a request body whose `user_id`
+/// names another account's principal. The recorded consent receipt names the authenticated
+/// session's principal, never the body value.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt159_consent_receipt_binds_the_session_principal_not_the_body_user_id() {
+    let m = Matrix::start().await;
+    let (job_id, request_id, dir) = mt159_job_awaiting_consent(&m, "WP-MT159-CONSENT-USER").await;
+    let (status, body) = status_and_json(
+        m.owner
+            .client()
+            .post(m.url(&format!("/jobs/{job_id}/cloud_escalation/consent")))
+            .json(&json!({
+                "request_id": request_id,
+                "approved": true,
+                "user_id": m.other.principal_id,
+            }))
+            .send()
+            .await
+            .expect("owner consent naming another account's principal"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let receipt = mt159_consent_receipt(&dir, &request_id).expect("consent receipt");
+    assert_ne!(
+        receipt["user_id"],
+        json!(m.other.principal_id),
+        "the receipt never names the principal from the request body: {receipt}"
+    );
+    assert_eq!(
+        receipt["user_id"],
+        json!(m.owner.principal_id),
+        "the receipt names the authenticated session's principal: {receipt}"
     );
 }
