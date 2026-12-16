@@ -26,8 +26,8 @@
 //!
 //! ## Artifact hygiene (CX-212E)
 //!
-//! EVERY PNG is written ONLY to the EXTERNAL `Handshake_Artifacts/handshake-test/wp-kernel-012-mt-029/`
-//! root via [`external_artifact_dir`]; [`assert_no_local_artifact_dir`] fails the run if a repo-local
+//! EVERY PNG is written ONLY below the EXTERNAL configured artifact root, in a per-run directory
+//! (`<root>/wp-kernel-012-mt-0NN/<run-id>/`) via [`external_artifact_dir`]; [`assert_no_local_artifact_dir`] fails the run if a repo-local
 //! `tests/screenshots/` or `test_output/` directory exists.
 // Live-backend proofs are gated on `integration`; their helpers are unused in the default build.
 #![cfg_attr(not(feature = "integration"), allow(dead_code, unused_imports))]
@@ -202,9 +202,59 @@ fn graph_search_paginates_past_ten_thousand_until_the_canonical_short_page() {
     assert!(request_lines[20].contains("limit=500&offset=10000"));
 }
 
-/// The crate-relative path to the EXTERNAL artifacts root (CX-212E), disk-agnostic.
+/// The EXTERNAL artifact directory for `subdir` in THIS run (CX-212E), disk-agnostic.
+///
+/// The per-run component (the screenshot run id: `pid-<pid>` unless the runner sets one) keeps
+/// concurrent or repeated runs from overwriting each other's frames and receipts; every saved path is
+/// printed, so a reader takes the frame of the run it observed.
 fn external_artifact_dir(subdir: &str) -> PathBuf {
-    Path::new("../../../../Handshake_Artifacts/handshake-test").join(subdir)
+    external_artifact_root()
+        .join(subdir)
+        .join(screenshot_harness::screenshot_marker::screenshot_run_id())
+}
+
+/// The configured artifact root, never a `..` path relative to the working directory (which wrote
+/// stray `Handshake_Artifacts` folders wherever a run happened to start): `HANDSHAKE_TEST_ARTIFACTS_ROOT`
+/// (the assigned owner scope) when set, else `HANDSHAKE_ARTIFACTS_ROOT/handshake-test`, else
+/// discovered from this crate's location — the nearest ancestor that IS `Handshake_Artifacts` (a
+/// checkout placed inside it), otherwise the nearest ancestor that HOLDS one (the folder holding the
+/// worktrees and their shared artifact root).
+fn external_artifact_root() -> PathBuf {
+    let configured = |name: &str| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    if let Some(owner_root) = configured("HANDSHAKE_TEST_ARTIFACTS_ROOT") {
+        return owner_root;
+    }
+    if let Some(root) = configured("HANDSHAKE_ARTIFACTS_ROOT") {
+        return root.join("handshake-test");
+    }
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let inside = crate_dir
+        .ancestors()
+        .find(|ancestor| {
+            ancestor
+                .file_name()
+                .is_some_and(|name| name == "Handshake_Artifacts")
+        })
+        .map(Path::to_path_buf);
+    let beside = || {
+        crate_dir
+            .ancestors()
+            .map(|ancestor| ancestor.join("Handshake_Artifacts"))
+            .find(|candidate| candidate.is_dir())
+    };
+    inside
+        .or_else(beside)
+        .map(|root| root.join("handshake-test"))
+        .unwrap_or_else(|| {
+            panic!(
+                "no Handshake_Artifacts root found above {}; set HANDSHAKE_ARTIFACTS_ROOT",
+                crate_dir.display()
+            )
+        })
 }
 
 /// Assert NO repo-local artifact directory exists under the crate (CX-212E hygiene). Checks BOTH

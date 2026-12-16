@@ -3306,6 +3306,54 @@ fn fit_width(ui: &egui::Ui, preferred: f32) -> f32 {
     preferred.min(ui.available_width())
 }
 
+/// WP-KERNEL-012 MT-122. One result row's title line, laid out in the caller's left-to-right row:
+/// the title starts at the row's LEFT edge and the `[source_kind]` badge follows it, which is the
+/// MT-029 baseline layout. Returns whether the title had to be elided.
+///
+/// `hit.title` is backend content and therefore unbounded. Laid out with no budget, a long title
+/// consumed the row and pushed the badge past the pane's right edge, where the results `ScrollArea`
+/// clips it. The badge is bounded, so its width is measured first and the title gets the row width
+/// minus the badge and one item gap: a title that fits is added exactly as before (no truncation, no
+/// child Ui, so the wide-pane baseline cannot move), and only a title that does not fit truncates
+/// into that budget, ending with an ellipsis before the still fully visible badge. The full title of
+/// an elided hit is recoverable on hover of the row (see the result loop in `show_with_author_scope`).
+///
+/// Both labels are display-only (`selectable(false)`): the row's `Frame::group` response is its
+/// single click target (AC-122-4), and a selectable label would advertise its own AccessKit `Click`.
+fn show_result_title_line(ui: &mut egui::Ui, hit: &LoomGraphSearchHit) -> bool {
+    fn natural_width(ui: &egui::Ui, text: &egui::RichText) -> f32 {
+        egui::WidgetText::from(text.clone())
+            .into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::FontSelection::Default,
+            )
+            .size()
+            .x
+    }
+    let badge = egui::RichText::new(format!("[{}]", hit.source_kind))
+        .color(ui.visuals().weak_text_color())
+        .small();
+    let title = egui::RichText::new(hit.title.as_str()).strong();
+    let title_budget =
+        (ui.available_width() - natural_width(ui, &badge) - ui.spacing().item_spacing.x).max(0.0);
+    let title_elided = natural_width(ui, &title) > title_budget;
+    let title_label = egui::Label::new(title)
+        .selectable(false)
+        .show_tooltip_when_elided(false);
+    if title_elided {
+        ui.scope(|ui| {
+            ui.set_max_width(title_budget);
+            ui.add(title_label.truncate());
+        });
+    } else {
+        ui.add(title_label);
+    }
+    ui.add(egui::Label::new(badge).selectable(false));
+    title_elided
+}
+
 /// Render the panel: query/replace bars, match toggles, kind/tag/path filters, action buttons, the
 /// results list, and the preview list. Drains the async cells first; dispatches actions through the two
 /// clients + the callbacks. `workspace_id` is the active workspace (the no-workspace guards show an error
@@ -4000,53 +4048,30 @@ fn show_with_author_scope(
                     let frame = egui::Frame::group(ui.style());
                     let inner = frame.show(ui, |ui| {
                         ui.vertical(|ui| {
-                            // WP-KERNEL-012 MT-122, the SAME defect class as MT-119 one row down.
-                            // `hit.title` is BACKEND CONTENT and therefore unbounded — a Loom block
-                            // title or a file path can be arbitrarily long. Laid out FIRST in a
-                            // left-to-right row it consumed the whole row width and pushed the
-                            // `[source_kind]` badge past the pane's right edge, where the enclosing
-                            // vertical `ScrollArea` simply clips it: the operator loses the only
-                            // at-a-glance signal telling a document hit from a file or loom_block hit.
-                            //
-                            // Severity is BELOW MT-119 and the difference is recorded deliberately:
-                            // no control becomes unreachable here, because the click target is the
-                            // whole `Frame::group` response below (`inner.response.interact`), not
-                            // anything inside this row. A signal is lost, not an action.
-                            //
-                            // Fix is MT-119's idiom, not a second pattern: reserve the BOUNDED widget
-                            // first against the row's right edge with `right_to_left`, then let the
-                            // unbounded title truncate into whatever remains. The full title stays
-                            // recoverable through egui's `show_tooltip_when_elided` (default TRUE,
-                            // fires only when the galley was actually elided), which is what keeps two
-                            // long hits distinguishable — AC-122-2, mirroring AC-119-2.
-                            //
-                            // The interaction contract is UNTOUCHED (AC-122-4): the row's single click
-                            // target is still the frame response, and both widgets here are the same
-                            // `Label` widget class they were before, so neither starts consuming clicks.
-                            ui.horizontal(|ui| {
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        ui.label(
-                                            egui::RichText::new(format!("[{}]", hit.source_kind))
-                                                .color(ui.visuals().weak_text_color())
-                                                .small(),
-                                        );
-                                        ui.add(
-                                            egui::Label::new(
-                                                egui::RichText::new(hit.title.as_str()).strong(),
-                                            )
-                                            .truncate(),
-                                        );
-                                    },
-                                );
-                            });
+                            let title_elided =
+                                ui.horizontal(|ui| show_result_title_line(ui, hit)).inner;
                             if !hit.excerpt.is_empty() {
-                                ui.label(egui::RichText::new(&hit.excerpt).small());
+                                // Display-only text inside the row's single click target (AC-122-4).
+                                ui.add(
+                                    egui::Label::new(egui::RichText::new(&hit.excerpt).small())
+                                        .selectable(false),
+                                );
                             }
-                        });
+                            title_elided
+                        })
+                        .inner
                     });
+                    let title_elided = inner.inner;
                     let row = inner.response.interact(egui::Sense::click());
+                    // MT-122 AC-122-2: the full title of an ELIDED hit is recoverable by hovering its
+                    // row. The tooltip hangs on the row, not on the title label, because the row's
+                    // click sense is registered after (on top of) the label, so a display-only label
+                    // underneath it is never hovered and its own elision tooltip could never show.
+                    let row = if title_elided {
+                        row.on_hover_text(hit.title.as_str())
+                    } else {
+                        row
+                    };
                     let row_base_author_id = result_author_id(&hit.source_kind, &hit.ref_id);
                     let row_scoped_author_id = pane_scoped_result_author_id(
                         &hit.source_kind,
@@ -6778,14 +6803,21 @@ mod tests {
     /// * I2 proves the fixture title genuinely overflows the row, measured in THIS context rather
     ///   than hardcoded, so a font change cannot quietly shrink the fixture below the overflow point.
     /// * I3 fails closed on missing bounds rather than passing silently.
-    /// * I4 proves truncation is actually in force — without it, dropping `.truncate()` would keep the
-    ///   badge assertion green while the title ran off the pane's LEFT edge instead.
+    /// * I4 proves truncation is actually in force — the badge assertion alone cannot tell an elided
+    ///   title from one that merely happened to fit.
     ///
     /// One interlock is NEW here and is what makes this test an MT-122 guard rather than a second
     /// MT-119: I5 asserts the row is still ONE click target carrying its `Click` action at its
-    /// unchanged content-derived author_id (AC-122-4). A "fix" that bounded the badge by breaking the
+    /// unchanged content-derived author_id (AC-122-4), and that the title, badge and excerpt labels
+    /// inside it advertise NO `Click` of their own. A "fix" that bounded the badge by breaking the
     /// row into separately clickable pieces, or that renamed the route, would pass containment and
     /// fail the product.
+    ///
+    /// The last phase (AC-122-3) guards the MT-029 baseline layout itself: at a 900px pane (the MT-029
+    /// screenshot width) and at 420px, every title — short or elided — starts at its row's LEFT
+    /// content edge, and a title that fits is followed directly by its badge. The first MT-122 fix
+    /// reserved the badge with `right_to_left`, which right-aligned every short title against its badge
+    /// and moved the MT-029 baseline; that layout fails this phase.
     ///
     /// Non-vacuity was PROVEN by mutation, not assumed: restoring the pre-fix
     /// `ui.horizontal(|ui| { ui.strong(&hit.title); ui.label(badge); })` fails the badge assertion,
@@ -6995,9 +7027,8 @@ mod tests {
         );
 
         // ── The guard proper ──────────────────────────────────────────────────────────────────────
-        // The badge catches MT-122's defect (a long title pushing it off the right edge); the title
-        // catches the other half — with `.truncate()` removed the badge stays put and the title runs
-        // off the pane's LEFT edge instead, because the row reserves right-to-left.
+        // The badge catches MT-122's defect (a long title pushing it off the right edge). The title is
+        // checked too, so a title that overshoots its budget cannot hide behind a contained badge.
         const TOL: f32 = 1.0;
         for (name, b) in [
             ("[source_kind] badge", badge_bounds),
@@ -7063,6 +7094,453 @@ mod tests {
             row_bounds.x + row_bounds.w,
             title_bounds.x,
             badge_bounds.x + badge_bounds.w
+        );
+        // The row is the ONLY click target: the labels inside it are display text. egui's default
+        // `selectable_labels` would give each of them `Sense::click_and_drag`, i.e. an AccessKit `Click`
+        // that a model could drive and that opens nothing.
+        let excerpt_text = "…builds a bearer header by hand…";
+        let label_matchers: [(&str, &dyn Fn(&str) -> bool); 3] = [
+            ("hit title", &|value| value.starts_with(&title_prefix)),
+            ("[source_kind] badge", &|value| value == badge_text),
+            ("excerpt", &|value| value == excerpt_text),
+        ];
+        for (what, matches_value) in label_matchers {
+            let label_nodes: Vec<_> = snapshot
+                .iter_nodes()
+                .filter(|node| {
+                    node.role == "Label" && node.value.as_deref().is_some_and(matches_value)
+                })
+                .collect();
+            assert_eq!(
+                label_nodes.len(),
+                1,
+                "INTERLOCK I5: the row must publish exactly one {what} Label node"
+            );
+            assert!(
+                !label_nodes[0]
+                    .actions
+                    .iter()
+                    .any(|action| action == "Click"),
+                "INTERLOCK I5: the {what} label inside the result row must NOT advertise its own \
+                 Click (the row {row_author_id} is the single click target); it advertises {:?}",
+                label_nodes[0].actions
+            );
+        }
+
+        // ── AC-122-3: the MT-029 baseline layout (titles LEFT-aligned at every width) ──────────────
+        // 900px is the MT-029 screenshot width; 420px is the narrow pane above. Short titles mirror
+        // the MT-029 fixture ("First Note", "Second Note", "Some File"), mixed with the long title so
+        // the narrow pane shows elided and fitting titles side by side.
+        let hits = [
+            ("loom_block", "LB-mt122-long", title, "long title excerpt"),
+            (
+                "document",
+                "KRD-mt122-first",
+                "First Note",
+                "first note excerpt",
+            ),
+            (
+                "file",
+                "FILE-mt122-second",
+                "Second Note",
+                "second note excerpt",
+            ),
+            (
+                "loom_block",
+                "LB-mt122-some",
+                "Some File",
+                "some file excerpt",
+            ),
+        ];
+        let fixture: Vec<LoomGraphSearchHit> = hits
+            .iter()
+            .map(|(kind, ref_id, hit_title, excerpt)| mt122_hit(kind, ref_id, hit_title, excerpt))
+            .collect();
+        for pane_width in [900.0_f32, PANE_WIDTH] {
+            let (snapshot, pane_rect, item_spacing_x) =
+                mt122_render_result_rows(&fixture, pane_width);
+            let labels: Vec<(String, UiNodeBounds)> = snapshot
+                .iter_nodes()
+                .filter(|node| node.role == "Label")
+                .filter_map(|node| Some((node.value.clone()?, node.bounds?)))
+                .collect();
+            let unique = |what: &str, value: &str| -> UiNodeBounds {
+                let found: Vec<_> = labels.iter().filter(|(v, _)| v == value).collect();
+                assert_eq!(
+                    found.len(),
+                    1,
+                    "AC-122-3 @{pane_width}px: exactly one {what} Label with bounds expected for \
+                     {value:?}"
+                );
+                found[0].1
+            };
+            for (kind, _ref_id, hit_title, excerpt) in hits {
+                let title_b = unique("title", hit_title);
+                let excerpt_b = unique("excerpt", excerpt);
+                // Several rows share a badge text, so the badge is the one on the title's line.
+                let badge_text = format!("[{kind}]");
+                let title_mid_y = title_b.y + title_b.h / 2.0;
+                let badges: Vec<UiNodeBounds> = labels
+                    .iter()
+                    .filter(|(v, b)| {
+                        *v == badge_text && b.y <= title_mid_y && title_mid_y <= b.y + b.h
+                    })
+                    .map(|(_, b)| *b)
+                    .collect();
+                assert_eq!(
+                    badges.len(),
+                    1,
+                    "AC-122-3 @{pane_width}px: exactly one {badge_text} badge on the line of title \
+                     {hit_title:?}"
+                );
+                let badge_b = badges[0];
+                assert!(
+                    (title_b.x - excerpt_b.x).abs() <= TOL,
+                    "AC-122-3 @{pane_width}px: the title {hit_title:?} must start at its row's LEFT \
+                     content edge, like its excerpt (the MT-029 baseline). title x={:.3}, excerpt \
+                     x={:.3}",
+                    title_b.x,
+                    excerpt_b.x
+                );
+                assert!(
+                    badge_b.x >= title_b.x + title_b.w - TOL
+                        && badge_b.x + badge_b.w <= pane_rect.right() + TOL,
+                    "AC-122-3 @{pane_width}px: the {badge_text} badge must follow the title and stay \
+                     inside the pane: title x=[{:.3}, {:.3}], badge x=[{:.3}, {:.3}], pane right \
+                     {:.3}",
+                    title_b.x,
+                    title_b.x + title_b.w,
+                    badge_b.x,
+                    badge_b.x + badge_b.w,
+                    pane_rect.right()
+                );
+                if hit_title != title {
+                    let gap = badge_b.x - (title_b.x + title_b.w);
+                    assert!(
+                        (gap - item_spacing_x).abs() <= TOL,
+                        "AC-122-3 @{pane_width}px: a title that fits ({hit_title:?}) is followed \
+                         DIRECTLY by its badge, one item gap ({item_spacing_x:.3}px) later; the gap \
+                         is {gap:.3}px"
+                    );
+                }
+            }
+        }
+    }
+
+    fn mt122_hit(kind: &str, ref_id: &str, title: &str, excerpt: &str) -> LoomGraphSearchHit {
+        LoomGraphSearchHit {
+            source_kind: kind.into(),
+            result_kind: kind.into(),
+            ref_id: ref_id.into(),
+            title: title.into(),
+            excerpt: excerpt.into(),
+            metadata: json!({}),
+            block: None,
+        }
+    }
+
+    /// A bounded Find pane fed real `RawInput` frames, for the MT-122 layout, hover and click proofs.
+    /// Same harness shape as the MT-119/MT-122 guards: dead endpoint, pinned DPI, a 1280x800 screen
+    /// and the pane bounded by an exact-width `SidePanel`. Every opened hit's `ref_id` is recorded.
+    struct Mt122Pane {
+        ctx: egui::Context,
+        panel: std::cell::RefCell<FindInFilesPanelState>,
+        search_client: crate::backend_client::WorkspaceSearchClient,
+        doc_client: crate::backend_client::RichDocClient,
+        pane_width: f32,
+        opened: std::cell::RefCell<Vec<String>>,
+        _runtime: tokio::runtime::Runtime,
+    }
+
+    impl Mt122Pane {
+        fn new(hits: &[LoomGraphSearchHit], pane_width: f32) -> Self {
+            let mut panel = FindInFilesPanelState::new();
+            panel.bind_workspace(Some("ws-mt122"), 0);
+            panel.results = hits.to_vec();
+            assert_eq!(
+                panel.visible_result_count(),
+                hits.len(),
+                "every MT-122 fixture hit must be visible before the rows can be measured"
+            );
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("build current-thread runtime");
+            let dead = "http://127.0.0.1:1";
+            let search_client =
+                crate::backend_client::WorkspaceSearchClient::new(dead, runtime.handle().clone())
+                    .with_authenticated_context(Some(crate::local_account::mock_account_context(
+                        dead,
+                    )));
+            let doc_client =
+                crate::backend_client::RichDocClient::new(dead, runtime.handle().clone())
+                    .with_authenticated_context(Some(crate::local_account::mock_account_context(
+                        dead,
+                    )));
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            ctx.set_pixels_per_point(1.0);
+            Self {
+                ctx,
+                panel: std::cell::RefCell::new(panel),
+                search_client,
+                doc_client,
+                pane_width,
+                opened: std::cell::RefCell::new(Vec::new()),
+                _runtime: runtime,
+            }
+        }
+
+        /// Run one frame at input time `time` with `events`; returns the output and the pane's clip
+        /// rect measured in that frame.
+        fn frame(&self, time: f64, events: Vec<egui::Event>) -> (egui::FullOutput, egui::Rect) {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut pane_rect = egui::Rect::NOTHING;
+            let output = self.ctx.run(input, |ctx| {
+                egui::SidePanel::left("mt122-find-in-files-pane")
+                    .resizable(false)
+                    .exact_width(self.pane_width)
+                    .show(ctx, |ui| {
+                        pane_rect = ui.clip_rect();
+                        let palette = crate::theme::HsTheme::Dark.palette();
+                        let mut on_open = |hit: &LoomGraphSearchHit| {
+                            self.opened.borrow_mut().push(hit.ref_id.clone());
+                        };
+                        let mut callbacks = FindInFilesCallbacks {
+                            on_open_hit: &mut on_open,
+                        };
+                        show(
+                            ui,
+                            &mut self.panel.borrow_mut(),
+                            &palette,
+                            &self.search_client,
+                            &self.doc_client,
+                            Some("ws-mt122"),
+                            &mut callbacks,
+                        );
+                    });
+            });
+            (output, pane_rect)
+        }
+
+        /// Two settle frames (the results `ScrollArea` sizes on the first), then the AccessKit tree.
+        fn settle(&self, time: f64) -> crate::accessibility::UiTreeSnapshot {
+            self.frame(time, Vec::new());
+            let (output, _) = self.frame(time + 0.01, Vec::new());
+            crate::accessibility::collect_ui_tree_snapshot(
+                &output
+                    .platform_output
+                    .accesskit_update
+                    .expect("AccessKit update produced (accesskit enabled + frame run)"),
+            )
+        }
+    }
+
+    /// Render `hits` in a settled pane of `pane_width`; returns the AccessKit tree, the pane's clip
+    /// rect and the style's horizontal item gap.
+    fn mt122_render_result_rows(
+        hits: &[LoomGraphSearchHit],
+        pane_width: f32,
+    ) -> (crate::accessibility::UiTreeSnapshot, egui::Rect, f32) {
+        let pane = Mt122Pane::new(hits, pane_width);
+        let snapshot = pane.settle(0.0);
+        let (_, pane_rect) = pane.frame(0.02, Vec::new());
+        assert!(
+            pane_rect.width() > 0.0 && pane_rect.width() <= pane_width + 2.0,
+            "the Find pane must be bounded to ~{pane_width}px; measured {:.3}px",
+            pane_rect.width()
+        );
+        (snapshot, pane_rect, pane.ctx.style().spacing.item_spacing.x)
+    }
+
+    /// Bounds of the one Label node whose value is exactly `value`.
+    fn mt122_unique_label(
+        snapshot: &crate::accessibility::UiTreeSnapshot,
+        value: &str,
+    ) -> crate::accessibility::UiNodeBounds {
+        let found: Vec<_> = snapshot
+            .iter_nodes()
+            .filter(|node| node.role == "Label" && node.value.as_deref() == Some(value))
+            .collect();
+        assert_eq!(
+            found.len(),
+            1,
+            "exactly one Label node expected for {value:?}"
+        );
+        found[0]
+            .bounds
+            .unwrap_or_else(|| panic!("the Label {value:?} must carry rendered bounds"))
+    }
+
+    /// Every text galley painted in `output`, as (full text, elided).
+    fn mt122_painted_text(output: &egui::FullOutput) -> Vec<(String, bool)> {
+        fn walk(shape: &egui::Shape, into: &mut Vec<(String, bool)>) {
+            match shape {
+                egui::Shape::Text(text) => {
+                    into.push((text.galley.text().to_owned(), text.galley.elided));
+                }
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        walk(shape, into);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut painted = Vec::new();
+        for clipped in &output.shapes {
+            walk(&clipped.shape, &mut painted);
+        }
+        painted
+    }
+
+    /// AC-122-2 — the full title of an ELIDED hit is recoverable by the operator, driven through
+    /// the real egui context: a pointer is moved onto the elided title and held still past the
+    /// tooltip delay, and the painted output must then carry the hovered hit's FULL title as an
+    /// un-elided galley (the tooltip), and not the other hit's.
+    ///
+    /// The two fixture titles share a ~190-character prefix and differ only at the end, so at a
+    /// 420px pane both rows paint the same visible text; hover recovery is what keeps them apart.
+    /// The precondition checks run before the hover: both titles are painted elided and neither is
+    /// painted in full, so the post-hover assertion cannot pass on the row's own text.
+    #[test]
+    fn mt122_elided_title_full_text_is_recoverable_on_hover() {
+        let prefix = "Session token refresh scheduler: retry backoff plus every call site that \
+                      still builds a bearer header by hand, collected from the authentication \
+                      middleware refactor review notes for ";
+        let titles = [
+            format!("{prefix}the alpha workspace"),
+            format!("{prefix}the beta workspace"),
+        ];
+        let hits = [
+            mt122_hit(
+                "loom_block",
+                "LB-mt122-hover-a",
+                &titles[0],
+                "alpha excerpt",
+            ),
+            mt122_hit("loom_block", "LB-mt122-hover-b", &titles[1], "beta excerpt"),
+        ];
+        for (target, other) in [(0usize, 1usize), (1, 0)] {
+            // A fresh context per hovered row: egui allows one tooltip per layer and keeps a shown
+            // tooltip's grace state, so a shared context would let the first hover leak into the
+            // second.
+            let pane = Mt122Pane::new(&hits, 420.0);
+            let snapshot = pane.settle(0.0);
+            let (before, _) = pane.frame(0.02, Vec::new());
+            let painted_before = mt122_painted_text(&before);
+            for title in &titles {
+                assert!(
+                    painted_before
+                        .iter()
+                        .any(|(text, elided)| text == title && *elided),
+                    "precondition: at 420px the title {title:?} must be painted ELIDED"
+                );
+                assert!(
+                    !painted_before
+                        .iter()
+                        .any(|(text, elided)| text == title && !*elided),
+                    "precondition: before any hover the full title {title:?} must not be painted"
+                );
+            }
+
+            let title_bounds = mt122_unique_label(&snapshot, &titles[target]);
+            let pointer = egui::pos2(
+                title_bounds.x + title_bounds.w / 2.0,
+                title_bounds.y + title_bounds.h / 2.0,
+            );
+            pane.frame(0.1, vec![egui::Event::PointerMoved(pointer)]);
+            // Hold the pointer still well past egui's tooltip delay; the tooltip Area needs a sizing
+            // pass before it paints, so several frames are run.
+            let mut after = None;
+            for step in 0..6 {
+                after = Some(pane.frame(1.5 + 0.1 * f64::from(step), Vec::new()).0);
+            }
+            let painted_after = mt122_painted_text(&after.expect("hover frames ran"));
+            assert!(
+                painted_after
+                    .iter()
+                    .any(|(text, elided)| *text == titles[target] && !*elided),
+                "AC-122-2: hovering the elided title must surface its FULL title {:?} (un-elided) in \
+                 a tooltip; painted text: {painted_after:?}",
+                titles[target]
+            );
+            assert!(
+                !painted_after
+                    .iter()
+                    .any(|(text, elided)| *text == titles[other] && !*elided),
+                "AC-122-2: hovering one hit must not surface the OTHER hit's full title {:?}",
+                titles[other]
+            );
+            assert!(
+                pane.opened.borrow().is_empty(),
+                "hovering must not open a hit: {:?}",
+                pane.opened.borrow()
+            );
+        }
+    }
+
+    /// AC-122-4 — a real pointer click on the title or on the badge opens exactly that row's hit,
+    /// once: the labels are display-only and the row's `Frame::group` response is the one click
+    /// target. Covers an elided title (inside the truncation scope) and a fitting title's badge.
+    #[test]
+    fn mt122_pointer_click_on_title_or_badge_opens_exactly_that_row() {
+        let long_title =
+            "Session token refresh scheduler: retry backoff plus every call site that \
+                          still builds a bearer header by hand, collected from the authentication \
+                          middleware refactor review notes for the workspace";
+        let hits = [
+            mt122_hit(
+                "loom_block",
+                "LB-mt122-click-long",
+                long_title,
+                "long excerpt",
+            ),
+            mt122_hit(
+                "document",
+                "KRD-mt122-click-first",
+                "First Note",
+                "first excerpt",
+            ),
+        ];
+        let pane = Mt122Pane::new(&hits, 420.0);
+        let snapshot = pane.settle(0.0);
+        let title_bounds = mt122_unique_label(&snapshot, long_title);
+        let badge_bounds = mt122_unique_label(&snapshot, "[document]");
+        let click = |time: f64, bounds: crate::accessibility::UiNodeBounds| {
+            let pos = egui::pos2(bounds.x + bounds.w / 2.0, bounds.y + bounds.h / 2.0);
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            };
+            pane.frame(time, vec![egui::Event::PointerMoved(pos), button(true)]);
+            pane.frame(time + 0.05, vec![button(false)]);
+            pane.frame(time + 0.1, Vec::new());
+        };
+        click(1.0, title_bounds);
+        assert_eq!(
+            *pane.opened.borrow(),
+            vec!["LB-mt122-click-long".to_owned()],
+            "AC-122-4: a click on the elided title must open exactly its row's hit, once"
+        );
+        click(2.0, badge_bounds);
+        assert_eq!(
+            *pane.opened.borrow(),
+            vec![
+                "LB-mt122-click-long".to_owned(),
+                "KRD-mt122-click-first".to_owned()
+            ],
+            "AC-122-4: a click on a badge must open exactly its row's hit, once"
         );
     }
 }
