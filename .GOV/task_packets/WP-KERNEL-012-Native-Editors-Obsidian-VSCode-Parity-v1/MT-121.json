@@ -48,11 +48,11 @@
     "state_effect": "BLOCKED -> READY_FOR_VALIDATION; next_actor WP_VALIDATOR"
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "FAIL_V4",
     "active": false,
     "depends_on": [],
     "blocks": [],
-    "validator_verdict": "BLOCKED",
+    "validator_verdict": "FAIL_V4 (validation_v4_20261216 at 54eb7067; validation_v3 BLOCKED superseded)",
     "claimed_by": "KERNEL_BUILDER-20260902-175214",
     "completed_by": null,
     "created_by": "KERNEL_BUILDER-20260812-113007",
@@ -1884,5 +1884,42 @@
     ],
     "refactor_exposure": "high: The snapshot reads the Vulkan viewport and layout, so bounds describe the real window; the egui memory question is replaced by shell-owned popup state. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus the shell viewport and layout model. Egui-bound today: app.rs, mcp/argus.rs, mcp/action.rs, mcp/screenshot.rs, accessibility/popup_projection.rs and 5 more files it names (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25). Conflict with pure Vulkan, text unchanged here: AC 4 asks about egui::Memory-backed surfaces.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "validation_v4_20261216": {
+    "schema_id": "hsk.mt_validation_record@1",
+    "role": "WP_VALIDATOR",
+    "recorded_by": "host lead (verdict hash verified)",
+    "recorded_at_utc": "2026-12-16T06:20:00Z",
+    "verdict": "FAIL_V4",
+    "head": "54eb7067",
+    "verdict_file": "Handshake_Artifacts/WP-KERNEL-012/val/MT-121/verdict.json",
+    "verdict_sha256": "00ba42b985d3f0640303e779914e892ecc4e02d0b233f9c9d4a489957a5cf897",
+    "log_manifest_sha256": "48d27937c7286953b1bcc013d7ac83f910d5e2c6b96868d884cf5ddc9a5cd098",
+    "acceptance": {
+      "AC-121-1": "PASS (live window rect, 10000x10000 rejected, labelled 1280x800 fallback; app.rs:13234-13261, 13319-13325, 38587-38594; PC-121-01 8/8)",
+      "AC-121-2": "PASS (counterfactual: old unsized capture turns 4/8 tests red, 94/422 nodes escape viewport)",
+      "AC-121-3": "FAIL (sized capture changes the published tree: at 1400x900 11 toolbar-btn-* ids lost and toolbar-btn-overflow gained, 412 vs 422 nodes; fallback changes code_editor_minimap value; PC-121-02 15/15; PC-121-03/04 red)",
+      "AC-121-4": "FAIL (hsk.drawer.affordance published 541pt from rendered position; handpick.* 9pt off at scale 1.0; drift grows at 1.25/1.5)",
+      "AC-121-5": "FAIL (manual_content_editors.rs:2478 claims live_window coordinates are directly comparable to an argus.screenshot frame; disproved by AC-121-4 evidence)"
+    },
+    "blocking": {
+      "B1": "AC-121-3: disclose the sizing-driven tree delta; guard that the sized published author_id+role set equals the live rendered frame's set; AC-121-3 wording amendment to contract owner; UserManual note on responsive toolbar overflow",
+      "B2": "AC-121-4/5: project live Area/panel memory state and pixels_per_point into the capture pass (MT-135 mechanism class); guard all published bounds within 1pt of rendered frame at scale 1.0 and 1.25 (validator probe logs/cf-zz_mt121_validator_cf.rs); correct manual limitation text",
+      "B3": "PC-121-03/04 fail deterministically with backend 503 workspace_activation_required at test_author_id_budget.rs:222 and backend_proof_support/mod.rs:2366; shared native fixture performs no workspace activation; fix once in the shared fixture per CX-VERIFY-004 (pattern MT-099.json#mounted_notes_private_runtime_red_20261129)"
+    },
+    "prior_blocked_superseded": "validation_v3 BLOCKED (MT-032 doc-create timeout) no longer applies: MT-032 PASS_V15 and timeout did not recur",
+    "non_blocking": [
+      "pre-first-frame captures use labelled 1280x800 fallback",
+      "argus.rs:640 marks pop-out viewports live without the 10000x10000 rejection",
+      "manual paragraph outside allowed_paths, disclosed, required by AC-121-5",
+      "find_in_files screenshot test overwrites canonical MT-029 PNG with no recorded baseline hash (see MT-122 FAIL_V4 B1)",
+      "Vulkan host-integration obligations not judged (separate MTs)"
+    ],
+    "infrastructure": "shared val\\t handshake_core rlib 10.2 GB exceeded MSVC archive limit (LNK4003); private target val\\MT-121\\t with CARGO_INCREMENTAL=0 + line-tables-only gave 3.08 GB rlib; LNK1102 OOM at -j 4, relinked at -j 1",
+    "not_checked": [
+      "visible-window GUI proof (headless only)",
+      "full live-frame author_id set equality (UNVERIFIED; 119/120 bounded ids compared)"
+    ],
+    "next_actor": "CODER (B1, B2, B3) -> WP_VALIDATOR rerun"
   }
 }
