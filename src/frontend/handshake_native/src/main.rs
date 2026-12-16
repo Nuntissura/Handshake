@@ -39,6 +39,130 @@ static CRASH_CLIENT: std::sync::OnceLock<std::sync::Arc<minidumper::Client>> =
 /// LE u64 user message (never text) so Palmistry's typed crash record can name the thread.
 const MSG_KIND_FAULTING_THREAD_ID: u32 = 1;
 
+/// The minidumper user-message kind the CLIENT's keep-alive thread sends (mirrors
+/// `palmistry::crash_capture::MSG_KIND_KEEPALIVE`). Empty payload; Palmistry ignores its content. Any
+/// message refreshes the server's per-connection `last_update`, so the connection is never reaped as
+/// stale while this process is alive.
+const MSG_KIND_KEEPALIVE: u32 = 2;
+
+/// Interval between client keep-alive messages. Palmistry's crash server reaps a connection that has
+/// been silent for `palmistry::crash_capture::CRASH_SERVER_STALE_TIMEOUT` (2 s); 500 ms leaves four
+/// keep-alives per stale window.
+const CRASH_CLIENT_KEEPALIVE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// The running keep-alive thread for the armed [`CRASH_CLIENT`] (at most one per process). Only
+/// [`arm_crash_client`] and [`stop_crash_client_keepalive`] touch this; the crash callback never does.
+static CRASH_KEEPALIVE: std::sync::Mutex<Option<CrashClientKeepAlive>> = std::sync::Mutex::new(None);
+
+/// A dedicated thread that keeps the minidumper client connection alive (MT-092).
+///
+/// minidumper 0.10.1 `Server::run` drops any client connection that has sent nothing for its
+/// `stale_timeout`. The client is armed once at startup and is otherwise silent until a crash, so
+/// without this thread a crash more than about 2 s after arming would find its connection closed and
+/// no dump would be written.
+///
+/// The thread sends a user message (`Client::send_message`), not `Client::ping`. `ping` sends and then
+/// blocks in `recv` for the PONG on the same socket that `request_dump` reads its CRASH_ACK from; a
+/// ping in flight at crash time could take the crash ACK (leaving the crash path blocked) or hand the
+/// PONG to the crash path (making `request_dump` fail early). `send_message` never reads, and
+/// minidumper documents it as callable from multiple threads with each message sent whole. The crash
+/// callback therefore never waits on this thread or on any lock it holds.
+struct CrashClientKeepAlive {
+    stop: std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+impl CrashClientKeepAlive {
+    fn start(client: std::sync::Arc<minidumper::Client>) -> std::io::Result<Self> {
+        let stop = std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+        let thread_stop = std::sync::Arc::clone(&stop);
+        let thread = std::thread::Builder::new()
+            .name("hsk-crash-keepalive".to_owned())
+            .spawn(move || {
+                let (lock, cvar) = &*thread_stop;
+                loop {
+                    let Ok(guard) = lock.lock() else { return };
+                    let Ok((stopped, _)) = cvar.wait_timeout_while(
+                        guard,
+                        CRASH_CLIENT_KEEPALIVE_INTERVAL,
+                        |stopped| !*stopped,
+                    ) else {
+                        return;
+                    };
+                    if *stopped {
+                        return;
+                    }
+                    drop(stopped);
+                    if let Err(err) = client.send_message(MSG_KIND_KEEPALIVE, []) {
+                        // The server closed the connection (Palmistry shut down, or it already wrote
+                        // this session's dump). Nothing is left to keep alive.
+                        tracing::debug!(%err, "MT-092 crash client keep-alive stopped: connection closed");
+                        return;
+                    }
+                }
+            })?;
+        Ok(Self { stop, thread })
+    }
+
+    fn stop(self) {
+        let (lock, cvar) = &*self.stop;
+        if let Ok(mut stopped) = lock.lock() {
+            *stopped = true;
+        }
+        cvar.notify_all();
+        let _ = self.thread.join();
+    }
+}
+
+/// Store `client` as the process crash client and start its keep-alive thread. Returns false (and
+/// drops `client`) if a client is already armed.
+fn arm_crash_client(client: minidumper::Client) -> bool {
+    let client = std::sync::Arc::new(client);
+    if CRASH_CLIENT.set(std::sync::Arc::clone(&client)).is_err() {
+        return false;
+    }
+    match CrashClientKeepAlive::start(client) {
+        Ok(keepalive) => {
+            if let Ok(mut slot) = CRASH_KEEPALIVE.lock() {
+                *slot = Some(keepalive);
+            }
+        }
+        Err(err) => tracing::warn!(
+            %err,
+            "MT-092 could not start the crash client keep-alive thread; Palmistry will drop the idle \
+             connection after its stale timeout and a later crash falls back to the post-mortem record"
+        ),
+    }
+    true
+}
+
+/// Stop and join the crash client keep-alive thread. Called after the GUI has exited (the Palmistry
+/// Shutdown has already been sent). Bounded: the thread only waits on its condvar or sends one short
+/// message.
+fn stop_crash_client_keepalive() {
+    let keepalive = CRASH_KEEPALIVE.lock().ok().and_then(|mut slot| slot.take());
+    if let Some(keepalive) = keepalive {
+        keepalive.stop();
+    }
+}
+
+/// minidumper binds an AF_UNIX socket whose path must fit `sockaddr_un.sun_path` (108 bytes including
+/// the terminating NUL) on every platform it supports.
+const CRASH_SOCKET_PATH_MAX_BYTES: usize = 107;
+
+/// Reject a crash-socket path that cannot fit `sun_path`, with a message that names the cause.
+fn check_crash_socket_path(crash_socket: &str) -> Result<(), String> {
+    let len = crash_socket.len();
+    if len > CRASH_SOCKET_PATH_MAX_BYTES {
+        Err(format!(
+            "crash socket path is {len} bytes; AF_UNIX sun_path allows at most \
+             {CRASH_SOCKET_PATH_MAX_BYTES} (shorten TMP/TEMP)"
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 /// MT-031 single-installer self-check. `--self-check` proves, on the installed machine, that the
 /// single-installer bundle is self-contained (HBR-STOP): it verifies every required bundled asset
 /// relative to the running exe, prints a machine-readable JSON verdict, and exits 0 (all present) or 1
@@ -87,6 +211,18 @@ fn handle_cli_flags() -> Option<i32> {
             // shape MT-089 uses (the binary's items are not importable by tests/).
             "--crash-client-selftest" => {
                 let (json, code) = run_crash_client_selftest();
+                println!("{json}");
+                return Some(code);
+            }
+            // WP-KERNEL-012 MT-092 (AC-012-1/AC-012-4 proof seam): drive the PRODUCTION client path
+            // against an already running Palmistry crash server: install the OS handler with the shipped
+            // `make_crash_event`, arm the shipped `CRASH_CLIENT` slot + keep-alive through
+            // `arm_crash_client_late`, stay idle for `<idle_ms>`, then fire `simulate_exception` (the
+            // crash-handler test seam; this process does not die). Prints a JSON verdict; exit 0 only if
+            // the callback reported the out-of-process dump as handled.
+            "--crash-client-armed-probe" => {
+                let rest: Vec<String> = std::env::args().skip(2).collect();
+                let (json, code) = run_crash_client_armed_probe(&rest);
                 println!("{json}");
                 return Some(code);
             }
@@ -160,7 +296,7 @@ fn install_crash_client() -> Option<crash_handler::CrashHandler> {
         if !socket.trim().is_empty() {
             match minidumper::Client::with_name(minidumper::SocketName::path(&socket)) {
                 Ok(c) => {
-                    let _ = CRASH_CLIENT.set(std::sync::Arc::new(c));
+                    arm_crash_client(c);
                     tracing::info!(
                         crash_socket = %socket,
                         "MT-092 crash client connected via the {ENV_CRASH_SOCKET} override seam \
@@ -215,8 +351,11 @@ const CRASH_CLIENT_ARM_RETRY: std::time::Duration = std::time::Duration::from_mi
 /// socket by the shared rule (`diagnostics::crash_socket_path`, mirrored by
 /// `palmistry::crash_capture::crash_socket_path`, pinned equal by a cross-crate wire test) — and store
 /// the client into the process-global [`CRASH_CLIENT`] slot the EARLY-installed exception handler reads
-/// at crash time. Bounded retries cover the bind race; every failure path degrades gracefully (the
-/// handler stays installed unarmed; Palmistry's post-mortem floor still records a crash).
+/// at crash time, then start its keep-alive thread ([`CrashClientKeepAlive`]) so Palmistry's stale
+/// timeout never drops the idle connection. Bounded retries cover the bind race; every failure path
+/// degrades gracefully (the handler stays installed unarmed; Palmistry's post-mortem floor still
+/// records a crash). A derived path too long for AF_UNIX `sun_path` is rejected up front with a clear
+/// warning instead of failing as an opaque connect error.
 ///
 /// No-op if a client is already armed (the [`ENV_CRASH_SOCKET`] override seam connected early).
 fn arm_crash_client_late(crash_socket: &str) {
@@ -226,13 +365,22 @@ fn arm_crash_client_late(crash_socket: &str) {
         );
         return;
     }
+    if let Err(reason) = check_crash_socket_path(crash_socket) {
+        tracing::warn!(
+            crash_socket,
+            %reason,
+            "MT-092 crash client cannot use Palmistry's derived crash socket; running WITHOUT an \
+             out-of-process dump path this session (Palmistry's post-mortem floor still records a crash)"
+        );
+        return;
+    }
     let deadline = std::time::Instant::now() + CRASH_CLIENT_ARM_DEADLINE;
     let mut attempts = 0u32;
     loop {
         attempts += 1;
         match minidumper::Client::with_name(minidumper::SocketName::path(crash_socket)) {
             Ok(c) => {
-                let _ = CRASH_CLIENT.set(std::sync::Arc::new(c));
+                arm_crash_client(c);
                 tracing::info!(
                     crash_socket,
                     attempts,
@@ -434,6 +582,57 @@ fn run_crash_client_selftest() -> (String, i32) {
     (json, if ok { 0 } else { 1 })
 }
 
+/// `--crash-client-armed-probe <crash_socket> <idle_ms>`: see `handle_cli_flags`. Uses only production
+/// items (`make_crash_event`, `arm_crash_client_late`, `CRASH_CLIENT`, the keep-alive thread); the
+/// test supplies the server.
+fn run_crash_client_armed_probe(args: &[String]) -> (String, i32) {
+    let (Some(socket), Some(idle_ms)) = (args.first(), args.get(1).and_then(|v| v.parse::<u64>().ok()))
+    else {
+        return (
+            r#"{"ok":false,"stage":"args","error":"usage: --crash-client-armed-probe <crash_socket> <idle_ms>"}"#
+                .to_owned(),
+            2,
+        );
+    };
+    let handler = match crash_handler::CrashHandler::attach(make_crash_event()) {
+        Ok(h) => h,
+        Err(e) => {
+            return (
+                format!(r#"{{"ok":false,"stage":"attach","error":"{}"}}"#, e.to_string().replace('"', "'")),
+                1,
+            )
+        }
+    };
+    // The test launches Palmistry with this process as its parent, so the crash socket appears only
+    // after this probe has started. Wait for it (bounded) before the production late-arm step, whose own
+    // retry window is sized for the real launcher (which returns after Palmistry's handshake).
+    let socket_deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    // `symlink_metadata`: an AF_UNIX socket file on Windows is a reparse point that `exists()` (which
+    // follows reparse points) may fail to open.
+    while std::fs::symlink_metadata(socket).is_err() && std::time::Instant::now() < socket_deadline {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    arm_crash_client_late(socket);
+    let armed = CRASH_CLIENT.get().is_some();
+    let keepalive_running = CRASH_KEEPALIVE
+        .lock()
+        .map(|slot| slot.is_some())
+        .unwrap_or(false);
+    std::thread::sleep(std::time::Duration::from_millis(idle_ms));
+    let sim = handler.simulate_exception(None);
+    let sim_handled = matches!(sim, crash_handler::CrashEventResult::Handled(true));
+    stop_crash_client_keepalive();
+    drop(handler);
+    let ok = armed && keepalive_running && sim_handled;
+    (
+        format!(
+            r#"{{"ok":{ok},"armed":{armed},"keepalive_running":{keepalive_running},"idle_ms":{idle_ms},"sim_handled":{sim_handled},"pid":{}}}"#,
+            std::process::id()
+        ),
+        if ok { 0 } else { 1 },
+    )
+}
+
 fn main() -> eframe::Result<()> {
     // MT-031: handle headless CLI flags (--self-check / --version / --help) BEFORE any tracing init or
     // event-loop setup, so the self-check stays a pure path-existence probe with no GUI side effects.
@@ -615,6 +814,8 @@ fn main() -> eframe::Result<()> {
             Ok(Box::new(app))
         }),
     );
+    // The GUI has exited and the app has sent Palmistry its Shutdown; stop the crash client keep-alive.
+    stop_crash_client_keepalive();
     // The app and its watcher finish shutdown/reaping before the native lease is released.
     drop(native_runtime_lease);
     let pending = pending_renderer_observation

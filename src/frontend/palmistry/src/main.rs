@@ -1187,7 +1187,10 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
     // lifecycle has ended — the correct minidumper polarity (§6.13.6 / RISK-012-1).
     let crash_shutdown = Arc::new(AtomicBool::new(false));
     let crash_server_shutdown = Arc::clone(&crash_shutdown);
-    let crash_handle = match (options.crash_server_factory)(&crash_socket) {
+    let crash_server = crash_capture::check_crash_socket_path(&crash_socket)
+        .map_err(minidumper::Error::Io)
+        .and_then(|()| (options.crash_server_factory)(&crash_socket));
+    let crash_handle = match crash_server {
         Ok(mut server) => {
             tracing::info!(
                 socket = %crash_socket,

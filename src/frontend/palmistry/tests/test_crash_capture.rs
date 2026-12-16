@@ -107,13 +107,56 @@ fn spawn_dummy_parent() -> Child {
     }
 }
 
-/// Spawn the REAL palmistry watcher binary with the four required inputs via ENV.
+/// The external artifact root (HSK-ART-001): `HANDSHAKE_ARTIFACTS_ROOT` when set, else discovered from
+/// this crate's location (an ancestor named `Handshake_Artifacts`, or an ancestor holding one). Never
+/// resolved relative to the current directory.
+fn artifacts_root() -> PathBuf {
+    if let Some(root) = std::env::var_os("HANDSHAKE_ARTIFACTS_ROOT").filter(|v| !v.is_empty()) {
+        return PathBuf::from(root);
+    }
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    for dir in manifest.ancestors() {
+        if dir.file_name().is_some_and(|name| name == "Handshake_Artifacts") {
+            return dir.to_path_buf();
+        }
+        let candidate = dir.join("Handshake_Artifacts");
+        if candidate.is_dir() {
+            return candidate;
+        }
+    }
+    panic!(
+        "cannot resolve the Handshake_Artifacts root from {}; set HANDSHAKE_ARTIFACTS_ROOT",
+        manifest.display()
+    );
+}
+
+/// The MT-092 test artifact leaf under the external artifact root.
+fn mt092_artifact_dir() -> PathBuf {
+    artifacts_root()
+        .join("handshake-test")
+        .join("wp-kernel-012-mt-092")
+}
+
+/// A per-test durable survivor store for one launched watcher. Without it the watcher would open the
+/// per-user default store (on the system drive) shared by every test, and each startup would drain
+/// the records other tests left there.
+fn survivor_dir(session_id: &str) -> PathBuf {
+    mt092_artifact_dir()
+        .join("survivors")
+        .join(safe_token(session_id))
+}
+
+/// Spawn the REAL palmistry watcher binary with the four required inputs via ENV, plus a per-test
+/// survivor store ([`survivor_dir`]).
 fn spawn_palmistry(parent_pid: u32, session_id: &str, ring_path: &Path, socket: &str) -> Child {
+    let survivors = survivor_dir(session_id);
+    std::fs::create_dir_all(&survivors).expect("create per-test survivor dir");
     Command::new(palmistry_bin())
         .env("HANDSHAKE_PARENT_PID", parent_pid.to_string())
         .env("HANDSHAKE_SESSION_ID", session_id)
         .env("HANDSHAKE_RING_PATH", ring_path)
         .env("HANDSHAKE_CONTROL_SOCK", socket)
+        .env("HANDSHAKE_PALMISTRY_SURVIVOR_DIR", &survivors)
         .env("PALMISTRY_LOG", "warn")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -138,64 +181,44 @@ fn wait_for_exit(child: &mut Child, timeout: Duration) -> Option<i32> {
     }
 }
 
+/// Read one newline-terminated control reply within `timeout`.
+///
+/// The read stays in blocking mode and runs on a helper thread bounded by a channel timeout. Switching
+/// the Windows client pipe to PIPE_NOWAIT after the request is written (the previous implementation)
+/// intermittently failed in suite runs: `set_nonblocking(true)` returned ERROR_PIPE_BUSY (os error 231),
+/// the helper dropped the connection, and the watcher lost the Shutdown it had already been sent. The
+/// production launcher likewise never switches an unsigned Windows control pipe to nonblocking mid-
+/// exchange (palmistry_launch `read_control_line_bounded` enables it only on non-Windows targets).
 fn read_control_line_bounded(
-    stream: &mut interprocess::local_socket::Stream,
+    stream: interprocess::local_socket::Stream,
     timeout: Duration,
 ) -> std::io::Result<String> {
-    use interprocess::local_socket::traits::Stream as _;
-
-    fn read_loop(
-        stream: &mut interprocess::local_socket::Stream,
-        timeout: Duration,
-    ) -> std::io::Result<String> {
-        let start = Instant::now();
-        let mut bytes = Vec::with_capacity(64);
-        let mut buf = [0u8; 128];
-        loop {
-            match stream.read(&mut buf) {
-                Ok(0) => {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::UnexpectedEof,
-                        "control socket closed before newline reply",
-                    ));
-                }
-                Ok(n) => {
-                    bytes.extend_from_slice(&buf[..n]);
-                    if let Some(pos) = bytes.iter().position(|b| *b == b'\n') {
-                        bytes.truncate(pos + 1);
-                        return String::from_utf8(bytes).map_err(|err| {
-                            std::io::Error::new(std::io::ErrorKind::InvalidData, err)
-                        });
-                    }
-                    if bytes.len() > 16 * 1024 {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::InvalidData,
-                            "control reply exceeded 16KiB before newline",
-                        ));
-                    }
-                }
-                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                    if start.elapsed() >= timeout {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::TimedOut,
-                            format!("no control reply within {timeout:?}"),
-                        ));
-                    }
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(err) => return Err(err),
-            }
-        }
-    }
-
-    stream.set_nonblocking(true)?;
-    let result = read_loop(stream, timeout);
-    let reset = stream.set_nonblocking(false);
-    match (result, reset) {
-        (Ok(line), Ok(())) => Ok(line),
-        (Ok(_), Err(err)) => Err(err),
-        (Err(err), _) => Err(err),
-    }
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("bounded-control-reply-reader".to_string())
+        .spawn(move || {
+            let mut reader = BufReader::new(stream);
+            let mut line = String::new();
+            let result = match reader.read_line(&mut line) {
+                Ok(0) => Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "control socket closed before newline reply",
+                )),
+                Ok(_) if line.ends_with('\n') => Ok(line),
+                Ok(_) => Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "control socket closed mid-reply",
+                )),
+                Err(err) => Err(err),
+            };
+            let _ = tx.send(result);
+        })?;
+    rx.recv_timeout(timeout).unwrap_or_else(|_| {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            format!("no control reply within {timeout:?}"),
+        ))
+    })
 }
 
 /// Send one newline-delimited JSON control message to the watcher (retrying the connect).
@@ -235,8 +258,7 @@ fn send_control(
             continue;
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
-        return read_control_line_bounded(&mut conn, remaining)
-            .map(|line| line.trim_end().to_string());
+        return read_control_line_bounded(conn, remaining).map(|line| line.trim_end().to_string());
     }
     Err(last_err.unwrap_or_else(|| {
         std::io::Error::new(
@@ -279,14 +301,13 @@ impl Drop for FileGuard {
 }
 
 /// Archive a COPY of a reader-VALIDATED minidump (plus a label) into the durable external MT-092
-/// artifact leaf (CX-212E: `<repo>/../Handshake_Artifacts/handshake-test/wp-kernel-012-mt-092/`) BEFORE
+/// artifact leaf (CX-212E / HSK-ART-001: `<artifacts root>/handshake-test/wp-kernel-012-mt-092/`) BEFORE
 /// the transient temp-file guard deletes the original. Called ONLY after the `minidump` reader accepted
 /// the dump, so every archived copy is a validated real dump — the durable proof artifact the packet's
 /// real-host run requires. Best-effort on the copy (a failed archive is reported, not a proof failure —
 /// the validation itself already passed) but loud on stdout either way.
 fn archive_validated_dump(dump_path: &Path, label: &str) {
-    let dir =
-        Path::new("../../../../Handshake_Artifacts/handshake-test").join("wp-kernel-012-mt-092");
+    let dir = mt092_artifact_dir();
     if let Err(err) = std::fs::create_dir_all(&dir) {
         println!("MT-092 dump archive UNAVAILABLE (create dir failed): {err}");
         return;
@@ -334,11 +355,23 @@ fn stderr_after_exit(child: &mut Child) -> String {
 
 struct ChildGuard {
     child: Child,
+    cleanup_dir: Option<PathBuf>,
 }
 
 impl ChildGuard {
     fn new(child: Child) -> Self {
-        Self { child }
+        Self {
+            child,
+            cleanup_dir: None,
+        }
+    }
+
+    /// A launched watcher: also remove its per-test survivor store once it is gone.
+    fn watcher(child: Child, session_id: &str) -> Self {
+        Self {
+            child,
+            cleanup_dir: Some(survivor_dir(session_id)),
+        }
     }
 
     fn id(&self) -> u32 {
@@ -353,6 +386,9 @@ impl ChildGuard {
 impl Drop for ChildGuard {
     fn drop(&mut self) {
         kill_child(&mut self.child);
+        if let Some(dir) = &self.cleanup_dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 }
 
@@ -696,12 +732,10 @@ fn launched_client_connects_to_launched_crash_server_via_derived_socket() {
     let _surv_guard = FileGuard(surv);
 
     let mut parent = ChildGuard::new(spawn_dummy_parent());
-    let mut watcher = ChildGuard::new(spawn_palmistry(
-        parent.id(),
+    let mut watcher = ChildGuard::watcher(
+        spawn_palmistry(parent.id(), &tag, &ring_path, &control_socket),
         &tag,
-        &ring_path,
-        &control_socket,
-    ));
+    );
 
     // LATE-ARM connect with bounded retries — the same shape as production (`arm_crash_client_late`):
     // the server binds the derived path during palmistry startup, so a fresh spawn needs a short
@@ -766,6 +800,171 @@ fn launched_client_connects_to_launched_crash_server_via_derived_socket() {
 }
 
 // ===================================================================================================
+// AC-012-1 / AC-012-4 — the PRODUCTION handshake-native crash client survives Palmistry's stale timeout.
+//
+// Palmistry's crash server (minidumper 0.10.1 `Server::run` with `CRASH_SERVER_STALE_TIMEOUT` = 2 s)
+// closes any client connection that has sent nothing for 2 s. This test launches the REAL palmistry
+// watcher and runs the REAL handshake-native binary through `--crash-client-armed-probe`, which uses only
+// production items: the shipped `make_crash_event` callback and `arm_crash_client_late` (which fills the
+// `CRASH_CLIENT` slot and starts the keep-alive thread). The probe idles well past the stale timeout,
+// then fires `simulate_exception` (the crash-handler test seam; the probe process does not die). As in
+// production, the probe is the watched parent. The dump the watcher writes must parse with the
+// `minidump` reader, and the watcher must persist the rich `CrashContextMinidump` record.
+// ===================================================================================================
+
+/// Idle time between arming and the simulated crash: twice `CRASH_SERVER_STALE_TIMEOUT`.
+const ARMED_PROBE_IDLE: Duration = Duration::from_millis(4_000);
+
+/// The handshake-native binary that hosts the production crash client: `HANDSHAKE_NATIVE_EXE`, else
+/// the sibling of the palmistry binary under test (a shared cargo target dir, and the installer's
+/// side-by-side layout). Fails loudly when absent; it never skips.
+fn handshake_native_exe() -> PathBuf {
+    if let Some(raw) = std::env::var_os("HANDSHAKE_NATIVE_EXE").filter(|v| !v.is_empty()) {
+        return PathBuf::from(raw);
+    }
+    let name = if cfg!(windows) {
+        "handshake-native.exe"
+    } else {
+        "handshake-native"
+    };
+    let sibling = palmistry_bin()
+        .parent()
+        .expect("palmistry binary has a parent dir")
+        .join(name);
+    assert!(
+        sibling.is_file(),
+        "{} is required: build handshake-native into the same CARGO_TARGET_DIR first (for example \
+         `cargo build --bin handshake-native` in src/frontend/handshake_native) or set HANDSHAKE_NATIVE_EXE",
+        sibling.display()
+    );
+    sibling
+}
+
+#[test]
+fn production_client_idle_past_stale_timeout_still_gets_reader_validated_dump() {
+    assert_no_local_artifact_dir();
+    assert!(
+        ARMED_PROBE_IDLE > palmistry::crash_capture::CRASH_SERVER_STALE_TIMEOUT,
+        "the probe must idle past Palmistry's stale timeout"
+    );
+
+    let tag = unique_tag("keepalive");
+    let (ring_path, _ring) = make_ring(&tag);
+    let control_socket = format!("hsk-palm-{tag}");
+    let crash_socket = palmistry::crash_capture::crash_socket_path(&control_socket);
+    if let Err(err) = palmistry::crash_capture::check_crash_socket_path(&crash_socket) {
+        panic!("this host's temp dir is too long for the crash socket: {err}");
+    }
+    let _ = std::fs::remove_file(&crash_socket);
+    let _crash_sock_guard = FileGuard(PathBuf::from(&crash_socket));
+    let rec_path = crash_record_path(&ring_path, &tag);
+    let dmp_path = minidump_path(&ring_path, &tag);
+    let _rec_guard = FileGuard(rec_path.clone());
+    let _dmp_guard = FileGuard(dmp_path.clone());
+    let surv = ring_path
+        .parent()
+        .unwrap()
+        .join(format!("palmistry-survivor-{}.json", safe_token(&tag)));
+    let _surv_guard = FileGuard(surv);
+
+    // The probe starts first so it can be the watched parent; it waits (bounded) for the crash socket
+    // before running the production late-arm step.
+    let mut probe = ChildGuard::new(
+        Command::new(handshake_native_exe())
+            .arg("--crash-client-armed-probe")
+            .arg(&crash_socket)
+            .arg(ARMED_PROBE_IDLE.as_millis().to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn handshake-native --crash-client-armed-probe"),
+    );
+    let probe_pid = probe.id();
+    let mut watcher = ChildGuard::watcher(
+        spawn_palmistry(probe_pid, &tag, &ring_path, &control_socket),
+        &tag,
+    );
+
+    let probe_code = wait_for_exit(probe.child_mut(), Duration::from_secs(60));
+    let mut probe_out = String::new();
+    let mut probe_err = String::new();
+    if probe_code.is_some() {
+        if let Some(mut out) = probe.child_mut().stdout.take() {
+            let _ = out.read_to_string(&mut probe_out);
+        }
+        if let Some(mut err) = probe.child_mut().stderr.take() {
+            let _ = err.read_to_string(&mut probe_err);
+        }
+    }
+    // The parent (probe) has exited, so the watcher finalizes and exits on its own.
+    let watcher_code = wait_for_exit(watcher.child_mut(), Duration::from_secs(30));
+    let watcher_err = stderr_after_exit(watcher.child_mut());
+    let context = format!(
+        "probe_code={probe_code:?} probe_stdout={probe_out:?} probe_stderr={probe_err:?} \
+         watcher_code={watcher_code:?} watcher_stderr={watcher_err}"
+    );
+
+    let verdict: serde_json::Value = serde_json::from_str(probe_out.trim())
+        .unwrap_or_else(|e| panic!("the probe must print a JSON verdict ({e}); {context}"));
+    assert_eq!(verdict["armed"], true, "the production late-arm must connect: {context}");
+    assert_eq!(
+        verdict["keepalive_running"], true,
+        "arming must start the keep-alive thread: {context}"
+    );
+    assert_eq!(
+        verdict["idle_ms"].as_u64(),
+        Some(ARMED_PROBE_IDLE.as_millis() as u64),
+        "{context}"
+    );
+    assert_eq!(
+        verdict["sim_handled"], true,
+        "after idling past the stale timeout the shipped crash callback must still get the \
+         out-of-process dump ACK: {context}"
+    );
+    assert_eq!(verdict["pid"].as_u64(), Some(u64::from(probe_pid)), "{context}");
+    assert_eq!(probe_code, Some(0), "{context}");
+    assert_eq!(watcher_code, Some(0), "{context}");
+
+    // AC-012-1: the dump the launched watcher wrote parses with the minidump reader.
+    let bytes = std::fs::read(&dmp_path)
+        .unwrap_or_else(|e| panic!("minidump {} must exist ({e}); {context}", dmp_path.display()));
+    let dump = minidump::Minidump::read(bytes.as_slice())
+        .unwrap_or_else(|e| panic!("the dump must parse as a minidump ({e}); {context}"));
+    let threads = dump
+        .get_stream::<minidump::MinidumpThreadList>()
+        .expect("the minidump must carry a thread list");
+    assert!(!threads.threads.is_empty(), "the dump must contain threads");
+    let modules = dump
+        .get_stream::<minidump::MinidumpModuleList>()
+        .expect("the minidump must carry a module list");
+    assert!(
+        modules.iter().next().is_some(),
+        "the dump must list loaded modules"
+    );
+
+    // The watcher persisted the rich record naming this dump, the probe pid and its faulting thread.
+    let rec = read_json(&rec_path, Duration::from_secs(3))
+        .unwrap_or_else(|| panic!("the rich crash record must be written; {context}"));
+    assert_eq!(
+        rec["detection"]["detection"], "CrashContextMinidump",
+        "the rich path must have produced the record: {rec}"
+    );
+    assert_eq!(rec["process_id"].as_u64(), Some(u64::from(probe_pid)), "{rec}");
+    assert_ne!(
+        rec["faulting_thread_id"].as_u64().unwrap_or(0),
+        0,
+        "the shipped callback reports the faulting thread id: {rec}"
+    );
+    assert_eq!(
+        rec["minidump_path"].as_str().map(PathBuf::from),
+        Some(dmp_path.clone()),
+        "{rec}"
+    );
+    archive_validated_dump(&dmp_path, "production-client-idle-past-stale-timeout");
+}
+
+// ===================================================================================================
 // AC-012-2 / PT-012-B — CLEAN SHUTDOWN IS NOT A CRASH (real palmistry binary).
 // A Shutdown BEFORE the parent exit => NO crash record + NO minidump.
 // ===================================================================================================
@@ -789,7 +988,7 @@ fn clean_shutdown_writes_no_crash_record_or_minidump() {
     let _surv_guard = FileGuard(surv.clone());
 
     let mut parent = ChildGuard::new(spawn_dummy_parent());
-    let mut watcher = ChildGuard::new(spawn_palmistry(parent.id(), &tag, &ring_path, &socket));
+    let mut watcher = ChildGuard::watcher(spawn_palmistry(parent.id(), &tag, &ring_path, &socket), &tag);
 
     // Let it arm, then send a clean Shutdown (no kill, no crash context).
     std::thread::sleep(Duration::from_millis(600));
@@ -868,7 +1067,7 @@ fn unexpected_parent_exit_records_a_post_mortem_crash() {
 
     let mut parent = ChildGuard::new(spawn_dummy_parent());
     let parent_pid = parent.id();
-    let mut watcher = ChildGuard::new(spawn_palmistry(parent_pid, &tag, &ring_path, &socket));
+    let mut watcher = ChildGuard::watcher(spawn_palmistry(parent_pid, &tag, &ring_path, &socket), &tag);
 
     // Let the watcher arm its parent handle, then HARD-KILL the parent (no Shutdown first).
     std::thread::sleep(Duration::from_millis(700));
@@ -939,7 +1138,7 @@ fn crash_record_is_typed_allowlist_and_local_only() {
     let _surv_guard = FileGuard(surv);
 
     let mut parent = ChildGuard::new(spawn_dummy_parent());
-    let mut watcher = ChildGuard::new(spawn_palmistry(parent.id(), &tag, &ring_path, &socket));
+    let mut watcher = ChildGuard::watcher(spawn_palmistry(parent.id(), &tag, &ring_path, &socket), &tag);
     std::thread::sleep(Duration::from_millis(700));
     kill_child(parent.child_mut());
     let _ = wait_for_exit(watcher.child_mut(), Duration::from_secs(6));

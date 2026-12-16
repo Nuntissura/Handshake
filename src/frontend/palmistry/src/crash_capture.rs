@@ -191,7 +191,8 @@ pub fn safe_session_token(session_id: &str) -> String {
 /// (`PF_UNIX` / `SOCK_STREAM`) socket whose address is a real FILESYSTEM PATH in `sun_path` — NOT a
 /// `\\.\pipe\` named pipe (verified from the minidumper 0.10 source: `ipc/windows.rs` uses `sockaddr_un`
 /// with a 108-byte `sun_path`). So the crash socket is a short `.sock` file under the OS temp dir on all
-/// platforms. The path must fit `sun_path` (108 bytes), so the base token is truncated to keep it short.
+/// platforms. The path must fit `sun_path` (108 bytes), so the base token is truncated to keep it short;
+/// a long temp dir can still exceed the limit, which [`check_crash_socket_path`] reports.
 ///
 /// THE RENDEZVOUS RULE (MT-092/MT-094): the CLIENT (handshake-native,
 /// `diagnostics::crash_socket_path`) derives the SAME path with the SAME rule from the SAME
@@ -203,9 +204,30 @@ pub fn crash_socket_path(control_socket: &str) -> String {
     crash_socket_path_for_token(&safe_session_token(control_socket))
 }
 
+/// The longest crash-socket path minidumper can bind or connect: AF_UNIX `sockaddr_un.sun_path` is 108
+/// bytes including the terminating NUL on every platform minidumper supports.
+pub const CRASH_SOCKET_PATH_MAX_BYTES: usize = 107;
+
+/// Check that a derived crash-socket path fits AF_UNIX `sun_path`. The path lives under the OS temp dir,
+/// so a long `TMP`/`TEMP` can push it over the limit; the bind/connect would then fail with an opaque OS
+/// error. Callers use this to report the real cause instead.
+pub fn check_crash_socket_path(crash_socket: &str) -> std::io::Result<()> {
+    let len = crash_socket.len();
+    if len > CRASH_SOCKET_PATH_MAX_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "crash socket path is {len} bytes; AF_UNIX sun_path allows at most \
+                 {CRASH_SOCKET_PATH_MAX_BYTES} (shorten TMP/TEMP)"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// Build the minidumper crash-socket filesystem path for an already-sanitized token. Truncates the token
-/// so the full path stays within the AF_UNIX `sun_path` 108-byte limit (the temp-dir prefix + suffix
-/// leave well under 108 bytes for a ~40-char token).
+/// to 40 characters; the full path also depends on the temp-dir length, so it is NOT guaranteed to fit
+/// `sun_path` — callers validate it with [`check_crash_socket_path`].
 fn crash_socket_path_for_token(token: &str) -> String {
     let short: String = token.chars().take(40).collect();
     std::env::temp_dir()
@@ -277,6 +299,12 @@ pub struct CrashServerHandler {
 /// fixed `u32` kind — carries only an 8-byte little-endian thread id, never text.
 pub const MSG_KIND_FAULTING_THREAD_ID: u32 = 1;
 
+/// The user-message kind the CLIENT's keep-alive thread sends (empty payload) so this server's
+/// [`CRASH_SERVER_STALE_TIMEOUT`] never drops a live but idle client. The handler ignores it; the
+/// message only refreshes minidumper's per-connection `last_update`. Mirrored by handshake-native
+/// `main.rs`.
+pub const MSG_KIND_KEEPALIVE: u32 = 2;
+
 impl CrashServerHandler {
     /// Create a handler that writes the minidump to `minidump_path` (a LOCAL sibling of the ring) and
     /// latches `captured` when a dump is written.
@@ -343,6 +371,7 @@ impl minidumper::ServerHandler for CrashServerHandler {
     fn on_message(&self, kind: u32, buffer: Vec<u8>) {
         // The client reports the faulting thread id ahead of the crash request (minidumper does not
         // surface the CrashContext thread id to the handler). Typed: an 8-byte LE u64, never text.
+        // MSG_KIND_KEEPALIVE needs no handling: receiving it already refreshed the connection.
         if kind == MSG_KIND_FAULTING_THREAD_ID && buffer.len() == 8 {
             let mut bytes = [0u8; 8];
             bytes.copy_from_slice(&buffer[..8]);
@@ -352,10 +381,12 @@ impl minidumper::ServerHandler for CrashServerHandler {
     }
 }
 
-/// Default `stale_timeout` for the crash server's accept loop. `minidumper::Server::run` uses this to
-/// reap a client connection that has gone silent (e.g. the client crashed/exited without a clean
-/// disconnect), so the server loop does not block forever waiting on a dead peer. The client sends a
-/// ping/message frequently enough that a live client never trips it.
+/// Default `stale_timeout` for the crash server's accept loop. minidumper 0.10.1 `Server::run` closes
+/// any client connection that has sent no message for this long (`ipc/server.rs`, the `retain` on
+/// `last_update`), so a client that died without a clean disconnect is not held forever. A LIVE client
+/// must therefore send something more often than this: the handshake-native client runs a keep-alive
+/// thread that sends [`MSG_KIND_KEEPALIVE`] every 500 ms. A client that sends nothing is dropped after
+/// this timeout, and a crash after that produces no minidump (only the post-mortem record).
 pub const CRASH_SERVER_STALE_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[cfg(test)]
@@ -368,6 +399,31 @@ mod tests {
         assert_eq!(safe_session_token("ab-CD_12"), "ab-CD_12");
         assert_eq!(safe_session_token("a b/c:d"), "a_b_c_d");
         assert_eq!(safe_session_token("session.id!"), "session_id_");
+    }
+
+    #[test]
+    fn crash_socket_path_length_is_checked_against_sun_path() {
+        let fits = "s".repeat(CRASH_SOCKET_PATH_MAX_BYTES);
+        assert!(check_crash_socket_path(&fits).is_ok());
+        let too_long = "s".repeat(CRASH_SOCKET_PATH_MAX_BYTES + 1);
+        let err = check_crash_socket_path(&too_long).expect_err("108 bytes cannot fit sun_path");
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(
+            err.to_string().contains("sun_path"),
+            "the error names the cause: {err}"
+        );
+    }
+
+    #[test]
+    fn keepalive_message_does_not_touch_the_crash_latches() {
+        use minidumper::ServerHandler as _;
+        let handler = CrashServerHandler::new(PathBuf::from("unused.dmp"));
+        handler.on_message(MSG_KIND_KEEPALIVE, Vec::new());
+        handler.on_message(MSG_KIND_KEEPALIVE, vec![0xFF; 8]);
+        assert_eq!(handler.faulting_thread_id_handle().load(Ordering::SeqCst), 0);
+        assert!(!handler.captured_flag().load(Ordering::SeqCst));
+        handler.on_message(MSG_KIND_FAULTING_THREAD_ID, 42u64.to_le_bytes().to_vec());
+        assert_eq!(handler.faulting_thread_id_handle().load(Ordering::SeqCst), 42);
     }
 
     #[test]
@@ -717,7 +773,7 @@ mod explicit_record_count_tests {
                 .remove("recorded_at_unix_ms");
             assert_eq!(old_json, new_json);
         }
-        let v2 = vec![
+        let v2 = [
             handshake_diag_ring::schema::DiagEventV2::behavior_observation(
                 1, 12, 56, [0x55; 16], [0xaa; 32],
             ),
