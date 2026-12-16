@@ -3,40 +3,91 @@
 //!
 //! Each tier asserts its OWN typed-allowlist per-MT. The capstone asserts the invariant holds SYSTEM-WIDE:
 //! across EVERY telemetry artifact the three-tier system produces — the MT-081 ring records (the
-//! heartbeat + last-N `DiagEvent`s), the durable survivor-store records, the typed crash-record METADATA
-//! (the typed record, NOT the minidump's OS-image bytes), and the FR-forward body — NO project content /
-//! sensitive data / free text appears: only typed event codes, ids, counters, phase markers, thread ids,
-//! resource metrics, timestamps, and LOCAL path references.
+//! heartbeat + last-N `DiagEvent`s), the durable survivor-store records, the lifecycle records, the typed
+//! crash-record METADATA (the typed record, NOT the minidump's OS-image bytes), and the FR-forward body —
+//! NO project content / sensitive data / free text appears: only typed event codes, ids, counters, phase
+//! markers, thread ids, resource metrics, timestamps, and LOCAL path references.
 //!
-//! # What is and is NOT scanned
+//! # Where the allowed keys come from
 //!
-//! This scans the RUNTIME TELEMETRY artifacts — the data that crosses (or could cross) into Palmistry and
-//! the FR. It deliberately does NOT scan the build-time GOVERNANCE artifacts (the proof manifest, the
-//! three-tier evidence file): those carry developer-authored governance identifiers + human reasons by
-//! design (the `three_tier_evidence` module documents this as a DIFFERENT, non-telemetry concern). The
-//! §5.8.3/§6.13.8 invariant is about the telemetry, and that is what is scanned here.
+//! The allowed object keys are DERIVED from the production record types (validation_v2_20261216 B4):
+//! each set is the union of the keys of fully populated instances of the palmistry types (every field
+//! set, every enum variant), serialized with their production serde attributes. A field added to a
+//! production type either fails to compile here (struct literals) or shows up in the derived set; it is
+//! never silently rejected by a stale hand list, and no key is allowlisted that the production type does
+//! not have. The string-VALUE rule is independent of the keys and is never relaxed.
 //!
-//! # The two structural guarantees
+//! # What is scanned
 //!
-//! - The MT-081 `DiagEvent` ring record is a `bytemuck::Pod` with NO string/blob field — it CANNOT hold
-//!   text (a compile-time guarantee). The scan verifies it at runtime: every serialized value is numeric.
-//! - The survivor/crash/forward JSON records carry a few string-valued fields (an opaque session token, a
-//!   fixed schema vocabulary, typed enum tags, a LOCAL path). The scan asserts (a) only allowlisted KEYS
-//!   appear (so no `content`/`text`/`note` field can exist) and (b) every string VALUE is a typed-
-//!   allowlist shape — a token / enum tag / ISO timestamp / LOCAL path — never a URL and never free prose.
+//! - Scanner unit tests over production-serialized samples (default suite).
+//! - `real_emitted_three_tier_telemetry_is_typed_allowlist` (`#[ignore]`d, mandatory in the MT-096 proof):
+//!   a recursive scan of EVERYTHING the live real-binary capstone runs emitted (ring files, survivor-store
+//!   records, lifecycle records, crash records, minidumps) plus the FR-forward bodies the production
+//!   builder makes from those real survivor records. It fails on zero files, on any missing artifact
+//!   class, and on any file it cannot classify.
+//!
+//! Build-time GOVERNANCE artifacts (verdicts, the proof manifest, the three-tier evidence file) carry
+//! developer-authored identifiers and reasons by design and are not telemetry; they are not scanned.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[path = "native_gui_support/source_provenance.rs"]
+mod source_provenance;
+
+use handshake_diag_ring::ring::DiagRingReaderV2;
 use handshake_diag_ring::{DiagEvent, DiagRingReader, DiagRingWriter, DEFAULT_CAPACITY};
 use handshake_native::diagnostics::read_survivor_records;
+use palmistry::crash_capture::{CrashDetection, CrashRecord};
+use palmistry::fr_forward::build_survivor_forward_body;
+use palmistry::lifecycle::{ExitReason, SurvivorRecord as LifecycleRecord};
+use palmistry::survivor_store::{
+    assert_typed_allowlist, SurvivorProbeResult, SurvivorRecord, SurvivorRecordKind,
+};
 use serde_json::Value;
 
-// ── artifact hygiene (CX-212E) ─────────────────────────────────────────────────────────────────────────
+// ── artifact root + hygiene (HSK-ART-001 / CX-212E) ─────────────────────────────────────────────────────
 
-fn external_artifact_dir(subdir: &str) -> PathBuf {
-    Path::new("../../../../Handshake_Artifacts/handshake-test").join(subdir)
+/// The configured test-artifact root, never a `..` path relative to the working directory (HSK-ART-001;
+/// the same resolution as tests/test_find_in_files.rs): `HANDSHAKE_TEST_ARTIFACTS_ROOT` when set, else
+/// `HANDSHAKE_ARTIFACTS_ROOT/handshake-test`, else discovered from this crate's location.
+fn external_artifact_root() -> PathBuf {
+    let configured = |name: &str| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    if let Some(owner_root) = configured("HANDSHAKE_TEST_ARTIFACTS_ROOT") {
+        return owner_root;
+    }
+    if let Some(root) = configured("HANDSHAKE_ARTIFACTS_ROOT") {
+        return root.join("handshake-test");
+    }
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let inside = crate_dir
+        .ancestors()
+        .find(|ancestor| {
+            ancestor
+                .file_name()
+                .is_some_and(|name| name == "Handshake_Artifacts")
+        })
+        .map(Path::to_path_buf);
+    let beside = || {
+        crate_dir
+            .ancestors()
+            .map(|ancestor| ancestor.join("Handshake_Artifacts"))
+            .find(|candidate| candidate.is_dir())
+    };
+    inside
+        .or_else(beside)
+        .map(|root| root.join("handshake-test"))
+        .unwrap_or_else(|| {
+            panic!(
+                "no Handshake_Artifacts root found above {}; set HANDSHAKE_ARTIFACTS_ROOT",
+                crate_dir.display()
+            )
+        })
 }
 
 fn assert_no_local_artifact_dir() {
@@ -76,12 +127,28 @@ impl Drop for FileGuard {
 
 // ── the system-wide value scanner ───────────────────────────────────────────────────────────────────────
 
+/// The local roots a telemetry path may point into by default: the artifact roots and the temp roots the
+/// representative samples use.
+const DEFAULT_PATH_ROOT_MARKERS: &[&str] = &[
+    "/handshake_artifacts/",
+    "/handshake-test/",
+    "/hsk-mt096-priv-",
+    "/appdata/local/temp/",
+    "/tmp/",
+];
+
 /// Whether a STRING value found in a telemetry artifact is a typed-allowlist shape (§6.13.8): a token
 /// (opaque session id / fixed schema vocabulary / typed enum tag / wire marker — all space-free) or a
-/// LOCAL filesystem path. A URL (`scheme://`) is REJECTED (local-only, never auto-upload), and free prose
-/// (whitespace that is not part of a path) is REJECTED (project content). This is what makes the scan a
-/// real content check and not just a key check.
+/// LOCAL filesystem path under one of the expected evidence roots. A URL (`scheme://`) is REJECTED
+/// (local-only, never auto-upload), and free prose (whitespace that is not part of a path) is REJECTED
+/// (project content). This is what makes the scan a real content check and not just a key check.
 fn is_allowlisted_telemetry_string(s: &str) -> bool {
+    is_allowlisted_telemetry_string_under(s, &[])
+}
+
+/// [`is_allowlisted_telemetry_string`] with extra allowed path roots (a live run's private temp dir,
+/// where the app's ring and Palmistry's ring-sibling records and minidump are written).
+fn is_allowlisted_telemetry_string_under(s: &str, extra_roots: &[String]) -> bool {
     if s.is_empty() {
         return true;
     }
@@ -95,11 +162,14 @@ fn is_allowlisted_telemetry_string(s: &str) -> bool {
     let looks_like_path = s.contains('/') || s.contains('\\');
     if looks_like_path {
         let normalized = s.replace('\\', "/").to_ascii_lowercase();
-        let allowed_root = normalized.contains("/handshake_artifacts/")
-            || normalized.contains("/handshake-test/")
-            || normalized.contains("/hsk-mt096-priv-")
-            || normalized.contains("/appdata/local/temp/")
-            || normalized.contains("/tmp/");
+        let allowed_root = DEFAULT_PATH_ROOT_MARKERS
+            .iter()
+            .any(|marker| normalized.contains(marker))
+            || extra_roots.iter().any(|root| {
+                let root = root.replace('\\', "/").to_ascii_lowercase();
+                let root = root.trim_end_matches('/');
+                !root.is_empty() && normalized.starts_with(&format!("{root}/"))
+            });
         if !allowed_root {
             return false;
         }
@@ -117,30 +187,37 @@ fn is_allowlisted_telemetry_string(s: &str) -> bool {
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '@' | '+'))
 }
 
-/// Recursively assert NO string value anywhere in `value` is free-text/project-content/URL: every string
-/// must be an [`is_allowlisted_telemetry_string`]. `ctx` names the artifact for a clear failure.
+/// Recursively assert NO string value anywhere in `value` is free-text/project-content/URL.
 fn assert_no_free_text(value: &Value, ctx: &str) {
+    assert_no_free_text_under(value, ctx, &[]);
+}
+
+fn assert_no_free_text_under(value: &Value, ctx: &str, extra_roots: &[String]) {
     match value {
         Value::String(s) => assert!(
-            is_allowlisted_telemetry_string(s),
+            is_allowlisted_telemetry_string_under(s, extra_roots),
             "AC-016-4: {ctx} carried a non-allowlisted string value {s:?} (free text / URL / project \
              content is forbidden in telemetry — only typed tokens / enum tags / timestamps / LOCAL paths)"
         ),
-        Value::Array(items) => items.iter().for_each(|v| assert_no_free_text(v, ctx)),
-        Value::Object(map) => map.iter().for_each(|(_, v)| assert_no_free_text(v, ctx)),
+        Value::Array(items) => items
+            .iter()
+            .for_each(|v| assert_no_free_text_under(v, ctx, extra_roots)),
+        Value::Object(map) => map
+            .iter()
+            .for_each(|(_, v)| assert_no_free_text_under(v, ctx, extra_roots)),
         // numbers / bools / null carry no content.
         _ => {}
     }
 }
 
-fn assert_allowed_keys_recursive(value: &Value, allowed: &HashSet<&str>, ctx: &str) {
+fn assert_allowed_keys_recursive(value: &Value, allowed: &BTreeSet<String>, ctx: &str) {
     match value {
         Value::Object(map) => {
             for (key, nested) in map {
                 assert!(
-                    allowed.contains(key.as_str()),
-                    "AC-016-4: {ctx} carried a non-allowlisted key '{key}' (a typed-allowlist record may \
-                     only carry its known typed fields — a free-text field is forbidden)"
+                    allowed.contains(key),
+                    "AC-016-4: {ctx} carried a key '{key}' its production record type does not have \
+                     (allowed, derived from the type: {allowed:?})"
                 );
                 assert_allowed_keys_recursive(nested, allowed, ctx);
             }
@@ -152,48 +229,230 @@ fn assert_allowed_keys_recursive(value: &Value, allowed: &HashSet<&str>, ctx: &s
     }
 }
 
-/// Assert every object KEY in `value` is in `allowed` (so no `content`/`text`/`note`
-/// field can exist) AND no string value is free text.
-fn assert_keys_and_values(value: &Value, allowed: &HashSet<&str>, ctx: &str) {
+/// Assert every object KEY in `value` belongs to its production type AND no string value is free text.
+fn assert_keys_and_values_under(
+    value: &Value,
+    allowed: &BTreeSet<String>,
+    ctx: &str,
+    extra_roots: &[String],
+) {
     value
         .as_object()
         .unwrap_or_else(|| panic!("{ctx}: expected a JSON object"));
     assert_allowed_keys_recursive(value, allowed, ctx);
-    assert_no_free_text(value, ctx);
+    assert_no_free_text_under(value, ctx, extra_roots);
 }
 
-fn survivor_record_allowed_keys() -> HashSet<&'static str> {
+fn assert_keys_and_values(value: &Value, allowed: &BTreeSet<String>, ctx: &str) {
+    assert_keys_and_values_under(value, allowed, ctx, &[]);
+}
+
+/// Assert a serialized value is ENTIRELY numeric (numbers, or arrays/objects of numbers). The ring record
+/// has no string field by construction (`bytemuck::Pod`); this proves it at runtime — a string anywhere
+/// would be a privacy regression that bypassed the type system.
+fn assert_all_numeric(value: &Value, ctx: &str) {
+    match value {
+        Value::Number(_) | Value::Null | Value::Bool(_) => {}
+        Value::Array(items) => items.iter().for_each(|v| assert_all_numeric(v, ctx)),
+        Value::Object(map) => map.iter().for_each(|(_, v)| assert_all_numeric(v, ctx)),
+        Value::String(s) => panic!(
+            "AC-016-4: {ctx} serialized a STRING value {s:?} — the MT-081 ring record is a typed-integer \
+             POD and must carry NO string field (a privacy regression that bypassed bytemuck::Pod)"
+        ),
+    }
+}
+
+// ── allowed keys DERIVED from the production record types ───────────────────────────────────────────────
+
+fn collect_keys(value: &Value, out: &mut BTreeSet<String>) {
+    match value {
+        Value::Object(map) => {
+            for (key, nested) in map {
+                out.insert(key.clone());
+                collect_keys(nested, out);
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|nested| collect_keys(nested, out)),
+        _ => {}
+    }
+}
+
+fn keys_of<T: serde::Serialize>(samples: &[T]) -> BTreeSet<String> {
+    let mut keys = BTreeSet::new();
+    for sample in samples {
+        collect_keys(
+            &serde_json::to_value(sample).expect("serialize a production sample"),
+            &mut keys,
+        );
+    }
+    keys
+}
+
+fn sample_event() -> DiagEvent {
+    DiagEvent::heartbeat(1, 2, 3, 4)
+}
+
+/// Fully populated production survivor-store records: every field set, every kind/probe/detection variant.
+fn survivor_store_samples() -> Vec<SurvivorRecord> {
+    let mut samples = Vec::new();
+    for kind in [
+        SurvivorRecordKind::Freeze,
+        SurvivorRecordKind::Crash,
+        SurvivorRecordKind::ChildStall,
+    ] {
+        for probe_result in [
+            SurvivorProbeResult::NotResponding,
+            SurvivorProbeResult::Responding,
+            SurvivorProbeResult::WindowNotFound,
+            SurvivorProbeResult::NotApplicable,
+        ] {
+            for detection in [
+                CrashDetection::CrashContextMinidump,
+                CrashDetection::PostMortemNoContext,
+            ] {
+                samples.push(SurvivorRecord {
+                    schema_version: palmistry::survivor_store::SURVIVOR_SCHEMA_VERSION.to_owned(),
+                    kind,
+                    session_id: "019eb067-947f-7603-856d-03e2d1047692".to_owned(),
+                    process_id: 4242,
+                    event_code: kind.diag_event_code().as_u16(),
+                    stale_ms: 6000,
+                    last_heartbeat_counter: 42,
+                    last_heartbeat_ts_nanos: 123_456,
+                    last_event_count: 1,
+                    last_events: vec![sample_event()],
+                    probe_result,
+                    crash_detection: Some(detection),
+                    faulting_thread_id: Some(7),
+                    exit_code: Some(3_221_225_477),
+                    minidump_path: Some(PathBuf::from(
+                        "C:/Handshake_Artifacts/handshake-test/palmistry-crash-sample.dmp",
+                    )),
+                    child_process_id: Some(9),
+                    child_session_id: Some(10),
+                    last_progress_counter: Some(11),
+                    last_progress_ts_nanos: Some(12),
+                    child_stall_reason_code: Some(13),
+                    captured_at_unix_ms: 1_717_000_000_000,
+                    forwarded: false,
+                });
+            }
+        }
+    }
+    samples
+}
+
+fn lifecycle_samples() -> Vec<LifecycleRecord> {
     [
-        "schema_version",
-        "kind",
-        "session_id",
-        "process_id",
-        "event_code",
-        "stale_ms",
-        "last_heartbeat_counter",
-        "last_heartbeat_ts_nanos",
-        "last_event_count",
-        "probe_result",
-        "probe",
-        "crash_detection",
-        "faulting_thread_id",
-        "exit_code",
-        "minidump_path",
-        "captured_at_unix_ms",
-        "forwarded",
-        "detection",
-        // Palmistry lifecycle survivor records share the `palmistry-survivor-*` artifact family but
-        // carry only lifecycle facts, not freeze/crash survivor-store fields.
-        "parent_pid",
-        "abnormal_parent_exit",
-        "parent_exit_code",
-        "shutdown_received",
-        "exit_reason",
-        "recorded_at_unix_ms",
-        "reason",
+        ExitReason::CleanShutdown,
+        ExitReason::ParentDiedAbnormally {
+            parent_exit_code: Some(3_221_225_477),
+        },
+        ExitReason::ShutdownAfterParentDeath {
+            parent_exit_code: Some(1),
+        },
     ]
     .into_iter()
+    .map(|exit_reason| LifecycleRecord {
+        session_id: "019eb067-947f-7603-856d-03e2d1047692".to_owned(),
+        parent_pid: 4242,
+        abnormal_parent_exit: true,
+        parent_exit_code: Some(1),
+        shutdown_received: true,
+        exit_reason,
+        recorded_at_unix_ms: 1_717_000_000_002,
+    })
     .collect()
+}
+
+fn crash_record_samples() -> Vec<CrashRecord> {
+    [
+        CrashDetection::CrashContextMinidump,
+        CrashDetection::PostMortemNoContext,
+    ]
+    .into_iter()
+    .map(|detection| CrashRecord {
+        session_id: "019eb067-947f-7603-856d-03e2d1047692".to_owned(),
+        detection,
+        crash_event_code: handshake_diag_ring::DiagEventCode::CrashDetected.as_u16(),
+        process_id: 4242,
+        faulting_thread_id: 12_648_430,
+        exit_code: Some(3_221_225_477),
+        last_heartbeat_counter: 42,
+        last_heartbeat_ts_nanos: 123_456,
+        last_event_count: 2,
+        minidump_path: Some(PathBuf::from(
+            "C:/Handshake_Artifacts/handshake-test/wp-kernel-012-mt-096/palmistry-crash-sample.dmp",
+        )),
+        recorded_at_unix_ms: 1_717_000_000_002,
+    })
+    .collect()
+}
+
+fn survivor_store_keys() -> BTreeSet<String> {
+    keys_of(&survivor_store_samples())
+}
+
+fn lifecycle_keys() -> BTreeSet<String> {
+    keys_of(&lifecycle_samples())
+}
+
+fn crash_record_keys() -> BTreeSet<String> {
+    keys_of(&crash_record_samples())
+}
+
+fn fr_forward_keys() -> BTreeSet<String> {
+    let mut keys = BTreeSet::new();
+    for record in survivor_store_samples() {
+        collect_keys(&build_survivor_forward_body(&record), &mut keys);
+    }
+    keys
+}
+
+#[test]
+fn allowed_keys_are_derived_from_the_production_record_types() {
+    // The derived survivor-store key set must contain the production type's own declared allowlist and
+    // the fields the real survivor record carries (validation_v2_20261216 B4 listed them as rejected by
+    // the former hand list), and nothing the type does not serialize.
+    let derived = survivor_store_keys();
+    let declared: BTreeSet<String> = SurvivorRecord::allowlisted_keys()
+        .iter()
+        .map(|k| (*k).to_owned())
+        .collect();
+    let event_keys = keys_of(&[sample_event()]);
+    for key in &declared {
+        assert!(
+            derived.contains(key),
+            "derived survivor keys miss declared '{key}'"
+        );
+    }
+    for key in [
+        "last_events",
+        "child_process_id",
+        "child_session_id",
+        "last_progress_counter",
+        "last_progress_ts_nanos",
+        "child_stall_reason_code",
+    ] {
+        assert!(derived.contains(key), "derived survivor keys miss '{key}'");
+    }
+    for key in &derived {
+        assert!(
+            declared.contains(key) || event_keys.contains(key),
+            "a serialized survivor key '{key}' is neither in the type's declared allowlist nor a \
+             DiagEvent field"
+        );
+    }
+    // The production guard accepts every fully populated sample (no field is outside its own allowlist).
+    for record in survivor_store_samples() {
+        assert_typed_allowlist(&record).expect("production guard accepts the production sample");
+    }
+    assert!(lifecycle_keys().contains("exit_reason") && lifecycle_keys().contains("reason"));
+    assert!(
+        crash_record_keys().contains("detection") && crash_record_keys().contains("minidump_path")
+    );
+    assert!(fr_forward_keys().contains("child_stall_reason_code"));
+    assert_no_local_artifact_dir();
 }
 
 // ── AC-016-4: scan the ring records (the strongest guarantee — pure POD integers, no string at all) ─────
@@ -212,18 +471,14 @@ fn ring_records_carry_no_text_only_typed_integers() {
     writer.write(DiagEvent::backend_recovered(1, 5, 37501, 300));
 
     let reader = DiagRingReader::open(&path).expect("open ring reader");
-    // The heartbeat is two integers.
     let hb = reader.read_heartbeat().expect("heartbeat readable");
     assert!(hb.counter == 7 && hb.timestamp_nanos == 12_345);
 
-    // Every last-N record serializes to ONLY numbers (no string field anywhere) — the compile-time POD
-    // guarantee, verified at runtime across the full record spread.
     let events = reader.read_last_n(16);
     assert!(events.len() >= 5, "the written records are all readable");
     for ev in &events {
         let value = serde_json::to_value(ev).expect("serialize DiagEvent");
         assert_all_numeric(&value, "DiagEvent ring record");
-        // Belt-and-braces: the typed-allowlist value scan also passes (no string at all -> trivially).
         assert_no_free_text(&value, "DiagEvent ring record");
     }
 
@@ -231,148 +486,79 @@ fn ring_records_carry_no_text_only_typed_integers() {
     assert_no_local_artifact_dir();
 }
 
-/// Assert a serialized value is ENTIRELY numeric (numbers, or arrays/objects of numbers). The ring record
-/// has no string field by construction (`bytemuck::Pod`); this proves it at runtime — a string anywhere
-/// would be a privacy regression that bypassed the type system.
-fn assert_all_numeric(value: &Value, ctx: &str) {
-    match value {
-        Value::Number(_) | Value::Null | Value::Bool(_) => {}
-        Value::Array(items) => items.iter().for_each(|v| assert_all_numeric(v, ctx)),
-        Value::Object(map) => map.iter().for_each(|(_, v)| assert_all_numeric(v, ctx)),
-        Value::String(s) => panic!(
-            "AC-016-4: {ctx} serialized a STRING value {s:?} — the MT-081 ring record is a typed-integer \
-             POD and must carry NO string field (a privacy regression that bypassed bytemuck::Pod)"
-        ),
-    }
-}
-
-// ── AC-016-4: scan the durable survivor-store records (read by the SHIPPED handshake-side reader) ───────
+// ── AC-016-4: production-serialized survivor / lifecycle / crash / FR-forward samples ───────────────────
 
 #[test]
 fn survivor_store_records_are_typed_allowlist_system_wide() {
-    // The durable survivor records the watcher persists (the palmistry-side on-disk shape — the §6.13.7
-    // cross-process FILE contract). Written in the SAME shape the survivor_store + survivor_forward modules
-    // use, then read by the SHIPPED handshake-side reader (read_survivor_records) + scanned as raw JSON.
+    // Survivor + lifecycle records serialized by the production types, written as the watcher writes them,
+    // read back by the SHIPPED handshake-side reader and scanned as raw JSON.
     let dir = temp_dir("survivors");
     let _g = DirGuard(dir.clone());
     std::fs::create_dir_all(&dir).unwrap();
+    let freeze = survivor_store_samples()
+        .into_iter()
+        .find(|r| r.kind == SurvivorRecordKind::Freeze)
+        .unwrap();
+    let crash = survivor_store_samples()
+        .into_iter()
+        .find(|r| r.kind == SurvivorRecordKind::Crash)
+        .unwrap();
+    let lifecycle = lifecycle_samples().remove(0);
+    let write = |name: &str, value: Value| {
+        std::fs::write(dir.join(name), serde_json::to_vec(&value).unwrap()).unwrap();
+        value
+    };
+    let freeze = write(
+        "survivor-freeze-a.json",
+        serde_json::to_value(&freeze).unwrap(),
+    );
+    let crash = write(
+        "survivor-crash-b.json",
+        serde_json::to_value(&crash).unwrap(),
+    );
+    let lifecycle = write(
+        "palmistry-survivor-lifecycle.json",
+        serde_json::to_value(&lifecycle).unwrap(),
+    );
+    assert_keys_and_values(&freeze, &survivor_store_keys(), "survivor freeze record");
+    assert_keys_and_values(&crash, &survivor_store_keys(), "survivor crash record");
+    assert_keys_and_values(&lifecycle, &lifecycle_keys(), "lifecycle record");
 
-    let freeze = r#"{"schema_version":"hsk.palmistry.survivor@0.1","kind":"Freeze","session_id":"019eb067-947f-7603-856d-03e2d1047692","process_id":4242,"event_code":7,"stale_ms":6000,"last_heartbeat_counter":42,"last_heartbeat_ts_nanos":123456,"last_event_count":3,"probe":"NotResponding","crash_detection":null,"faulting_thread_id":null,"exit_code":null,"minidump_path":null,"captured_at_unix_ms":1717000000000,"forwarded":true}"#;
-    let crash = r#"{"schema_version":"hsk.palmistry.survivor@0.1","kind":"Crash","session_id":"mt096-crash-sess","process_id":7,"event_code":8,"stale_ms":0,"last_heartbeat_counter":9,"last_heartbeat_ts_nanos":99,"last_event_count":1,"probe":"NotApplicable","crash_detection":{"detection":"PostMortemNoContext"},"faulting_thread_id":0,"exit_code":3221225477,"minidump_path":"C:/Handshake_Artifacts/handshake-test/palmistry-crash-mt096.dmp","captured_at_unix_ms":1717000000001,"forwarded":false}"#;
-    let lifecycle = r#"{"session_id":"mt096-live-107128-1782677507809688500","parent_pid":107128,"abnormal_parent_exit":false,"parent_exit_code":null,"shutdown_received":true,"exit_reason":{"reason":"CleanShutdown"},"recorded_at_unix_ms":1717000000002}"#;
-    std::fs::write(dir.join("survivor-freeze-a.json"), freeze).unwrap();
-    std::fs::write(dir.join("survivor-crash-b.json"), crash).unwrap();
-    std::fs::write(dir.join("palmistry-survivor-lifecycle.json"), lifecycle).unwrap();
-
-    // The survivor-record key allowlist covers the richer survivor-store freeze/crash schema and the
-    // lifecycle `palmistry-survivor-*` schema Palmistry writes next to the ring.
-    let allowed = survivor_record_allowed_keys();
-
-    for (label, raw) in [
-        ("freeze", freeze),
-        ("crash", crash),
-        ("lifecycle", lifecycle),
-    ] {
-        let value: Value = serde_json::from_str(raw).unwrap();
-        assert_keys_and_values(&value, &allowed, &format!("survivor {label} record"));
-    }
-
-    // The SHIPPED handshake-side reader surfaces ONLY typed fields (the type itself has no free-text
-    // field); assert each view's string-shaped values are allowlisted (session token + LOCAL minidump
-    // path, never a URL).
     let views = read_survivor_records(&dir);
-    assert_eq!(views.len(), 2, "both records read by the shipped reader");
+    assert_eq!(
+        views.len(),
+        2,
+        "both survivor-store records read by the shipped reader"
+    );
     for v in &views {
-        assert!(
-            is_allowlisted_telemetry_string(&v.session_id),
-            "survivor view session_id must be a typed token, got {:?}",
-            v.session_id
-        );
+        assert!(is_allowlisted_telemetry_string(&v.session_id));
         if let Some(p) = &v.minidump_path {
-            assert!(
-                is_allowlisted_telemetry_string(p),
-                "survivor view minidump_path must be a LOCAL path (no URL), got {p:?}"
-            );
+            assert!(is_allowlisted_telemetry_string(p), "LOCAL path, got {p:?}");
         }
     }
-
     assert_no_local_artifact_dir();
 }
-
-// ── AC-016-4: scan the typed crash-record METADATA (the typed record, NOT the dump's OS-image bytes) ────
 
 #[test]
 fn crash_record_metadata_is_typed_allowlist_no_dump_bytes() {
-    // The typed crash-record METADATA (CrashRecord shape, MT-092 §6.13.8) names the LOCAL minidump PATH —
-    // never the dump bytes, never a URL. The dump's OS-image bytes are §6.13.8 local-only and are NOT a
-    // telemetry artifact (they never cross into the FR/Palmistry as content). This scans the metadata.
-    let metadata = r#"{"session_id":"mt096-crash-sess","detection":{"detection":"CrashContextMinidump"},"crash_event_code":8,"process_id":4242,"faulting_thread_id":12648430,"exit_code":null,"last_heartbeat_counter":42,"last_heartbeat_ts_nanos":123456,"last_event_count":2,"minidump_path":"C:/Handshake_Artifacts/handshake-test/wp-kernel-012-mt-096/palmistry-crash-mt096.dmp","recorded_at_unix_ms":1717000000002}"#;
-    let allowed: HashSet<&str> = [
-        "session_id",
-        "detection",
-        "crash_event_code",
-        "process_id",
-        "faulting_thread_id",
-        "exit_code",
-        "last_heartbeat_counter",
-        "last_heartbeat_ts_nanos",
-        "last_event_count",
-        "minidump_path",
-        "recorded_at_unix_ms",
-    ]
-    .into_iter()
-    .collect();
-    let value: Value = serde_json::from_str(metadata).unwrap();
-    assert_keys_and_values(&value, &allowed, "crash record metadata");
-
-    // The minidump_path is a LOCAL path reference, not the bytes and not a URL.
-    let path = value["minidump_path"].as_str().unwrap();
-    assert!(
-        !path.contains("://"),
-        "the minidump path is LOCAL, never a URL (§6.13.8)"
-    );
-    assert!(
-        path.ends_with(".dmp"),
-        "the minidump path names the dump FILE, not its bytes"
-    );
-
+    // The typed crash-record METADATA names the LOCAL minidump PATH — never the dump bytes, never a URL.
+    for record in crash_record_samples() {
+        let value = serde_json::to_value(&record).unwrap();
+        assert_keys_and_values(&value, &crash_record_keys(), "crash record metadata");
+        let path = value["minidump_path"].as_str().unwrap();
+        assert!(!path.contains("://") && path.ends_with(".dmp"));
+    }
     assert_no_local_artifact_dir();
 }
 
-// ── AC-016-4: scan the FR-forward body (the survivor-faithful shape that would cross to the FR) ─────────
-
 #[test]
 fn fr_forward_body_is_typed_allowlist() {
-    // The survivor-faithful FR-forward body (the WP-016 ingestion shape, MT-093) carries ONLY typed
-    // fields — numbers, typed enum tags, opaque tokens, a LOCAL path. NO free text. (Built here in the
-    // documented shape — the palmistry-side test builds it from the real `build_survivor_forward_body`;
-    // this scans the same shape system-wide on the handshake side.)
-    let body = r#"{"schema_version":"hsk.palmistry.survivor_forward@0.1","kind":"freeze","session_id":"mt096-fwd-sess","process_id":4242,"event_code":7,"stale_ms":6000,"last_heartbeat_counter":42,"last_heartbeat_ts_nanos":123,"last_event_count":3,"exit_code":null,"faulting_thread_id":0,"minidump_path":null,"captured_at_unix_ms":1717000000003}"#;
-    let allowed: HashSet<&str> = [
-        "schema_version",
-        "kind",
-        "session_id",
-        "process_id",
-        "event_code",
-        "stale_ms",
-        "last_heartbeat_counter",
-        "last_heartbeat_ts_nanos",
-        "last_event_count",
-        "exit_code",
-        "faulting_thread_id",
-        "minidump_path",
-        "captured_at_unix_ms",
-    ]
-    .into_iter()
-    .collect();
-    let value: Value = serde_json::from_str(body).unwrap();
-    assert_keys_and_values(&value, &allowed, "FR-forward body");
-    assert!(
-        value.get("message").is_none(),
-        "no free-text 'message' field"
-    );
-    assert!(value.get("text").is_none(), "no free-text 'text' field");
-
+    // The survivor-faithful FR-forward body made by the PRODUCTION builder from production records.
+    for record in survivor_store_samples() {
+        let body = build_survivor_forward_body(&record);
+        assert_keys_and_values(&body, &fr_forward_keys(), "FR-forward body");
+        assert!(body.get("message").is_none() && body.get("text").is_none());
+    }
     assert_no_local_artifact_dir();
 }
 
@@ -380,148 +566,337 @@ fn fr_forward_body_is_typed_allowlist() {
 
 #[test]
 fn scanner_rejects_planted_free_text_and_urls() {
-    // A guard on the guard: prove the scanner is not a tautology — it must FAIL on a planted free-text
-    // value, a URL, and a non-allowlisted key. If any of these passed, the system-wide scan would be
-    // worthless.
+    assert!(!is_allowlisted_telemetry_string(
+        "the user's secret document body"
+    ));
+    assert!(!is_allowlisted_telemetry_string(
+        "https://evil.example/upload"
+    ));
+    assert!(!is_allowlisted_telemetry_string(
+        "C:/private/customer note.txt"
+    ));
+    assert!(!is_allowlisted_telemetry_string(
+        "C:/Users/Ilja/AppData/Local/Temp/customer note.txt"
+    ));
+    assert!(!is_allowlisted_telemetry_string(
+        "D:/hv96/r3/f1/palmistry-crash-x.dmp"
+    ));
+    assert!(is_allowlisted_telemetry_string_under(
+        "D:\\hv96\\r3\\f1\\palmistry-crash-x.dmp",
+        &["D:\\hv96\\r3\\f1".to_owned()]
+    ));
     assert!(
-        !is_allowlisted_telemetry_string("the user's secret document body"),
-        "free prose must fail"
-    );
-    assert!(
-        !is_allowlisted_telemetry_string("https://evil.example/upload"),
-        "a URL must fail"
-    );
-    assert!(
-        !is_allowlisted_telemetry_string("C:/private/customer note.txt"),
-        "an arbitrary local-looking path outside the telemetry artifact roots must fail"
-    );
-    assert!(
-        !is_allowlisted_telemetry_string("C:/Users/Ilja/AppData/Local/Temp/customer note.txt"),
-        "an allowed temp root must not make a free-text basename pass"
-    );
-    assert!(
-        is_allowlisted_telemetry_string("hsk.palmistry.survivor@0.1"),
-        "a schema version must pass"
-    );
-    assert!(
-        is_allowlisted_telemetry_string("019eb067-947f-7603-856d-03e2d1047692"),
-        "a uuid must pass"
-    );
-    assert!(
-        is_allowlisted_telemetry_string("C:/Handshake_Artifacts/x.dmp"),
-        "a local path must pass"
-    );
-    assert!(
-        is_allowlisted_telemetry_string(
-            "D:/Projects/Handshake Worktrees/Handshake_Artifacts/x.dmp"
+        !is_allowlisted_telemetry_string_under(
+            "D:\\hv96\\r3\\f12\\palmistry-crash-x.dmp",
+            &["D:\\hv96\\r3\\f1".to_owned()]
         ),
-        "an artifact-root local path WITH a space must pass"
+        "a sibling dir sharing a name prefix is not under the run root"
     );
-    assert!(
-        is_allowlisted_telemetry_string("Freeze"),
-        "an enum tag must pass"
-    );
-    assert!(
-        is_allowlisted_telemetry_string("2026-06-28T00:00:00Z"),
-        "an ISO timestamp must pass"
-    );
+    assert!(is_allowlisted_telemetry_string(
+        "hsk.palmistry.survivor@0.1"
+    ));
+    assert!(is_allowlisted_telemetry_string(
+        "019eb067-947f-7603-856d-03e2d1047692"
+    ));
+    assert!(is_allowlisted_telemetry_string(
+        "C:/Handshake_Artifacts/x.dmp"
+    ));
+    assert!(is_allowlisted_telemetry_string(
+        "D:/Projects/Handshake Worktrees/Handshake_Artifacts/x.dmp"
+    ));
+    assert!(is_allowlisted_telemetry_string("Freeze"));
+    assert!(is_allowlisted_telemetry_string("2026-06-28T00:00:00Z"));
 
-    // The recursive object scanner must catch planted free-text/URL VALUES and the key scanner must catch
-    // token-valued unexpected KEYS. The latter prevents a fake "everything is a token" bypass where the
-    // value looks safe but the field itself is unapproved telemetry shape drift.
     let leaky =
         serde_json::json!({"session_id":"ok-token","note":"this is the user's private note"});
-    let caught = std::panic::catch_unwind(|| {
-        assert_no_free_text(&leaky, "planted-leak");
-    });
-    assert!(
-        caught.is_err(),
-        "the scanner MUST catch a planted free-text value"
-    );
-
+    assert!(std::panic::catch_unwind(|| assert_no_free_text(&leaky, "planted-leak")).is_err());
     let leaky_url = serde_json::json!({"minidump_path":"https://evil.example/dump"});
-    let caught_url = std::panic::catch_unwind(|| {
-        assert_no_free_text(&leaky_url, "planted-url");
-    });
-    assert!(caught_url.is_err(), "the scanner MUST catch a planted URL");
-
-    let unexpected_key = serde_json::json!({
-        "session_id": "ok-token",
-        "secret_note": "ok-token"
-    });
-    let allowed: HashSet<&str> = ["session_id"].into_iter().collect();
-    let caught_key = std::panic::catch_unwind(|| {
-        assert_keys_and_values(&unexpected_key, &allowed, "planted-token-key");
-    });
-    assert!(
-        caught_key.is_err(),
-        "the scanner MUST catch a planted token-valued unexpected key"
-    );
-
+    assert!(std::panic::catch_unwind(|| assert_no_free_text(&leaky_url, "planted-url")).is_err());
+    let unexpected_key = serde_json::json!({"session_id": "ok-token", "secret_note": "ok-token"});
+    let allowed: BTreeSet<String> = ["session_id".to_owned()].into_iter().collect();
+    assert!(std::panic::catch_unwind(|| {
+        assert_keys_and_values(&unexpected_key, &allowed, "planted-token-key")
+    })
+    .is_err());
+    // The real-output classifier refuses a file it does not know.
+    assert!(classify(Path::new("emitted/tmp/notes.txt")).is_none());
     assert_no_local_artifact_dir();
 }
 
-// ── AC-016-4: opportunistically scan any REAL survivor records the palmistry support test wrote ─────────
+// ── AC-016-4: the MANDATORY scan of the REAL emitted output of the live real-binary capstone ────────────
 
-#[test]
-fn any_real_emitted_survivor_records_are_typed_allowlist() {
-    // If the palmistry support test ran first (same external root), it wrote REAL survivor records under
-    // the MT-096 artifact dir. Scan any present (newest of each kind) so the system-wide claim covers the
-    // genuinely-emitted artifacts, not only representatives. Absence is fine (cross-binary ordering is not
-    // guaranteed) — the representative scans above carry the AC; this strengthens it when present.
-    let root = external_artifact_dir("wp-kernel-012-mt-096");
-    let mut scanned = 0usize;
-    let mut raw_scanned = 0usize;
-    let allowed = survivor_record_allowed_keys();
-    if let Ok(entries) = std::fs::read_dir(&root) {
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if !p.is_dir() {
-                continue;
-            }
-            if let Ok(files) = std::fs::read_dir(&p) {
-                for file in files.flatten() {
-                    let path = file.path();
-                    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-                        continue;
-                    };
-                    let is_survivor_artifact =
-                        name.starts_with("palmistry-survivor-") || name.starts_with("survivor-");
-                    if !is_survivor_artifact
-                        || path.extension().and_then(|e| e.to_str()) != Some("json")
-                    {
-                        continue;
-                    }
-                    let bytes = std::fs::read(&path).expect("read real emitted survivor JSON");
-                    let value: Value = serde_json::from_slice(&bytes)
-                        .expect("real emitted survivor JSON must parse");
-                    assert_keys_and_values(
-                        &value,
-                        &allowed,
-                        &format!("real emitted survivor {}", path.display()),
-                    );
-                    raw_scanned += 1;
-                }
-            }
-            for view in read_survivor_records(&p) {
-                assert!(
-                    is_allowlisted_telemetry_string(&view.session_id),
-                    "a REAL emitted survivor record session_id must be a typed token: {:?}",
-                    view.session_id
-                );
-                if let Some(mp) = &view.minidump_path {
-                    assert!(
-                        is_allowlisted_telemetry_string(mp),
-                        "a REAL emitted survivor minidump_path must be LOCAL (no URL): {mp:?}"
-                    );
-                }
-                scanned += 1;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum ArtifactClass {
+    Ring,
+    SurvivorStoreRecord,
+    LifecycleRecord,
+    CrashRecord,
+    Minidump,
+}
+
+/// Classify an emitted file by the names the producers give it. `None` = unknown (a failure).
+fn classify(path: &Path) -> Option<ArtifactClass> {
+    let name = path.file_name()?.to_str()?;
+    let parent_is_survivors = path
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n == "survivors" || n.starts_with("survivors-"));
+    if name.ends_with(".ring") {
+        Some(ArtifactClass::Ring)
+    } else if name.ends_with(".dmp") && name.starts_with("palmistry-crash-") {
+        Some(ArtifactClass::Minidump)
+    } else if name.ends_with(".json") && name.starts_with("palmistry-crash-") {
+        Some(ArtifactClass::CrashRecord)
+    } else if name.ends_with(".json") && name.starts_with("palmistry-survivor-") {
+        Some(ArtifactClass::LifecycleRecord)
+    } else if name.ends_with(".json") && name.starts_with("survivor-") && parent_is_survivors {
+        Some(ArtifactClass::SurvivorStoreRecord)
+    } else {
+        None
+    }
+}
+
+fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            walk_files(&path, out);
+        } else {
+            out.push(path);
+        }
+    }
+}
+
+/// Scan every record of a real ring file (V2 rings: nonce read from the header like any observer; V1
+/// rings: the V1 reader). Returns the number of records scanned.
+fn scan_ring(path: &Path) -> usize {
+    let bytes = std::fs::read(path).expect("read ring");
+    let nonce: [u8; 16] = bytes[48..64].try_into().expect("ring header");
+    let events: Vec<DiagEvent> = match DiagRingReaderV2::open(path, nonce) {
+        // The V2 extension (heartbeat counter, unix ms, nonce, HMAC) is integers and byte arrays by
+        // type (`bytemuck::Pod`); the reader returns only records whose layout matches the nonce.
+        Ok(reader) => reader
+            .read_last_n(reader.capacity())
+            .iter()
+            .map(|record| record.event)
+            .collect(),
+        Err(_) => {
+            let reader = DiagRingReader::open(path).unwrap_or_else(|e| {
+                panic!("{} is neither a V2 nor a V1 ring: {e}", path.display())
+            });
+            reader.read_last_n(reader.capacity())
+        }
+    };
+    for event in &events {
+        let value = serde_json::to_value(event).expect("serialize DiagEvent");
+        assert_all_numeric(&value, &format!("ring record in {}", path.display()));
+    }
+    events.len()
+}
+
+/// The run's private temp dir (where the app's ring and Palmistry's ring-sibling files were written), from
+/// the run's own verdict; paths in its records must point there or into the artifact root.
+fn run_roots(run_dir: &Path) -> Vec<String> {
+    let mut roots = Vec::new();
+    for name in [
+        "native_freeze_live_verdict.json",
+        "native_crash_live_verdict.json",
+    ] {
+        if let Ok(bytes) = std::fs::read(run_dir.join(name)) {
+            let verdict: Value = serde_json::from_slice(&bytes).expect("run verdict parses");
+            if let Some(tmp) = verdict["child_temp_dir"].as_str() {
+                roots.push(tmp.trim_start_matches(r"\\?\").to_owned());
             }
         }
     }
-    println!(
-        "MT-096 privacy: scanned {raw_scanned} raw / {scanned} projected real emitted survivor record(s) under {}",
-        root.display()
+    roots
+}
+
+#[test]
+#[ignore = "MANDATORY in the MT-096 proof (AC-016-4, B4): scans the REAL output of the live real-binary \
+            capstone runs (test_three_tier_end_to_end live_real_binary_*); run with --ignored after them. \
+            Fails on zero files, a missing artifact class, or an unclassified file."]
+fn real_emitted_three_tier_telemetry_is_typed_allowlist() {
+    let mt_root = external_artifact_root().join("wp-kernel-012-mt-096");
+    let live_native = mt_root.join("live-native");
+    let latest_runs: Vec<String> = [
+        "native_freeze_live_verdict.json",
+        "native_crash_live_verdict.json",
+    ]
+    .iter()
+    .map(|name| {
+        let path = live_native.join(name);
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| {
+            panic!(
+                "AC-016-4: the live run verdict {} is required: {e}",
+                path.display()
+            )
+        });
+        let verdict: Value = serde_json::from_slice(&bytes).expect("verdict parses");
+        assert_eq!(verdict["pass"], true, "{} passed", path.display());
+        verdict["run_tag"].as_str().expect("run tag").to_owned()
+    })
+    .collect();
+
+    let survivor_keys = survivor_store_keys();
+    let lifecycle_keys = lifecycle_keys();
+    let crash_keys = crash_record_keys();
+    let forward_keys = fr_forward_keys();
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut files: Vec<Value> = Vec::new();
+    let mut scanned_runs: Vec<String> = Vec::new();
+    let mut ring_records = 0usize;
+    let mut minidumps_named_by_records: HashSet<String> = HashSet::new();
+    let mut minidump_files: Vec<PathBuf> = Vec::new();
+
+    let runs_dir = live_native.join("runs");
+    let mut runs: Vec<PathBuf> = std::fs::read_dir(&runs_dir)
+        .unwrap_or_else(|e| panic!("AC-016-4: no live runs at {}: {e}", runs_dir.display()))
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    runs.sort();
+    for run_dir in runs {
+        let emitted = run_dir.join("emitted");
+        if !emitted.is_dir() {
+            continue;
+        }
+        let tag = run_dir.file_name().unwrap().to_string_lossy().into_owned();
+        let roots = run_roots(&run_dir);
+        let mut run_files = Vec::new();
+        walk_files(&emitted, &mut run_files);
+        for path in run_files {
+            let class = classify(&path).unwrap_or_else(|| {
+                panic!("AC-016-4: unclassified emitted artifact {}", path.display())
+            });
+            let ctx = format!("{:?} {}", class, path.display());
+            match class {
+                ArtifactClass::Ring => ring_records += scan_ring(&path),
+                ArtifactClass::Minidump => minidump_files.push(path.clone()),
+                ArtifactClass::SurvivorStoreRecord => {
+                    let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap())
+                        .unwrap_or_else(|e| panic!("{ctx}: {e}"));
+                    assert_keys_and_values_under(&value, &survivor_keys, &ctx, &roots);
+                    let record: SurvivorRecord =
+                        serde_json::from_value(value).unwrap_or_else(|e| {
+                            panic!("{ctx} is not a production SurvivorRecord: {e}")
+                        });
+                    assert_typed_allowlist(&record).unwrap_or_else(|e| panic!("{ctx}: {e}"));
+                    if let Some(dump) = &record.minidump_path {
+                        minidumps_named_by_records
+                            .insert(dump.file_name().unwrap().to_string_lossy().into_owned());
+                    }
+                    let body = build_survivor_forward_body(&record);
+                    assert_keys_and_values_under(
+                        &body,
+                        &forward_keys,
+                        &format!("FR-forward body of {ctx}"),
+                        &roots,
+                    );
+                    *counts.entry("fr_forward_body".to_owned()).or_default() += 1;
+                    *counts
+                        .entry(format!("survivor_store_{:?}", record.kind).to_ascii_lowercase())
+                        .or_default() += 1;
+                }
+                ArtifactClass::LifecycleRecord => {
+                    let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap())
+                        .unwrap_or_else(|e| panic!("{ctx}: {e}"));
+                    assert_keys_and_values_under(&value, &lifecycle_keys, &ctx, &roots);
+                    let _: LifecycleRecord = serde_json::from_value(value).unwrap_or_else(|e| {
+                        panic!("{ctx} is not a production lifecycle record: {e}")
+                    });
+                }
+                ArtifactClass::CrashRecord => {
+                    let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap())
+                        .unwrap_or_else(|e| panic!("{ctx}: {e}"));
+                    assert_keys_and_values_under(&value, &crash_keys, &ctx, &roots);
+                    let record: CrashRecord = serde_json::from_value(value)
+                        .unwrap_or_else(|e| panic!("{ctx} is not a production CrashRecord: {e}"));
+                    if let Some(dump) = &record.minidump_path {
+                        minidumps_named_by_records
+                            .insert(dump.file_name().unwrap().to_string_lossy().into_owned());
+                    }
+                }
+            }
+            *counts.entry(format!("{class:?}")).or_default() += 1;
+            files.push(serde_json::json!({
+                "path": path.display().to_string(),
+                "class": format!("{class:?}"),
+                "sha256": source_provenance::sha256_file(&path),
+            }));
+        }
+        scanned_runs.push(tag);
+    }
+
+    // The minidump is the OS image of the crashed process (§6.13.8 local-only); it is not telemetry and is
+    // not content-scanned. Its METADATA is: every dump present must be one a typed crash record names.
+    for dump in &minidump_files {
+        let name = dump.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            minidumps_named_by_records.contains(&name),
+            "AC-016-4: minidump {} is not named by any typed crash record",
+            dump.display()
+        );
+    }
+    for tag in &latest_runs {
+        assert!(
+            scanned_runs.contains(tag),
+            "AC-016-4: the latest live run {tag} was not scanned"
+        );
+    }
+    let count = |key: &str| counts.get(key).copied().unwrap_or(0);
+    for (key, minimum) in [
+        ("Ring", 2),
+        ("LifecycleRecord", 2),
+        ("CrashRecord", 1),
+        ("Minidump", 1),
+        ("survivor_store_freeze", 1),
+        ("survivor_store_crash", 1),
+        ("fr_forward_body", 2),
+    ] {
+        assert!(
+            count(key) >= minimum,
+            "AC-016-4: the real emitted output has {} {key} artifact(s), at least {minimum} required \
+             (counts {counts:?})",
+            count(key)
+        );
+    }
+    assert!(
+        ring_records > 0,
+        "AC-016-4: the real rings carried no records"
     );
+    assert!(
+        !files.is_empty(),
+        "AC-016-4: zero real emitted files scanned"
+    );
+
+    let verdict = serde_json::json!({
+        "schema_version": "hsk.mt096.privacy_real_output_verdict@1",
+        "scenario": "AC-016-4",
+        "gate": "privacy_real_output_scan",
+        "pass": true,
+        "source_sha": source_provenance::source_sha(),
+        "scanned_runs": scanned_runs,
+        "latest_runs": latest_runs,
+        "counts": counts,
+        "ring_records_scanned": ring_records,
+        "minidumps_metadata_only": minidump_files.len(),
+        "files": files,
+        "generated_at": handshake_diag_ring::run_at_now(),
+    });
+    let out = mt_root.join("privacy_real_output_scan_verdict.json");
+    std::fs::write(
+        &out,
+        format!("{}\n", serde_json::to_string_pretty(&verdict).unwrap()),
+    )
+    .expect("write the privacy scan verdict");
+    println!("AC-016-4 real-output privacy verdict: {}", out.display());
     assert_no_local_artifact_dir();
 }

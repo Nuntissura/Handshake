@@ -35,8 +35,13 @@
 //! BOUNDED-TEST RULE (packet `palmistry_test_bound_policy`): both gates spawn children + do minidumper
 //! IPC, so both are `#[ignore]`d with a typed reason and every wait is HARD-BOUNDED — child stdout reads
 //! go through a dedicated reader thread + `recv_timeout` (never a blocking pipe read on the test
-//! thread), child reaps are bounded `try_wait` loops, control replies use a bounded non-blocking read,
-//! and record polls have explicit deadlines. Run with `--ignored` on a real interactive host.
+//! thread), child reaps are bounded `try_wait` loops, control replies are read in blocking mode on a
+//! helper thread bounded by `recv_timeout`, and record polls have explicit deadlines. The crash gate
+//! needs a short TMP/TEMP (the crash socket is an AF_UNIX path that must fit 107 bytes). Run with
+//! `--ignored` on a real interactive host.
+//!
+//! These gates watch app-SHAPED children; the shipped handshake-native binary under the signed watcher
+//! is proven by handshake_native `test_three_tier_end_to_end` `live_real_binary_*` (MT-096 FAIL_V2 B1).
 
 #![cfg(windows)]
 
@@ -49,14 +54,55 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use handshake_diag_ring::{DiagRingWriter, DEFAULT_CAPACITY};
 use palmistry::survivor_store::{SurvivorProbeResult, SurvivorRecordKind, SurvivorStore};
 
-// ── external artifact root (CX-212E) — same 4-up convention as test_end_to_end_support.rs ──────────────
+// ── external artifact root (CX-212E, HSK-ART-001) ──────────────────────────────────────────────────────
 
-/// The MT-096 live-gate artifact leaf under the disk-agnostic external root: the `palmistry` crate sits
-/// at `<repo>/src/frontend/palmistry`, so four `..` reach `<repo>/..` where `Handshake_Artifacts` is a
-/// sibling of the repo worktree. The ring, crash record, minidump, survivor records, and the typed
-/// verdict files all land HERE (durable proof; never repo-local, never deleted on success).
+/// The configured test-artifact root, never a `..` path relative to the working directory (HSK-ART-001;
+/// the same resolution as handshake_native/tests/test_find_in_files.rs): `HANDSHAKE_TEST_ARTIFACTS_ROOT`
+/// when set, else `HANDSHAKE_ARTIFACTS_ROOT/handshake-test`, else discovered from this crate's location
+/// (the nearest ancestor that IS `Handshake_Artifacts`, otherwise the nearest ancestor that holds one).
+fn external_artifact_root() -> PathBuf {
+    let configured = |name: &str| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    if let Some(owner_root) = configured("HANDSHAKE_TEST_ARTIFACTS_ROOT") {
+        return owner_root;
+    }
+    if let Some(root) = configured("HANDSHAKE_ARTIFACTS_ROOT") {
+        return root.join("handshake-test");
+    }
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let inside = crate_dir
+        .ancestors()
+        .find(|ancestor| {
+            ancestor
+                .file_name()
+                .is_some_and(|name| name == "Handshake_Artifacts")
+        })
+        .map(Path::to_path_buf);
+    let beside = || {
+        crate_dir
+            .ancestors()
+            .map(|ancestor| ancestor.join("Handshake_Artifacts"))
+            .find(|candidate| candidate.is_dir())
+    };
+    inside
+        .or_else(beside)
+        .map(|root| root.join("handshake-test"))
+        .unwrap_or_else(|| {
+            panic!(
+                "no Handshake_Artifacts root found above {}; set HANDSHAKE_ARTIFACTS_ROOT",
+                crate_dir.display()
+            )
+        })
+}
+
+/// The MT-096 live-gate artifact leaf under the external root. The ring, crash record, minidump, survivor
+/// records, and the typed verdict files all land HERE (durable proof; never repo-local, never deleted on
+/// success).
 fn live_artifact_dir() -> PathBuf {
-    Path::new("../../../../Handshake_Artifacts/handshake-test")
+    external_artifact_root()
         .join("wp-kernel-012-mt-096")
         .join("live")
 }
@@ -221,65 +267,46 @@ fn spawn_palmistry_watcher(
         .expect("spawn the REAL palmistry watcher binary")
 }
 
-/// Bounded, non-blocking read of one newline-delimited control reply (mirrors test_crash_capture.rs).
+/// Read one newline-terminated control reply within `timeout`.
+///
+/// The client pipe stays in blocking mode and the read runs on a helper thread bounded by a channel
+/// timeout (the test_crash_capture.rs helper after MT-092 r08). The previous version switched the pipe to
+/// PIPE_NOWAIT after the request was written; on Windows `set_nonblocking(true)` on that client pipe
+/// returned ERROR_PIPE_BUSY (os error 231, MT-096 r03 report B2), the helper dropped the connection, and
+/// the watcher never processed the Shutdown it had been sent, so it stayed up and the gate failed. The
+/// production launcher does not switch an unsigned Windows control pipe to nonblocking mid-exchange
+/// either (palmistry_launch `read_control_line_bounded`).
 fn read_control_line_bounded(
-    stream: &mut interprocess::local_socket::Stream,
+    stream: interprocess::local_socket::Stream,
     timeout: Duration,
 ) -> std::io::Result<String> {
-    use interprocess::local_socket::traits::Stream as _;
-
-    fn read_loop(
-        stream: &mut interprocess::local_socket::Stream,
-        timeout: Duration,
-    ) -> std::io::Result<String> {
-        let start = Instant::now();
-        let mut bytes = Vec::with_capacity(64);
-        let mut buf = [0u8; 128];
-        loop {
-            match stream.read(&mut buf) {
-                Ok(0) => {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::UnexpectedEof,
-                        "control socket closed before newline reply",
-                    ));
-                }
-                Ok(n) => {
-                    bytes.extend_from_slice(&buf[..n]);
-                    if let Some(pos) = bytes.iter().position(|b| *b == b'\n') {
-                        bytes.truncate(pos + 1);
-                        return String::from_utf8(bytes).map_err(|err| {
-                            std::io::Error::new(std::io::ErrorKind::InvalidData, err)
-                        });
-                    }
-                    if bytes.len() > 16 * 1024 {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::InvalidData,
-                            "control reply exceeded 16KiB before newline",
-                        ));
-                    }
-                }
-                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                    if start.elapsed() >= timeout {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::TimedOut,
-                            format!("no control reply within {timeout:?}"),
-                        ));
-                    }
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(err) => return Err(err),
-            }
-        }
-    }
-
-    stream.set_nonblocking(true)?;
-    let result = read_loop(stream, timeout);
-    let reset = stream.set_nonblocking(false);
-    match (result, reset) {
-        (Ok(line), Ok(())) => Ok(line),
-        (Ok(_), Err(err)) => Err(err),
-        (Err(err), _) => Err(err),
-    }
+    use std::io::BufRead;
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("mt096-bounded-control-reply-reader".to_string())
+        .spawn(move || {
+            let mut reader = std::io::BufReader::new(stream);
+            let mut line = String::new();
+            let result = match reader.read_line(&mut line) {
+                Ok(0) => Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "control socket closed before newline reply",
+                )),
+                Ok(_) if line.ends_with('\n') => Ok(line),
+                Ok(_) => Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "control socket closed mid-reply",
+                )),
+                Err(err) => Err(err),
+            };
+            let _ = tx.send(result);
+        })?;
+    rx.recv_timeout(timeout).unwrap_or_else(|_| {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            format!("no control reply within {timeout:?}"),
+        ))
+    })
 }
 
 /// Send one newline-delimited JSON control message to the watcher (bounded connect retry + bounded read).
@@ -313,8 +340,7 @@ fn send_control(
             continue;
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
-        return read_control_line_bounded(&mut conn, remaining)
-            .map(|line| line.trim_end().to_string());
+        return read_control_line_bounded(conn, remaining).map(|line| line.trim_end().to_string());
     }
     Err(last_err.unwrap_or_else(|| {
         std::io::Error::new(
@@ -759,6 +785,19 @@ fn live_palmistry_captures_minidump_from_really_crashed_client() {
     let survivor_dir = dir.join(format!("survivors-{tag}"));
     std::fs::create_dir_all(&survivor_dir).expect("create the scoped survivor dir");
 
+    // The crash rendezvous socket is an AF_UNIX path under the temp dir and must fit `sun_path`
+    // (palmistry::crash_capture::check_crash_socket_path, MT-092). Under a long TMP the watcher cannot bind
+    // it (it logs and keeps watching without the rich dump path), the victim's bounded connect never
+    // succeeds, and the gate used to fail later as "victim never armed" (MT-096 r03 report B2). Check the
+    // current contract up front so the cause is named.
+    let crash_socket = palmistry::crash_capture::crash_socket_path(&control_socket);
+    if let Err(err) = palmistry::crash_capture::check_crash_socket_path(&crash_socket) {
+        panic!(
+            "BLOCKED(environment): the crash socket {crash_socket} cannot be bound ({err}); run with a \
+             short TMP/TEMP"
+        );
+    }
+
     // The ring the watcher maps (the test is the Tier-2 writer here; the victim's job is to CRASH, and
     // the crash record bundles the last heartbeat read passively from this ring).
     let writer = DiagRingWriter::create(&ring_path, DEFAULT_CAPACITY).expect("create the ring");
@@ -774,7 +813,7 @@ fn live_palmistry_captures_minidump_from_really_crashed_client() {
             .args(["--exact", "mt096_crash_victim_entry", "--nocapture"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .expect("spawn the crash victim child"),
     );
@@ -797,14 +836,20 @@ fn live_palmistry_captures_minidump_from_really_crashed_client() {
     ));
 
     // The victim reports ARMED (client connected + real crash handler attached) just before it crashes.
-    assert!(
-        wait_marker_bounded(
-            &victim_rx,
-            "MT096_CRASH_VICTIM_ARMED",
-            Duration::from_secs(30)
-        ),
-        "the crash victim must arm its real crash client (connect + attach) before crashing"
-    );
+    if !wait_marker_bounded(
+        &victim_rx,
+        "MT096_CRASH_VICTIM_ARMED",
+        Duration::from_secs(30),
+    ) {
+        kill_child(victim.child_mut());
+        kill_child(watcher.child_mut());
+        panic!(
+            "the crash victim must arm its real crash client (connect + attach) before crashing; victim \
+             stderr: {}; palmistry stderr: {}",
+            stderr_after_exit(victim.child_mut()),
+            stderr_after_exit(watcher.child_mut())
+        );
+    }
 
     // 3) The victim REALLY crashes: reap it (bounded) and assert the death was ABNORMAL — a genuine
     //    STATUS_ACCESS_VIOLATION exit, not a clean return (the 'really crashed' fact of this gate).

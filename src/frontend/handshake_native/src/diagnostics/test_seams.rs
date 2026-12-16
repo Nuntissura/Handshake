@@ -21,9 +21,12 @@
 //! the identical signal — a stale heartbeat. The capstone therefore injects a freeze by driving the REAL
 //! `HandshakeApp` frame loop (via egui_kittest, the same `eframe::App::update` the shipped binary runs)
 //! and then STOPPING the step pump: the heartbeat counter freezes at its last value and a separate
-//! `DiagRingReader` observes the staleness with zero cooperation. This needs NO production hook in
-//! `app.rs`/`main.rs` (which are out of scope for this MT) — it is the most faithful, lowest-footprint
-//! freeze injection. [`FREEZE_MODEL_DOC`] records this rationale for a reviewer.
+//! `DiagRingReader` observes the staleness with zero cooperation. The live real-binary gate
+//! (`tests/test_three_tier_end_to_end.rs` `live_real_binary_freeze_detected_by_signed_palmistry`) freezes
+//! the SHIPPED binary from outside instead: it suspends the thread that owns the app window, which stops
+//! the heartbeat AND the message pump, and the signed watcher's double-signal gate records the freeze.
+//! Neither needs a production hook in `app.rs`/`main.rs`. [`FREEZE_MODEL_DOC`] records this rationale for
+//! a reviewer.
 //!
 //! # The CRASH injection (NO in-crate trigger — the orphan seam was REMOVED)
 //!
@@ -36,18 +39,21 @@
 //! crash-handler, the exact `main.rs` shape) and then REALLY crashes with a genuine unhandled access
 //! violation — a strictly more faithful §6.13.6 crash than `process::abort()` (which bypasses the SEH
 //! unhandled-exception filter and can never exercise the CrashContext -> out-of-process-minidump path).
-//! With the live gate owning crash injection end-to-end, an unreachable duplicate trigger in this crate
+//! With the live gates owning crash injection end-to-end, an unreachable duplicate trigger in this crate
 //! is pure risk surface (AC-016-7 wants the crash trigger UNREACHABLE in the shipped binary; no trigger
-//! at all is the strongest form), so it was removed rather than kept "just in case".
-//! [`CRASH_MODEL_DOC`] records this decision for a reviewer.
+//! at all is the strongest form), so it was removed rather than kept "just in case". The live real-binary
+//! gate (`live_real_binary_crash_captured_by_signed_palmistry`) crashes the SHIPPED binary from outside:
+//! it starts a thread in the app at an unmapped address, a real unhandled access violation that reaches
+//! the shipped crash client. [`CRASH_MODEL_DOC`] records this decision for a reviewer.
 
 /// Reviewer-facing rationale for why the FREEZE scenario needs no production hook (AC-016-7): a freeze is
 /// observable solely as a stalled heartbeat, which the capstone injects by stopping the egui step pump on
 /// the REAL `HandshakeApp`. A greppable constant so the no-production-hook decision is auditable.
 pub const FREEZE_MODEL_DOC: &str =
-    "MT-096 freeze injection = stop the egui frame pump on the REAL HandshakeApp; the MT-084 heartbeat \
-     stops advancing and a zero-cooperation DiagRingReader observes the stale heartbeat (\u{a7}6.13.4). \
-     NO production hook in app.rs/main.rs is added (out of scope) and NONE is needed.";
+    "MT-096 freeze injection = stop the egui frame pump on the REAL HandshakeApp, or suspend the shipped \
+     binary's UI thread from outside (live gate); the MT-084 heartbeat stops advancing and a \
+     zero-cooperation reader observes the stale heartbeat (\u{a7}6.13.4). NO production hook in \
+     app.rs/main.rs is added (out of scope) and NONE is needed.";
 
 /// Reviewer-facing rationale for why this crate carries NO crash trigger (AC-016-7): the live crash
 /// injection is owned by the palmistry-side real-host gate, which really crashes a separate victim
@@ -56,9 +62,10 @@ pub const FREEZE_MODEL_DOC: &str =
 /// seam was an orphan (wired to no test) AND a weaker crash class (abort bypasses the SEH
 /// unhandled-exception filter), so it was REMOVED — no trigger at all is the strongest AC-016-7 posture.
 pub const CRASH_MODEL_DOC: &str =
-    "MT-096 crash injection = the palmistry live gate's REALLY-crashed victim child (real unhandled \
-     access violation through the real production crash client, \u{a7}6.13.6); handshake-native ships \
-     NO crash trigger at all (the orphan ENV_FORCE_CRASH abort seam was removed \u{2014} AC-016-7).";
+    "MT-096 crash injection = a real unhandled access violation injected from outside into the shipped \
+     binary (live gate), or the palmistry live gate's REALLY-crashed victim child, both through the real \
+     production crash client (\u{a7}6.13.6); handshake-native ships NO crash trigger at all (the orphan \
+     ENV_FORCE_CRASH abort seam was removed \u{2014} AC-016-7).";
 
 #[cfg(test)]
 mod tests {

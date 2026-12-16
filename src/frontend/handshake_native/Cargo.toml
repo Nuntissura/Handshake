@@ -455,6 +455,18 @@ sysinfo = "0.33"
 # on the same version lines, so no new dependency family is introduced.
 palmistry = { path = "../palmistry" }
 
+# WP-KERNEL-012 MT-096 (FAIL_V2 B1): the live real-binary capstone in tests/test_three_tier_end_to_end.rs
+# starts the shipped binary on a desktop of the test's own (CreateDesktopW, CreateProcessW lpDesktop),
+# finds the Palmistry child it launched (ToolHelp snapshot) and freezes or faults the app from outside
+# (SuspendThread, CreateRemoteThread). Test-only features of the SAME windows-sys 0.61 dependency declared
+# above; no new crate and no Cargo.lock change. Product code keeps the [dependencies] feature list.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Security",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_Diagnostics_ToolHelp",
+] }
+
 # WP-KERNEL-012 MT-074 (E10 other-pillar interop proof suite): the contract mandates registering the
 # suite as an explicit [[test]] with harness = true (the default libtest harness — the suite uses #[test]
 # functions, kittest harnesses, and the standard #[ignore]/#[cfg(feature="integration")] gates). The file

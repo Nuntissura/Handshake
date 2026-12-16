@@ -48,12 +48,52 @@ use palmistry::survivor_store::{
 
 // ── external artifact root (CX-212E / the SCREENSHOT-TEST-ARTIFACT rule) ───────────────────────────────
 
-/// The crate-relative EXTERNAL artifacts root, disk-agnostic: the `palmistry` crate sits at
-/// `<repo>/src/frontend/palmistry`, so four `..` reach `<repo>/..` where `Handshake_Artifacts` is a
-/// sibling of the repo worktree — the SAME convention `handshake_native`'s tests use. The durable
-/// survivor records + the three-tier evidence land HERE (never repo-local).
+/// The configured test-artifact root, never a `..` path relative to the working directory (HSK-ART-001;
+/// the same resolution as handshake_native/tests/test_find_in_files.rs): `HANDSHAKE_TEST_ARTIFACTS_ROOT`
+/// when set, else `HANDSHAKE_ARTIFACTS_ROOT/handshake-test`, else discovered from this crate's location
+/// (the nearest ancestor that IS `Handshake_Artifacts`, otherwise the nearest ancestor that holds one).
+fn external_artifact_root() -> PathBuf {
+    let configured = |name: &str| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    if let Some(owner_root) = configured("HANDSHAKE_TEST_ARTIFACTS_ROOT") {
+        return owner_root;
+    }
+    if let Some(root) = configured("HANDSHAKE_ARTIFACTS_ROOT") {
+        return root.join("handshake-test");
+    }
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let inside = crate_dir
+        .ancestors()
+        .find(|ancestor| {
+            ancestor
+                .file_name()
+                .is_some_and(|name| name == "Handshake_Artifacts")
+        })
+        .map(Path::to_path_buf);
+    let beside = || {
+        crate_dir
+            .ancestors()
+            .map(|ancestor| ancestor.join("Handshake_Artifacts"))
+            .find(|candidate| candidate.is_dir())
+    };
+    inside
+        .or_else(beside)
+        .map(|root| root.join("handshake-test"))
+        .unwrap_or_else(|| {
+            panic!(
+                "no Handshake_Artifacts root found above {}; set HANDSHAKE_ARTIFACTS_ROOT",
+                crate_dir.display()
+            )
+        })
+}
+
+/// An EXTERNAL artifact leaf: the durable survivor records + the three-tier evidence land HERE (never
+/// repo-local).
 fn external_artifact_dir(subdir: &str) -> PathBuf {
-    Path::new("../../../../Handshake_Artifacts/handshake-test").join(subdir)
+    external_artifact_root().join(subdir)
 }
 
 /// CX-212E hygiene guard: NO repo-local artifact dir may exist under the crate (artifacts go external).
@@ -558,4 +598,127 @@ impl Drop for DirGuard {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+// ── B1 (FAIL_V2): the minidump-reader half of the native live crash gate ────────────────────────────────
+
+/// The `minidump` reader validation of the dump the REAL signed Palmistry wrote for the REAL crashed
+/// handshake-native binary (handshake_native `live_real_binary_crash_captured_by_signed_palmistry`). That
+/// gate cannot parse the dump itself: handshake-native has no `minidump` reader in its locked graph, and
+/// this crate carries it as the MT-092 dev-dependency. So this test reads the native gate's verdict,
+/// parses the dump copy it names with the reader, and checks it against the gate's facts: the dump is of
+/// the crashed app (process id, main module `handshake-native.exe`), it carries threads and modules, and
+/// its exception stream holds the access violation on the injected thread. It writes its own verdict only
+/// after every check held; the native capstone manifest accepts the crash scenario only when this verdict
+/// names the same run and dump (and the dump's sha256 there still matches the native verdict).
+#[test]
+#[ignore = "LIVE real-binary gate (AC-016-2, B1): validates the minidump written by a prior run of \
+            handshake_native test_three_tier_end_to_end::live_real_binary_crash_captured_by_signed_palmistry; \
+            run with --ignored after that gate"]
+fn native_crash_minidump_reader_validation() {
+    const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
+    let live = external_artifact_dir("wp-kernel-012-mt-096").join("live-native");
+    let native_verdict_path = live.join("native_crash_live_verdict.json");
+    let native_bytes = std::fs::read(&native_verdict_path).unwrap_or_else(|err| {
+        panic!(
+            "AC-016-2: the native crash gate verdict {} is required (run the native live gate first): {err}",
+            native_verdict_path.display()
+        )
+    });
+    let native: serde_json::Value =
+        serde_json::from_slice(&native_bytes).expect("the native crash verdict parses");
+    assert_eq!(native["schema_version"], "hsk.mt096.native_live_verdict@1");
+    assert_eq!(native["gate"], "native_crash_live");
+    assert_eq!(native["pass"], true, "the native crash gate passed");
+    let app_pid = native["app_pid"].as_u64().expect("app pid") as u32;
+    let faulting_thread = native["faulting_thread_id"]
+        .as_u64()
+        .expect("faulting thread") as u32;
+    let dump_path = PathBuf::from(native["minidump_copy"].as_str().expect("dump copy path"));
+    let dump_bytes = std::fs::read(&dump_path)
+        .unwrap_or_else(|err| panic!("read the native run's dump {}: {err}", dump_path.display()));
+    assert_eq!(
+        dump_bytes.len() as u64,
+        native["minidump_bytes"].as_u64().expect("dump size"),
+        "the dump copy has the size the native gate recorded"
+    );
+
+    let dump = minidump::Minidump::read(dump_bytes.as_slice()).expect(
+        "AC-016-2: the out-of-process dump of the crashed app parses with the minidump reader",
+    );
+    let threads = dump
+        .get_stream::<minidump::MinidumpThreadList>()
+        .expect("the dump carries a thread list");
+    assert!(
+        !threads.threads.is_empty(),
+        "the dump lists the app's threads"
+    );
+    let modules = dump
+        .get_stream::<minidump::MinidumpModuleList>()
+        .expect("the dump carries a module list");
+    let module_count = modules.iter().count();
+    assert!(module_count > 0, "the dump lists the app's modules");
+    use minidump::Module as _;
+    let main_module = modules
+        .main_module()
+        .map(|module| module.code_file().into_owned())
+        .unwrap_or_default();
+    assert!(
+        main_module
+            .replace('\\', "/")
+            .rsplit('/')
+            .next()
+            .is_some_and(|name| name.eq_ignore_ascii_case("handshake-native.exe")),
+        "the dump is of the shipped handshake-native binary (main module {main_module:?})"
+    );
+    let exception = dump
+        .get_stream::<minidump::MinidumpException>()
+        .expect("a really crashed app's dump carries the exception stream");
+    let exception_code = exception.raw.exception_record.exception_code;
+    assert_eq!(
+        exception_code, STATUS_ACCESS_VIOLATION,
+        "the exception stream carries the real access violation"
+    );
+    assert_eq!(
+        exception.raw.thread_id, faulting_thread,
+        "the exception is on the thread the native gate injected"
+    );
+    let misc_process_id = dump
+        .get_stream::<minidump::MinidumpMiscInfo>()
+        .ok()
+        .and_then(|misc| misc.raw.process_id().copied());
+    if let Some(pid) = misc_process_id {
+        assert_eq!(pid, app_pid, "the dump is of the crashed app process");
+    }
+
+    let verdict = serde_json::json!({
+        "schema_version": "hsk.mt096.native_crash_minidump_reader_verdict@1",
+        "scenario": "AC-016-2",
+        "gate": "native_crash_minidump_reader",
+        "pass": true,
+        "native_run_tag": native["run_tag"],
+        "native_minidump_sha256": native["minidump_sha256"],
+        "validated_minidump": dump_path.display().to_string(),
+        "validated_bytes": dump_bytes.len(),
+        "reader": "minidump 0.26 (palmistry dev-dependency)",
+        "thread_count": threads.threads.len(),
+        "module_count": module_count,
+        "main_module": main_module,
+        "exception_code": exception_code,
+        "exception_thread_id": exception.raw.thread_id,
+        "misc_info_process_id": misc_process_id,
+        "app_pid": app_pid,
+        "generated_at": handshake_diag_ring::run_at_now(),
+    });
+    let out = live.join("native_crash_minidump_reader_verdict.json");
+    std::fs::write(
+        &out,
+        format!(
+            "{}\n",
+            serde_json::to_string_pretty(&verdict).expect("serialize")
+        ),
+    )
+    .expect("write the reader verdict");
+    println!("AC-016-2 minidump reader verdict: {}", out.display());
+    assert_no_local_artifact_dir();
 }
