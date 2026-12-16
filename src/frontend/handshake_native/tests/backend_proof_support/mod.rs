@@ -71,6 +71,9 @@ const WORKSPACE_CLEANUP_TIMEOUT: Duration = Duration::from_secs(180);
 // schema/corpus readiness, UserManual seed) before it acknowledges. Bounded separately from ordinary
 // requests and still capped by the supervisor's command-wide deadline.
 const WORKSPACE_ACTIVATION_TIMEOUT: Duration = Duration::from_secs(300);
+// Product runtime configuration the owned backend inherits from the proof environment
+// (`handshake_runtime_instance::HANDSHAKE_HOST_SCOPE_ID_ENV`).
+const HOST_SCOPE_ID_ENV: &str = "HANDSHAKE_HOST_SCOPE_ID";
 const SHUTDOWN_GRACE_TIMEOUT: Duration = Duration::from_secs(10);
 const HELPER_REAP_RESERVE: Duration = Duration::from_secs(2);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(30);
@@ -1794,42 +1797,55 @@ impl LiveBackend {
         workspace
     }
 
-    /// Activate `workspace_id` for this fixture's proof session through the product's own native
-    /// activation client (`handshake_native::local_account::activate_workspace`: authenticated
-    /// `POST /authority/session` with a fresh operation UUID), and accept it only when the typed
-    /// acknowledgement parser binds it to this exact account, principal, session, access space and
-    /// workspace. Any denial, uncertain outcome or mismatch fails the proof; nothing is retried or
-    /// relaxed.
+    /// Activate `workspace_id` for this fixture's proof session: one authenticated
+    /// `POST /authority/session` with a fresh operation UUID through the fixture's bounded proof
+    /// request, accepted only when the product's typed acknowledgement parser
+    /// (`handshake_account_activation::parse_workspace_activation_ack`) binds it to this exact
+    /// account, principal, session, access space and workspace. Any non-2xx status, malformed
+    /// acknowledgement or mismatch fails the proof; nothing is retried or relaxed.
+    ///
+    /// The request is bounded by [`WORKSPACE_ACTIVATION_TIMEOUT`] rather than the native client's
+    /// ordinary request timeout because the backend acknowledges only after it has mounted the
+    /// product runtime for the scope (MT-099.json#mounted_notes_private_runtime_red_20261129
+    /// remediation pattern, moved into the shared fixture).
     pub fn activate_workspace(&self, workspace_id: &str) {
+        // The mounted product runtime refuses to start without an explicit host scope
+        // (`handshake_runtime_instance::resolve_embedded_runtime_host_scope`: "embedded Surreal
+        // runtime requires explicit HANDSHAKE_HOST_SCOPE_ID"); the backend then never acknowledges
+        // and the request only times out. The owned child inherits the proof environment, so name
+        // the missing configuration up front instead of waiting out the activation deadline.
+        if self.owned_backend.borrow().is_some() {
+            assert!(
+                std::env::var(HOST_SCOPE_ID_ENV).is_ok_and(|value| !value.trim().is_empty()),
+                "owned-backend workspace activation needs {HOST_SCOPE_ID_ENV} in the proof environment: \
+the mounted handshake_core runtime requires an explicit, host-stable scope id"
+            );
+        }
         let operation_id = uuid::Uuid::new_v4();
-        let timeout = proof_request_timeout(WORKSPACE_ACTIVATION_TIMEOUT).unwrap_or_else(|| {
-            panic!("workspace activation cannot start after the command-wide proof deadline")
-        });
-        let acknowledgement = self
-            .rt
-            .block_on(tokio::time::timeout(
-                timeout,
-                handshake_native::local_account::activate_workspace(
-                    &self.client,
-                    &self.base,
-                    self.account_context.clone(),
-                    workspace_id,
-                    operation_id,
-                ),
-            ))
-            .unwrap_or_else(|_| {
-                panic!(
-                    "workspace activation of {workspace_id} produced no acknowledgement within {}s",
-                    timeout.as_secs()
-                )
-            })
-            .unwrap_or_else(|error| {
-                panic!("workspace activation of {workspace_id} failed: {error}")
-            });
-        assert_eq!(
-            acknowledgement.workspace_id, workspace_id,
-            "the activation acknowledgement must name the requested workspace"
+        let acknowledgement = self.post_json_with_timeout(
+            "/authority/session",
+            &serde_json::json!({
+                "workspace_id": workspace_id,
+                "operation_id": operation_id,
+            }),
+            WORKSPACE_ACTIVATION_TIMEOUT,
         );
+        let account = self.account_context.as_ref();
+        let acknowledgement = handshake_account_activation::parse_workspace_activation_ack(
+            acknowledgement,
+            &handshake_account_activation::WorkspaceActivationExpected {
+                operation_id,
+                owner_account_id: &account.account_id,
+                actor_principal_id: &account.principal_id,
+                authenticated_session_id: &account.session_id,
+                access_space_id: &account.access_space_id,
+                workspace_id,
+            },
+        )
+        .unwrap_or_else(|error| {
+            panic!("workspace activation of {workspace_id} was not acknowledged: {error:?}")
+        });
+        assert_eq!(acknowledgement.workspace_id, workspace_id);
         *self.activated_workspace.borrow_mut() = Some(workspace_id.to_owned());
     }
 
