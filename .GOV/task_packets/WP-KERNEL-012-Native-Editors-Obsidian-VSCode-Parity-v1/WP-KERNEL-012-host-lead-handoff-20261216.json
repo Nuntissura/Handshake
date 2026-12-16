@@ -6,20 +6,62 @@
   "wp_id": "WP-KERNEL-012",
   "updated_at_utc": "2026-12-16",
   "status": "PAUSED_FOR_SUCCESSOR",
-  "pause_reason": "Operator 2026-12-16: 'let the agents finish their work and pause dev. so i can use the pc for gaming.' No new agents, builds or tests until the Operator resumes.",
+  "pause_reason": "Operator 2026-12-16: 'let the agents finish their work and pause dev. so i can use the pc for gaming.' No new agents, builds or tests until the Operator resumes. Operator then ordered the still-running agents stopped ('ok lets stop them i dont want to wait for so long, we can still redo this overnight'); both were stopped mid-run.",
   "previous_handoff_ref": "WP-KERNEL-012-orchestrator-handoff-20261206.json",
   "startup_prompt_ref": "WP-KERNEL-012-host-lead-successor-prompt-20261216.md",
   "authority_precedence": "Codex v1.4, role protocols and the WP/MT JSON contracts govern. This handoff records evidence and coordination only; if it disagrees with an MT JSON, the MT JSON wins.",
   "topology": {
-    "kernel": {"path": "<Handshake Worktrees>/wt-gov-kernel", "branch": "gov_kernel", "head_at_handoff": "see git ls-remote origin gov_kernel (last host-lead commit before this handoff: 973e8575)"},
-    "product": {"path": "<Handshake Worktrees>/wtc-native-editors-v1", "branch": "feat/WP-KERNEL-012", "head_at_handoff": "a969bf85231a380d818163a8699143f44c60927b", "note": "wtc's local remote-tracking ref origin/feat/WP-KERNEL-012 showed a stale 292d7a1c after git fetch; use git ls-remote origin feat/WP-KERNEL-012 as truth"},
+    "kernel": {
+      "path": "<Handshake Worktrees>/wt-gov-kernel",
+      "branch": "gov_kernel",
+      "head_at_handoff": "see git ls-remote origin gov_kernel (last host-lead commit before this handoff: 973e8575)"
+    },
+    "product": {
+      "path": "<Handshake Worktrees>/wtc-native-editors-v1",
+      "branch": "feat/WP-KERNEL-012",
+      "head_at_handoff": "a969bf85231a380d818163a8699143f44c60927b",
+      "note": "wtc's local remote-tracking ref origin/feat/WP-KERNEL-012 showed a stale 292d7a1c after git fetch; use git ls-remote origin feat/WP-KERNEL-012 as truth"
+    },
     "artifact_root": "<Handshake Worktrees>/Handshake_Artifacts/WP-KERNEL-012 (HSK-ART-001)",
     "origin": "https://github.com/Nuntissura/Handshake"
   },
   "agents_running_at_pause": [
-    {"role": "CODER", "mts": ["MT-158", "MT-159"], "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-158/r05/h", "report": "Handshake_Artifacts/WP-KERNEL-012/MT-158/r05/report.json", "base_told": "rebase onto e84fd5da (now must also sit on a969bf85 for ff)", "fixes": "MT-158 FAIL_V4 B1-B3 + MT-159 FAIL_V4 B1-B3; report must include the consent user_id negative test", "successor_action": "verify report sha256, diff scope, RED/GREEN; rebase onto origin head if needed (patch-identity check), ff-integrate with the full sha, record in MT-158.json and MT-159.json, launch an independent validator"},
-    {"role": "WP_VALIDATOR", "mts": ["MT-155"], "round": "v8", "candidate": "a969bf85231a380d818163a8699143f44c60927b", "verdict": "Handshake_Artifacts/WP-KERNEL-012/val/MT-155v8/verdict.json (+ verdict.sha256)", "successor_action": "sha256sum -c, record validation_v8 in MT-155.json, lifecycle PASS_V8 or FAIL_V8"},
-    {"role": "CODER", "mts": ["MT-172"], "round": "batch-14", "state": "reported (recorded as MT-172.json#r172_batch14_20261216); told to finish in-flight work and stop", "successor_action": "none for the agent; continue MT-172 per its lifecycle.next_actor"}
+    {
+      "role": "CODER",
+      "mts": [
+        "MT-158",
+        "MT-159"
+      ],
+      "state": "STOPPED by Operator order before its report; no report.json",
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-158/r05/h",
+      "local_commits_unpushed_on_e84fd5da": [
+        "33e1049b fix(MT-159): consent receipt names the authenticated session principal",
+        "3ff15f9e fix(MT-158): user manual no longer claims other job kinds are unchanged",
+        "eb58114b test(MT-158,MT-159): runtime proof for Locus ownership, resume, child jobs, denials and consent"
+      ],
+      "clone_worktree": "clean: host lead reverted the uncommitted RED set-B mutation (locus_store.rs anchor scope forced to 'global') with r05/scratch/mutate.py B revert; patch kept at r05/scratch/red-set-B.patch",
+      "evidence_so_far": "r05/logs: red-A-build, red-A-run (21:31), red-B-build (21:47; set-B run never executed), proof-jobs-incrate.log",
+      "successor_action": "after resume: brief a coder to finish in the same clone: RED set B run, GREEN on the fixed code, rebase onto origin head (a969bf85 or later) with patch-identity check, report.json+sha256 (incl. consent user_id negative); then host lead verifies, ff-integrates with full sha, records MT-158/MT-159, launches independent validators"
+    },
+    {
+      "role": "WP_VALIDATOR",
+      "mts": [
+        "MT-155"
+      ],
+      "round": "v8",
+      "candidate": "a969bf85231a380d818163a8699143f44c60927b",
+      "state": "STOPPED by Operator order before a verdict; partial logs in val/MT-155v8/logs (10-build-a969, 31-fmt-seed-info, 32-diff-check, 40-check-tests)",
+      "successor_action": "after resume: relaunch an independent v8 validator (may reuse the val/MT-155v8/t target and valid logs per CX-VERIFY-002 if inputs unchanged); record validation_v8 in MT-155.json"
+    },
+    {
+      "role": "CODER",
+      "mts": [
+        "MT-172"
+      ],
+      "round": "batch-14",
+      "state": "reported (recorded as MT-172.json#r172_batch14_20261216); told to finish in-flight work and stop",
+      "successor_action": "none for the agent; continue MT-172 per its lifecycle.next_actor"
+    }
   ],
   "this_session_records": {
     "MT-094": "PASS_V3 at add2b2b4 (validation_v3_20261216)",
@@ -32,22 +74,96 @@
     "packet.json": "integration_closeout_obligations ICO-012-001 (handshake-native crate-wide clippy) and ICO-012-002 (full -j 2 suite on union; known red test_focus_audit_quiet::ban_list_matches_product_guard -> MT-175)"
   },
   "open_mt_board_at_handoff": {
-    "critical_path_performance": ["MT-168 FAIL_V3", "MT-169 BLOCKED (after MT-168)", "MT-167 BLOCKED (after MT-168)", "MT-043 FAIL_V6", "MT-128 FAIL_V3", "MT-045 BLOCKED", "MT-046 FAIL_V9", "MT-032 create latency (mean 2.84 s/create) blocks MT-121 PC-121-04 and MT-122 live round trip"],
-    "backend_authority_chain": ["MT-172 FAIL_V1 (batch-14 landed)", "MT-171 BLOCKED", "MT-173 BLOCKED (after 171,172)", "MT-174 BLOCKED", "MT-175 BLOCKED (owns ICO-012-002 ban-list fix)", "MT-187 BLOCKED", "MT-208 BLOCKED (after 172)", "MT-224 PENDING (after 172)", "MT-225 PENDING (after 172,174,154,120)", "MT-120 BLOCKED"],
-    "account_session_routes": ["MT-153 FAIL_V16", "MT-154 FAIL_V4", "MT-157 FAIL_V3", "MT-158 FAIL_V4", "MT-159 FAIL_V4", "MT-155 READY_FOR_VALIDATION", "note: MT-153/154/157 next_actor says 'MT111 is the sole selected repair' and MT-111 is PASS_V4 -> re-check whether they are now re-validatable (UNVERIFIED)"],
-    "vulkan_gui_operator_priority_1": ["MT-213..MT-222 READY (direct-Vulkan shell, host ports, toolkit-free editors, app.rs split, device.gpu.shell, egui retirement, census, shell-startup issuer)", "MT-197, MT-198, MT-200, MT-201, MT-203 PENDING", "MT-199, MT-202 BLOCKED", "MT-212 PENDING", "MT-196 BLOCKED (after 195)"],
-    "editor_gui_fixes": ["MT-008 FAIL_V9", "MT-064 FAIL_V9", "MT-065 FAIL_V9", "MT-079 FAIL_V8", "MT-143 FAIL_V3", "MT-070 BLOCKED", "MT-116, MT-124, MT-130, MT-117, MT-098, MT-125, MT-127, MT-140 BLOCKED", "MT-033, MT-034, MT-068, MT-074 BLOCKED"],
-    "module_adoption": ["MT-190 READY", "MT-192, MT-194 BLOCKED", "MT-210, MT-211 BLOCKED"],
-    "runtime_reliability": ["MT-204..MT-207 BLOCKED (next_actor names retired 'Codeleader 01a168a9'/'Primary 01a16f0c' roles: rebind)", "MT-209 BLOCKED", "MT-185 PENDING, MT-186, MT-188 BLOCKED", "MT-223 PENDING", "MT-142 BLOCKED"],
+    "critical_path_performance": [
+      "MT-168 FAIL_V3",
+      "MT-169 BLOCKED (after MT-168)",
+      "MT-167 BLOCKED (after MT-168)",
+      "MT-043 FAIL_V6",
+      "MT-128 FAIL_V3",
+      "MT-045 BLOCKED",
+      "MT-046 FAIL_V9",
+      "MT-032 create latency (mean 2.84 s/create) blocks MT-121 PC-121-04 and MT-122 live round trip"
+    ],
+    "backend_authority_chain": [
+      "MT-172 FAIL_V1 (batch-14 landed)",
+      "MT-171 BLOCKED",
+      "MT-173 BLOCKED (after 171,172)",
+      "MT-174 BLOCKED",
+      "MT-175 BLOCKED (owns ICO-012-002 ban-list fix)",
+      "MT-187 BLOCKED",
+      "MT-208 BLOCKED (after 172)",
+      "MT-224 PENDING (after 172)",
+      "MT-225 PENDING (after 172,174,154,120)",
+      "MT-120 BLOCKED"
+    ],
+    "account_session_routes": [
+      "MT-153 FAIL_V16",
+      "MT-154 FAIL_V4",
+      "MT-157 FAIL_V3",
+      "MT-158 FAIL_V4",
+      "MT-159 FAIL_V4",
+      "MT-155 READY_FOR_VALIDATION",
+      "note: MT-153/154/157 next_actor says 'MT111 is the sole selected repair' and MT-111 is PASS_V4 -> re-check whether they are now re-validatable (UNVERIFIED)"
+    ],
+    "vulkan_gui_operator_priority_1": [
+      "MT-213..MT-222 READY (direct-Vulkan shell, host ports, toolkit-free editors, app.rs split, device.gpu.shell, egui retirement, census, shell-startup issuer)",
+      "MT-197, MT-198, MT-200, MT-201, MT-203 PENDING",
+      "MT-199, MT-202 BLOCKED",
+      "MT-212 PENDING",
+      "MT-196 BLOCKED (after 195)"
+    ],
+    "editor_gui_fixes": [
+      "MT-008 FAIL_V9",
+      "MT-064 FAIL_V9",
+      "MT-065 FAIL_V9",
+      "MT-079 FAIL_V8",
+      "MT-143 FAIL_V3",
+      "MT-070 BLOCKED",
+      "MT-116, MT-124, MT-130, MT-117, MT-098, MT-125, MT-127, MT-140 BLOCKED",
+      "MT-033, MT-034, MT-068, MT-074 BLOCKED"
+    ],
+    "module_adoption": [
+      "MT-190 READY",
+      "MT-192, MT-194 BLOCKED",
+      "MT-210, MT-211 BLOCKED"
+    ],
+    "runtime_reliability": [
+      "MT-204..MT-207 BLOCKED (next_actor names retired 'Codeleader 01a168a9'/'Primary 01a16f0c' roles: rebind)",
+      "MT-209 BLOCKED",
+      "MT-185 PENDING, MT-186, MT-188 BLOCKED",
+      "MT-223 PENDING",
+      "MT-142 BLOCKED"
+    ],
     "regenerate_with": "python one-liner over MT-*.json lifecycle.status (see prompt topic 'board'); MT-136-candidate-boundary.json is not an MT"
   },
   "small_followups": {
-    "MT-094": ["NB-2", "NB-7", "NB-9"],
-    "MT-096": ["NB-2", "NB-4"],
-    "MT-122": ["NB-2..NB-5"],
-    "MT-121": ["NB-1..NB-11 (NB-9 submenus not published -> MT-135 owner; NB-10 double ui() pass with Grid; NB-6 stray nested Handshake_Artifacts from canonical_argus_driver.rs:233)"],
-    "MT-155": ["N1 Playwright children outside a job object", "N2 cancel-kill untested", "CLI default request_id now single-use (bin/handshake.rs)"],
-    "MT-172_iv": ["workspace serialization", "non-empty cloud-membership negative", "generic checkpoint-receipt owner read", "unidentified run-fence layer", "row 6 diagnostics route authority"]
+    "MT-094": [
+      "NB-2",
+      "NB-7",
+      "NB-9"
+    ],
+    "MT-096": [
+      "NB-2",
+      "NB-4"
+    ],
+    "MT-122": [
+      "NB-2..NB-5"
+    ],
+    "MT-121": [
+      "NB-1..NB-11 (NB-9 submenus not published -> MT-135 owner; NB-10 double ui() pass with Grid; NB-6 stray nested Handshake_Artifacts from canonical_argus_driver.rs:233)"
+    ],
+    "MT-155": [
+      "N1 Playwright children outside a job object",
+      "N2 cancel-kill untested",
+      "CLI default request_id now single-use (bin/handshake.rs)"
+    ],
+    "MT-172_iv": [
+      "workspace serialization",
+      "non-empty cloud-membership negative",
+      "generic checkpoint-receipt owner read",
+      "unidentified run-fence layer",
+      "row 6 diagnostics route authority"
+    ]
   },
   "scratch_awaiting_operator_deletion": "Each MT record lists scratch_for_operator_deletion. Present one consolidated exact list and delete only after 'approved' or 'proceed'. Large: MT-155/r07/t (35 GB), val/MT-155/t, MT-121/wpv6/target, MT-158/r05/backend-target, MT-172/r07/batch-14/{hA,hR1,hR2,hF,h14}, batch-13/h, D:/hv96, D:/hv96v3. Operator deletes D:/tmp_b7probe.py and junction D:/hv92 personally."
 }

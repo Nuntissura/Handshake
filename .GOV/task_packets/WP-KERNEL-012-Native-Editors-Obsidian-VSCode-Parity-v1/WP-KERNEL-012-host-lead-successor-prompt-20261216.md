@@ -55,16 +55,11 @@ All paths are relative to the kernel `wt-gov-kernel` (branch `gov_kernel`) unles
 
 Agents that were running at the pause write their results to disk. Pick them up:
 
-- **MT-155 v8 validator.**
-  - Verdict: `Handshake_Artifacts/WP-KERNEL-012/val/MT-155v8/verdict.json`.
-  - Run `sha256sum -c verdict.sha256`.
-  - Record `validation_v8_20261216` in MT-155.json and set the lifecycle to PASS_V8 or FAIL_V8.
-  - Candidate: `a969bf85`.
-- **MT-158 + MT-159 combined coder.**
-  - Report: `Handshake_Artifacts/WP-KERNEL-012/MT-158/r05/report.json`; the clone is `MT-158/r05/h`.
-  - Verify the sha256, the diff scope against both MTs' `owned_files`, RED and GREEN, and the consent user_id negative test.
-  - Then rebase the clone onto the current origin head if needed. Check patch identity: `git diff <oldbase> <oldtip>` must equal `git diff <newbase> <newtip>`, ignoring index lines.
-  - Then ff-integrate (topic `integrate`), record in both MTs, and launch independent validators once development resumes.
+- **Both agents were stopped by the Operator before reporting** ("ok lets stop them ... we can still redo this overnight"). Nothing from them is integrated or recorded. Details are in the state JSON under `agents_running_at_pause`.
+- **MT-155 v8 validator:** stopped before a verdict. Partial logs are in `Handshake_Artifacts/WP-KERNEL-012/val/MT-155v8/logs`. After the resume, relaunch an independent v8 validator on `a969bf85`. It may reuse its `t` target and still-valid logs (CX-VERIFY-002). Record the result as `validation_v8_YYYYMMDD` in MT-155.json.
+- **MT-158 + MT-159 coder:** stopped before its report. The clone `Handshake_Artifacts/WP-KERNEL-012/MT-158/r05/h` holds 3 unpushed local commits on e84fd5da (33e1049b, 3ff15f9e, eb58114b). The working tree is clean: the RED mutation was reverted, and its patch is at `r05/scratch/red-set-B.patch`.
+  - Next, brief a coder to finish in that clone: the RED set-B run, GREEN on the fixed code, a rebase onto the origin head with a patch-identity check, then report.json + sha256, including the consent user_id negative test.
+  - Then verify, ff-integrate with the full sha, record in both MTs, and run independent validators.
 - **MT-172 batch-14** is already recorded (`MT-172.json#r172_batch14_20261216`). Lane F was never run on 8decc695. Its ready-made scripts are `finalF.sh` and `mkplanF.py` in `Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-14/`, with the fresh clone `hF` at 8decc695.
 
 If a report is missing, the agent died at the pause. Treat it as not done and relaunch after the resume.
