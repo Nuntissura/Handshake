@@ -12,6 +12,7 @@
 - [HSK-START-009] Future module/asset work follows Codex CX-MODULE-LIFECYCLE-001/002 and HBR-MODULE-LIFECYCLE-001–007: standalone canonical source before distinct pinned host adoption; preserve in-flight WP pins.
 - [HSK-START-010] Apply Codex CX-VERIFY-001–003 for minimum sufficient checks, valid proof reuse and closure without extra repo ceremony; preserve required product acceptance and independent verdicts.
 - [HSK-START-011] Apply Codex CX-VERIFY-004–006 (Operator 2026-12-15): one canonical shared authenticated test fixture for every test that needs account/session/workspace authority, fixed once when the authority contract changes; fix batches run only affected suites and the full test round runs once per MT closure and at integration; cargo `-j` in proof commands is execution configuration, so run parallel jobs bounded by memory and use `-j 1` only after a recorded memory failure.
+- [HSK-START-012] Apply Codex CX-GIT-001B (Operator 2026-12-16): an agent session may use `session/<role>-<yyyymmdd>-<topic>` branches, but before the session ends it merges them into its canonical branch without force, pushes, verifies containment, and deletes the session branch locally and remotely; no session branch outlives its session. This is standing approval for deleting those session branches only; all other branch and worktree deletion still needs the Operator-approved target list below.
 ## Handshake Repo Guardrails (HARD RULES)
 
 ### Adult production boundary

@@ -21,6 +21,15 @@
 
 ## Entries
 
+### 2026.12.16.01 / GOV-CHANGE-20261216-01
+
+- Status: APPLIED
+- Scope: Repo Governance
+- Tasks: Operator request 2026-12-16 (session branches)
+- Summary: Added Codex `[CX-GIT-001B]` and root `[HSK-START-012]` in AGENTS.md and CLAUDE.md: agent sessions may create `session/<role>-<yyyymmdd>-<topic>` branches, but before the session ends they merge them into the canonical branch without force, push, verify containment, and delete the session branch locally and remotely (plus any session worktree under CX-122). A leftover session branch is a CX-GIT-001 defect; an unresolvable merge conflict is the only permitted leftover and is reported to the Operator.
+- Contract impact: narrows CX-GIT-001 (no branch creation) for session branches only; standing approval under CX-107/108/118/122 for deleting merged session branches; protected branches, WP canonical branches and refs a session did not create are unchanged.
+- Operator verbatim: "no new branches. i fucking despise branches"; "they can work on a branch but at the end of a session i want it gone from existene and merged. i hate what i can not see. put it in the codex"
+
 ### 2026.12.15.01 / GOV-CHANGE-20261215-01
 
 - Status: APPLIED
