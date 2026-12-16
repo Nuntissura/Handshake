@@ -40,7 +40,7 @@
       "MT-119"
     ],
     "blocks": [],
-    "validator_verdict": "BLOCKED_V5 (validation_v5_20261216 at aafddff2: all MT-122 ACs pass; PC-122-05 blocked on shared fixture workspace activation, MT-121 B3)",
+    "validator_verdict": "BLOCKED_V6 (validation_v6_20261216 at 8431f9de: PC-122-05 and PC-122-06 pass; live MT-029 round trip blocked on backend document-create performance MT-032 / disk contention; all MT-122 ACs pass)",
     "claimed_by": "KERNEL_BUILDER-20260902-175214",
     "completed_by": null,
     "created_by": "KERNEL_BUILDER-20260812-113007",
@@ -187,7 +187,7 @@
     "validated_by": "WP_VALIDATOR-20260930-ORCH-SUB",
     "validated_at_utc": "2026-10-01T00:20:00Z",
     "validated_commit": "bd8c753223c2714707d6c78d7550448340c85c35",
-    "next_actor": "MT-121 coder (shared fixture workspace activation, B3) -> WP_VALIDATOR reruns only PC-122-05 and the live MT-029 round trip",
+    "next_actor": "WP_VALIDATOR reruns only the live MT-029 round trip once MT-032 create performance or a quiet disk allows it",
     "status_before_remediation_v2": "BLOCKED_ON_DEPENDENCY",
     "ready_for_validation_transition": {
       "at_utc": "2026-09-23T23:27:08.158Z",
@@ -2475,6 +2475,23 @@
       "Vulkan host path",
       "scales other than 1.0, widths other than 420/900"
     ],
+    "recorded_at_utc": "2026-12-16"
+  },
+  "validation_v6_20261216": {
+    "schema_id": "hsk.mt_validation_record@1",
+    "role": "WP_VALIDATOR",
+    "recorded_by": "host lead (verdict sha256 verified with sha256sum -c)",
+    "verdict": "BLOCKED_V6",
+    "head": "8431f9de09c7e87fedfbe537a753053db220622f",
+    "verdict_path": "Handshake_Artifacts/WP-KERNEL-012/val/MT-121v5/mt122_delta_verdict.json",
+    "verdict_sha256": "788225e20c2b539a484e0cffe74538b7437a39dc3d495d0adb617b8790e18d33",
+    "reuse_basis": "find_in_files.rs, test_find_in_files.rs, test_author_id_budget.rs unchanged aafddff2..8431f9de (empty diff, identical blobs); validation_v5_20261216 evidence reused per CX-VERIFY-002",
+    "results": {
+      "PC-122-05": "0 PASS (live; workspace activation blocker gone)",
+      "PC-122-06": "0 (3/3)",
+      "live_MT-029_round_trip": "127 BLOCKED: past activation; a document create timed out ~20 min in during a disk-queue spike to 14-15 from other agents"
+    },
+    "blocker": "backend document-create performance (MT-032) and shared-disk contention; not MT-122 code. All MT-122 acceptance criteria otherwise pass (validation_v5_20261216).",
     "recorded_at_utc": "2026-12-16"
   }
 }
