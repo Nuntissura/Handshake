@@ -486,5 +486,15 @@
       "gameplan check"
     ],
     "next_actor": "CODER (B1-B5) after host-lead/Operator settlement of B1 scope and B3 wgpu-vs-Vulkan; then WP_VALIDATOR"
+  },
+  "host_lead_decision_20261216_b1_b3": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_at_utc": "2026-12-16T10:05:00Z",
+    "recorded_by": "host lead (standing Operator mandate: decide on the Operator's behalf from WP and Master Spec; no scope dropped)",
+    "settles": "validation_v2_20261216 B1 and B3 open questions",
+    "B1_scope": "KEEP in MT-096: the bounded live freeze and crash proof on the real handshake-native binary watched by the real signed palmistry.exe (V2 ring) stays an MT-096 obligation; it is not moved to MT-202 and AC-016-1/2 are not amended.",
+    "B3_wgpu_vs_vulkan": "Operator decisions D7 (pure Vulkan, no wgpu) and D1 (no egui) take precedence over the AC-016-5 'wgpu screenshot' wording (host_integration.direction_ref). The AC-016-5 final screenshot obligation is the Diagnostics Panel captured on the Vulkan shell host (host_integration.gui_host vulkan_shell_client) and remains OPEN under this MT's host_integration obligation; it is not dropped. Until that panel is mounted on the Vulkan host, a capture through the existing screenshot harness on the current host is interim inspected evidence only and does not close AC-016-5.",
+    "out_of_scope_paths": "repairing src/frontend/palmistry/tests/test_end_to_end_live.rs (validator B2) is accepted by the host lead although outside MT-096 allowed paths, because B2 names it as the failing proof site; changes limited to following the current launcher/watcher protocol.",
+    "proof_command_fix": "PT-016-A and PT-016-D filters replaced in the coder's proof by --test test_three_tier_end_to_end and --test test_three_tier_privacy_allowlist (validator B5); contract proof_commands amendment proposed by the coder, not edited by it."
   }
 }
