@@ -25,7 +25,7 @@
     "generator": "NONE_JSON_AUTHORITY_ONLY"
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "PASS_V3",
     "active": false,
     "depends_on": [
       "MT-089"
@@ -34,7 +34,7 @@
       "MT-093",
       "MT-096"
     ],
-    "validator_verdict": "FAIL_V2 (validation_v2_20261216; PASS_V1 of 2026-07-14 superseded by reopen)",
+    "validator_verdict": "PASS_V3 (validation_v3_20261216 at 73262686; conditional: AC-012-6 crate-wide handshake-native clippy moved to WP-012 integration closeout unless Operator overrules; 3-file lint waiver pending Operator)",
     "status_before_v1": "READY_FOR_VALIDATION",
     "validated_by": "INTEGRATION_VALIDATOR acting as WP_VALIDATOR per Operator directive",
     "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
@@ -712,6 +712,42 @@
       "Windows reason for client-side os error 231",
       "keep-alive under >2 s thread starvation",
       "non-Windows behaviour"
+    ]
+  },
+  "validation_v3_20261216": {
+    "schema_id": "hsk.mt_validation_record@1",
+    "role": "WP_VALIDATOR",
+    "recorded_by": "host lead (verdict hash verified)",
+    "recorded_at_utc": "2026-12-16T05:55:00Z",
+    "verdict": "PASS",
+    "head": "7326268647db27bf537817e07293b608d5dab811",
+    "verdict_file": "Handshake_Artifacts/WP-KERNEL-012/val/MT-092v3/verdict.json",
+    "verdict_sha256": "8662e60716ac5cae6ab0ff39463cd28de83dd27bf75031a5e979eb33065e3c2e",
+    "prior_findings": {
+      "B1_stale_timeout": "FIXED: production client (armed probe) produced reader-validated dumps at idle 0..30000 ms, 14/14 via server probe and real run_watcher; counterfactual with keep-alive suppressed goes RED (no dump at 3000/10000 ms)",
+      "B2_os_error_231": "FIXED at cause: no 231 in 27 runs; one parallel failure classed host-load flake (N-V3-1)",
+      "B3_clippy": "Palmistry clippy --all-targets -D warnings exit 0; handshake-native MT-092 files zero warnings; crate-wide handshake-native clippy still red (103 lib/108 lib-test, none in MT-092 files)"
+    },
+    "conditions": [
+      "AC-012-6 host-lead scoping accepted by validator as consistent with contract; crate-wide handshake-native clippy remains an open WP-012 integration-closeout obligation; if the Operator overrules the scoping, this verdict becomes FAIL on AC-012-6 alone",
+      "Out-of-scope lint-only edits (palmistry control.rs, child_registry.rs, tests/test_lifecycle.rs) verified behaviour-preserving (byte-identical serialization golden); Operator waiver still pending"
+    ],
+    "non_blocking_routed": {
+      "N3": "AC-012-3 test assertions weak (carried)",
+      "N-V3-1": "parallel test flake under host load (watcher exit 8-11 s vs 5-6 s budget)",
+      "N-V3-2": "crash suite depends on pre-built handshake-native.exe; silently uses stale exe",
+      "N-V3-3": "PT-012-A crash_capture filter runs none of the cross-process tests",
+      "N-V3-4": "palmistry_launch lib.rs:527/:565 also switches pipe mode mid-connection; production 231 exposure UNVERIFIED",
+      "N-V3-5": "MT-096 test_end_to_end_support.rs:56 writes stray Handshake_Artifacts relative to cwd (HSK-ART-004); listed for deletion",
+      "N-V3-7": "test_lifecycle.rs:75 leaks 4 ping.exe per run",
+      "preexisting": "two test_lifecycle failures identical on base 8d07bb20 (outside MT-092)"
+    },
+    "not_checked": [
+      "C: survivor store",
+      "non-Windows",
+      "client thread starvation > 2 s",
+      "real hard OS exception in GUI binary",
+      "UserManual obligation N8"
     ]
   }
 }
