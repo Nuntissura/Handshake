@@ -15573,6 +15573,16 @@
         "authority": "Operator 2026-12-16 'Approve both' (MT-092.json#operator_decision_20261216_lint_scope_and_waiver, MT-094.json#operator_decision_20261216_lint_scope)",
         "owner": "WP-012 integration closeout (Integration Validator gate)",
         "status": "OPEN"
+      },
+      {
+        "id": "ICO-012-002",
+        "obligation": "handshake-native full test suite -j 2 green on the WP-012 union (closure round and integration round per Codex CX-VERIFY-005). Known red at add2b2b4: test_focus_audit_quiet::ban_list_matches_product_guard (ban list lacks AttachThreadInput, SetFocus, SetWindowPos, ShowWindow, ShowWindowAsync), routed to MT-175.",
+        "transferred_from": [
+          "MT-094 AC-014-7 full-suite clause"
+        ],
+        "authority": "Codex CX-VERIFY-005 (Operator 2026-12-15); host lead record MT-094.json#validation_v3_20261216.host_lead_decision_ac_014_7_full_suite",
+        "owner": "WP-012 closure round, then Integration Validator gate",
+        "status": "OPEN"
       }
     ]
   }
