@@ -51,7 +51,8 @@
       "round": "v8",
       "candidate": "a969bf85231a380d818163a8699143f44c60927b",
       "state": "STOPPED by Operator order before a verdict; partial logs in val/MT-155v8/logs (10-build-a969, 31-fmt-seed-info, 32-diff-check, 40-check-tests)",
-      "successor_action": "after resume: relaunch an independent v8 validator (may reuse the val/MT-155v8/t target and valid logs per CX-VERIFY-002 if inputs unchanged); record validation_v8 in MT-155.json"
+      "successor_action": "after resume: relaunch an independent v8 validator (may reuse the val/MT-155v8/t target and valid logs per CX-VERIFY-002 if inputs unchanged); record validation_v8 in MT-155.json",
+      "partial_results_reusable": "coder report sha256 matches 7269476f; B1 rustfmt --check exit 0 on 3 owned files and 93b2b506 kernel.rs byte-identical to rustfmt output (formatting only); git diff --check 8decc695..a969bf85 exit 0; MT-155-CHECK-TESTS exit 0 (logs/40-check-tests.log). Not run: clippy (interrupted), test build, ROUTE-AUTH, EXISTING, KERNEL-LIB, manual tests, RED, break-it probes, closing ls-remote."
     },
     {
       "role": "CODER",
