@@ -277,12 +277,15 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_checkpoint_denial_membership(
 , $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any) {
     LET $scope = { owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id,
         authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
+    -- Statement-context fence conjuncts removed (MT-172.json#host_lead_decision_20261216_statement_context_fence,
+    -- amendment cloud_checkpoint_membership): this function runs in RECORD_RECOVERY_CHECKPOINT_QUERY's
+    -- statement context, where the masked model_lane_context_coordination.token_hash never matches, and
+    -- checkpoint operations hold no workspace fence. The run fence is enforced on the checkpoint write
+    -- and its receipt in the same transaction (amendment checkpoint_fence_relocation).
     IF $wp012_original_subject_kind != 'workspace' OR $wp012_original_action != 'create'
         OR $wp012_original_purpose != 'recovery_checkpoint_record'
         OR !fn::wp012_model_lane_original_operation($scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) OR $expected_last_event_seq <= 0
-        OR string::trim($run_id) = '' OR string::trim($event_ledger_stream_id) = '' OR string::trim($checkpoint_id) = ''
-        OR !fn::wp012_context_coordination_fence($scope, 'workspace', $workspace_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)
-        OR !fn::wp012_context_coordination_fence($scope, 'run', $run_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences) {
+        OR string::trim($run_id) = '' OR string::trim($event_ledger_stream_id) = '' OR string::trim($checkpoint_id) = '' {
         THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE';
     };
     LET $ledgers = SELECT * FROM model_lane_cloud_event_ledger WHERE aggregate_kind = 'consent_denial'

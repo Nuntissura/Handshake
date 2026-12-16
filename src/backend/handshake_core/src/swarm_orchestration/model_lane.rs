@@ -853,6 +853,24 @@ pub struct ModelLaneCleanupReceiptInspection {
 #[cfg(feature = "test-utils")]
 #[derive(Clone, Copy, Debug)]
 pub enum CloudAdmissionCounterfactual { CallerSequence, CallerFinalMetadata, FalseTargetBindingsHash }
+
+/// Test-only (test-utils) recovery_event receipt counterfactuals (MT-172 batch-14): each must be
+/// denied by the deployed kernel_event_ledger create permission.
+#[cfg(feature = "test-utils")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecoveryReceiptCounterfactual {
+    /// The caller's ordinary operation with the GuardedMessage purpose instead of recovery_execute.
+    OrdinaryPurpose,
+    /// RecoveryExecute purpose without the supervised, held run fence.
+    NoRunFence,
+    /// Held RecoveryExecute fence, recovery_event aggregate with MODEL_LANE_AUTHORITY_RECORDED.
+    AuthorityEventType,
+    /// Held RecoveryExecute fence, recovery_event receipt naming a foreign schema_id.
+    WrongSchema,
+    /// Held RecoveryExecute fence with the exact receipt shape; used against a foreign
+    /// five-field scope, where it must still be denied.
+    Held,
+}
 #[cfg(feature = "test-utils")]
 impl CloudAdmissionCounterfactual {
     fn as_str(self) -> &'static str { match self {
@@ -957,6 +975,24 @@ impl ModelLaneStore {
 
     /// Installs (or clears with `None`) one admission defect for the next writes of
     /// `message_id`; the DB must deny the write (sec-review-01 N1).
+    /// Installs (or clears with `None`) one fence-proof defect for the next write of the recovery
+    /// checkpoint `checkpoint_id`: `drop_run_proof`, `drop_lane_proofs`, `wrong_token` or
+    /// `stale_revision`. The deployed checkpoint write permission must deny it (MT-172 batch-14).
+    #[cfg(feature = "test-utils")]
+    pub async fn test_install_checkpoint_fence_tamper(&self, checkpoint_id: &str, tamper: Option<&str>) -> ModelLaneResult<()> {
+        self.provider().await?.test_install_checkpoint_fence_tamper(checkpoint_id, tamper);
+        Ok(())
+    }
+
+    /// Test seam (test-utils only): installs (or clears) one defect for the recovery membership
+    /// reads of `run_id`: `drop_run_proof`, `foreign_account` or `other_run` (MT-172 batch-14 row 3,
+    /// membership_fence_relocation). Recovery must deny each fail-closed, with no recovery write.
+    #[cfg(feature = "test-utils")]
+    pub async fn test_install_membership_read_tamper(&self, run_id: &str, tamper: Option<&str>) -> ModelLaneResult<()> {
+        self.provider().await?.test_install_membership_read_tamper(run_id, tamper);
+        Ok(())
+    }
+
     #[cfg(feature = "test-utils")]
     pub fn test_install_message_admission_tamper(
         &self, message_id: &str, tamper: Option<crate::storage::surreal::MessageAdmissionTamper>,
@@ -7440,6 +7476,109 @@ impl ModelLaneStore {
         self.navigation_selected("model_lane.navigation.run", navigation_selector("run_id", run_id)).await
     }
 
+    /// Test seam (test-utils only): attempts a raw recovery_event kernel_event_ledger receipt in
+    /// the shape of `case` under the caller's current authenticated operation and returns the
+    /// number of rows the deployed permission admitted. It grants nothing: the original
+    /// operation, its purpose and any fences are exactly what the case and caller hold.
+    #[cfg(feature = "test-utils")]
+    pub async fn test_recovery_receipt_counterfactual(
+        &self, run_id: &str, event_ledger_stream_id: &str, case: RecoveryReceiptCounterfactual,
+    ) -> ModelLaneResult<(usize, String)> {
+        use crate::storage::surreal::resource_authority::ResourceKind;
+        let scope = self.surreal_write_scope("recovery receipt counterfactual")?;
+        let provider = self.provider().await?.clone();
+        let recovery_event_id = format!("recovery-counterfactual-{}", Uuid::now_v7());
+        let subject = crate::storage::surreal::ModelLaneOperationSubject {
+            kind: ResourceKind::Workspace, external_id: scope.workspace_id.clone(),
+        };
+        let (event_type, schema_id) = match case {
+            RecoveryReceiptCounterfactual::AuthorityEventType => ("MODEL_LANE_AUTHORITY_RECORDED", "hsk.model_lane_recovery_event@2"),
+            RecoveryReceiptCounterfactual::WrongSchema => ("MODEL_LANE_RECOVERY_EVENT_RECORDED", "hsk.model_lane_context_bundle_handoff@1"),
+            _ => ("MODEL_LANE_RECOVERY_EVENT_RECORDED", "hsk.model_lane_recovery_event@2"),
+        };
+        let (run, stream) = (run_id.to_owned(), event_ledger_stream_id.to_owned());
+        match case {
+            RecoveryReceiptCounterfactual::OrdinaryPurpose | RecoveryReceiptCounterfactual::NoRunFence => {
+                let purpose = if case == RecoveryReceiptCounterfactual::OrdinaryPurpose {
+                    crate::storage::surreal::ContextCoordinationPurpose::GuardedMessage
+                } else {
+                    crate::storage::surreal::ContextCoordinationPurpose::RecoveryExecute
+                };
+                crate::storage::surreal::with_model_lane_operation(purpose,
+                    crate::storage::surreal::with_model_lane_subject(subject,
+                        provider.test_recovery_receipt_counterfactual(&run, &stream, &recovery_event_id, event_type, schema_id, &scope)),
+                ).await.map_err(ModelLaneError::from)
+            }
+            _ => {
+                let held = provider.clone();
+                let held_scope = scope.clone();
+                crate::storage::surreal::with_model_lane_subject(subject,
+                    provider.with_context_bundle_transaction(
+                        crate::storage::surreal::ContextCoordinationPurpose::RecoveryExecute,
+                        run.clone(), Vec::new(), scope,
+                        move || async move {
+                            held.test_recovery_receipt_counterfactual(&run, &stream, &recovery_event_id, event_type, schema_id, &held_scope)
+                                .await.map_err(ModelLaneError::from)
+                        },
+                    ),
+                ).await
+            }
+        }
+    }
+
+    /// Test seam (test-utils only): how many rows with `event_id` the caller can SELECT from
+    /// kernel_event_ledger while `$run_id` is bound to `query_run_id`; `held` runs the read inside a
+    /// supervised RecoveryExecute operation holding the run (and lane) fences of `fence_run_id`,
+    /// otherwise under the RecoveryExecute purpose without fences. Grants nothing.
+    #[cfg(feature = "test-utils")]
+    pub async fn test_recovery_receipt_visible(
+        &self, event_id: &str, fence_run_id: &str, query_run_id: &str, held: bool,
+    ) -> ModelLaneResult<usize> {
+        self.test_receipt_visible_with(event_id, fence_run_id, query_run_id, held,
+            crate::storage::surreal::ContextCoordinationPurpose::RecoveryExecute).await
+    }
+
+    /// As [`Self::test_recovery_receipt_visible`] under the RecoveryCheckpointRecord purpose (the
+    /// recovery checkpoint receipt; caller holds the Workspace/Create fs.write operation).
+    #[cfg(feature = "test-utils")]
+    pub async fn test_checkpoint_receipt_visible(
+        &self, event_id: &str, fence_run_id: &str, query_run_id: &str, held: bool,
+    ) -> ModelLaneResult<usize> {
+        self.test_receipt_visible_with(event_id, fence_run_id, query_run_id, held,
+            crate::storage::surreal::ContextCoordinationPurpose::RecoveryCheckpointRecord).await
+    }
+
+    #[cfg(feature = "test-utils")]
+    async fn test_receipt_visible_with(
+        &self, event_id: &str, fence_run_id: &str, query_run_id: &str, held: bool,
+        purpose: crate::storage::surreal::ContextCoordinationPurpose,
+    ) -> ModelLaneResult<usize> {
+        use crate::storage::surreal::resource_authority::ResourceKind;
+        let scope = self.surreal_read_scope("recovery receipt visibility")?;
+        let provider = self.provider().await?.clone();
+        let subject = crate::storage::surreal::ModelLaneOperationSubject {
+            kind: ResourceKind::Workspace, external_id: scope.workspace_id.clone(),
+        };
+        let (event_id, query_run_id) = (event_id.to_owned(), query_run_id.to_owned());
+        if !held {
+            return crate::storage::surreal::with_model_lane_operation(
+                purpose,
+                crate::storage::surreal::with_model_lane_subject(subject,
+                    provider.test_recovery_receipt_visible(&event_id, &query_run_id)),
+            ).await.map_err(ModelLaneError::from);
+        }
+        let held_provider = provider.clone();
+        crate::storage::surreal::with_model_lane_subject(subject,
+            provider.with_context_bundle_transaction(
+                purpose,
+                fence_run_id.to_owned(), Vec::new(), scope,
+                move || async move {
+                    held_provider.test_recovery_receipt_visible(&event_id, &query_run_id).await.map_err(ModelLaneError::from)
+                },
+            ),
+        ).await
+    }
+
     #[cfg(feature = "test-utils")]
     pub async fn test_cloud_admission_counterfactual(
         &self, mut record: ModelLaneCloudProjectionPlanRecord, case: CloudAdmissionCounterfactual,
@@ -8300,6 +8439,11 @@ impl ModelLaneStore {
         surreal_diagnostic_tier_record(stored)
     }
 
+    /// Under the authenticated Workspace/Read `model_lane.navigation.read` operation the posture
+    /// is read through the navigation_read transaction with the diagnostic_tier selection (Master
+    /// Spec 11.1.6.1 [WP012-P2-AUTH-R2-001]); the deployed model_lane_authority select admits
+    /// diagnostic_tier rows for that selection by behavior/tier (model_lane_schema.surql
+    /// `$selection.lookup_kind = 'diagnostic_tier'`, ~890). Other callers keep the unchanged path.
     pub async fn diagnostic_tier_posture(
         &self,
         run_id: &str,
@@ -8307,6 +8451,28 @@ impl ModelLaneStore {
     ) -> ModelLaneResult<ModelLaneDiagnosticTierPosture> {
         require_token("run_id", run_id)?;
         require_token("behavior_id", behavior_id)?;
+        if crate::storage::surreal::current_record_user_scope().is_some_and(|scope| {
+            scope.action == crate::storage::surreal::resource_authority::ResourceAction::Read
+                && scope.capability_id == "model_lane.navigation.read"
+        }) {
+            let scope = self.surreal_read_scope("read ModelLane diagnostic tier posture")?;
+            let provider = self.provider().await?.clone();
+            let mut selector = navigation_selector("diagnostic_tier", run_id);
+            selector.behavior_id = Some(behavior_id.to_owned());
+            let store = self.clone();
+            let (run_id, behavior_id) = (run_id.to_owned(), behavior_id.to_owned());
+            return provider.with_navigation_read_transaction(scope, selector, move |_memory_packs| async move {
+                store.diagnostic_tier_posture_source(&run_id, &behavior_id).await
+            }).await;
+        }
+        self.diagnostic_tier_posture_source(run_id, behavior_id).await
+    }
+
+    async fn diagnostic_tier_posture_source(
+        &self,
+        run_id: &str,
+        behavior_id: &str,
+    ) -> ModelLaneResult<ModelLaneDiagnosticTierPosture> {
         let scope = self.surreal_read_scope("read ModelLane diagnostic tier posture")?;
         let provider = self.provider().await?;
         let mut latest_by_tier = BTreeMap::new();

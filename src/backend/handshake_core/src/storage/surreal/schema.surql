@@ -10302,6 +10302,35 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_receipt($row: object, $write: boo
         RETURN array::len($sources) = 1 AND fn::wp012_model_lane_source_access($sources[0], false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
             AND fn::wp012_model_lane_source_identity($sources[0], $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     };
+    -- Recovery-event receipt read for its own recovery execution (MT-172.json#host_lead_decision_20261216_recovery_event_ledger_branch,
+    -- amendment read_admission): the writer must see the receipt it just created (CREATE result and the
+    -- model_lane_authority event_ledger_event_id record::exists ASSERT). The authority row does not exist
+    -- yet, so identity comes from the receipt's own payload (as the generic path's candidate), and the held
+    -- run fence (plus the lane fence for a lane-named event) binds the read to the recovery execution.
+    IF !$write AND $wp012_original_purpose = 'recovery_execute' AND $row.aggregate_type = 'recovery_event' {
+        IF $row.source_component != 'model_lane' OR $row.event_id != record::id($row.id)
+            OR $row.kernel_task_run_id != $run_id
+            OR $row.owner_account_id != record::id($auth.account_id)
+            OR $row.actor_principal_id != record::id($auth.principal_id)
+            OR $row.authenticated_session_id != record::id($auth.id)
+            OR $row.access_space_id != record::id($auth.access_space_id)
+            OR $row.authority_session_id != $auth.id
+            OR array::len($row.wsids) != 1 OR $row.wsids[0] != $row.workspace_id
+            OR $row.event_type != 'MODEL_LANE_RECOVERY_EVENT_RECORDED'
+            OR crypto::sha256($row.payload.event_payload_json) != $row.payload_hash { RETURN false; };
+        LET $payload = encoding::json::decode($row.payload.event_payload_json);
+        LET $record = $payload.record;
+        IF $payload.schema_id != 'hsk.model_lane_recovery_event@2' OR $payload.dexterity_kernel != 'Dexterity'
+            OR $payload.owner_account_id != $row.owner_account_id OR $payload.actor_principal_id != $row.actor_principal_id
+            OR $payload.authenticated_session_id != $row.authenticated_session_id
+            OR $payload.access_space_id != $row.access_space_id OR $payload.workspace_id != $row.workspace_id
+            OR !type::is_object($record) OR $record.recovery_event_id != $row.aggregate_id
+            OR $record.run_id != $row.kernel_task_run_id { RETURN false; };
+        LET $fence_row = object::extend($row, { run_id: $row.kernel_task_run_id });
+        RETURN fn::wp012_context_coordination_fence($fence_row, 'run', $row.kernel_task_run_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)
+            AND ($record.lane_id = NONE OR $record.lane_id = NULL
+                OR fn::wp012_context_coordination_fence($fence_row, 'lane', $record.lane_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences));
+    };
     IF !$write AND $row.aggregate_type = 'role_evidence' AND $wp012_original_purpose = 'source_read' AND $wp012_routing_original.action = 'read' AND $wp012_routing_original.execution_id != '' {
         RETURN fn::wp012_routing_ack_read_receipt($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_routing_original, $wp012_routing_prior, $execution_id, $stage_id);
     };
@@ -10340,6 +10369,36 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_receipt($row: object, $write: boo
             record_json: encoding::json::encode(encoding::json::decode($row.payload.event_payload_json).record) });
         RETURN fn::wp012_model_lane_source_access($candidate, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     };
+    -- Checkpoint receipt read at create (MT-172.json#host_lead_decision_20261216_statement_context_fence,
+    -- amendment checkpoint_receipt_read_admission): the writer must see the receipt it just created
+    -- (CREATE result and the model_lane_authority event_ledger_event_id record::exists ASSERT) before the
+    -- authority row exists, so this path takes identity from the receipt's own payload and binds the read
+    -- to the held run fence (plus the lane fence for a lane-named checkpoint). Otherwise the existing
+    -- $sources path below still applies unchanged.
+    IF !$write AND $wp012_original_purpose = 'recovery_checkpoint_record'
+        AND $row.aggregate_type = 'recovery_checkpoint' AND $row.event_type = 'MODEL_LANE_RECOVERY_CHECKPOINT_RECORDED'
+        AND $row.source_component = 'model_lane' AND $row.event_id = record::id($row.id)
+        AND $row.kernel_task_run_id = $run_id
+        AND $row.owner_account_id = record::id($auth.account_id)
+        AND $row.actor_principal_id = record::id($auth.principal_id)
+        AND $row.authenticated_session_id = record::id($auth.id)
+        AND $row.access_space_id = record::id($auth.access_space_id)
+        AND $row.authority_session_id = $auth.id
+        AND array::len($row.wsids) = 1 AND $row.wsids[0] = $row.workspace_id
+        AND crypto::sha256($row.payload.event_payload_json) = $row.payload_hash {
+        LET $checkpoint_payload = encoding::json::decode($row.payload.event_payload_json);
+        LET $checkpoint_record = $checkpoint_payload.record;
+        LET $checkpoint_fence_row = object::extend($row, { run_id: $row.kernel_task_run_id });
+        IF $checkpoint_payload.schema_id = 'hsk.model_lane_recovery_checkpoint@1' AND $checkpoint_payload.dexterity_kernel = 'Dexterity'
+            AND $checkpoint_payload.owner_account_id = $row.owner_account_id AND $checkpoint_payload.actor_principal_id = $row.actor_principal_id
+            AND $checkpoint_payload.authenticated_session_id = $row.authenticated_session_id
+            AND $checkpoint_payload.access_space_id = $row.access_space_id AND $checkpoint_payload.workspace_id = $row.workspace_id
+            AND type::is_object($checkpoint_record) AND $checkpoint_record.checkpoint_id = $row.aggregate_id
+            AND $checkpoint_record.run_id = $row.kernel_task_run_id
+            AND fn::wp012_context_coordination_fence($checkpoint_fence_row, 'run', $row.kernel_task_run_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)
+            AND ($checkpoint_record.lane_id = NONE OR $checkpoint_record.lane_id = NULL
+                OR fn::wp012_context_coordination_fence($checkpoint_fence_row, 'lane', $checkpoint_record.lane_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)) { RETURN true; };
+    };
     IF !$write AND $wp012_original_purpose = 'recovery_checkpoint_record'
         AND $row.kernel_task_run_id = $run_id AND $row.session_run_id = $event_ledger_stream_id {
         LET $sources = SELECT * FROM model_lane_authority WHERE event_id = $row.event_id
@@ -10350,6 +10409,47 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_receipt($row: object, $write: boo
         RETURN fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) AND $wp012_original_action = 'create'
             AND array::len($sources) = 1 AND $sources[0].event_ledger_event_id = $row.id
             AND fn::wp012_model_lane_canonical_record_identity($sources[0], $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+    };
+    -- Explicit recovery execution receipt (Master Spec 11.1.6.1 [WP012-P2-AUTH-R2-002]; host-lead
+    -- record MT-172.json#host_lead_decision_20261216_recovery_event_ledger_branch). A recovery event
+    -- must bind to its kernel_event_ledger receipt (model_lane_authority.event_ledger_event_id
+    -- ASSERT record::exists), and the model_lane_authority write permission admits recovery_event
+    -- rows only under recovery_execute with held fences (model_lane_schema.surql recovery_execute
+    -- branch). This admits exactly that receipt: Workspace/Update model_lane.recovery.execute,
+    -- aggregate recovery_event, MODEL_LANE_RECOVERY_EVENT_RECORDED, hsk.model_lane_recovery_event@2,
+    -- identity recovery_event_id, the held run fence and, when the event names a lane, its lane fence.
+    IF $write AND $row.aggregate_type = 'recovery_event' {
+        IF $wp012_original_purpose != 'recovery_execute' OR $wp012_original_action != 'update'
+            OR $wp012_original_capability != 'model_lane.recovery.execute' OR $wp012_original_subject_kind != 'workspace'
+            OR $row.source_component != 'model_lane' OR $row.event_type != 'MODEL_LANE_RECOVERY_EVENT_RECORDED'
+            OR $row.payload.record_kind != 'recovery_event' OR $row.kernel_task_run_id != $row.payload.run_id
+            OR $row.payload.event_stream_version != 1 OR $row.event_version != 'kernel_event_v1'
+            OR $row.event_id != record::id($row.id) OR $row.idempotency_key != $row.event_id
+            OR $row.actor_kind != 'principal' OR $row.actor_id != $row.actor_principal_id
+            OR $row.owner_account_id != record::id($auth.account_id)
+            OR $row.actor_principal_id != record::id($auth.principal_id)
+            OR $row.authenticated_session_id != record::id($auth.id)
+            OR $row.access_space_id != record::id($auth.access_space_id)
+            OR array::len($row.wsids) != 1 OR $row.wsids[0] != $row.workspace_id
+            OR $row.authority_resource_id != type::record('protected_resources', $wp012_original_resource)
+            OR $row.authority_grant_id != type::record('resource_grants', $wp012_original_grant)
+            OR $row.authority_session_id != $auth.id
+            OR $row.authority_action != $wp012_original_action
+            OR $row.authority_capability_id != $wp012_original_capability
+            OR crypto::sha256($row.payload.event_payload_json) != $row.payload_hash
+            OR !fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) { RETURN false; };
+        LET $payload = encoding::json::decode($row.payload.event_payload_json);
+        LET $record = $payload.record;
+        IF $payload.schema_id != 'hsk.model_lane_recovery_event@2' OR $payload.dexterity_kernel != 'Dexterity'
+            OR $payload.owner_account_id != $row.owner_account_id OR $payload.actor_principal_id != $row.actor_principal_id
+            OR $payload.authenticated_session_id != $row.authenticated_session_id
+            OR $payload.access_space_id != $row.access_space_id OR $payload.workspace_id != $row.workspace_id
+            OR !type::is_object($record) OR $record.recovery_event_id != $row.aggregate_id
+            OR $record.run_id != $row.kernel_task_run_id { RETURN false; };
+        LET $fence_row = object::extend($row, { run_id: $row.kernel_task_run_id });
+        RETURN fn::wp012_context_coordination_fence($fence_row, 'run', $row.kernel_task_run_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)
+            AND ($record.lane_id = NONE OR $record.lane_id = NULL
+                OR fn::wp012_context_coordination_fence($fence_row, 'lane', $record.lane_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences));
     };
     IF $row.source_component != 'model_lane'
         OR !($row.event_type = 'MODEL_LANE_AUTHORITY_RECORDED'
@@ -10369,6 +10469,17 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_receipt($row: object, $write: boo
             OR $row.authority_grant_id != type::record('resource_grants', $wp012_original_grant)))
         OR $row.authority_session_id != $auth.id
         OR crypto::sha256($row.payload.event_payload_json) != $row.payload_hash { RETURN false; };
+    -- Checkpoint receipt fence (MT-172.json#host_lead_decision_20261216_statement_context_fence,
+    -- amendment checkpoint_fence_relocation): the recovery checkpoint receipt is admitted only
+    -- while the run fence, and the lane fence when the checkpoint names a lane, are held.
+    IF $write AND $row.aggregate_type = 'recovery_checkpoint' AND $row.event_type = 'MODEL_LANE_RECOVERY_CHECKPOINT_RECORDED'
+        AND $wp012_original_purpose = 'recovery_checkpoint_record' {
+        LET $fenced_record = encoding::json::decode($row.payload.event_payload_json).record;
+        LET $fenced_row = object::extend($row, { run_id: $row.kernel_task_run_id });
+        IF !fn::wp012_context_coordination_fence($fenced_row, 'run', $row.kernel_task_run_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)
+            OR ($fenced_record.lane_id != NONE AND $fenced_record.lane_id != NULL
+                AND !fn::wp012_context_coordination_fence($fenced_row, 'lane', $fenced_record.lane_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)) { RETURN false; };
+    };
     LET $candidate = object::extend($row, { record_kind: $row.aggregate_type, run_id: $row.kernel_task_run_id, record_json: encoding::json::encode(encoding::json::decode($row.payload.event_payload_json).record) });
     IF !fn::wp012_model_lane_source_access($candidate, $write, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
     IF $write AND ($row.authority_action != $wp012_original_action

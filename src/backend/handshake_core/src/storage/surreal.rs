@@ -1504,6 +1504,11 @@ fn original_operation_bindings(mut bindings: surrealdb::types::Value) -> surreal
             #[cfg(feature = "test-utils")]
             let proofs = model_lane::tamper_fence_proofs_for_test(proofs);
             object.insert("wp012_fences", proofs.into_iter().map(model_lane::ContextFenceProof::into_binding).collect::<Vec<_>>());
+            if let Some(selection) = model_lane::current_navigation_selection_binding() {
+                if object.get("navigation_selection").is_none() {
+                    object.insert("navigation_selection", selection);
+                }
+            }
         }
     }
     resource_authority::append_protected_role_bindings(&mut bindings);

@@ -1034,8 +1034,10 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_source_input($row: obj
     IF $row.record_kind IN ['message', 'lane'] { RETURN fn::wp012_model_lane_navigation_without_sender(fn::wp012_model_lane_navigation_message_lane_input($row)); };
     IF $row.record_kind = 'recovery_event' {
         LET $body = encoding::json::decode($row.record_json);
+        -- MT-172 batch-14: a recovery event without an error code serializes it as JSON null;
+        -- navigation_source_input.error_code is option<string>, so absence is NONE, never NULL.
         RETURN { source_kind: 'recovery_event', run_id: $row.run_id,
-            kind: $row.record_kind, error_code: $body.error_code };
+            kind: $row.record_kind, error_code: IF $body.error_code = NULL { NONE } ELSE { $body.error_code } };
     };
     IF $row.record_kind NOT IN ['context_handoff', 'context_artifact'] { RETURN NONE; };
     LET $contexts = fn::wp012_model_lane_navigation_context_candidates($row);
@@ -2081,6 +2083,18 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_access($row: object, $writ
             'recovery_checkpoint', 'recovery_event', 'lease', 'mt_runtime_status', 'launch_admission_transition'];
     };
     IF $wp012_original_purpose IN ['diagnostic_record', 'recovery_checkpoint_record'] {
+        -- Checkpoint write fence (MT-172.json#host_lead_decision_20261216_statement_context_fence,
+        -- amendment checkpoint_fence_relocation): a recovery checkpoint is written only while the
+        -- run coordination fence, and the lane fence when the checkpoint names a lane, are held.
+        -- This is the permission-context home of the run fence that RECORD_RECOVERY_CHECKPOINT_QUERY
+        -- and run_event_high_watermark used to check in statement context, where the masked
+        -- model_lane_context_coordination.token_hash (select NONE) can never match.
+        IF $write AND $row.record_kind = 'recovery_checkpoint' AND $wp012_original_purpose = 'recovery_checkpoint_record' {
+            LET $fenced_checkpoint = encoding::json::decode($row.record_json);
+            IF !fn::wp012_context_coordination_fence($row, 'run', $row.run_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)
+                OR ($fenced_checkpoint.lane_id != NONE AND $fenced_checkpoint.lane_id != NULL
+                    AND !fn::wp012_context_coordination_fence($row, 'lane', $fenced_checkpoint.lane_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)) { RETURN false; };
+        };
         IF $write AND $row.record_kind = 'recovery_checkpoint'
             AND !fn::wp012_profile_checkpoint_runtime($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
         RETURN fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
@@ -2764,7 +2778,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_lease_identity($row: object)
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_lease_access($row: object, $write: bool, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     IF !$write AND $wp012_original_purpose = 'navigation_read' { RETURN fn::wp012_model_lane_navigation_crdt_dependency($row, 'lease', $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id); };
     IF !fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) { RETURN false; };
-    IF !$write AND $wp012_original_purpose = 'recovery_execute' {
+    IF !$write AND $wp012_original_purpose IN ['recovery_execute', 'source_read'] {
         RETURN fn::wp012_model_lane_crdt_dependency_access($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     };
     IF !$write AND $wp012_original_purpose IN ['consume', 'handoff', 'guarded_message', 'document_claim', 'workspace_claim', 'index_run_claim', 'crdt_update', 'crdt_snapshot', 'proposal_record', 'proposal_decide', 'proposal_apply'] {

@@ -40,6 +40,8 @@ struct Harness {
     document_id: String,
     capabilities: std::sync::Arc<CapabilityRegistry>,
     store: ModelLaneStore,
+    /// The shared fixture; released (`take`) before a same-scope reopen so no storage clone outlives it.
+    fixture: Option<AuthenticatedModelLaneFixture>,
 }
 
 impl Harness {
@@ -61,7 +63,7 @@ impl Harness {
         Self { isolated, storage, scope: fixture.identity.scope.clone(), lifecycle: fixture.lifecycle.clone(),
             session_token: fixture.identity.session_token.clone(),
             channel_hash: fixture.identity.channel_binding_hash.clone(), document_id,
-            capabilities: fixture.capabilities.clone(), store: fixture.store() }
+            capabilities: fixture.capabilities.clone(), store: fixture.store(), fixture: Some(fixture) }
     }
 
     async fn operation(&self, capability: &str, kind: ResourceKind, external: &str,
@@ -127,6 +129,7 @@ impl Harness {
     }
 
     async fn cleanup(mut self) {
+        drop(self.fixture.take());
         drop(self.store);
         drop(self.storage);
         self.isolated.cleanup().await.expect("cleanup recovery scope");
@@ -233,6 +236,7 @@ async fn recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_aft
         .iter()
         .any(|row| row.record_kind == "recovery_event"));
 
+    drop(harness.fixture.take());
     drop(harness.store);
     drop(harness.storage);
     harness.isolated.reopen().await.expect("reopen same scope");
@@ -1073,13 +1077,18 @@ async fn recovery_rejects_stale_crdt_admission_and_in_bound_recovery_event() {
 async fn recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_reason_states() {
     let harness = Harness::create("diagnostic-reasons").await;
     let posture = harness.posture("diagnostic-reasons").await;
-    let error = harness.read(harness.store.validate_diagnostic_tier_posture(&posture.run_id, "HBR-INT-009"))
+    // Diagnostic tier posture is a navigation read (host-lead decision 2026-12-16): the deployed
+    // model_lane_authority select admits diagnostic_tier rows only under navigation_read with the
+    // diagnostic_tier selection (model_lane_schema.surql ~890), not under fs.read.
+    harness.fixture.as_ref().expect("live shared fixture").grant_workspace(ResourceAction::Read, "model_lane.navigation.read")
+        .await.expect("canonical exact navigation grant producer");
+    let error = harness.navigation(harness.store.validate_diagnostic_tier_posture(&posture.run_id, "HBR-INT-009"))
         .await.expect_err("absence of FlightRecorder/EventLedger must fail");
     assert!(error.to_string().contains("FlightRecorder"));
     harness.create_record(harness.store.record_diagnostic_tier_status(
         diagnostic(&posture, ModelLaneDiagnosticTier::FlightRecorder)))
         .await.expect("real canonical first tier");
-    let error = harness.read(harness.store.validate_diagnostic_tier_posture(&posture.run_id, "HBR-INT-009"))
+    let error = harness.navigation(harness.store.validate_diagnostic_tier_posture(&posture.run_id, "HBR-INT-009"))
         .await.expect_err("FlightRecorder-only posture must fail");
     assert!(error.to_string().contains("FlightRecorder-only"));
     let mut internal = diagnostic(&posture, ModelLaneDiagnosticTier::InternalDiagnostics);
@@ -1099,7 +1108,7 @@ async fn recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_r
     palmistry.reason = "this isolated storage component does not launch a native watcher".into();
     harness.create_record(harness.store.record_diagnostic_tier_status(palmistry.clone()))
         .await.expect("honest not-applicable tier with reason");
-    let observed = harness.read(harness.store.validate_diagnostic_tier_posture(&posture.run_id, "HBR-INT-009"))
+    let observed = harness.navigation(harness.store.validate_diagnostic_tier_posture(&posture.run_id, "HBR-INT-009"))
         .await.expect("all three real reason states are represented");
     assert_eq!(observed.run_id, posture.run_id);
     assert_eq!(observed.behavior_id, "HBR-INT-009");
@@ -2093,4 +2102,199 @@ async fn prepared_cloud_launch_denies_missing_consent_after_genuine_durable_proj
     assert_eq!(harness.read(harness.store.replay_cloud_consent_authority(&run_id))
         .await.expect("reread native projection and absent consent after denial"), authority_before);
     harness.cleanup().await;
+}
+
+/// MT-172 batch-14 (host-lead record MT-172.json#host_lead_decision_20261216_recovery_event_ledger_branch):
+/// the kernel_event_ledger recovery_event receipt is admitted only for Workspace/Update
+/// model_lane.recovery.execute with the held run fence and the exact receipt identity
+/// (Master Spec 11.1.6.1 [WP012-P2-AUTH-R2-002]). Every counterfactual write is denied and
+/// leaves no ledger row and no authority row.
+#[tokio::test]
+async fn recovery_event_receipt_counterfactuals_are_denied_without_rows() {
+    use handshake_core::swarm_orchestration::model_lane::RecoveryReceiptCounterfactual as Case;
+    let harness = Harness::create("receipt-negatives").await;
+    let posture = harness.posture("receipt-negatives").await;
+    let message = harness.create_record(harness.store.record_message(posture.message.clone()))
+        .await.expect("canonical source message");
+    let stream = message.event_ledger_stream_id.clone();
+    // Positive control first (same harness): the exact receipt under Workspace/Update
+    // model_lane.recovery.execute with the held run fence is admitted, exactly one row.
+    let control_before = recovery_receipt_rows(&harness.storage).await;
+    let (admitted, control_event) = harness.recover(harness.store.test_recovery_receipt_counterfactual(
+        &posture.run_id, &stream, Case::Held)).await.expect("held recovery_execute receipt control");
+    let control_after = recovery_receipt_rows(&harness.storage).await;
+    assert_eq!(admitted, 1, "the authorized recovery_event receipt branch admits the exact held receipt");
+    assert_eq!(control_after, control_before + 1,
+        "positive control persisted exactly one recovery_event receipt");
+    // Read admission (amendment read_admission): the writer reads its receipt back only under its own
+    // held recovery execution; another run binding, no held fence, or another account/session sees 0.
+    assert_eq!(harness.recover(harness.store.test_recovery_receipt_visible(
+        &control_event, &posture.run_id, &posture.run_id, true)).await.expect("held read-back"), 1,
+        "the recovery execution reads back its own receipt");
+    assert_eq!(harness.recover(harness.store.test_recovery_receipt_visible(
+        &control_event, &posture.run_id, "run-receipt-foreign", true)).await.unwrap_or(0), 0,
+        "another run binding sees no receipt");
+    assert_eq!(harness.recover(harness.store.test_recovery_receipt_visible(
+        &control_event, &posture.run_id, &posture.run_id, false)).await.unwrap_or(0), 0,
+        "no held run fence sees no receipt");
+    {
+        let other = AuthenticatedModelLaneFixture::create(&harness.storage, "receipt-foreign-account",
+            &["model_lane.navigation.read", "model_lane.recovery.execute"]).await
+            .expect("second authenticated account and session");
+        let other_workspace = other.identity.workspace_id.clone();
+        let other_recover = other.operation(ResourceKind::Workspace, &other_workspace, ResourceAction::Update,
+            "model_lane.recovery.execute").await.expect("other account recovery operation");
+        let other_store = other.store();
+        assert_eq!(other_recover.run_with_configured_registry(other.capabilities.clone(),
+            other_store.test_recovery_receipt_visible(&control_event, &posture.run_id, &posture.run_id, false))
+            .await.unwrap_or(0), 0, "another account and session see no receipt");
+    }
+    let receipts = harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
+        .await.expect("authority baseline");
+    let ledger_before = recovery_receipt_rows(&harness.storage).await;
+    let denied = |result: ModelLaneResult<(usize, String)>, case: &str| match result.map(|(admitted, _)| admitted) {
+        Ok(admitted) => assert_eq!(admitted, 0, "{case}: the deployed permission admitted a receipt"),
+        Err(_) => {}
+    };
+    // (a) the ordinary Create operation with the GuardedMessage purpose.
+    denied(harness.create_record(harness.store.test_recovery_receipt_counterfactual(
+        &posture.run_id, &stream, Case::OrdinaryPurpose)).await, "ordinary purpose");
+    // (b) recovery_execute without the supervised, held run fence.
+    denied(harness.recover(harness.store.test_recovery_receipt_counterfactual(
+        &posture.run_id, &stream, Case::NoRunFence)).await, "no run fence");
+    // (c) a foreign five-field scope (each single field foreign).
+    for (index, foreign_scope) in one_field_recovery_scopes(&harness.scope).into_iter().enumerate() {
+        let foreign_exact = ExactResourceScopeAttribution::try_from_resource_scope(&foreign_scope).expect("complete counterfactual tuple");
+        let lifecycle = ResourceAccessLifecycleRegistry::new();
+        lifecycle.register_active(foreign_exact).expect("isolated component lifecycle only");
+        let foreign = ModelLaneStore::new_scoped_with_lifecycle(harness.storage.clone(), foreign_scope, lifecycle);
+        denied(harness.recover(foreign.test_recovery_receipt_counterfactual(
+            &posture.run_id, &stream, Case::Held)).await, &format!("foreign scope {index}"));
+    }
+    // (d) the wrong receipt identity under the held recovery_execute fence.
+    denied(harness.recover(harness.store.test_recovery_receipt_counterfactual(
+        &posture.run_id, &stream, Case::AuthorityEventType)).await, "authority event type");
+    denied(harness.recover(harness.store.test_recovery_receipt_counterfactual(
+        &posture.run_id, &stream, Case::WrongSchema)).await, "wrong schema");
+    assert_eq!(recovery_receipt_rows(&harness.storage).await, ledger_before, "no recovery_event receipt row was admitted");
+    assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
+        .await.expect("authority after counterfactuals"), receipts, "no authority row was admitted");
+    harness.cleanup().await;
+}
+
+async fn recovery_receipt_rows(storage: &SurrealStorage) -> u64 {
+    let inspector = storage.test_inspector();
+    let ledger = inspector.table_selector("kernel_event_ledger").await.expect("ledger catalog");
+    inspector.row_count(&ledger, handshake_core::storage::surreal::RowFilter::FieldEquals {
+        field: ledger.field("aggregate_type").expect("aggregate_type"),
+        value: "recovery_event".to_owned().into(),
+    }).await.expect("count recovery_event receipts")
+}
+
+/// MT-172 batch-14 (MT-172.json#host_lead_decision_20261216_statement_context_fence, amendment
+/// checkpoint_fence_relocation): the recovery checkpoint write itself requires the held run fence and,
+/// for a lane-named checkpoint, the held lane fence. With the fence proof dropped, a wrong token or a
+/// stale revision, the write is denied and leaves no checkpoint row and no ledger receipt.
+#[tokio::test]
+async fn recovery_checkpoint_write_requires_the_held_run_and_lane_fences() {
+    let harness = Harness::create("checkpoint-fence").await;
+    let posture = harness.posture("checkpoint-fence").await;
+    let message = harness.create_record(harness.store.record_message(posture.message.clone()))
+        .await.expect("canonical source message");
+    // Positive control first: the untampered lane-named checkpoint persists with its receipt.
+    let receipts_before_control = ledger_rows_of(&harness.storage, "recovery_checkpoint").await;
+    let mut control = checkpoint(&posture, &message, "checkpoint-fence-control");
+    assert!(control.lane_id.is_some(), "the fixture checkpoint names a lane");
+    control.last_event_ledger_seq = harness.head(&posture.run_id).await;
+    let control = harness.create_record(harness.store.record_recovery_checkpoint(control))
+        .await.expect("held run and lane fences admit the checkpoint");
+    assert_eq!(ledger_rows_of(&harness.storage, "recovery_checkpoint").await, receipts_before_control + 1);
+    // Receipt read at create (amendment checkpoint_receipt_read_admission): the checkpoint operation
+    // reads its receipt back, and another account/session sees 0. Run-binding and no-fence read
+    // negatives do not apply to checkpoint receipts: the pre-existing generic receipt read path admits
+    // the owner's own checkpoint receipts without a run binding or fence (host-lead decision 2026-12-16,
+    // Integration Validator follow-up).
+    let receipt = control.event_ledger_event_id.clone();
+    assert_eq!(harness.create_record(harness.store.test_checkpoint_receipt_visible(
+        &receipt, &posture.run_id, &posture.run_id, true)).await.expect("held checkpoint read-back"), 1,
+        "the checkpoint operation reads back its own receipt");
+    {
+        let other = AuthenticatedModelLaneFixture::create(&harness.storage, "checkpoint-foreign-account",
+            &["model_lane.navigation.read", "model_lane.recovery.execute"]).await
+            .expect("second authenticated account and session");
+        let other_create = other.workspace_create().await.expect("other account workspace Create");
+        let other_store = other.store();
+        assert_eq!(other_create.run_with_configured_registry(other.capabilities.clone(),
+            other_store.test_checkpoint_receipt_visible(&receipt, &posture.run_id, &posture.run_id, false))
+            .await.unwrap_or(0), 0, "another account and session see no checkpoint receipt");
+    }
+    for tamper in ["drop_run_proof", "wrong_token", "stale_revision", "drop_lane_proofs"] {
+        let mut attempt = checkpoint(&posture, &message, &format!("checkpoint-fence-{tamper}"));
+        attempt.last_event_ledger_seq = harness.head(&posture.run_id).await;
+        let authority_before = harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
+            .await.expect("authority baseline");
+        let ledger_before = ledger_rows_of(&harness.storage, "recovery_checkpoint").await;
+        harness.store.test_install_checkpoint_fence_tamper(&attempt.checkpoint_id, Some(tamper))
+            .await.expect("install checkpoint fence defect");
+        let result = harness.create_record(harness.store.record_recovery_checkpoint(attempt.clone())).await;
+        harness.store.test_install_checkpoint_fence_tamper(&attempt.checkpoint_id, None)
+            .await.expect("clear checkpoint fence defect");
+        assert!(result.is_err(), "{tamper}: the checkpoint write must be denied");
+        assert_eq!(ledger_rows_of(&harness.storage, "recovery_checkpoint").await, ledger_before,
+            "{tamper}: no checkpoint ledger receipt");
+        assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
+            .await.expect("authority after denial"), authority_before, "{tamper}: no checkpoint row");
+    }
+    harness.cleanup().await;
+}
+
+#[tokio::test]
+async fn recovery_membership_reads_fail_closed_without_the_held_run_fence_or_for_foreign_rows() {
+    // MT-172.json#host_lead_decision_20261216_statement_context_fence, amendment
+    // membership_fence_relocation: the recovery membership reads lost their statement-context run
+    // fence; the held run fence now gates their rows in permission context. A read the permission
+    // filters, or one pointed at another account's or run's rows, must be denied, never read as
+    // an empty membership, and recovery must write nothing.
+    let harness = Harness::create("membership-fence").await;
+    let posture = harness.posture("membership-fence").await;
+    let message = harness.create_record(harness.store.record_message(posture.message.clone()))
+        .await.expect("canonical source message");
+    let mut stored = checkpoint(&posture, &message, "checkpoint-membership-fence");
+    stored.last_event_ledger_seq = harness.head(&posture.run_id).await;
+    harness.create_record(harness.store.record_recovery_checkpoint(stored))
+        .await.expect("canonical checkpoint");
+    for tamper in ["drop_run_proof", "foreign_account", "other_run"] {
+        let authority_before = harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
+            .await.expect("authority baseline");
+        let events_before = ledger_rows_of(&harness.storage, "recovery_event").await;
+        harness.store.test_install_membership_read_tamper(&posture.run_id, Some(tamper))
+            .await.expect("install membership read defect");
+        let result = harness.recover(harness.store.recover_run_after_restart(&posture.run_id)).await;
+        harness.store.test_install_membership_read_tamper(&posture.run_id, None)
+            .await.expect("clear membership read defect");
+        let error = result.expect_err(&format!("{tamper}: recovery must be denied"));
+        // Exactly the membership-query denials (head guard, run-receipt fail-closed check, or the
+        // membership completeness checks), not any later recovery failure.
+        let text = error.to_string();
+        assert!(["model-lane recovery membership authority denied", "model-lane recovery membership denied",
+            "model-lane recovery required message membership denied"].iter().any(|denial| text.contains(denial)),
+            "{tamper}: membership-query denial expected: {error}");
+        assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, events_before,
+            "{tamper}: no recovery event receipt");
+        assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
+            .await.expect("authority after denial"), authority_before, "{tamper}: no recovery write");
+    }
+    // Positive control: the same run recovers with the held run fence and its own rows.
+    harness.recover(harness.store.recover_run_after_restart(&posture.run_id))
+        .await.expect("held run fence admits recovery membership");
+    harness.cleanup().await;
+}
+
+async fn ledger_rows_of(storage: &SurrealStorage, aggregate_type: &str) -> u64 {
+    let inspector = storage.test_inspector();
+    let ledger = inspector.table_selector("kernel_event_ledger").await.expect("ledger catalog");
+    inspector.row_count(&ledger, handshake_core::storage::surreal::RowFilter::FieldEquals {
+        field: ledger.field("aggregate_type").expect("aggregate_type"),
+        value: aggregate_type.to_owned().into(),
+    }).await.expect("count ledger receipts")
 }

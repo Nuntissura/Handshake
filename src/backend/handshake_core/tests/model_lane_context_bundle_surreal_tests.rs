@@ -654,7 +654,13 @@ async fn model_lane_context_bundle_missing_artifact_ref_fails_closed() {
     assert_no_context_derivative(&harness, &wrong.artifact_binding_id).await;
     harness.workspace_create.run(harness.store.record_context_bundle_artifact_binding(binding)).await.unwrap();
     let cloud = record_cloud_source_lane(&harness, &posture).await;
-    let base = handoff(workspace, &posture, &source, &downstream, "negative", ModelLaneHandoffSelectionState::Selected, None);
+    // The source is a CRDT-bound message, so every handoff from it carries valid crdt_payload metadata
+    // (WP-1 MT-005.json:219 "CRDT handoff preserves state-vector/proposal metadata", :442 each non-null
+    // CRDT handoff reference resolves before admission; product
+    // validation denies a missing crdt_payload first, fail-closed). Each case below then isolates its
+    // own defect (host-lead decision 2026-12-16, rows 4/9 fixture).
+    let base = handoff(workspace, &posture, &source, &downstream, "negative", ModelLaneHandoffSelectionState::Selected,
+        Some(crdt_metadata(&posture, &source)));
     let mut cases: Vec<(NewModelLaneContextBundleHandoff, &str)> = Vec::new();
     let mut wrong = base.clone(); wrong.artifact_ref = "artifact://mt005/not-the-source".into(); cases.push((wrong, "artifact_ref"));
     let mut wrong = base.clone(); wrong.artifact_sha256 = "f".repeat(64); wrong.content_hash = wrong.artifact_sha256.clone(); cases.push((wrong, "artifact_sha256"));
@@ -1798,7 +1804,17 @@ async fn record_advisory_context_source(harness: &Harness, posture: &SurrealAdmi
     message.from_lane_id = lane_id.to_owned();
     message.locus_binding = lane.locus_binding.clone();
     message.to_lane = ModelLaneTarget::Coordinator;
-    message.routing = None;
+    // Lane -> Coordinator is cross-agent (the coordinator is a separate agent role): WP-1
+    // MT-002.json implementation_notes/3 requires typed routing target_role/target_session/
+    // correlation_id/requires_ack/ack_for "when cross-agent" (host-lead decision 2026-12-16).
+    message.routing = Some(handshake_core::swarm_orchestration::model_lane::ModelLaneRoutingMetadata {
+        target_role: "coordinator".into(),
+        target_session: lane.locus_binding.as_ref().expect("canonical source Locus binding")
+            .coordinator_session_id.clone(),
+        correlation_id: message.message_id.clone(),
+        requires_ack: false,
+        ack_for: None,
+    });
     message.kind = kind;
     message.authority = ModelLaneAuthority::Advisory;
     message.proposal_ref = None;

@@ -71,10 +71,17 @@ pub const SCHEMA_REVISION: i64 = 172;
 // Batch-09 re-pin: MT-172 r07 batch-09 mt139 (DX-172-NAV-PAYLOAD-HASH-01, production model-lane payload_hash;
 // BASE unchanged 6d1a79227a941f2934ecd441bf37ffc2516f62529cecdca531aab14391c7f71f, previous FINAL
 // a9437477b0be4514c775d9531d68909cf675d11b4f91c092182db6f6b06f00da).
+// Batch-14 re-pin: MT-172 r07 batch-14 mt139/m5 (recovery_event navigation input NONE error code; checkpoint fence relocation, cloud checkpoint membership, recovery_event and checkpoint receipt read admission, MT-172.json#host_lead_decision_20261216_statement_context_fence
+// amendment checkpoint_fence_relocation; host-lead-authorized source_read lease read in
+// fn::wp012_model_lane_crdt_lease_access through fn::wp012_model_lane_crdt_dependency_access, and the
+// host-lead-authorized recovery_event receipt branch in fn::wp012_model_lane_receipt,
+// MT-172.json#host_lead_decision_20261216_recovery_event_ledger_branch; previous BASE
+// 6d1a79227a941f2934ecd441bf37ffc2516f62529cecdca531aab14391c7f71f, previous FINAL
+// e44177590110e2dfa996f3d11e93530cf6fe4c2abb5b750abd0be6049f783626; production Atelier catalog unchanged).
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> =
-    Some(("e44177590110e2dfa996f3d11e93530cf6fe4c2abb5b750abd0be6049f783626", 4596, 937));
+    Some(("3584383b59d7a4f7a18f18d41eff6135450b01841b43f89c07f3ed272b997d7c", 4596, 937));
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("6d1a79227a941f2934ecd441bf37ffc2516f62529cecdca531aab14391c7f71f");
+    Some("8772e48558f02d1d721663cad7fa91289bbd829ff083bf6e5a1057adca9a5082");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
@@ -4969,8 +4976,12 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // 7f40e242696f0f13090ffd91491b4784447f03b7b1f9f1a27dd0dddf3afac826); sha256 of the LF schema.surql bytes.
 // MT-172 batch-05 re-pin (DX-172-LINKED-LEDGER-READ-01, DX-172-GRANT-HOLDER-RESOURCE-READ-01;
 // previous f99debe502fdca4272e2aac987d304f506e6e59e032e2f3148fd4c5357477661); batch-05 f3 manifest.
+// MT-172 batch-14 re-pin (authorized recovery_event receipt branch in fn::wp012_model_lane_receipt,
+// MT-172.json#host_lead_decision_20261216_recovery_event_ledger_branch (incl. amendment read_admission), the checkpoint receipt fence and checkpoint_receipt_read_admission,
+// MT-172.json#host_lead_decision_20261216_statement_context_fence amendment checkpoint_fence_relocation;
+// previous 5edcfcbecc132e17ded4dd32aa3f68b48b4e1082addac77d738d30c9a644353d); sha256 of the LF schema.surql bytes.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "5edcfcbecc132e17ded4dd32aa3f68b48b4e1082addac77d738d30c9a644353d";
+    "3f60ebb80919410e78eea2f30b96b8d0fd2700a1e8a60e48a551e4cc540afc69";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
