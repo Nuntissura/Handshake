@@ -33288,5 +33288,24 @@
       "decision": "Production validate_message_routing stays fail-closed. A lane-to-Coordinator message is cross-agent; WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-002.json implementation_notes (line 105) requires typed routing target_role/target_session/correlation_id/requires_ack/ack_for when cross-agent. The test fixture record_advisory_context_source supplies typed routing; no assertion changes."
     },
     "row_3_run_fence": "Not authorized yet: coder reports the failing sub-predicate of fn::wp012_context_coordination_fence before any fence change."
+  },
+  "host_lead_decision_20261216_statement_context_fence": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-16",
+    "scope": "MT-172 batch-14 row 3 (recovery_rejects_ordinary) and rows 2/18 where the same defect applies",
+    "finding": "rC/A-4 observe-only probe: every sub-predicate of fn::wp012_context_coordination_fence passes in run_event_high_watermark except crypto::sha256($proof.token) = $gate.token_hash. model_lane_context_coordination.token_hash is PERMISSIONS FOR select NONE (model_lane_schema.surql:314), so in record-user statement context $gate.token_hash reads NONE and the fence can never pass. Codebase rule at storage/surreal/model_lane.rs:1980-1981: candidate/holder checks stay in the table update permission and transition event, which run without field permissions; in a WHERE they read masked fields and never match.",
+    "decision": "AUTHORIZED: relocate the statement-context fence check for the MT-172 recovery sites (run_event_high_watermark ~model_lane.rs:9509, RECORD_RECOVERY_CHECKPOINT_QUERY, sites near model_lane.rs:476/515/622 only as needed for rows 2/3/18) by removing the statement-context fence conjunct ONLY where the same fn::wp012_context_coordination_fence predicate (same domain, key, operation) is enforced by the table permission or transition event of a guarded write in the same transaction; the enforcing write and clause are cited with file:line. original_operation and profile_checkpoint_runtime conjuncts stay. A site gating a read with no subsequent fenced write is not removed and is reported.",
+    "rejected": [
+      "unmasking token_hash for select (exposes stored hash to record users)",
+      "a function comparing the proof hash outside the permission layer"
+    ],
+    "required_proof": [
+      "negative tests: same recovery flow denied at the write with no ledger and no authority row for fence not held, wrong token, stale generation/revision",
+      "RED: removing the permission-context fence predicate in a scratch copy turns those negatives red",
+      "positive selectors for rows 2/3/18",
+      "BASE/FINAL re-measure if schema text changes"
+    ],
+    "known_defect_inventory": "every other statement-context fence call site is listed with file:line in batch-14 report.json as a known defect, not fixed in this batch"
   }
 }
