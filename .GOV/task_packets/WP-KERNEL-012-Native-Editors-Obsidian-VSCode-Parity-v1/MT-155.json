@@ -270,11 +270,11 @@
     ]
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "FAIL_V7",
     "depends_on": [],
     "blocks": [],
     "active": false,
-    "validator_verdict": null,
+    "validator_verdict": "FAIL_V7 (validation_v7_20261216 at 54eb7067: B1 kernel.rs rustfmt; B2 cross-principal request_id overwrite of screenshot and receipt)",
     "ready_status_repair": {
       "by": "KERNEL_BUILDER on explicit Operator instruction 2026-09-24",
       "rule": "CX-STATUS-001",
@@ -303,7 +303,7 @@
     ],
     "audit_refs_note": "The two audit files live in an Operator session scratchpad and are not durable; every row this MT relies on is copied into scope.routes / implementation_steps, so the MT is executable without them.",
     "prior_validator_verdict": "FAIL_V5",
-    "next_actor": "WP_VALIDATOR (check-tests/clippy at end-of-WP extra build)"
+    "next_actor": "CODER (B1 rustfmt kernel.rs; B2 atomic request_id reservation per host_lead_decision_20261216_v7_b1_b2), then WP_VALIDATOR"
   },
   "closure_unit": {
     "outcome": "POST /kernel/product_screenshot_capture/execute only runs for an authenticated account session that holds the screenshot-capture capability; everyone else is denied before any process starts, and an authorized run is attributable to the session principal and its child process is always reclaimed.",
@@ -2006,5 +2006,40 @@
     ],
     "refactor_exposure": "none: backend authentication of the product screenshot capture execute route; nothing moves to the Vulkan shell from this MT. Any capture of the Vulkan shell frame that calls this route keeps its authorization.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "validation_v7_20261216": {
+    "schema_id": "hsk.mt_validation_record@1",
+    "role": "WP_VALIDATOR",
+    "recorded_by": "host lead (verdict sha256 verified with sha256sum -c; B1 reproduced by host lead with rustfmt +1.97.1 --check at e84fd5da, kernel.rs unchanged 54eb7067..e84fd5da)",
+    "verdict": "FAIL_V7",
+    "head": "54eb7067bfda96cb7aac6c4d1714a291ff56c75b",
+    "verdict_path": "Handshake_Artifacts/WP-KERNEL-012/val/MT-155/verdict.json",
+    "verdict_sha256": "bd0b8dc457629a888c5ebecb83c25969590c6d6e5bf343c640d73ccbbcc06ae6",
+    "blocking": {
+      "B1_MT-155-FMT": "rustfmt +1.97.1 --edition 2021 --check exits 1 on src/backend/handshake_core/src/api/kernel.rs (diffs at :811, :841, :856, list_kernel_events_for_aggregate route from 035ea8f6); MT-155 owns kernel.rs and the 2026-09-29 decision judges each MT on its owned files",
+      "B2_cross_principal_overwrite": "red_team minimum control requires a cross-account negative on every changed route; none has two capability-holding principals. Code: artifact paths derive only from caller request_id (product_screenshot_capture.rs:590-593); screenshot, metadata and durable receipt written with plain fs::write (:597, :614, :677) with no reservation, existence or owner check, so principal B reusing A's request_id replaces A's screenshot and receipt including initiated_by. Verified from code only."
+    },
+    "passed": "AC-155-1..4 and AC-155-6 pass; AC-155-5 passes with N1-N2 gaps. ROUTE-AUTH 5/5, EXISTING 8 passed 1 ignored (ignored since c9ceb043), KERNEL-LIB 3/3, CHECK-TESTS exit 0, CLIPPY-CHANGED library 0 findings on MT-155 lines (integration test targets unlintable: 36 pre-existing deny-level lib errors, UNVERIFIED), DIFF-CHECK pass on owned files, manual 27/27",
+    "non_blocking": {
+      "N1": "only the direct node child is killed; Playwright browser processes are not in a job object and survive timeout/cancel",
+      "N2": "cancel-kill verified from code only; no client-drop test",
+      "N3": "denied tests prove the adapter never runs but not the node --version pre-flight (rests on handler order)",
+      "N4": "legacy ModelManual entry and action-catalog preview stale, outside MT-155 allowed paths",
+      "N5": "denial log secret-free verified from code only",
+      "N6": "MT-155 capability helper and manual section landed in 9538d2fc labelled MT-154",
+      "N7": "recorded residuals: cwd-relative artifact root fallback; authorized caller may pick any source_url",
+      "N8": "no product caller of the route"
+    },
+    "environment": "private target val/MT-155/t; three memory failures recorded (rustc LLVM OOM, cl.exe C1060, rustc alloc at -j 1); counted runs -j 1/-j 2 with CARGO_PROFILE_DEV_DEBUG=line-tables-only; embedded-store runs 11:11-11:35Z predate the disk-queue rule, queue not recorded",
+    "scratch_for_operator_deletion": [
+      "Handshake_Artifacts/WP-KERNEL-012/val/MT-155/{t,tmp,runtime}"
+    ]
+  },
+  "host_lead_decision_20261216_v7_b1_b2": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "decided_by": "host lead under Operator standing mandate (decide by WP and Master Spec)",
+    "B1": "accepted; remediate by rustfmt of kernel.rs only (formatting-only diff), commit style(MT-155); format check rerun, no runtime rerun",
+    "B2": "accepted as blocking under red_team minimum_controls (cross-account negative on every changed route; denied writes proven by re-read). Required fix, fail-closed: before the adapter run and before any artifact write (moving it ahead of the node --version pre-flight is optional) the handler atomically reserves the request_id's artifact location (e.g. create_dir without _all, or OpenOptions::create_new on the receipt/reservation); if the request_id is already reserved or has any artifact, the route rejects with a typed 409 and writes and spawns nothing. Screenshot, metadata and receipt writes use create_new and never overwrite. No owner-matching exception: a reused request_id is rejected for the same principal as well (no overwrite path at all). Proof: two-principal test (A and B both hold the capability; B reuses A's request_id -> 409; A's screenshot, metadata and receipt bytes re-read byte-identical, initiated_by still A, B's adapter sentinel shows no run) plus same-principal reuse test; RED on 54eb7067/e84fd5da behaviour; manual section updated.",
+    "not_authorized": "no change to auth, capability, channel binding or denial body; no per-account path restructuring beyond what the reservation needs; N1-N8 stay non-blocking"
   }
 }
