@@ -814,9 +814,6 @@ fn open_edit_save_reopen_round_trips_through_knowledge_documents() {
 #[cfg(feature = "integration")]
 #[test]
 fn managed_surrealdb_mounted_notes_edit_save_reopen() {
-    use handshake_account_activation::{
-        parse_workspace_activation_ack, WorkspaceActivationExpected,
-    };
     use sha2::{Digest, Sha256};
 
     assert!(
@@ -852,28 +849,14 @@ fn managed_surrealdb_mounted_notes_edit_save_reopen() {
     assert_eq!(binding["embedded_store"]["store_path_present"], true);
     println!("MT-099 mounted Notes owned backend: {binding}");
 
-    let operation_id = uuid::Uuid::new_v4();
-    let activation_ack = backend.post_json_with_timeout(
-        "/authority/session",
-        &serde_json::json!({
-            "workspace_id": backend.workspace_id,
-            "operation_id": operation_id,
-        }),
-        Duration::from_secs(120),
+    // CX-VERIFY-004: the shared fixture performs the one normal workspace activation (typed
+    // acknowledgement bound to this account, principal, session, access space and workspace) when it
+    // creates the proof workspace; this case relies on it instead of activating per test.
+    assert_eq!(
+        backend.activated_workspace_id().as_deref(),
+        Some(backend.workspace_id.as_str()),
+        "the shared fixture activated the proof workspace before the note is seeded"
     );
-    let account = backend.account_context.as_ref();
-    parse_workspace_activation_ack(
-        activation_ack,
-        &WorkspaceActivationExpected {
-            operation_id,
-            owner_account_id: &account.account_id,
-            actor_principal_id: &account.principal_id,
-            authenticated_session_id: &account.session_id,
-            access_space_id: &account.access_space_id,
-            workspace_id: &backend.workspace_id,
-        },
-    )
-    .expect("activate the proof workspace before seeding its note");
 
     let created = backend.post_json(
         "/knowledge/documents",

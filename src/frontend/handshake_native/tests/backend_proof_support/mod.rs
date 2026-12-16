@@ -67,6 +67,10 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 // corpus. Keep it bounded by both this dedicated ceiling and the supervisor's command-wide deadline
 // without widening ordinary product request timeouts.
 const WORKSPACE_CLEANUP_TIMEOUT: Duration = Duration::from_secs(180);
+// One normal workspace activation mounts the product API runtime for its scope (startup recovery,
+// schema/corpus readiness, UserManual seed) before it acknowledges. Bounded separately from ordinary
+// requests and still capped by the supervisor's command-wide deadline.
+const WORKSPACE_ACTIVATION_TIMEOUT: Duration = Duration::from_secs(300);
 const SHUTDOWN_GRACE_TIMEOUT: Duration = Duration::from_secs(10);
 const HELPER_REAP_RESERVE: Duration = Duration::from_secs(2);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(30);
@@ -112,6 +116,9 @@ pub struct LiveBackend {
     owned_runtime_roots: Vec<PathBuf>,
     retained_failure_receipt: RefCell<Option<PathBuf>>,
     preserve_runtime_roots: Cell<bool>,
+    /// The workspace this fixture's proof session activated through the product activation route, if
+    /// any. See [`LiveBackend::activate_workspace`].
+    activated_workspace: RefCell<Option<String>>,
     _fixture_lock: FileLock,
 }
 
@@ -930,6 +937,7 @@ fn start_product_backend(create_workspace: bool) -> LiveBackend {
         owned_runtime_roots,
         retained_failure_receipt: RefCell::new(None),
         preserve_runtime_roots: Cell::new(false),
+        activated_workspace: RefCell::new(None),
         _fixture_lock: lock,
     };
     backend.assert_healthy();
@@ -1756,12 +1764,78 @@ impl LiveBackend {
             .header("x-hsk-actor-kind", "human")
     }
 
+    /// Create a workspace through `POST /workspaces`.
+    ///
+    /// CX-VERIFY-004 (shared authenticated fixture): `handshake_core` serves its product API only after
+    /// one authenticated workspace activation has mounted the runtime for that scope; until then every
+    /// mounted route answers `503 {"code":"workspace_activation_required"}`
+    /// (`handshake_core/src/backend_runtime/mod.rs`, bootstrap fallback). On an OWNED backend the first
+    /// workspace this fixture creates is therefore activated here, once, through
+    /// [`Self::activate_workspace`] - the same normal activation a logged-in operator performs when the
+    /// shell opens a workspace. Tests that need a live product API take it from this fixture rather
+    /// than hand-building activation. An ATTACHED root-managed backend is never re-scoped by a proof:
+    /// activating a different scope there would retire the runtime the operator's own session mounted.
     pub fn create_workspace(&self, name: &str) -> serde_json::Value {
-        self.request_json(
+        let workspace = self.request_json(
             self.workspace_ident(self.client.post(format!("{}/workspaces", self.base)))
                 .json(&serde_json::json!({"name": name})),
             "POST /workspaces",
-        )
+        );
+        if self.owned_backend.borrow().is_some() && self.activated_workspace.borrow().is_none() {
+            let workspace_id = workspace
+                .get("id")
+                .or_else(|| workspace.pointer("/workspace/id"))
+                .and_then(serde_json::Value::as_str)
+                .filter(|id| !id.trim().is_empty())
+                .unwrap_or_else(|| panic!("POST /workspaces response lacks id: {workspace}"))
+                .to_owned();
+            self.activate_workspace(&workspace_id);
+        }
+        workspace
+    }
+
+    /// Activate `workspace_id` for this fixture's proof session through the product's own native
+    /// activation client (`handshake_native::local_account::activate_workspace`: authenticated
+    /// `POST /authority/session` with a fresh operation UUID), and accept it only when the typed
+    /// acknowledgement parser binds it to this exact account, principal, session, access space and
+    /// workspace. Any denial, uncertain outcome or mismatch fails the proof; nothing is retried or
+    /// relaxed.
+    pub fn activate_workspace(&self, workspace_id: &str) {
+        let operation_id = uuid::Uuid::new_v4();
+        let timeout = proof_request_timeout(WORKSPACE_ACTIVATION_TIMEOUT).unwrap_or_else(|| {
+            panic!("workspace activation cannot start after the command-wide proof deadline")
+        });
+        let acknowledgement = self
+            .rt
+            .block_on(tokio::time::timeout(
+                timeout,
+                handshake_native::local_account::activate_workspace(
+                    &self.client,
+                    &self.base,
+                    self.account_context.clone(),
+                    workspace_id,
+                    operation_id,
+                ),
+            ))
+            .unwrap_or_else(|_| {
+                panic!(
+                    "workspace activation of {workspace_id} produced no acknowledgement within {}s",
+                    timeout.as_secs()
+                )
+            })
+            .unwrap_or_else(|error| {
+                panic!("workspace activation of {workspace_id} failed: {error}")
+            });
+        assert_eq!(
+            acknowledgement.workspace_id, workspace_id,
+            "the activation acknowledgement must name the requested workspace"
+        );
+        *self.activated_workspace.borrow_mut() = Some(workspace_id.to_owned());
+    }
+
+    /// The workspace this fixture activated, if any.
+    pub fn activated_workspace_id(&self) -> Option<String> {
+        self.activated_workspace.borrow().clone()
     }
 
     pub fn delete_workspace(&self, workspace_id: &str) -> u16 {
@@ -3995,6 +4069,7 @@ mod failure_diagnostic_tests {
                 owned_runtime_roots: vec![runtime_root.to_path_buf()],
                 retained_failure_receipt: RefCell::new(None),
                 preserve_runtime_roots: Cell::new(false),
+                activated_workspace: RefCell::new(None),
                 _fixture_lock: FileLock { file: lock_file },
             },
             lock_path,
@@ -4337,6 +4412,7 @@ mod failure_diagnostic_tests {
             owned_runtime_roots: Vec::new(),
             retained_failure_receipt: RefCell::new(None),
             preserve_runtime_roots: Cell::new(false),
+            activated_workspace: RefCell::new(None),
             _fixture_lock: FileLock { file: lock_file },
         };
         let receipt_path = backend
