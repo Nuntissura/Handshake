@@ -25,7 +25,7 @@
     "generator": "NONE_JSON_AUTHORITY_ONLY"
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "PASS_V3",
     "active": false,
     "depends_on": [
       "MT-082",
@@ -34,7 +34,7 @@
     "blocks": [
       "MT-096"
     ],
-    "validator_verdict": "FAIL_V2 (validation_v2_20261216 at 54eb7067; PASS_V1 of 2026-07-14 at 30d8657a stale)",
+    "validator_verdict": "PASS_V3 (validation_v3_20261216 at add2b2b4; AC-014-7 full-suite clause carried to closure round/ICO-012-002 per CX-VERIFY-005; NB-1 routed to MT-175)",
     "status_before_v1": "READY_FOR_VALIDATION",
     "validated_by": "INTEGRATION_VALIDATOR acting as WP_VALIDATOR per Operator directive",
     "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
@@ -1038,5 +1038,44 @@
       "ac_014_7_scope": "approved: AC-014-7 for handshake-native is judged on MT-094-touched files; crate-wide handshake-native clippy -D warnings is transferred to WP-012 integration closeout (validation_v2_20261216 B-2)"
     },
     "scope_note": "decision covers MT-092 and MT-094 only; other MTs with crate-wide clippy findings are not included"
+  },
+  "validation_v3_20261216": {
+    "schema_id": "hsk.mt_validation_record@1",
+    "role": "WP_VALIDATOR",
+    "recorded_by": "host lead (verdict sha256 verified against verdict.sha256)",
+    "verdict": "PASS_V3",
+    "head": "add2b2b459684756fc081a6666b7565d3f10041d",
+    "verdict_path": "Handshake_Artifacts/WP-KERNEL-012/val/MT-094v3/verdict.json",
+    "verdict_sha256": "5258b04afbe88e195db185c55cfa1dcdc61510eb47d10d7ed256fba748bf178a",
+    "supersedes": "validation_v2_20261216 (FAIL_V2 at 54eb7067)",
+    "blocking_closed": [
+      "B-1 (AC-014-5): every startup failure in main ends in Err settled by watcher_start_or_degrade (main.rs:734-738) with exactly one Degraded marker reaching panel buffer and V2 ring; signed handshake path records Start (lib.rs:1954, 2033) or Degraded (lib.rs:1964, 2113) in the launcher; Vulkan shell passes no marker sink so no duplicates. Independent RED: CF-A host Degraded removed, CF-B signed Start removed, CF-C signed Degraded removed, CF-D main reverted to inline settlement all go RED.",
+      "B-2 (AC-014-7 clippy): judged on MT-094-touched files per operator_decision_20261216_lint_scope; 0 findings in touched files; crate-wide clippy belongs to packet ICO-012-001."
+    ],
+    "green_at_head": [
+      "test_palmistry_launch --include-ignored 6/6 in 4 of 4 runs (fresh palmistry.exe sha256 d8371c38...)",
+      "-p palmistry_launch 18 + 12 + 1 pass on CRLF checkout (NB-4 fixed)",
+      "crash client 5/5; --lib palmistry 13/13; lib and bins build clean; palmistry_launch clippy -D warnings clean",
+      "11 survivor records: CleanShutdown, shutdown received, no abnormal parent exit, no crash files"
+    ],
+    "host_lead_decision_ac_014_7_full_suite": "The 'full suite -j 2 green' clause is not run by this verdict. Per Codex CX-VERIFY-005 the full WP-union round runs at MT-closure and integration rounds, and a full-round regression is fixed under the affected-suite tier. The only known red is NB-1 (test_focus_audit_quiet ban_list_matches_product_guard), outside MT-094 allowed paths. The clause is carried to the next WP-012 closure round and to integration (ICO-012-002); NB-1 is routed to MT-175, whose allowed paths include tests/test_focus_audit_quiet.rs.",
+    "non_blocking_routed": {
+      "NB-1": "test_focus_audit_quiet::ban_list_matches_product_guard ban list lacks AttachThreadInput, SetFocus, SetWindowPos, ShowWindow, ShowWindowAsync -> MT-175 (owns tests/test_focus_audit_quiet.rs)",
+      "NB-2": "stale comments lib.rs:20 and test_palmistry_launch.rs:147-148 claim test_focus_audit_quiet covers the launcher (it is test_toolkit_free) -> MT-094 follow-up doc fix",
+      "NB-3": "no CREATE_BREAKAWAY_FROM_JOB -> open design decision",
+      "NB-5": "fixed in docs",
+      "NB-6": "HBR-MAN manual text not done -> manual owner",
+      "NB-7": "AC-014-5 spawn-failure test reads its Degraded baseline after the launch call (test_palmistry_launch.rs:282); CF-E proved an injected duplicate stays GREEN; current code has none -> MT-094 follow-up: read baseline before launch",
+      "NB-8": "one unsigned live handshake ack miss under host load during CF-A (8 of 9 runs pass, nothing leaked) -> observation",
+      "NB-9": "if the ring fails to start, Degraded reaches only the panel buffer, not the ring as doc says -> MT-094 follow-up doc fix"
+    },
+    "not_checked": [
+      "full -j 2 suite (carried, see host_lead_decision_ac_014_7_full_suite)",
+      "MT-089 survives-parent-death re-run (spawn flags unchanged)",
+      "windowed main() run",
+      "handshake_shell tests (judged from source; wrong package name in log 10)"
+    ],
+    "hygiene": "Nested val/MT-094v3/Handshake_Artifacts/handshake-test (HSK-ART-004) listed for Operator-approved deletion; not deleted.",
+    "recorded_at_utc": "2026-12-16"
   }
 }
