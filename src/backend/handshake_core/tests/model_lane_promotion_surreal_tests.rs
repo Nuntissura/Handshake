@@ -197,7 +197,7 @@ impl Harness {
         let database: Arc<dyn Database> = Arc::new(SurrealDatabase::new(storage.clone()));
         self.fixture.bootstrap = Some(AccountBootstrapState::new(database, storage.clone(),
             capability_registry));
-        authenticated_promotion_fixture::PublicPromotionFixture::register_active_scope(&storage, &self.scope);
+        authenticated_promotion_fixture::PublicPromotionFixture::register_active_scope(&storage, &self.scope).await;
         self.store.0 = Some(AuthenticatedPromotionStore {
             store: ModelLaneStore::new_scoped_with_lifecycle(storage.clone(), self.scope.clone(),
                 storage.resource_access_lifecycle()),
@@ -1575,7 +1575,7 @@ mod authenticated_promotion_fixture {
             ).with_session(AuthenticatedSessionRef::from_uuid(id(&session.identity, "session_id")))
                 .with_access_space(AccessSpaceRef::from_uuid(id(&session.identity, "access_space_id")))
                 .with_workspace(WorkspaceScopeRef::new(field(&workspace, "id")).expect("returned workspace id")));
-            Self::register_active_scope(self.isolated.storage(), self.scope.as_ref().expect("actual workspace scope"));
+            Self::register_active_scope(self.isolated.storage(), self.scope.as_ref().expect("actual workspace scope")).await;
         }
 
         pub(super) async fn additional_workspace(&self, label: &str) -> ResourceScope {
@@ -1585,18 +1585,21 @@ mod authenticated_promotion_fixture {
             assert_eq!(status, StatusCode::CREATED, "canonical additional workspace and owning grant");
             let mut scope = self.scope.as_ref().expect("original canonical account/session tuple").clone();
             scope.workspace = Some(WorkspaceScopeRef::new(field(&workspace, "id")).expect("real returned workspace"));
-            Self::register_active_scope(self.isolated.storage(), &scope);
+            Self::register_active_scope(self.isolated.storage(), &scope).await;
             scope
         }
 
-        /// Current lifecycle contract (MT-172 batch-13): a store built with
-        /// `new_scoped_with_lifecycle` exposes its exact read scope only while that tuple is
-        /// registered ACTIVE (swarm_orchestration/resource_scope.rs `exact_read_scope` ->
-        /// `require_active`). CX-VERIFY-004: the registration is the canonical shared fixture's
-        /// (`test_harness::crdt_workspace::AuthenticatedModelLaneFixture::register_active`); this
-        /// fixture's HTTP setup/login/session/workspace ceremony stays local (recorded in the
-        /// batch-13 report as a remaining per-test setup).
-        pub(super) fn register_active_scope(storage: &SurrealStorage, scope: &ResourceScope) {
+        /// The canonical shared fixture's schema and lifecycle path (CX-VERIFY-004, MT-172
+        /// batch-14): this fixture's authority comes from the mounted HTTP setup/login/session/
+        /// workspace producers (the surface under test), so only the module-schema composition
+        /// (`AuthenticatedModelLaneFixture::compose_module_schemas`: production module schemas plus
+        /// registry rows for workspaces created after bootstrap) and the ACTIVE lifecycle
+        /// registration (`register_active`; resource_scope.rs `exact_read_scope` -> `require_active`)
+        /// are taken from the shared fixture.
+        pub(super) async fn register_active_scope(storage: &SurrealStorage, scope: &ResourceScope) {
+            handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture::compose_module_schemas(storage)
+                .await
+                .expect("compose the production module schemas through the shared fixture");
             handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture::register_active(storage, scope)
                 .expect("register the authenticated workspace context active");
         }
@@ -1961,8 +1964,6 @@ mod cross_account_append {
         let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.map_err(|e| e.to_string())?;
         let address = listener.local_addr().map_err(|e| e.to_string())?;
         require(address.ip().is_loopback(), "runtime proof listener is not owned loopback")?;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
-        let http = Http { client: reqwest::Client::new(), base: format!("http://{address}"), channel: &channel.token, deadline };
         let (owner_tx, owner_rx) = tokio::sync::oneshot::channel();
         let (member_tx, member_rx) = tokio::sync::oneshot::channel();
         let (selector_tx, selector_rx) = tokio::sync::oneshot::channel();
@@ -1975,12 +1976,19 @@ mod cross_account_append {
         local.run_until(async {
             let mut runtime = RuntimeHandle::start(RuntimeOptions { listener: Some(listener), storage: config }, Some(consumer.clone()));
             let mut tokens = Vec::new();
-            let case = std::panic::AssertUnwindSafe(tokio::time::timeout_at(deadline, async {
-                use reqwest::Method;
+            // Readiness is bounded separately from the case (host-lead decision 2026-12-16, MT-172
+            // batch-14): the fresh production schema bootstrap measured 234-269 s on this host
+            // (batch-13 r1/l4-1 and r6/l3-4 stderr), longer than the whole 180 s case budget. The
+            // runtime gets its own 900 s to serve /authority/setup; the unchanged 180 s case
+            // deadline starts only after readiness.
+            let readiness_deadline = tokio::time::Instant::now() + Duration::from_secs(900);
+            let readiness_client = reqwest::Client::new();
+            let readiness_base = format!("http://{address}");
+            let readiness = std::panic::AssertUnwindSafe(tokio::time::timeout_at(readiness_deadline, async {
                 loop {
-                    let response = http.client.get(format!("{}/authority/setup", http.base))
-                        .header("x-hsk-channel-binding-token", http.channel)
-                        .timeout(deadline.saturating_duration_since(tokio::time::Instant::now())).send().await;
+                    let response = readiness_client.get(format!("{readiness_base}/authority/setup"))
+                        .header("x-hsk-channel-binding-token", channel.token.as_str())
+                        .timeout(readiness_deadline.saturating_duration_since(tokio::time::Instant::now())).send().await;
                     match response {
                         Ok(response) if response.status().is_success() => {
                             let setup: Value = response.json().await.map_err(|e| e.to_string())?;
@@ -1988,13 +1996,23 @@ mod cross_account_append {
                             break;
                         }
                         Ok(response) if response.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE
-                            && tokio::time::Instant::now() < deadline => {},
+                            && tokio::time::Instant::now() < readiness_deadline => {},
                         Ok(response) => return Err(format!("canonical setup readiness rejected with {}", response.status())),
-                        Err(_) if tokio::time::Instant::now() < deadline => {},
+                        Err(_) if tokio::time::Instant::now() < readiness_deadline => {},
                         Err(error) => return Err(error.to_string()),
                     }
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
+                Ok::<(), String>(())
+            })).catch_unwind().await;
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
+            let http = Http { client: reqwest::Client::new(), base: format!("http://{address}"), channel: &channel.token, deadline };
+            let case = match readiness {
+                Err(panic) => Err(panic),
+                Ok(Err(elapsed)) => Ok(Err(elapsed)),
+                Ok(Ok(Err(error))) => Ok(Ok(Err(error))),
+                Ok(Ok(Ok(()))) => std::panic::AssertUnwindSafe(tokio::time::timeout_at(deadline, async {
+                use reqwest::Method;
                 let name = "MT004 canonical cross-account owner";
                 let password = "isolated actual cross-account operator password";
                 let credentials = json!({"account_name":name,"password":password});
@@ -2039,7 +2057,8 @@ mod cross_account_append {
                 member_tx.send(Session { token: member_token, identity: member_identity,
                     workspace: field(&workspace,"id")?.into() }).map_err(|_| "activated Member consumer unavailable".to_owned())?;
                 result_rx.await.map_err(|e| e.to_string())?
-            })).catch_unwind().await;
+            })).catch_unwind().await,
+            };
             // Session/vault cleanup runs before the production owner is asked to retire.
             let mut cleanup = Vec::new();
             for token in tokens.iter().rev() {

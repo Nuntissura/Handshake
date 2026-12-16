@@ -201,6 +201,18 @@ impl AuthenticatedModelLaneFixture {
         label: &str,
         extra_capabilities: &[&str],
     ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<Self> {
+        Self::create_with_channel_binding(storage, label, extra_capabilities, None).await
+    }
+
+    /// As [`Self::create`], with the session bound to `channel_binding_hash` (the SHA-256 hex of a
+    /// live native channel-binding token) so the same authority also drives the mounted HTTP
+    /// producers; `None` binds a fresh random channel.
+    pub async fn create_with_channel_binding(
+        storage: &crate::storage::surreal::SurrealStorage,
+        label: &str,
+        extra_capabilities: &[&str],
+        channel_binding_hash: Option<&str>,
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<Self> {
         use crate::swarm_orchestration::model_lane::ModelLaneError;
         use crate::swarm_orchestration::resource_scope::{
             AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
@@ -215,8 +227,8 @@ impl AuthenticatedModelLaneFixture {
                 .map_err(setup("reconciliation principal"))?;
         }
         let key = format!("authenticated-fixture-{label}-{}", uuid::Uuid::now_v7());
-        let channel_binding_hash = format!("{:x}", Sha256::digest(
-            format!("authenticated-fixture-binding-{}", uuid::Uuid::now_v7()).as_bytes()));
+        let channel_binding_hash = channel_binding_hash.map(str::to_owned).unwrap_or_else(|| format!("{:x}", Sha256::digest(
+            format!("authenticated-fixture-binding-{}", uuid::Uuid::now_v7()).as_bytes())));
         let mut delegated = AUTHENTICATED_FIXTURE_OWNER_CAPABILITIES.map(str::to_owned).to_vec();
         delegated.extend(extra_capabilities.iter().map(|capability| (*capability).to_owned()));
         let principal = storage.provision_principal(
@@ -229,8 +241,7 @@ impl AuthenticatedModelLaneFixture {
             storage, &principal.session.token, &channel_binding_hash,
             crate::storage::NewWorkspace { name: format!("authenticated-fixture-{label}") },
         ).await.map_err(setup("workspace producer"))?;
-        crate::storage::surreal::bootstrap_production_schemas(storage).await.map_err(|error|
-            ModelLaneError::AuthorityDenied(format!("authenticated fixture module schemas: {error}")))?;
+        Self::compose_module_schemas(storage).await?;
         let uuid = |value: &str| uuid::Uuid::parse_str(value).map_err(|_|
             ModelLaneError::AuthorityDenied("authenticated fixture identity is not a UUID".into()));
         let scope = ResourceScope::new(
@@ -257,6 +268,22 @@ impl AuthenticatedModelLaneFixture {
         })
     }
 
+    /// Compose the production module schemas (model_lane_authority and the other dedicated
+    /// module tables; `IsolatedSurrealTestStore::create` bootstraps only the base schema) and
+    /// seed the ModelLane schema-registry rows for workspaces created after an exact-current
+    /// bootstrap (`reconcile_model_lane_schema_registry_for_test`). The one schema path for every
+    /// authenticated fixture, including those whose authority comes from the mounted HTTP
+    /// producers. Administrative metadata only; grants no authority.
+    pub async fn compose_module_schemas(
+        storage: &crate::storage::surreal::SurrealStorage,
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<()> {
+        use crate::swarm_orchestration::model_lane::ModelLaneError;
+        crate::storage::surreal::bootstrap_production_schemas(storage).await.map_err(|error|
+            ModelLaneError::AuthorityDenied(format!("authenticated fixture module schemas: {error}")))?;
+        crate::storage::surreal::reconcile_model_lane_schema_registry_for_test(storage).await.map_err(|error|
+            ModelLaneError::AuthorityDenied(format!("authenticated fixture schema registry: {error}")))
+    }
+
     /// Register an authenticated five-field tuple ACTIVE on `storage`'s own lifecycle registry
     /// (idempotent for an active tuple). Also used by fixtures whose authority comes from the
     /// mounted HTTP producers.
@@ -278,9 +305,7 @@ impl AuthenticatedModelLaneFixture {
         identity: AuthenticatedModelLaneIdentity,
         storage: &crate::storage::surreal::SurrealStorage,
     ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<Self> {
-        crate::storage::surreal::bootstrap_production_schemas(storage).await.map_err(|error|
-            crate::swarm_orchestration::model_lane::ModelLaneError::AuthorityDenied(
-                format!("authenticated fixture module schemas after reopen: {error}")))?;
+        Self::compose_module_schemas(storage).await?;
         Self::register_active(storage, &identity.scope)?;
         Ok(Self {
             storage: storage.clone(), lifecycle: storage.resource_access_lifecycle(),
@@ -354,6 +379,30 @@ impl AuthenticatedModelLaneFixture {
                 .map_err(|error| ModelLaneError::AuthorityDenied(format!("authenticated fixture document producer: {error}")))
         }).await?;
         Ok(document.rich_document_id)
+    }
+
+    /// Persist an additional grant on this fixture's own Workspace through the canonical grant
+    /// producer (`grant_resource`), deriving resource and delegation chain from the owner's
+    /// authorized Workspace Read. Used for capabilities that need their own grant row (for
+    /// example `model_lane.navigation.read`); it never widens another principal's authority.
+    pub async fn grant_workspace(
+        &self,
+        action: crate::storage::surreal::resource_authority::ResourceAction,
+        capability: &str,
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<()> {
+        use crate::storage::surreal::resource_authority::{AuthorizationRequest, ResourceAction, ResourceGrantSpec, ResourceKind};
+        use crate::swarm_orchestration::model_lane::ModelLaneError;
+        let owning = self.storage.authorize_protected_resource(AuthorizationRequest {
+            session_token: self.identity.session_token.clone(),
+            channel_binding_hash: Some(self.identity.channel_binding_hash.clone()),
+            capability_id: "fs.read".into(), resource_kind: ResourceKind::Workspace,
+            external_resource_id: self.identity.workspace_id.clone(), action: ResourceAction::Read,
+        }).await.map_err(|error| ModelLaneError::AuthorityDenied(format!("authenticated fixture owning grant: {error}")))?;
+        self.storage.grant_resource(&self.identity.account_id, &self.identity.access_space_id, ResourceGrantSpec {
+            principal_id: self.identity.principal_id.clone(), resource_id: owning.resource_id,
+            actions: vec![action], capability_ids: vec![capability.to_owned()], expires_at: None,
+            delegation_chain: owning.delegation_chain,
+        }).await.map(|_| ()).map_err(|error| ModelLaneError::AuthorityDenied(format!("authenticated fixture grant producer: {error}")))
     }
 
     /// The RichDocument Update (fs.write) operation for `document_id`.

@@ -510,7 +510,7 @@ async fn navigation_fixture() -> NavigationFixture {
         model_lane_context_bundle_id_for_handoff(&navigation_handoff_draft(LABEL))
             .expect("canonical context identity");
     canonical
-        .create
+        .recover
         .run(canonical.store.record_recovery_event(sample_recovery_event(
             "recovery-event-mt010-001",
             RUN_ID,
@@ -638,7 +638,7 @@ async fn seed_navigation_ambiguous_run(fixture: &NavigationFixture) {
         .await
         .expect("record actual duplicate content binding");
     canonical
-        .create
+        .recover
         .run(canonical.store.record_recovery_event(sample_recovery_event(
             "recovery-event-mt010-ambiguous",
             run_id,
@@ -856,7 +856,7 @@ use handshake_core::storage::surreal::resource_authority::{
 use handshake_core::swarm_orchestration::model_lane as lane;
 use handshake_core::swarm_orchestration::resource_scope::ResourceAccessLifecycleRegistry;
 use handshake_core::test_harness::crdt_workspace::{
-    build_surreal_admissible_crdt_posture_authenticated_with_context,
+    build_surreal_admissible_crdt_posture_authenticated_with_context, AuthenticatedModelLaneFixture,
     AuthenticatedModelLaneTestOperation,
 };
 
@@ -868,118 +868,50 @@ struct CanonicalNavigationFixture {
     create: AuthenticatedModelLaneTestOperation,
     read: AuthenticatedModelLaneTestOperation,
     nav: AuthenticatedModelLaneTestOperation,
+    recover: AuthenticatedModelLaneTestOperation,
     document_update: AuthenticatedModelLaneTestOperation,
     document_id: String,
     model_id: String,
     catalog: std::sync::Arc<handshake_core::model_runtime::ModelCatalog>,
 }
 impl CanonicalNavigationFixture {
+    /// CX-VERIFY-004 (MT-172 batch-14): authority comes from the canonical shared fixture
+    /// `AuthenticatedModelLaneFixture`, bound to this process's live native binding so the
+    /// mounted navigation routes accept the same session. The principal is delegated the
+    /// navigation and recovery capabilities; recovery events are recorded under the Workspace/Update
+    /// `model_lane.recovery.execute` operation (Master Spec 11.1.6.1 [WP012-P2-AUTH-R2-002]).
     async fn create(storage: &SurrealStorage, label: &str) -> Self {
-        bootstrap_production_schemas(storage)
-            .await
-            .expect("bootstrap canonical navigation producers");
+        use sha2::{Digest, Sha256};
         let mut account = account_session_support::AccountFixture::install(storage).await;
-        account.owner = account_session_support::OwnerSession::provision_with_capabilities(
+        let binding_hash = hex::encode(Sha256::digest(account.binding_token().as_bytes()));
+        let fixture = AuthenticatedModelLaneFixture::create_with_channel_binding(
             storage,
-            account.binding_token(),
-            &["model_lane.navigation.read"],
+            &format!("navigation-{label}"),
+            &["model_lane.navigation.read", "model_lane.recovery.execute"],
+            Some(&binding_hash),
         )
-        .await;
-        let state = app_state_for(&handshake_core::storage::surreal::SurrealDatabase::new(
-            storage.clone(),
-        ))
-        .await;
-        let workspace_id = account.create_workspace(&state).await;
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("canonical authenticated ModelLane fixture on the live binding");
+        account.owner = account_session_support::OwnerSession {
+            session_token: fixture.identity.session_token.clone(),
+            channel_binding_token: account.binding_token().to_owned(),
+            account_id: fixture.identity.account_id.clone(),
+            principal_id: fixture.identity.principal_id.clone(),
+            access_space_id: fixture.identity.access_space_id.clone(),
+            session_id: fixture.identity.session_id.clone(),
+            actor_id: fixture.identity.actor_id.clone(),
+        };
+        let document_id = fixture
+            .create_document(&format!("Navigation {label}"))
             .await
-            .expect("owned document fixture listener");
-        let address = listener.local_addr().expect("document fixture address");
-        let app = handshake_core::api::knowledge_documents::routes(state.clone());
-        let server = tokio::spawn(async move {
-            axum::serve(listener, app)
-                .await
-                .expect("owned document fixture server");
-        });
-        let response = account
-            .apply(reqwest::Client::new().post(format!("http://{address}/knowledge/documents")))
-            .header("x-hsk-actor-id", &account.actor_id)
-            .header("x-hsk-actor-kind", "operator")
-            .header(
-                "x-hsk-kernel-task-run-id",
-                format!("navigation-fixture-{label}"),
-            )
-            .header("x-hsk-session-run-id", &account.session_id)
-            .json(
-                &json!({"workspace_id": workspace_id, "title": format!("Navigation {label}"),
-                "content_json": {"type": "doc", "content": []}}),
-            )
-            .send()
-            .await
-            .expect("real authenticated document producer");
-        let status = response.status();
-        let body: serde_json::Value = response.json().await.expect("canonical document response");
-        server.abort();
-        let _ = server.await;
-        assert_eq!(
-            status,
-            reqwest::StatusCode::OK,
-            "document producer: {body}"
-        );
-        assert_eq!(
-            body.get("created").and_then(serde_json::Value::as_bool),
-            Some(true),
-            "document producer must create a fresh document"
-        );
-        let document_id = body["document"]["rich_document_id"]
-            .as_str()
-            .expect("actual document ID")
-            .to_owned();
-        let scope = ResourceScope::new(
-            OwnerAccountId::from_uuid(
-                uuid::Uuid::parse_str(&account.account_id).expect("actual account"),
-            ),
-            ActorPrincipalId::from_uuid(
-                uuid::Uuid::parse_str(&account.principal_id).expect("actual principal"),
-            ),
-        )
-        .with_session(AuthenticatedSessionRef::from_uuid(
-            uuid::Uuid::parse_str(&account.session_id).expect("actual session"),
-        ))
-        .with_access_space(AccessSpaceRef::from_uuid(
-            uuid::Uuid::parse_str(&account.access_space_id).expect("actual Space"),
-        ))
-        .with_workspace(WorkspaceScopeRef::new(workspace_id.clone()).expect("actual workspace"));
-        let exact = handshake_core::swarm_orchestration::resource_scope::ExactResourceScopeAttribution::try_from_resource_scope(&scope).expect("actual exact tuple");
-        let lifecycle = storage.resource_access_lifecycle();
-        lifecycle
-            .register_active(exact.clone())
-            .expect("register actual fixture lifecycle");
-        let request = navigation_request(
-            &account,
-            ResourceKind::Workspace,
-            &workspace_id,
-            ResourceAction::Read,
-            "fs.read",
-        );
-        let actual = storage
-            .authorize_protected_resource(request)
-            .await
-            .expect("resolve canonical owning workspace grant");
-        storage
-            .grant_resource(
-                &account.account_id,
-                &account.access_space_id,
-                ResourceGrantSpec {
-                    principal_id: account.principal_id.clone(),
-                    resource_id: actual.resource_id,
-                    actions: vec![ResourceAction::Read],
-                    capability_ids: vec!["model_lane.navigation.read".into()],
-                    expires_at: None,
-                    delegation_chain: actual.delegation_chain,
-                },
-            )
+            .expect("canonical rich document and creator grant");
+        fixture
+            .grant_workspace(ResourceAction::Read, "model_lane.navigation.read")
             .await
             .expect("canonical exact navigation grant producer");
+        let workspace_id = fixture.identity.workspace_id.clone();
+        let scope = fixture.identity.scope.clone();
+        let lifecycle = fixture.lifecycle.clone();
         // Component catalog input only: no artifact loading, readiness, or model invocation proof.
         let model = handshake_core::model_runtime::ModelId::new_v7();
         let model_id = model.to_string();
@@ -1006,56 +938,21 @@ impl CanonicalNavigationFixture {
             .expect("mark component catalog identity loaded");
         let catalog =
             handshake_core::model_runtime::ModelCatalog::from_registry(Arc::new(registry));
-
-        let store = ModelLaneStore::new_scoped_with_lifecycle(
-            storage.clone(),
-            scope.clone(),
-            lifecycle.clone(),
-        )
-        .with_model_catalog(catalog.clone());
-        let create = navigation_operation(
-            storage,
-            &account,
-            &scope,
-            ResourceKind::Workspace,
-            &workspace_id,
-            ResourceAction::Create,
-            "fs.write",
-        )
-        .await;
-        let read = navigation_operation(
-            storage,
-            &account,
-            &scope,
-            ResourceKind::Workspace,
-            &workspace_id,
-            ResourceAction::Read,
-            "fs.read",
-        )
-        .await;
-        let nav = navigation_operation(
-            storage,
-            &account,
-            &scope,
-            ResourceKind::Workspace,
-            &workspace_id,
-            ResourceAction::Read,
-            "model_lane.navigation.read",
-        )
-        .await;
-        let document_update = navigation_operation(
-            storage,
-            &account,
-            &scope,
-            ResourceKind::RichDocument,
-            &document_id,
-            ResourceAction::Update,
-            "fs.write",
-        )
-        .await;
-        bootstrap_production_schemas(storage)
+        let store = fixture.store().with_model_catalog(catalog.clone());
+        let create = fixture.workspace_create().await.expect("authorize canonical workspace Create");
+        let read = fixture.workspace_read().await.expect("authorize canonical workspace Read");
+        let nav = fixture
+            .operation(ResourceKind::Workspace, &workspace_id, ResourceAction::Read, "model_lane.navigation.read")
             .await
-            .expect("administratively reconcile exact actual fixture metadata");
+            .expect("authorize canonical workspace navigation Read");
+        let recover = fixture
+            .operation(ResourceKind::Workspace, &workspace_id, ResourceAction::Update, "model_lane.recovery.execute")
+            .await
+            .expect("authorize canonical workspace recovery execution");
+        let document_update = fixture
+            .document_update(&document_id)
+            .await
+            .expect("authorize canonical document Update");
         Self {
             account,
             scope,
@@ -1064,6 +961,7 @@ impl CanonicalNavigationFixture {
             create,
             read,
             nav,
+            recover,
             document_update,
             document_id,
             model_id,
