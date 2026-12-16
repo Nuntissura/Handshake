@@ -270,7 +270,7 @@
     ]
   },
   "lifecycle": {
-    "status": "FAIL_V7",
+    "status": "READY_FOR_VALIDATION",
     "depends_on": [],
     "blocks": [],
     "active": false,
@@ -303,7 +303,7 @@
     ],
     "audit_refs_note": "The two audit files live in an Operator session scratchpad and are not durable; every row this MT relies on is copied into scope.routes / implementation_steps, so the MT is executable without them.",
     "prior_validator_verdict": "FAIL_V5",
-    "next_actor": "CODER (B1 rustfmt kernel.rs; B2 atomic request_id reservation per host_lead_decision_20261216_v7_b1_b2), then WP_VALIDATOR"
+    "next_actor": "WP_VALIDATOR (v8 at a969bf85)"
   },
   "closure_unit": {
     "outcome": "POST /kernel/product_screenshot_capture/execute only runs for an authenticated account session that holds the screenshot-capture capability; everyone else is denied before any process starts, and an authorized run is attributable to the session principal and its child process is always reclaimed.",
@@ -551,7 +551,7 @@
           "AC-155-6"
         ],
         "command_or_method": "cd <worktree>/src/backend/handshake_core && timeout 1800 cargo test --locked -j 12 --test mt155_product_screenshot_capture_route_auth_tests --features app-runtime,surreal-test-support,test-utils -- --test-threads=1",
-        "expected": "'running 5 tests' and 'test result: ok. 5 passed; 0 failed'",
+        "expected": "'running 7 tests' and 'test result: ok. 7 passed; 0 failed' (amended 2026-12-16 r07: two FAIL_V7 B2 tests)",
         "timeout_seconds": 1800,
         "on_timeout": "record_timeout",
         "evidence_required": [
@@ -2041,5 +2041,47 @@
     "B1": "accepted; remediate by rustfmt of kernel.rs only (formatting-only diff), commit style(MT-155); format check rerun, no runtime rerun",
     "B2": "accepted as blocking under red_team minimum_controls (cross-account negative on every changed route; denied writes proven by re-read). Required fix, fail-closed: before the adapter run and before any artifact write (moving it ahead of the node --version pre-flight is optional) the handler atomically reserves the request_id's artifact location (e.g. create_dir without _all, or OpenOptions::create_new on the receipt/reservation); if the request_id is already reserved or has any artifact, the route rejects with a typed 409 and writes and spawns nothing. Screenshot, metadata and receipt writes use create_new and never overwrite. No owner-matching exception: a reused request_id is rejected for the same principal as well (no overwrite path at all). Proof: two-principal test (A and B both hold the capability; B reuses A's request_id -> 409; A's screenshot, metadata and receipt bytes re-read byte-identical, initiated_by still A, B's adapter sentinel shows no run) plus same-principal reuse test; RED on 54eb7067/e84fd5da behaviour; manual section updated.",
     "not_authorized": "no change to auth, capability, channel binding or denial body; no per-account path restructuring beyond what the reservation needs; N1-N8 stay non-blocking"
+  },
+  "r155_remediation_r07_20261216": {
+    "schema_id": "hsk.mt_remediation_record@1",
+    "role": "CODER",
+    "recorded_by": "host lead (report sha256 verified; diff reviewed; rebased by host lead onto 8decc695 with patch identity verified, then ff-integrated and pushed; ls-remote a969bf85)",
+    "report_path": "Handshake_Artifacts/WP-KERNEL-012/MT-155/r07/report.json",
+    "report_sha256": "7269476fd0b84da55ad12a59a4a26d600e5cf9a08a4704a35299c3c7a810b74a",
+    "coder_commits_on_e84fd5da": [
+      "bb69e57ce7a188b459826f0199a6fcf4106d89c3 style(MT-155) rustfmt kernel.rs",
+      "94d2f1d75dc87655c8fd6ed6620da5e42a405736 test(MT-155) RED",
+      "b0686f3b2fb21a5f3f1019235848c818a87de084 fix(MT-155)"
+    ],
+    "integrated_commits_on_8decc695": [
+      "93b2b506c26e685e987e078fa08a995aa0f3ecf2",
+      "64a3e0e16eedbf62bfa10e2ad18fed83866c1148",
+      "a969bf85231a380d818163a8699143f44c60927b"
+    ],
+    "rebase_check": "no file overlap with 8decc695; git diff e84fd5da..b0686f3b equals 8decc695..a969bf85 (index lines excluded); rustfmt --check on 3 owned files exit 0 and git diff --check exit 0 at a969bf85",
+    "B1": "formatting-only, 3 hunks kernel.rs :811/:841/:856; owned-file fmt check exit 0 (logs/30-fmt-owned.log)",
+    "B2": "reserve_product_screenshot_request creates <root>/reservations/<stem>.reserved with create_new inside spawn_blocking after 401/403/body/caller-path checks and before node pre-flight, adapter and writes; reserved or existing artifacts -> typed 409 kernel_product_screenshot_capture_request_id_conflict (RequestIdConflict) for every principal; screenshot/metadata/receipt via create_new; auth, capability, channel binding and denial body unchanged; manual section + pin test updated (seed.rs)",
+    "red": "logs/12-red-route-auth.log: 7 ran, 5 passed, 2 failed (both new tests: png overwritten by reused request_id, 200 OK; overwriting receipt initiated_by = principal B). logs/11 not counted (runner lacked HANDSHAKE_ARTIFACTS_ROOT)",
+    "green_at_b0686f3b": {
+      "ROUTE-AUTH": "exit 0, 7/7 (logs/21; queue 2,1,1,1,1 before, peak 10 in-run, no stall)",
+      "EXISTING": "exit 0, 9 ran 8 passed 1 ignored since c9ceb043 (logs/22)",
+      "KERNEL-LIB": "exit 0, 3/3 (logs/23)",
+      "user_manual": "exit 0, 27/27 incl mt155_manual_screenshot_capture_route_pins_code (logs/24)"
+    },
+    "not_run": [
+      "MT-155-CHECK-TESTS",
+      "MT-155-CLIPPY-CHANGED"
+    ],
+    "scratch_for_operator_deletion": [
+      "Handshake_Artifacts/WP-KERNEL-012/MT-155/r07/{t (35 GB),h,tmp,runtime,stage}"
+    ]
+  },
+  "host_lead_decision_20261216_r07_cli_and_proof": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "decided_by": "host lead under Operator standing mandate",
+    "cli_create_new": "accepted: bin/handshake.rs shares the writer, so a repeated CLI run with its default request_id (request.screenshot.<scope>) into the same artifact root now fails with RequestIdConflict instead of overwriting. Keeping no-overwrite everywhere is consistent with B2; CLI default-id uniqueness is a non-blocking follow-up outside MT-155 owned files (IV follow-up).",
+    "existence_oracle": "accepted: a 409 tells a capability holder that the request_id is taken, with no content disclosure",
+    "single_use_ids": "accepted: reservations are never released; failed or timed-out captures consume their request_id (documented in the manual)",
+    "proof_amendment": "MT-155-ROUTE-AUTH expected becomes 'running 7 tests' and 'test result: ok. 7 passed; 0 failed' (two FAIL_V7 B2 tests added); MT-155-FMT rerun on owned files"
   }
 }
