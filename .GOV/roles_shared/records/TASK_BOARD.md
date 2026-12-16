@@ -167,6 +167,7 @@ Note: This section is an **inventory list**, not a priority order. Do not infer 
 - **[WP-KERNEL-010-Tailor-Cloth-Garment-Engine-v1]** - [STUB]
 - **[WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1]** - [STUB]
 - **[WP-KERNEL-018-Legacy-Tauri-React-App-Retirement-v1]** - [STUB]
+- **[WP-KERNEL-019-Browser-Companion-Project-Resources-v1]** - [STUB]
 
 ## In Progress
 

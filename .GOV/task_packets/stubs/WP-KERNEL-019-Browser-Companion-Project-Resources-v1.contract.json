@@ -1,0 +1,97 @@
+{
+  "schema_id": "hsk.work_packet_stub_contract@1",
+  "schema_version": "work_packet_stub_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE_STUB",
+  "artifact_policy": {
+    "authority_surface": "MACHINE_CONTRACT",
+    "legacy_markdown_policy": "SAFETY_NET_ONLY_DO_NOT_COPY_FORWARD",
+    "projection_creation": "ON_DEMAND_OR_CONTRACT_BOUND",
+    "operator_facing_authority": false,
+    "model_created_markdown_authority_allowed": false,
+    "allowed_markdown_exceptions": [
+      "operator_created_notes",
+      "operator_created_research",
+      "operator_created_audits",
+      "explicit_on_demand_projection",
+      "explicit_report_projection_contract",
+      "frozen_legacy_migration_reference"
+    ]
+  },
+  "execution_authority": "NON_EXECUTION_STUB",
+  "wp_id": "WP-KERNEL-019-Browser-Companion-Project-Resources-v1",
+  "base_wp_id": "WP-KERNEL-019-Browser-Companion-Project-Resources",
+  "created_at_utc": "2026-12-15T05:17:41Z",
+  "source_files": {
+    "stub_contract": ".GOV/task_packets/stubs/WP-KERNEL-019-Browser-Companion-Project-Resources-v1.contract.json",
+    "refinement": ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement.json"
+  },
+  "lifecycle": {
+    "status": "STUB (NOT READY FOR DEV)",
+    "format_version": "2026-04-06",
+    "activation_required": true,
+    "user_signature_required": false,
+    "refinement_required_before_execution": true
+  },
+  "build_order": {
+    "domain": "CROSS_BOUNDARY",
+    "tech_blocker": "NO",
+    "value_tier": "HIGH",
+    "risk_tier": "HIGH",
+    "depends_on": [
+      "WP-KERNEL-006-Principal-Authority-Foundation",
+      "WP-KERNEL-007-Principal-Visitor-Pass-MCP-Gate",
+      "WP-KERNEL-009-Project-Knowledge-Index-Loom-Rich-Editor",
+      "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity"
+    ],
+    "blocks": []
+  },
+  "spec_trace": {
+    "spec_target": ".GOV/spec/SPEC_CURRENT.md",
+    "roadmap_pointer": "7.6.10 item 5. Main Body 2.1.7.1, 2.3.13.11.2, 2.3.13.12.10, 5.9.1, 6.0.2.3.1 and 15.6.1. Appendix 12 FEAT-BROWSER-COMPANION-IMPORT.",
+    "roadmap_add_coverage": ".GOV/spec/master-spec-v02.230/spec-modules/07-6-development-roadmap.md:2282"
+  },
+  "session_policy": {
+    "session_start_authority": "ORCHESTRATOR_ONLY",
+    "role_model_profile_policy": "ROLE_MODEL_PROFILE_CATALOG_V1",
+    "planned_execution_owner_range": "Coder-A..Coder-Z"
+  },
+  "operator_request": ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement.json#/origin",
+  "draft_scope": {
+    "summary": "Receive an explicitly reviewed browser selection in the signed-in Desktop project using the existing Portal companion. Confirm one durable resource, protect other accounts and profiles, and reconcile uncertain retries without duplication.",
+    "source": "handshake-portal/repo-governance/work-packets/active/WP-LIBRARIES-001-universal-libraries-v1/wp-contract.yaml LIB-03",
+    "acceptance_ref": ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement.json#/refinement/reality_check/acceptance_needs",
+    "non_goals_ref": ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement.json#/refinement/reality_check/non_goals"
+  },
+  "microtask_plan_draft": ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement.json#/refinement/reality_check/preliminary_microtask_graph",
+  "red_team": ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement.json#/refinement/reality_check/red_team",
+  "research_basis": ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement.json#/refinement/reality_check/research_refs",
+  "activation_contract": {
+    "enrichment_disposition": "applied_v02.230",
+    "enrichment_ref": ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement.json#/spec_enrichment",
+    "required_before_execution": [
+      "Resolve the module lifecycle gaps in the approved refinement, including source ownership, maintenance references, release and dependency pins, embedding adapter and authenticated native baseline.",
+      "Verify the four dependencies in build_order.depends_on. The registry maps WP-KERNEL-006 and 007 to stubs, maps 009 to a stub despite an in-progress packet, and 012 has an in-progress packet. No integration clearance is inferred.",
+      "Require an authorized existing product checkout, independent validators, V2 packet and MT contracts with applicable HBR evidence, bound product requirements and readiness clearance before execution."
+    ],
+    "workflow_state": "SIGNED",
+    "refinement_approval": {
+      "decision": "APPROVED_FOR_SIGNING",
+      "actor": "OPERATOR",
+      "operator_reply": "Approve refinement revision 2 for signing",
+      "recorded_at_utc": "2026-12-15T05:37:44Z",
+      "refinement_path": ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement.json",
+      "revision": 2,
+      "refinement_sha256": "4379a3c870f34475c6d2090467b7295021d4aff3f87ccdba2f963e35e0637c28",
+      "spec_version": "v02.230"
+    },
+    "signature_bundle": {
+      "audit_ref": ".GOV/roles_shared/records/SIGNATURE_AUDIT.md#L231",
+      "wp_id": "WP-KERNEL-019-Browser-Companion-Project-Resources-v1",
+      "refinement_revision": 2,
+      "workflow_lane": "ORCHESTRATOR_MANAGED",
+      "execution_owner": "Coder-C"
+    },
+    "execution_status": "BLOCKED"
+  },
+  "updated_at_utc": "2026-12-15T06:16:06Z"
+}

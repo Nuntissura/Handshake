@@ -1,0 +1,508 @@
+{
+  "schema_id": "hsk.refinement_contract@2",
+  "instance_policy": {
+    "omit_empty_optional_fields": true,
+    "policy_lives_in_rule_refs_not_instance_fields": true,
+    "schema_ref": null
+  },
+  "rule_refs": [
+    "CX-SPEC-TRUTH-001",
+    "CX-TPL-001",
+    "CX-PILLAR-001",
+    "CX-GOV-PIN-001",
+    "CX-EXEC-006",
+    "CX-EXEC-007",
+    "CX-EXEC-008",
+    "CX-EXEC-012",
+    "CX-503B1",
+    "CX-131",
+    "CX-CAP-001",
+    "CX-UNIT-001",
+    "CX-MODULE-LIFECYCLE-001",
+    "CX-MODULE-LIFECYCLE-002",
+    "CX-VERIFY-001",
+    "CX-VERIFY-002",
+    "CX-VERIFY-003"
+  ],
+  "identity": {
+    "artifact_id": "WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement",
+    "wp_id": "WP-KERNEL-019-Browser-Companion-Project-Resources-v1",
+    "revision": 2
+  },
+  "origin": {
+    "kind": "mixed",
+    "operator_request_ids": [
+      "WP-LIBRARIES-001-universal-libraries-v1/LIB-03"
+    ],
+    "operator_request_verbatim": "we already have a portal chrome plug in. we should expand on it. i want this plug in to be the sole plug in for all my projects. mainly handshake portal and the desktop handshake app, and vox vulgi (my localization app/scraper)",
+    "initiating_spec_anchors": [
+      "2.1.7",
+      "2.3.13.11",
+      "2.3.13.12",
+      "2.3.13.12.4",
+      "3.3.0.2",
+      "5.9",
+      "6.0.2.3",
+      "10.13/8.3",
+      "GUI-DESKTOP-001",
+      "FEAT-RESOURCE-PRIVACY",
+      "7.6.10"
+    ],
+    "parent_wp_ids": [
+      "WP-LIBRARIES-001-universal-libraries-v1"
+    ]
+  },
+  "applicability": {
+    "applies_to_work_types": [
+      "planning",
+      "new_feature",
+      "activation",
+      "scope_change"
+    ],
+    "not_triggered_by": [
+      "remediation"
+    ]
+  },
+  "refinement": {
+    "why_now": "The existing Portal companion exports a reviewable Desktop file. LIB-03 requires acknowledgement by the selected application. Desktop must first own the project import, consent and retry boundary.",
+    "base_spec_extraction": {
+      "excerpts": [
+        {
+          "anchor_id": "2.1.7",
+          "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/02-system-architecture.md:83",
+          "topic": "Connectors & External Data Layer",
+          "statement": "External sources flow through adapters into knowledge or content records.",
+          "dependency_reason": "Route a submitted reference through the import boundary."
+        },
+        {
+          "anchor_id": "2.3.13.11",
+          "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/02-system-architecture.md:2692",
+          "topic": "Project Knowledge Index",
+          "statement": "A KnowledgeSource may represent an external import. Stable identity, content hash and provenance support evidence spans.",
+          "dependency_reason": "Persist the reviewed source in the authorized project."
+        },
+        {
+          "anchor_id": "2.3.13.12",
+          "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/02-system-architecture.md:2735",
+          "topic": "Account, Principal, Space and grant",
+          "statement": "One authenticated session binds an account, actor and selected Space. AccountRole, MembershipRole and Persona cannot replace a ResourceGrant.",
+          "dependency_reason": "The extension cannot choose an actor or obtain authority from a label."
+        },
+        {
+          "anchor_id": "2.3.13.12.4",
+          "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/02-system-architecture.md:2784",
+          "topic": "SurrealDB enforcement",
+          "statement": "ResourceBroker and default-deny authenticated record-user table and field permissions govern every path.",
+          "dependency_reason": "Protect proposals, duplicate checks, commits, receipts and derivatives."
+        },
+        {
+          "anchor_id": "3.3.0.2",
+          "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/03-local-first-infrastructure.md:459",
+          "topic": "Draft state",
+          "statement": "SurrealDB/EventLedger governs durable state. CRDT projections support collaboration.",
+          "dependency_reason": "Separate accepted sources from editable, reconnecting drafts."
+        },
+        {
+          "anchor_id": "5.9",
+          "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/05-security-and-observability.md:1994",
+          "topic": "Privacy evidence",
+          "statement": "Check every request and protect observability data. Exercise revoked and cross-context access.",
+          "dependency_reason": "Receipt and failure messages must conceal private targets."
+        },
+        {
+          "anchor_id": "6.0.2.3",
+          "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/06-mechanical-integrations.md:166",
+          "topic": "Side effects and idempotency",
+          "statement": "WRITE changes workspace state. IDEMPOTENT_WITH_KEY requires a key and retry deduplication.",
+          "dependency_reason": "A lost acknowledgement cannot create a second source."
+        },
+        {
+          "anchor_id": "10.13/8.3",
+          "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/11-shared-dev-platform-and-oss-foundations.md:1735",
+          "topic": "Stage capture",
+          "statement": "Archivist takes a URL and creates an artifact.snapshot bundle.",
+          "dependency_reason": "The submitted selection is already captured. Re-fetching changes evidence and could leak a URL."
+        },
+        {
+          "anchor_id": "GUI-DESKTOP-001",
+          "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/15-native-desktop-gui-vulkan-gpu-ownership.md:22",
+          "topic": "Native workbench",
+          "statement": "Preserve actual workflows and reuse the canonical component owner.",
+          "dependency_reason": "Expose pairing and receipts in the native shell with accessible controls."
+        }
+      ]
+    },
+    "reality_check": {
+      "checked_at": "2026-12-15T05:17:41Z",
+      "current_behavior": "The companion can export a labelled capture. Desktop has adjacent ingestion and document operations. No receiver for handshake.capture.v1 was found in the inspected app and src trees.",
+      "intended_behavior": "Pair from a signed-in Desktop project. In the existing companion, review one exact selection and destination, then send. Desktop confirms a durable project resource with an authorized receipt. A lost response can be reconciled without a duplicate.",
+      "code_and_runtime_reality": [
+        "handshake-portal/product/browser-companion/capture.mjs:362,616-629 emits handshake.capture.v1, id, receiver desktop, capture metadata, samples, annotation and an optional project label. The serialized payload limit is 16384 UTF-8 bytes.",
+        "handshake-portal/product/browser-companion/capture-popup.mjs:110-135 regenerates the Desktop export ID when rebuilding the preview. Initial editing and approved retry must be separate. capture.mjs:350-365,375-392 puts trimmed selection in top-level text and element style in samples.",
+        "handshake_main@4fe1e9a92 src/backend/handshake_core/src/api/knowledge_documents.rs:220-275,632-673,1221-1251 requires actor context, has optional project_ref on create and drops project_ref on import. knowledge_document/permission.rs:142-143 denies cloud model writes. Never fabricate actor headers.",
+        "wtc-native-editors-v1@54eb7067 src/backend/handshake_core/src/knowledge_ingestion/mod.rs names KnowledgeSource, evidence spans, repair and embedded SurrealDB. src/backend/handshake_document_surreal/src/lib.rs delegates authenticated queries to the host. src/frontend/handshake_shell/Cargo.toml assigns native input and accessibility. These are dependency references, not adopted pins.",
+        "No Desktop runtime was executed in refinement. An exported file, a browser success message or an API fixture cannot prove delivery."
+      ],
+      "affected_modules": [
+        "Connectors & External Data Layer (host ingress)",
+        "ResourceBroker and AuthenticatedSession (authorization)",
+        "ProjectKnowledgeIndex and knowledge_ingestion (external source)",
+        "SurrealDB/EventLedger (replay and provenance)",
+        "handshake_shell (native workflow)",
+        "Flight Recorder, internal_diagnostics, Palmistry and UserManual (integration)"
+      ],
+      "scope_edges": [
+        "Desktop owns ephemeral pairing, destination authorization, validation, durable acceptance, authorized receipt lookup and revocation. Portal LIB-03 owns the one existing Chrome sender, tab checks, permission and store review. Coordinate a common wire contract before either side ships.",
+        "Limit this proposal to reviewed resource data supported by the negotiated desktop capture version. Unsupported media or unknown fields fail visibly before storage."
+      ],
+      "assumptions": [
+        "The sender is untrusted. A capture ID is a correlation key. A label, origin string, browser profile or Portal login never grants Desktop access.",
+        "Verify an authorized existing product checkout, branch and native runtime before implementation."
+      ],
+      "non_goals": [
+        "No new extension, provider sign-in changes, access to credentials, remote upload, unattended scraping, live URL fetching, publishing, shared authority database, deployment, or changes to Portal or Vox Vulgi under this WP.",
+        "No replacement of Stage, Loom or the knowledge editor. No generic privileged document writer or unauthenticated local server."
+      ],
+      "acceptance_needs": [
+        "A01 Start in the native project, show current account, Space, project and Persona separately, and explicitly pair the existing extension for one reviewed import. Advertise version, supported kinds and limits before content. Reject unsupported peers and keep all content local.",
+        "A02 Validate schema, desktop audience, size, capture id, inert samples, redacted HTTP(S) source, sanitized optional path, capture time, selected content and annotation. No credentials, query, fragment, executable HTML, external loads or implicit extraction. Preserve original provenance and identify omitted fields before approval. Positive v1 vector from exportCapture: receiver desktop, kind selection, a UUID, HTTPS origin, captured_at, viewport, language, responsive metadata, one safe element style sample, top-level text exactly \"Café\" after trimming \"  Café  \", annotation \"Heading\" and optional project \"Design\" as display-only hint. Confirm byte-for-byte import under the independently authorized project ID. Test valid 16384-byte UTF-8 payload and reject 16385 bytes. Unsupported frames and images require removal before a fresh preview and approval or explicit refusal, never silent omission.",
+        "A03 Reauthorize at review, commit, receipt lookup and retry. Bind the paired application instance, extension identity, session, effective Principal, account, Space, stable project ID, profile context, policy version, capture ID and reviewed byte digest. A changed destination or payload forces a new review. Revocation or expiry prevents use.",
+        "A04 One authenticated transaction links the protected KnowledgeSource, project, grant, evidence, replay key, receipt and EventLedger event. Verify via a fresh authorized read. The receipt binds destination, capture ID, hash, resource ID and revision. Never report success for staged, ambiguous, failed or mismatched writes.",
+        "A05 Race duplicate calls, lose the response after commit, interrupt before commit, restart Desktop and reconnect. Verify one canonical resource and stable receipt for an exact retry. Conflicting bytes or targets cannot overwrite or silently reroute. Offer cancel before commit, bounded retry and authorized status after uncertainty. Cancellation cannot erase an accepted import. Portal sender handoff: freeze the exact approved capture ID, serialized UTF-8 bytes, digest and bound destination before first dispatch. Retain all four across popup close and reopen and response loss in the same live document, until settlement, discard, navigation or expiry. Clear expired state. Never regenerate an ID, rebuild bytes from the form or retarget on retry. Reauthorize the original destination first.",
+        "A06 Exercise two accounts, distinct Spaces and Personas, a same-project member without a resource grant, changed membership, stale session, disabled account, revoked pairing and pending concurrent local and cloud agent actions. Prove no leakage via list, error, timing-sensitive lookup, counts, hashes, search, preview, export, sync, manual, diagnostics or model context.",
+        "A07 Run the real companion against an isolated native Desktop with Handshake-managed SurrealDB/EventLedger in the WP namespace. Independently read source, project link, evidence and event after restart. Compare to the approved digest, inspect visual states and run independent UI, design, workflow and integration review.",
+        "A08 Observe the existing extension identity and sign-in regression in the Portal handoff. Test restricted pages, partial captures, document navigation, offline, timeout, cancel and retry. No synthetic receiver, export, log or presentation replaces a real paired acknowledgement. Drop the first acknowledgement after commit, close the popup and reopen it. Inspect the retried ID, bytes, digest and destination for equality, then read the single canonical source. Repeat past expiry and after a profile change to prove the pending transfer cannot be sent.",
+        "A09 INT / A03-A05, A07 / Bind the project, provenance and authorized model paths. EventLedger plus Flight Recorder for pair, decision, commit, refusal and recovery. Confirm internal_diagnostics heartbeat and Palmistry crash recovery integration. If unavailable, record per-tier DEFERRED reason and follow-up. Redact payloads, secrets and target metadata. Apply CRDT reconnect and conflict proof to shared editable drafts only.",
+        "A10 SWARM / A05-A07 / Race independent operator, local and cloud lanes. Record attributable request, lease, cancellation and recovery. No agent can approve a human transfer. Use isolated WP/MT/owner artifacts.",
+        "A11 VIS / A01, A05-A07 / Argus steering, rendered frames and AccessKit state at compact and wide viewports. Inspect keyboard, touch, scaling, focus, clipping, consent, target, denial, retry, receipt and revocation. Resolve missing visibility in the owning MT.",
+        "A12 QUIET / A05, A07 / Background tests cannot steal focus or interrupt the operator. Bound listener, queue, process, cache and retry lifetimes and confirm teardown.",
+        "A13 MAN / A01-A08 / Same-change UserManual entries and version handling for purpose, startup, navigation, stable action IDs, permissions, inputs, outputs, failure recovery, readback and tiered diagnostics. Inspect and run a no-context exercise.",
+        "A14 PRIV / A01-A07 / HBR-PRIV-001 through 008. Protect pairing, payload, project link, source, derived spans, indexes, caches, temporary bytes, previews, receipts, logs, traces and screenshots. Test authenticated record-user table and field policies plus ResourceBroker, filesystem, API, model and UI enforcement. No derived visibility widening."
+      ],
+      "preliminary_microtask_graph": [
+        {
+          "mt_id": "MT-001",
+          "depends_on": [],
+          "lane": "standalone_source",
+          "summary": "Resolve the canonical capture contract owner. Specify bounded version negotiation, inert payload, review digest and terminal or retryable receipt cases. Verify cross-implementation vectors and immutable source release."
+        },
+        {
+          "mt_id": "MT-002",
+          "depends_on": [
+            "MT-001"
+          ],
+          "lane": "host_adoption",
+          "summary": "Resolve immutable release and dependency pins independently. Adopt only through the supported embedding adapter, reject incompatible versions and prove rollback."
+        },
+        {
+          "mt_id": "MT-003",
+          "depends_on": [
+            "MT-002"
+          ],
+          "lane": "implementation",
+          "summary": "Bind Desktop session and authorized project through ResourceBroker. Test grant loss and non-disclosing discovery."
+        },
+        {
+          "mt_id": "MT-004",
+          "depends_on": [
+            "MT-003"
+          ],
+          "lane": "implementation",
+          "summary": "Expose a bounded opt-in local pairing transport. Authenticate both peers, expire and revoke the session, and publish the typed project review and receipt contract."
+        },
+        {
+          "mt_id": "MT-005",
+          "depends_on": [
+            "MT-002"
+          ],
+          "lane": "implementation",
+          "summary": "Apply knowledge_ingestion validation, provenance, source evidence and secret checks to approved bytes without network or execution."
+        },
+        {
+          "mt_id": "MT-006",
+          "depends_on": [
+            "MT-003",
+            "MT-005"
+          ],
+          "lane": "implementation",
+          "summary": "Implement SurrealKit schema, record-user policies and transactional replay with durable receipt lookup and crash recovery."
+        },
+        {
+          "mt_id": "MT-007",
+          "depends_on": [
+            "MT-004",
+            "MT-006"
+          ],
+          "lane": "implementation",
+          "summary": "Connect the authenticated host import operation to canonical storage. Test side effects, uncertain outcomes, idempotency, cancellation and credential isolation."
+        },
+        {
+          "mt_id": "MT-008",
+          "depends_on": [
+            "MT-004"
+          ],
+          "lane": "gui",
+          "summary": "Consume MT-004 published contract in the native project surface. Present pair, review, cancel, expiry, retry and open receipt with stable accessible targets. Work in parallel with MT-005 through MT-007 on disjoint paths."
+        },
+        {
+          "mt_id": "MT-009",
+          "depends_on": [
+            "MT-007",
+            "MT-008"
+          ],
+          "lane": "implementation",
+          "summary": "Verify native model navigation, protected diagnostic trace and UserManual against actual controls. Each behavior MT also updates its own manual and instrumented paths."
+        },
+        {
+          "mt_id": "MT-010",
+          "depends_on": [
+            "MT-009"
+          ],
+          "lane": "integration",
+          "summary": "Exercise real browser-to-Desktop delivery, independent readback after restart, failure matrix, concurrent use and rollback under independent validation."
+        }
+      ],
+      "failure_modes": [
+        "Offline or timeout before commit",
+        "Response lost after commit",
+        "Outdated target after review",
+        "Private data in generated preview or trace",
+        "Untrusted capture interpreted as instructions"
+      ],
+      "red_team": {
+        "risks": [
+          "Cross-account write or disclosure",
+          "Companion impersonation or replay",
+          "Silent duplicate or loss after failure",
+          "Misleading acknowledgement",
+          "Untrusted input execution"
+        ],
+        "plausible_failure_scenarios": [
+          "A different extension, local process or website races a pairing request.",
+          "The same display name identifies two projects or a profile switches during review.",
+          "Concurrent retries race a server restart or a revocation.",
+          "A malicious selection embeds HTML, instructions, credentials or URLs. A duplicate lookup reveals a private project."
+        ],
+        "minimum_controls": [
+          "Require an explicit local pairing gesture, fresh high-entropy secret, expiry, authenticated encrypted request and response, sender and recipient binding. Bound size, rate, outstanding requests and retry lifetime. Never trust loopback alone.",
+          "Validate immediately before commit against an unchanged authorized target. Protect all derived records. Disclose no cross-scope match or secret.",
+          "Use atomic idempotency and a scoped status read. Keep approved capture bytes immutable. Distinguish stale, denied and uncertain outcomes.",
+          "Treat the source as inert evidence, escape previews, disable script, tool, remote content and prompt execution. Preserve operator control."
+        ]
+      },
+      "research_refs": [
+        "handshake-portal/repo-governance/work-packets/active/WP-LIBRARIES-001-universal-libraries-v1/wp-contract.yaml LIB-03 and research_basis",
+        "handshake-portal/repo-governance/work-packets/active/WP-LIBRARIES-001-universal-libraries-v1/universal-libraries-v1.md:61-63",
+        "handshake-portal/product/browser-companion/README.md (Chrome activeTab, document-bound scripting, external sender metadata and review lifecycle)",
+        "handshake-portal/product/browser-companion/capture.mjs and paired-delivery.mjs (reviewed file and Vox-only authenticated request pattern)",
+        "Master Spec v02.229 sections 2.1.7, 2.3.13.11-12, 5.9, 6.0.2.3, 10.12/6.1 and 10.13/8.3. Loom file deduplication and Stage snapshots solve adjacent tasks. Neither establishes receiver authorization or exact transfer acknowledgement.",
+        "Local contracts and code reviewed here. No fresh external lookup or asset publication was authorized for this preparation. Verify current Chrome and native transport constraints before adopting a wire protocol."
+      ],
+      "reusable_solution_discovery": {
+        "searched_project_topology": true,
+        "searched_project_bindings": true,
+        "searched_project_module_library": true,
+        "matched_capability_refs": [
+          "assets/capability_registry.json (integrated baseline)",
+          "src/backend/handshake_core/src/knowledge_ingestion",
+          "src/backend/handshake_document_surreal",
+          "src/frontend/handshake_shell",
+          "Portal companion capture and paired delivery"
+        ],
+        "owner_module_refs": [
+          "ProjectKnowledgeIndex",
+          "ResourceBroker",
+          "handshake_shell"
+        ],
+        "selected_strategy": "compose",
+        "decision_reason": "Desktop must own authority and native workflow. Reuse its ingestion, access and evidence mechanisms and the existing companion. The Vox-only route cannot attest to a Desktop project. A file export has no app acknowledgement. A browser-generated actor or generic document import would bypass the required receiver checks."
+      },
+      "module_lifecycle_gaps": [
+        "The shared capture contract owner, module-owned maintenance references, canonical release, embedding adapter and dependency pins remain unresolved. Recheck the live module inventory and asset parity before source assignment. Preserve all active pins. No divergent copy in Desktop.",
+        "Select the assigned native baseline and prove the authenticated knowledge and project interfaces. Resolve standalone proof, independent revision readback, host compatibility and rollback before host adoption."
+      ]
+    }
+  },
+  "matrix_resolution": {
+    "assessed_entry_ids": [
+      "FEAT-LOCAL-ACCOUNT-AUTH",
+      "FEAT-ACCESS-SPACE",
+      "FEAT-RESOURCE-PRIVACY",
+      "FEAT-RESOURCE-SHARING",
+      "FEAT-PERSONA",
+      "PRIM-LocalAccount",
+      "PRIM-AuthenticatedSession",
+      "PRIM-Principal",
+      "PRIM-AccountRole",
+      "PRIM-MembershipRole",
+      "PRIM-AccessSpace",
+      "PRIM-ProtectedResource",
+      "PRIM-ResourceGrant",
+      "PRIM-ResourceBroker",
+      "PRIM-Persona",
+      "FEAT-BROWSER-COMPANION-IMPORT"
+    ],
+    "hbr_pillar_review": {
+      "INT": {
+        "applicable": true,
+        "evidence_path": ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement.json#/refinement/reality_check/acceptance_needs/8"
+      },
+      "SWARM": {
+        "applicable": true,
+        "evidence_path": ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement.json#/refinement/reality_check/acceptance_needs/9"
+      },
+      "VIS": {
+        "applicable": true,
+        "evidence_path": ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement.json#/refinement/reality_check/acceptance_needs/10"
+      },
+      "QUIET": {
+        "applicable": true,
+        "evidence_path": ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement.json#/refinement/reality_check/acceptance_needs/11"
+      },
+      "MAN": {
+        "applicable": true,
+        "evidence_path": ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement.json#/refinement/reality_check/acceptance_needs/12"
+      },
+      "PRIV": {
+        "applicable": true,
+        "evidence_path": ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement.json#/refinement/reality_check/acceptance_needs/13"
+      }
+    }
+  },
+  "spec_enrichment": {
+    "disposition": "update_required",
+    "spec_is_sole_truth": "research_prototypes_and_findings_become_truth_only_when_written_into_the_specification_by_this_enrichment",
+    "proposed_delta": {
+      "unchanged_constraints": [
+        "Keep account-bound ResourceBroker, SurrealDB/EventLedger, native shell, default privacy, UserManual and independent proof. Preserve Stage and generic import behavior."
+      ],
+      "migration_implications": [
+        "Add a reviewed, project-bound external capture operation under 2.1.7 and 2.3.13.11 with authenticated grant checks under 2.3.13.12 and 5.9. Define supported version, maximum size, pairing audience and expiry, read-only capability probe, exact payload digest, atomic receipt, cancellation and retry conflict semantics in 6.0.2.3.",
+        "Specify native project review and receipt visibility, diagnostics and recovery. Register the operation, source and interactions in Appendix 12 and map its prerequisites in 7.6.10. Apply a versioned SurrealKit rollout. Preserve existing project records and deny implicit adoption of old files."
+      ],
+      "research_proposal_refs": [
+        ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement.json#/refinement/reality_check/research_refs"
+      ]
+    },
+    "decision_refs": [
+      ".GOV/task_packets/stubs/WP-KERNEL-019-Browser-Companion-Project-Resources-v1.contract.json#/activation_contract",
+      ".GOV/spec/master-spec-v02.230/spec-changelog.jsonl#L144"
+    ],
+    "sync": {
+      "required": true,
+      "base_revision": "v02.229",
+      "applied_revision": "v02.230",
+      "changed_anchors": [
+        "COMPANION-001",
+        "COMPANION-002",
+        "COMPANION-003",
+        "COMPANION-004",
+        "COMPANION-005",
+        "COMPANION-006",
+        "COMPANION-007",
+        "COMPANION-008",
+        "COMPANION-009",
+        "COMPANION-010",
+        "COMPANION-011",
+        "COMPANION-012",
+        "COMPANION-013",
+        "COMPANION-014",
+        "COMPANION-015",
+        "COMPANION-016",
+        "COMPANION-017",
+        "COMPANION-018",
+        "COMPANION-019",
+        "COMPANION-020",
+        "COMPANION-021",
+        "COMPANION-022",
+        "COMPANION-023",
+        "7.6.10"
+      ],
+      "validated": true
+    }
+  },
+  "resolved_context": {
+    "anchors": [
+      {
+        "anchor_id": "FEAT-RESOURCE-PRIVACY",
+        "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/12-end-of-file-appendices.md:15000",
+        "topic": "Registry and interactions",
+        "statement": "Protected resources are private by default. Space narrows grants and ResourceBroker mediates handles.",
+        "dependency_reason": "Apply to project membership, previews, model context and telemetry."
+      },
+      {
+        "anchor_id": "7.6.10",
+        "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/07-6-development-roadmap.md:2274",
+        "topic": "Delivery sequence",
+        "statement": "Authenticated project grants, protected KnowledgeSource ingestion, native project review and durable replay precede companion delivery.",
+        "dependency_reason": "Recheck these dependencies before activation."
+      },
+      {
+        "anchor_id": "2.1.7.1",
+        "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/02-system-architecture.md:99",
+        "topic": "COMPANION-001 to 004",
+        "statement": "Use the existing companion and discover the authorized local destination before transfer.",
+        "dependency_reason": "Constrain one paired project and keep provider sign-in separate."
+      },
+      {
+        "anchor_id": "2.3.13.11.2",
+        "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/02-system-architecture.md:2727",
+        "topic": "COMPANION-005 to 007",
+        "statement": "Quarantine, validate and promote reviewed bytes with protected KnowledgeSource provenance in one durable transaction.",
+        "dependency_reason": "Preserve project ownership and an independently verifiable resource."
+      },
+      {
+        "anchor_id": "2.3.13.12.10",
+        "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/02-system-architecture.md:2875",
+        "topic": "COMPANION-008 to 010",
+        "statement": "Check the authenticated target, membership, Space and grant at every boundary and protect derived resources.",
+        "dependency_reason": "Prevent retargeting and private metadata disclosure."
+      },
+      {
+        "anchor_id": "5.9.1",
+        "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/05-security-and-observability.md:2006",
+        "topic": "COMPANION-011 to 013",
+        "statement": "Prove private diagnostics, real native delivery, recovery and canonical re-read.",
+        "dependency_reason": "Require an isolated real receiver."
+      },
+      {
+        "anchor_id": "6.0.2.3.1",
+        "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/06-mechanical-integrations.md:186",
+        "topic": "COMPANION-014 to 020",
+        "statement": "Accept the negotiated v1 selection, retain exact approved bytes and target, deduplicate retries and check the receipt.",
+        "dependency_reason": "Recover lost acknowledgements without a second write."
+      },
+      {
+        "anchor_id": "15.6.1",
+        "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/15-native-desktop-gui-vulkan-gpu-ownership.md:128",
+        "topic": "COMPANION-021 to 022",
+        "statement": "Expose native destination review, recovery, accessible actions and UserManual guidance.",
+        "dependency_reason": "Keep the destination visible and test actual operator paths."
+      },
+      {
+        "anchor_id": "FEAT-BROWSER-COMPANION-IMPORT",
+        "document_ref": ".GOV/spec/master-spec-v02.230/spec-modules/12-end-of-file-appendices.md:15030",
+        "topic": "COMPANION-023",
+        "statement": "Pair, promote and verify using the registered authority interactions.",
+        "dependency_reason": "Trace the receiver through the feature matrix."
+      }
+    ],
+    "implementation_relevant_truth": [
+      "Master Spec v02.230 binds the reviewed external selection to an authenticated Desktop project and a durable KnowledgeSource receipt. The existing Stage capture and generic document routes do not implement this contract."
+    ],
+    "constraints": [
+      "Specification enrichment applied. Await explicit refinement approval and separate workflow authorization. Module lifecycle gaps remain open. No implementation or launch permission follows from this update.",
+      "At hydration map the full HBR 1.18.0 registry including STOP, COMPART, COMPONENT, MODULE-LIFECYCLE and HOST. Bind one module per MT, dependency direction, budgets, canonical mechanics, resource limits, command routing, diagnostics, UserManual and actual proof commands. Do not waive rows with unresolved evidence.",
+      "Require a separate real Desktop and companion integration proof on the authorized baseline. A portal-only test cannot settle it."
+    ],
+    "ready_for_wp_derivation": false,
+    "module_lifecycle_refs": []
+  },
+  "authority_files": {
+    "refinement_contract": ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/refinement.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-019-Browser-Companion-Project-Resources-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md"
+  },
+  "created_at_utc": "2026-12-15T05:17:41Z",
+  "updated_at_utc": "2026-12-15T05:26:29Z"
+}

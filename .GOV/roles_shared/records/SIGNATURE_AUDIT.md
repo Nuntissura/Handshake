@@ -3,7 +3,7 @@
 **Authoritative registry of all user signatures consumed for spec enrichment and work packet creation**
 
 **Status:** ACTIVE
-**Updated:** 2026-09-12
+**Updated:** 2026-12-15
 **Authority:** ORCHESTRATOR_PROTOCOL Part 2.5 [CX-585A/B/C]
 
 ---
@@ -228,6 +228,7 @@
 | ilja281220251740 | Orchestrator | 2025-12-28 17:40 | Task packet creation: WP-1-MEX-v1.2-Runtime-v2 | v02.96 | MEX v1.2 runtime contract (envelopes, gates, registry, conformance) per §6.3.0 + §11.8 |
 | ilja281220251911 | Orchestrator | 2025-12-28 19:11 | Task packet creation: WP-1-Operator-Consoles-v1 | v02.96 | Operator Consoles v1 per §10.5 + DIAG-SCHEMA §11.4 (Problems/Jobs/Timeline/Evidence) |
 | ilja281220252016 | Orchestrator | 2025-12-28 20:16 | Spec Enrichment v02.97 (Operator Consoles Technical Detail) | v02.97 | Added normative DuckDB schema and DiagnosticsStore trait |
+| ilja151220260558 | Orchestrator | 2026-12-15 05:58 | WP-KERNEL-019-Browser-Companion-Project-Resources-v1 | v02.230 | Refinement revision 2 approved. ORCHESTRATOR_MANAGED, Coder-C. Signing only. Execution blocked pending prerequisites. |
 
 ---
 
