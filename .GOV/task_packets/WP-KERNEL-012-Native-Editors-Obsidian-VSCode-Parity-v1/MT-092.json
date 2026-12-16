@@ -34,7 +34,7 @@
       "MT-093",
       "MT-096"
     ],
-    "validator_verdict": "PASS_V3 (validation_v3_20261216 at 73262686; conditional: AC-012-6 crate-wide handshake-native clippy moved to WP-012 integration closeout unless Operator overrules; 3-file lint waiver pending Operator)",
+    "validator_verdict": "PASS_V3 (validation_v3_20261216 at 73262686; Operator 2026-12-16 approved 3-file lint waiver and moved crate-wide handshake-native clippy to WP-012 integration closeout: operator_decision_20261216_lint_scope_and_waiver)",
     "status_before_v1": "READY_FOR_VALIDATION",
     "validated_by": "INTEGRATION_VALIDATOR acting as WP_VALIDATOR per Operator directive",
     "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
@@ -749,5 +749,17 @@
       "real hard OS exception in GUI binary",
       "UserManual obligation N8"
     ]
+  },
+  "operator_decision_20261216_lint_scope_and_waiver": {
+    "schema_id": "hsk.operator_decision@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-16T09:50:00Z",
+    "operator_words": "Approve both",
+    "question_answered": "Should the crate-wide lint check move to final integration for MT-092 and MT-094, and do you approve the MT-092 waiver for the 3 files, or should both keep the full-crate check?",
+    "decisions": {
+      "waiver": "approved: out-of-scope lint-only edits in src/frontend/palmistry/src/control.rs, src/frontend/palmistry/src/child_registry.rs, src/frontend/palmistry/tests/test_lifecycle.rs (r092_remediation_r08_20261216; behaviour-preserving per validation_v3_20261216)",
+      "ac_012_6_scope": "approved: AC-012-6 for handshake-native is judged on MT-092-owned files; crate-wide handshake-native clippy -D warnings is transferred to WP-012 integration closeout"
+    },
+    "effect": "validation_v3_20261216 PASS conditions satisfied; PASS_V3 unconditional for MT-092"
   }
 }

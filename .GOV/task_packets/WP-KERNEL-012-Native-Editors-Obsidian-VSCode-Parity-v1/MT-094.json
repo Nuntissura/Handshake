@@ -1027,5 +1027,16 @@
       "windowed main() (source scan only)"
     ],
     "state_effect": "FAIL_V2 -> READY_FOR_VALIDATION; next_actor WP_VALIDATOR"
+  },
+  "operator_decision_20261216_lint_scope": {
+    "schema_id": "hsk.operator_decision@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-16T09:50:00Z",
+    "operator_words": "Approve both",
+    "question_answered": "Should the crate-wide lint check move to final integration for MT-092 and MT-094, and do you approve the MT-092 waiver for the 3 files, or should both keep the full-crate check?",
+    "decisions": {
+      "ac_014_7_scope": "approved: AC-014-7 for handshake-native is judged on MT-094-touched files; crate-wide handshake-native clippy -D warnings is transferred to WP-012 integration closeout (validation_v2_20261216 B-2)"
+    },
+    "scope_note": "decision covers MT-092 and MT-094 only; other MTs with crate-wide clippy findings are not included"
   }
 }
