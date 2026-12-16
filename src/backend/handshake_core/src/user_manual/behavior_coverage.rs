@@ -4304,6 +4304,13 @@ pub fn verify_model_lane_behavior_coverage(
                 reason: format!("UserManual tool {} missing", row.tool_id),
             });
         }
+        // Durable evidence surfaces: the kernel EventLedger, the ProcessOwnershipLedger, the Flight
+        // Recorder, and the dedicated cloud EventLedger that holds the durable cloud
+        // ProjectionPlan/ConsentReceipt/denial receipts (Master Spec 04-llm-infrastructure MT-006:
+        // cloud launch "MUST resolve durable SurrealDB/EventLedger ModelLaneCloudProjectionPlanRecord
+        // and ModelLaneCloudConsentReceiptRecord authority"; written only to
+        // `model_lane_cloud_event_ledger` by storage/surreal/cloud_model_lane.rs, table defined in
+        // cloud_model_lane_schema.surql). The cloud ledger is matched as an exact table prefix.
         if row.eventledger_flight_recorder_path.trim().is_empty()
             || !(row
                 .eventledger_flight_recorder_path
@@ -4313,7 +4320,10 @@ pub fn verify_model_lane_behavior_coverage(
                     .contains("kernel_process_lifecycle")
                 || row
                     .eventledger_flight_recorder_path
-                    .contains("flight_recorder"))
+                    .contains("flight_recorder")
+                || row
+                    .eventledger_flight_recorder_path
+                    .starts_with("model_lane_cloud_event_ledger:"))
         {
             errors.push(BehaviorCoverageError {
                 behavior_id: row.behavior_id,
