@@ -33284,6 +33284,7 @@
         "BASE and FINAL mt139 re-pin with revision upgrade declarations and Inverse::Previous restore (precedent 5994cb2a)"
       ]
     },
+    "read_admission": "CONDITIONALLY AUTHORIZED 2026-12-16, applied only if rE/A-2 shows admitted=0 while the admin kernel_event_ledger count rises by exactly 1 (row written but filtered by SELECT permission): add a !$write recovery_execute read branch for aggregate_type recovery_event in fn::wp012_model_lane_receipt mirroring the recovery_checkpoint read branch (schema.surql ~10285): same $auth identity, authority_session_id, single-wsid, run checks; event_type MODEL_LANE_RECOVERY_EVENT_RECORDED and schema hsk.model_lane_recovery_event@2; linked model_lane_authority recovery_event source row via event_ledger_event_id; held run fence and lane fence when named (permission context). Not authorized: other purposes including SourceRead/navigation_read replay reads. Proof: positive control admits and reads back 1 row; other account/session/run and no-fence see 0; RED with branch removed; BASE/FINAL re-pin.",
     "row_4": {
       "decision": "Production validate_message_routing stays fail-closed. A lane-to-Coordinator message is cross-agent; WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-002.json implementation_notes (line 105) requires typed routing target_role/target_session/correlation_id/requires_ack/ack_for when cross-agent. The test fixture record_advisory_context_source supplies typed routing; no assertion changes."
     },
