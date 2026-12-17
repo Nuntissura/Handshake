@@ -16831,39 +16831,12 @@ impl HandshakeApp {
             .and_then(|bar| bar.active())
             .filter(|tab| tab.pane_type == PaneType::LoomBlock)
             .and_then(|tab| tab.content_id.clone());
-        let active_tabs: Vec<(PaneId, PaneType, Option<String>, DirtyState)> = self
-            .tab_bar_states
-            .iter()
-            .filter_map(|(pane_id, bar)| {
-                bar.active().map(|tab| {
-                    (
-                        pane_id.clone(),
-                        tab.pane_type.clone(),
-                        tab.content_id.clone(),
-                        if tab.dirty {
-                            DirtyState::Dirty
-                        } else {
-                            DirtyState::Clean
-                        },
-                    )
-                })
-            })
-            .collect();
-        if active_tabs.is_empty() {
-            return;
-        }
         let Ok(mut registry) = self.pane_registry.lock() else {
             return;
         };
-        for (pane_id, pane_type, content_id, dirty) in active_tabs {
-            if let Some(record) = registry.get_mut(&pane_id) {
-                if record.pane_type != pane_type
-                    || record.content_id != content_id
-                    || record.dirty != dirty
-                {
-                    record.pane_type = pane_type;
-                    record.content_id = content_id;
-                    record.dirty = dirty;
+        for (pane_id, bar) in &self.tab_bar_states {
+            if let (Some(record), Some(tab)) = (registry.get_mut(pane_id), bar.active()) {
+                if mirror_active_tab(record, tab) {
                     record.last_update = std::time::Instant::now();
                 }
             }
@@ -37203,7 +37176,7 @@ impl HandshakeApp {
     /// key order. The pop-out `open` flag reflects the manager's current state; a popped-out pane
     /// merged back this frame (`open == false`) is captured as closed.
     pub fn capture_layout_snapshot(&self) -> LayoutSnapshot {
-        let panes: std::collections::BTreeMap<PaneId, PaneRecord> = {
+        let mut panes: std::collections::BTreeMap<PaneId, PaneRecord> = {
             let guard = self
                 .pane_registry
                 .lock()
@@ -37213,6 +37186,13 @@ impl HandshakeApp {
                 .map(|(id, rec)| (id.clone(), rec.clone()))
                 .collect()
         };
+        // The registry follows the tab bars once per frame. A capture between a tab change and that point
+        // must not store a pane record that contradicts its active tab.
+        for (pane_id, bar) in &self.tab_bar_states {
+            if let (Some(record), Some(tab)) = (panes.get_mut(pane_id), bar.active()) {
+                mirror_active_tab(record, tab);
+            }
+        }
 
         let tab_bars: std::collections::BTreeMap<PaneId, TabBarState> = self
             .tab_bar_states
@@ -44062,6 +44042,25 @@ struct PendingEngineProfileResponse {
 }
 
 
+/// Copies what a pane shows from its active tab into its record. Returns whether the record changed.
+fn mirror_active_tab(record: &mut PaneRecord, tab: &TabState) -> bool {
+    let dirty = if tab.dirty {
+        DirtyState::Dirty
+    } else {
+        DirtyState::Clean
+    };
+    if record.pane_type == tab.pane_type
+        && record.content_id == tab.content_id
+        && record.dirty == dirty
+    {
+        return false;
+    }
+    record.pane_type = tab.pane_type.clone();
+    record.content_id = tab.content_id.clone();
+    record.dirty = dirty;
+    true
+}
+
 #[cfg(test)]
 mod layout_autosave_detection_tests {
     use super::*;
@@ -44087,6 +44086,52 @@ mod layout_autosave_detection_tests {
             manager.lock().unwrap().is_dirty(),
             "the edit is still detected on the next frame without another edit"
         );
+    }
+
+    struct AcceptingTransport;
+
+    impl crate::layout_persistence::LayoutTransport for AcceptingTransport {
+        fn load(&self, _: &str) -> Result<Option<serde_json::Value>, crate::layout_persistence::LayoutError> {
+            Ok(None)
+        }
+        fn save(&self, _: &str, _: serde_json::Value) -> Result<(), crate::layout_persistence::LayoutError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn tab_change_is_one_layout_edit_and_its_pane_record_agrees_at_once() {
+        let mut app = HandshakeApp::with_health(HealthDisplayState::Error("test".into()));
+        app.loaded_project_id = Some(app.active_project_id.clone());
+        // A long debounce, so only this test saves.
+        app.set_layout_manager(LayoutPersistenceManager::new(
+            Box::new(AcceptingTransport),
+            std::time::Duration::from_secs(3600),
+        ));
+        let dirty = |app: &HandshakeApp| app.layout_manager.lock().unwrap().is_dirty();
+        let now = std::time::Instant::now();
+        app.sync_active_tab_records();
+        app.drive_layout_persistence(now);
+        assert!(!dirty(&app));
+
+        let pane = PaneId::from("pane-a");
+        let bar = app.tab_bar_states.get_mut(&pane).unwrap();
+        let mut tab = TabState::new(PaneType::AtelierEditor);
+        tab.content_id = Some("canvas-1".to_owned());
+        bar.tabs.push(tab);
+        bar.activate(bar.tabs.len() - 1);
+        app.drive_layout_persistence(now);
+        assert!(dirty(&app), "the tab change is a layout edit");
+        let saved = app.capture_layout_snapshot();
+        app.save_layout_now();
+        assert!(!dirty(&app));
+
+        // The next frame lets the registry follow the tab bar. That is the same edit, not a second one.
+        app.sync_active_tab_records();
+        app.drive_layout_persistence(now);
+        assert!(!dirty(&app), "one tab change was saved twice");
+        assert_eq!(saved.panes[&pane].pane_type, PaneType::AtelierEditor);
+        assert_eq!(saved.panes[&pane].content_id.as_deref(), Some("canvas-1"));
     }
 }
 
