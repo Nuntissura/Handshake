@@ -29,11 +29,11 @@
     "pin_policy": "Original in-flight WP012896f4e15/v02.206 and all adopted amendments/source-WP pins/acceptance/history remain. New source/adoption work follows explicitly adopted current module lifecycle; no old verdict rewritten."
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "FAIL_V1",
     "blocked_on": null,
     "claimed_by": "/root/native_notes_primary",
     "completed_by": null,
-    "validator_verdict": null
+    "validator_verdict": "FAIL_V1"
   },
   "preservation": "All original WP012/CKC/WP1 obligations, native/manual/Argus/privacy/FlightRecorder/diagnostics, source pins, historical failures/spent budgets and independent acceptance remain. No new branch/worktree/backup, foreign process disruption or actual denied-action bypass.",
   "mt_id": "MT-190",
@@ -439,5 +439,32 @@
     "triage_sha256": "8e44d00c7ff9216df0cd9bfd85837c4cd98142fe91bc31f4c3cfa513ae7dc7aa",
     "reason": "host uses module revision cd2acf84 (handshake_native/Cargo.toml); implementation present, no recorded blocker",
     "judge": "src/frontend/handshake_text_mechanics is an unused copy that test_line_ops.rs:273 still reads; the validator judges it against 'no divergent host copy'"
+  },
+  "validation_v1_20261217": {
+    "schema_id": "hsk.mt_validation_verdict@1",
+    "decision": "failed",
+    "verdict": "FAIL_V1",
+    "validated_by": "WP_VALIDATOR val-native (independent)",
+    "validated_at_utc": "2026-12-17T07:34:02Z",
+    "candidate_commit": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/val/native-r20261217/verdict-MT-190.json",
+    "report_sha256": "ec9017f021203634e35e5afeee4ffc53e8e20fb892d1a929d74654c620df15c5",
+    "host_lead_check": "report hash and every cited log and screenshot hash recomputed: all equal",
+    "blocking": [
+      {
+        "id": "B1",
+        "class": "DIVERGENT-HOST-COPY",
+        "where": [
+          "src/frontend/handshake_text_mechanics (13 tracked files)",
+          "tests/test_line_ops.rs:271-275",
+          "tests/test_bracket_match.rs:245-262"
+        ],
+        "cause": "an old, different copy of the module is still in the tree and two test gates scan it instead of the shipped source",
+        "fix": "point both gates at the pinned source (scope extended for these two test files, required scope expansion 20261009); remove the copy only after the Operator approves the exact list",
+        "owner": "team N"
+      }
+    ],
+    "compiled_code": "one owner, the pinned asset at cd2acf84",
+    "fix_budget": "CX-EXEC-015 lifetime limit is not enforced on this pinned WP (packet.json#/paperwork_reconciliation_20260928/authority_resolution/unsupported_lifetime_gate); CX-EXEC-003/003A stay in force: each repair below names a newly located cause"
   }
 }

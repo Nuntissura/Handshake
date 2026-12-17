@@ -104,7 +104,7 @@
     }
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "FAIL_V4",
     "blocked_on": null,
     "ready_for_validation_transition_20261001": {
       "at_utc": "2026-10-01T18:26:03Z",
@@ -122,7 +122,7 @@
       "MT-117"
     ],
     "active": false,
-    "validator_verdict": "FAIL_V3",
+    "validator_verdict": "FAIL_V4",
     "completed_by": null,
     "claimed_by": "KERNEL_BUILDER-20260903-170735",
     "origin": "Created 2026-09-03 by KERNEL_BUILDER-20260903-170735 under the Operator instruction to open a lane for the Calendar navigation defect found while closing the MT-117/121/122/135 readiness batch. MT-117 PT-117-2 requires the MT-067 Calendar suite green; test_calendar_interop::mounted_navigation_while_old_get_is_in_flight_cancels_without_fr_residue fails deterministically (30/31) and is NOT an MT-117 defect: MT-117 owns completion observers, this is the navigation dispatch path. Recorded per the standing rule that a gap outside the current MT becomes a new MT in the same work packet rather than being lost or silently absorbed.",
@@ -218,10 +218,10 @@
       }
     ],
     "handoff_note": "Unblocks MT-117 PT-117-2: test_calendar_interop is 31/31 at 4a44f2a2.",
-    "validated_by": "WP_VALIDATOR-20261008-READY13-X64-ARMHOST",
-    "validated_at_utc": "2026-10-08T18:15:20.700312Z",
+    "validated_by": "WP_VALIDATOR val-native",
+    "validated_at_utc": "2026-12-17T08:34:12Z",
     "validated_commit": "1ad04e431fa1c8a6b71533122bdfd532111a0557",
-    "next_actor": "WP_VALIDATOR native round 20261217",
+    "next_actor": "CODER teams A and N, then WP_VALIDATOR",
     "status_before_remediation_v2": "BLOCKED_ON_DEPENDENCY",
     "ready_for_validation_transition": {
       "at_utc": "2026-09-23T23:27:08.158Z",
@@ -2658,5 +2658,34 @@
     ],
     "status": "inference until the two tests pass on this x64 PC; if they fail here it is a product failure and stays FAIL",
     "distinct_from": "none recorded"
+  },
+  "validation_v4_20261217": {
+    "schema_id": "hsk.mt_validation_verdict@1",
+    "decision": "failed",
+    "verdict": "FAIL_V4",
+    "validated_by": "WP_VALIDATOR val-native (independent)",
+    "validated_at_utc": "2026-12-17T08:34:12Z",
+    "candidate_commit": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/val/native-r20261217/verdict-MT-143.json",
+    "report_sha256": "8e46410bb3caaa6c5c930bc913eab9b62f8f58fc47c602927f976a313bd60510",
+    "host_lead_check": "report hash and every cited log and screenshot hash recomputed: all equal",
+    "blocking": [
+      {
+        "id": "B1",
+        "class": "IN-FLIGHT-DATE-NAV-CLICK-LOST",
+        "observed_at": "tests/test_calendar_interop.rs:2763",
+        "hypothesis_unverified": "the 'Propose to Memory' notice (app.rs, fems-propose-status, constrain_to added by ffdfca1d) now covers the journal buttons",
+        "next": "one probe run by the validator (tools/mk_probe.py), then the fix",
+        "owner": "team N"
+      },
+      {
+        "id": "B2",
+        "class": "NATIVE-LIB-SUITE-RED",
+        "observed": "2013 passed, 13 failed, all 13 again in isolation; per-case file, line and fix in the report",
+        "owner": "team A: hs_embed_actions, reference_scroll, paragraph_layout, split_layout; team N: the other nine"
+      }
+    ],
+    "prior_blocker": "V3 long-path failures are gone on this PC",
+    "fix_budget": "CX-EXEC-015 lifetime limit is not enforced on this pinned WP (packet.json#/paperwork_reconciliation_20260928/authority_resolution/unsupported_lifetime_gate); CX-EXEC-003/003A stay in force: each repair below names a newly located cause"
   }
 }

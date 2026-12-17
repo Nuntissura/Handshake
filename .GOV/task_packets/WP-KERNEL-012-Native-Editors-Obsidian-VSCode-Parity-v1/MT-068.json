@@ -25,7 +25,7 @@
     "generator": "NONE_JSON_AUTHORITY_ONLY"
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "FAIL_V7",
     "blocked_on": null,
     "rfv_evidence_2026_07_18": {
       "by": "KERNEL_BUILDER-20260718-mt068",
@@ -43,10 +43,10 @@
     "blocks": [
       "MT-073"
     ],
-    "validator_verdict": null,
+    "validator_verdict": "FAIL_V7",
     "status_before_v1": "READY_FOR_VALIDATION",
-    "validated_by": "WP_VALIDATOR-N1B-20260916-113023",
-    "validated_at_utc": "2026-09-16T23:19:51.338Z",
+    "validated_by": "WP_VALIDATOR val-native",
+    "validated_at_utc": "2026-12-17T08:33:37Z",
     "reopened_at_utc": "2026-07-03T21:26:02Z",
     "reopened_by": "KERNEL_BUILDER",
     "operator_decision_summary": "Operator 2026-07-02 ordered per-MT drift spot-checks with adversarial sub-agent review; no MT has been validated by an official validator. Wave-B audit: clicking a locus chip in the live app is a dead-end - chip stages the ref + dispatches CMD_OPEN_LOCUS_REF but take_pending_locus_ref has ZERO call sites outside the bus and app.rs has zero locus references; no shell drain routes to the nav seam. NO carried_E11 disclosure for this (implementation_result reads as working navigation). LocusInteropService resolution has zero live call sites so the greyed-unavailable chip + tooltip (AC-005 operator-visible half) can never appear. VISUAL DEFECT: the cited proof screenshot itself shows overlapping/garbled glyph runs on the inline chips (chip does not consume the underlying text layout space) - contradicts the clean visual pass claim. Reverse-lookup case-sensitivity risk (lowercased key vs authored-case URIs). Fix: app.rs drain to ShellNavigator, chip layout fix + re-render, mixed-case seeded doc in the live proof.",
@@ -204,7 +204,7 @@
       "validation_boundary": "KERNEL_BUILDER issues NO PASS verdict. Only a WP Validator or Integration Validator may transition READY_FOR_VALIDATION_V4 -> COMPLETED."
     },
     "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42",
-    "next_actor": "WP_VALIDATOR native round 20261217",
+    "next_actor": "CODER team C (B1) and team N (runner), then WP_VALIDATOR",
     "status_before_remediation_v6": "BLOCKED_ON_DEPENDENCY",
     "ready_for_validation_transition": {
       "at_utc": "2026-09-23T23:27:08.158Z",
@@ -1542,5 +1542,34 @@
     "triage_sha256": "8e44d00c7ff9216df0cd9bfd85837c4cd98142fe91bc31f4c3cfa513ae7dc7aa",
     "reason": "the recorded blocker was only that the supervised live case could not run inside another validation round; that round is closed and the supervised run is scheduled with this one",
     "rule": "the validator reads the runner first; it may write only under Handshake_Artifacts/WP-KERNEL-012"
+  },
+  "validation_v7_20261217": {
+    "schema_id": "hsk.mt_validation_verdict@1",
+    "decision": "failed",
+    "verdict": "FAIL_V7",
+    "validated_by": "WP_VALIDATOR val-native (independent)",
+    "validated_at_utc": "2026-12-17T08:33:37Z",
+    "candidate_commit": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/val/native-r20261217/verdict-MT-068.json",
+    "report_sha256": "d5dddfac76525256370fafbc6ae9703481e6fb757bc47145951d66f93d3ec212",
+    "host_lead_check": "report hash and every cited log and screenshot hash recomputed: all equal",
+    "blocking": [
+      {
+        "id": "B1",
+        "class": "LOOM-SEARCH-RECEIPT-KEY-OMITS-QUERY",
+        "where": [
+          "src/backend/handshake_core/src/storage/surreal/loom_search.rs:1064"
+        ],
+        "cause": "the receipt key is built from the results only, the result-set id from query and results; a second, different search with equal results finds the first one's receipt and stops with HTTP 500 (confirmed by the host lead in the code)",
+        "fix": "pass &identity_hash; add a backend test with two different empty searches in one session and one repeat",
+        "owner": "team C",
+        "may_hide": "a second defect: the saved document may be missing from the first search (unverified)"
+      }
+    ],
+    "not_run": "supervised live case: tests/run_mt068_locus_proof.ps1 cannot pass since 605c6cf4 because it builds the backend at a path the fixture refuses; the runner fix is in the report",
+    "also_explains": [
+      "test_other_pillar_interop_proofs op03 (MT-074/117/130)"
+    ],
+    "fix_budget": "CX-EXEC-015 lifetime limit is not enforced on this pinned WP (packet.json#/paperwork_reconciliation_20260928/authority_resolution/unsupported_lifetime_gate); CX-EXEC-003/003A stay in force: each repair below names a newly located cause"
   }
 }

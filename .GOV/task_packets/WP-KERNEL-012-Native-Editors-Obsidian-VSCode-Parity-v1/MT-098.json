@@ -25,7 +25,7 @@
     "generator": "NONE_JSON_AUTHORITY_ONLY"
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "FAIL_V8",
     "blocked_on": null,
     "active": false,
     "depends_on": [
@@ -34,10 +34,10 @@
     "blocks": [
       "MT-104"
     ],
-    "validator_verdict": null,
+    "validator_verdict": "FAIL_V8",
     "status_before_v1": "READY_FOR_VALIDATION",
-    "validated_by": "WP_VALIDATOR-C7V-20260923-2345",
-    "validated_at_utc": "2026-09-23T23:38:21.613Z",
+    "validated_by": "WP_VALIDATOR val-native",
+    "validated_at_utc": "2026-12-17T08:32:40Z",
     "rfv_evidence_2026_07_18": {
       "by": "KERNEL_BUILDER-20260718-mt098",
       "mode": "VERIFY_AND_PROVE",
@@ -53,7 +53,7 @@
     "completed_by": null,
     "ready_for_validation_summary": "MT-098 V4 remediation: mounted Runtime Chat has source-bound canonical focus/draft/send/retry/cancel/recovery predicates for request generations 1-4, truthful EndpointMissing/no-assistant behavior, exact cancelled-generation late-delivery isolation, clean source-bound one-System/zero-user default screenshot proof, documented runtime-chat-cancel recovery workflow, searchable read-only Settings posture, 14/14 applicable Runtime Chat tests green, and two independent adversarial reviews PASS. Validator verdict remains FAIL_V4 pending fresh validation; completed_by remains null.",
     "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42",
-    "next_actor": "WP_VALIDATOR native round 20261217",
+    "next_actor": "CODER team N, then WP_VALIDATOR",
     "status_before_remediation_v7": "FAIL_V6",
     "ready_for_validation_transition": {
       "at_utc": "2026-09-23T23:27:08.158Z",
@@ -3027,5 +3027,41 @@
     "triage_sha256": "8e44d00c7ff9216df0cd9bfd85837c4cd98142fe91bc31f4c3cfa513ae7dc7aa",
     "reason": "the recorded blocker was only that the supervised live case could not run inside another validation round; that round is closed and the supervised run is scheduled with this one",
     "rule": "the validator reads the runner first; it may write only under Handshake_Artifacts/WP-KERNEL-012"
+  },
+  "validation_v8_20261217": {
+    "schema_id": "hsk.mt_validation_verdict@1",
+    "decision": "failed",
+    "verdict": "FAIL_V8",
+    "validated_by": "WP_VALIDATOR val-native (independent)",
+    "validated_at_utc": "2026-12-17T08:32:40Z",
+    "candidate_commit": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/val/native-r20261217/verdict-MT-098.json",
+    "report_sha256": "6b5d29b4435d905961dc99228e214f634d95df3358b7c08b6e26b4a658d09f28",
+    "host_lead_check": "report hash and every cited log and screenshot hash recomputed: all equal",
+    "blocking": [
+      {
+        "id": "B1",
+        "class": "DEFAULT-LAYOUT-NOT-SIDE-BY-SIDE",
+        "where": [
+          "src/frontend/handshake_native/src/kumihimo.rs:808-817"
+        ],
+        "cause": "plan() stacks the third pane under the second, so chat opens below the Wiki pane (since 9ccbcef5, a draft mount with no recorded layout decision)",
+        "fix": "one horizontal split with three leaves for the default three panes; scope.summary records the Operator's 2026-06-27 steer: chat beside the editors",
+        "owner": "team N"
+      },
+      {
+        "id": "B2",
+        "class": "CONTROL-4-HARDCODED-COLOURS",
+        "where": [
+          "src/frontend/handshake_native/src/atelier_panel.rs:18841,18920,18984,18996,19066-19068",
+          "src/frontend/handshake_native/src/model_runtime_panel.rs:1058,1062,1065,1068"
+        ],
+        "fix": "named tokens in theme/palette.rs, used at those lines and in the ten test-module hits",
+        "owner": "team N"
+      }
+    ],
+    "not_run": "supervised Argus loop (PC-098-05); tests/run_mt108_argus_proof.ps1 needs a WP/MT/owner-shaped path, four variables it does not set, and a way to run one surface",
+    "infrastructure": "PC-098-02: the test's own probe server stops after 10 s without a connection",
+    "fix_budget": "CX-EXEC-015 lifetime limit is not enforced on this pinned WP (packet.json#/paperwork_reconciliation_20260928/authority_resolution/unsupported_lifetime_gate); CX-EXEC-003/003A stay in force: each repair below names a newly located cause"
   }
 }

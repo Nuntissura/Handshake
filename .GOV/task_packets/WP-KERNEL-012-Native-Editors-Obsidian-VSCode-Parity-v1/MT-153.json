@@ -51,7 +51,7 @@
     "active": true,
     "validator_verdict": "FAIL_V16",
     "prior_validator_verdict": "FAIL_V14",
-    "next_actor": "ORCHESTRATOR: retain failure; MT111 is the sole selected repair",
+    "next_actor": "CODER team C, then WP_VALIDATOR core round",
     "ready_status_repair": {
       "by": "KERNEL_BUILDER on explicit Operator instruction 2026-09-24",
       "rule": "CX-STATUS-001",
@@ -9245,5 +9245,15 @@
     "change": "query bindings and $session uses renamed to $session_record (SurrealDB protected name); no binding dropped",
     "note": "Out-of-scope edit by MT-172 under the HBR-STOP-005 waiver granted by the Operator on 2026-11-27 (answer 'Approve the waiver (Recommended)'). Informational only; this MT's status is unchanged.",
     "record_ref": "packet.json#/operator_decisions_20261127_mt172_unblock/decisions/2"
+  },
+  "finding_20261217_view_event_without_actor": {
+    "schema_id": "hsk.finding@1",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/val/native-r20261217/evidence-MT-074-117-130-153.json",
+    "report_sha256": "e78d6534b12a34e33dd7bda99920cc9761e38881d21a069363a734f1b63cef4e",
+    "recorded_by": "host lead",
+    "head": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "failing": "tests/test_block_collection_view.rs:3352 (native live case, before the vault failure): no loom_block_created event for a view_def carries the account's actor and principal id",
+    "hypothesis_unverified": "api/loom.rs finalize_loom_block_create builds the event without with_actor_id",
+    "owner": "team C: confirm by reading, fix if confirmed"
   }
 }
