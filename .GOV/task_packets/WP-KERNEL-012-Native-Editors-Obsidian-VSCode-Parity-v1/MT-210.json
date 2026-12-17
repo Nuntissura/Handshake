@@ -55,7 +55,7 @@
     "active": false,
     "claimed_by": null,
     "validator_verdict": "FAIL_V1",
-    "blocked_on": "repair r01 of B1 (validation_v1_20261217); then the Operator's publication destination decision; then an independent re-check of the published revision",
+    "blocked_on": "repair r04 with the changed approach in source_review_r03_20261217; then independent re-check; then the Operator's publication destination decision",
     "blocks": [
       "MT-211"
     ]
@@ -449,5 +449,42 @@
     "known_limits": "documented in README 'Unsupported forms': in overlay mode a declaration on the same line after a misread '#', and two division forms, can be misread without an error; none occurs in the host schema",
     "scope_note": "Cargo.toml and Cargo.lock version lines and asset-contract.yaml were authorized by the host lead for this repair",
     "next": "independent source review of this candidate, then the Operator's publication destination, then publication and remote reread"
+  },
+  "source_review_r03_20261217": {
+    "schema_id": "hsk.source_review@1",
+    "decision": "failed",
+    "reviewer": "WP_VALIDATOR val-asset (independent)",
+    "candidate": "1a40991fabcfea8113834e747bc00f232bf8055e",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/val/asset-r20261217/mt210-r2/verdict-MT-210-candidate.json",
+    "report_sha256": "b42274c8f729092ec4a8b3fbb3c584c91673e1c5731eed47451f550df985620c",
+    "truth": "the parser of surrealdb-core 3.2.0",
+    "fixed": "B1 in both modes; real schema, nine overlays and five Rust-built schemas unchanged",
+    "blocking": [
+      {
+        "id": "B2",
+        "acceptance": [
+          "MT210-AC3",
+          "MT210-AC4"
+        ],
+        "finding": "ordinary division is sometimes read as a regex (a field named where, division after )> or ]>, keyword-like names after some keywords); in overlay mode a table is lost or invented without an error; the old module and the host read these correctly"
+      },
+      {
+        "id": "B3",
+        "acceptance": [
+          "MT210-AC4"
+        ],
+        "finding": "the documented silent cases are not allowed: AC4 has no exception and AC5 allows refusing input, not answering wrongly"
+      }
+    ],
+    "diagnosis": {
+      "diagnosis_id": "DX-WP012-MT210-REGEX-GUESS-20261217",
+      "cause": "whether '/' opens a regex depends on the grammar; a token-level guess is wrong for names that are also keywords and after '>'",
+      "distinct_from": "validation_v1_20261217 B1 (comment recognition)",
+      "refs": [
+        "r02 and r03 of r210_remediation_r03_20261217"
+      ]
+    },
+    "changed_approach": "CX-EXEC-003: no further keyword lists. Where the token before '/' does not settle it, compare both readings: if they give the same declarations continue, otherwise return an error that names the byte and the remedy. The engine parser is the test oracle.",
+    "limit": "one implementation round and one independent re-check; if silent wrong answers remain, escalate instead of another heuristic"
   }
 }
