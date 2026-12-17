@@ -1,10 +1,10 @@
 {
   "schema": "handshake.build_rules@1",
   "name": "HANDSHAKE_BUILD_RULES",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "status": "ACTIVE",
   "owner": "KERNEL_BUILDER",
-  "updated_at": "2026-10-30T22:31:37Z",
+  "updated_at": "2026-12-17T13:38:25Z",
   "purpose": "Authority registry for build-time and handoff-time gates that every Handshake product WP must demonstrate. Operationalizes interconnectivity, parallel agent + operator swarm safety, Argus visual + operator-GUI verification, quiet/non-intrusive operation, in-product UserManual currency, UserManual diagnostic linkage, and account-bound ownership/visibility/privacy for every product resource. Does NOT duplicate refinement, enrichment, Codex, AGENTS, or role-protocol authority; cite-only relationships to those surfaces.",
   "scope": {
     "trigger_phase": "build_time_and_handoff_time",
@@ -2014,7 +2014,7 @@
           "host_adoption"
         ]
       },
-      "required_action": "Land every module or reusable asset change first in its declared canonical module GitHub repository through a standalone_source MT. Independently re-read the canonical remote revision and verify the source contract proof before a distinct host_adoption MT changes a host. The adoption MT consumes an explicit immutable source revision and artifact/dependency pins through existing bindings, declares the exact embedding adapter, and proves compatibility and integration. A local commit, copied source, test fixture or self-authored receipt never substitutes for canonical GitHub landing. Preserve host-specific law in the host adaptation; do not implement standalone module changes inside the host first.",
+      "required_action": "Land every module or reusable asset change first in its canonical module source, the Handshake Portal Asset Library with its private Handforge repository as source storage, through a standalone_source MT. Handshake itself stays on GitHub. Existing pins to the former GitHub assets repository stay valid until replaced; publish nothing new there. Independently re-read the canonical published revision and verify the source contract proof before a distinct host_adoption MT changes a host. The adoption MT consumes an explicit immutable source revision and artifact/dependency pins through existing bindings, declares the exact embedding adapter, and proves compatibility and integration. A local commit, copied source, test fixture or self-authored receipt never substitutes for canonical Portal publication. Preserve host-specific law in the host adaptation; do not implement standalone module changes inside the host first.",
       "evidence_kind": "canonical_remote_revision_and_standalone_proof_then_pinned_host_compatibility_and_integration_proof",
       "contract_fields": {
         "wp": [
@@ -2616,6 +2616,11 @@
       "version": "1.18.0",
       "at_utc": "2026-10-30T22:31:37Z",
       "change": "Operator-directed HOST pillar and HBR-HOST-001..008 (Vulkan shell as the only GUI host, one shared-control descriptor source, one Handshake GPU owner with admission/budgets/retained-memory accounting, Handshake as memory manager with bounded jobs, internal_diagnostics producer discipline, Palmistry survival acceptance, end-to-end attribution and business-event identities, workbench/settings/Handpick states). Cite-only to Codex and HBR; Master Spec v02.225 clause ids named in text because citation_kinds has no spec kind. Existing rule ids, deferred pillars (UI/SMP/COST) and in-flight pins preserved; the WP and MT contract templates V2 gain a host_integration block in the same change; no new checker."
+    },
+    {
+      "version": "1.19.0",
+      "at_utc": "2026-12-17T13:38:25Z",
+      "change": "Operator-directed (2026-12-17: 'portal is for assets, github is for the bigger project'; 'Yes, correct it'): HBR-MODULE-LIFECYCLE-007 names the Handshake Portal Asset Library with its private Handforge source as the canonical module source instead of a GitHub repository; Handshake itself stays on GitHub and existing GitHub module pins stay valid until replaced. Codex CX-MODULE-LIFECYCLE-002 changed in commit 4d7a47a3. No other rule, pillar or pin changed."
     }
   ]
 }
