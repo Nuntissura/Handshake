@@ -107,6 +107,7 @@ pub struct DocumentEditOwner {
 #[derive(Clone)]
 struct OwnerBinding {
     workspace_id: String,
+    /// Empty while the document is new: it has a workspace and an account, and gets its id once.
     document_id: String,
     endpoint: String,
     runtime_id: Option<tokio::runtime::Id>,
@@ -126,7 +127,20 @@ struct OwnerState {
     mutation_identity: Arc<()>,
 }
 
+impl OwnerBinding {
+    fn identity(&self, incarnation: Uuid) -> Option<DocumentIdentity> {
+        (!self.document_id.is_empty()).then(|| DocumentIdentity::new(
+            self.workspace_id.clone(), self.document_id.clone(), incarnation,
+        ))
+    }
+}
+
 impl OwnerState {
+    /// `None` without a binding and for a new document, which nothing can save, load or recover by id.
+    fn document_identity(&self) -> Option<DocumentIdentity> {
+        self.binding.as_ref().and_then(|binding| binding.identity(self.incarnation))
+    }
+
     fn current_context(&self) -> Option<EditorSaveContext> {
         if self.retired
             || self.binding.as_ref().is_some_and(|binding| {
@@ -160,9 +174,7 @@ impl DocumentSaveGate<'_> {
     }
 
     pub fn document_identity(&self) -> Option<DocumentIdentity> {
-        self.state.binding.as_ref().map(|binding| DocumentIdentity::new(
-            binding.workspace_id.clone(), binding.document_id.clone(), self.state.incarnation,
-        ))
+        self.state.document_identity()
     }
 
     pub fn known_server_version(&self) -> u64 {
@@ -326,13 +338,11 @@ impl DocumentEditOwner {
     pub fn save_snapshot(&self) -> Result<DocumentSaveSnapshot, DocumentOwnerError> {
         let state = self.inner.lock().unwrap_or_else(|error| error.into_inner());
         let context = state.current_context().ok_or(DocumentOwnerError::Unavailable)?;
-        let binding = state.binding.as_ref().ok_or(DocumentOwnerError::WrongDocument)?;
+        let document_identity = state.document_identity().ok_or(DocumentOwnerError::WrongDocument)?;
         Ok(DocumentSaveSnapshot {
             content_json: handshake_rich_document_model::doc_json::to_content_json_value(state.edits.document()),
             context,
-            document_identity: DocumentIdentity::new(
-                binding.workspace_id.clone(), binding.document_id.clone(), state.incarnation,
-            ),
+            document_identity,
         })
     }
 
@@ -341,6 +351,9 @@ impl DocumentEditOwner {
         apply(&mut DocumentSaveGate { state: &mut state })
     }
 
+    /// Binds the owner to its workspace, endpoint, runtime and account. An empty `document_id` binds a new
+    /// document; the first non-empty id then names it for good. Any other change of workspace or document is
+    /// refused.
     pub fn bind_context(
         &self,
         workspace_id: &str,
@@ -351,11 +364,11 @@ impl DocumentEditOwner {
     ) -> Result<bool, DocumentOwnerError> {
         let mut state = self.inner.lock().unwrap_or_else(|error| error.into_inner());
         if state.retired { return Err(DocumentOwnerError::Unavailable) }
-        if workspace_id.is_empty() || document_id.is_empty() {
+        if workspace_id.is_empty() {
             return Err(DocumentOwnerError::WrongDocument);
         }
-        if state.binding.as_ref().is_some_and(|binding|
-            binding.workspace_id != workspace_id || binding.document_id != document_id)
+        if state.binding.as_ref().is_some_and(|binding| binding.workspace_id != workspace_id
+            || (binding.document_id != document_id && !binding.document_id.is_empty()))
         {
             return Err(DocumentOwnerError::WrongDocument);
         }
@@ -395,7 +408,7 @@ impl DocumentEditOwner {
         let mut state = self.inner.lock().unwrap_or_else(|error| error.into_inner());
         let context = state.current_context().ok_or(DocumentOwnerError::Unavailable)?;
         state.load_request_id = state.load_request_id.checked_add(1).ok_or(DocumentOwnerError::CounterExhausted)?;
-        let document_id = state.binding.as_ref().ok_or(DocumentOwnerError::WrongDocument)?.document_id.clone();
+        let document_id = state.document_identity().ok_or(DocumentOwnerError::WrongDocument)?.document_id().to_owned();
         Ok(RichDocumentLoadToken {
             owner: Arc::clone(&self.inner), context, request_id: state.load_request_id,
             document_id, pane_id: pane_id.to_owned(), view_incarnation, dispatch_generation,
@@ -461,5 +474,54 @@ impl DocumentEditOwner {
             || state.versions.known_server_version() > token.observed_server_floor
         { return Err(DocumentOwnerError::StaleContext) }
         Ok(failure(&mut DocumentSaveGate { state: &mut state }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ENDPOINT: &str = "http://127.0.0.1:9911";
+
+    fn bind(owner: &DocumentEditOwner, workspace: &str, document: &str) -> Result<bool, DocumentOwnerError> {
+        owner.bind_context(workspace, document, ENDPOINT, None, None)
+    }
+
+    fn owner() -> DocumentEditOwner {
+        DocumentEditOwner::new(BlockNode::doc(vec![BlockNode::paragraph("draft")]))
+    }
+
+    #[test]
+    fn new_document_binds_its_workspace_but_has_no_identity() {
+        let owner = owner();
+        assert_eq!(bind(&owner, "", ""), Err(DocumentOwnerError::WrongDocument));
+        assert_eq!(bind(&owner, "workspace", ""), Ok(true));
+        assert_eq!(bind(&owner, "workspace", ""), Ok(false));
+        assert_eq!(bind(&owner, "other", ""), Err(DocumentOwnerError::WrongDocument));
+
+        assert_eq!(owner.document_identity(), None);
+        assert_eq!(owner.save_snapshot().err(), Some(DocumentOwnerError::WrongDocument));
+        assert_eq!(owner.begin_load("pane", Uuid::now_v7(), 1).err(), Some(DocumentOwnerError::WrongDocument));
+        assert!(owner.current_context().is_ok());
+    }
+
+    #[test]
+    fn new_document_gets_its_id_once_and_cannot_switch() {
+        let owner = owner();
+        bind(&owner, "workspace", "").unwrap();
+        let unnamed = owner.current_context().unwrap();
+        assert_eq!(bind(&owner, "other", "DOC-1"), Err(DocumentOwnerError::WrongDocument));
+        assert_eq!(bind(&owner, "workspace", "DOC-1"), Ok(true));
+
+        let identity = owner.document_identity().unwrap();
+        assert_eq!((identity.workspace_id(), identity.document_id()), ("workspace", "DOC-1"));
+        assert_ne!(owner.current_context().unwrap(), unnamed);
+        assert_eq!(owner.document_snapshot().unwrap(), BlockNode::doc(vec![BlockNode::paragraph("draft")]));
+
+        assert_eq!(bind(&owner, "workspace", "DOC-1"), Ok(false));
+        for document in ["DOC-2", ""] {
+            assert_eq!(bind(&owner, "workspace", document), Err(DocumentOwnerError::WrongDocument));
+        }
+        assert_eq!(owner.document_identity(), Some(identity));
     }
 }
