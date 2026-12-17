@@ -1829,6 +1829,7 @@ dependencies = [
  "handshake_lsp_wire",
  "handshake_rename",
  "handshake_rich_document_model",
+ "handshake_rich_editor_document_state",
  "handshake_rich_formatting",
  "handshake_runtime_instance",
  "handshake_signature_help",
@@ -2042,6 +2043,13 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "handshake_rich_editor_document_state"
+version = "0.1.0"
+dependencies = [
+ "uuid",
 ]
 
 [[package]]
