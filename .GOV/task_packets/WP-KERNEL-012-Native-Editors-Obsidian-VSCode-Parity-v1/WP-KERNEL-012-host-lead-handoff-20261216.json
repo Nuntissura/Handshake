@@ -5,7 +5,7 @@
   "version": 1,
   "wp_id": "WP-KERNEL-012",
   "updated_at_utc": "2026-12-16",
-  "status": "PAUSED_FOR_SUCCESSOR",
+  "status": "RESUMED",
   "pause_reason": "Operator 2026-12-16: 'let the agents finish their work and pause dev. so i can use the pc for gaming.' No new agents, builds or tests until the Operator resumes. Operator then ordered the still-running agents stopped ('ok lets stop them i dont want to wait for so long, we can still redo this overnight'); both were stopped mid-run.",
   "previous_handoff_ref": "WP-KERNEL-012-orchestrator-handoff-20261206.json",
   "startup_prompt_ref": "WP-KERNEL-012-host-lead-successor-prompt-20261216.md",
@@ -166,5 +166,44 @@
       "row 6 diagnostics route authority"
     ]
   },
-  "scratch_awaiting_operator_deletion": "Each MT record lists scratch_for_operator_deletion. Present one consolidated exact list and delete only after 'approved' or 'proceed'. Large: MT-155/r07/t (35 GB), val/MT-155/t, MT-121/wpv6/target, MT-158/r05/backend-target, MT-172/r07/batch-14/{hA,hR1,hR2,hF,h14}, batch-13/h, D:/hv96, D:/hv96v3. Operator deletes D:/tmp_b7probe.py and junction D:/hv92 personally."
+  "scratch_awaiting_operator_deletion": "Each MT record lists scratch_for_operator_deletion. Present one consolidated exact list and delete only after 'approved' or 'proceed'. Large: MT-155/r07/t (35 GB), val/MT-155/t, MT-121/wpv6/target, MT-158/r05/backend-target, MT-172/r07/batch-14/{hA,hR1,hR2,hF,h14}, batch-13/h, D:/hv96, D:/hv96v3. Operator deletes D:/tmp_b7probe.py and junction D:/hv92 personally.",
+  "resume_20261217": {
+    "schema_id": "hsk.host_lead_resume@1",
+    "recorded_on": "2026-12-17",
+    "recorded_by": "host lead (successor)",
+    "operator_verbatim": "I resume development now. First finish the two interrupted jobs (MT-155 v8 validation and the MT-158/159 coder), then create the specialised teams and drive WP-KERNEL-012 to validation PASS, MT by MT, in parallel where the machine allows.",
+    "verified_at_resume": {
+      "origin_feat_WP-KERNEL-012": "a969bf85231a380d818163a8699143f44c60927b",
+      "wtc_head": "a969bf85231a380d818163a8699143f44c60927b, clean",
+      "mt158_clone": "eb58114b detached, clean",
+      "host": "no cargo/rustc/surreal process running, D: queue 0, 104 GB RAM free",
+      "disk_media": "D: (artifact root) is a SATA hard disk; C: is the only SSD; F:, G:, I:, P: are USB hard disks"
+    },
+    "running": [
+      {
+        "role": "CODER",
+        "mts": [
+          "MT-158",
+          "MT-159"
+        ],
+        "work_dir": "Handshake_Artifacts/WP-KERNEL-012/MT-158/r05",
+        "expected_output": "report.json + report.json.sha256, commits rebased on a969bf85"
+      },
+      {
+        "role": "WP_VALIDATOR",
+        "mts": [
+          "MT-155"
+        ],
+        "round": "v8",
+        "candidate": "a969bf85231a380d818163a8699143f44c60927b",
+        "work_dir": "Handshake_Artifacts/WP-KERNEL-012/val/MT-155v8",
+        "expected_output": "verdict.json + verdict.sha256"
+      }
+    ],
+    "disk_slot": {
+      "rule": "CX-984-002: one heavy job (build or live test) on D: at a time, held by atomic mkdir of Handshake_Artifacts/WP-KERNEL-012/slot-disk-d with owner.txt; the owner releases only its own marker (CX-984-016)",
+      "cargo_jobs": "-j 6 while the slot is exclusive; -j 2, then -j 1 after a recorded memory failure (CX-VERIFY-006)"
+    },
+    "next": "integrate and record both results, launch MT-158/MT-159 validators, then start teams A-F"
+  }
 }
