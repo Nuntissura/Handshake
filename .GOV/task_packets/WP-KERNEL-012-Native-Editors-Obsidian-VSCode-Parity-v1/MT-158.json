@@ -52,7 +52,7 @@
   },
   "validation_v4": {"schema_id":"hsk.mt_validation_verdict@1","decision":"inconclusive","verdict":null,"validated_by":"WP_VALIDATOR-SOL-MEDIUM","validated_at_utc":"2026-09-26T15:54:37Z","candidate_commit":"49eac54e03d2a94abf5aa3ced025e2947f9adc8b","started_at":"2026-09-26T12:09:56.9854857Z","completed_at":"2026-09-26T15:40:57.0864701Z","results_ref":"../Handshake_Artifacts/WP-KERNEL-012/MT-109/wpv-c3x/junit-49eac54e03d2a94abf5aa3ced025e2947f9adc8b-native.xml","source_of_truth":"MT-158.scope.acceptance_criteria/proof_targets and own proof/ proof_commands","junit_provenance":{"native_sha256":"B435DAD2C6647E7D50C7083D035D43B61B864B0AE7B09D42095263EAD08D3F9C","core_sha256":"CD420357013FF59A89EA4440C394A8951404DD3700A75D7D066C385D118B7897","freshness":"Both export-local/copy match and after own invocation marker; full49e archive"},"exact_proof_gaps":["Own feature setsA/B/C compile and current clippy proof/reuse not established; frozen union builds feature setB only","Green pins/isolation/Locus runtime does not replace full feature-matrix floor"],"status_effect":"READY_FOR_VALIDATION and null validator_verdict unchanged; submission retained; no infrastructure-driven transition","reuse_disposition":"No unrecorded relevant-input-path/static/special proof reuse credited","runtime_provenance_ref":"MT-032.json#validation_v11.input_provenance","attempt_disposition":"One final union consumed; no additional test/build/probe to fill gaps","verdict_events":[{"event":"accepted","idempotency_key":"MT-158-49eac54e-union-inconclusive-v4","at_utc":"2026-09-26T15:54:37Z","payload_ref":"MT-158.json#validation_v4","decision":"inconclusive"},{"event":"completed","idempotency_key":"MT-158-49eac54e-union-inconclusive-v4","at_utc":"2026-09-26T15:56:26Z","state_ref":"MT-158.json#lifecycle","decision":"inconclusive","state_observed":"READY_FOR_VALIDATION; validator_verdict null; submission retained"}]},
   "lifecycle": {
-    "status": "FAIL_V4",
+    "status": "READY_FOR_VALIDATION",
     "depends_on": [
       "MT-154"
     ],
@@ -76,7 +76,7 @@
       "reason": "dependency MT-154-WS-DELETE-INDEX fixed in 56573ecb (feat e85a69fc)"
     },
     "prior_validator_verdict": "FAIL_V3",
-    "next_actor": "CODER (MT-158 B1-B3 together with MT-159 B1-B3; shared test file) -> WP_VALIDATOR"
+    "next_actor": "WP_VALIDATOR (MT-158 and MT-159 together at 3087825a)"
   },
   "closure_unit": {
     "outcome": "A Locus job (job_kind locus_operation) can be created and resumed only through an authenticated account session holding the named workspace's write grant. The job and every Locus row it writes (work_packets, micro_tasks, mt_iterations, dependencies, the dependency-graph anchor) are written by the account's record user and are private to that account.",
@@ -401,8 +401,8 @@
           "AC-158-3",
           "AC-158-4"
         ],
-        "command_or_method": "mt154_non_loom_route_authority_tests exe --exact --test-threads=1 mt158_locus_jobs_require_account_session mt158_locus_job_rows_are_private_to_the_creating_account (timeout 1800 s; SURREAL_DATASTORE_SYNC=never; runtime roots on C:/.target)",
-        "expected": "2 passed; 0 failed (a 0-test run is a defect)",
+        "command_or_method": "mt154_non_loom_route_authority_tests exe --exact --test-threads=1 mt158_locus_jobs_require_account_session mt158_locus_job_rows_are_private_to_the_creating_account mt158_locus_dependencies_and_iterations_are_account_owned mt158_locus_job_resume_runs_under_the_owner_session mt158_child_locus_job_inherits_the_parent_workspace (timeout 3600 s; SURREAL_DATASTORE_SYNC=never; runtime roots under HANDSHAKE_ARTIFACTS_ROOT)",
+        "expected": "5 passed; 0 failed (a 0-test run is a defect)",
         "timeout_seconds": 1800,
         "on_timeout": "record_timeout",
         "evidence_required": [
@@ -2427,5 +2427,55 @@
       "build_note": "full-debuginfo libhandshake_core ~9.7 GB exceeds link.exe 4 GiB (LNK4003); CARGO_PROFILE_DEV_DEBUG=line-tables-only (contract execution.artifact_isolation.env) gives ~3.08 GB"
     },
     "recorded_at_utc": "2026-12-16"
+  },
+  "r158_remediation_r05_20261217": {
+    "schema_id": "hsk.mt_remediation_record@1",
+    "recorded_by": "host lead (report sha256 and all 14 cited log sha256 values recomputed and equal; product diff read in full; test-file diff removes no line)",
+    "role": "CODER",
+    "recorded_at_utc": "2026-12-17",
+    "base": "a969bf85231a380d818163a8699143f44c60927b",
+    "head": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "integrated": "fast-forward to feat/WP-KERNEL-012; git ls-remote = 3087825a607624fbdb7bb62dbaef94a33729816e",
+    "report_path": "Handshake_Artifacts/WP-KERNEL-012/MT-158/r05/report.json",
+    "report_sha256": "adfb535e68c275ae824ba6c4b176875428a490d677f7e1f3bd24b8ada64d8db7",
+    "blockers_addressed": {
+      "B1": "mt158_locus_dependencies_and_iterations_are_account_owned",
+      "B2": [
+        "mt158_locus_job_resume_runs_under_the_owner_session",
+        "mt158_child_locus_job_inherits_the_parent_workspace"
+      ],
+      "B3": "seed.rs bullet corrected (proven by diff)"
+    },
+    "red": {
+      "set_A": "5 of 5 fail (red-A-run.log, previous coder)",
+      "set_B": "1 of 1 fails at the first dependency write (HSK-403-PROTECTED-RESOURCE); the later anchor-equality assertion never ran on a mutant"
+    },
+    "green": {
+      "ISOLATION": "11/11 (7 new, 4 existing)",
+      "JOBS-INCRATE": "2/2",
+      "CHECK-SETS A/B/C": "exit 0",
+      "manual seed tests": "15/15",
+      "CLIPPY": "exit 101 from existing findings; 0 on changed lines"
+    },
+    "proof_row_change": "three names added to MT-158-ISOLATION as validation_v4_20261216 B1 requires; runtime root follows the harness guard (packet.json harness_limit_20261217)",
+    "limits": [
+      "no route returns mt_iterations rows, so a direct read by the other account is not asserted"
+    ],
+    "manual_content_suite": {
+      "suite": "tests/user_manual_content_tests.rs 9 pass, 3 fail at this head",
+      "mt196_documented_startup_constants_match_product_source": "known, owner MT-196 (MT-172 batch-06 record)",
+      "mt198_documented_failure_modes_match_runtime": "known, owner MT-198 (MT-172 batch-06 record)",
+      "mt208_missing_page_fixture_detected_and_healed": "new since batch-06; owner MT-172 (finding_20261217_manual_reseed_receipt_collision)",
+      "basis": "this change touches none of the files involved; not rerun on a969bf85"
+    },
+    "not_run": [
+      "PINS",
+      "REGRESSION",
+      "RED mutant for the reverse-direction assertion added in 5337e8dd"
+    ],
+    "scratch_for_operator_deletion": [
+      "Handshake_Artifacts/WP-KERNEL-012/MT-158/r05 (target 58 GB warm, h, runtime, tmp, scratch, workspace, backend-target; keep until validation is done)",
+      "C:/.target/WP-KERNEL-012/MT-158-r05/runtime (empty)"
+    ]
   }
 }
