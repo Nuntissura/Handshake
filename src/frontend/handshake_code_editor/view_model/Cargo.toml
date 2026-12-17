@@ -1,0 +1,12 @@
+[package]
+name = "handshake_code_editor_view_model"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free view models of the Handshake code editor: find matches and wrapped visible rows."
+
+# The same asset revisions as the native host, so both see one set of types.
+[dependencies]
+handshake_code_structure = { git = "https://github.com/Nuntissura/assets.git", rev = "a7938150463bf4d62e2830fb3c2fa08eb63a4875" }
+handshake_find_replace = { git = "https://github.com/Nuntissura/assets.git", rev = "cf676f2422aedcfef1e213f3a18118ad4f8c441a" }
+handshake_text_mechanics = { git = "https://github.com/Nuntissura/assets.git", rev = "cd2acf846766b3af8ab36b2538369c269047ea28", default-features = false }
