@@ -259,7 +259,7 @@
     "validator_verdict": "FAIL_V3",
     "claimed_by": "KERNEL_BUILDER-new-lead-20261009",
     "completed_by": null,
-    "next_actor": "KERNEL_BUILDER",
+    "next_actor": "independent review of the permission patch, then live proof when the credential vault works",
     "rounds_without_output": 0,
     "diagnosis_refs": [
       "MT-153.json#analysis_20261001_step1_w_scans_ownership",
@@ -3867,5 +3867,33 @@
     ],
     "refactor_exposure": "none: indexed grant predicates and delete scans; nothing moves to the Vulkan shell from this MT. Read by the timing proofs of MT-167, MT-153 and MT-042.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "diagnosis_20261217_authority_refetch": {
+    "schema_id": "hsk.diagnosis@1",
+    "diagnosis_id": "DX-WP012-AUTHORITY-REFETCH-20261217",
+    "recorded_by": "host lead",
+    "measured_by": "team B",
+    "head": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "cause": "permission functions fetch the same session, account, resource and grant records again for every compared field, and entity and edge checks repeat the same source check per endpoint and evidence row",
+    "measured": {
+      "where": "in-memory copy of the MT-008 index batch, no disk",
+      "before": "54,326 selects, 71,930 record reads, median 4.3-5.2 s",
+      "after": "7,854 selects, 9,554 record reads, median 1.2 s",
+      "limits": "the copy leaves out ledger, new-resource and fence statements; no route time is predicted from it"
+    },
+    "candidate": "edf389dcd00daf124faaa4320701030f6bcd423b (team B clone, not integrated)",
+    "patch": "Handshake_Artifacts/WP-KERNEL-012/MT-168/r01/mt168-schema-fix.patch",
+    "patch_sha256": "2685bb90ed982a60574932e778e99ae23360401fc9475a0781605d0b13d3f848",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-168/r01/report.json",
+    "report_sha256": "637a1f56c6cb148d79d0641789a0e9ae4c806848be850aa0361dc514cea4822f",
+    "host_lead_check": "report, patch and 12 log hashes equal; every changed function read old against new: no condition removed or loosened; missing evidence sources are denied by both versions and are in the comparison",
+    "comparison": "8000 old-versus-new checks over 100 changed states; no allow or deny differs; one direct call gives a different error text and both refuse",
+    "scope_decision": "extended to fn::mt109_session_row_live, fn::mt109_session_lineage_live, fn::mt120_entity_read, fn::mt120_entity_write, fn::mt120_edge_read and fn::mt120_edge_write, under packet.json#operator_decisions_20261009 (required scope expansions); only equivalent rewrites are authorized, no check may change its answer",
+    "integration_gate": [
+      "an independent reviewer tries to find a state where the new check allows and the old one refuses",
+      "live cost and authority proof on disk D: with the old-code baseline first; waits for the Windows credential vault",
+      "team C is the schema writer: the patch lands through it and the fingerprints are measured again if the schema changed first"
+    ],
+    "not_claimed": "document-create time and the 40 s spike are not explained by a measurement yet"
   }
 }
