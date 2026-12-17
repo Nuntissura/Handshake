@@ -2687,5 +2687,28 @@
     ],
     "prior_blocker": "V3 long-path failures are gone on this PC",
     "fix_budget": "CX-EXEC-015 lifetime limit is not enforced on this pinned WP (packet.json#/paperwork_reconciliation_20260928/authority_resolution/unsupported_lifetime_gate); CX-EXEC-003/003A stay in force: each repair below names a newly located cause"
+  },
+  "host_lead_decision_20261217_probe_rerun": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-17",
+    "head": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "failing_assertion": "tests/test_calendar_interop.rs:2763, the second date is never requested",
+    "attempts": [
+      {
+        "run": "probe 1",
+        "changed": "nothing in the product",
+        "result": "no measurement: the probe asked for the bounds of a node that has none and egui_kittest panicked before the first frame was logged",
+        "log": "Handshake_Artifacts/WP-KERNEL-012/val/native-r20261217/logs/81-probe143.log",
+        "log_sha256": "bb9ade638f195d4db00b5d6ddb615cd042f159e068367e620ac8eeec50500b1e"
+      }
+    ],
+    "hypothesis_unverified": "app.rs, fems-propose-status notice (constrain_to added by ffdfca1d) covers the journal buttons",
+    "decision": "one corrected probe run is admitted, only if the already saved calendar frames do not settle the cause; the changed input is the probe itself (skip nodes without bounds)",
+    "authority": [
+      "CX-EXEC-014: an extra diagnostic needs a recorded remediation naming it",
+      "packet.json#/operator_adaptive_delivery_delegation_20261014 WP012-ADAPT-007: the lead records an evidenced continuation at an allowance threshold"
+    ],
+    "limit": "last probe; if it does not settle the cause, escalate per CX-EXEC-003 instead of another run. No fix on the unconfirmed cause."
   }
 }
