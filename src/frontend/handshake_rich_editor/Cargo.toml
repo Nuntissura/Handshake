@@ -1,0 +1,13 @@
+# WP-KERNEL-012 MT-217: toolkit-free rich editor state. Both hosts consume these crates; none of them may
+# bring a GUI toolkit or GPU API into its closure (AC217-1).
+[workspace]
+resolver = "2"
+members = ["document_state"]
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.test]
+debug = "line-tables-only"
+incremental = false
