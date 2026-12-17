@@ -5115,5 +5115,20 @@
     ],
     "stale_next_actor": "'MT111 is the sole selected repair' is retired: MT-111 is PASS_V4",
     "then": "READY_FOR_VALIDATION with MT-153 and MT-157 in one core round after the exact-predecessor upgrade test is confirmed at head (team C)"
+  },
+  "host_lead_decision_20261217_swarm_dashboard_read": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-17",
+    "head": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "finding": "parallel_swarm_dashboard_projection reads five tables that are PERMISSIONS NONE (schema.surql 4914-5015: worktree claims, mailbox handoffs, recovery checkpoints, recovery receipts, indexing lease queue). Read as the account's record user they return no rows. The rows carry no owner account or principal; two of the tables show no workspace_id field.",
+    "decision": "the route requires the workspace grant with fr.read and reads as the record user, failing closed. A privileged read is not authorized, also not temporarily. A select permission based only on the workspace grant is not authorized.",
+    "authority": [
+      "Master Spec v02.230 2.3.13.12.2 (missing owner or scope metadata fails closed)",
+      "v02.230 2.3.13.12.3 rule 4 (workspace membership does not imply visibility of every item)",
+      "v02.230 2.3.13.12.4 (no privileged sessions for protected-resource flows)"
+    ],
+    "known_effect": "tests/parallel_swarm_state_recovery_tests.rs swarm_dashboard_projection_api_exposes_embedded_eventledger_read_model expects the owner to see 1 claim and is expected to go red (from reading, not yet run); its assertion stays unchanged",
+    "open": "owner metadata on these rows plus a narrow select permission; proposal due in MT-154 r05 report.json#dashboard_owner_metadata_proposal; schema writer is team C; needs a host-lead decision before any schema edit"
   }
 }
