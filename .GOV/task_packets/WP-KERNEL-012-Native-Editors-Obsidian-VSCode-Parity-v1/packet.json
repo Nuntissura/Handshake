@@ -15612,6 +15612,7 @@
       "cleanup_operator_verbatim": "clean up is mandatory, but only stale cargo, test db and test files, lets try and reuse warm cargo.",
       "cleanup_scope": "applies to C: and to Handshake_Artifacts/WP-KERNEL-012 on D:; clones, logs, reports and evidence are not covered"
     },
-    "supersedes": "the 'Never use C:' clause of the host-lead successor prompt, for the covered uses only"
+    "supersedes": "the 'Never use C:' clause of the host-lead successor prompt, for the covered uses only",
+    "harness_limit_20261217": "Embedded-store tests cannot use C:. At a969bf85, src/backend/handshake_core/src/test_harness/surreal_test_store_support.rs prepare_root and src/storage/tests.rs reject a test store root that is not a strict descendant of HANDSHAKE_ARTIFACTS_ROOT. The guard protects the store cleanup authority and stays unchanged; HANDSHAKE_ARTIFACTS_ROOT is not redirected (CX-984-013). In practice the grant is used for cargo builds on C:, and live tests run on D:."
   }
 }
