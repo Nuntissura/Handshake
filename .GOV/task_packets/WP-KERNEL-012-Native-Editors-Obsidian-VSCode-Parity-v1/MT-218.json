@@ -2582,5 +2582,31 @@
     "source_author": "/root/vulkan_current",
     "independent_reader": "/root/build_drain_inspect",
     "next": "Actual adoption in the host, original replacement/reset/shutdown proof and final MT verdict remain separate."
+  },
+  "host_lead_decision_20261217_host_file_release": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-17",
+    "team_report": "Handshake_Artifacts/WP-KERNEL-012/MT-213/r01/report.json",
+    "team_report_sha256": "4a57ec75580fe4f79da311e7cd94889340ec20b0d0e4f43352ac4487740b5139",
+    "candidate": "2ff4fbc47032f9f89b392928e4332d1748b40425",
+    "base": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "file": "src/frontend/handshake_native/src/app.rs",
+    "verified_preimage_blob": "8766adf8577fdb55ede185723e04883a308147ac",
+    "released_from": "MT-212 recorded holder 01a1738d-2b8e-7151-9e9e-3972429af70c (that session has ended; no writer is active on this file)",
+    "released_to": "team A, one writer",
+    "scope": "MT-218 S2 autosave detection only",
+    "patch": "Handshake_Artifacts/WP-KERNEL-012/MT-213/r01/drafts/MT-218-s2-autosave-detection.patch",
+    "patch_sha256": "b790e6e81b2398bca199857ef60b5feddf0467799a7e93f4e685a3230b794111",
+    "review": "host lead read the whole patch against the code it replaces",
+    "manifest": "handshake_native Cargo.toml and Cargo.lock, and handshake_native_composition_tests/Cargo.lock, only for the local package entries; the composition lock was already stale at the base",
+    "precedent": "MT-212.json#/layout_load_ownership_host_release_20261206 and #/operator_panel_only_s1_release",
+    "preserved": "MT-212 status, claim history and all other files",
+    "remediation_disposition": {
+      "finding": "a layout edit made while a save holds the manager moved the comparison baseline without being recorded, so it was never saved unless the layout changed again",
+      "decision": "fix it in this slice; this is an authorized defect repair and the one intended behaviour change under the behaviour-unchanged acceptance line",
+      "red": "logs/k-drafts-RED.log",
+      "green": "logs/r-drafts-final.log"
+    }
   }
 }

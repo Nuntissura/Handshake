@@ -216,7 +216,7 @@
       "MT-214",
       "MT-215"
     ],
-    "start_precondition": "S1 needs nothing. S2 needs the MT-203 unit pushed. S3 needs MT-214 window and surface pushed and MT-203 present support (no surface or swapchain extension is enabled in the MT-203 working tree read 2026-11-25). S4 onward needs a Kumihimo revision published on its canonical repository and independently re-read (MT-198 KG-01..KG-05).",
+    "start_precondition": "S1 needs nothing. S2 needs the MT-203 unit pushed. S3 needs MT-214 window and surface pushed and MT-203 present support (no surface or swapchain extension is enabled in the MT-203 working tree read 2026-11-25). S4 needs a Kumihimo revision published on its canonical repository and independently re-read for MT-198 KG-01 and KG-02; S5 also needs KG-03 and KG-04, S6 needs KG-06 (host_lead_decision_20261217_s4_precondition).",
     "allowed_write_paths": [
       "src/frontend/handshake_shell_gate/Cargo.toml",
       "src/frontend/handshake_shell_gate/Cargo.lock",
@@ -1694,5 +1694,25 @@
     ],
     "result": "Both lanes passed. On Windows ARM64 the x64 borrowed test produced identical CPU and Adreno output over seven atlas passes. Five original legacy renderer cases passed. The Vulkan validation layer was absent.",
     "remaining": "KG-03 paragraph editing, IME and fallback; KG-04 host ID policy; KG-05 host theme, metrics, icons and motion. The existing MT-213 S4 precondition, host ownership, physical x64 and operator-typed IME criteria still apply. The other Studio lanes stay paused."
+  },
+  "host_lead_decision_20261217_s4_precondition": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-17",
+    "team_report": "Handshake_Artifacts/WP-KERNEL-012/MT-213/r01/report.json",
+    "team_report_sha256": "4a57ec75580fe4f79da311e7cd94889340ec20b0d0e4f43352ac4487740b5139",
+    "candidate": "2ff4fbc47032f9f89b392928e4332d1748b40425",
+    "base": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "decision": "S4 (draw one Kumihimo display list on the injected device and compare the readback with the CPU painter) may start on the published KG-01 and KG-02 pins. S5 needs KG-03 and KG-04, S6 needs KG-06; those gates stay.",
+    "authority": [
+      "MT-198.json#/standalone_source_gaps_20261125/rows: only KG-01 and KG-02 list 'MT-213 S4' under blocks; KG-03 lists S5, KG-04 S5, KG-05 lists MT-200 tokens and motion"
+    ],
+    "supersedes": [
+      "execution.start_precondition sentence 'KG-01..KG-05' for S4 onward",
+      "MT-198.json#/kumihimo_author_id_policy_publication_20261206/next sentence that KG-03 and KG-05 gate S4"
+    ],
+    "acceptance_unchanged": true,
+    "x64_s2_s3": "S2 and S3 passed on the physical x64 PC in the coder's own run; not a validator verdict",
+    "operator_decision_needed": "KG-03 and KG-05..KG-09 come from Kumihimo. operator_takeover_decisions_20261128 keeps Studio paused until this WP finishes and the 2026-12-05 release covers two lanes only, so the remaining Vulkan work cannot finish without a further Operator release."
   }
 }
