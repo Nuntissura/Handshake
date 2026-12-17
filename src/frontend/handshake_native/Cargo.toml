@@ -143,6 +143,7 @@ handshake_app_state_layout = { path = "../handshake_app_state/layout_state" }
 document_state = { path = "../handshake_code_editor/document_state" }
 handshake_rich_editor_document_state = { path = "../handshake_rich_editor/document_state" }
 handshake_code_editor_selection = { path = "../handshake_code_editor/selection" }
+handshake_code_editor_view_model = { path = "../handshake_code_editor/view_model" }
 handshake-workspace-activation = { path = "workspace_activation" }
 
 hex = "0.4"

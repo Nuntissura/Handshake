@@ -1817,6 +1817,7 @@ dependencies = [
  "handshake_app_state_layout",
  "handshake_asset_resolver",
  "handshake_code_editor_selection",
+ "handshake_code_editor_view_model",
  "handshake_code_structure",
  "handshake_context_menu_egui",
  "handshake_dexterity",
@@ -1927,6 +1928,18 @@ dependencies = [
 [[package]]
 name = "handshake_code_editor_selection"
 version = "0.1.0"
+dependencies = [
+ "handshake_text_mechanics",
+]
+
+[[package]]
+name = "handshake_code_editor_view_model"
+version = "0.1.0"
+dependencies = [
+ "handshake_code_structure",
+ "handshake_find_replace",
+ "handshake_text_mechanics",
+]
 
 [[package]]
 name = "handshake_code_structure"

@@ -66,7 +66,9 @@ use std::time::{Duration, Instant};
 
 use document_state::DocumentState;
 use egui::accesskit;
-use handshake_code_editor_selection::{BoxBounds, BoxSelectionDrag, DragModifiers, LineColumn};
+use handshake_code_editor_selection::{BoxBounds, DragModifiers, LineColumn, Selections};
+pub use handshake_code_editor_view_model::find::FindState;
+use handshake_code_editor_view_model::visual_rows::{RowInputs, RowWindow, VisualRowIndex};
 use tree_sitter::Tree;
 
 use crate::accessibility::editor_action_registry::{
@@ -92,8 +94,7 @@ use super::code_nav::{
     COMPLETION_DEBOUNCE_MS, HOVER_DWELL_MS, SYMBOL_LOOKUP_LIMIT,
 };
 use super::cursor::{
-    byte_to_line_col, find_next_occurrence, line_col_to_byte, word_at, Cursor, CursorSet,
-    MAX_ACCESSKIT_CURSORS,
+    byte_to_line_col, line_col_to_byte, word_at, Cursor, CursorSet, MAX_ACCESSKIT_CURSORS,
 };
 use super::editor_view::{
     completion_item_author_id, CodeNavigationLocation, CompletionOutcome, CompletionPopup,
@@ -126,7 +127,7 @@ fn drag_modifiers(modifiers: egui::Modifiers) -> DragModifiers {
 use super::breakpoints::{BreakpointAction, BreakpointEvent, BreakpointSet};
 use super::code_actions::{self, AppliedAction, CodeActionController, MenuAction};
 use super::cursor::MoveDir;
-use super::find_replace::{FindEngine, FindQuery, Match, REPLACE_ALL_CAP};
+use super::find_replace::FindEngine;
 use super::folding::{FoldProvider, FoldSet};
 use super::gutter::{
     DiagnosticSeverity, Gutter, GutterConfig, GutterGeometry, GutterMarker, GutterMarkerKind,
@@ -153,7 +154,7 @@ use super::render_decorations::{
     bracket_pair_colors_in_segments, find_matching_bracket, indent_guide_x, indent_level_of,
     BracketMatch,
 };
-use super::word_wrap::{count_visual_rows_for_line, layout_visual_rows, VisualRow, WrapConfig};
+use super::word_wrap::{VisualRow, WrapConfig};
 
 /// The MT-contract author_id for the outer panel container (AC-005: Role::GenericContainer).
 pub const CODE_EDITOR_PANEL_AUTHOR_ID: &str = "code_editor_panel";
@@ -748,59 +749,6 @@ fn identifier_before(prefix: &str) -> String {
     chars[start..end].iter().collect()
 }
 
-/// MT-054 PERF CAP: the cache key the [`WrapRowIndex`] is valid for. The index must be rebuilt whenever
-/// any input that changes the per-line wrap-row counts moves — a buffer edit (`buffer_version`), a fold
-/// expand/collapse (`fold_version` + the visible-line count), the wrap toggle / column / viewport width
-/// (`WrapConfig`), or a font-metric change (`glyph_width`). f32 inputs are keyed by their raw bit pattern
-/// so an exact-equality compare is well-defined (NaN never equals NaN, forcing a safe rebuild).
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct WrapRowIndexKey {
-    buffer_version: u64,
-    fold_version: u64,
-    visible_lines: usize,
-    wrap_enabled: bool,
-    wrap_column: Option<usize>,
-    viewport_width_bits: u32,
-    glyph_width_bits: u32,
-}
-
-/// MT-054 PERF CAP (adversarial-review hardening): a cached prefix-sum of per-visible-line visual-row
-/// counts under word wrap, so the paint path never re-wraps the whole post-fold document every frame.
-///
-/// `cumulative[i]` is the total number of visual rows produced by visible lines `0..i` (so
-/// `cumulative[0] == 0` and `cumulative[visible_lines] == total_rows`). Given a visual-row index `v`, a
-/// binary search over `cumulative` yields the visible-line slot that owns it in O(log visible_lines),
-/// and the per-line wrap fragments for only the lines intersecting the painted window are materialized
-/// lazily by [`CodeEditorPanel::wrap_rows_for_window`] (O(painted window), NOT O(document)).
-///
-/// The index is rebuilt only on a [`WrapRowIndexKey`] miss (edit / fold / toggle / resize / metric
-/// change), so a scroll / hover / idle repaint is a cache hit and costs O(1) for the scroll-row count.
-struct WrapRowIndex {
-    key: WrapRowIndexKey,
-    /// `cumulative.len() == visible_lines + 1`; `cumulative[i]` = visual rows in visible lines `0..i`.
-    cumulative: Vec<usize>,
-}
-
-impl WrapRowIndex {
-    /// Total visual rows across the whole visible (post-fold) document — the `show_rows` row count.
-    fn total_rows(&self) -> usize {
-        *self.cumulative.last().unwrap_or(&0)
-    }
-
-    /// The visible-line slot (index into the fold-mapped visible window) that owns visual-row index `v`,
-    /// plus the visual-row index at which that visible line's fragments begin. Returns `None` when `v` is
-    /// past the end. O(log visible_lines).
-    fn visible_line_for_row(&self, v: usize) -> Option<(usize, usize)> {
-        if v >= self.total_rows() {
-            return None;
-        }
-        // `cumulative` is sorted nondecreasing; find the last slot whose start is <= v.
-        // partition_point returns the number of leading elements with start <= v, so subtract 1.
-        let slot = self.cumulative.partition_point(|&start| start <= v) - 1;
-        Some((slot, self.cumulative[slot]))
-    }
-}
-
 #[derive(Clone)]
 struct PendingCodeTextUndo {
     before: TextBuffer,
@@ -921,13 +869,10 @@ pub struct CodeEditorPanel {
     /// Instance discriminator for AccessKit author_ids (RISK-004). Empty for the default single panel
     /// so it uses the bare MT-contract ids.
     instance: String,
-    /// MT-003 multi-cursor + selection state. The single owner of editing intent; the render path
-    /// reads it to paint carets/selections and to emit the `code_editor_cursor_{n}` AccessKit nodes,
-    /// and the input handler mutates it (Alt+Click, Ctrl+Alt+Up/Down, Alt+Shift drag, Ctrl+D). Behind
-    /// a `Mutex` for the same `Sync` reason as the buffer.
-    cursor_set: Mutex<CursorSet>,
-    /// The pending Alt+Shift box-selection drag (MT-003 step 5), in line/column units.
-    box_drag: Mutex<BoxSelectionDrag>,
+    /// The cursors and the pending box-selection drag: the toolkit-free state both hosts share (MT-216 S2).
+    /// The render path reads it to paint carets and selections and to emit the `code_editor_cursor_{n}`
+    /// AccessKit nodes. Locked after the buffer, never before it.
+    selections: Mutex<Selections>,
     /// Cached monospace glyph width (px) for column<->x mapping in the caret/selection overlay, measured
     /// once with the SAME live [`Self::mono_font`] the glyphs are painted with so a caret at
     /// column `c` lands exactly on column `c`'s glyph (MT-003 positioning requirement). `None` until
@@ -1455,7 +1400,7 @@ pub struct CodeEditorPanel {
     /// change) — NOT on a scroll / hover / idle repaint. On a cache hit the per-frame scroll-count lookup
     /// is O(1) and the per-frame paint materializes ONLY the logical lines intersecting the painted visual
     /// row window (O(window), not O(document)). `None` until the first wrap frame builds it.
-    wrap_row_index: Mutex<Option<WrapRowIndex>>,
+    wrap_row_index: Mutex<Option<VisualRowIndex>>,
 
     // ── MT-010 Monaco-parity keymap (the SINGLE key dispatch authority) ───────────────────────────
     /// MT-010 the active keymap: the VS Code default binding table merged with any operator overrides
@@ -1933,77 +1878,6 @@ impl GotoLineState {
     }
 }
 
-/// MT-004 find/replace UI + match state. Owned by [`CodeEditorPanel`] behind a `Mutex`; present only
-/// while the find bar is open. Mirrors the React editor's find-panel state (the ported
-/// [`FindQuery`] + the match list + the current-match index + the replace text + whether the replace
-/// row is shown), with the regex compile error surfaced so an invalid pattern shows a message instead
-/// of silently finding nothing (AC-003).
-#[derive(Clone, Debug)]
-struct ReplaceAllPlan {
-    query: FindQuery,
-    replacement: String,
-    matches: Vec<Match>,
-    next_match: usize,
-    cumulative_byte_delta: i64,
-    expected_buffer_version: u64,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct FindState {
-    /// The active query (pattern + case/whole-word/regex toggles).
-    pub query: FindQuery,
-    /// Every match of `query` in the buffer, ascending by byte offset. Refreshed after query changes
-    /// or when a state read, find action or paint observes a newer buffer version.
-    pub matches: Vec<Match>,
-    /// Buffer version from which `matches` was computed. State readers and find actions refresh this
-    /// cache after ordinary editor mutations before using its counts or byte ranges.
-    matches_buffer_version: u64,
-    /// The index into `matches` of the CURRENT match (the one highlighted orange + scrolled to). Always
-    /// `< matches.len()` when `matches` is non-empty; clamped on every recompute.
-    pub current_match: usize,
-    /// The replacement text typed into the replace input (used by Replace / Replace-All).
-    pub replace_text: String,
-    /// True when the bar is in REPLACE mode (Ctrl+H) — the replace input + buttons are shown.
-    pub show_replace: bool,
-    /// The regex compile error string for the current `query`, or empty when the pattern compiles / is
-    /// not a regex (AC-003: an invalid regex shows this, never panics).
-    pub error: String,
-    /// MT-108 (MT-004 residual): how many matches a capped Replace All left un-replaced because the set
-    /// exceeded [`REPLACE_ALL_CAP`]. 0 when the last Replace All finished the set (the common case) or
-    /// none ran. The find bar shows a "N more — click Replace All again" progress hint when > 0. Reset
-    /// when the query changes.
-    pub replace_all_remaining: usize,
-    /// Private continuation state for a capped Replace All. The plan is built from the ORIGINAL match
-    /// set and survives the re-search used to refresh highlights after each batch. This is what makes
-    /// `x -> x` and `x -> xx` advance to the next original match instead of repeatedly consuming the
-    /// first 1000 replacement-generated matches. A buffer-version mismatch invalidates the plan.
-    replace_all_plan: Option<ReplaceAllPlan>,
-    /// The `query.pattern` value the `matches` were last computed for, so the render loop can detect a
-    /// query change (typing in the input) without re-searching every frame.
-    last_searched: String,
-    /// Whether `last_searched` was computed with these toggle values (so flipping case/whole-word/regex
-    /// also triggers a re-search).
-    last_toggles: (bool, bool, bool),
-}
-
-impl FindState {
-    /// The current match (the one highlighted orange + scrolled to), or `None` when there are no
-    /// matches.
-    pub fn current(&self) -> Option<&Match> {
-        self.matches.get(self.current_match)
-    }
-
-    /// A human-readable "N of M" counter for the find bar (`0 of 0` when there are no matches; the
-    /// current index is 1-based for display).
-    pub fn counter_label(&self) -> String {
-        if self.matches.is_empty() {
-            "0 of 0".to_owned()
-        } else {
-            format!("{} of {}", self.current_match + 1, self.matches.len())
-        }
-    }
-}
-
 /// Screen-space geometry of the painted row window for one frame (MT-003 overlay positioning). The
 /// overlay maps a `(line, col)` to a pixel rect using these: `x = left + col * glyph_width`,
 /// `y = top + painted_row_offset * line_height`, where the row offset comes from the FOLD-AWARE
@@ -2216,8 +2090,7 @@ impl CodeEditorPanel {
             find_focus_pending: std::sync::atomic::AtomicBool::new(false),
             find_text_input_focused: std::sync::atomic::AtomicBool::new(false),
             instance,
-            cursor_set: Mutex::new(CursorSet::new()),
-            box_drag: Mutex::new(BoxSelectionDrag::new()),
+            selections: Mutex::new(Selections::new()),
             glyph_width_px: Mutex::new(None),
             row_geometry: Mutex::new(None),
             last_gutter_paint_rows: Mutex::new(Vec::new()),
@@ -2440,12 +2313,13 @@ impl CodeEditorPanel {
 
     // ── MT-003 multi-cursor API (the deterministic surface AC-001..AC-006 + the input handler drive) ──
 
+    fn lock_selections(&self) -> std::sync::MutexGuard<'_, Selections> {
+        self.selections.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// A snapshot of the current cursor set (for tests / later MTs / the overlay). Cheap `Vec` clone.
     pub fn cursors(&self) -> CursorSet {
-        self.cursor_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.lock_selections().cursors.clone()
     }
 
     /// MT-031 (E5 melt-together): the PRIMARY selection as `(start, end, text)` BYTE range + its text,
@@ -2454,30 +2328,12 @@ impl CodeEditorPanel {
     /// so the cross-pane selection-publish + Copy path stays cheap even on a multi-MB buffer. The range is
     /// clamped defensively so a stale range never panics (RISK-4 spirit).
     pub fn selected_primary_text(&self) -> Option<(usize, usize, String)> {
-        let primary = self.cursors().primary();
-        if !primary.is_selection() {
-            return None;
-        }
-        let range = primary.range();
-        let (start, end, text) = self.with_buffer(|b| {
-            let len = b.len_bytes();
-            let end = range.end.min(len);
-            let start = range.start.min(end);
-            (start, end, b.byte_slice_to_string(start..end))
-        });
-        if text.is_empty() {
-            None
-        } else {
-            Some((start, end, text))
-        }
+        self.with_buffer(|buffer| self.lock_selections().primary_text(buffer))
     }
 
     /// Number of cursors currently active (>= 1 always).
     pub fn cursor_count(&self) -> usize {
-        self.cursor_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .len()
+        self.lock_selections().cursors.len()
     }
 
     /// Replace the whole cursor set with one caret at `byte_offset` (a plain, non-Alt click). Clamped
@@ -2485,9 +2341,8 @@ impl CodeEditorPanel {
     pub fn set_single_cursor(&self, byte_offset: usize) {
         let before = self.primary_cursor_offset();
         let buffer = self.document.lock_buffer();
-        self.cursor_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        self.lock_selections()
+            .cursors
             .set_primary(byte_offset, &buffer);
         drop(buffer);
         if self.primary_cursor_offset() != before {
@@ -2501,37 +2356,27 @@ impl CodeEditorPanel {
     /// Add a bare caret at `byte_offset` (Alt+Click / programmatic). De-duped + merged on insert.
     pub fn add_cursor_at(&self, byte_offset: usize) {
         let buffer = self.document.lock_buffer();
-        self.cursor_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        self.lock_selections()
+            .cursors
             .add_cursor(byte_offset, &buffer);
     }
 
     /// Add a caret one line above / below every existing cursor (Ctrl+Alt+Up / Ctrl+Alt+Down).
     pub fn add_cursor_above(&self) {
         let buffer = self.document.lock_buffer();
-        self.cursor_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .add_cursor_above(&buffer);
+        self.lock_selections().cursors.add_cursor_above(&buffer);
     }
 
     /// Add a caret one line below every existing cursor (Ctrl+Alt+Down).
     pub fn add_cursor_below(&self) {
         let buffer = self.document.lock_buffer();
-        self.cursor_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .add_cursor_below(&buffer);
+        self.lock_selections().cursors.add_cursor_below(&buffer);
     }
 
     /// Replace the cursor set with `cursors` (used by box/column selection — one cursor per line).
     pub fn set_cursors(&self, cursors: Vec<Cursor>) {
         let buffer = self.document.lock_buffer();
-        self.cursor_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .set_cursors(cursors, &buffer);
+        self.lock_selections().cursors.set_cursors(cursors, &buffer);
     }
 
     /// Ctrl+D, Monaco semantics:
@@ -2545,58 +2390,7 @@ impl CodeEditorPanel {
     /// Returns `true` only when a cursor was added or the bare-caret word selection happened.
     pub fn select_next_occurrence(&self) -> bool {
         let buffer = self.document.lock_buffer();
-        let mut set = self.cursor_set.lock().unwrap_or_else(|e| e.into_inner());
-        let primary = set.primary();
-
-        // Bare caret: first Ctrl+D just selects the word under the caret (and stops).
-        if !primary.is_selection() {
-            let word = word_at(primary.head, &buffer);
-            if word.start == word.end {
-                return false; // not on a word
-            }
-            set.set_cursors(vec![Cursor::selection(word.start, word.end)], &buffer);
-            return true;
-        }
-
-        // Selection: find the next occurrence of the selected text, skipping ones already selected.
-        let range = primary.range();
-        let text = buffer.to_string();
-        let needle = text.get(range.clone()).unwrap_or("").to_owned();
-        if needle.is_empty() {
-            return false;
-        }
-        // The set of ranges already covered by a cursor, so the wrap never re-selects an existing one.
-        let existing: Vec<std::ops::Range<usize>> =
-            set.cursors().iter().map(|c| c.range()).collect();
-
-        // Walk forward from the primary's end, wrapping once, until we find an occurrence that is NOT
-        // already selected. Bounded by the number of occurrences (each step advances `from`).
-        let mut from = range.end;
-        // The first candidate could be the wrap back to the very first occurrence; cap iterations at the
-        // buffer length so a degenerate input cannot loop (each found advances `from` by >= 1).
-        let mut guard = 0usize;
-        let max_iter = text.len() + 2;
-        while guard < max_iter {
-            guard += 1;
-            match find_next_occurrence(&needle, from, &buffer) {
-                Some(found) => {
-                    if existing.contains(&found) {
-                        // Already selected. If this is the only/next occurrence and it equals the
-                        // primary, every occurrence is covered -> stop (RISK-003 no-op).
-                        if found == range {
-                            return false;
-                        }
-                        // Advance past this already-selected occurrence and keep looking.
-                        from = found.end.max(found.start + 1);
-                        continue;
-                    }
-                    set.add_selection(found.start, found.end, &buffer);
-                    return true;
-                }
-                None => return false,
-            }
-        }
-        false
+        self.lock_selections().select_next_occurrence(&buffer)
     }
 
     /// Insert `text` at every cursor (replacing selections), then re-highlight. Returns the number of
@@ -2619,9 +2413,8 @@ impl CodeEditorPanel {
             };
         let applied = {
             let mut buffer = self.document.lock_buffer();
-            self.cursor_set
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
+            self.lock_selections()
+                .cursors
                 .insert_at_all(text, &mut buffer)
         };
         if applied > 0 {
@@ -2707,18 +2500,8 @@ impl CodeEditorPanel {
             let mut buffer = self.document.lock_buffer();
             *buffer = snapshot;
             let len = buffer.len_bytes();
-            // Collapse to a single primary caret clamped into the restored buffer so a shrink does not
-            // leave a stale out-of-range cursor (set_primary clamps the offset to the new length).
-            let prior = self
-                .cursor_set
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .primary()
-                .min();
-            self.cursor_set
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .set_primary(prior.min(len), &buffer);
+            // A restored shorter document must not keep a cursor past its end.
+            self.lock_selections().collapse_into(&buffer);
             len
         };
         self.refresh();
@@ -2738,10 +2521,7 @@ impl CodeEditorPanel {
     pub fn delete_text(&self) -> usize {
         let applied = {
             let mut buffer = self.document.lock_buffer();
-            self.cursor_set
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .delete_at_all(&mut buffer)
+            self.lock_selections().cursors.delete_at_all(&mut buffer)
         };
         if applied > 0 {
             self.refresh();
@@ -2754,29 +2534,10 @@ impl CodeEditorPanel {
     /// cursor per line, each clamped to that line's length (RISK-002). The Alt+Shift drag handler and
     /// the deterministic column-select test (AC-002) both call this.
     pub fn set_box_selection(&self, line_a: usize, col_a: usize, line_b: usize, col_b: usize) {
+        let corner = |line, column| LineColumn { line, column };
+        let bounds = BoxBounds::between(corner(line_a, col_a), corner(line_b, col_b));
         let buffer = self.document.lock_buffer();
-        let bounds = BoxBounds::between(
-            LineColumn {
-                line: line_a,
-                column: col_a,
-            },
-            LineColumn {
-                line: line_b,
-                column: col_b,
-            },
-        );
-        let mut cursors = Vec::with_capacity(bounds.lines().count());
-        for line in bounds.lines() {
-            let anchor = line_col_to_byte(line, bounds.start_column, &buffer);
-            let head = line_col_to_byte(line, bounds.end_column, &buffer);
-            // A line shorter than the start column yields anchor == head (an empty caret on that line) — still a
-            // valid box-selection row, matching Monaco (empty selection on short lines).
-            cursors.push(Cursor::selection(anchor, head));
-        }
-        self.cursor_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .set_cursors(cursors, &buffer);
+        self.lock_selections().select_box(bounds, &buffer);
     }
 
     // ── MT-004 find/replace API (the deterministic surface AC-001..AC-006 + the find bar UI drive) ──
@@ -2798,27 +2559,10 @@ impl CodeEditorPanel {
     }
 
     fn open_find_with_focus(&self, show_replace: bool, request_focus: bool) {
-        let selected = {
-            let buffer = self.document.lock_buffer();
-            let set = self.cursor_set.lock().unwrap_or_else(|e| e.into_inner());
-            let primary = set.primary();
-            if primary.is_selection() {
-                let text = buffer.to_string();
-                text.get(primary.range()).map(|s| s.to_owned())
-            } else {
-                None
-            }
-        };
-        {
-            let mut guard = self.find_state.lock().unwrap_or_else(|e| e.into_inner());
-            let state = guard.get_or_insert_with(FindState::default);
-            state.show_replace = show_replace;
-            if let Some(sel) = selected {
-                if !sel.is_empty() && !sel.contains('\n') {
-                    state.query.pattern = sel;
-                }
-            }
-        }
+        let selected = self.selected_primary_text().map(|(_, _, text)| text);
+        self.lock_find()
+            .get_or_insert_with(FindState::default)
+            .open(show_replace, selected.as_deref());
         // MT-108 (MT-004 residual): auto-focus the find input on the next frame (VS Code parity), so the
         // operator can type immediately after Ctrl+F and a kittest can drive the real TextEdit.
         self.find_focus_pending
@@ -2850,6 +2594,10 @@ impl CodeEditorPanel {
             .is_some()
     }
 
+    fn lock_find(&self) -> std::sync::MutexGuard<'_, Option<FindState>> {
+        self.find_state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// A snapshot clone of the current find state (for tests + the overlay). `None` when the bar is
     /// closed.
     pub fn find_state(&self) -> Option<FindState> {
@@ -2874,21 +2622,10 @@ impl CodeEditorPanel {
 
     fn step_match(&self, forward: bool) {
         self.refresh_stale_find_matches();
-        let target = {
-            let mut guard = self.find_state.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(state) = guard.as_mut() else { return };
-            if state.matches.is_empty() {
-                return;
-            }
-            let n = state.matches.len();
-            state.current_match = if forward {
-                (state.current_match + 1) % n
-            } else {
-                (state.current_match + n - 1) % n
-            };
-            let show_replace = state.show_replace;
-            state.current().map(|m| (m.line, show_replace))
-        };
+        let target = self.lock_find().as_mut().and_then(|state| {
+            let line = state.step(forward)?.line;
+            Some((line, state.show_replace))
+        });
         if let Some((line, show_replace)) = target {
             // RISK-004: scroll so the match lands just BELOW the pinned find bar, not hidden behind it.
             self.scroll_to_match_line(line, show_replace);
@@ -2921,49 +2658,26 @@ impl CodeEditorPanel {
     /// Set the query pattern (called by the find input each frame when the text changes) and re-search.
     /// A no-op when the bar is closed.
     pub fn set_find_query(&self, pattern: impl Into<String>) {
-        {
-            let mut guard = self.find_state.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(state) = guard.as_mut() else { return };
-            let pattern = pattern.into();
-            if state.query.pattern != pattern {
-                state.query.pattern = pattern;
-                // A new query clears the original-match continuation plan.
-                state.replace_all_remaining = 0;
-                state.replace_all_plan = None;
-            }
+        match self.lock_find().as_mut() {
+            Some(state) => state.set_pattern(pattern.into()),
+            None => return,
         }
         self.refresh_find_matches();
     }
 
     /// Set a toggle (case-sensitive / whole-word / regex) and re-search. A no-op when the bar is closed.
     pub fn set_find_toggles(&self, case_sensitive: bool, whole_word: bool, is_regex: bool) {
-        {
-            let mut guard = self.find_state.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(state) = guard.as_mut() else { return };
-            let toggles_changed = state.query.case_sensitive != case_sensitive
-                || state.query.whole_word != whole_word
-                || state.query.is_regex != is_regex;
-            state.query.case_sensitive = case_sensitive;
-            state.query.whole_word = whole_word;
-            state.query.is_regex = is_regex;
-            if toggles_changed {
-                state.replace_all_remaining = 0;
-                state.replace_all_plan = None;
-            }
+        match self.lock_find().as_mut() {
+            Some(state) => state.set_toggles(case_sensitive, whole_word, is_regex),
+            None => return,
         }
         self.refresh_find_matches();
     }
 
     /// Set the replace text (called by the replace input). A no-op when the bar is closed.
     pub fn set_replace_text(&self, text: impl Into<String>) {
-        let mut guard = self.find_state.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(state) = guard.as_mut() {
-            let text = text.into();
-            if state.replace_text != text {
-                state.replace_text = text;
-                state.replace_all_remaining = 0;
-                state.replace_all_plan = None;
-            }
+        if let Some(state) = self.lock_find().as_mut() {
+            state.set_replacement(text.into());
         }
     }
 
@@ -2991,14 +2705,8 @@ impl CodeEditorPanel {
         if applied {
             self.refresh(); // re-highlight (RISK-002 invalidation, edit changed the buffer)
             self.refresh_find_matches(); // RISK-003: recompute the now-stale match list
-            if let Some(state) = self
-                .find_state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .as_mut()
-            {
-                state.replace_all_remaining = 0;
-                state.replace_all_plan = None;
+            if let Some(state) = self.lock_find().as_mut() {
+                state.forget_replace_all();
             }
             self.record_discrete_text_edit_undo(before, self.buffer(), "Replace");
         }
@@ -3010,112 +2718,43 @@ impl CodeEditorPanel {
     /// text that equals or contains the query cannot make the next click restart at the top.
     pub fn replace_all(&self) -> usize {
         self.refresh_stale_find_matches();
-        let live_version = self.document.revision_acquire();
-        let (batch, replacement, batch_delta, total_matches, next_match) = {
-            let mut guard = self.find_state.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(state) = guard.as_mut() else {
-                return 0;
-            };
-            let plan_is_current = state.replace_all_plan.as_ref().is_some_and(|plan| {
-                plan.query == state.query
-                    && plan.replacement == state.replace_text
-                    && plan.expected_buffer_version == live_version
-            });
-            if !plan_is_current {
-                state.replace_all_plan = if state.matches.is_empty() {
-                    None
-                } else {
-                    Some(ReplaceAllPlan {
-                        query: state.query.clone(),
-                        replacement: state.replace_text.clone(),
-                        matches: state.matches.clone(),
-                        next_match: 0,
-                        cumulative_byte_delta: 0,
-                        expected_buffer_version: live_version,
-                    })
-                };
-            }
-            let Some(plan) = state.replace_all_plan.as_ref() else {
-                state.replace_all_remaining = 0;
-                return 0;
-            };
-            let end = (plan.next_match + REPLACE_ALL_CAP).min(plan.matches.len());
-            let mut shifted = Vec::with_capacity(end - plan.next_match);
-            let mut delta = 0i64;
-            for original in &plan.matches[plan.next_match..end] {
-                let start = original.byte_range.start as i128 + plan.cumulative_byte_delta as i128;
-                let finish = original.byte_range.end as i128 + plan.cumulative_byte_delta as i128;
-                if start < 0 || finish < start || finish > usize::MAX as i128 {
-                    state.replace_all_plan = None;
-                    state.replace_all_remaining = 0;
-                    return 0;
-                }
-                let mut adjusted = original.clone();
-                adjusted.byte_range = start as usize..finish as usize;
-                shifted.push(adjusted);
-                delta += state.replace_text.len() as i64
-                    - (original.byte_range.end - original.byte_range.start) as i64;
-            }
-            (
-                shifted,
-                plan.replacement.clone(),
-                delta,
-                plan.matches.len(),
-                end,
-            )
+        let revision = self.document.revision_acquire();
+        let batch = self
+            .lock_find()
+            .as_mut()
+            .and_then(|state| state.next_replace_batch(revision));
+        let Some(batch) = batch else {
+            return 0;
         };
-
         let before = self.buffer();
         let applied = {
             let mut buffer = self.document.lock_buffer();
-            FindEngine::replace_all(&mut buffer, &batch, &replacement)
+            FindEngine::replace_all(&mut buffer, &batch.matches, &batch.replacement)
         };
-        if applied == batch.len() && applied > 0 {
+        if applied == batch.matches.len() && applied > 0 {
             self.refresh();
             self.refresh_find_matches();
             self.record_discrete_text_edit_undo(before, self.buffer(), "Replace All");
         }
-        {
-            let mut guard = self.find_state.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(state) = guard.as_mut() {
-                if applied != batch.len() {
-                    // A stale/invalid range is a deterministic invalidation, never an infinite retry.
-                    state.replace_all_plan = None;
-                    state.replace_all_remaining = 0;
-                } else if next_match >= total_matches {
-                    state.replace_all_plan = None;
-                    state.replace_all_remaining = 0;
-                } else if let Some(plan) = state.replace_all_plan.as_mut() {
-                    plan.next_match = next_match;
-                    plan.cumulative_byte_delta += batch_delta;
-                    plan.expected_buffer_version = self.document.revision_acquire();
-                    state.replace_all_remaining = total_matches - next_match;
-                }
-            }
+        let revision = self.document.revision_acquire();
+        if let Some(state) = self.lock_find().as_mut() {
+            state.finish_replace_batch(&batch, applied, revision);
         }
         applied
     }
 
     fn refresh_stale_find_matches(&self) {
-        let live_version = self.document.revision_acquire();
-        let matches_are_stale = self
-            .find_state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        let revision = self.document.revision_acquire();
+        let stale = self
+            .lock_find()
             .as_ref()
-            .is_some_and(|state| state.matches_buffer_version != live_version);
-        if matches_are_stale {
-            // An ordinary edit invalidates every cached byte range. Refresh outside the find-state
-            // lock (refresh_find_matches takes buffer -> find_state) before constructing a fresh plan.
+            .is_some_and(|state| state.is_stale(revision));
+        if stale {
+            // An ordinary edit invalidates every byte range. Search outside the find lock, because
+            // `refresh_find_matches` takes the buffer first.
             self.refresh_find_matches();
-            if let Some(state) = self
-                .find_state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .as_mut()
-            {
-                state.replace_all_plan = None;
-                state.replace_all_remaining = 0;
+            if let Some(state) = self.lock_find().as_mut() {
+                state.forget_replace_all();
             }
         }
     }
@@ -3126,22 +2765,9 @@ impl CodeEditorPanel {
     /// stale-buffer check. A no-op when the bar is closed.
     fn refresh_find_matches(&self) {
         let buffer = self.document.lock_buffer();
-        let buffer_version = self.document.revision_acquire();
-        let mut guard = self.find_state.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(state) = guard.as_mut() else { return };
-        state.matches = FindEngine::search(&state.query, &buffer);
-        state.matches_buffer_version = buffer_version;
-        state.error = FindEngine::compile_error(&state.query).unwrap_or_default();
-        state.last_searched = state.query.pattern.clone();
-        state.last_toggles = (
-            state.query.case_sensitive,
-            state.query.whole_word,
-            state.query.is_regex,
-        );
-        if state.matches.is_empty() {
-            state.current_match = 0;
-        } else if state.current_match >= state.matches.len() {
-            state.current_match = state.matches.len() - 1;
+        let revision = self.document.revision_acquire();
+        if let Some(state) = self.lock_find().as_mut() {
+            state.search(&buffer, revision);
         }
     }
 
@@ -3700,12 +3326,7 @@ impl CodeEditorPanel {
     /// The buffer line the primary cursor's head sits on (for the fold/unfold keymap).
     fn primary_cursor_line(&self) -> usize {
         let buffer = self.document.lock_buffer();
-        let head = self
-            .cursor_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .primary()
-            .head;
+        let head = self.lock_selections().cursors.primary().head;
         byte_to_line_col(head, &buffer).0
     }
 
@@ -4060,11 +3681,7 @@ impl CodeEditorPanel {
     /// byte-offset cursor to diagnostic-traversal space.
     fn primary_caret_position(&self) -> BufferPosition {
         let buffer = self.document.lock_buffer();
-        let primary = self
-            .cursor_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .primary();
+        let primary = self.lock_selections().cursors.primary();
         BufferPosition::from_cursor(primary, &buffer)
     }
 
@@ -4710,11 +4327,7 @@ impl CodeEditorPanel {
 
     /// The primary cursor's head byte offset (the live-loop hover-dwell / completion-prefix anchor).
     fn primary_cursor_offset(&self) -> usize {
-        self.cursor_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .primary()
-            .head
+        self.lock_selections().cursors.primary().head
     }
 
     /// Current primary caret byte offset for navigation diagnostics and host-level proof.
@@ -5319,12 +4932,7 @@ impl CodeEditorPanel {
             .unwrap_or_else(|e| e.into_inner()))?;
         let (line, col) = {
             let buffer = self.document.lock_buffer();
-            let head = self
-                .cursor_set
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .primary()
-                .head;
+            let head = self.lock_selections().cursors.primary().head;
             byte_to_line_col(head, &buffer)
         };
         let pos = self.screen_pos_for_line_col(line, col, glyph_width)?;
@@ -5952,11 +5560,7 @@ impl CodeEditorPanel {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             let mut buffer = self.document.snapshot();
-            let mut cursors = self
-                .cursor_set
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone();
+            let mut cursors = self.lock_selections().cursors.clone();
             match controller.apply_selected(&mut buffer, &mut cursors, &self_uri, live_version) {
                 Ok(applied) => Some((applied, buffer.to_string())),
                 Err(code_actions::CodeActionError::StaleBuffer) => {
@@ -7106,8 +6710,8 @@ impl CodeEditorPanel {
         let before = self.with_buffer(|b| b.to_string());
         let changed = {
             let mut buffer = self.document.lock_buffer();
-            let mut set = self.cursor_set.lock().unwrap_or_else(|e| e.into_inner());
-            transform(&mut buffer, &mut set, &ctx)
+            let mut selections = self.lock_selections();
+            transform(&mut buffer, &mut selections.cursors, &ctx)
         };
         if !changed {
             return false;
@@ -8384,13 +7988,12 @@ impl CodeEditorPanel {
                         if wrap_enabled {
                             // MT-054 PERF CAP: materialize ONLY the painted visual-row window's logical
                             // lines (O(window)), translated from the cached index — not the whole doc.
-                            let (window_rows, window_start, lines_touched) = self
-                                .wrap_rows_for_window(row_range.clone(), &wrap_cfg, glyph_width);
-                            frame_lines_wrapped = lines_touched;
+                            let window = self.wrap_rows_for_window(row_range.clone());
+                            frame_lines_wrapped = window.lines_laid_out;
                             self.render_wrapped_rows(
                                 ui,
-                                &window_rows,
-                                window_start,
+                                &window.rows,
+                                window.first_row,
                                 &syntax,
                                 total_lines,
                                 text_id,
@@ -10716,151 +10319,48 @@ impl CodeEditorPanel {
 
     // ── MT-054 word-wrap rendering ────────────────────────────────────────────────────────────────
 
-    /// MT-054 PERF CAP (adversarial-review hardening): ensure the cached [`WrapRowIndex`] is current for
-    /// the live `(buffer_version, fold_version, wrap config, glyph_width, visible_lines)` key, rebuilding
-    /// it ONLY on a key miss. The index is a prefix-sum of per-visible-line visual-row COUNTS — it is the
-    /// single source of truth for the `show_rows` total-row count and for mapping a visual-row index back
-    /// to its visible line, WITHOUT materializing the whole post-fold document's VisualRow list. Returns
-    /// the total visual-row count.
-    ///
-    /// On a cache HIT (the common scroll / hover / idle repaint) this is O(1). On a MISS (edit / fold /
-    /// wrap toggle / column / viewport-width / glyph-width change) it walks the visible lines once to
-    /// count each line's fragments via [`count_visual_rows_for_line`] (O(document), but only when an input
-    /// actually changed — never per frame). This is what stops the per-frame O(document) re-wrap the
-    /// review caught: the per-FRAME paint path materializes only the painted window's lines.
+    /// The number of wrapped rows, from an index that is rebuilt only when one of its inputs changed. Scroll,
+    /// hover and idle frames never walk the document.
     fn ensure_wrap_row_index(
         &self,
         visible_lines: usize,
         cfg: &WrapConfig,
         glyph_width: f32,
     ) -> usize {
-        let key = WrapRowIndexKey {
-            buffer_version: self.document.revision(),
-            fold_version: self.fold_version.load(Ordering::Relaxed),
+        let inputs = RowInputs {
+            buffer_revision: self.document.revision(),
+            fold_revision: self.fold_version.load(Ordering::Relaxed),
             visible_lines,
-            wrap_enabled: cfg.enabled,
-            wrap_column: cfg.wrap_column,
-            viewport_width_bits: cfg.viewport_width_px.to_bits(),
-            glyph_width_bits: glyph_width.to_bits(),
+            wrap: *cfg,
+            glyph_width,
         };
-        let mut guard = self
+        let mut index = self
             .wrap_row_index
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if let Some(idx) = guard.as_ref() {
-            if idx.key == key {
-                return idx.total_rows();
-            }
+        if let Some(current) = index.as_ref().filter(|index| index.is_current(&inputs)) {
+            return current.total_rows();
         }
-        // MISS: rebuild the prefix-sum of per-visible-line visual-row counts. `cumulative[i]` is the
-        // visual-row count of visible lines 0..i, so `cumulative[visible_lines]` is the total.
-        let mut cumulative: Vec<usize> = Vec::with_capacity(visible_lines + 1);
-        cumulative.push(0);
-        {
-            let buffer = self.document.lock_buffer();
-            let mut set = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
-            let mut running = 0usize;
-            for visible_idx in 0..visible_lines {
-                let buffer_line = set.visible_line_to_buffer_line(visible_idx);
-                // A folded-region START line is exactly one collapsed summary row (never wrapped).
-                let folded = matches!(set.region_starting_at(buffer_line), Some(r) if r.folded);
-                let n = if folded {
-                    1
-                } else {
-                    count_visual_rows_for_line(&buffer, buffer_line, cfg, glyph_width)
-                };
-                running += n;
-                cumulative.push(running);
-            }
-        }
-        let total = *cumulative.last().unwrap_or(&0);
-        *guard = Some(WrapRowIndex { key, cumulative });
-        total
+        let buffer = self.document.lock_buffer();
+        let mut folds = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
+        index
+            .insert(VisualRowIndex::build(inputs, &buffer, &mut folds))
+            .total_rows()
     }
 
-    /// MT-054 PERF CAP: materialize the [`VisualRow`]s for ONLY the painted visual-row window
-    /// `row_range` (in visual-row space), using the cached [`WrapRowIndex`] to translate the window into
-    /// the slice of visible lines that intersect it. Per-frame cost is O(painted window), NOT O(document):
-    /// only the logical lines that actually appear on screen are byte-materialized + wrapped this frame.
-    ///
-    /// Returns `(rows, window_start_visual, logical_lines_touched)` where `rows` are the visual rows whose
-    /// indices fall in `row_range`, `window_start_visual` is the visual-row index of `rows[0]` (so paint y
-    /// = `(idx - window_start_visual)`), and `logical_lines_touched` is the count fed to the perf
-    /// diagnostic so a test can assert the paint stayed bounded.
-    fn wrap_rows_for_window(
-        &self,
-        row_range: std::ops::Range<usize>,
-        cfg: &WrapConfig,
-        glyph_width: f32,
-    ) -> (Vec<VisualRow>, usize, usize) {
-        let guard = self
+    /// The painted rows of a wrapped document. Lays out only the lines on screen, from the index that
+    /// [`ensure_wrap_row_index`](Self::ensure_wrap_row_index) built for the same inputs this frame.
+    fn wrap_rows_for_window(&self, row_range: std::ops::Range<usize>) -> RowWindow {
+        let index = self
             .wrap_row_index
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let Some(index) = guard.as_ref() else {
-            return (Vec::new(), row_range.start, 0);
+        let Some(index) = index.as_ref() else {
+            return RowWindow::default();
         };
-        let total = index.total_rows();
-        let want_start = row_range.start.min(total);
-        let want_end = row_range.end.min(total);
-        if want_start >= want_end {
-            return (Vec::new(), want_start, 0);
-        }
-        // Which visible-line slot owns the first painted visual row, and the visual-row index that slot
-        // begins at (so the first painted row may be a continuation fragment of a partly-scrolled line).
-        let Some((first_slot, first_slot_start)) = index.visible_line_for_row(want_start) else {
-            return (Vec::new(), want_start, 0);
-        };
-
         let buffer = self.document.lock_buffer();
-        let mut set = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
-
-        // Walk visible-line slots from `first_slot`, materializing each line's fragments, until we have
-        // covered `want_end`. We materialize the whole of `first_slot`'s line (cheap — one line) and trim
-        // to the window afterwards, because the window may start mid-line.
-        let mut all_rows: Vec<VisualRow> = Vec::new();
-        let mut visual_cursor = first_slot_start; // visual-row index of the next row we push
-        let mut slot = first_slot;
-        let mut logical_lines_touched = 0usize;
-        while visual_cursor < want_end && slot < index.cumulative.len() - 1 {
-            let buffer_line = set.visible_line_to_buffer_line(slot);
-            let folded = matches!(set.region_starting_at(buffer_line), Some(r) if r.folded);
-            logical_lines_touched += 1;
-            if folded {
-                let start = buffer.line_to_byte(buffer_line).unwrap_or(0);
-                let end = buffer
-                    .line_to_byte(buffer_line + 1)
-                    .unwrap_or_else(|| buffer.len_bytes());
-                all_rows.push(VisualRow {
-                    logical_line: buffer_line,
-                    byte_start: start,
-                    byte_end: end,
-                    wrap_index: 0,
-                });
-                visual_cursor += 1;
-            } else {
-                let line_rows =
-                    layout_visual_rows(&buffer, buffer_line..buffer_line + 1, cfg, glyph_width);
-                visual_cursor += line_rows.len();
-                all_rows.extend(line_rows);
-            }
-            slot += 1;
-        }
-        drop(set);
-        drop(buffer);
-
-        // `all_rows` covers visual indices `[first_slot_start, visual_cursor)`. Trim to `[want_start,
-        // want_end)` so the returned rows align exactly with the painted window (the first fragment of a
-        // partly-scrolled line is dropped when the window starts mid-line).
-        let trim_front = want_start - first_slot_start;
-        let trim_back_extra = visual_cursor.saturating_sub(want_end);
-        let keep_end = all_rows.len().saturating_sub(trim_back_extra);
-        let trimmed: Vec<VisualRow> = all_rows
-            .into_iter()
-            .skip(trim_front)
-            .take(keep_end.saturating_sub(trim_front))
-            .collect();
-        (trimmed, want_start, logical_lines_touched)
+        let mut folds = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
+        index.window(row_range, &buffer, &mut folds)
     }
 
     /// MT-054: paint the ALREADY-WINDOWED visual rows under word wrap. `window_rows` are exactly the
@@ -11170,7 +10670,8 @@ impl CodeEditorPanel {
         // The active indent level = the indent level of the cursor's current logical line (the block the
         // cursor is in). The guide AT that level is drawn in the active color (VS Code semantics).
         let cursor_line = {
-            let set = self.cursor_set.lock().unwrap_or_else(|e| e.into_inner());
+            let selections = self.lock_selections();
+            let set = &selections.cursors;
             byte_to_line_col(set.primary().head, &buffer).0
         };
         let active_level = indent_level_of(&buffer, cursor_line, tab_width);
@@ -11291,7 +10792,8 @@ impl CodeEditorPanel {
         //    when OFF it returns None and no box is painted (the same gate `matching_bracket_at` exposes to
         //    tests, so render + test never drift).
         let cursor_byte = {
-            let set = self.cursor_set.lock().unwrap_or_else(|e| e.into_inner());
+            let selections = self.lock_selections();
+            let set = &selections.cursors;
             set.primary().head
         };
         if let Some((open_byte, close_byte)) = self.matching_bracket_pair(&buffer, cursor_byte) {
@@ -12550,11 +12052,7 @@ impl CodeEditorPanel {
         let caret_color = syntax.punctuation;
         let selection_color = egui::Color32::from_rgba_unmultiplied(100, 149, 237, 80);
 
-        let cursors = self
-            .cursor_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let cursors = self.lock_selections().cursors.clone();
         let buffer = self.document.lock_buffer();
 
         let x_for = |col: usize| geometry.left + col as f32 * glyph_width;
@@ -12703,11 +12201,7 @@ impl CodeEditorPanel {
     /// named `Role::TextCursor`, which does not exist in accesskit 0.21 — `Role::Caret` is the
     /// field-correct equivalent; the body documents the deviation in full.)
     fn emit_cursor_nodes(&self, ui: &egui::Ui) {
-        let cursors = self
-            .cursor_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let cursors = self.lock_selections().cursors.clone();
         let buffer = self.document.lock_buffer();
         let count = cursors.len().min(MAX_ACCESSKIT_CURSORS);
         for (n, cursor) in cursors.cursors().iter().take(count).enumerate() {
@@ -13640,13 +13134,7 @@ impl CodeEditorPanel {
                 ContextOutcome::Consumed
             } else if find_open {
                 ContextOutcome::Dispatch(CodeEditorAction::CloseFind)
-            } else if self
-                .cursor_set
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .len()
-                > 1
-            {
+            } else if self.lock_selections().cursors.len() > 1 {
                 ContextOutcome::Dispatch(CodeEditorAction::CancelMultiCursor)
             } else {
                 ContextOutcome::FallThrough // nothing open + single caret -> no-op
@@ -13872,12 +13360,7 @@ impl CodeEditorPanel {
     /// [`CursorSet::move_all`] for the collapse case and a per-cursor head move for the extend case.
     fn move_cursors(&self, direction: MoveDir, extend: bool) {
         let buffer = self.document.lock_buffer();
-        let mut set = self.cursor_set.lock().unwrap_or_else(|e| e.into_inner());
-        if extend {
-            set.extend_all(direction, &buffer);
-        } else {
-            set.move_all(direction, &buffer);
-        }
+        self.lock_selections().move_all(direction, extend, &buffer);
     }
 
     /// Move the primary caret to the document start (`to_start`) or end (single caret there — VS Code
@@ -13893,8 +13376,8 @@ impl CodeEditorPanel {
 
     /// Select the whole document (one selection spanning the buffer — Ctrl+A).
     fn select_all(&self) {
-        let len = self.with_buffer(|b| b.len_bytes());
-        self.set_cursors(vec![Cursor::selection(0, len)]);
+        let buffer = self.document.lock_buffer();
+        self.lock_selections().select_all(&buffer);
     }
 
     /// Forward-delete (Delete key / DeleteRight): delete the selection at each cursor, else the char
@@ -13905,9 +13388,8 @@ impl CodeEditorPanel {
     fn delete_forward(&self) -> usize {
         let applied = {
             let mut buffer = self.document.lock_buffer();
-            self.cursor_set
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
+            self.lock_selections()
+                .cursors
                 .delete_forward_at_all(&mut buffer)
         };
         if applied > 0 {
@@ -13919,23 +13401,20 @@ impl CodeEditorPanel {
     /// Delete the word to the left (`to_left`) or right of each cursor (Ctrl+Backspace / Ctrl+Delete):
     /// extend each bare caret over the adjacent word, then delete.
     fn delete_word(&self, to_left: bool) -> usize {
-        {
-            let buffer = self.document.lock_buffer();
-            let mut set = self.cursor_set.lock().unwrap_or_else(|e| e.into_inner());
-            set.select_word_for_bare_carets(to_left, &buffer);
+        let applied = {
+            let mut buffer = self.document.lock_buffer();
+            self.lock_selections().delete_word(to_left, &mut buffer)
+        };
+        if applied > 0 {
+            self.refresh();
         }
-        self.delete_text()
+        applied
     }
 
     /// Collapse the cursor set to a single caret at the primary head (Escape with a multi-cursor —
     /// existing MT-003 intent, now named).
     fn cancel_multi_cursor(&self) {
-        let head = self
-            .cursor_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .primary()
-            .head;
+        let head = self.lock_selections().cursors.primary().head;
         self.set_single_cursor(head);
     }
 
@@ -14868,10 +14347,7 @@ impl CodeEditorPanel {
                         let drag = drag_modifiers(*modifiers);
                         if drag.selects_box() {
                             let hit = self.pointer_to_line_column(*pos, glyph_width, total_lines);
-                            self.box_drag
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner())
-                                .press(drag, hit);
+                            self.lock_selections().box_drag.press(drag, hit);
                         } else if modifiers.alt {
                             if let Some(byte) = self.pointer_to_byte(*pos, glyph_width, total_lines)
                             {
@@ -14879,10 +14355,7 @@ impl CodeEditorPanel {
                             }
                         } else {
                             // Plain click: single caret + clear any box drag.
-                            self.box_drag
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner())
-                                .press(drag, None);
+                            self.lock_selections().box_drag.press(drag, None);
                             if let Some(byte) = self.pointer_to_byte(*pos, glyph_width, total_lines)
                             {
                                 self.set_single_cursor(byte);
@@ -14898,9 +14371,8 @@ impl CodeEditorPanel {
                     modifiers,
                 } => {
                     let start = self
+                        .lock_selections()
                         .box_drag
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
                         .release(drag_modifiers(*modifiers));
                     if let Some(start) = start {
                         if let Some(end) =
