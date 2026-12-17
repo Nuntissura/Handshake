@@ -32,11 +32,11 @@
     "pin_policy": "Original in-flight WP012896f4e15/v02.206 and all adopted amendments/source-WP pins/acceptance/history remain. New source/adoption work follows explicitly adopted current module lifecycle; no old verdict rewritten."
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "FAIL_V1",
     "blocked_on": null,
     "claimed_by": null,
     "completed_by": null,
-    "validator_verdict": null
+    "validator_verdict": "FAIL_V1"
   },
   "preservation": "All original WP012/CKC/WP1 obligations, native/manual/Argus/privacy/FlightRecorder/diagnostics, source pins, historical failures/spent budgets and independent acceptance remain. No new branch/worktree/backup, foreign process disruption or actual denied-action bypass.",
   "mt_id": "MT-192",
@@ -250,5 +250,37 @@
       "insert inline item, Enter, undo, undo (K1)"
     ],
     "ready": "recorded blocker is gone (adapter and pin are in the code at this head); host validation joins the native round of 2026-12-17"
+  },
+  "validation_v1_20261217": {
+    "schema_id": "hsk.mt_validation_verdict@1",
+    "decision": "failed",
+    "verdict": "FAIL_V1",
+    "validated_by": "WP_VALIDATOR val-native (independent)",
+    "validated_at_utc": "2026-12-17T09:10:24Z",
+    "candidate_commit": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/val/native-r20261217/verdict-MT-192.json",
+    "report_sha256": "eed1e369338004d1a51b289fd081d323d76d9f4dfdc195ca25c2a8c72020af18",
+    "host_lead_check": "report hash and 30 cited hashes recomputed: all equal",
+    "blocking": [
+      {
+        "id": "B1",
+        "class": "DIVERGENT-HOST-COPY",
+        "where": [
+          "src/frontend/handshake_rich_document_model"
+        ],
+        "cause": "an old, different copy of the module is still in the tree; nothing builds or reads it",
+        "fix": "remove it after the Operator approves MT-190.json#/operator_deletion_request_20261217",
+        "owner": "team N"
+      },
+      {
+        "id": "B2",
+        "class": "RICH-RENDERER-TESTS-RED",
+        "observed": "paragraph_layout, hs_embed_actions and reference_scroll lib tests fail at this head; they are part of MT-012's proof, which this contract requires",
+        "fix": "paragraph extents follow pixels_per_point; an open composition without text counts as active (ime_handler.rs)",
+        "owner": "team A"
+      }
+    ],
+    "still_open": "suites that need a login (canvas undo, save conflict); MT-192 also the split-undo check K1",
+    "ruling": "the contract line 'no divergent host copy' stands as written; 'not built' is not accepted as enough"
   }
 }

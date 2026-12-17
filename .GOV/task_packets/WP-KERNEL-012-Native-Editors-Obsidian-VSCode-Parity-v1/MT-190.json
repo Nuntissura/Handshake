@@ -466,5 +466,63 @@
     ],
     "compiled_code": "one owner, the pinned asset at cd2acf84",
     "fix_budget": "CX-EXEC-015 lifetime limit is not enforced on this pinned WP (packet.json#/paperwork_reconciliation_20260928/authority_resolution/unsupported_lifetime_gate); CX-EXEC-003/003A stay in force: each repair below names a newly located cause"
+  },
+  "operator_deletion_request_20261217": {
+    "schema_id": "hsk.deletion_request@1",
+    "state": "AWAITING_OPERATOR_APPROVAL",
+    "recorded_by": "host lead",
+    "head_checked": "32050bd5eeb548cb20f7221985268012c696162c",
+    "action": "git rm of these tracked folders in one commit on feat/WP-KERNEL-012",
+    "targets": [
+      {
+        "path": "src/frontend/handshake_code_structure",
+        "tracked_files": 6
+      },
+      {
+        "path": "src/frontend/handshake_diff_merge",
+        "tracked_files": 4
+      },
+      {
+        "path": "src/frontend/handshake_find_replace",
+        "tracked_files": 4
+      },
+      {
+        "path": "src/frontend/handshake_gutter",
+        "tracked_files": 4
+      },
+      {
+        "path": "src/frontend/handshake_lsp_wire",
+        "tracked_files": 4
+      },
+      {
+        "path": "src/frontend/handshake_rename",
+        "tracked_files": 4
+      },
+      {
+        "path": "src/frontend/handshake_rich_document_model",
+        "tracked_files": 11
+      },
+      {
+        "path": "src/frontend/handshake_rich_formatting",
+        "tracked_files": 5
+      },
+      {
+        "path": "src/frontend/handshake_text_mechanics",
+        "tracked_files": 13
+      },
+      {
+        "path": "src/frontend/handshake_wikilink_semantics",
+        "tracked_files": 4
+      }
+    ],
+    "total_files": 59,
+    "why": "old module copies; the native host builds all ten from pinned revisions of the module repository (handshake_native/Cargo.toml:122-131)",
+    "checked": "no Cargo.toml path dependency and no other file refers to them, except the two test gates that read text_mechanics and are repointed first",
+    "recovery": "the files stay in Git history",
+    "required_for": [
+      "MT-190",
+      "MT-192",
+      "MT-194"
+    ]
   }
 }
