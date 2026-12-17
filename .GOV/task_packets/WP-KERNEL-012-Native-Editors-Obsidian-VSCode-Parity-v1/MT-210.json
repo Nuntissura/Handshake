@@ -418,5 +418,36 @@
         "GLOBAL-ASSETS-007 and -017 require the Handshake Portal Asset Library and forbid publishing to that GitHub repository"
       ]
     }
+  },
+  "r210_remediation_r03_20261217": {
+    "schema_id": "hsk.remediation_record@1",
+    "recorded_by": "host lead",
+    "answers": "validation_v1_20261217 B1",
+    "candidate": "1a40991fabcfea8113834e747bc00f232bf8055e",
+    "module_tree": "5766979fe071976f828980c4bd6d77e73b769f4f",
+    "base": "ef0922e872f055bc38b331001b1993d6c22603c9",
+    "package_version": "0.1.1",
+    "published": false,
+    "asset_contract_sha256": "0735f93a194c03601c514292b89e768f3c598164ab5352c5ca3af7564b785ef3",
+    "asset_contract_note": "replaces digest 8b2564ae... once this revision is published",
+    "reports": [
+      {
+        "path": "Handshake_Artifacts/WP-KERNEL-012/MT-210/r01/report.json",
+        "sha256": "970f5a9e7786ad5a5a45fffd10383bb97662971cc8896ceba42eab88bd291381"
+      },
+      {
+        "path": "Handshake_Artifacts/WP-KERNEL-012/MT-210/r01/report-r02.json",
+        "sha256": "7930a17a3d2987be43f629bfc30539842dbed794df373e0ec674584322587232"
+      },
+      {
+        "path": "Handshake_Artifacts/WP-KERNEL-012/MT-210/r01/report-r03.json",
+        "sha256": "f617a64ccbb07e501312a9a10ba425160762fc50b01927d7ab60dd7b9e129124"
+      }
+    ],
+    "coder_results": "32 of 32 module tests, clippy clean, validator probes 9 of 9 and 2 of 2; real schema 5335 identities and nine overlays unchanged",
+    "host_lead_check": "report and log hashes recomputed: all equal; whole diff read",
+    "known_limits": "documented in README 'Unsupported forms': in overlay mode a declaration on the same line after a misread '#', and two division forms, can be misread without an error; none occurs in the host schema",
+    "scope_note": "Cargo.toml and Cargo.lock version lines and asset-contract.yaml were authorized by the host lead for this repair",
+    "next": "independent source review of this candidate, then the Operator's publication destination, then publication and remote reread"
   }
 }
