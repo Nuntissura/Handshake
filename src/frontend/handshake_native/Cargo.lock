@@ -1816,6 +1816,7 @@ dependencies = [
  "handshake-workspace-activation",
  "handshake_app_state_layout",
  "handshake_asset_resolver",
+ "handshake_code_editor_selection",
  "handshake_code_structure",
  "handshake_context_menu_egui",
  "handshake_dexterity",
@@ -1921,6 +1922,10 @@ dependencies = [
  "serde_json_canonicalizer",
  "sha2 0.10.9",
 ]
+
+[[package]]
+name = "handshake_code_editor_selection"
+version = "0.1.0"
 
 [[package]]
 name = "handshake_code_structure"

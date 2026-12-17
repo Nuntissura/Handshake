@@ -66,6 +66,7 @@ use std::time::{Duration, Instant};
 
 use document_state::DocumentState;
 use egui::accesskit;
+use handshake_code_editor_selection::{BoxBounds, BoxSelectionDrag, DragModifiers, LineColumn};
 use tree_sitter::Tree;
 
 use crate::accessibility::editor_action_registry::{
@@ -112,6 +113,14 @@ pub struct CodeEditorHostCommand {
 }
 
 static CODE_PANEL_INCARNATION_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+fn drag_modifiers(modifiers: egui::Modifiers) -> DragModifiers {
+    DragModifiers {
+        alt: modifiers.alt,
+        shift: modifiers.shift,
+    }
+}
+
 // MT-051 line-edit buffer transforms: the dispatch arms for ToggleComment / DuplicateLine / MoveLine /
 // DeleteLine / Indent / Dedent / InsertTab call into this module (pure TextBuffer + CursorSet transforms).
 use super::breakpoints::{BreakpointAction, BreakpointEvent, BreakpointSet};
@@ -917,9 +926,8 @@ pub struct CodeEditorPanel {
     /// and the input handler mutates it (Alt+Click, Ctrl+Alt+Up/Down, Alt+Shift drag, Ctrl+D). Behind
     /// a `Mutex` for the same `Sync` reason as the buffer.
     cursor_set: Mutex<CursorSet>,
-    /// The `(line, col)` where an Alt+Shift box-selection drag began, or `None` when no box drag is in
-    /// progress (MT-003 step 5). Stored in line/column units so the column range is computed directly.
-    box_drag_start: Mutex<Option<(usize, usize)>>,
+    /// The pending Alt+Shift box-selection drag (MT-003 step 5), in line/column units.
+    box_drag: Mutex<BoxSelectionDrag>,
     /// Cached monospace glyph width (px) for column<->x mapping in the caret/selection overlay, measured
     /// once with the SAME live [`Self::mono_font`] the glyphs are painted with so a caret at
     /// column `c` lands exactly on column `c`'s glyph (MT-003 positioning requirement). `None` until
@@ -2209,7 +2217,7 @@ impl CodeEditorPanel {
             find_text_input_focused: std::sync::atomic::AtomicBool::new(false),
             instance,
             cursor_set: Mutex::new(CursorSet::new()),
-            box_drag_start: Mutex::new(None),
+            box_drag: Mutex::new(BoxSelectionDrag::new()),
             glyph_width_px: Mutex::new(None),
             row_geometry: Mutex::new(None),
             last_gutter_paint_rows: Mutex::new(Vec::new()),
@@ -2747,13 +2755,21 @@ impl CodeEditorPanel {
     /// the deterministic column-select test (AC-002) both call this.
     pub fn set_box_selection(&self, line_a: usize, col_a: usize, line_b: usize, col_b: usize) {
         let buffer = self.document.lock_buffer();
-        let (l0, l1) = (line_a.min(line_b), line_a.max(line_b));
-        let (c0, c1) = (col_a.min(col_b), col_a.max(col_b));
-        let mut cursors = Vec::with_capacity(l1 - l0 + 1);
-        for line in l0..=l1 {
-            let anchor = line_col_to_byte(line, c0, &buffer);
-            let head = line_col_to_byte(line, c1, &buffer);
-            // A line shorter than c0 yields anchor == head (an empty caret on that line) — still a
+        let bounds = BoxBounds::between(
+            LineColumn {
+                line: line_a,
+                column: col_a,
+            },
+            LineColumn {
+                line: line_b,
+                column: col_b,
+            },
+        );
+        let mut cursors = Vec::with_capacity(bounds.lines().count());
+        for line in bounds.lines() {
+            let anchor = line_col_to_byte(line, bounds.start_column, &buffer);
+            let head = line_col_to_byte(line, bounds.end_column, &buffer);
+            // A line shorter than the start column yields anchor == head (an empty caret on that line) — still a
             // valid box-selection row, matching Monaco (empty selection on short lines).
             cursors.push(Cursor::selection(anchor, head));
         }
@@ -12770,6 +12786,17 @@ impl CodeEditorPanel {
             .unwrap_or_else(|e| e.into_inner())
     }
 
+    fn pointer_to_line_column(
+        &self,
+        pos: egui::Pos2,
+        glyph_width: f32,
+        total_lines: usize,
+    ) -> Option<LineColumn> {
+        let byte = self.pointer_to_byte(pos, glyph_width, total_lines)?;
+        let (line, column) = self.with_buffer(|b| byte_to_line_col(byte, b));
+        Some(LineColumn { line, column })
+    }
+
     /// Map a screen position to a buffer byte offset using the captured row geometry (MT-003 pointer
     /// hit-testing). Returns `None` if no geometry is captured yet (no frame painted). Clamps the
     /// column to the clicked line's length (RISK-002) so a click past the line end lands at the line
@@ -14838,16 +14865,13 @@ impl CodeEditorPanel {
                     // Only react when the press is inside the editor row region (avoid hijacking shell
                     // clicks).
                     if region_rect.map(|r| r.contains(*pos)).unwrap_or(false) {
-                        if modifiers.alt && modifiers.shift {
-                            // Begin a box/column selection drag: remember the (line, col) start.
-                            if let Some(byte) = self.pointer_to_byte(*pos, glyph_width, total_lines)
-                            {
-                                let (line, col) = self.with_buffer(|b| byte_to_line_col(byte, b));
-                                *self
-                                    .box_drag_start
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner()) = Some((line, col));
-                            }
+                        let drag = drag_modifiers(*modifiers);
+                        if drag.selects_box() {
+                            let hit = self.pointer_to_line_column(*pos, glyph_width, total_lines);
+                            self.box_drag
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .press(drag, hit);
                         } else if modifiers.alt {
                             if let Some(byte) = self.pointer_to_byte(*pos, glyph_width, total_lines)
                             {
@@ -14855,10 +14879,10 @@ impl CodeEditorPanel {
                             }
                         } else {
                             // Plain click: single caret + clear any box drag.
-                            *self
-                                .box_drag_start
+                            self.box_drag
                                 .lock()
-                                .unwrap_or_else(|e| e.into_inner()) = None;
+                                .unwrap_or_else(|e| e.into_inner())
+                                .press(drag, None);
                             if let Some(byte) = self.pointer_to_byte(*pos, glyph_width, total_lines)
                             {
                                 self.set_single_cursor(byte);
@@ -14874,14 +14898,15 @@ impl CodeEditorPanel {
                     modifiers,
                 } => {
                     let start = self
-                        .box_drag_start
+                        .box_drag
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
-                        .take();
-                    if let (Some((sl, sc)), true) = (start, modifiers.alt && modifiers.shift) {
-                        if let Some(byte) = self.pointer_to_byte(*pos, glyph_width, total_lines) {
-                            let (el, ec) = self.with_buffer(|b| byte_to_line_col(byte, b));
-                            self.set_box_selection(sl, sc, el, ec);
+                        .release(drag_modifiers(*modifiers));
+                    if let Some(start) = start {
+                        if let Some(end) =
+                            self.pointer_to_line_column(*pos, glyph_width, total_lines)
+                        {
+                            self.set_box_selection(start.line, start.column, end.line, end.column);
                         }
                     }
                 }
@@ -16711,6 +16736,57 @@ fn main() {
             stats.frame_lines_rendered,
             stats.buffer_len_lines
         );
+    }
+
+    #[test]
+    fn alt_shift_drag_selects_the_box_through_the_real_input_path() {
+        use egui_kittest::Harness;
+
+        let panel = Arc::new(CodeEditorPanel::new(&"0123456789\n".repeat(12), "txt"));
+        let shown = Arc::clone(&panel);
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(480.0, 320.0))
+            .build_ui(move |ui| {
+                shown.show(ui);
+            });
+        harness.run();
+        let glyph = panel.measured_glyph_width().expect("glyph width measured");
+        let at = |line, column| {
+            panel
+                .screen_pos_for_line_col(line, column, glyph)
+                .expect("row on screen")
+        };
+        let (start, end) = (at(4, 7), at(2, 3));
+        let both = egui::Modifiers {
+            alt: true,
+            shift: true,
+            ..Default::default()
+        };
+        let mut send = |pos, pressed, modifiers| {
+            harness.input_mut().events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers,
+            });
+            harness.step();
+        };
+
+        send(start, true, both);
+        send(end, false, both);
+        let selected: Vec<_> = panel
+            .cursors()
+            .cursors()
+            .iter()
+            .map(|cursor| (cursor.anchor, cursor.head))
+            .collect();
+        assert_eq!(selected, [(25, 29), (36, 40), (47, 51)]);
+
+        // Releasing without both modifiers ends the drag, so a later release selects nothing.
+        send(start, true, both);
+        send(end, false, egui::Modifiers::ALT);
+        send(end, false, both);
+        assert_eq!(panel.cursors().len(), 3);
     }
 
     #[test]
