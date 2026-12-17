@@ -243,5 +243,25 @@
       "packet.json#operator_decisions_20261009 required scope expansion",
       "HBR-MODULE-LIFECYCLE-007: module first, then host"
     ]
+  },
+  "finding_20261217_list_off_loses_items": {
+    "schema_id": "hsk.finding@1",
+    "finding_id": "FX-WP012-NOTES-LIST-OFF-LOSES-ITEMS-20261217",
+    "recorded_by": "host lead",
+    "found_by": "MT-193 coder",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-193/r03/report.json",
+    "report_sha256": "e1aadad7b787ddf589c47b839163cec48437a19a7ab90951898bee90910cef6f",
+    "severity": "high: content loss in the notes editor, undoable with one undo",
+    "observed": "turning a bullet, ordered or task list off keeps only the first block of the first item; all other items and blocks are removed",
+    "where": [
+      "handshake_rich_formatting a4e8825d src/list_table.rs unwrap_list_to_paragraph, used by toggle_list and toggle_task_list"
+    ],
+    "host_lead_check": "confirmed in the code",
+    "also_found": {
+      "duplicate block ids": "Enter copies the block_id to the new block; the host reference index rejects a note with duplicate ids",
+      "caret": "Enter directly before a link, and merge_backward after links, put the caret in the wrong place"
+    },
+    "repair": "module r04 on candidate 577d4defdb03aaf33ad429aa7e95fe5f862b21ac (selection, Enter and arrow repairs of finding_20261217_selection_not_replaced, unpublished), then independent review, Portal publication and the host pin",
+    "host_part": "team A with the new pin: Cut copies the wrong text in blocks with several runs, the IME commit ignores a selection, at_text_start, and a block id for the new block if the module cannot solve it"
   }
 }
