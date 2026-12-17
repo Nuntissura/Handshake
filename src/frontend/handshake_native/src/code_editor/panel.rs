@@ -6423,7 +6423,8 @@ impl CodeEditorPanel {
     }
 
     fn has_pending_text_edit_undo(&self) -> bool {
-        !self.pending_text_edit_undo
+        !self
+            .pending_text_edit_undo
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .is_empty()
@@ -13019,8 +13020,13 @@ impl CodeEditorPanel {
             let mut reg = wiring.registry.lock().unwrap_or_else(|e| e.into_inner());
             for entry in CODE_ACTION_CATALOG {
                 let author_id = handle.author_id(entry.action_id);
-                let state =
-                    self.code_action_state(ui.ctx(), entry, find_open, find_state.as_ref(), multi_cursor);
+                let state = self.code_action_state(
+                    ui.ctx(),
+                    entry,
+                    find_open,
+                    find_state.as_ref(),
+                    multi_cursor,
+                );
                 reg.upsert(author_id, entry.role, entry.label, state);
             }
             // AC-041-04: a `editor.code.find-panel` node appears in the tree ONLY while the find panel is
@@ -13101,9 +13107,9 @@ impl CodeEditorPanel {
         }
         // Formatting follows the live LSP capability.
         let enabled = (!matches!(
-                entry.dispatch,
-                CodeDispatch::Action(CodeEditorAction::FormatDocument)
-            ) || self.formatter_available())
+            entry.dispatch,
+            CodeDispatch::Action(CodeEditorAction::FormatDocument)
+        ) || self.formatter_available())
             && (!matches!(entry.dispatch, CodeDispatch::OpenLanguagePicker)
                 || self.owns_language_picker(ctx))
             && (entry.action_id != "multi-cursor-clear" || multi_cursor);
@@ -13149,8 +13155,14 @@ impl CodeEditorPanel {
 
     /// Run one canonical-action dispatch target against the real panel (the alias-to-real-action step).
     fn language_picker_focus_matches(&self, ctx: &egui::Context) -> bool {
-        let pane_id = self.host_render_pane_id.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let Some(pane_id) = pane_id else { return false; };
+        let pane_id = self
+            .host_render_pane_id
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let Some(pane_id) = pane_id else {
+            return false;
+        };
         let bus = crate::interop::InteractionBus::get_or_init(ctx);
         crate::interop::InteractionBus::with_try_lock(&bus, |b| b.focus_owner() == Some(&pane_id))
             .unwrap_or(false)
@@ -13170,11 +13182,13 @@ impl CodeEditorPanel {
             if !open {
                 data.remove::<std::sync::Weak<Self>>(origin_id);
             }
-            let stale = data.get_temp::<std::sync::Weak<Self>>(origin_id).is_some_and(|origin| {
-                !origin.upgrade().is_some_and(|origin| {
-                    panel.is_some_and(|panel| Arc::ptr_eq(panel, &origin))
-                })
-            });
+            let stale = data
+                .get_temp::<std::sync::Weak<Self>>(origin_id)
+                .is_some_and(|origin| {
+                    !origin.upgrade().is_some_and(|origin| {
+                        panel.is_some_and(|panel| Arc::ptr_eq(panel, &origin))
+                    })
+                });
             if let Some(panel) = panel {
                 data.insert_temp(owner_id, Arc::downgrade(panel));
             } else {
@@ -13210,7 +13224,9 @@ impl CodeEditorPanel {
         });
         if !self.owns_language_picker(ctx)
             || origin.is_some_and(|origin| {
-                !origin.upgrade().is_some_and(|origin| std::ptr::eq(self, origin.as_ref()))
+                !origin
+                    .upgrade()
+                    .is_some_and(|origin| std::ptr::eq(self, origin.as_ref()))
             })
         {
             return false;
@@ -13256,9 +13272,9 @@ impl CodeEditorPanel {
                     return;
                 }
                 ctx.data_mut(|data| {
-                    if let Some(owner) = data.get_temp::<std::sync::Weak<Self>>(
-                        egui::Id::new("code-language-picker-owner"),
-                    ) {
+                    if let Some(owner) = data.get_temp::<std::sync::Weak<Self>>(egui::Id::new(
+                        "code-language-picker-owner",
+                    )) {
                         data.insert_temp(egui::Id::new("code-language-picker-origin"), owner);
                     }
                 });
@@ -15999,8 +16015,13 @@ mod tests {
         assert!(panel.replace_current());
         assert!(factory.drain_text_edit_undo(&bus, pane_id.clone()));
         panel.close_find();
-        let typing_at = panel.text_edit_undo_batcher.lock().unwrap().last_edit_at
-            .unwrap_or_else(Instant::now) + Duration::from_millis(100);
+        let typing_at = panel
+            .text_edit_undo_batcher
+            .lock()
+            .unwrap()
+            .last_edit_at
+            .unwrap_or_else(Instant::now)
+            + Duration::from_millis(100);
 
         let before = panel.buffer();
         panel.set_single_cursor(before.len_bytes());
@@ -16010,19 +16031,36 @@ mod tests {
         panel.set_single_cursor(before.len_bytes());
         assert_eq!(panel.insert_text("?"), 1);
         panel.record_text_edit_undo_at(
-            before, panel.buffer(), "code: ime commit", typing_at + Duration::from_millis(100),
+            before,
+            panel.buffer(),
+            "code: ime commit",
+            typing_at + Duration::from_millis(100),
         );
         assert!(factory.drain_text_edit_undo(&bus, pane_id.clone()));
         assert_eq!(panel.buffer().to_string(), "y x!?");
 
         let mut shared = bus.lock().unwrap();
         assert!(shared.undo(&pane_id).expect("typing undo").ok);
-        assert_eq!(panel.buffer().to_string(), "y x", "typing must not absorb Replace");
+        assert_eq!(
+            panel.buffer().to_string(),
+            "y x",
+            "typing must not absorb Replace"
+        );
         assert!(shared.undo(&pane_id).expect("replacement undo").ok);
         assert_eq!(panel.buffer().to_string(), "x x");
-        assert!(shared.undo(&pane_id).expect("typing before replacement undo").ok);
+        assert!(
+            shared
+                .undo(&pane_id)
+                .expect("typing before replacement undo")
+                .ok
+        );
         assert_eq!(panel.buffer().to_string(), "x");
-        assert!(shared.redo(&pane_id).expect("typing before replacement redo").ok);
+        assert!(
+            shared
+                .redo(&pane_id)
+                .expect("typing before replacement redo")
+                .ok
+        );
         assert_eq!(panel.buffer().to_string(), "x x");
         assert!(shared.redo(&pane_id).expect("replacement redo").ok);
         assert_eq!(panel.buffer().to_string(), "y x");
@@ -16077,9 +16115,19 @@ mod tests {
         assert!(factory.drain_text_edit_undo(&bus, pane_id.clone()));
 
         let mut shared = bus.lock().unwrap();
-        assert!(shared.undo(&pane_id).expect("second retained replacement").ok);
+        assert!(
+            shared
+                .undo(&pane_id)
+                .expect("second retained replacement")
+                .ok
+        );
         assert_eq!(panel.buffer().to_string(), "y x");
-        assert!(shared.undo(&pane_id).expect("first retained replacement").ok);
+        assert!(
+            shared
+                .undo(&pane_id)
+                .expect("first retained replacement")
+                .ok
+        );
         assert_eq!(panel.buffer().to_string(), "x x");
         assert!(shared.redo(&pane_id).expect("first retained redo").ok);
         assert!(shared.redo(&pane_id).expect("second retained redo").ok);
@@ -16096,7 +16144,11 @@ mod tests {
 
         panel.set_text("prefix needle");
         let state = panel.find_state().expect("find remains open");
-        assert_eq!(state.counter_label(), "1 of 1", "count must follow the live buffer");
+        assert_eq!(
+            state.counter_label(),
+            "1 of 1",
+            "count must follow the live buffer"
+        );
         assert_eq!(state.matches[0].byte_range, 7..13);
         assert!(state.query.case_sensitive && state.query.whole_word && !state.query.is_regex);
         assert!(state.show_replace);
@@ -16117,9 +16169,15 @@ mod tests {
         panel.set_text(&format!("{}needle", "\n".repeat(50)));
 
         panel.next_match();
-        let offset = panel.pending_scroll_offset.lock().unwrap()
+        let offset = panel
+            .pending_scroll_offset
+            .lock()
+            .unwrap()
             .expect("next match must reveal the live target");
-        assert!(offset > 500.0, "line 50 must be revealed instead of stale line zero: {offset}");
+        assert!(
+            offset > 500.0,
+            "line 50 must be revealed instead of stale line zero: {offset}"
+        );
         let state = panel.find_state().expect("find remains open");
         assert_eq!(state.matches.len(), 1);
         assert_eq!(state.matches[0].line, 50);
@@ -16136,11 +16194,19 @@ mod tests {
 
         assert!(panel.replace_current());
         assert_eq!(panel.buffer().to_string(), "prefix target");
-        let undo = panel.take_pending_text_edit_undo().expect("Replace must be undoable");
+        let undo = panel
+            .take_pending_text_edit_undo()
+            .expect("Replace must be undoable");
         assert_eq!(undo.before.to_string(), "prefix needle");
         assert_eq!(undo.after.to_string(), "prefix target");
-        assert!(!undo.replace_tail, "a replacement is a discrete undo command");
-        assert!(panel.take_pending_text_edit_undo().is_none(), "one replacement queues one undo unit");
+        assert!(
+            !undo.replace_tail,
+            "a replacement is a discrete undo command"
+        );
+        assert!(
+            panel.take_pending_text_edit_undo().is_none(),
+            "one replacement queues one undo unit"
+        );
     }
 
     #[test]
@@ -16153,7 +16219,9 @@ mod tests {
         panel.set_find_query("(");
         panel.set_text("needle needle needle");
 
-        let state = panel.find_state().expect("invalid query must keep find open");
+        let state = panel
+            .find_state()
+            .expect("invalid query must keep find open");
         assert!(state.matches.is_empty());
         assert_eq!(state.counter_label(), "0 of 0");
         assert!(!state.error.is_empty());
