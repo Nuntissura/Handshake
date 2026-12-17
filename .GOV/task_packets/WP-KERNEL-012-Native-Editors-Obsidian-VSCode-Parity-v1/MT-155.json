@@ -270,11 +270,11 @@
     ]
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "PASS_V8",
     "depends_on": [],
     "blocks": [],
     "active": false,
-    "validator_verdict": "FAIL_V7 (validation_v7_20261216 at 54eb7067: B1 kernel.rs rustfmt; B2 cross-principal request_id overwrite of screenshot and receipt)",
+    "validator_verdict": "PASS_V8 (validation_v8_20261217 at a969bf85)",
     "ready_status_repair": {
       "by": "KERNEL_BUILDER on explicit Operator instruction 2026-09-24",
       "rule": "CX-STATUS-001",
@@ -287,8 +287,8 @@
       "push_evidence": "git ls-remote origin refs/heads/feat/WP-KERNEL-012 = 9c13b642e50a909e9d0ea1246a050f6be74f18cc",
       "note": "Queue repair only, no acceptance verdict; historical validation retained. Current frozen union is not modified."
     },
-    "validated_by": "WP_VALIDATOR-20260929-MT164-CAPTURE",
-    "validated_at_utc": "2026-09-29T16:55:24Z",
+    "validated_by": "WP_VALIDATOR-20261217-MT155-V8",
+    "validated_at_utc": "2026-12-17T03:28:01Z",
     "completed_by": null,
     "claimed_by": "KERNEL_BUILDER-C4-20260923-100258",
     "claimed_at_utc": "2026-09-23T10:03:00.000Z",
@@ -302,8 +302,8 @@
       ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-109.json remediation_v24 (KERNEL_BUILDER-C2 round 5: what is already fixed) and remediation_v25 (KERNEL_BUILDER-C3 round 6, in progress)"
     ],
     "audit_refs_note": "The two audit files live in an Operator session scratchpad and are not durable; every row this MT relies on is copied into scope.routes / implementation_steps, so the MT is executable without them.",
-    "prior_validator_verdict": "FAIL_V5",
-    "next_actor": "WP_VALIDATOR (v8 at a969bf85)"
+    "prior_validator_verdict": "FAIL_V7",
+    "next_actor": "INTEGRATION_VALIDATOR"
   },
   "closure_unit": {
     "outcome": "POST /kernel/product_screenshot_capture/execute only runs for an authenticated account session that holds the screenshot-capture capability; everyone else is denied before any process starts, and an authorized run is attributable to the session principal and its child process is always reclaimed.",
@@ -2083,5 +2083,42 @@
     "existence_oracle": "accepted: a 409 tells a capability holder that the request_id is taken, with no content disclosure",
     "single_use_ids": "accepted: reservations are never released; failed or timed-out captures consume their request_id (documented in the manual)",
     "proof_amendment": "MT-155-ROUTE-AUTH expected becomes 'running 7 tests' and 'test result: ok. 7 passed; 0 failed' (two FAIL_V7 B2 tests added); MT-155-FMT rerun on owned files"
+  },
+  "validation_v8_20261217": {
+    "schema_id": "hsk.mt_validation_record@1",
+    "role": "WP_VALIDATOR",
+    "recorded_by": "host lead (verdict sha256 and all 11 cited log sha256 values recomputed and equal; live test counts read from logs 61, 62, 63, 64 and 81)",
+    "verdict": "PASS_V8",
+    "head": "a969bf85231a380d818163a8699143f44c60927b",
+    "verdict_path": "Handshake_Artifacts/WP-KERNEL-012/val/MT-155v8/verdict.json",
+    "verdict_sha256": "1baec15fd392f6a8fbde88dd9c70820846fade3d6c863defa08c54078e0cc7bf",
+    "completed_at_utc": "2026-12-17T03:28:01Z",
+    "blocking": [],
+    "v7_blockers": {
+      "B1": "resolved: rustfmt --check exit 0 on the 3 owned files",
+      "B2": "resolved: two-principal and same-principal reuse tests pass; independent race and reuse probes show one winner per id and byte-identical old files"
+    },
+    "passed": "AC-155-1..6. ROUTE-AUTH 7/7; EXISTING 8 passed, 1 ignored (Playwright e2e, ignored before this change); KERNEL-LIB 3/3; user manual 27/27; FMT and DIFF-CHECK exit 0; CLIPPY-CHANGED 0 findings on MT-155 lines (exit 101 from existing findings); independent probes 4/4",
+    "proof_reuse": "CHECK-TESTS reused from the validator's own log at the same commit and clean tree (-j 2, exit 0); RED for the two B2 tests read from the coder log, not rerun",
+    "non_blocking": {
+      "NB-1": "a 409 for artifacts that exist without a reservation leaves an empty reservation file",
+      "NB-2": "local CLI does not reserve; a reused id can overwrite adapter-output/<id>.png (screenshot, metadata and receipt safe; from code, not run)",
+      "NB-3": "manual omits id sanitizing/collisions and that a dropped request uses up the id",
+      "NB-4": "requests that fail validation after the reservation also use up the id",
+      "NB-5": "v7 N1, N4, N6-N8 carried forward",
+      "NB-6": "test stores cannot be placed on C: (harness guard); already recorded in packet.json"
+    },
+    "host_lead_disposition": "NB-1 accepted as non-blocking: the B2 control is that no existing artifact is changed and no adapter runs, both proven; the empty marker is a departure from the literal words 'writes nothing' and is kept as a follow-up. NB-1, NB-2 and NB-3 join the recorded CLI follow-up for the integration round.",
+    "unverified": [
+      "real Playwright capture end to end",
+      "survival of Playwright browser grandchildren after timeout or cancel",
+      "device-name ids on older Windows versions",
+      "disk-full or crash between artifact writes",
+      "HBR-INT-009 tiers stay DEFERRED; no HBR canary run"
+    ],
+    "reuse_candidate": "Handshake_Artifacts/WP-KERNEL-012/val/MT-155v8/t (44 GB warm target bound to clone h): next used for MT-158/159 validation; the untracked probe h/src/backend/handshake_core/tests/v8_probe_mt155.rs must be moved out of the clone first",
+    "scratch_for_operator_deletion": [
+      "Handshake_Artifacts/WP-KERNEL-012/val/MT-155v8/{tmp,runtime,fmtcheck}"
+    ]
   }
 }
