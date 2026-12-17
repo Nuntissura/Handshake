@@ -214,7 +214,7 @@ Each record includes the verdict or report path and its sha256, the head, and `s
 
 # Machine rules
 
-- **Never use the C: drive** for builds, temp files or scratch. Git-Bash `/tmp` is on C:, so set `TMP`/`TEMP` to a folder under the artifact root. Builds and tests run only under `Handshake_Artifacts/WP-KERNEL-012/...`.
+- **C: drive:** allowed only for cargo targets (with their build temp) and test databases, under `C:/.target/WP-KERNEL-012`, 120 GB cap (Operator 2026-12-17, `packet.json#operator_decision_20261217_c_drive_build_grant`). Never use it for logs, evidence, clones or scratch. Git-Bash `/tmp` is on C:, so set `TMP`/`TEMP` to a folder under the artifact root. Builds and tests run only under `Handshake_Artifacts/WP-KERNEL-012/...`.
 - **Debuginfo:** full-debuginfo `libhandshake_core` is about 9.7 GB, over link.exe's 4 GiB limit (LNK4003). Always build with `CARGO_PROFILE_DEV_DEBUG=line-tables-only` and `CARGO_INCREMENTAL=0`.
 - **Memory:** use `-j 2`, and `-j 1` only after a recorded out-of-memory (CX-VERIFY-006). Out-of-memory, cl.exe C1060 and LLVM failures happen when 3 or more heavy builds overlap.
 - **Disk contention is the number-one false failure.** When D: is saturated (queue 9+, 600% busy), the product's 900 s "schema bootstrap stalled" fail-safe trips, and create timeouts and "0 ms operation budget" errors appear.
@@ -262,7 +262,7 @@ Each record includes the verdict or report path and its sha256, the head, and `s
 - Fixers don't commit to `gov_kernel`.
 - If a permission prompt blocks an edit, stop and report. Permission laundering is forbidden.
 - Deletions need `approved` or `proceed` for the exact presented list.
-- Don't create junctions or symlinks. Never use C:.
+- Don't create junctions or symlinks. Use C: only as `packet.json#operator_decision_20261217_c_drive_build_grant` allows.
 
 </topic>
 

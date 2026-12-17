@@ -15585,5 +15585,31 @@
         "status": "OPEN"
       }
     ]
+  },
+  "operator_decision_20261217_c_drive_build_grant": {
+    "decision_id": "WP012-C-DRIVE-GRANT-20261217",
+    "recorded_on": "2026-12-17",
+    "recorded_by": "host lead",
+    "question": "May WP-KERNEL-012 builds and test databases use up to 120 GB on the C: SSD?",
+    "operator_verbatim": "Yes, 120 GB on C:",
+    "authority": "Codex CX-984-014 (capped, WP-scoped build-output grant). The test-database part goes beyond CX-984-014, which keeps test runtime stores under the sole artifact root; it rests on this explicit Operator decision.",
+    "location": "C:/.target/WP-KERNEL-012",
+    "size_cap_gb": 120,
+    "covers": [
+      "cargo build targets with their build TMP/TEMP",
+      "test runtime stores (HANDSHAKE_SURREAL_TEST_STORE_ROOT)"
+    ],
+    "not_covered": [
+      "logs, reports, verdicts, evidence, clones and scratch: these stay under Handshake_Artifacts/WP-KERNEL-012 on D:",
+      "any other C: path",
+      "any other WP"
+    ],
+    "controls": {
+      "layout": "one subfolder per owner (<lane or MT>/target, /tmp, /runtime)",
+      "size_check": "host lead measures the folder before every round and before each new target; no new target when it would pass the cap",
+      "slots": "one heavy job per physical disk: slot-disk-d and slot-disk-c under Handshake_Artifacts/WP-KERNEL-012",
+      "cleanup": "deletion needs the Operator's approved or proceed on the exact list; the location is emptied when WP-KERNEL-012 closes"
+    },
+    "supersedes": "the 'Never use C:' clause of the host-lead successor prompt, for the covered uses only"
   }
 }
