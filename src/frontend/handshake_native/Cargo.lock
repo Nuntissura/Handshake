@@ -1100,6 +1100,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "document_state"
+version = "0.1.0"
+
+[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1799,6 +1803,7 @@ dependencies = [
  "crash-handler",
  "curve25519-dalek",
  "dirs",
+ "document_state",
  "ed25519-dalek",
  "eframe",
  "egui",

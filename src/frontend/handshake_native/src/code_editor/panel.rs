@@ -64,6 +64,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use document_state::DocumentState;
 use egui::accesskit;
 use tree_sitter::Tree;
 
@@ -847,22 +848,14 @@ impl CodeTextUndoBatcher {
 /// egui UI thread, so contention is nil — the locks exist only to satisfy the `Sync` bound the shell
 /// trait requires (no fork of the trait, per the MT "reuse the WP-011 shell, do not fork" rule).
 pub struct CodeEditorPanel {
-    /// The document buffer behind a `Mutex` so an input-driven edit (`insert_at_all` /
-    /// `delete_at_all`) can mutate it through the `&self` render path while the panel stays `Sync`
-    /// (the `Arc`-held `PaneFactory` requirement). Reads lock briefly; the egui UI thread is the only
-    /// accessor so contention is nil. (MT-003: edits land now, so the buffer is no longer immutable.)
-    buffer: Mutex<TextBuffer>,
+    /// The document buffer, its revision (`buffer_version` in this file) and the revision last known to
+    /// match durable storage. The toolkit-free state both hosts share (MT-216 S1). The buffer sits behind
+    /// a lock so an input-driven edit can mutate it through the `&self` render path while the panel stays
+    /// `Sync`. The highlight cache is valid only while it matches the revision, so undo and redo must bump
+    /// it too (RISK-002). `load_file` sets the durable baseline and a successful host save advances it.
+    document: DocumentState<TextBuffer>,
     /// `None` when the document's extension has no registered grammar (plain text, no highlighting).
     highlighter: Mutex<Option<Highlighter>>,
-    /// Monotonic version counter bumped on every buffer-mutating operation (edits land in MT-003).
-    /// The highlight cache is valid only while it matches `buffer_version` — this is the invalidation
-    /// hook that must also be bumped on undo/redo so a length-changing undo cannot leave stale spans
-    /// (RISK-002). Atomic so a `&self` edit/refresh can bump it under the `Sync` panel.
-    buffer_version: AtomicU64,
-    /// Buffer version last known to match durable storage. `load_file` establishes the baseline and
-    /// a successful host save advances it. Keeping this on the document model prevents the shell from
-    /// accidentally treating an edit made before the first rendered frame as the clean baseline.
-    saved_buffer_version: AtomicU64,
     /// Process-monotonic host identity. Unlike an `Arc` address this cannot be reused after close,
     /// so delayed save completions cannot ABA-match a reopened panel allocation.
     host_incarnation: u64,
@@ -2177,12 +2170,10 @@ impl CodeEditorPanel {
         let detected_indent = super::file_meta::detect_indent(text);
         let initial_completion_observer_context = completion_observer_context(&instance, "", "");
         Self {
-            buffer: Mutex::new(buffer),
-            highlighter: Mutex::new(highlighter),
-            // Version starts at 1 and the initial spans are cached AT version 1, so the first render
+            // The revision starts at 1 and the initial spans are cached AT revision 1, so the first render
             // is a cache hit (no re-parse) and any later edit bumps to 2+ to invalidate.
-            buffer_version: AtomicU64::new(1),
-            saved_buffer_version: AtomicU64::new(1),
+            document: DocumentState::new(buffer),
+            highlighter: Mutex::new(highlighter),
             host_incarnation: CODE_PANEL_INCARNATION_COUNTER
                 .fetch_update(
                     std::sync::atomic::Ordering::Relaxed,
@@ -2429,16 +2420,13 @@ impl CodeEditorPanel {
     /// owned [`TextBuffer`] rather than a borrow because the buffer now lives behind a `Mutex` (MT-003:
     /// edits made it interior-mutable). Tests/later MTs read line counts / text through it.
     pub fn buffer(&self) -> TextBuffer {
-        self.buffer
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.document.snapshot()
     }
 
     /// Run `f` against the locked buffer without cloning (the internal read path used by the render
     /// hot loop so it does not clone the rope every frame).
     fn with_buffer<R>(&self, f: impl FnOnce(&TextBuffer) -> R) -> R {
-        let guard = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = self.document.lock_buffer();
         f(&guard)
     }
 
@@ -2488,7 +2476,7 @@ impl CodeEditorPanel {
     /// + char-snapped to the buffer.
     pub fn set_single_cursor(&self, byte_offset: usize) {
         let before = self.primary_cursor_offset();
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         self.cursor_set
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -2504,7 +2492,7 @@ impl CodeEditorPanel {
 
     /// Add a bare caret at `byte_offset` (Alt+Click / programmatic). De-duped + merged on insert.
     pub fn add_cursor_at(&self, byte_offset: usize) {
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         self.cursor_set
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -2513,7 +2501,7 @@ impl CodeEditorPanel {
 
     /// Add a caret one line above / below every existing cursor (Ctrl+Alt+Up / Ctrl+Alt+Down).
     pub fn add_cursor_above(&self) {
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         self.cursor_set
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -2522,7 +2510,7 @@ impl CodeEditorPanel {
 
     /// Add a caret one line below every existing cursor (Ctrl+Alt+Down).
     pub fn add_cursor_below(&self) {
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         self.cursor_set
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -2531,7 +2519,7 @@ impl CodeEditorPanel {
 
     /// Replace the cursor set with `cursors` (used by box/column selection — one cursor per line).
     pub fn set_cursors(&self, cursors: Vec<Cursor>) {
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         self.cursor_set
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -2548,7 +2536,7 @@ impl CodeEditorPanel {
     /// already selected, this is a NO-OP (returns `false`) rather than looping or adding a duplicate.
     /// Returns `true` only when a cursor was added or the bare-caret word selection happened.
     pub fn select_next_occurrence(&self) -> bool {
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         let mut set = self.cursor_set.lock().unwrap_or_else(|e| e.into_inner());
         let primary = set.primary();
 
@@ -2622,7 +2610,7 @@ impl CodeEditorPanel {
                 start == end
             };
         let applied = {
-            let mut buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+            let mut buffer = self.document.lock_buffer();
             self.cursor_set
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -2708,7 +2696,7 @@ impl CodeEditorPanel {
     /// AC-006 spirit). Returns the new byte length.
     pub fn set_buffer_snapshot(&self, snapshot: TextBuffer) -> usize {
         let new_len = {
-            let mut buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+            let mut buffer = self.document.lock_buffer();
             *buffer = snapshot;
             let len = buffer.len_bytes();
             // Collapse to a single primary caret clamped into the restored buffer so a shrink does not
@@ -2741,7 +2729,7 @@ impl CodeEditorPanel {
     /// re-highlight. Returns the number of deletions applied.
     pub fn delete_text(&self) -> usize {
         let applied = {
-            let mut buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+            let mut buffer = self.document.lock_buffer();
             self.cursor_set
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -2758,7 +2746,7 @@ impl CodeEditorPanel {
     /// cursor per line, each clamped to that line's length (RISK-002). The Alt+Shift drag handler and
     /// the deterministic column-select test (AC-002) both call this.
     pub fn set_box_selection(&self, line_a: usize, col_a: usize, line_b: usize, col_b: usize) {
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         let (l0, l1) = (line_a.min(line_b), line_a.max(line_b));
         let (c0, c1) = (col_a.min(col_b), col_a.max(col_b));
         let mut cursors = Vec::with_capacity(l1 - l0 + 1);
@@ -2795,7 +2783,7 @@ impl CodeEditorPanel {
 
     fn open_find_with_focus(&self, show_replace: bool, request_focus: bool) {
         let selected = {
-            let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+            let buffer = self.document.lock_buffer();
             let set = self.cursor_set.lock().unwrap_or_else(|e| e.into_inner());
             let primary = set.primary();
             if primary.is_selection() {
@@ -2981,7 +2969,7 @@ impl CodeEditorPanel {
         };
         let before = self.buffer();
         let applied = {
-            let mut buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+            let mut buffer = self.document.lock_buffer();
             FindEngine::replace_one(&mut buffer, &target, &replacement)
         };
         if applied {
@@ -3006,7 +2994,7 @@ impl CodeEditorPanel {
     /// text that equals or contains the query cannot make the next click restart at the top.
     pub fn replace_all(&self) -> usize {
         self.refresh_stale_find_matches();
-        let live_version = self.buffer_version.load(Ordering::Acquire);
+        let live_version = self.document.revision_acquire();
         let (batch, replacement, batch_delta, total_matches, next_match) = {
             let mut guard = self.find_state.lock().unwrap_or_else(|e| e.into_inner());
             let Some(state) = guard.as_mut() else {
@@ -3063,7 +3051,7 @@ impl CodeEditorPanel {
 
         let before = self.buffer();
         let applied = {
-            let mut buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+            let mut buffer = self.document.lock_buffer();
             FindEngine::replace_all(&mut buffer, &batch, &replacement)
         };
         if applied == batch.len() && applied > 0 {
@@ -3084,7 +3072,7 @@ impl CodeEditorPanel {
                 } else if let Some(plan) = state.replace_all_plan.as_mut() {
                     plan.next_match = next_match;
                     plan.cumulative_byte_delta += batch_delta;
-                    plan.expected_buffer_version = self.buffer_version.load(Ordering::Acquire);
+                    plan.expected_buffer_version = self.document.revision_acquire();
                     state.replace_all_remaining = total_matches - next_match;
                 }
             }
@@ -3093,7 +3081,7 @@ impl CodeEditorPanel {
     }
 
     fn refresh_stale_find_matches(&self) {
-        let live_version = self.buffer_version.load(Ordering::Acquire);
+        let live_version = self.document.revision_acquire();
         let matches_are_stale = self
             .find_state
             .lock()
@@ -3121,8 +3109,8 @@ impl CodeEditorPanel {
     /// (AC-003). The single place matches are recomputed after query/toggle changes, replacement, or a
     /// stale-buffer check. A no-op when the bar is closed.
     fn refresh_find_matches(&self) {
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
-        let buffer_version = self.buffer_version.load(Ordering::Acquire);
+        let buffer = self.document.lock_buffer();
+        let buffer_version = self.document.revision_acquire();
         let mut guard = self.find_state.lock().unwrap_or_else(|e| e.into_inner());
         let Some(state) = guard.as_mut() else { return };
         state.matches = FindEngine::search(&state.query, &buffer);
@@ -3223,7 +3211,7 @@ impl CodeEditorPanel {
             }
             self.initial_highlight_generation
                 .fetch_add(1, Ordering::AcqRel);
-            self.buffer_version.fetch_add(1, Ordering::Relaxed);
+            self.document.bump_revision();
             self.initial_highlight_status
                 .store(INITIAL_HIGHLIGHT_COMPLETE, Ordering::Release);
             *self
@@ -3441,7 +3429,7 @@ impl CodeEditorPanel {
                 .unwrap_or_else(|e| e.into_inner());
             let Some(rx) = receiver.as_ref() else {
                 return Some(InitialHighlightDelivery::Error {
-                    version: self.buffer_version.load(Ordering::Acquire),
+                    version: self.document.revision_acquire(),
                     generation: self.initial_highlight_generation.load(Ordering::Acquire),
                     failure: InitialHighlightFailure::WorkerUnavailable,
                 });
@@ -3455,7 +3443,7 @@ impl CodeEditorPanel {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     *receiver = None;
                     Some(InitialHighlightDelivery::Error {
-                        version: self.buffer_version.load(Ordering::Acquire),
+                        version: self.document.revision_acquire(),
                         generation: self.initial_highlight_generation.load(Ordering::Acquire),
                         failure: InitialHighlightFailure::WorkerUnavailable,
                     })
@@ -3466,7 +3454,7 @@ impl CodeEditorPanel {
             return true;
         };
 
-        let version = self.buffer_version.load(Ordering::Acquire);
+        let version = self.document.revision_acquire();
         let generation = self.initial_highlight_generation.load(Ordering::Acquire);
         let window = match delivery {
             InitialHighlightDelivery::Success {
@@ -3529,7 +3517,7 @@ impl CodeEditorPanel {
     /// (MT-002 step 3).
     fn ensure_highlight_cache(&self) {
         let _pending = self.poll_initial_highlight();
-        let version = self.buffer_version.load(Ordering::Relaxed);
+        let version = self.document.revision();
         {
             let cache = self
                 .highlight_cache
@@ -3565,7 +3553,7 @@ impl CodeEditorPanel {
     /// stay collapsed across edits). A no-op highlighter / no-language document leaves the fold set
     /// empty. Call AFTER [`ensure_highlight_cache`] so the tree reflects the current buffer.
     fn ensure_fold_regions(&self) {
-        let version = self.buffer_version.load(Ordering::Relaxed);
+        let version = self.document.revision();
         if self.fold_version.load(Ordering::Relaxed) == version {
             return; // fold regions already current for this buffer version (MT impl note 3).
         }
@@ -3574,7 +3562,7 @@ impl CodeEditorPanel {
             let highlighter = self.highlighter.lock().unwrap_or_else(|e| e.into_inner());
             match highlighter.as_ref().and_then(|hl| hl.tree()) {
                 Some(tree) => {
-                    let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+                    let buffer = self.document.lock_buffer();
                     FoldProvider::new().compute(tree, &buffer, self.language_id)
                 }
                 None => Vec::new(),
@@ -3695,7 +3683,7 @@ impl CodeEditorPanel {
 
     /// The buffer line the primary cursor's head sits on (for the fold/unfold keymap).
     fn primary_cursor_line(&self) -> usize {
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         let head = self
             .cursor_set
             .lock()
@@ -3712,7 +3700,7 @@ impl CodeEditorPanel {
     /// parsed — no second parse). Call AFTER [`ensure_highlight_cache`](Self::ensure_highlight_cache)
     /// so the tree reflects the current buffer.
     fn ensure_outline(&self) {
-        let version = self.buffer_version.load(Ordering::Relaxed);
+        let version = self.document.revision();
         if self.outline_version.load(Ordering::Relaxed) == version {
             return; // outline already current for this buffer version (MC-002).
         }
@@ -3720,7 +3708,7 @@ impl CodeEditorPanel {
             let highlighter = self.highlighter.lock().unwrap_or_else(|e| e.into_inner());
             match highlighter.as_ref().and_then(|hl| hl.tree()) {
                 Some(tree) => {
-                    let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+                    let buffer = self.document.lock_buffer();
                     OutlineProvider::compute(tree, &buffer, self.language_id)
                 }
                 None => Vec::new(),
@@ -3785,7 +3773,7 @@ impl CodeEditorPanel {
     /// the live buffer; the caret is moved to the start byte of that line.
     pub fn navigate_to_line(&self, line: usize) {
         let (clamped, byte) = {
-            let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+            let buffer = self.document.lock_buffer();
             let last = buffer.len_lines().saturating_sub(1);
             let clamped = line.min(last);
             let byte = buffer.line_to_byte(clamped).unwrap_or(0);
@@ -3930,7 +3918,7 @@ impl CodeEditorPanel {
         // only on a version change, never a fresh parse here).
         self.ensure_outline();
         let outline = self.outline_items();
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         self.symbol_palette
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -4031,7 +4019,7 @@ impl CodeEditorPanel {
         // Clamp the selection range to the live buffer (RISK-004 — a range computed against a since-edited
         // buffer must never index past it).
         let (clamped, sel_start, sel_end) = {
-            let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+            let buffer = self.document.lock_buffer();
             let last = buffer.len_lines().saturating_sub(1);
             let clamped = line.min(last);
             let len = buffer.len_bytes();
@@ -4055,7 +4043,7 @@ impl CodeEditorPanel {
     /// The primary caret's position as a [`BufferPosition`] (line, column). The bridge from the editor's
     /// byte-offset cursor to diagnostic-traversal space.
     fn primary_caret_position(&self) -> BufferPosition {
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         let primary = self
             .cursor_set
             .lock()
@@ -4466,10 +4454,7 @@ impl CodeEditorPanel {
     /// can call `clear_breakpoints`.) MT-008's open-file path calls this.
     pub fn load_file(&self, path: impl Into<String>) {
         self.set_file_path(path);
-        self.saved_buffer_version.store(
-            self.buffer_version.load(Ordering::Relaxed),
-            Ordering::Relaxed,
-        );
+        self.document.mark_current_revision_saved();
         // RISK-004: clear stale diagnostics from the previous file (no version bump — diagnostics are
         // independent state).
         self.push_diagnostics(Vec::new());
@@ -4481,12 +4466,12 @@ impl CodeEditorPanel {
 
     /// Version of the buffer that last matched the loaded/saved file on disk.
     pub fn saved_buffer_version(&self) -> u64 {
-        self.saved_buffer_version.load(Ordering::Relaxed)
+        self.document.saved_revision()
     }
 
     /// Advance the durable baseline after the host atomically saves this exact buffer version.
     pub fn mark_buffer_version_saved(&self, version: u64) {
-        self.saved_buffer_version.store(version, Ordering::Relaxed);
+        self.document.mark_revision_saved(version);
     }
 
     /// Clear every breakpoint (a full-file reset surface for a same-panel document swap).
@@ -4560,7 +4545,7 @@ impl CodeEditorPanel {
     /// The current `buffer_version` counter, for the AC-007 perf-gate test that asserts
     /// `push_diagnostics` does NOT bump it (no highlight-cache / tree re-parse on a diagnostics push).
     pub fn buffer_version_for_test(&self) -> u64 {
-        self.buffer_version.load(Ordering::Relaxed)
+        self.document.revision()
     }
 
     /// Whether a completion request is currently armed (Ctrl+Space / trigger char) and not yet consumed
@@ -5317,7 +5302,7 @@ impl CodeEditorPanel {
             .lock()
             .unwrap_or_else(|e| e.into_inner()))?;
         let (line, col) = {
-            let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+            let buffer = self.document.lock_buffer();
             let head = self
                 .cursor_set
                 .lock()
@@ -5390,7 +5375,7 @@ impl CodeEditorPanel {
             let highlighter = self.highlighter.lock().unwrap_or_else(|e| e.into_inner());
             match highlighter.as_ref().and_then(|hl| hl.tree()) {
                 Some(tree) => {
-                    let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+                    let buffer = self.document.lock_buffer();
                     // No backend symbol entity id is resolved here (the local fallback works off the
                     // identifier text); the off-thread request resolves it for the LSP path. Empty is fine.
                     rename::begin_rename(tree, &buffer, cursor_byte, "")
@@ -5507,7 +5492,7 @@ impl CodeEditorPanel {
         let highlighter = self.highlighter.lock().unwrap_or_else(|e| e.into_inner());
         match highlighter.as_ref().and_then(|hl| hl.tree()) {
             Some(tree) => {
-                let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+                let buffer = self.document.lock_buffer();
                 rename::identifier_occurrences(tree, &buffer, name)
             }
             None => Vec::new(),
@@ -5650,7 +5635,7 @@ impl CodeEditorPanel {
         actions: Vec<code_actions::CodeActionItem>,
         open_menu: bool,
     ) {
-        let version = self.buffer_version.load(Ordering::Relaxed);
+        let version = self.document.revision();
         self.code_action_controller
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -5781,7 +5766,7 @@ impl CodeEditorPanel {
         line: usize,
         open_menu: bool,
     ) {
-        let version = self.buffer_version.load(Ordering::Relaxed);
+        let version = self.document.revision();
         self.quick_fix_request_generation
             .fetch_add(1, Ordering::Relaxed);
         *self
@@ -5940,7 +5925,7 @@ impl CodeEditorPanel {
         let self_uri = self
             .lsp_uri()
             .unwrap_or_else(|| format!("file:///{}", self.file_path().trim_start_matches('/')));
-        let live_version = self.buffer_version.load(Ordering::Relaxed);
+        let live_version = self.document.revision();
 
         // Apply against a working copy of the buffer + cursors (so the MT-048 apply path mutates them), then
         // install the result back into the panel + re-highlight (AC-002). Holding the controller + buffer
@@ -5950,11 +5935,7 @@ impl CodeEditorPanel {
                 .code_action_controller
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            let mut buffer = self
-                .buffer
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone();
+            let mut buffer = self.document.snapshot();
             let mut cursors = self
                 .cursor_set
                 .lock()
@@ -6646,7 +6627,7 @@ impl CodeEditorPanel {
         // the buffer version bumped (an edit) or the override changed; otherwise return the cached
         // detection without a whole-buffer `to_string()` copy. The cache key is `(buffer_version,
         // override)` — both inputs that can change the resolved language.
-        let version = self.buffer_version.load(Ordering::Relaxed);
+        let version = self.document.revision();
         {
             let cache = self
                 .resolved_language_cache
@@ -6977,7 +6958,7 @@ impl CodeEditorPanel {
     /// `paint_chrome_decorations` matched-bracket box uses, exposed so a test can prove the toggle drives
     /// the mounted panel BOTH directions without manipulating cursor state.
     pub fn matching_bracket_at(&self, cursor_byte: usize) -> Option<(usize, usize)> {
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         self.matching_bracket_pair(&buffer, cursor_byte)
     }
 
@@ -6990,7 +6971,7 @@ impl CodeEditorPanel {
             return 0;
         }
         let (tab_width, _) = self.indent_settings();
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         indent_level_of(&buffer, buffer_line, tab_width.max(1))
     }
 
@@ -7107,7 +7088,7 @@ impl CodeEditorPanel {
         // Snapshot BEFORE (ropey clone is O(1) — the MT-035 single-undo pattern).
         let before = self.with_buffer(|b| b.to_string());
         let changed = {
-            let mut buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+            let mut buffer = self.document.lock_buffer();
             let mut set = self.cursor_set.lock().unwrap_or_else(|e| e.into_inner());
             transform(&mut buffer, &mut set, &ctx)
         };
@@ -7212,7 +7193,7 @@ impl CodeEditorPanel {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()) = Some(receiver);
         }
-        let live_buffer_version = self.buffer_version.load(Ordering::Acquire) as i64;
+        let live_buffer_version = self.document.revision_acquire() as i64;
         let prior_version = self
             .lsp_diagnostics_version
             .lock()
@@ -7308,7 +7289,7 @@ impl CodeEditorPanel {
         let cursor_byte = self.primary_cursor_offset();
         let request = CodeIntelligenceRequestIdentity {
             generation,
-            buffer_version: self.buffer_version.load(Ordering::Relaxed),
+            buffer_version: self.document.revision(),
             cursor_byte,
             document_uri,
             workspace_id: workspace_id.clone(),
@@ -7448,7 +7429,7 @@ impl CodeEditorPanel {
         let cursor_byte = self.primary_cursor_offset();
         let request = CodeIntelligenceRequestIdentity {
             generation,
-            buffer_version: self.buffer_version.load(Ordering::Relaxed),
+            buffer_version: self.document.revision(),
             cursor_byte,
             document_uri,
             workspace_id: workspace_id.clone(),
@@ -7771,7 +7752,7 @@ impl CodeEditorPanel {
                 .as_ref()
                 .map(|(s, _)| s.spans.as_slice())
                 .unwrap_or(&empty);
-            let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+            let buffer = self.document.lock_buffer();
             Minimap::compute_row_colors(
                 &buffer,
                 spans,
@@ -8603,7 +8584,7 @@ impl CodeEditorPanel {
     ) -> CodeIntelligenceRequestIdentity {
         CodeIntelligenceRequestIdentity {
             generation,
-            buffer_version: self.buffer_version.load(Ordering::Relaxed),
+            buffer_version: self.document.revision(),
             cursor_byte: self.primary_cursor_offset(),
             document_uri: self.lsp_uri(),
             workspace_id: self.workspace_id(),
@@ -8666,7 +8647,7 @@ impl CodeEditorPanel {
         &self,
         request: &CodeIntelligenceRequestIdentity,
     ) -> bool {
-        request.buffer_version == self.buffer_version.load(Ordering::Relaxed)
+        request.buffer_version == self.document.revision()
             && request.cursor_byte == self.primary_cursor_offset()
             && request.document_uri == self.lsp_uri()
             && request.workspace_id == self.workspace_id()
@@ -8863,9 +8844,9 @@ impl CodeEditorPanel {
                 CompletionOutcome::Accept(index) => {
                     let semantic_value =
                         state.items.get(index).map(|item| item.insert_text.clone());
-                    let version_before = self.buffer_version.load(Ordering::Relaxed);
+                    let version_before = self.document.revision();
                     if self.accept_completion_index(index)
-                        && self.buffer_version.load(Ordering::Relaxed) > version_before
+                        && self.document.revision() > version_before
                     {
                         if let Some(semantic_value) = semantic_value {
                             self.mark_completion_click_applied(
@@ -9683,7 +9664,7 @@ impl CodeEditorPanel {
                 let ratio = Minimap::compression_ratio(total_lines, panel_height);
                 let painted_rows = total_lines.div_ceil(ratio).max(1);
                 let dark_mode = ui.visuals().dark_mode;
-                let version = self.buffer_version.load(Ordering::Relaxed);
+                let version = self.document.revision();
                 let row_colors = self.minimap_row_colors(painted_rows, ratio, dark_mode, version);
 
                 let response =
@@ -10047,7 +10028,7 @@ impl CodeEditorPanel {
         let viewport_top = self.last_painted_buffer_range(total_lines).start;
         let fold_set = self.fold_set();
         let headers = {
-            let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+            let buffer = self.document.lock_buffer();
             self.sticky_scroll
                 .compute(viewport_top, &fold_set.regions, &buffer)
         };
@@ -10737,7 +10718,7 @@ impl CodeEditorPanel {
         glyph_width: f32,
     ) -> usize {
         let key = WrapRowIndexKey {
-            buffer_version: self.buffer_version.load(Ordering::Relaxed),
+            buffer_version: self.document.revision(),
             fold_version: self.fold_version.load(Ordering::Relaxed),
             visible_lines,
             wrap_enabled: cfg.enabled,
@@ -10759,7 +10740,7 @@ impl CodeEditorPanel {
         let mut cumulative: Vec<usize> = Vec::with_capacity(visible_lines + 1);
         cumulative.push(0);
         {
-            let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+            let buffer = self.document.lock_buffer();
             let mut set = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
             let mut running = 0usize;
             for visible_idx in 0..visible_lines {
@@ -10814,7 +10795,7 @@ impl CodeEditorPanel {
             return (Vec::new(), want_start, 0);
         };
 
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         let mut set = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
 
         // Walk visible-line slots from `first_slot`, materializing each line's fragments, until we have
@@ -11167,7 +11148,7 @@ impl CodeEditorPanel {
         let tab_width = tab_width.max(1);
 
         let painter = ui.painter();
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
 
         // The active indent level = the indent level of the cursor's current logical line (the block the
         // cursor is in). The guide AT that level is drawn in the active color (VS Code semantics).
@@ -11628,11 +11609,7 @@ impl CodeEditorPanel {
             set.region_starting_at(line).map(|r| !r.folded)
         };
 
-        let buffer = self
-            .buffer
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let buffer = self.document.snapshot();
         // `SidePanel::show_inside` has already reserved the gutter from this parent UI's available
         // rect. `render_gutter` runs after the scroll body so it can consume the exact painted-row
         // geometry, but `Ui::interact` clips every hit rect to the CURRENT UI clip. Expand the clip
@@ -12015,7 +11992,7 @@ impl CodeEditorPanel {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             if self.initial_highlight_status_value() == InitialHighlightStatus::Pending {
-                let version = self.buffer_version.load(Ordering::Acquire);
+                let version = self.document.revision_acquire();
                 let generation = self.initial_highlight_generation.load(Ordering::Acquire);
                 let source = self
                     .initial_highlight_source
@@ -12366,7 +12343,7 @@ impl CodeEditorPanel {
             return;
         }
         let painter = ui.painter();
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         let x_for = |col: usize| geometry.left + col as f32 * glyph_width;
         // FOLD-AWARE row y (Wave-B fix): a line's y is its PAINTED row offset — `None` for a
         // fold-hidden or off-window line (no rect painted), never `line - first_line` arithmetic.
@@ -12451,7 +12428,7 @@ impl CodeEditorPanel {
         // Read only the PAINTED rows (never the whole rope — RISK-003 window discipline). FOLD-AWARE
         // (Wave-B fix): iterate the painted row list itself, so a fold-hidden line's whitespace is
         // never marked and each row's y is its real painted offset.
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         // MT-035: honor the 3-way render-whitespace MODE (fixing the old Boundary-vs-All lossiness). In
         // `Boundary` mode a SINGLE space between two visible characters is NOT marked (VS Code parity),
         // while leading/trailing spaces, runs of 2+ spaces, and every tab are still marked. `All` marks
@@ -12561,7 +12538,7 @@ impl CodeEditorPanel {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
 
         let x_for = |col: usize| geometry.left + col as f32 * glyph_width;
         // FOLD-AWARE row y (Wave-B fix): a line's y is its PAINTED row offset — `None` for a
@@ -12714,7 +12691,7 @@ impl CodeEditorPanel {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         let count = cursors.len().min(MAX_ACCESSKIT_CURSORS);
         for (n, cursor) in cursors.cursors().iter().take(count).enumerate() {
             let (line, col) = byte_to_line_col(cursor.head, &buffer);
@@ -12823,7 +12800,7 @@ impl CodeEditorPanel {
         // line length.
         let rel_x = (pos.x - geometry.left).max(0.0);
         let col = (rel_x / glyph_width).round() as usize;
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         Some(line_col_to_byte(line, col, &buffer))
     }
 
@@ -13851,7 +13828,7 @@ impl CodeEditorPanel {
     /// selection (Shift+Arrow), otherwise collapse to a caret (plain Arrow). Reuses the MT-003
     /// [`CursorSet::move_all`] for the collapse case and a per-cursor head move for the extend case.
     fn move_cursors(&self, direction: MoveDir, extend: bool) {
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = self.document.lock_buffer();
         let mut set = self.cursor_set.lock().unwrap_or_else(|e| e.into_inner());
         if extend {
             set.extend_all(direction, &buffer);
@@ -13884,7 +13861,7 @@ impl CodeEditorPanel {
     /// at EOF (fixed per adversarial review).
     fn delete_forward(&self) -> usize {
         let applied = {
-            let mut buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+            let mut buffer = self.document.lock_buffer();
             self.cursor_set
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -13900,7 +13877,7 @@ impl CodeEditorPanel {
     /// extend each bare caret over the adjacent word, then delete.
     fn delete_word(&self, to_left: bool) -> usize {
         {
-            let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+            let buffer = self.document.lock_buffer();
             let mut set = self.cursor_set.lock().unwrap_or_else(|e| e.into_inner());
             set.select_word_for_bare_carets(to_left, &buffer);
         }
@@ -13973,7 +13950,7 @@ impl CodeEditorPanel {
         let cursor_byte = self.primary_cursor_offset();
         let request = CodeIntelligenceRequestIdentity {
             generation,
-            buffer_version: self.buffer_version.load(Ordering::Relaxed),
+            buffer_version: self.document.revision(),
             cursor_byte,
             document_uri,
             workspace_id: workspace_id.clone(),
@@ -14058,7 +14035,7 @@ impl CodeEditorPanel {
         let cursor_byte = self.primary_cursor_offset();
         let request = CodeIntelligenceRequestIdentity {
             generation,
-            buffer_version: self.buffer_version.load(Ordering::Relaxed),
+            buffer_version: self.document.revision(),
             cursor_byte,
             document_uri,
             workspace_id: workspace_id.clone(),
@@ -16433,7 +16410,7 @@ fn main() {
             .lock()
             .unwrap()
             .expect("gutter strip captured at the supported 48pt maximum");
-        let total_lines = panel.buffer.lock().unwrap().len_lines();
+        let total_lines = panel.document.lock_buffer().len_lines();
         let expected_width =
             Gutter::width_for(total_lines, gutter_max.char_width, &panel.gutter_config());
         assert_eq!(gutter_max.font_size, 48.0);
@@ -16673,16 +16650,16 @@ fn main() {
         // The cache is filled at construction (version 1). Calling spans() twice without a refresh is
         // a cache hit (same version); refresh() bumps the version and recomputes.
         let panel = CodeEditorPanel::new("fn main() {}", "rs");
-        let v0 = panel.buffer_version.load(Ordering::Relaxed);
+        let v0 = panel.document.revision();
         let _ = panel.spans();
         assert_eq!(
-            panel.buffer_version.load(Ordering::Relaxed),
+            panel.document.revision(),
             v0,
             "spans() alone does not bump the version"
         );
         panel.refresh();
         assert_eq!(
-            panel.buffer_version.load(Ordering::Relaxed),
+            panel.document.revision(),
             v0 + 1,
             "refresh bumps the buffer version (RISK-002)"
         );
