@@ -10,7 +10,7 @@ use std::io::Write as _;
 use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
-use handshake_app_state_layout::LayoutLoadOwnership;
+use handshake_app_state_layout::{LayoutChangeDetector, LayoutLoadOwnership};
 
 use crate::accessibility::{self, ChromeWidget};
 use crate::atelier_side_panel::AtelierSidePanel;
@@ -6216,7 +6216,7 @@ pub struct HandshakeApp {
     /// differs, the layout changed and a debounced save is scheduled. `None` until the first frame
     /// settles (so the initial seed is not mistaken for a change). Set after a load so a restore does
     /// not immediately re-save the just-loaded layout.
-    last_seen_layout: Option<serde_json::Value>,
+    last_seen_layout: LayoutChangeDetector<serde_json::Value>,
     /// The full all-monitors extent used for the restore-time pop-out clamp. Defaults to a generous
     /// extent; `ui()` refreshes it from egui's monitor size each frame so the clamp uses the real
     /// desktop bounds when a layout is restored.
@@ -8506,7 +8506,7 @@ impl HandshakeApp {
             // workers to wake the UI exactly once on completion (event-driven, not a per-frame poll).
             frame_ctx: None,
             monitor_extent: DEFAULT_MONITOR_EXTENT,
-            last_seen_layout: None,
+            last_seen_layout: LayoutChangeDetector::default(),
             project_tabs: default_project_tabs(),
             browser_import: Default::default(),
             workspace_root_dialog: None,
@@ -13563,7 +13563,7 @@ impl HandshakeApp {
             // so an off-thread layout-load/save worker wakes the kittest UI on completion (event-driven).
             frame_ctx: None,
             monitor_extent: DEFAULT_MONITOR_EXTENT,
-            last_seen_layout: None,
+            last_seen_layout: LayoutChangeDetector::default(),
             project_tabs: default_project_tabs(),
             browser_import: Default::default(),
             workspace_root_dialog: None,
@@ -37575,7 +37575,8 @@ impl HandshakeApp {
             }
         }
         // Re-baseline change detection to the just-settled layout so the restore is not re-saved.
-        self.last_seen_layout = Some(self.capture_layout_snapshot().to_layout_state());
+        self.last_seen_layout
+            .rebaseline(self.capture_layout_snapshot().to_layout_state());
         true
     }
 
@@ -37752,7 +37753,8 @@ impl HandshakeApp {
             self.spawn_layout_load(&project);
             // Re-baseline change detection to the CURRENT (default, pre-load) layout so the seeded default
             // shown while the load is in flight is not mistaken for a user change and re-saved.
-            self.last_seen_layout = Some(self.capture_layout_snapshot().to_layout_state());
+            self.last_seen_layout
+                .rebaseline(self.capture_layout_snapshot().to_layout_state());
         }
 
         // ── 2. Detect a layout-affecting change + mark dirty ────────────────────────────────────
@@ -37761,11 +37763,6 @@ impl HandshakeApp {
         // without instrumenting each call site. An explicit `signal_layout_changed` also forces dirty
         // (so a future call site / a test can announce a change directly).
         let current_layout = self.capture_layout_snapshot().to_layout_state();
-        let changed = match &self.last_seen_layout {
-            Some(prev) => prev != &current_layout,
-            // First settled frame: establish the baseline, do not treat the seed as a change.
-            None => false,
-        };
         // WP-KERNEL-012 MT-088 (§5.8.5 HARD): use `try_lock` for the per-frame manager bookkeeping. A
         // debounced SAVE worker holds the manager lock during its network `PUT` (the manager's `save_now`
         // `block_on`s while holding `&mut self`); on a backend-down PUT that hold lasts up to the connect/
@@ -37773,15 +37770,22 @@ impl HandshakeApp {
         // that whole window — the SAME freeze class this MT fixes, just on the save path. `try_lock`
         // makes the UI thread SKIP this frame's dirty/due bookkeeping when a save is mid-flight (it
         // retries next frame); the frame loop never stalls. The save itself already runs off-thread.
-        if changed || self.layout_dirty_signal {
-            // Only clear the signal once the dirty mark is actually recorded, so a contended frame does
-            // not silently drop the change (it is re-detected next frame by change detection or retried).
-            if let Ok(mut mgr) = self.layout_manager.try_lock() {
-                self.layout_dirty_signal = false;
-                mgr.mark_dirty(now);
-            }
+        //
+        // The baseline and the signal advance only once the dirty mark is actually recorded, so an edit
+        // made while a save worker holds the manager is offered again next frame instead of being dropped.
+        let manager = &self.layout_manager;
+        let recorded =
+            self.last_seen_layout
+                .observe(current_layout, self.layout_dirty_signal, || {
+                    let Ok(mut mgr) = manager.try_lock() else {
+                        return false;
+                    };
+                    mgr.mark_dirty(now);
+                    true
+                });
+        if recorded {
+            self.layout_dirty_signal = false;
         }
-        self.last_seen_layout = Some(current_layout);
 
         // ── 3. Debounced save off the UI thread ─────────────────────────────────────────────────
         // `try_lock`: if a save worker holds the manager (mid backend PUT), skip the due-check this frame
@@ -44057,6 +44061,34 @@ struct PendingEngineProfileResponse {
     cell: crate::backend_client::EngineProfileRegistryCell,
 }
 
+
+#[cfg(test)]
+mod layout_autosave_detection_tests {
+    use super::*;
+
+    #[test]
+    fn layout_edit_made_while_a_save_holds_the_manager_is_saved_later() {
+        let mut app = HandshakeApp::with_health(HealthDisplayState::Error("test".into()));
+        app.loaded_project_id = Some(app.active_project_id.clone());
+        let manager = Arc::clone(&app.layout_manager);
+        let now = std::time::Instant::now();
+        app.drive_layout_persistence(now);
+        assert!(!manager.lock().unwrap().is_dirty(), "the first layout is a baseline");
+
+        {
+            let _running_save = manager.lock().unwrap();
+            app.left_rail_open = !app.left_rail_open;
+            app.drive_layout_persistence(now);
+        }
+        assert!(!manager.lock().unwrap().is_dirty());
+
+        app.drive_layout_persistence(now);
+        assert!(
+            manager.lock().unwrap().is_dirty(),
+            "the edit is still detected on the next frame without another edit"
+        );
+    }
+}
 
 #[cfg(test)]
 mod mcp_capture_owner_transition_tests {
