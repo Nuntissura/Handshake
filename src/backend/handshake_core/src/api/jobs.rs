@@ -270,7 +270,9 @@ async fn job_artifact_publication_authority(
     headers: &HeaderMap,
     workspace_id: &str,
 ) -> Result<
-    std::sync::Arc<crate::storage::surreal::resource_authority::WorkspaceArtifactPublicationAuthorization>,
+    std::sync::Arc<
+        crate::storage::surreal::resource_authority::WorkspaceArtifactPublicationAuthorization,
+    >,
     JobRouteError,
 > {
     let session = crate::api::authority::authenticated_session_credentials(state, headers)
@@ -373,9 +375,10 @@ async fn prepare_job_input(
         planned_operations: Vec::new(),
         status_reason: "queued".to_string(),
         metrics: JobMetrics::zero(),
-        job_inputs: payload.job_inputs.clone().or_else(|| {
-            payload.doc_id.as_ref().map(|id| json!({ "doc_id": id }))
-        }),
+        job_inputs: payload
+            .job_inputs
+            .clone()
+            .or_else(|| payload.doc_id.as_ref().map(|id| json!({ "doc_id": id }))),
     })
 }
 
@@ -388,25 +391,38 @@ pub async fn prepare_job_admission(
     let job_kind = parse_job_kind_request(&payload.job_kind, &payload.protocol_id)
         .map_err(|_| JobAdmissionError::InvalidCommand("invalid job kind or protocol"))?;
     let session = crate::api::authority::authenticated_session_credentials(&state, &headers)
-        .await.map_err(|_| JobAdmissionError::Denied)?;
+        .await
+        .map_err(|_| JobAdmissionError::Denied)?;
     let (workspace_id, scope) = job_workspace_authority(
-        &state, &headers, request_workspace(&payload),
+        &state,
+        &headers,
+        request_workspace(&payload),
         crate::storage::surreal::resource_authority::ResourceAction::Create,
-    ).await.map_err(|_| JobAdmissionError::Denied)?;
+    )
+    .await
+    .map_err(|_| JobAdmissionError::Denied)?;
     let profile_kind = if matches!(job_kind, JobKind::ModelRun) {
         JobKind::WorkflowRun
     } else {
         job_kind.clone()
     };
-    let profile_id = state.capability_registry
+    let profile_id = state
+        .capability_registry
         .profile_for_job_request(profile_kind.as_str(), &payload.protocol_id)
-        .map_err(|_| JobAdmissionError::InvalidCommand("capability profile unavailable"))?.id.clone();
-    let input = state.surreal.with_record_user_scope(
-        scope, prepare_job_input(&state, &payload, workspace_id, job_kind, profile_id),
-    ).await.map_err(|error| match error {
-        JobRouteError::Denied => JobAdmissionError::Denied,
-        JobRouteError::Message(_) => JobAdmissionError::InvalidCommand("invalid job input"),
-    })?;
+        .map_err(|_| JobAdmissionError::InvalidCommand("capability profile unavailable"))?
+        .id
+        .clone();
+    let input = state
+        .surreal
+        .with_record_user_scope(
+            scope,
+            prepare_job_input(&state, &payload, workspace_id, job_kind, profile_id),
+        )
+        .await
+        .map_err(|error| match error {
+            JobRouteError::Denied => JobAdmissionError::Denied,
+            JobRouteError::Message(_) => JobAdmissionError::InvalidCommand("invalid job input"),
+        })?;
     crate::jobs::prepare_job_admission(state, session, input).await
 }
 
@@ -458,23 +474,42 @@ async fn create_new_job(
             )
             .await?;
             let memory_pack_authority = if crate::workflows::fems_memory_pack_persistence_required(
-                &input.job_kind, &input.protocol_id, input.job_inputs.as_ref(), None,
+                &input.job_kind,
+                &input.protocol_id,
+                input.job_inputs.as_ref(),
+                None,
             )
-                .map_err(|error| JobRouteError::Message(error.to_string()))?
+            .map_err(|error| JobRouteError::Message(error.to_string()))?
             {
                 use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
                 let original = crate::api::authority::authorize_request(
-                    &state, &headers, "fs.write", ResourceKind::Workspace,
-                    &memory_workspace_id, ResourceAction::Create,
-                ).await.map_err(|_| job_denied())?;
+                    &state,
+                    &headers,
+                    "fs.write",
+                    ResourceKind::Workspace,
+                    &memory_workspace_id,
+                    ResourceAction::Create,
+                )
+                .await
+                .map_err(|_| job_denied())?;
                 let child = crate::api::authority::authorize_request(
-                    &state, &headers, "memory.commit", ResourceKind::MemoryPack,
-                    &memory_workspace_id, ResourceAction::Create,
-                ).await.map_err(|_| job_denied())?;
-                if child.account_id != original.account_id || child.principal_id != original.principal_id
-                    || child.session_id != original.session_id || child.access_space_id != original.access_space_id
-                    || child.record_user_scope.session_token != original.record_user_scope.session_token
-                    || child.record_user_scope.channel_binding_hash != original.record_user_scope.channel_binding_hash
+                    &state,
+                    &headers,
+                    "memory.commit",
+                    ResourceKind::MemoryPack,
+                    &memory_workspace_id,
+                    ResourceAction::Create,
+                )
+                .await
+                .map_err(|_| job_denied())?;
+                if child.account_id != original.account_id
+                    || child.principal_id != original.principal_id
+                    || child.session_id != original.session_id
+                    || child.access_space_id != original.access_space_id
+                    || child.record_user_scope.session_token
+                        != original.record_user_scope.session_token
+                    || child.record_user_scope.channel_binding_hash
+                        != original.record_user_scope.channel_binding_hash
                     || child.delegation_chain != original.delegation_chain
                 {
                     return Err(job_denied());
@@ -484,7 +519,10 @@ async fn create_new_job(
                 None
             };
             let artifact_authority = if matches!(&input.job_kind, JobKind::SpecRouter) {
-                Some(job_artifact_publication_authority(&state, &headers, &memory_workspace_id).await?)
+                Some(
+                    job_artifact_publication_authority(&state, &headers, &memory_workspace_id)
+                        .await?,
+                )
             } else {
                 None
             };
@@ -499,10 +537,17 @@ async fn create_new_job(
             let run = match artifact_authority {
                 Some(authority) => {
                     crate::workflows::start_workflow_for_job_with_artifact_authority(
-                        &state, job, memory_pack_authority, authority,
-                    ).await
+                        &state,
+                        job,
+                        memory_pack_authority,
+                        authority,
+                    )
+                    .await
                 }
-                None => crate::workflows::start_workflow_for_job(&state, job, memory_pack_authority).await,
+                None => {
+                    crate::workflows::start_workflow_for_job(&state, job, memory_pack_authority)
+                        .await
+                }
             };
             run.map_err(|e| JobRouteError::Message(e.to_string()))
         })
@@ -552,21 +597,41 @@ async fn resume_job(
     }
 
     let memory_pack_authority = if crate::workflows::fems_memory_pack_persistence_required(
-        &job.job_kind, &job.protocol_id, job.job_inputs.as_ref(), job.job_outputs.as_ref(),
+        &job.job_kind,
+        &job.protocol_id,
+        job.job_inputs.as_ref(),
+        job.job_outputs.as_ref(),
     )
-        .map_err(|error| workflow_error(error).into_response())?
+    .map_err(|error| workflow_error(error).into_response())?
     {
         use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
         let original = crate::api::authority::authorize_request(
-            &state, &headers, "fs.write", ResourceKind::Workspace, &workspace_id, ResourceAction::Update,
-        ).await.map_err(IntoResponse::into_response)?;
+            &state,
+            &headers,
+            "fs.write",
+            ResourceKind::Workspace,
+            &workspace_id,
+            ResourceAction::Update,
+        )
+        .await
+        .map_err(IntoResponse::into_response)?;
         let child = crate::api::authority::authorize_request(
-            &state, &headers, "memory.commit", ResourceKind::MemoryPack, &workspace_id, ResourceAction::Create,
-        ).await.map_err(IntoResponse::into_response)?;
-        if child.account_id != original.account_id || child.principal_id != original.principal_id
-            || child.session_id != original.session_id || child.access_space_id != original.access_space_id
+            &state,
+            &headers,
+            "memory.commit",
+            ResourceKind::MemoryPack,
+            &workspace_id,
+            ResourceAction::Create,
+        )
+        .await
+        .map_err(IntoResponse::into_response)?;
+        if child.account_id != original.account_id
+            || child.principal_id != original.principal_id
+            || child.session_id != original.session_id
+            || child.access_space_id != original.access_space_id
             || child.record_user_scope.session_token != original.record_user_scope.session_token
-            || child.record_user_scope.channel_binding_hash != original.record_user_scope.channel_binding_hash
+            || child.record_user_scope.channel_binding_hash
+                != original.record_user_scope.channel_binding_hash
             || child.delegation_chain != original.delegation_chain
         {
             return Err(job_denied().into_response());
@@ -576,8 +641,11 @@ async fn resume_job(
         None
     };
     let artifact_authority = if matches!(&job.job_kind, JobKind::SpecRouter) {
-        Some(job_artifact_publication_authority(&state, &headers, &workspace_id)
-            .await.map_err(IntoResponse::into_response)?)
+        Some(
+            job_artifact_publication_authority(&state, &headers, &workspace_id)
+                .await
+                .map_err(IntoResponse::into_response)?,
+        )
     } else {
         None
     };
@@ -587,10 +655,17 @@ async fn resume_job(
             match artifact_authority {
                 Some(authority) => {
                     crate::workflows::start_workflow_for_job_with_artifact_authority(
-                        &state, job, memory_pack_authority, authority,
-                    ).await
+                        &state,
+                        job,
+                        memory_pack_authority,
+                        authority,
+                    )
+                    .await
                 }
-                None => crate::workflows::start_workflow_for_job(&state, job, memory_pack_authority).await,
+                None => {
+                    crate::workflows::start_workflow_for_job(&state, job, memory_pack_authority)
+                        .await
+                }
             }
         })
         .await
