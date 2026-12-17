@@ -16029,7 +16029,7 @@
     "permanent_setup_proposed": {
       "command": "git config --global credential.https://handshake-portal.com.useHttpPath true",
       "scope": "current Windows user, this one site, each build PC",
-      "state": "AWAITING_OPERATOR_APPROVAL",
+      "state": "APPROVED_AND_SET_ON_THIS_PC_20261217",
       "also": "Cargo must use the Git program: [net] git-fetch-with-cli = true in the product's Cargo configuration (product change, with the first Handforge pin); a new PC also needs the Handforge sign-in saved once"
     },
     "limits": [
@@ -16057,5 +16057,18 @@
       "publisher": "prepares now; publishes a revision only after its independent review passed and the host lead names the sha"
     },
     "unchanged": "independent review before publication; all other Studio work stays paused"
+  },
+  "operator_decision_20261217_portal_setting": {
+    "schema_id": "hsk.operator_decision@1",
+    "decision_id": "WP012-PORTAL-GIT-SETTING-20261217",
+    "authorized_by": "OPERATOR",
+    "recorded_by": "host lead",
+    "recorded_on": "2026-12-17",
+    "question": "May I turn this setting on? (git config --global credential.https://handshake-portal.com.useHttpPath true, this PC, current Windows user)",
+    "operator_verbatim": "ah yes ofcourse, portal is for assets, github is for the bigger project",
+    "executed": "set on this PC; was not set before; reading the Portal source from outside its checkout works afterwards without a prompt",
+    "undo": "git config --global --unset credential.https://handshake-portal.com.useHttpPath",
+    "rule_stated": "reusable assets live in the Handshake Portal; Handshake itself stays on GitHub",
+    "not_changed": "Codex and HBR texts (CX-105)"
   }
 }
