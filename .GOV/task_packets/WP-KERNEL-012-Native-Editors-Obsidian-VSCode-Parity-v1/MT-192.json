@@ -32,8 +32,8 @@
     "pin_policy": "Original in-flight WP012896f4e15/v02.206 and all adopted amendments/source-WP pins/acceptance/history remain. New source/adoption work follows explicitly adopted current module lifecycle; no old verdict rewritten."
   },
   "lifecycle": {
-    "status": "BLOCKED",
-    "blocked_on": "MT-192 scanner adapter and Primary host dependency pin implementation; affected host proof remains pending",
+    "status": "READY_FOR_VALIDATION",
+    "blocked_on": null,
     "claimed_by": null,
     "completed_by": null,
     "validator_verdict": null
@@ -79,9 +79,9 @@
       "source_mt": "MT-191",
       "canonical_repository": "https://github.com/Nuntissura/assets.git",
       "canonical_path": "Notes/handshake_rich_document_model",
-      "immutable_revision": "a118e58a2afaad6009567e046422828c99277aa0",
-      "source_proof_ref": "MT-191.json#/owning_component_execution_allocation_20261018/corrected_capture_actual_closure_verdict_20261019",
-      "independent_remote_reread_ref": "MT-191.json#/owning_component_execution_allocation_20261018/immutable_candidate_actual_verdict_20261018",
+      "immutable_revision": "e75e34ff69ef799c805b8c3f65fbc103953318aa",
+      "source_proof_ref": "MT-192.json#/module_proof_20261217",
+      "independent_remote_reread_ref": "MT-192.json#/module_proof_20261217",
       "host_pin_status": "SOURCE_PREDECESSORS_VERIFIED; EXACT_PIN_BOUND_FOR_PRIMARY_HOST_ADOPTION",
       "publication_ref": "MT-191.json#/owning_component_execution_allocation_20261018/coherent_publication_actual_result_20261018"
     },
@@ -220,5 +220,35 @@
     ],
     "refactor_exposure": "medium: The host consumes the pinned model; only the paint and input adapters move to the Vulkan shell. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus the rich editor Kumihimo pane, HANDSHAKE-RICH-DOCUMENT-MODEL-ASSET-001. Egui-bound today: app.rs, main.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25).",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "module_proof_20261217": {
+    "schema_id": "hsk.module_proof_record@1",
+    "recorded_by": "host lead",
+    "proven_by": "WP_VALIDATOR val-asset (independent)",
+    "conclusion": "MODULE_PROVEN_AT_PINNED_REVISION",
+    "mt_verdict": null,
+    "revision": "e75e34ff69ef799c805b8c3f65fbc103953318aa",
+    "module_tree": "cd1bb49f681ceef0066651cd9ba85b87f16bf2d4",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/val/asset-r20261217/module-proof-MT-192.json",
+    "report_sha256": "22cf2942980bfa5ab869e25e03ddb545734cf393ec36a9948ffadddae17c2315",
+    "host_lead_check": "host lead recomputed the report hash and every cited log hash: all equal",
+    "host_pin": "equal to handshake_native/Cargo.toml at 3087825a607624fbdb7bb62dbaef94a33729816e",
+    "supersedes": {
+      "revision": "a118e58a2afaad6009567e046422828c99277aa0",
+      "source_proof_ref": "MT-191.json#/owning_component_execution_allocation_20261018/corrected_capture_actual_closure_verdict_20261019",
+      "independent_remote_reread_ref": "MT-191.json#/owning_component_execution_allocation_20261018/immutable_candidate_actual_verdict_20261018"
+    },
+    "counts": "96 passed, 0 failed; includes all 50 tests MT-191 named",
+    "known_limits": [
+      "K1: undo of a block split is not always exact and can rarely fail or restore the wrong text; identical counts at a118e58a, so not a regression"
+    ],
+    "host_round_must_check": [
+      "a stored hsLink with an unknown target_kind is now rejected on load (before, the field was dropped); hsEmbed needs refValue",
+      "other readers keep tag_ref_kind",
+      "no host code expects a merge undo to be one split step",
+      "the tree copy src/frontend/handshake_rich_document_model is not built by the native host",
+      "insert inline item, Enter, undo, undo (K1)"
+    ],
+    "ready": "recorded blocker is gone (adapter and pin are in the code at this head); host validation joins the native round of 2026-12-17"
   }
 }

@@ -32,8 +32,8 @@
     "pin_policy": "Original in-flight WP012896f4e15/v02.206 and all adopted amendments/source-WP pins/acceptance/history remain. New source/adoption work follows explicitly adopted current module lifecycle; no old verdict rewritten."
   },
   "lifecycle": {
-    "status": "BLOCKED",
-    "blocked_on": "MT-193",
+    "status": "READY_FOR_VALIDATION",
+    "blocked_on": null,
     "claimed_by": null,
     "completed_by": null,
     "validator_verdict": null
@@ -75,10 +75,10 @@
       "source_mt": "MT-193",
       "canonical_repository": "https://github.com/Nuntissura/assets.git",
       "canonical_path": "handshake_rich_formatting",
-      "immutable_revision": null,
-      "source_proof_ref": null,
-      "independent_remote_reread_ref": null,
-      "host_pin_status": "HELD_UNTIL_SOURCE_PREDECESSORS"
+      "immutable_revision": "a4e8825d91eb07fab1db73adbf4bc36cd6adf934",
+      "source_proof_ref": "MT-194.json#/module_proof_20261217",
+      "independent_remote_reread_ref": "MT-194.json#/module_proof_20261217",
+      "host_pin_status": "PINNED_REVISION_PROVEN"
     },
     "module_maintenance": {
       "source_contract_ref": "MT-193.json#/execution/module_maintenance",
@@ -162,5 +162,31 @@
     ],
     "refactor_exposure": "medium: The host consumes the pinned formatting actions; the toolbar and input adapters move to the Vulkan shell. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus the rich editor Kumihimo pane, HANDSHAKE-RICH-DOCUMENT-MODEL-ASSET-001. Egui-bound today: app.rs, rich_editor/renderer/input_handler.rs, main.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25).",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "module_proof_20261217": {
+    "schema_id": "hsk.module_proof_record@1",
+    "recorded_by": "host lead",
+    "proven_by": "WP_VALIDATOR val-asset (independent)",
+    "conclusion": "MODULE_PROVEN_AT_PINNED_REVISION",
+    "mt_verdict": null,
+    "revision": "a4e8825d91eb07fab1db73adbf4bc36cd6adf934",
+    "module_tree": "26e130cdade0da6fe4ccdbf4f4c4b9beab3d432c",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/val/asset-r20261217/module-proof-MT-194.json",
+    "report_sha256": "d1368f46be285dee17ff1d94b9e8d5cee97d15a46b98faec63ee258fe058a15e",
+    "host_lead_check": "host lead recomputed the report hash and every cited log hash: all equal",
+    "host_pin": "equal to handshake_native/Cargo.toml at 3087825a607624fbdb7bb62dbaef94a33729816e",
+    "supersedes": {
+      "revision": null,
+      "note": "MT-193 accepted 7511afa4; the source folder is identical and only the model pin, lock, README and one test file differ"
+    },
+    "counts": "27 passed, 0 failed",
+    "known_limits": [
+      "K1: undo of a block split is not always exact and can rarely fail or restore the wrong text; identical counts at a118e58a, so not a regression"
+    ],
+    "host_round_must_check": [
+      "grapheme and merge callbacks, single undo, descending code-block tests",
+      "the tree copy src/frontend/handshake_rich_formatting is not built by the native host"
+    ],
+    "ready": "recorded blocker is gone (adapter and pin are in the code at this head); host validation joins the native round of 2026-12-17"
   }
 }

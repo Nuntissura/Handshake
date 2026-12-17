@@ -51,11 +51,11 @@
     "codex": ".GOV/codex/Handshake_Codex_v1.4.md"
   },
   "lifecycle": {
-    "status": "BLOCKED",
+    "status": "FAIL_V1",
     "active": false,
     "claimed_by": null,
-    "validator_verdict": "PENDING",
-    "blocked_on": "Actual author/API ACK and final asset maintenance reference binding are recorded; exact source/publication custody/action admission remain pending.",
+    "validator_verdict": "FAIL_V1",
+    "blocked_on": "repair r01 of B1 (validation_v1_20261217); then the Operator's publication destination decision; then an independent re-check of the published revision",
     "blocks": [
       "MT-211"
     ]
@@ -286,7 +286,7 @@
       "An attempted host-local parser, SQL flattening or substitution for source publication."
     ],
     "publication": {
-      "state": "NOT_STARTED",
+      "state": "PUBLISHED_2026-11-11_AT_C3EF4B8D_VALIDATION_FAILED_V1",
       "physical_owner": "01a16f0c-3f8d-7fa2-8769-3e275ddf6005",
       "source_revision": null,
       "source_tree": null,
@@ -366,5 +366,57 @@
     ],
     "refactor_exposure": "none: standalone schema declaration inventory crate, pure data with no GUI host; nothing moves to the Vulkan shell from this MT. Read by its host adopter MT-211.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "validation_v1_20261217": {
+    "schema_id": "hsk.mt_validation_verdict@1",
+    "decision": "failed",
+    "verdict": "FAIL_V1",
+    "failure_kind": "product",
+    "validated_by": "WP_VALIDATOR val-asset (independent)",
+    "completed_at": "2026-12-17T07:04:52Z",
+    "candidate_commit": "c3ef4b8d87bf8ceab4ea31b4c025325da920f32a",
+    "module_tree": "dadf13b04445c363e9f10652ddddf1e81cadb2cd",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/val/asset-r20261217/verdict-MT-210.json",
+    "report_sha256": "5fda6576ce20e0e0f68267f71a7bec6dc5539cf206633120bcd9a94e11ae949c",
+    "host_lead_check": "host lead recomputed the report hash and every cited log hash: all equal; the defect was confirmed by reading module lib.rs:284-291 and surrealdb-core 3.2.0 syn/lexer/byte.rs:71 and :333",
+    "failed_acceptance": [
+      "MT210-AC2",
+      "MT210-AC4"
+    ],
+    "partial_acceptance": [
+      "MT210-AC6"
+    ],
+    "passed_acceptance": [
+      "MT210-AC1",
+      "MT210-AC3",
+      "MT210-AC5"
+    ],
+    "blocking": {
+      "id": "B1",
+      "finding": "the lexer does not skip '#' line comments, which SurrealDB 3.2.0 accepts: a commented-out DEFINE is reported as real, and a real DEFINE after a '#' line is silently dropped; it also nests block comments, which the engine does not",
+      "impact_today": "none: no host .surql file at 3087825a has such a comment; the host overlay reader is correct on these inputs, so adoption would be a regression"
+    },
+    "repair_r01": {
+      "scope": [
+        "treat '#' as a line comment wherever '--' is (including the second '--' test near lib.rs:330)",
+        "end a block comment at the first '*/'",
+        "correct the owning tests and README text that assert nesting, citing the engine source",
+        "add the validator's n1, n2, n3 and quote-in-comment inputs to the owning tests, through both public modes",
+        "correct the false 'tests not run' statements in README.md and asset-contract.yaml (path added for this correction only)"
+      ],
+      "not_in_scope": [
+        "public signatures",
+        "host files",
+        "sibling assets"
+      ],
+      "state": "candidate may be built and proven locally; it is not pushed or published until the publication destination is decided"
+    },
+    "operator_decision_needed": {
+      "question": "where the repaired module is published and what MT-211 pins",
+      "conflict": [
+        "CX-MODULE-LIFECYCLE-002, HBR-MODULE-LIFECYCLE-007 and this contract require the canonical GitHub repository",
+        "GLOBAL-ASSETS-007 and -017 require the Handshake Portal Asset Library and forbid publishing to that GitHub repository"
+      ]
+    }
   }
 }
