@@ -3716,6 +3716,9 @@ fn stale_layout_generation_cannot_publish_or_clear_replacement_ownership() {
         vertical: 0.27,
         horizontal: 0.33,
     };
+    // A captured Kumihimo layout owns the split and would replace these weights with its own after the
+    // restore. Without one the snapshot is the legacy form, whose split weights are the layout.
+    old_snapshot.kumihimo = None;
     let old_layout =
         TestBackend::start_with_layout_body(layout_response_body(old_snapshot.to_layout_state()));
     harness
@@ -3767,6 +3770,7 @@ fn stale_layout_generation_cannot_publish_or_clear_replacement_ownership() {
         vertical: 0.71,
         horizontal: 0.66,
     };
+    replacement_snapshot.kumihimo = None;
     let replacement_weights = replacement_snapshot.split_weights;
     let replacement_layout = TestBackend::start_with_layout_body(layout_response_body(
         replacement_snapshot.to_layout_state(),
