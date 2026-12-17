@@ -32,7 +32,7 @@ In a governed run, capture stdout from this exact normal-dependency query on the
 cargo +1.97.1-x86_64-pc-windows-msvc tree --locked --offline -e normal --target x86_64-pc-windows-msvc --manifest-path src/frontend/handshake_shell_gate/Cargo.toml --prefix depth --format ':{p}' --no-dedupe
 ```
 
-The normal closure must contain four direct packages: locked `serde_json` and the pinned renderer, window, and surface paths. The window and renderer also appear beneath the surface crate. All other dependencies must come from the locked registry, and the toolkit ban applies at every depth.
+The normal closure must contain seven direct packages: locked `ash` and `serde_json`, the pinned renderer, window and surface paths, and `kumihimo-ui` and `kumihimo-vulkan` from one Kumihimo revision. The window and renderer also appear beneath the surface crate, and `kumihimo-ui` beneath `kumihimo-vulkan`. All other dependencies must come from the locked registry, and the toolkit ban applies at every depth.
 
 ## Prove the offscreen owner lifecycle
 
@@ -61,3 +61,11 @@ cargo +1.97.1-x86_64-pc-windows-msvc test --locked --offline --manifest-path src
 Pass `--ignored --exact quiet_window_presents_resizes_minimizes_and_restores --nocapture --test-threads=1` to that executable through the private-desktop evaluation harness. Require a newer Kernel-Power event 507 than 506 and a successful `vulkaninfo --summary` within 15 seconds before launch.
 
 The case clears and presents through one quiet window. An idle interval draws nothing. One explicit damage request presents one frame. Resize and restore present on newer swapchains with matching physical extents. Minimize suspends presentation and keeps the counters stable. Shutdown destroys the window, releases the surface and settles its GPU claim. Retain the `S3_QUIET_SWAPCHAIN` JSON, the single passing result and the operator visibility and drain audit together.
+
+## Compare a Kumihimo display list with its CPU painting
+
+Build the `kumihimo_display_list` test target the same way. Run Cargo's emitted executable on a private desktop with `--ignored --exact gpu_readback_matches_the_cpu_painter --nocapture --test-threads=1`. To run it with the Vulkan validation layer, set `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`.
+
+The test prepares Kumihimo's own toolbar, tab, slider, layer-row and type-specimen scenes at scales 1, 1.25 and 2. Each list is drawn into an owner image through one MT-203 claim and read back. Every color channel may differ by at most 1 from the CPU painting of the same list. The claim settles, no owner resource remains, and the owner closes with `Destroyed`. Retain the `S4_KUMIHIMO_DISPLAY_LIST` JSON line. It names the device and, per draw, the scene, scale, extent, painted texels, passes, draws, glyphs and the largest channel difference.
+
+The scenes use Kumihimo's box-glyph text port. This check says nothing about real fonts, shaping or fallback.

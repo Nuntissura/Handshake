@@ -312,9 +312,12 @@ dependencies = [
 name = "handshake-shell-gate"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "handshake-vulkan-renderer",
  "handshake_shell_surface",
  "handshake_shell_window",
+ "kumihimo-ui",
+ "kumihimo-vulkan",
  "serde_json",
 ]
 
@@ -448,6 +451,20 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "kumihimo-ui"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=95daa7d352ec9ceebe31513f351bff0132712953#95daa7d352ec9ceebe31513f351bff0132712953"
+
+[[package]]
+name = "kumihimo-vulkan"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=95daa7d352ec9ceebe31513f351bff0132712953#95daa7d352ec9ceebe31513f351bff0132712953"
+dependencies = [
+ "ash",
+ "kumihimo-ui",
 ]
 
 [[package]]
