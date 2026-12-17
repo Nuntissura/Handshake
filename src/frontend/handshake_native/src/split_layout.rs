@@ -1267,9 +1267,17 @@ mod tests {
         let after=kumihimo_layout_json::decode(after.model_json.as_bytes()).unwrap();
         assert_eq!(before.frames,after.frames);
         assert_eq!(before.layouts[0].plan.nodes.keys().collect::<Vec<_>>(),after.layouts[0].plan.nodes.keys().collect::<Vec<_>>());
-        assert!(matches!(&after.layouts[0].plan.nodes[&after.layouts[0].plan.root.unwrap()],kumihimo_core::LayoutNode::Split {axis:kumihimo_core::Axis::Vertical,..}));
+        // Kumihimo keeps the emptied side-by-side split as the one-child root (kumihimo-core `LayoutPlan::remove`).
+        let plan=&after.layouts[0].plan;
+        assert!(matches!(&plan.nodes[&plan.root.unwrap()],kumihimo_core::LayoutNode::Split {axis:kumihimo_core::Axis::Horizontal,children}
+            if children.len()==1&&matches!(&plan.nodes[&children[0].node],kumihimo_core::LayoutNode::Split {axis:kumihimo_core::Axis::Vertical,..})));
         let resized=owner.project(egui::ViewportId::ROOT,&panes,area,weights).unwrap();
-        assert!((resized.horizontal.unwrap().center().y-420.0).abs()<1.0);
+        // Kumihimo 8eadc5b5 product/README.md:307: minimums and gaps are reserved first, then weights divide the spare extent.
+        // WP-KERNEL-012 packet.json#/operator_professional_desktop_ui_20261024/requirements/2: "Preserve usable minimum sizes".
+        // The host asks for a 48 px pane minimum (`NativeHost::project`) and Kumihimo's default gap of 0.
+        let minimum=48.0;
+        let expected=area.top()+minimum+weights.horizontal*(area.height()-2.0*minimum);
+        assert!((resized.horizontal.unwrap().center().y-expected).abs()<1.0);
         assert!(resized.vertical.is_none());
     }
 
