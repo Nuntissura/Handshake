@@ -15608,7 +15608,9 @@
       "layout": "one subfolder per owner (<lane or MT>/target, /tmp, /runtime)",
       "size_check": "host lead measures the folder before every round and before each new target; no new target when it would pass the cap",
       "slots": "one heavy job per physical disk: slot-disk-d and slot-disk-c under Handshake_Artifacts/WP-KERNEL-012",
-      "cleanup": "deletion needs the Operator's approved or proceed on the exact list; the location is emptied when WP-KERNEL-012 closes"
+      "cleanup": "mandatory for stale cargo targets, test databases and test files only; warm cargo targets are reused. Deletion needs the Operator's approved or proceed on the exact list; the location is emptied when WP-KERNEL-012 closes",
+      "cleanup_operator_verbatim": "clean up is mandatory, but only stale cargo, test db and test files, lets try and reuse warm cargo.",
+      "cleanup_scope": "applies to C: and to Handshake_Artifacts/WP-KERNEL-012 on D:; clones, logs, reports and evidence are not covered"
     },
     "supersedes": "the 'Never use C:' clause of the host-lead successor prompt, for the covered uses only"
   }
