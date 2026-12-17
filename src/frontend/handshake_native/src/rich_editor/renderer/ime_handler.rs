@@ -62,17 +62,17 @@ use crate::rich_editor::document_model::transform::{
 /// removes it before commit.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PreeditState {
-    /// Where the composition started (the commit insert point).
+    /// Where the composition started (the commit insert point). `Some` exactly while one is in progress.
     pub anchor: Option<DocPosition>,
-    /// The current preedit (composition) text, shown underlined inline. Empty when no
-    /// composition is active.
+    /// The current preedit (composition) text, shown underlined inline. Also empty during a composition,
+    /// before its first text and after the operator deleted that text.
     pub text: String,
 }
 
 impl PreeditState {
-    /// True when a composition is in progress (preedit text is showing).
+    /// True while a composition is in progress, with or without text.
     pub fn is_active(&self) -> bool {
-        self.anchor.is_some() && !self.text.is_empty()
+        self.anchor.is_some()
     }
 
     /// Reset to no active composition.
@@ -115,13 +115,23 @@ fn head(sel: &Selection) -> DocPosition {
 
 /// Handle one [`egui::ImeEvent`].
 ///
-/// - `Enabled`  -> begin a composition anchored at the caret (no rope change).
+/// - `Enabled`  -> begin a composition anchored at the caret (no rope change). On macOS it only says that an
+///   input method is on, so there the first `Preedit` begins the composition.
 /// - `Preedit(s)` -> update the overlay preedit text (no rope change; double-insert safe).
 /// - `Commit(s)`  -> CLEAR the preedit region, then insert `s` at the anchor, push undo,
 ///   and advance the caret past it.
 /// - `Disabled` -> clear the composition (no rope change).
 pub fn handle_ime_event(ctx: &mut ImeContext<'_>, event: &egui::ImeEvent) -> ImeOutcome {
+    handle_platform_ime_event(ctx, event, !cfg!(target_os = "macos"))
+}
+
+fn handle_platform_ime_event(
+    ctx: &mut ImeContext<'_>,
+    event: &egui::ImeEvent,
+    enabled_begins_composition: bool,
+) -> ImeOutcome {
     match event {
+        egui::ImeEvent::Enabled if !enabled_begins_composition => ImeOutcome::Ignored,
         egui::ImeEvent::Enabled => {
             ctx.preedit.anchor = Some(head(ctx.selection));
             ctx.preedit.text.clear();
@@ -266,6 +276,58 @@ mod tests {
         if let Selection::Text { head, .. } = &sel {
             assert_eq!(head.char_offset, 4, "caret advanced by 2 committed chars");
         }
+    }
+
+    /// Feeds `events` into an empty-handed editor and returns whether a composition is open after each.
+    fn open_after(events: &[egui::ImeEvent], enabled_begins_composition: bool) -> Vec<bool> {
+        let mut doc = doc_hi();
+        let mut sel = Selection::caret(DocPosition::new(vec![0, 0], 2));
+        let mut undo = UndoManager::new();
+        let mut pre = PreeditState::default();
+        events
+            .iter()
+            .map(|event| {
+                let mut ctx = ImeContext {
+                    doc: &mut doc,
+                    selection: &mut sel,
+                    undo: &mut undo,
+                    preedit: &mut pre,
+                    actor_id: "operator",
+                };
+                handle_platform_ime_event(&mut ctx, event, enabled_begins_composition);
+                pre.is_active()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn composition_without_text_is_open_until_disabled() {
+        use egui::ImeEvent::{Commit, Disabled, Enabled, Preedit};
+        assert_eq!(open_after(&[Enabled, Disabled], true), [true, false]);
+        assert_eq!(
+            open_after(
+                &[
+                    Enabled,
+                    Preedit("n".into()),
+                    Preedit(String::new()),
+                    Commit(String::new())
+                ],
+                true
+            ),
+            [true, true, true, false]
+        );
+    }
+
+    #[test]
+    fn enabled_input_method_without_a_composition_blocks_nothing_on_macos() {
+        use egui::ImeEvent::{Commit, Enabled, Preedit};
+        assert_eq!(
+            open_after(
+                &[Enabled, Preedit("n".into()), Commit("你".into()), Enabled],
+                false
+            ),
+            [false, true, false, false]
+        );
     }
 
     #[test]
