@@ -1,0 +1,6 @@
+[package]
+name = "handshake_code_editor_selection"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free box-selection drag state for the Handshake code editor."

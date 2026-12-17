@@ -1,3 +1,3 @@
 [workspace]
-members = ["document_state"]
+members = ["document_state", "selection"]
 resolver = "2"
