@@ -16003,5 +16003,44 @@
     "result": "Handshake_Artifacts/WP-KERNEL-012/teams/vault-removal-result-20261217.json",
     "result_sha256": "8779da34d04e72fa2804f3a2e9b82a690c40c88b26949e51df33d86ab7695510",
     "untouched": "42 unproven Handshake entries, 4 of WP-KERNEL-019 and all others"
+  },
+  "portal_build_access_20261217": {
+    "schema_id": "hsk.finding@1",
+    "recorded_by": "host lead",
+    "measured_by": "team K",
+    "recorded_on": "2026-12-17",
+    "serves": "packet.json#/operator_decisions_20261217_b WP012-MODULE-PUBLICATION-PORTAL-20261217",
+    "without_setting": "cargo fetch of a Handforge git dependency asks for a sign-in: the saved sign-in is stored by repository path and is found only inside the assets checkout",
+    "with_setting": "credential.https://handshake-portal.com.useHttpPath=true plus CARGO_NET_GIT_FETCH_WITH_CLI=true: fetch works without a prompt; cached revisions then work without the setting",
+    "evidence": [
+      {
+        "log": "Handshake_Artifacts/WP-KERNEL-012/MT-198/r01/step0/fetch-httppath.log",
+        "log_sha256": "4d6f4067a56bebcb7eed041c0164ce510ce4763f1633220e648cd62420ff099a"
+      },
+      {
+        "log": "Handshake_Artifacts/WP-KERNEL-012/MT-198/r01/step0/fetch-again-nosetting.log",
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "log": "Handshake_Artifacts/WP-KERNEL-012/MT-198/r01/step0/share.log",
+        "log_sha256": "1ed50f0ded02703bcb2f575edbfdf5cd3b2a0239156dda9af2c413faf1830eb2"
+      }
+    ],
+    "permanent_setup_proposed": {
+      "command": "git config --global credential.https://handshake-portal.com.useHttpPath true",
+      "scope": "current Windows user, this one site, each build PC",
+      "state": "AWAITING_OPERATOR_APPROVAL",
+      "also": "Cargo must use the Git program: [net] git-fetch-with-cli = true in the product's Cargo configuration (product change, with the first Handforge pin); a new PC also needs the Handforge sign-in saved once"
+    },
+    "limits": [
+      "no compile from a Handforge source yet",
+      "longest checkout path was 250 characters with a 35-character CARGO_HOME, so a deeper CARGO_HOME fails",
+      "the Handforge URL in Cargo.toml and Cargo.lock shows the project id, no credentials"
+    ],
+    "modules_that_move_together": {
+      "MT-193": "handshake_rich_formatting alone, while its manifest keeps the document model at GitHub e75e34ff; a new model revision moves the model, formatting, wikilink_semantics and the host pin together",
+      "Kumihimo_new": "kumihimo-ui and kumihimo-vulkan with handshake_shell_gate and author_ids in one change",
+      "Kumihimo_egui": "core, content, layout-json and egui together; not needed before KG-07"
+    }
   }
 }
