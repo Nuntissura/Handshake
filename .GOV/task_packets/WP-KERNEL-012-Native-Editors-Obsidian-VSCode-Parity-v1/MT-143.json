@@ -2748,5 +2748,25 @@
     "distinct_from": "the original defect in date_nav.rs (width guard intact) and the V3 long-path failures",
     "fix": "give the notice its own strip that reserves height before the pane host; keep its text, buttons and author ids; do not only drop constrain_to; date_nav.rs and the test stay unchanged",
     "owner": "team N"
+  },
+  "integration_20261217_team_a_r02": {
+    "schema_id": "hsk.remediation_record@1",
+    "recorded_by": "host lead",
+    "integrated_head": "8e28ff8eccba5d8a7e5243dd2ac9a1e35d452aa9",
+    "team_report": "Handshake_Artifacts/WP-KERNEL-012/MT-213/r02/report.json",
+    "team_report_sha256": "02662a84375645e5b0ffc0079452c315949b7d22b6df1571d91c0b845365576d",
+    "host_lead_check": "report and 26 cited hashes equal; product changes and every changed test read",
+    "answers": "validation_v4_20261217 B2, team A's four cases",
+    "commits": [
+      "13dcdc87",
+      "a17ec15f",
+      "8e28ff8e"
+    ],
+    "verdicts": {
+      "hs_embed_actions and reference_scroll": "product: a composition without text was not seen as open",
+      "paragraph_layout": "test compared two different widths; the cache key already holds the scale, and removing it makes the corrected test fail",
+      "split_layout": "test followed an outdated rule; now computed from Kumihimo README:307 and packet requirement 2 (usable minimum sizes); needs team N's af44c4aa to pass"
+    },
+    "effect": "MT-192 and MT-194 B2: the stale-height cause in those verdicts is not confirmed; no cache change is needed"
   }
 }

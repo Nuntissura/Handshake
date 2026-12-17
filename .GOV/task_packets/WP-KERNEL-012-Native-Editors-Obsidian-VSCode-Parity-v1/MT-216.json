@@ -2067,5 +2067,28 @@
     "precedent": "MT-212.json#/layout_load_ownership_host_release_20261206 and #/operator_panel_only_s1_release",
     "preserved": "MT-212 status, claim history and all other files",
     "s1": "S1 adoption 34be70c3 reviewed: a pure move; every lock and memory ordering kept"
+  },
+  "host_lead_decision_20261217_s3_file_release": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_by": "host lead",
+    "head": "8e28ff8eccba5d8a7e5243dd2ac9a1e35d452aa9",
+    "integrated": [
+      "0b114bde",
+      "7118801a"
+    ],
+    "files": [
+      {
+        "file": "src/frontend/handshake_native/src/code_editor/minimap.rs",
+        "verified_preimage_blob": "d6ade63b185d59a91897b4a0a3697c7a07bad1d8"
+      },
+      {
+        "file": "src/frontend/handshake_native/src/code_editor/diff_editor_panel.rs",
+        "verified_preimage_blob": "1948062355f427da572b150b12a9c690557eaa15"
+      }
+    ],
+    "released_from": "MT-212 recorded holder (session ended, no active writer)",
+    "released_to": "team A, one writer",
+    "scope": "MT-216 S3 only",
+    "precedent": "MT-216.json#/host_lead_decision_20261217_host_file_release"
   }
 }

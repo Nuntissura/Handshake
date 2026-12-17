@@ -2608,5 +2608,18 @@
       "red": "logs/k-drafts-RED.log",
       "green": "logs/r-drafts-final.log"
     }
+  },
+  "integration_20261217_team_a_r02": {
+    "schema_id": "hsk.remediation_record@1",
+    "recorded_by": "host lead",
+    "integrated_head": "8e28ff8eccba5d8a7e5243dd2ac9a1e35d452aa9",
+    "team_report": "Handshake_Artifacts/WP-KERNEL-012/MT-213/r02/report.json",
+    "team_report_sha256": "02662a84375645e5b0ffc0079452c315949b7d22b6df1571d91c0b845365576d",
+    "host_lead_check": "report and 26 cited hashes equal; product changes and every changed test read",
+    "commits": [
+      "4ec178f4",
+      "06607484"
+    ],
+    "result": "a layout edit during a running save is saved; a tab change counts as one edit and the saved pane record agrees with its active tab"
   }
 }

@@ -100,7 +100,7 @@
       "validation_boundary": "KERNEL_BUILDER issues NO PASS verdict. Only a WP Validator or Integration Validator may transition READY_FOR_VALIDATION_V4 -> COMPLETED."
     },
     "validated_commit": "1ad04e431fa1c8a6b71533122bdfd532111a0557",
-    "next_actor": "CODER team A (B1) and team N (B2), then WP_VALIDATOR",
+    "next_actor": "team N (B2 and the popped-out pane), then WP_VALIDATOR",
     "status_before_remediation_v7": "FAIL_V6",
     "ready_for_validation_transition": {
       "at_utc": "2026-09-23T23:27:08.158Z",
@@ -4152,5 +4152,19 @@
     ],
     "prior_blocker": "V8 long-path failure is gone: both tests pass on this x64 PC, where LongPathsEnabled is 1",
     "fix_budget": "CX-EXEC-015 lifetime limit is not enforced on this pinned WP (packet.json#/paperwork_reconciliation_20260928/authority_resolution/unsupported_lifetime_gate); CX-EXEC-003/003A stay in force: each repair below names a newly located cause"
+  },
+  "integration_20261217_team_a_r02": {
+    "schema_id": "hsk.remediation_record@1",
+    "recorded_by": "host lead",
+    "integrated_head": "8e28ff8eccba5d8a7e5243dd2ac9a1e35d452aa9",
+    "team_report": "Handshake_Artifacts/WP-KERNEL-012/MT-213/r02/report.json",
+    "team_report_sha256": "02662a84375645e5b0ffc0079452c315949b7d22b6df1571d91c0b845365576d",
+    "host_lead_check": "report and 26 cited hashes equal; product changes and every changed test read",
+    "answers": "validation_v9_20261217 B1",
+    "commits": [
+      "951525a4"
+    ],
+    "result": "a new document binds workspace and account without an id, gets its id once and cannot switch; without an id it cannot be saved, loaded or recovered",
+    "still_open": "B2 colours (team N, in its clone); the lifecycle case now stops at the popped-out pane, owner team N; tests/test_app_host_mount.rs:416 stays ignored: it needs a running Core, a tagged workspace, a channel binding and a login"
   }
 }

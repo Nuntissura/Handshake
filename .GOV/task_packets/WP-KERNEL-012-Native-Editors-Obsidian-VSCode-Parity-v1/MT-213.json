@@ -1714,5 +1714,19 @@
     "acceptance_unchanged": true,
     "x64_s2_s3": "S2 and S3 passed on the physical x64 PC in the coder's own run; not a validator verdict",
     "operator_decision_needed": "KG-03 and KG-05..KG-09 come from Kumihimo. operator_takeover_decisions_20261128 keeps Studio paused until this WP finishes and the 2026-12-05 release covers two lanes only, so the remaining Vulkan work cannot finish without a further Operator release."
+  },
+  "integration_20261217_team_a_r02": {
+    "schema_id": "hsk.remediation_record@1",
+    "recorded_by": "host lead",
+    "integrated_head": "8e28ff8eccba5d8a7e5243dd2ac9a1e35d452aa9",
+    "team_report": "Handshake_Artifacts/WP-KERNEL-012/MT-213/r02/report.json",
+    "team_report_sha256": "02662a84375645e5b0ffc0079452c315949b7d22b6df1571d91c0b845365576d",
+    "host_lead_check": "report and 26 cited hashes equal; product changes and every changed test read",
+    "slice": "S4 complete in the coder's run: Kumihimo display lists on the MT-203 device equal the CPU painter in 5 scenes at 3 scales, no Vulkan validation message, no focus change",
+    "commits": [
+      "acd0d45c"
+    ],
+    "next": "S5 waits for KG-03 and KG-04",
+    "asset_note": "kumihimo-vulkan still brings its own device owner into the dependency closure (AC213-1); ask the asset for a feature switch"
   }
 }
