@@ -16042,5 +16042,20 @@
       "Kumihimo_new": "kumihimo-ui and kumihimo-vulkan with handshake_shell_gate and author_ids in one change",
       "Kumihimo_egui": "core, content, layout-json and egui together; not needed before KG-07"
     }
+  },
+  "operator_decision_20261217_kumihimo_parallel": {
+    "schema_id": "hsk.operator_decision@1",
+    "decision_id": "WP012-KUMIHIMO-PARALLEL-PUBLISH-20261217",
+    "authorized_by": "OPERATOR",
+    "recorded_by": "host lead",
+    "recorded_on": "2026-12-17",
+    "operator_verbatim": "yes build the six kumihimo parts, publish in the portal, use an agent for it in parallel",
+    "effect": "confirms WP012-KUMIHIMO-SIX-PARTS-20261217 and WP012-MODULE-PUBLICATION-PORTAL-20261217; the parts are built in parallel and published in the Handshake Portal",
+    "host_lead_execution": {
+      "team K": "join, KG-03, KG-05, KG-06",
+      "team K2": "KG-08, KG-07, KG-09",
+      "publisher": "prepares now; publishes a revision only after its independent review passed and the host lead names the sha"
+    },
+    "unchanged": "independent review before publication; all other Studio work stays paused"
   }
 }
