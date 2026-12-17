@@ -15678,5 +15678,262 @@
       "D:/hv92 (link)",
       "D:/tmp_b7probe.py"
     ]
+  },
+  "credential_cleanup_request_20261217": {
+    "schema_id": "hsk.deletion_request@1",
+    "state": "AWAITING_OPERATOR_APPROVAL",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-17",
+    "problem": "Windows Credential Manager refuses every write (CredWriteW error 8; host lead probe 2026-12-17 09:30 local), so no test that logs in can run",
+    "cause": "each test store leaves one enrolment recipient key; fix b44ecd349f35204b885d1818a8043c76d2d2f774 is written and reviewed, not yet run or integrated",
+    "action": "delete exactly approved_targets with cmdkey, nothing else",
+    "method": "probe -> count and presence check, stop if the set changed -> delete -> count -> probe",
+    "conditions_from": "packet.json#operator_decisions_20261001 WP012-OPERATOR-DELETE-PROVEN-CREDENTIAL-LEAKS-20261001 (exact list first, proven only, before and after proof, other targets need fresh approval)",
+    "proof_rule": "sha256 of compact JSON [store path, \"handshake\", \"primary\"] equals the hash in the target name, for a store folder that exists or whose path is named in a preserved WP-KERNEL-012 test log",
+    "evidence": {
+      "rows": "Handshake_Artifacts/WP-KERNEL-012/teams/vault-proven-rows-20261217.json",
+      "rows_sha256": "2b092327ac76dbc8e5f3636f7f2772b1bdd4090f2c2adc51c82377ff14f4f68f",
+      "list": "Handshake_Artifacts/WP-KERNEL-012/teams/vault-removal-list-20261217.txt",
+      "list_sha256": "f592cac25af7b4927a23238639d1d233cf7eb7047c562c2c8c2e48f1fe8b7732"
+    },
+    "counts": {
+      "handshake_entries": 92,
+      "requested": 46,
+      "not_requested_unproven": 42,
+      "not_requested_wp_kernel_019": 4
+    },
+    "default_install": "none of the 92 entries belongs to the store in %LOCALAPPDATA%/handshake",
+    "targets": [
+      {
+        "target": "01a249c7-6cdc-7930-9e43-54f9b8ebf6a7.handshake-local-accounts-ed2ceeb3a3a27f6f7a2fcdbff5417c5a9ce4134304a244da5cbf4bab4130aad6",
+        "written": "2026-12-06 06:15:36",
+        "test_run": "MT-172/r07/run-02"
+      },
+      {
+        "target": "01a249c7-7d84-7bc1-905d-a1d81fa8f850.handshake-local-accounts-ed2ceeb3a3a27f6f7a2fcdbff5417c5a9ce4134304a244da5cbf4bab4130aad6",
+        "written": "2026-12-06 06:15:40",
+        "test_run": "MT-172/r07/run-02"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-ed2ceeb3a3a27f6f7a2fcdbff5417c5a9ce4134304a244da5cbf4bab4130aad6",
+        "written": "2026-12-06 06:15:40",
+        "test_run": "MT-172/r07/run-02"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-ea9d83cd4aace771bafc05607139b271777ce59257b2b5345bf8188c50104a9f",
+        "written": "2026-12-06 08:04:36",
+        "test_run": "MT-172/r07/confirm-02"
+      },
+      {
+        "target": "invitation/identity_enrollment/01a24a2b-3b8e-7ed0-8ffc-01a747af9415.handshake-member-enrollment-invitations-ea9d83cd4aace771bafc05607139b271777ce59257b2b5345bf8188c50104a9f",
+        "written": "2026-12-06 08:05:23",
+        "test_run": "MT-172/r07/confirm-02"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-49c0dc3c7842f4f7413ab35a03da442ad60ed27f21b4aea776172ffe1925aaae",
+        "written": "2026-12-06 08:10:48",
+        "test_run": "MT-172/r07/probe-01"
+      },
+      {
+        "target": "invitation/identity_enrollment/01a24a30-e763-71e2-844a-80aab80e06b5.handshake-member-enrollment-invitations-49c0dc3c7842f4f7413ab35a03da442ad60ed27f21b4aea776172ffe1925aaae",
+        "written": "2026-12-06 08:11:39",
+        "test_run": "MT-172/r07/probe-01"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-4fff9d96a583396a49d9e745aae043fb2dcf65ba4669c232133702de056cee11",
+        "written": "2026-12-06 08:38:20",
+        "test_run": "MT-172/r07/confirm-03"
+      },
+      {
+        "target": "invitation/identity_enrollment/01a24a4a-1c80-7dd3-b032-ea2d1e11133e.handshake-member-enrollment-invitations-4fff9d96a583396a49d9e745aae043fb2dcf65ba4669c232133702de056cee11",
+        "written": "2026-12-06 08:38:33",
+        "test_run": "MT-172/r07/confirm-03"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-46e92f1dbe8478850919536ca2de0ac39d9faa0f8e5c354a0e3e59609bfd2ac9",
+        "written": "2026-12-14 14:13:40",
+        "test_run": "MT-172/r07/batch-13"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-d2c0781c52f2f146f96128de0f9c65b208fb2a7b28f89531141f081d2523d933",
+        "written": "2026-12-14 14:31:26",
+        "test_run": "MT-172/r07/batch-13"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-b44186e911a46c963273c876a4e6302680d8284275f4b6009915313479cdf7d6",
+        "written": "2026-12-15 12:49:34",
+        "test_run": "backend-runtime"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-a1d06e2f8e6783ca3bed8ee4a6ed6fc666961dd372ebac05543249affc3b0e53",
+        "written": "2026-12-15 13:42:40",
+        "test_run": "backend-runtime"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-6b983586c5d8011312b20ed2629d1f9cd51051a6a278c150a95a018fedcde920",
+        "written": "2026-12-15 13:46:58",
+        "test_run": "backend-runtime"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-67238a47fdf3900dfa14ca68a48b5e38a6fdc304d531145aad0b9fcfd7c70d51",
+        "written": "2026-12-15 13:52:48",
+        "test_run": "backend-runtime"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-707f61e29a95f5e24999aab58435110eaa51ea91c8d5a05dbad3200ef4366e3a",
+        "written": "2026-12-15 19:36:05",
+        "test_run": "MT-172/r07/batch-13"
+      },
+      {
+        "target": "01a27afd-9f57-7ee0-a23e-56c457465370.handshake-local-accounts-707f61e29a95f5e24999aab58435110eaa51ea91c8d5a05dbad3200ef4366e3a",
+        "written": "2026-12-15 19:36:11",
+        "test_run": "MT-172/r07/batch-13"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-2b4e1bdead1c277f5ba539b4c77fa94e3b44ee6abd594d2ef4669fbf10b304fb",
+        "written": "2026-12-15 22:42:28",
+        "test_run": "MT-172/r07/batch-13"
+      },
+      {
+        "target": "01a27c84-9ed7-7e83-a2bf-62ec7b96dbf6.handshake-local-accounts-a16a84415e70e795fbd19eefe48f24c0b5cd884620a71c1bcdc59f11f8012274",
+        "written": "2026-12-16 02:43:15",
+        "test_run": "MT-172/r07/batch-14"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-a16a84415e70e795fbd19eefe48f24c0b5cd884620a71c1bcdc59f11f8012274",
+        "written": "2026-12-16 02:43:15",
+        "test_run": "MT-172/r07/batch-14"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-3fad1cbe57e8cf45411ab0306de51f292c06d9722472f72a9bbc79599dac0224",
+        "written": "2026-12-16 06:01:30",
+        "test_run": "MT-121/v"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-7b3ca1f703e4e798332ae58a946688fd3c8f623c2bdea6af309e6c469efd9ec3",
+        "written": "2026-12-16 06:02:21",
+        "test_run": "MT-121/v"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-15f2bb387b70b7e4e8bf2ad6202fa1f82d8cabe935884bba44ebfe9b8be7c320",
+        "written": "2026-12-16 06:06:52",
+        "test_run": "MT-121/v"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-a8e69896c594be7b514b92f3b22dc166b7bebea7e53132c830d1340be2f5f1a8",
+        "written": "2026-12-16 10:25:29",
+        "test_run": "MT-121/r09"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-a0c3cc26ec90dc55f42fbcffcdf3536be1e08f1fc114385175dbca587eaffcce",
+        "written": "2026-12-16 10:42:27",
+        "test_run": "MT-121/r09"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-9d557ee521c71e0d7d1e3569e1ebd0ed2e398c274feca0ca6c2ab88c352c69d5",
+        "written": "2026-12-16 10:44:38",
+        "test_run": "MT-121/r09"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-aa177ea60598f87ff9acf5b138ff26a2f602318470f7fa47a15229b98498ba0e",
+        "written": "2026-12-16 11:10:07",
+        "test_run": "MT-121/r09"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-687c386f52af8369bdb6741ff5b535941d598fd7658794e0b05ecc57950b0853",
+        "written": "2026-12-16 11:19:14",
+        "test_run": "MT-121/r09"
+      },
+      {
+        "target": "01a27e5d-0593-7550-970f-1e09dd65e27e.handshake-local-accounts-687c386f52af8369bdb6741ff5b535941d598fd7658794e0b05ecc57950b0853",
+        "written": "2026-12-16 11:19:15",
+        "test_run": "MT-121/r09"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-f9fdc211fabb206f2f375e05ccff8cee7c1ad1172e6d742e61376361b6ac49f8",
+        "written": "2026-12-16 11:22:44",
+        "test_run": "MT-121/r09"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-c3385a12a70f399c4fedabcdd9b0e60632febde8b3390d4b685e824c06ee7c33",
+        "written": "2026-12-16 11:40:42",
+        "test_run": "MT-122/wpv5"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-45122ddf6d5693faee8a42f11910824477432b7a72ed129a4613a54329d3243b",
+        "written": "2026-12-16 11:43:40",
+        "test_run": "MT-122/wpv5"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-a613b197a4ae51075889124cae5006c17ebd0fa2054179769ec08afe95709524",
+        "written": "2026-12-16 12:52:23",
+        "test_run": "MT-122/wpv6"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-a66b1d23897bf4c85b73b79f63e9c424ce4d7ce946be07ac96d7b182dd8b5b2b",
+        "written": "2026-12-16 14:39:15",
+        "test_run": "MT-121/wpv5"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-1b67e9428b276d2bddac6f1bed7b9cf06994f21213184cb6cf0785992a9a83b6",
+        "written": "2026-12-16 16:22:39",
+        "test_run": "MT-121/r10"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-aeae6d1bc4f666b961138824b0bb05509e30e0716231457312a8f08d0ed7d48f",
+        "written": "2026-12-16 18:25:55",
+        "test_run": "MT-121/wpv6"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-2865cc02620c9e1b365cd0e39f0a8f2c6a62fe956d1e36e2a8ecfe0ac7194714",
+        "written": "2026-12-16 20:23:29",
+        "test_run": "MT-172/r07/batch-14"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-52723b33bbea7df6cbdaabea6f5947a7a4b2b4d80c85d57963601f5f1036898c",
+        "written": "2026-12-17 08:23:20",
+        "test_run": "MT-068/vn"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-197999b4c998767ee071c4a4536d865e5f918ba0e4de07068eee1447d6547239",
+        "written": "2026-12-17 08:29:32",
+        "test_run": "MT-068/vn"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-2248b982ff10abfc8557268fadd0a6bc7a273cb001f8c557f3e213e7a1706122",
+        "written": "2026-12-17 08:34:56",
+        "test_run": "MT-068/vn"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-3a4574b893f62f2466d49c0a7928f1b1c1106ca12b315257dd92109b2ae0bd48",
+        "written": "2026-12-17 08:38:52",
+        "test_run": "MT-068/vn"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-dba2742c2774f5c0b8a2a39b6d0784a314423e49274bc4dfebb0ddb448551a24",
+        "written": "2026-12-17 08:59:16",
+        "test_run": "MT-068/vn"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-3b72626d1f704e9f51baa9cc1e4bb2419004cf7a560be40d67b7975e756a0bf8",
+        "written": "2026-12-17 09:00:24",
+        "test_run": "MT-068/vn"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-44c925287efc76f39202823a43a1e54d0a5d001274f9965e579173d7ec7b2c52",
+        "written": "2026-12-17 09:01:44",
+        "test_run": "MT-068/vn"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-165dcaf7e8da82a9a05e302370bda1a70b084b4f24a134664feb48c69231149d",
+        "written": "2026-12-17 09:02:31",
+        "test_run": "MT-068/vn"
+      },
+      {
+        "target": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-03f4fada1b8d5ab15979cef4172b35e44be98e9d882f7819b27e2efbce0176c0",
+        "written": "2026-12-17 09:04:07",
+        "test_run": "MT-068/vn"
+      }
+    ]
   }
 }
