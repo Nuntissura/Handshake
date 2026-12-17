@@ -1,4 +1,4 @@
-//! Owns the generation and in-flight flag for a layout load.
+//! Owns the generation and in-flight flag for a layout load, and the baseline autosave compares against.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 
@@ -78,6 +78,49 @@ impl LayoutLoadOwnership {
             self.last_cleared_generation.load(SeqCst),
             self.in_flight.load(SeqCst),
         )
+    }
+}
+
+/// Finds layout edits nobody announced by comparing each frame's layout with a baseline.
+///
+/// The baseline moves past an edit only when the host has recorded it as dirty. That handoff may be
+/// refused, because a save worker can own the layout manager for the length of a request; the edit then
+/// stays detected and is offered again on the next frame.
+#[derive(Debug)]
+pub struct LayoutChangeDetector<T> {
+    baseline: Option<T>,
+}
+
+impl<T> Default for LayoutChangeDetector<T> {
+    fn default() -> Self {
+        Self { baseline: None }
+    }
+}
+
+impl<T: PartialEq> LayoutChangeDetector<T> {
+    /// Accepts `layout` as already settled: a seeded default, a restore, or another project's layout.
+    pub fn rebaseline(&mut self, layout: T) {
+        self.baseline = Some(layout);
+    }
+
+    /// Compares this frame's layout. `mark_dirty` runs at most once, for a detected or an `announced`
+    /// edit, and returns whether the host recorded it. `observe` returns the same value, and the host
+    /// clears its announcement only on `true`. A first observation is a baseline, not an edit.
+    pub fn observe(
+        &mut self,
+        layout: T,
+        announced: bool,
+        mark_dirty: impl FnOnce() -> bool,
+    ) -> bool {
+        let edited = self
+            .baseline
+            .as_ref()
+            .is_some_and(|baseline| *baseline != layout);
+        let recorded = (edited || announced) && mark_dirty();
+        if recorded || !edited {
+            self.baseline = Some(layout);
+        }
+        recorded
     }
 }
 
@@ -165,5 +208,53 @@ mod tests {
         assert_eq!(ownership.snapshot(), (0, u64::MAX, true));
         assert!(ownership.complete_under_gate(zero).may_publish(|| false));
         assert_eq!(ownership.snapshot(), (0, 0, false));
+    }
+
+    fn unexpected() -> bool {
+        panic!("nothing changed, so nothing may be marked dirty")
+    }
+
+    #[test]
+    fn first_layout_is_a_baseline_and_not_an_edit() {
+        let mut detector = LayoutChangeDetector::default();
+        assert!(!detector.observe("a", false, unexpected));
+        assert!(!detector.observe("a", false, unexpected));
+    }
+
+    #[test]
+    fn refused_edit_is_offered_again_until_recorded_once() {
+        let mut detector = LayoutChangeDetector::default();
+        detector.rebaseline("a");
+        assert!(!detector.observe("b", false, || false));
+        assert!(!detector.observe("b", false, || false));
+        assert!(detector.observe("b", false, || true));
+        assert!(!detector.observe("b", false, unexpected));
+    }
+
+    #[test]
+    fn refused_edit_that_is_undone_is_not_recorded() {
+        let mut detector = LayoutChangeDetector::default();
+        detector.rebaseline("a");
+        assert!(!detector.observe("b", false, || false));
+        assert!(!detector.observe("a", false, unexpected));
+    }
+
+    #[test]
+    fn announcement_stays_with_the_host_until_recorded() {
+        let mut detector = LayoutChangeDetector::default();
+        detector.rebaseline("a");
+        assert!(!detector.observe("a", true, || false));
+        assert!(detector.observe("a", true, || true));
+        assert!(!detector.observe("a", false, unexpected));
+    }
+
+    #[test]
+    fn rebaseline_drops_an_edit_of_the_previous_layout() {
+        let mut detector = LayoutChangeDetector::default();
+        detector.rebaseline("a");
+        assert!(!detector.observe("b", false, || false));
+        detector.rebaseline("c");
+        assert!(!detector.observe("c", false, unexpected));
+        assert!(detector.observe("b", false, || true));
     }
 }
