@@ -2318,6 +2318,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "document_state"
+version = "0.1.0"
+
+[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3498,6 +3502,7 @@ dependencies = [
  "crash-handler",
  "curve25519-dalek 5.0.0",
  "dirs",
+ "document_state",
  "ed25519-dalek 3.0.0",
  "eframe",
  "egui",
@@ -3509,9 +3514,10 @@ dependencies = [
  "handshake-workspace-activation",
  "handshake_app_state_layout",
  "handshake_asset_resolver",
+ "handshake_code_editor_selection",
  "handshake_code_structure",
  "handshake_context_menu_egui",
- "handshake_dexterity",
+ "handshake_dexterity 0.1.0 (git+https://github.com/Nuntissura/assets.git?rev=30089b4d506861e4b3bcdd1f72805b17ebfc2324)",
  "handshake_diff_merge",
  "handshake_embed_views",
  "handshake_find_replace",
@@ -3521,6 +3527,7 @@ dependencies = [
  "handshake_lsp_wire",
  "handshake_rename",
  "handshake_rich_document_model",
+ "handshake_rich_editor_document_state",
  "handshake_rich_formatting",
  "handshake_runtime_instance",
  "handshake_signature_help",
@@ -3604,6 +3611,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_canonical_json"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=f82a3d0cc21ba489a615a6e9f8428caa50e46b26#f82a3d0cc21ba489a615a6e9f8428caa50e46b26"
+dependencies = [
+ "hex",
+ "serde",
+ "serde_json",
+ "serde_json_canonicalizer",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "handshake_capability_registry_document"
 version = "0.1.0"
 dependencies = [
@@ -3659,12 +3678,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_code_editor_selection"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_code_structure"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=a7938150463bf4d62e2830fb3c2fa08eb63a4875#a7938150463bf4d62e2830fb3c2fa08eb63a4875"
 dependencies = [
  "handshake_text_mechanics",
  "tree-sitter",
+]
+
+[[package]]
+name = "handshake_companion"
+version = "0.1.0"
+dependencies = [
+ "axum 0.7.9",
+ "base64 0.22.1",
+ "chrono",
+ "hex",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "url",
+ "uuid",
 ]
 
 [[package]]
@@ -3725,8 +3765,9 @@ dependencies = [
  "handshake_ckc_search_metrics",
  "handshake_ckc_sheet_parser",
  "handshake_ckc_sheet_template",
+ "handshake_companion",
  "handshake_contact_sheet",
- "handshake_dexterity",
+ "handshake_dexterity 0.1.0 (git+https://github.com/Nuntissura/assets.git?rev=f82a3d0cc21ba489a615a6e9f8428caa50e46b26)",
  "handshake_document",
  "handshake_document_surreal",
  "handshake_job_admission",
@@ -3802,7 +3843,17 @@ name = "handshake_dexterity"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=30089b4d506861e4b3bcdd1f72805b17ebfc2324#30089b4d506861e4b3bcdd1f72805b17ebfc2324"
 dependencies = [
- "handshake_canonical_json",
+ "handshake_canonical_json 0.1.0 (git+https://github.com/Nuntissura/assets.git?rev=30089b4d506861e4b3bcdd1f72805b17ebfc2324)",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "handshake_dexterity"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=f82a3d0cc21ba489a615a6e9f8428caa50e46b26#f82a3d0cc21ba489a615a6e9f8428caa50e46b26"
+dependencies = [
+ "handshake_canonical_json 0.1.0 (git+https://github.com/Nuntissura/assets.git?rev=f82a3d0cc21ba489a615a6e9f8428caa50e46b26)",
  "serde",
  "serde_json",
 ]
@@ -4008,6 +4059,13 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "handshake_rich_editor_document_state"
+version = "0.1.0"
+dependencies = [
+ "uuid",
 ]
 
 [[package]]
