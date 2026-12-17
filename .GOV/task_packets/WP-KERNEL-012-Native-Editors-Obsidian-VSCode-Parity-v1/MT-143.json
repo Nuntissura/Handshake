@@ -221,7 +221,7 @@
     "validated_by": "WP_VALIDATOR val-native",
     "validated_at_utc": "2026-12-17T08:34:12Z",
     "validated_commit": "1ad04e431fa1c8a6b71533122bdfd532111a0557",
-    "next_actor": "CODER teams A and N, then WP_VALIDATOR",
+    "next_actor": "CODER teams A and N (cause of B1 proven), then WP_VALIDATOR",
     "status_before_remediation_v2": "BLOCKED_ON_DEPENDENCY",
     "ready_for_validation_transition": {
       "at_utc": "2026-09-23T23:27:08.158Z",
@@ -2710,5 +2710,43 @@
       "packet.json#/operator_adaptive_delivery_delegation_20261014 WP012-ADAPT-007: the lead records an evidenced continuation at an allowance threshold"
     ],
     "limit": "last probe; if it does not settle the cause, escalate per CX-EXEC-003 instead of another run. No fix on the unconfirmed cause."
+  },
+  "diagnosis_20261217_notice_takes_click": {
+    "schema_id": "hsk.diagnosis@1",
+    "diagnosis_id": "DX-WP012-MT143-NOTICE-COVERS-PANE-20261217",
+    "recorded_by": "host lead",
+    "measured_by": "WP_VALIDATOR val-native",
+    "head": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "cause": "the 'Propose to Memory' notice lies over the journal buttons, is drawn behind the pane, and takes the next-day click",
+    "where": [
+      "src/frontend/handshake_native/src/app.rs:26861-26867 (fems-propose-status; constrain_to added by ffdfca1d)",
+      "src/frontend/handshake_native/src/kumihimo.rs:507 (panes painted in the same layer order as floating windows)"
+    ],
+    "measured": {
+      "as_shipped": "click goes to the notice; date stays 2026-12-17; no second-date request",
+      "notice_absent": "same button, same place: date becomes 2026-12-18; one PUT and one GET for the second date"
+    },
+    "evidence": [
+      {
+        "log": "Handshake_Artifacts/WP-KERNEL-012/val/native-r20261217/logs/85-probe143v2-lines.txt",
+        "log_sha256": "76f248ed41b98ebd9b33dd210a8152fec40f15fc2d693c7e09ab11e8850440df"
+      },
+      {
+        "log": "Handshake_Artifacts/WP-KERNEL-012/val/native-r20261217/logs/85-probe143v2.log",
+        "log_sha256": "4cf7d7bf2f980240757a8fda9037f2b974fa9675ba7d5c7c9d282b95088004f9"
+      },
+      {
+        "log": "Handshake_Artifacts/WP-KERNEL-012/val/native-r20261217/shots/val143-as-shipped.png",
+        "log_sha256": "9907730a0bf1e778a7b5f0d2efa590a2ee1f2c26b71154d9ad60b52e18a268b6"
+      },
+      {
+        "log": "Handshake_Artifacts/WP-KERNEL-012/val/native-r20261217/shots/val143-notice-absent.png",
+        "log_sha256": "7e6f07cb3dad1d491f41b8e75a6de32158980c84818f8906e73e622551de1a80"
+      }
+    ],
+    "host_lead_check": "hashes recomputed; both images opened and compared; code read",
+    "distinct_from": "the original defect in date_nav.rs (width guard intact) and the V3 long-path failures",
+    "fix": "give the notice its own strip that reserves height before the pane host; keep its text, buttons and author ids; do not only drop constrain_to; date_nav.rs and the test stay unchanged",
+    "owner": "team N"
   }
 }
