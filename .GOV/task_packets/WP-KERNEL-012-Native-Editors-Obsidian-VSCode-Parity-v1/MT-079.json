@@ -28,7 +28,7 @@
   },
   "validation_v8": {"schema_id":"hsk.mt_validation_verdict@1","decision":"inconclusive","verdict":null,"validated_by":"WP_VALIDATOR-SOL-MEDIUM","validated_at_utc":"2026-09-26T15:54:37Z","candidate_commit":"49eac54e03d2a94abf5aa3ced025e2947f9adc8b","started_at":"2026-09-26T12:09:56.9854857Z","completed_at":"2026-09-26T15:40:57.0864701Z","results_ref":"../Handshake_Artifacts/WP-KERNEL-012/MT-109/wpv-c3x/junit-49eac54e03d2a94abf5aa3ced025e2947f9adc8b-native.xml","source_of_truth":"MT-079.scope.acceptance_criteria/proof_targets and own proof/ proof_commands","junit_provenance":{"native_sha256":"B435DAD2C6647E7D50C7083D035D43B61B864B0AE7B09D42095263EAD08D3F9C","core_sha256":"CD420357013FF59A89EA4440C394A8951404DD3700A75D7D066C385D118B7897","freshness":"Both export-local/copy match and after own invocation marker; full49e archive"},"exact_proof_gaps":["AC-079-8 requires bare app lib+bins build, clean clippy and full-suite no-regression; this frozen union is not all90bins and has44 native failures","AC-079-7 own no-new-backend/no-SQLite diff/grep proof not reconciled"],"status_effect":"READY_FOR_VALIDATION and null validator_verdict unchanged; submission retained; no infrastructure-driven transition","reuse_disposition":"No unrecorded relevant-input-path/static/special proof reuse credited","runtime_provenance_ref":"MT-032.json#validation_v11.input_provenance","attempt_disposition":"One final union consumed; no additional test/build/probe to fill gaps","verdict_events":[{"event":"accepted","idempotency_key":"MT-079-49eac54e-union-inconclusive-v8","at_utc":"2026-09-26T15:54:37Z","payload_ref":"MT-079.json#validation_v8","decision":"inconclusive"},{"event":"completed","idempotency_key":"MT-079-49eac54e-union-inconclusive-v8","at_utc":"2026-09-26T15:56:26Z","state_ref":"MT-079.json#lifecycle","decision":"inconclusive","state_observed":"READY_FOR_VALIDATION; validator_verdict null; submission retained"}]},
   "lifecycle": {
-    "status": "FAIL_V8",
+    "status": "READY_FOR_VALIDATION",
     "rfv_evidence_2026_07_18": {
       "by": "KERNEL_BUILDER-20260718-mt079",
       "mode": "VERIFY_AND_PROVE",
@@ -100,7 +100,7 @@
       "validation_boundary": "KERNEL_BUILDER issues NO PASS verdict. Only a WP Validator or Integration Validator may transition READY_FOR_VALIDATION_V4 -> COMPLETED."
     },
     "validated_commit": "1ad04e431fa1c8a6b71533122bdfd532111a0557",
-    "next_actor": "KERNEL_BUILDER",
+    "next_actor": "WP_VALIDATOR native round 20261217",
     "status_before_remediation_v7": "FAIL_V6",
     "ready_for_validation_transition": {
       "at_utc": "2026-09-23T23:27:08.158Z",
@@ -4101,5 +4101,21 @@
     ],
     "refactor_exposure": "high: The pane factories move to the Vulkan pane registry with the same ids; placeholder factories stay retired. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus the Kumihimo pane registry mount. Egui-bound today: code_editor/panel.rs, app.rs, editor_pane_factories.rs, pane_registry.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25). Conflict with pure Vulkan, text unchanged here: AC 1 requires a wgpu screenshot. Its acceptance names egui_kittest as proof tool; the same assertions must run on the Vulkan shell.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "host_lead_decision_20261217_ready_for_native_round": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-17",
+    "head": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "triage": "Handshake_Artifacts/WP-KERNEL-012/teams/triage-20261217.json",
+    "triage_sha256": "8e44d00c7ff9216df0cd9bfd85837c4cd98142fe91bc31f4c3cfa513ae7dc7aa",
+    "diagnosis": "DX-WP012-ARMHOST-LONGPATH-20261217",
+    "cause": "the two mcp::binding long-path tests failed in icacls on the ARM tablet",
+    "evidence": [
+      "every own case of this MT passed in that run",
+      "the same two tests passed at 4d0da145 (MT-129.json#validation_round_4d0da145) and src/mcp/binding.rs is unchanged since"
+    ],
+    "status": "inference until the two tests pass on this x64 PC; if they fail here it is a product failure and stays FAIL",
+    "distinct_from": "none recorded"
   }
 }

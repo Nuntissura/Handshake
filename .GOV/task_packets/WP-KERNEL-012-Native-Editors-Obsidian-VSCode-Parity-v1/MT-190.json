@@ -29,7 +29,7 @@
     "pin_policy": "Original in-flight WP012896f4e15/v02.206 and all adopted amendments/source-WP pins/acceptance/history remain. New source/adoption work follows explicitly adopted current module lifecycle; no old verdict rewritten."
   },
   "lifecycle": {
-    "status": "READY",
+    "status": "READY_FOR_VALIDATION",
     "blocked_on": null,
     "claimed_by": "/root/native_notes_primary",
     "completed_by": null,
@@ -429,5 +429,15 @@
     "qualified": true,
     "retirement": "Both original processes and Jobs retired naturally. Matching marker and empty directory separately inspected and released for each.",
     "remaining": "MT175/186, original acceptance outside these two cases, and physical x64 proof remain open."
+  },
+  "host_lead_decision_20261217_ready_for_native_round": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-17",
+    "head": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "triage": "Handshake_Artifacts/WP-KERNEL-012/teams/triage-20261217.json",
+    "triage_sha256": "8e44d00c7ff9216df0cd9bfd85837c4cd98142fe91bc31f4c3cfa513ae7dc7aa",
+    "reason": "host uses module revision cd2acf84 (handshake_native/Cargo.toml); implementation present, no recorded blocker",
+    "judge": "src/frontend/handshake_text_mechanics is an unused copy that test_line_ops.rs:273 still reads; the validator judges it against 'no divergent host copy'"
   }
 }

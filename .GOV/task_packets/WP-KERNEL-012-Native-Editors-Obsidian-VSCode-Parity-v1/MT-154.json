@@ -1274,7 +1274,7 @@
     "active": false,
     "validator_verdict": "FAIL_V4",
     "prior_validator_verdict": "FAIL_V1",
-    "next_actor": "ORCHESTRATOR: retain failure; MT111 is the sole selected repair",
+    "next_actor": "CODER team D: kernel route authentication, then WP_VALIDATOR core round",
     "validated_by": "WP_VALIDATOR-20261008-READY13-X64-ARMHOST",
     "validated_at_utc": "2026-10-08T17:48:01.143141Z",
     "completed_by": null,
@@ -1425,7 +1425,7 @@
       "src/backend/handshake_core/src/api/atelier.rs",
       "src/backend/handshake_core/src/api/preferences.rs",
       "src/backend/handshake_core/src/api/locus.rs",
-      "src/backend/handshake_core/src/api/kernel.rs (inspect_trace_projection route only)",
+      "src/backend/handshake_core/src/api/kernel.rs (inspect_trace_projection, dcc_projection, parallel_swarm_dashboard_projection, trigger_dcc_governed_action, session_spawn_tree_dcc_projection)",
       "src/backend/handshake_core/src/api/knowledge_crdt.rs",
       "src/backend/handshake_core/src/api/knowledge_ingestion.rs",
       "src/backend/handshake_core/src/api/knowledge_memory.rs",
@@ -5099,5 +5099,21 @@
     "change": "query bindings and $session uses renamed to $session_record (SurrealDB protected name); no binding dropped",
     "note": "Out-of-scope edit by MT-172 under the HBR-STOP-005 waiver granted by the Operator on 2026-11-27 (answer 'Approve the waiver (Recommended)'). Informational only; this MT's status is unchanged.",
     "record_ref": "packet.json#/operator_decisions_20261127_mt172_unblock/decisions/2"
+  },
+  "host_lead_decision_20261217_kernel_route_authentication": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-17",
+    "head": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "triage": "Handshake_Artifacts/WP-KERNEL-012/teams/triage-20261217.json",
+    "triage_sha256": "8e44d00c7ff9216df0cd9bfd85837c4cd98142fe91bc31f4c3cfa513ae7dc7aa",
+    "finding": "finding_20261125_unauthenticated_kernel_routes confirmed by reading at this head: dcc_projection (kernel.rs:233), trigger_dcc_governed_action (:290), session_spawn_tree_dcc_projection (:367) have no account authorization; parallel_swarm_dashboard_projection (:251) has none either and takes workspace_id from the query. kernel::routes adds no authorization layer.",
+    "decision": "required scope expansion: MT-154 also owns these four handlers in api/kernel.rs, their tests and their manual text. Each requires the live account session before any read or effect; the workspace-scoped route also requires that workspace's grant; constant denial as on inspect_trace_projection.",
+    "authority": [
+      "packet.json#operator_decisions_20261009 (required scope expansions approved by default for this WP)",
+      "Master Spec 02-system-architecture.md:2758, :2773, :2774"
+    ],
+    "stale_next_actor": "'MT111 is the sole selected repair' is retired: MT-111 is PASS_V4",
+    "then": "READY_FOR_VALIDATION with MT-153 and MT-157 in one core round after the exact-predecessor upgrade test is confirmed at head (team C)"
   }
 }

@@ -25,8 +25,8 @@
     "generator": "NONE_JSON_AUTHORITY_ONLY"
   },
   "lifecycle": {
-    "status": "BLOCKED",
-    "blocked_on": "PC-098-05 ignored MT-108 Argus real-server loop requires bounded process-observation supervisor; canonical runner starts its own Cargo test and cannot run inside the no-extra-build union round",
+    "status": "READY_FOR_VALIDATION",
+    "blocked_on": null,
     "active": false,
     "depends_on": [
       "MT-097"
@@ -53,7 +53,7 @@
     "completed_by": null,
     "ready_for_validation_summary": "MT-098 V4 remediation: mounted Runtime Chat has source-bound canonical focus/draft/send/retry/cancel/recovery predicates for request generations 1-4, truthful EndpointMissing/no-assistant behavior, exact cancelled-generation late-delivery isolation, clean source-bound one-System/zero-user default screenshot proof, documented runtime-chat-cancel recovery workflow, searchable read-only Settings posture, 14/14 applicable Runtime Chat tests green, and two independent adversarial reviews PASS. Validator verdict remains FAIL_V4 pending fresh validation; completed_by remains null.",
     "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42",
-    "next_actor": "WP_VALIDATOR",
+    "next_actor": "WP_VALIDATOR native round 20261217",
     "status_before_remediation_v7": "FAIL_V6",
     "ready_for_validation_transition": {
       "at_utc": "2026-09-23T23:27:08.158Z",
@@ -3017,5 +3017,15 @@
     ],
     "refactor_exposure": "high: The chat pane moves to the Vulkan shell beside the editors with the same ids and stream states. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus a Kumihimo pane and shared chat controls. Egui-bound today: app.rs, runtime_chat/panel.rs, pane_registry.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25). Conflict with pure Vulkan, text unchanged here: AC 1 requires a wgpu screenshot. Its acceptance names egui_kittest as proof tool; the same assertions must run on the Vulkan shell.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "host_lead_decision_20261217_ready_for_native_round": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-17",
+    "head": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "triage": "Handshake_Artifacts/WP-KERNEL-012/teams/triage-20261217.json",
+    "triage_sha256": "8e44d00c7ff9216df0cd9bfd85837c4cd98142fe91bc31f4c3cfa513ae7dc7aa",
+    "reason": "the recorded blocker was only that the supervised live case could not run inside another validation round; that round is closed and the supervised run is scheduled with this one",
+    "rule": "the validator reads the runner first; it may write only under Handshake_Artifacts/WP-KERNEL-012"
   }
 }

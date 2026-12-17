@@ -25,8 +25,8 @@
     "generator": "NONE_JSON_AUTHORITY_ONLY"
   },
   "lifecycle": {
-    "status": "BLOCKED",
-    "blocked_on": "PC-068-02 ignored live Locus proof requires the contract-named bounded external supervisor (tests/run_mt068_locus_proof.ps1); schedule supervised proof without an additional Cargo build in the active union round",
+    "status": "READY_FOR_VALIDATION",
+    "blocked_on": null,
     "rfv_evidence_2026_07_18": {
       "by": "KERNEL_BUILDER-20260718-mt068",
       "mode": "VERIFY_AND_PROVE",
@@ -204,7 +204,7 @@
       "validation_boundary": "KERNEL_BUILDER issues NO PASS verdict. Only a WP Validator or Integration Validator may transition READY_FOR_VALIDATION_V4 -> COMPLETED."
     },
     "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42",
-    "next_actor": "WP_VALIDATOR",
+    "next_actor": "WP_VALIDATOR native round 20261217",
     "status_before_remediation_v6": "BLOCKED_ON_DEPENDENCY",
     "ready_for_validation_transition": {
       "at_utc": "2026-09-23T23:27:08.158Z",
@@ -1532,5 +1532,15 @@
     "decision_id": "WP012-EGUI-SIX-TESTS-VEHICLE-20261127",
     "note": "The six-test file this MT lists is repaired by MT-212 under this decision (blocker WP012-EGUI-SIX-TESTS-E0063-20261127). CX-VAL-009 applies when the file is edited: PASS MTs return to READY_FOR_VALIDATION at that point, not now. No status changed here.",
     "record_ref": "MT-212.json#/egui_six_tests_remediation_20261127"
+  },
+  "host_lead_decision_20261217_ready_for_native_round": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-17",
+    "head": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "triage": "Handshake_Artifacts/WP-KERNEL-012/teams/triage-20261217.json",
+    "triage_sha256": "8e44d00c7ff9216df0cd9bfd85837c4cd98142fe91bc31f4c3cfa513ae7dc7aa",
+    "reason": "the recorded blocker was only that the supervised live case could not run inside another validation round; that round is closed and the supervised run is scheduled with this one",
+    "rule": "the validator reads the runner first; it may write only under Handshake_Artifacts/WP-KERNEL-012"
   }
 }

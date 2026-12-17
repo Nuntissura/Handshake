@@ -104,7 +104,7 @@
     }
   },
   "lifecycle": {
-    "status": "FAIL_V3",
+    "status": "READY_FOR_VALIDATION",
     "blocked_on": null,
     "ready_for_validation_transition_20261001": {
       "at_utc": "2026-10-01T18:26:03Z",
@@ -221,7 +221,7 @@
     "validated_by": "WP_VALIDATOR-20261008-READY13-X64-ARMHOST",
     "validated_at_utc": "2026-10-08T18:15:20.700312Z",
     "validated_commit": "1ad04e431fa1c8a6b71533122bdfd532111a0557",
-    "next_actor": "KERNEL_BUILDER",
+    "next_actor": "WP_VALIDATOR native round 20261217",
     "status_before_remediation_v2": "BLOCKED_ON_DEPENDENCY",
     "ready_for_validation_transition": {
       "at_utc": "2026-09-23T23:27:08.158Z",
@@ -2642,5 +2642,21 @@
     ],
     "refactor_exposure": "medium: Date controls get their own shell hit target that stays valid while a calendar read is in flight. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus the rich editor Kumihimo pane, HANDSHAKE-RICH-DOCUMENT-MODEL-ASSET-001 with the shell calendar control. Egui-bound today: app.rs, graph/daily_journal_panel.rs, rich_editor/daily_notes/date_nav.rs, rich_editor/daily_notes/journal_panel.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25).",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "host_lead_decision_20261217_ready_for_native_round": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-17",
+    "head": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "triage": "Handshake_Artifacts/WP-KERNEL-012/teams/triage-20261217.json",
+    "triage_sha256": "8e44d00c7ff9216df0cd9bfd85837c4cd98142fe91bc31f4c3cfa513ae7dc7aa",
+    "diagnosis": "DX-WP012-ARMHOST-LONGPATH-20261217",
+    "cause": "the two mcp::binding long-path tests failed in icacls on the ARM tablet",
+    "evidence": [
+      "every own case of this MT passed in that run",
+      "the same two tests passed at 4d0da145 (MT-129.json#validation_round_4d0da145) and src/mcp/binding.rs is unchanged since"
+    ],
+    "status": "inference until the two tests pass on this x64 PC; if they fail here it is a product failure and stays FAIL",
+    "distinct_from": "none recorded"
   }
 }
