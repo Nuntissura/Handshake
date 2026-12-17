@@ -3867,6 +3867,32 @@ async fn mt159_locus_mt_dependency_and_iteration_ids_are_per_account() {
     assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
     assert_eq!(foreign, missing, "the owner's microtask id is indistinguishable from a missing id");
 
+    // The same holds the other way round: an id only the other account uses is missing for the owner.
+    mt158_run_locus(
+        &m,
+        &other,
+        &other_ws,
+        "locus_register_mts_v1",
+        mt158_register_inputs(wp, "MT-MT159-ONLY-OTHER", "other only"),
+    )
+    .await;
+    let only_other =
+        mt158_rows(&m, "micro_tasks", "mt_id", "MT-MT159-ONLY-OTHER", &["owner_account_id"]).await;
+    assert_eq!(only_other.len(), 1, "{only_other:?}");
+    mt158_owned_row(&only_other, &account_b, "other-only microtask");
+    let owner_read = |id: &'static str| {
+        let request = owner.get(m.url(&format!("/workspaces/{ws}/locus/microtasks/{id}")));
+        async move { status_and_json(request.send().await.expect("owner reads")).await }
+    };
+    let (status, foreign) = owner_read("MT-MT159-ONLY-OTHER").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{foreign}");
+    let (status, missing) = owner_read("MT-MT159-MISSING").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
+    assert_eq!(
+        foreign, missing,
+        "the other account's microtask id is indistinguishable from a missing id"
+    );
+
     let foreign_remove = mt158_run_refused_locus(
         &m,
         &other,
