@@ -469,7 +469,7 @@
   },
   "operator_deletion_request_20261217": {
     "schema_id": "hsk.deletion_request@1",
-    "state": "AWAITING_OPERATOR_APPROVAL",
+    "state": "APPROVED_20261217: packet.json#/operator_decisions_20261217_b WP012-REMOVE-OLD-MODULE-COPIES-20261217",
     "recorded_by": "host lead",
     "head_checked": "32050bd5eeb548cb20f7221985268012c696162c",
     "action": "git rm of these tracked folders in one commit on feat/WP-KERNEL-012",

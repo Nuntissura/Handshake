@@ -15681,7 +15681,7 @@
   },
   "credential_cleanup_request_20261217": {
     "schema_id": "hsk.deletion_request@1",
-    "state": "AWAITING_OPERATOR_APPROVAL",
+    "state": "APPROVED_AND_EXECUTED_20261217",
     "recorded_by": "host lead",
     "recorded_at_utc": "2026-12-17",
     "problem": "Windows Credential Manager refuses every write (CredWriteW error 8; host lead probe 2026-12-17 09:30 local), so no test that logs in can run",
@@ -15935,5 +15935,73 @@
         "test_run": "MT-068/vn"
       }
     ]
+  },
+  "operator_decisions_20261217_b": [
+    {
+      "schema_id": "hsk.operator_decision@1",
+      "authorized_by": "OPERATOR",
+      "recorded_by": "host lead",
+      "recorded_on": "2026-12-17",
+      "operator_verbatim": "apply all your suggestions",
+      "decision_id": "WP012-MT204-RED-SCRIPT-20261217",
+      "question": "May the MT-204 coder run the test script MT-204/r01/red.sh? (My pick: yes.)",
+      "effect": "that script may run; sha256 151e8c5ac84351f799a6461d5aaffe3c93b3f8538a061544a1f6656bbd64eb62"
+    },
+    {
+      "schema_id": "hsk.operator_decision@1",
+      "authorized_by": "OPERATOR",
+      "recorded_by": "host lead",
+      "recorded_on": "2026-12-17",
+      "operator_verbatim": "apply all your suggestions",
+      "decision_id": "WP012-REMOVE-OLD-MODULE-COPIES-20261217",
+      "question": "May I remove the ten old module folders (59 files) I listed earlier? (My pick: approve.)",
+      "effect": "git rm of exactly the targets in MT-190.json#/operator_deletion_request_20261217, after the two test gates stop reading handshake_text_mechanics"
+    },
+    {
+      "schema_id": "hsk.operator_decision@1",
+      "authorized_by": "OPERATOR",
+      "recorded_by": "host lead",
+      "recorded_on": "2026-12-17",
+      "operator_verbatim": "apply all your suggestions",
+      "decision_id": "WP012-KUMIHIMO-SIX-PARTS-20261217",
+      "question": "May the six missing Kumihimo parts be built now, while the rest of Studio stays paused? (My pick: yes.)",
+      "effect": "MT-198 KG-03, KG-05, KG-06, KG-07, KG-08 and KG-09 are released, with the join of the published and the Studio kumihimo-ui lines as their first step (named to the Operator before the answer). All other Studio work stays paused.",
+      "narrows": "operator_takeover_decisions_20261128/studio"
+    },
+    {
+      "schema_id": "hsk.operator_decision@1",
+      "authorized_by": "OPERATOR",
+      "recorded_by": "host lead",
+      "recorded_on": "2026-12-17",
+      "operator_verbatim": "apply all your suggestions",
+      "decision_id": "WP012-MODULE-PUBLICATION-PORTAL-20261217",
+      "question": "Should repaired modules be published in the Handshake Portal or in the old GitHub repository? (My pick: the Portal.)",
+      "effect": "module revisions made in this WP from now on are published in the Handshake Portal Asset Library with Handforge as source: MT-210, MT-193 r02 and the Kumihimo parts. For these, 'canonical GitHub repository' in CX-MODULE-LIFECYCLE-002, HBR-MODULE-LIFECYCLE-007 and the MT contracts is read as that Handforge source; independent remote reread and pinned adoption stay required. Existing GitHub pins stay valid.",
+      "not_changed": "the Codex and HBR texts were not edited; that needs an explicit instruction (CX-105)"
+    }
+  ],
+  "credential_cleanup_result_20261217": {
+    "schema_id": "hsk.deletion_result@1",
+    "request": "packet.json#/credential_cleanup_request_20261217",
+    "operator_verbatim": "Approved",
+    "asked": "May I permanently delete the 46 entries in the list I sent you from the Windows credential vault?",
+    "executed_utc": "2026-12-17T11:52:08Z",
+    "by": "host lead",
+    "probe_before": "write refused, error 8",
+    "before": {
+      "total": 313,
+      "handshake": 92
+    },
+    "deleted": 46,
+    "removed_equals_approved": true,
+    "failures": 0,
+    "after": {
+      "total": 267,
+      "handshake": 46
+    },
+    "probe_after": "write, readback by delete: success",
+    "result": "Handshake_Artifacts/WP-KERNEL-012/teams/vault-removal-result-20261217.json",
+    "result_sha256": "8779da34d04e72fa2804f3a2e9b82a690c40c88b26949e51df33d86ab7695510",
+    "untouched": "42 unproven Handshake entries, 4 of WP-KERNEL-019 and all others"
   }
 }
