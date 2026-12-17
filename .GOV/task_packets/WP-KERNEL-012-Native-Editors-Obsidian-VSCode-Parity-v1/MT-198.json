@@ -1112,5 +1112,26 @@
     "api": "kumihimo_ui::semantic::AuthorIdPolicy, Panel::update_with_author_ids, Panel::semantic",
     "result": "Independent canonical readback passed. The UI package check and its existing tree target passed 15/15 with seven new policy cases. Handshake checked the origin reference, tree and three API definitions. Host adoption and real Handshake ID coverage remain open.",
     "next": "Adopt UI, Vulkan and optional text adapter at the same eventual qualified revision. KG-03 text and KG-05 theme and motion still gate S4."
+  },
+  "publication_plan_20261217": {
+    "schema_id": "hsk.publication_plan@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-17",
+    "plan": "Handshake_Artifacts/WP-KERNEL-012/teams/publish-20261217/plan.json",
+    "plan_sha256": "a0ee151f8e2b018f54e58abaa18e61282e2a4d4076102252b5249d95936a6270",
+    "covers": [
+      "MT-210",
+      "MT-193",
+      "MT-198 join, KG-05, KG-06, KG-03, KG-08, KG-07, KG-09",
+      "handshake_text_mechanics with KG-03"
+    ],
+    "rules": [
+      "one new normally pushed Handforge commit per publication; its folder tree equals the reviewed commit",
+      "independent review first, then the host lead names the sha",
+      "a new version per publication: middle number if a user may have to change code, otherwise the last one",
+      "pilot: MT-210, or MT-193 if it is ready first"
+    ],
+    "missing": "repository_id of the Handforge repository, needed by asset_publish; the Operator can read it in the Portal",
+    "published_so_far": "nothing"
   }
 }

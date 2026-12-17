@@ -334,5 +334,22 @@
     ],
     "refactor_exposure": "none: pinned adoption of the schema declaration inventory; nothing moves to the Vulkan shell from this MT. It changes schema text parsing only; startup of the GUI stays with MT-199.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "host_lead_decision_20261217_lock_files": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-17",
+    "plan": "Handshake_Artifacts/WP-KERNEL-012/teams/publish-20261217/plan.json",
+    "plan_sha256": "a0ee151f8e2b018f54e58abaa18e61282e2a4d4076102252b5249d95936a6270",
+    "decision": "scope.conditional_paths.owning_cargo_locks is resolved: these five lock files may be written for the MT-210 pin, local package entries only",
+    "paths": [
+      "src/backend/handshake_storage_support/Cargo.lock",
+      "src/backend/handshake_document/Cargo.lock",
+      "src/backend/handshake_core/Cargo.lock",
+      "src/frontend/handshake_native_composition_tests/Cargo.lock",
+      "app/src-tauri/Cargo.lock"
+    ],
+    "authority": "packet.json#operator_decisions_20261009 required scope expansion",
+    "also": "the host now has a second recognizer in schema.rs (since f96d076e) that this MT must remove"
   }
 }
