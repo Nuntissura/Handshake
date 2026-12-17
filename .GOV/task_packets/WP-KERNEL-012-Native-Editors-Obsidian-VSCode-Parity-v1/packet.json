@@ -15593,7 +15593,9 @@
     "question": "May WP-KERNEL-012 builds and test databases use up to 120 GB on the C: SSD?",
     "operator_verbatim": "Yes, 120 GB on C:",
     "authority": "Codex CX-984-014 (capped, WP-scoped build-output grant). The test-database part goes beyond CX-984-014, which keeps test runtime stores under the sole artifact root; it rests on this explicit Operator decision.",
-    "location": "C:/.target/WP-KERNEL-012",
+    "location": "C:/.temp/WP-KERNEL-012",
+    "location_operator_verbatim": "yes  on c in .temp; nothing on d gets outside the artifacts folders",
+    "d_drive_rule": "Nothing WP-KERNEL-012 builds, tests or tools write on D: goes outside Handshake_Artifacts; no short temp folders or links at the D: root.",
     "size_cap_gb": 120,
     "covers": [
       "cargo build targets with their build TMP/TEMP",
