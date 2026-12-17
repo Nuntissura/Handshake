@@ -33367,5 +33367,19 @@
     "history": "the batch-06 record lists 10 pass, 2 fail (mt196, mt198), so this failure is new since then",
     "required": "a deleted built-in page can be healed by reseeding while a receipt without its mutation is still refused; the receipt check must not be removed or weakened; keep the test assertion",
     "owner": "MT-172 coder (team C)"
+  },
+  "finding_20261217_delegated_session_reads_nothing": {
+    "schema_id": "hsk.finding@1",
+    "finding_id": "FX-WP012-DELEGATED-READ-EMPTY-20261217",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/val/MT-168-review-r01/review.json",
+    "report_sha256": "32822022edaf022d5bccbc93430954a46912fa22e9609a72e68d13066c64a601",
+    "reviewer": "independent reviewer (wrote none of this code)",
+    "recorded_by": "host lead",
+    "head": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "existed_before": "MT-168 patch; same in old and new text",
+    "observed": "a valid delegated session can write but sees nothing when it reads protected tables",
+    "cause": "on the read path record::exists in fn::mt109_session_lineage_live runs with the caller's permissions, so ancestor sessions and grants look missing",
+    "direction": "fails closed: it refuses what it should allow",
+    "owner": "team C: check against Master Spec 2.3.13.12 whether delegated sessions must read, then propose the smallest change; no edit before a host lead decision"
   }
 }

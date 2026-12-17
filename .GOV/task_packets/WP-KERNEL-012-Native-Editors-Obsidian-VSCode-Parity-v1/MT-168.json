@@ -259,7 +259,7 @@
     "validator_verdict": "FAIL_V3",
     "claimed_by": "KERNEL_BUILDER-new-lead-20261009",
     "completed_by": null,
-    "next_actor": "independent review of the permission patch, then live proof when the credential vault works",
+    "next_actor": "team B r02 (F1, F3), then independent re-check, then live proof",
     "rounds_without_output": 0,
     "diagnosis_refs": [
       "MT-153.json#analysis_20261001_step1_w_scans_ownership",
@@ -3895,5 +3895,33 @@
       "team C is the schema writer: the patch lands through it and the fingerprints are measured again if the schema changed first"
     ],
     "not_claimed": "document-create time and the 40 s spike are not explained by a measurement yet"
+  },
+  "permission_review_r01_20261217": {
+    "schema_id": "hsk.source_review@1",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/val/MT-168-review-r01/review.json",
+    "report_sha256": "32822022edaf022d5bccbc93430954a46912fa22e9609a72e68d13066c64a601",
+    "reviewer": "independent reviewer (wrote none of this code)",
+    "recorded_by": "host lead",
+    "candidate": "edf389dcd00daf124faaa4320701030f6bcd423b",
+    "conclusion": "WEAKENS (one narrow case without a product caller)",
+    "tested": "55,290 single-state and 86,814 random comparisons with 0 allow or deny differences; 18 revocation timing cases equal; the upgrade replaces all 11 functions",
+    "must_fix": [
+      {
+        "id": "F1/F2",
+        "where": "fn::mt109_session_row_live",
+        "fix": "follow the account, principal and space links from $session, not from the copied row; use the same form for every other link in the patch"
+      },
+      {
+        "id": "F3",
+        "where": "fn::mt120_edge_read, fn::mt120_edge_write",
+        "fix": "array::distinct on each evidence list before array::concat (engine limit 18,724 entries)"
+      }
+    ],
+    "decisions": {
+      "F4": "accepted: not used inside a read permission; state it as a comment at both functions",
+      "F5": "accepted: string ids only; the new answer is the correct one",
+      "F6": "revision 172 is unreleased (first staged 2026-11-28) and is re-pinned in place as before; the default store in %LOCALAPPDATA%/handshake last changed on 2026-09-01, so it predates revision 172. The revision is frozen before integration into main."
+    },
+    "next": "team B r02, then a re-check by the same reviewer, then the live proof when the credential vault works"
   }
 }
