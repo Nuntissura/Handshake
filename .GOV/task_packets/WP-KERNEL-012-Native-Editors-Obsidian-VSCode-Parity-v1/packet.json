@@ -15616,5 +15616,67 @@
     },
     "supersedes": "the 'Never use C:' clause of the host-lead successor prompt, for the covered uses only",
     "harness_limit_20261217": "Embedded-store tests cannot use C:. At a969bf85, src/backend/handshake_core/src/test_harness/surreal_test_store_support.rs prepare_root and src/storage/tests.rs reject a test store root that is not a strict descendant of HANDSHAKE_ARTIFACTS_ROOT. The guard protects the store cleanup authority and stays unchanged; HANDSHAKE_ARTIFACTS_ROOT is not redirected (CX-984-013). In practice the grant is used for cargo builds on C:, and live tests run on D:."
+  },
+  "artifact_cleanup_20261217": {
+    "recorded_on": "2026-12-17",
+    "recorded_by": "host lead",
+    "operator_approval": "'approved' on the presented list of 36 folders; a second 'approved' on D:/hv96 and D:/hv96v3",
+    "deleted_under_Handshake_Artifacts": [
+      "WP-KERNEL-012/val/t",
+      "WP-KERNEL-012/val/MT-158/t",
+      "WP-KERNEL-012/val/MT-155/t",
+      "WP-KERNEL-012/MT-121/r09/t",
+      "WP-KERNEL-012/MT-122/r05/t",
+      "WP-KERNEL-012/val/MT-122v5/t",
+      "WP-KERNEL-012/val/MT-121/t",
+      "WP-KERNEL-012/val/MT-092v3/t",
+      "WP-KERNEL-012/MT-094/wpv-v3/target",
+      "WP-KERNEL-012/MT-094/r03/target",
+      "WP-KERNEL-012/MT-096/r03/target",
+      "WP-KERNEL-012/MT-092/r08/t",
+      "WP-KERNEL-012/val/MT-121v5/t",
+      "WP-KERNEL-012/val/MT-096v3/t",
+      "WP-KERNEL-012/MT-096/r03/target-diag",
+      "WP-KERNEL-012/val/MT-096v3/t-red",
+      "WP-KERNEL-012/val/MT-094/t",
+      "WP-KERNEL-012/MT-121/v/target",
+      "WP-KERNEL-012/MT-121/r10/btarget",
+      "WP-KERNEL-012/MT-121/wpv5/target",
+      "WP-KERNEL-012/MT-121/wpv6/target",
+      "WP-KERNEL-012/MT-122/wpv5/target",
+      "WP-KERNEL-012/MT-122/wpv6/target",
+      "WP-KERNEL-012/MT-172/r07/batch-01/bin-7078822e",
+      "WP-KERNEL-012/MT-172/r07/batch-01/bin-i1",
+      "WP-KERNEL-012/MT-172/r07/batch-04/bin-ffbf0b53",
+      "WP-KERNEL-012/MT-172/r07/batch-04/bin-new",
+      "WP-KERNEL-012/MT-172/r07/batch-05/bin-c",
+      "WP-KERNEL-012/MT-121/r09/tmp",
+      ".tmpBkz8KD",
+      ".tmpcHjJry",
+      ".tmpexCiNG",
+      ".tmphcS5iq",
+      ".tmphsTvSP",
+      ".tmplM92cC",
+      "WP-KERNEL-012/val/MT-159/runtime"
+    ],
+    "deleted_elsewhere": [
+      "D:/hv96",
+      "D:/hv96v3"
+    ],
+    "listed_gb": 584.2,
+    "measured_free_space_gain_gb": 468.7,
+    "kept_warm_targets": [
+      "MT-158/r05/target",
+      "val/MT-155v8/t",
+      "MT-172/r07/t",
+      "MT-155/r07/t",
+      "MT-121/r10/target",
+      "val/MT-121v6/t"
+    ],
+    "effect_on_older_records": "Entries in MT records (scratch_for_operator_deletion, target paths) that name these folders are historical; the folders no longer exist. Logs, reports, clones and evidence were not deleted.",
+    "left_for_operator": [
+      "D:/hv92 (link)",
+      "D:/tmp_b7probe.py"
+    ]
   }
 }
