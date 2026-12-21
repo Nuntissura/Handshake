@@ -4989,7 +4989,7 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // previous 5edcfcbecc132e17ded4dd32aa3f68b48b4e1082addac77d738d30c9a644353d); sha256 of the LF schema.surql bytes.
 // MT-172 r09 immutable lease and MT status receipts, previous 3f60ebb80919410e78eea2f30b96b8d0fd2700a1e8a60e48a551e4cc540afc69.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "0960f9ed43f1db33f80d04d4b88f03f66128032f82d8053c52d32f34742c446f";
+    "e56137d6c7e5cf07326d094df806821cf637930e92608bf2680cdf26809c1f8f";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
