@@ -634,5 +634,17 @@
     },
     "subtree": "6c22c93650e549eea74201155048629cc2688ac0",
     "decision": "Override execution Git hold only for this interval. Verify installed skill, board, unchanged r3 g5 participant and clean parent. Joined author may commit six reviewed paths only on current isolated branch, sole parent 69c7c605, then sync and hand off exact SHA via joined session. Originator may sync then fetch locally and fast-forward only the existing isolated origin session to that verified SHA after lead recheck. Both are private disposable copies with no push. No new branches, upstream writes, source edits, compiler, Portal stage, publication or adoption. Stop on drift or handback."
+  },
+  "host_lead_20261221_p1": {
+    "authority": "515d1874",
+    "handoff_sha256": "b0a332193a0e64ec3611f55dc4634d74f09f5b402a3210cfdee1cd43e4c97d79",
+    "sync_sha256": "808437f672fda6963e9c93573dd51a68a031dc94db5d527b1d07ec7c5b559df8",
+    "session": "7934c29b-b7df-409b-a656-2bc6a0be0d64",
+    "base": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+    "candidate": "103a87945db08d7deab41258f7032eba6d336214",
+    "subtree": "6c22c93650e549eea74201155048629cc2688ac0",
+    "state": "PROOF_REQUIRED r3 g6. Both clean, verified parent and six immutable blobs per rebound.",
+    "admission": "Primary authorizes /root/csce_proof as independent WP validator for MT210-P1 only on verified clean canonical Handforge candidate in original Portal session root, after explicit live resource release. Override compiler hold solely for this exact locked test. One attempt. No edits to candidate. No automatic retries. Keep original P2 B2/B3 recheck budget separate. No stage, release or adoption.",
+    "command": "cargo +1.97.1 test --locked --manifest-path assets/hskernel/compiled_schema_catalog_entries/Cargo.toml -j 1"
   }
 }
