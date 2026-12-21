@@ -1005,7 +1005,7 @@ impl SurrealStorage {
                         .bind(lookup)
                         .await?
                         .check()?;
-                    Ok((response.take(0)?, response.take(1)?, response.take(2)?))
+                    Ok((response.take(1)?, response.take(2)?, response.take(3)?))
                 })
             })
             .await?;
