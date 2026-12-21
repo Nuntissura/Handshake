@@ -1481,5 +1481,28 @@
     "authority": "Apply N3/N4 to original owner-reviewed join. Existing registered project and same asset only. Publisher /root/surfaces may defer the original unqueued intent with receipt, preserve all work, save only the reviewed full .entry with expected revision 3 and verify r4. Stop on conflict. No adoption or release by this record.",
     "continuation": "After r4 verified, one isolated new owner session in MT-198/st02, single approved source base 940aa11cabdf3820492725d7663f47dbe7b12092 to exact existing SOURCE_STAGED 69c7c6054fdb902b41c1815e6b74ab045856356a. One generated codex/asset-<UUID> local ref in that isolated workspace only, preserve it. Exempt only this new private session copy from advance naming and push/merge requirements for the verified fast-forward to the existing commit. No changes to remote branches, no new source or stage branch. Require exact review of current impact and stock preconditions before separate check release.",
     "confirmation": "Renew stock proof only for changed revision and impact. Permit one internal temporary codex/asset-<UUID> ref pair and automatic disposal only within new isolated stock sandboxes on same asset commit and 52cc81b9 host if still eligible. Same isolated exception. Separate release and fresh reviewer required."
+  },
+  "host_lead_20261221_draft_readback": {
+    "ref": [
+      "#/host_lead_20261221_revised_draft",
+      "packet.json#/operator_delegation_20261221",
+      "packet.json#/operator_decision_20261221_ssd"
+    ],
+    "evidence": {
+      "st01/release01/defer-receipt.json": "8812dec530ea68656038dd6521b87c8be3e8cf2bd1b4f7df775c45358ad2c415",
+      "st01/release01/defer-request.json": "26c60d20c986e2db652954df31443048fa833f869f85c08f4c8ebc8e0cad0a65",
+      "st01/release01/draft-receipt.json": "39e2317551942d34ba9199e00d289282d1e4a3199142603e7d7c12034ed15930",
+      "st01/release01/kumihimo-r4-review.json": "fa8f1731e3d59527cb14193b8bbfd0ae37a4e5d2c0cc7d26328457e4f655f1aa",
+      "st02/runner.json": "90f13bd7cd52027aa2462ef84ba942a8f778f7f321e6ef016070ca5c9fbcc0f8"
+    },
+    "entry": "5a6ad287-debd-53dc-9eab-41af6c74c18f",
+    "generation": 15,
+    "revision": 4,
+    "status": "DRAFT",
+    "prior": "bd47fab1-1b87-4ca8-abdd-b5d339dff66e",
+    "deferral": "d598706a-6326-4af5-9ded-389b20863dc2",
+    "review": "Deferral g15 retained, old decision never submitted. Saved draft content equals reviewed entry except generated revision and timestamp. Publisher independently checked current board and project. Fresh analysis, binding, consumer proof, review and release still required.",
+    "decision": "Scoped exception to C location restriction only for this Portal source session in MT-198/st02 under existing capped C root, retained for audit. No test databases. D remains authoritative logs, receipts, runner and origin. Stock library_contribution._git isolates Git config and _checkout uses fresh init. D maximum 307, C 241. Same one isolated ref exception, approved 940aa11c to 69c7c605 only. No global setting changes.",
+    "allocation": "Reserve 1500000000 B on top of current usage including retained earlier outputs, subject to fresh inventory, live ownership, cleanup investigation, device free space, slot and separate release. Publisher conservative estimate 1086406656 B for two full sets of files and objects plus metadata. No launch or cleanup approved by this record."
   }
 }

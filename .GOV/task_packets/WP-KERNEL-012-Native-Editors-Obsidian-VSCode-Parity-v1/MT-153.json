@@ -9584,5 +9584,31 @@
     "source": "Reuse MT-172 R25 plain dev binaries, no build. R17 changes to event actor, outbox, R25 catalog and owned storage require affected live coverage. Preserve historical successes.",
     "controls": "Exact route and workspace pairs with literal counts and 14 route markers. Saved-view and MT027 outbox isolated. Four serial LOOM-TARGETS complete bins 4/2/6/4. Default sync, 2400 s route and 1800 s others per test. One D slot, quiet queue, verified 50 baseline and fresh roots per process. No retries. No runtime or verdict by this record.",
     "formatting": "MT-153-FMT WAIVED. Raw exit 1. Independent /root/loom_validation verified original and final reports, logs and each hunk against actual 4de93e52 and 93f656d1 source. Only identical 55 inherited differences after line-offset normalization. Both storage files clean. Five source blobs and checkout hashes unchanged through 4d46facb."
+  },
+  "host_lead_20261221_loom_receipt": {
+    "ref": [
+      "#/handoff/attempt_diagnoses/MT-153-ROUTE-MATRIX-4d46facb",
+      "#/schema_repin_procedure",
+      "MT-223.json#/host_lead_20261221_candidate"
+    ],
+    "owner": "MT-153",
+    "report": "MT-153/r02/report.json",
+    "sha256": "eb6811638769cd30496986101532a0040f27aee60c06877429378ad3f0b6e733",
+    "head": "eba789b1c360068ce52c98f35ec90495863c1293",
+    "base": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "blobs": {
+      "src/backend/handshake_core/src/storage/surreal/loom_store.rs": {
+        "before": "66be672dd5b020a3ca20869f9270c46f87b95e49",
+        "after": "8e5036bcd28f721dd304f3c2cc9f325f0cce20d5"
+      },
+      "src/backend/handshake_core/src/storage/surreal/schema.surql": {
+        "before": "1914ac77ae7a7ac1d62461560f1c31e160dd2585",
+        "after": "48f2cc9773045090e4ee6978375d4bba7680e88b"
+      }
+    },
+    "actor": "/root/loom_event",
+    "reviewer": "/root/loom_validation",
+    "decision": "Private integration for pin measurement. No runtime verdict. The API task-local supplies signed-in actor, current grant and session, both statements require a matching receipt. Prior HTTP 500 omitted the database cause. R02 addresses a demonstrated mismatch, not established sole cause. The matrix reads the first receipt per aggregate only.",
+    "scope": "Both preimages retained through 184e41cf. Existing Loom account-session manual covers signed-in imports and receipts. Team C exclusive schema owner to preserve R02 on the reviewed manual candidate and reconcile current pins. New function count 167 to 168. No historical pin edit. Verify revision 171, current catalog and affected route. Preserve original attempts, unchanged proof and earlier format disposition within its exact scope."
   }
 }

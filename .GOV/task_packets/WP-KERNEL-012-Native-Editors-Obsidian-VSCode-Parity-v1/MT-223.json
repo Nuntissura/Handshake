@@ -588,5 +588,25 @@
       "choice": "Explicit additive code 14 preserving all ordinals, fixed POD, zero extension and both existing mapped versions. Gate serde and evidence together behind default feature. No new layout, SlowFrame reuse, dev-dependency workaround or host patch.",
       "risks": "Check exhaustive match consumers, invalid typed pairs, existing unknown-code rejection and genuine isolated feature graphs. Older readers may reject new records. Upgrade readers before host activation and roll back producer first. Run DR223-R1/R2/ORIGIN only for ring scope. No crash durability claim from coherent mapping."
     }
+  },
+  "host_lead_20261221_candidate": {
+    "ref": [
+      "#/host_lead_20261221_activation",
+      "#/proof"
+    ],
+    "owner": "MT-223",
+    "actor": "/root/runtime",
+    "reviewer": "/root/ring_validation",
+    "report": "MT-223/r02/report.json",
+    "sha256": "043f4e944fc481029ade20f33459ffe083644cc3300e3f198c70833ffd41e704",
+    "head": "5f1fb4fb830780e764efccf3dc96b62af6a44ac8",
+    "base": "184e41cf8763808b3c532a5374f15720140b8ab3",
+    "tree": "577b787341343768785c732e93a74982babf0b59",
+    "decision": "Independent review and host approve compile only. Verified 27 preimages, postimages and checkout hashes, eight affected files. No tests or release.",
+    "resolved": [
+      "r01 28577265 held for missing code 14 tier dispositions and legacy MT-095 destination. r02 preserves six edits exactly, adds explicit dispositions to 2.0.42, and confines the existing evidence case to a fresh directory under the validator owner.",
+      "For incompatible phase or severity, the infallible generic API maps to Other retaining supplied fields. Named transitions checked by ordinary admission. Raw writer remains envelope-only. No host adoption."
+    ],
+    "preparation": "DR223-R2-DEFAULT requires pre-existing Handshake_Artifacts and exclusive WP-KERNEL-012/MT-223/r02-wpv as absolute HANDSHAKE_ARTIFACTS_ROOT and HANDSHAKE_TEST_ARTIFACTS_ROOT respectively. Verify one new canonical JSON and hash. Locked checks, both modes, dependency, origin and manual proof pending."
   }
 }
