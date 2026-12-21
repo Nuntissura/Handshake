@@ -35305,5 +35305,24 @@
     "checks": "R12 config -j1. Memory route, rev166, delta then MT153 seven including MT139/138/109, rev171, GP131. First owner foreign before dependent diagnostics. Expiry and producer before race and restart. Preserve prior green cases outside affected behavior. No row18, orphan or ABA rerun. No B7 or independent verdict credit yet.",
     "holds": "Chat, posture, row10 held pending recorded continuation. AC9 one approved probe only after prerequisites. SpecRouter not included. Other product and native gates remain.",
     "runtime": "Per-case HANDSHAKE_TEST_SURREAL_SYNC=never only for foreign, tamper, grant, revoke, consent, manual and heal. See surreal.rs:1004,1031,2741, WPV-union-round.sh:377, 896f4e15, and prior MT172 slowness_explained. Default for crash, restart, reopen and durability cases including the entire MT153 pin group. No machine-global change."
+  },
+  "host_lead_20261221_b3_version": {
+    "ref": "#/r172_validator_verdict_20261213/blocking/B3",
+    "base": "6691995bb58f71cbee7e792c868572009e888a35",
+    "file": "src/backend/handshake_core/src/user_manual/mod.rs",
+    "preimage": "782f8e3c7c148594b831e78952e3651673f1cfcf",
+    "owner": "Team C MT-172/r20/h only",
+    "finding": "UserManual mod.rs:84-89 requires a bump on seed content changes. f61a0fb9 is still 2.0.40 after 2361f6f2 page_model_lane_navigation and 52cc81b9 receipt changes. Other intervening seed owners 8d07bb20, a969bf85, 10041837. No retrospective proof credit.",
+    "repair": "Change USER_MANUAL_VERSION from 2.0.40 to 2.0.41 for the combined current corpus. No other changes. Private detached only. No Cargo, tests, credentials or push pending union and gates.",
+    "proof": "Hold R19 manual and heal for the bumped corpus. Keep unaffected receipt proof. Final B3 includes real no-context inspection, tier evidence and changed API and behavior coverage. Record intervening owners without changing their scope. No MT verdict."
+  },
+  "host_lead_20261221_owner_logout": {
+    "ref": "#/host_lead_20261221_r19",
+    "prerequisite": "MT-154.json#/host_lead_20261221_recovered_fixtures",
+    "head": "6691995bb58f71cbee7e792c868572009e888a35",
+    "file": "src/backend/handshake_core/src/test_harness/crdt_workspace.rs",
+    "preimage": "5268f6a1dfddcc4114206de04f882759fc8d31c9",
+    "finding": "Independent loom_validation confirmed at crdt_workspace.rs:642-675,740-775. On failed public logout the fallback tries to reopen a held share_mode(0) marker (surreal_test_store_support.rs:1084-1093) to delete before shutdown. No prior empty baseline. R07 verifies the original held marker and fresh installation after shutdown at :401-436.",
+    "decision": "Hold R19 foreign, tamper, grant, posture, restart, row10. Team C private test harness correction only. On Windows only remove the direct fallback and rely on R07 scoped closed-store custody. Keep real public logout and original failures, session tracking, shutdown and teardown assertions, original panic and other platforms. Never land or run without 09fea049 core guard. No scope extension to MT154, no runtime, deletion of existing credentials, changes to permissions or retry authorization."
   }
 }

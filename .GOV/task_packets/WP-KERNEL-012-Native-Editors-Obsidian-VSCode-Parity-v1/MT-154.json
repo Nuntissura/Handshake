@@ -5290,5 +5290,15 @@
     },
     "reason": "MT153 READY_FOR_VALIDATION. Native backend_runtime/mod.rs:251-253 creates recipient before backend_proof_support/mod.rs:850-862 baseline. Session cleanup alone cannot prove teardown. Separate fixture-only work from route recovery.",
     "limits": "Detached source only. First isolate shared helper and two native files, then separate two core harness files for later integration. Exact reviewed bytes only. No dashboard, route, schema, credentials, execution, builds, deletion, pushes or changes to the R19 candidate. Independent teardown and GP131 required before native live proof."
+  },
+  "host_lead_20261221_recovered_fixtures": {
+    "ref": "#/host_lead_20261221_vault_isolation",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-154/r07/report.json",
+    "sha256": "0024bc3df367e38441782f0c5fbf06a951fe8c66c7c2371b0b1fd67f53ea1de3",
+    "base": "6691995bb58f71cbee7e792c868572009e888a35",
+    "head": "09fea0496ff37e797bbb61b998cd6dcce583c071",
+    "native": "f51605039317e850410d9d8559a36dde569826a0",
+    "result": "Detached, all five source bytes and Git blobs equal reviewed R06, exact paths, clean two-step diff. Source proof only. No dashboard or route import. Separate R06 formatting debt retained.",
+    "next": "Both steps required before MT153 login proofs. Core storage/tests.rs:403-405 on 6691995b deletes before close. Bundle with MT172 diagnostics_owner correction. No fixture validation credit until independent controls and GP131."
   }
 }
