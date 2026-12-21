@@ -832,12 +832,97 @@ async fn micro_task_executor_spec_router_creates_locus_work_packet_when_routing_
         let response = router.clone().oneshot(request.body(Body::from(
             serde_json::to_vec(&payload).map_err(|error| error.to_string())?,
         )).map_err(|error| error.to_string())?).await.map_err(|error| error.to_string())?;
-        if !response.status().is_success() {
-            return Err(format!("{path} returned {}", response.status()));
+        let status = response.status();
+        let media_type = match response
+            .headers()
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+        {
+            Some("application/json") => "application/json",
+            Some("text/plain") => "text/plain",
+            Some(_) => "other",
+            None => "missing",
+        };
+        if !status.is_success() {
+            return Err(format!("{path} returned {status} ({media_type})"));
         }
         let bytes = to_bytes(response.into_body(), 1024 * 1024)
-            .await.map_err(|error| error.to_string())?;
-        serde_json::from_slice(&bytes).map_err(|error| error.to_string())
+            .await
+            .map_err(|_| format!("{path} returned {status} ({media_type}), body read failed"))?;
+        serde_json::from_slice(&bytes).map_err(|error| {
+            // JobRouteError::Message can be a text success. Never echo the body or a token.
+            let class = if path == "/jobs" {
+                [
+                    "Terminal error: child locus operation locus_create_wp_v1",
+                    "Terminal error: spec_router requires authenticated artifact publication authority",
+                    "Terminal error: spec_router requires one canonical job workspace",
+                    "Terminal error: artifact publication workspace mismatch",
+                    "Terminal error: capability_registry.json read failed:",
+                    "Terminal error: capability_registry.json parse failed:",
+                    "Terminal error: artifact publication custody unavailable:",
+                    "Terminal error:",
+                    "artifact publication unresolved:",
+                    "Storage error: database error:",
+                    "Storage error: validation failed:",
+                    "Storage error: mutation guard blocked:",
+                    "Storage error: not found: workflow_run",
+                    "Storage error: not found: workflow_node",
+                    "Storage error: not found: ai_job",
+                    "Storage error: not found:",
+                    "Storage error: conflict:",
+                    "Storage error:",
+                    "Startup recovery gate:",
+                    "Surreal storage error:",
+                    "Resource authority error:",
+                    "Capability error:",
+                    "Capability not granted:",
+                    "Unknown capability profile:",
+                    "HSK-4001:",
+                    "invalid job contract:",
+                    "Serialization error:",
+                ]
+                .into_iter()
+                .find(|prefix| bytes.starts_with(prefix.as_bytes()))
+                .unwrap_or("unclassified job response")
+            } else {
+                "non-job response"
+            };
+            let detail = if path == "/jobs" {
+                let prefix = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]);
+                [
+                    "HSK-403-PROTECTED-RESOURCE",
+                    "HSK-JOB-CREATION-UNKNOWN",
+                    "HSK-JOB-CREATION-INTEGRITY",
+                    "HSK-JOB-CREATION-CONFLICT",
+                    "HSK-WORKFLOW-RUN-MISSING",
+                    "authorization denied",
+                    "resource authority input is invalid",
+                    "resource authority infrastructure is unavailable",
+                    "protected transaction requires an authenticated record-user envelope",
+                    "has an unresolved settlement",
+                    "embedded transaction commit failed",
+                    "embedded transaction cancellation failed",
+                    "embedded database error",
+                    "workspace root resolve failed",
+                    "invalid relative path",
+                    "path traversal blocked",
+                    "write blocked: target escapes root",
+                    "missing retention_ttl_days",
+                    "io error",
+                ]
+                .into_iter()
+                .find(|marker| prefix.contains(*marker))
+                .unwrap_or("unknown")
+            } else {
+                "redacted"
+            };
+            format!(
+                "{path} returned {status} ({media_type}), {class} ({detail}), invalid JSON at {}:{}",
+                error.line(),
+                error.column()
+            )
+        })
     }
 
     let binding_token = format!("{}{}", Uuid::now_v7().simple(), Uuid::now_v7().simple());

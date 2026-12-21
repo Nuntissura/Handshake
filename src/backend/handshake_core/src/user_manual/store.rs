@@ -587,17 +587,25 @@ impl<'a> UserManualStore<'a> {
     fn page_mutation_receipt_event(
         &self,
         page: &NewUserManualPage,
-        existing: &Option<(UserManualPage, Vec<UserManualSection>, Vec<UserManualAnchor>)>,
+        existing: &Option<(
+            UserManualPage,
+            Vec<UserManualSection>,
+            Vec<UserManualAnchor>,
+        )>,
         content_hash: &str,
         manual_version: &str,
         status: &str,
+        completed_receipt: Option<&str>,
     ) -> StorageResult<NewKernelEvent> {
-        let predecessor = match existing {
-            Some(stored) => sha256_hex(&serde_json::to_string(stored).map_err(|_| {
-                StorageError::Validation("user manual page predecessor invalid")
-            })?),
-            None => "absent".to_owned(),
-        };
+        let predecessor =
+            match existing {
+                Some(stored) => sha256_hex(&serde_json::to_string(stored).map_err(|_| {
+                    StorageError::Validation("user manual page predecessor invalid")
+                })?),
+                None => completed_receipt
+                    .map(|receipt| format!("absent-after:{receipt}"))
+                    .unwrap_or_else(|| "absent".to_owned()),
+            };
         self.manual_mutation_receipt_event(
             if existing.is_some() {
                 "page_updated"
@@ -634,6 +642,60 @@ impl<'a> UserManualStore<'a> {
         manual_version: &str,
         status: &str,
     ) -> StorageResult<(String, bool)> {
+        let (id, changed, _) = self
+            .upsert_seed_page(page, manual_version, status, None)
+            .await?;
+        Ok((id, changed))
+    }
+
+    // Only the completed corpus can attest that a now-missing page was committed.
+    // Verify its exact target and the still-current seed inside the page transaction.
+    async fn completed_page_receipt(
+        &self,
+        seed: &UserManualVersionRow,
+        slug: &str,
+    ) -> StorageResult<Option<String>> {
+        let Some(receipt) = &seed.ledger_event_id else {
+            return Ok(None);
+        };
+        #[derive(SurrealValue)]
+        struct Bindings {
+            receipt: RecordId,
+            version: String,
+            hash: String,
+        }
+        #[derive(SurrealValue)]
+        struct Witness {
+            receipts: Option<Value>,
+        }
+        let rows = self
+            .rows::<Witness, _>(
+                "SELECT payload.detail.page_receipts AS receipts FROM $receipt \
+                 WHERE source_component = 'user_manual::store' AND aggregate_type = 'user_manual_entry' \
+                 AND aggregate_id = $version AND payload.action = 'corpus_seeded' \
+                 AND payload.detail.seed_content_hash = $hash LIMIT 1;",
+                Bindings {
+                    receipt: manual_thing("kernel_event_ledger", receipt),
+                    version: seed.manual_version.clone(),
+                    hash: seed.seed_content_hash.clone(),
+                },
+            )
+            .await?;
+        Ok(rows
+            .first()
+            .and_then(|row| row.receipts.as_ref())
+            .and_then(|receipts| receipts.get(slug))
+            .and_then(Value::as_str)
+            .map(str::to_owned))
+    }
+
+    pub(super) async fn upsert_seed_page(
+        &self,
+        page: &NewUserManualPage,
+        manual_version: &str,
+        status: &str,
+        prior_seed: Option<&UserManualVersionRow>,
+    ) -> StorageResult<(String, bool, Option<String>)> {
         let _guard = USER_MANUAL_MUTATION_LOCK.lock().await;
         let content_hash = page.content_hash();
         let existing = self.get_page_by_slug(&page.slug).await?;
@@ -644,19 +706,28 @@ impl<'a> UserManualStore<'a> {
                 && section_rows_match_seed(sections, &page.sections)
                 && anchor_rows_match_seed(anchors, &page.anchors)
             {
-                return Ok((stored.page_id.clone(), false));
+                return Ok((
+                    stored.page_id.clone(),
+                    false,
+                    stored.ledger_event_id.clone(),
+                ));
             }
         }
         let page_id = existing
             .as_ref()
             .map(|(page, _, _)| page.page_id.clone())
             .unwrap_or_else(|| page.slug.clone());
-        let (_receipt, event) = prepare_event(self.page_mutation_receipt_event(
+        let completed_receipt = match (existing.is_none(), prior_seed) {
+            (true, Some(seed)) => self.completed_page_receipt(seed, &page.slug).await?,
+            _ => None,
+        };
+        let (receipt, event) = prepare_event(self.page_mutation_receipt_event(
             page,
             &existing,
             &content_hash,
             manual_version,
             status,
+            completed_receipt.as_deref(),
         )?)?;
         #[derive(SurrealValue)]
         struct SectionInput {
@@ -691,6 +762,8 @@ impl<'a> UserManualStore<'a> {
             status: String,
             receipt: RecordId,
             event: LedgerWrite,
+            prior_seed: Option<RecordId>,
+            prior_page: Option<RecordId>,
             sections: Vec<SectionInput>,
             anchors: Vec<AnchorInput>,
         }
@@ -724,11 +797,22 @@ impl<'a> UserManualStore<'a> {
             })
             .collect();
         self.rows_at::<surrealdb::types::Value, _>(
-            "BEGIN TRANSACTION; LET $event_existing = (SELECT VALUE id FROM kernel_event_ledger WHERE idempotency_key = $event.idempotency_key LIMIT 2); IF array::len($event_existing) != 0 { THROW 'user manual page receipt already exists without this mutation'; }; CREATE $event.record CONTENT { event_id: $event.event_id, event_version: $event.event_version, kernel_task_run_id: $event.kernel_task_run_id, session_run_id: $event.session_run_id, aggregate_type: $event.aggregate_type, aggregate_id: $event.aggregate_id, idempotency_key: $event.idempotency_key, event_type: $event.event_type, actor_kind: $event.actor_kind, actor_id: $event.actor_id, causation_id: $event.causation_id, correlation_id: $event.correlation_id, payload_hash: $event.payload_hash, source_component: $event.source_component, payload: $event.payload, wsids: $event.wsids, authority_resource_id: $event.authority_resource_id, authority_session_id: $event.authority_session_id, authority_capability_id: $event.authority_capability_id, authority_action: $event.authority_action, created_at: $event.created_at }; UPSERT $page_record CONTENT { page_id: $page_id, slug: $slug, title: $title, page_kind: $page_kind, audience: $audience, body: $body, content_hash: $content_hash, manual_version: $manual_version, source_kind: 'builtin_seed', spec_anchors: $spec_anchors, status: $status, ledger_event_id: $receipt, created_at: IF created_at = NONE { time::now() } ELSE { created_at }, updated_at: time::now() }; DELETE user_manual_sections WHERE page_id = $page_record; DELETE user_manual_anchors WHERE page_id = $page_record; FOR $section IN $sections { CREATE type::record('user_manual_sections', $section.section_id) CONTENT $section; }; FOR $anchor IN $anchors { CREATE type::record('user_manual_anchors', $anchor.anchor_id) CONTENT $anchor; }; COMMIT TRANSACTION;",
-            Bindings { page_id: page_id.clone(), page_record, slug: page.slug.clone(), title: page.title.clone(), page_kind: page.page_kind.to_owned(), audience: page.audience.to_owned(), body: page.body_json(), content_hash, manual_version: manual_version.to_owned(), spec_anchors: page.spec_anchors.clone(), status: status.to_owned(), receipt: event.record.clone(), event, sections, anchors },
+            "BEGIN TRANSACTION; LET $event_existing = (SELECT VALUE id FROM kernel_event_ledger WHERE idempotency_key = $event.idempotency_key LIMIT 2); IF array::len($event_existing) != 0 \
+                OR ($prior_page != NONE AND (record::exists($page_record) \
+                    OR (SELECT VALUE ledger_event_id FROM user_manual_versions WHERE manual_version = $manual_version LIMIT 1)[0] != $prior_seed \
+                    OR (SELECT VALUE id FROM $prior_page WHERE source_component = 'user_manual::store' \
+                        AND aggregate_type = 'user_manual_entry' AND aggregate_id = $slug \
+                        AND payload.action IN ['page_seeded', 'page_updated'] \
+                        AND payload.detail.target.content_hash = $content_hash \
+                        AND payload.detail.target.manual_version = $manual_version LIMIT 1)[0] != $prior_page)) \
+                { THROW 'user manual page receipt already exists without this mutation'; }; CREATE $event.record CONTENT { event_id: $event.event_id, event_version: $event.event_version, kernel_task_run_id: $event.kernel_task_run_id, session_run_id: $event.session_run_id, aggregate_type: $event.aggregate_type, aggregate_id: $event.aggregate_id, idempotency_key: $event.idempotency_key, event_type: $event.event_type, actor_kind: $event.actor_kind, actor_id: $event.actor_id, causation_id: $event.causation_id, correlation_id: $event.correlation_id, payload_hash: $event.payload_hash, source_component: $event.source_component, payload: $event.payload, wsids: $event.wsids, authority_resource_id: $event.authority_resource_id, authority_session_id: $event.authority_session_id, authority_capability_id: $event.authority_capability_id, authority_action: $event.authority_action, created_at: $event.created_at }; UPSERT $page_record CONTENT { page_id: $page_id, slug: $slug, title: $title, page_kind: $page_kind, audience: $audience, body: $body, content_hash: $content_hash, manual_version: $manual_version, source_kind: 'builtin_seed', spec_anchors: $spec_anchors, status: $status, ledger_event_id: $receipt, created_at: IF created_at = NONE { time::now() } ELSE { created_at }, updated_at: time::now() }; DELETE user_manual_sections WHERE page_id = $page_record; DELETE user_manual_anchors WHERE page_id = $page_record; FOR $section IN $sections { CREATE type::record('user_manual_sections', $section.section_id) CONTENT $section; }; FOR $anchor IN $anchors { CREATE type::record('user_manual_anchors', $anchor.anchor_id) CONTENT $anchor; }; COMMIT TRANSACTION;",
+            Bindings { page_id: page_id.clone(), page_record, slug: page.slug.clone(), title: page.title.clone(), page_kind: page.page_kind.to_owned(), audience: page.audience.to_owned(), body: page.body_json(), content_hash, manual_version: manual_version.to_owned(), spec_anchors: page.spec_anchors.clone(), status: status.to_owned(), receipt: event.record.clone(), event,
+                prior_seed: manual_opt_thing("kernel_event_ledger", prior_seed.and_then(|seed| seed.ledger_event_id.as_deref())),
+                prior_page: manual_opt_thing("kernel_event_ledger", completed_receipt.as_deref()),
+                sections, anchors },
             4,
         ).await?;
-        Ok((page_id, true))
+        Ok((page_id, true, Some(receipt.event_id)))
     }
 
     /// Test-only counterfactual: commit the receipt a concurrent writer of this
@@ -750,6 +834,7 @@ impl<'a> UserManualStore<'a> {
             &page.content_hash(),
             manual_version,
             "current",
+            None,
         )?;
         Ok(self.db.append_kernel_event(event).await?.event_id)
     }

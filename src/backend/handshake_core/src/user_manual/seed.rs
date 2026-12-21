@@ -9434,11 +9434,19 @@ pub async fn ensure_seeded(db: &SurrealDatabase) -> StorageResult<SeedReport> {
     let corpus = seed_corpus();
     let seed_hash = corpus_hash(&corpus);
 
+    let existing_version = store.get_version(USER_MANUAL_VERSION).await?;
+    let prior_seed = existing_version
+        .as_ref()
+        .filter(|version| version.seed_content_hash == seed_hash);
+    let mut page_receipts = std::collections::BTreeMap::new();
     let mut pages_changed = 0usize;
     for page in &corpus.pages {
-        let (_, changed) = store
-            .upsert_page(page, USER_MANUAL_VERSION, "current")
+        let (_, changed, receipt) = store
+            .upsert_seed_page(page, USER_MANUAL_VERSION, "current", prior_seed)
             .await?;
+        if let Some(receipt) = receipt {
+            page_receipts.insert(page.slug.as_str(), receipt);
+        }
         if changed {
             pages_changed += 1;
         }
@@ -9463,7 +9471,6 @@ pub async fn ensure_seeded(db: &SurrealDatabase) -> StorageResult<SeedReport> {
     }
 
     let anything_changed = pages_changed + tools_changed + features_changed + aliases_changed > 0;
-    let existing_version = store.get_version(USER_MANUAL_VERSION).await?;
     let version_receipt = if anything_changed || existing_version.is_none() {
         Some(
             store
@@ -9475,6 +9482,7 @@ pub async fn ensure_seeded(db: &SurrealDatabase) -> StorageResult<SeedReport> {
                     corpus.features.len() as i32,
                     json!({
                         "seed_content_hash": seed_hash,
+                        "page_receipts": page_receipts,
                         "pages_changed": pages_changed,
                         "tools_changed": tools_changed,
                         "features_changed": features_changed,
