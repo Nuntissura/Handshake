@@ -930,8 +930,8 @@ COMMIT TRANSACTION;
 "#;
 
 const DIAGNOSTICS_ISSUE: &str = r#"
-IF $auth.id != $original.account_session OR $auth.channel_binding_hash = NONE
- OR $auth.channel_binding_hash != $original.channel_hash
+IF $auth.id != $original.account_session OR $captured_channel = NONE
+ OR string::len($captured_channel) != 64 OR $captured_channel != $original.channel_hash
  OR $auth.delegated_capabilities != $capabilities
  OR $auth.principal_id.delegated_capabilities != $capabilities
  OR $auth.delegation_chain != [record::id($original.principal)]
@@ -1944,6 +1944,7 @@ impl SurrealStorage {
                     );
                     tx.transaction
                         .query(DIAGNOSTICS_ISSUE)
+                        .bind(("captured_channel", intent.lookup.channel_hash.clone()))
                         .bind(("request", intent.lookup.request.clone()))
                         .bind(("approval", intent.lookup.approval.clone()))
                         .bind(("original", intent.reservation.clone()))
