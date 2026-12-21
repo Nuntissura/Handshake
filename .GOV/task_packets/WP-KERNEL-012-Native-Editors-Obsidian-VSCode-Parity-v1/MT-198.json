@@ -1231,5 +1231,16 @@
     "before_bytes": 112708644237,
     "after_bytes": 112713922278,
     "remaining": "Portal owner checks and exact consumer review. Handshake 52cc81b9 src/frontend/handshake_shell_gate/Cargo.toml:19 explicitly requires =0.1.0, src/frontend/handshake_host_ports/author_ids/Cargo.toml:17 also pins 95daa7d3. No host adoption, publication or MT PASS."
+  },
+  "owner_review_20261221": {
+    "reviewer": "owner_review",
+    "scope": "Private staging only",
+    "initial": "HOLD 55008d3d owner records still named completed recovery as next",
+    "candidate": "fbaf1bcfd5920a550c134210d63a183ffa70a78f",
+    "tree": "486959dae2aa040cf8ee92dad46f6af0bc69f0b6",
+    "decision": "APPROVE private staging. WP-KUM-028 owner state, session, board and registry corrected. Product tree identical. No release authorization or MT verdict.",
+    "observed_generation": 8,
+    "draft_revision": 3,
+    "checks_pending": "Session stage, exact consumer checks, separate independent release review, publisher readback and controlled adoption."
   }
 }

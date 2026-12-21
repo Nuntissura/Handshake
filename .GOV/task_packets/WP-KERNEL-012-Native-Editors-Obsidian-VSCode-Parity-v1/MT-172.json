@@ -33565,5 +33565,15 @@
     "selector": "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
     "device": "Exclusive transfer of team-b SSD target and previous MT-168/r02 measurement profile only. No timing or product verdict. Preserve MT168 original binaries.",
     "proof": "Private source measurement only. Fresh independent pin and upgrade proof after exact replacement on compiled pushed candidate. Retain r07/t for contract compile-only."
+  },
+  "host_lead_20261221_r08_memory": {
+    "candidate": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "attempt": 1,
+    "step": "MT-172/r08/val/build.sh probe build (four test targets, no tests executed)",
+    "log": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r08/val/logs/probe-build.log",
+    "sha256": "caf077f1b552fb07e00c177c911e76bbd732d0f7a80fe953b2fc01fd744a931c",
+    "exit": 101,
+    "failure": "Two rustc consumers could not map libhandshake_core-80e37d32560100f0.rlib. Windows paging error 1455 on micro_task_executor_tests and user_manual_content_tests with six simultaneous workers. Cargo exited after drain. No SpecRouter probe executed.",
+    "direction": "CX-VERIFY-006. Serialize memory-heavy compile/link work at -j 1 after the evidenced error 1455. Keep exact toolchain, flags, assertions, source and selector union. Use a scoped SSD target after inspecting placement, free bytes and selective warm reuse. Verify Cargo cache identity without editing fingerprints. Preserve original target and logs."
   }
 }

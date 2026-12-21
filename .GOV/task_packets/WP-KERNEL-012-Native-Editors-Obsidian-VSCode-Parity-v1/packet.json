@@ -17937,5 +17937,18 @@
   "operator_direction_20261221": {
     "operator_verbatim": "we have been in dev hell for a few months on this wp and especially mt 172. push to finish each mt to validation pass. i think you will need more ssd space so i grant 220 under condition you investigate each time what to clean up. dont waste time on broad and long tests and proofs if this can be avoided, repair only what is broken or missing.",
     "execution": "Host lead orchestrates, specialist coders repair and independent validators judge. Reuse compatible warm cargo and bundle the union of affected checks. Retain required closure and integration gates."
+  },
+  "artifact_cleanup_20261221": {
+    "operator_reply": "approved",
+    "root": "Handshake_Artifacts/WP-KERNEL-012",
+    "exact_targets": [
+      "MT-155/r07/tmp",
+      "MT-155/r07/runtime",
+      "val/MT-155v8/tmp",
+      "val/MT-155v8/runtime",
+      "MT-213/r02/wp-kernel-012"
+    ],
+    "status": "NOT_DELETED",
+    "result": "Automatic approval review rejected the scoped cleanup and the narrower attempt on only zero-byte files and empty directories as blocked by policy. All five targets still present. No file data reclaimable (30 empty files). No warm targets or proof removed."
   }
 }
