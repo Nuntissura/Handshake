@@ -638,7 +638,7 @@ pub mod diagnostics_owner {
             .expect("attach authenticated owner")
     }
 
-    #[cfg(feature = "os-keychain")]
+    #[cfg(all(feature = "os-keychain", not(windows)))]
     fn clear_issued_secret(isolated: &IsolatedSurrealTestStore, session_id: &str) -> bool {
         use crate::model_runtime::cloud::secrets_vault::{
             OsKeychainSecretsVault, SecretsVault, SecretsVaultError,
@@ -753,7 +753,7 @@ pub mod diagnostics_owner {
             if result.is_err() {
                 logged_out = false;
                 eprintln!("diagnostics owner logout failed");
-                #[cfg(feature = "os-keychain")]
+                #[cfg(all(feature = "os-keychain", not(windows)))]
                 if !std::panic::catch_unwind(AssertUnwindSafe(|| {
                     clear_issued_secret(&isolated, &_session_id)
                 }))
