@@ -143,6 +143,7 @@ const PRE_MEMBER_SHARED_HEADERS: &[&str] = &[
     "DEFINE FIELD OVERWRITE navigation_memory_source_membership.*.* ON TABLE fems_memory_packs ",
     "DEFINE FUNCTION OVERWRITE fn::wp012_api_receipt(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_ledger_read(",
+    "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_workspace_create(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_full_read(",
     "DEFINE TABLE OVERWRITE artifact_publication ",
     "DEFINE FIELD OVERWRITE manifest_json ON TABLE artifact_publication ",
@@ -1331,6 +1332,23 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
     } ELSE {
         fn::wp012_model_lane_role_create($source)
     };
+};"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_workspace_create(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_artifact_workspace_create($parent: record<protected_resources>) {
+    LET $wp012_navigation_memory_metadata_only = true;
+    IF !fn::mt109_live_session() OR $parent.resource_kind != 'workspace' OR $parent.lifecycle_state != 'active'
+        OR $parent.owner_account_id != $auth.account_id OR $parent.access_space_id != $auth.access_space_id
+        OR $parent.created_by_principal_id.status != 'enabled'
+        OR !($auth.delegated_capabilities CONTAINS '*' OR $auth.delegated_capabilities CONTAINS 'fs.write')
+        OR !($auth.principal_id.delegated_capabilities CONTAINS '*' OR $auth.principal_id.delegated_capabilities CONTAINS 'fs.write') { RETURN false; };
+    LET $grants = SELECT VALUE id FROM resource_grants WHERE resource_id = $parent
+        AND account_id = $auth.account_id AND principal_id = $auth.principal_id AND access_space_id = $auth.access_space_id
+        AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now())
+        AND delegation_chain = $auth.delegation_chain AND actions CONTAINS 'create' AND capability_ids CONTAINS 'fs.write'
+        AND policy_version >= $parent.policy_version AND policy_version <= $auth.policy_version;
+    RETURN array::len($grants) > 0;
 };"#),
     ),
     (

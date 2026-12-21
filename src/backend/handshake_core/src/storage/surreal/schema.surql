@@ -10934,18 +10934,18 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_receipt($row: object, $write: boo
 
 DEFINE FIELD OVERWRITE authority_parent_resource_id ON TABLE kernel_event_ledger TYPE option<record<protected_resources>> PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true FOR create, update FULL;
 
-DEFINE FUNCTION OVERWRITE fn::wp012_artifact_workspace_create($parent: record<protected_resources>) {
+DEFINE FUNCTION OVERWRITE fn::wp012_artifact_workspace_create($workspace_resource: record<protected_resources>) {
     LET $wp012_navigation_memory_metadata_only = true;
-    IF !fn::mt109_live_session() OR $parent.resource_kind != 'workspace' OR $parent.lifecycle_state != 'active'
-        OR $parent.owner_account_id != $auth.account_id OR $parent.access_space_id != $auth.access_space_id
-        OR $parent.created_by_principal_id.status != 'enabled'
+    IF !fn::mt109_live_session() OR $workspace_resource.resource_kind != 'workspace' OR $workspace_resource.lifecycle_state != 'active'
+        OR $workspace_resource.owner_account_id != $auth.account_id OR $workspace_resource.access_space_id != $auth.access_space_id
+        OR $workspace_resource.created_by_principal_id.status != 'enabled'
         OR !($auth.delegated_capabilities CONTAINS '*' OR $auth.delegated_capabilities CONTAINS 'fs.write')
         OR !($auth.principal_id.delegated_capabilities CONTAINS '*' OR $auth.principal_id.delegated_capabilities CONTAINS 'fs.write') { RETURN false; };
-    LET $grants = SELECT VALUE id FROM resource_grants WHERE resource_id = $parent
+    LET $grants = SELECT VALUE id FROM resource_grants WHERE resource_id = $workspace_resource
         AND account_id = $auth.account_id AND principal_id = $auth.principal_id AND access_space_id = $auth.access_space_id
         AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now())
         AND delegation_chain = $auth.delegation_chain AND actions CONTAINS 'create' AND capability_ids CONTAINS 'fs.write'
-        AND policy_version >= $parent.policy_version AND policy_version <= $auth.policy_version;
+        AND policy_version >= $workspace_resource.policy_version AND policy_version <= $auth.policy_version;
     RETURN array::len($grants) > 0;
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_artifact_resource_create($row: object) {
