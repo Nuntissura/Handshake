@@ -1238,6 +1238,7 @@ struct CleanupOwnerClaim {
     reason: String,
     exit_code: i32,
     terminal_record: Option<(ModelLaneStore, String)>,
+    terminal_authority: Option<Box<CapturedModelLaneOperation>>,
     spawn_generation: u64,
     generation: u64,
     outcome_tx: watch::Sender<CleanupOwnerOutcome>,
@@ -6872,6 +6873,7 @@ impl SwarmCoordinator {
                                 &claim.reason,
                                 claim.exit_code,
                                 claim.terminal_record,
+                                claim.terminal_authority,
                                 authority,
                             )
                             .await;
@@ -7035,6 +7037,7 @@ impl SwarmCoordinator {
                 reason: pending.reason.clone(),
                 exit_code: pending.exit_code,
                 terminal_record,
+                terminal_authority: None,
                 spawn_generation: cleanup_spawn_generation,
                 generation,
                 outcome_tx,
@@ -7090,6 +7093,10 @@ impl SwarmCoordinator {
             terminal,
             reason: reason.to_string(),
             exit_code,
+            // Only the original owner may carry its caller's scope across the detach.
+            terminal_authority: terminal_record
+                .as_ref()
+                .map(|_| Box::new(crate::storage::surreal::capture_model_lane_operation())),
             terminal_record,
             spawn_generation: cleanup_spawn_generation,
             generation: 1,
@@ -7105,6 +7112,7 @@ impl SwarmCoordinator {
         reason: &str,
         exit_code: i32,
         terminal_record: Option<(ModelLaneStore, String)>,
+        terminal_authority: Option<Box<CapturedModelLaneOperation>>,
         authority: Option<CapturedModelLaneOperation>,
     ) -> SwarmResult<()> {
         let receipt_owner = CleanupReceiptOwner { instance_id, spawn_generation, terminal, reason, exit_code, authority: authority.as_ref() };
@@ -7194,11 +7202,19 @@ impl SwarmCoordinator {
 
         if let Some(status) = model_lane_terminal_status(terminal) {
             if let Some((store, lane_id)) = terminal_record {
-                let terminal_write = tokio::time::timeout(
-                    self.inner.config.teardown_timeout,
-                    store.record_lane_terminal_status(&lane_id, status, reason),
-                )
-                .await;
+                use crate::storage::surreal::with_captured_model_lane_operation;
+                use futures::future::Either;
+                let write = store.record_lane_terminal_status(&lane_id, status, reason);
+                let write = match terminal_authority {
+                    Some(caller) => Either::Left(with_captured_model_lane_operation(
+                        store.surreal_storage(),
+                        *caller,
+                        write,
+                    )),
+                    None => Either::Right(write),
+                };
+                let terminal_write =
+                    tokio::time::timeout(self.inner.config.teardown_timeout, write).await;
                 let terminal_write_error = match terminal_write {
                     Ok(Ok(_record)) => None,
                     Ok(Err(error)) => Some(format!(
