@@ -3959,5 +3959,19 @@
     },
     "observed": "Both exits 0. Eleven LIVE comparisons matched. Both allowed the edge at 19000 evidence rows. R02 3 s, original 425 s in Mem. Both logged the same schema-state database NONE statement error during setup. These observations do not establish physical upgrade, timing, permission equivalence beyond the cases or MT acceptance.",
     "next": "Physical old-code baseline before candidate and Exact163 proof under diagnosis_20261217_authority_refetch integration_gate. Serialize with Team C."
+  },
+  "permission_review_r02_20261221": {
+    "candidate": "e801f7b3c6bcbed55ec593bf3153090fa72f8760",
+    "reviewer": "binding, independent successor WP_VALIDATOR. Wrote none of the reviewed code.",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/val/MT-168-review-r02/review.json",
+    "sha256": "96efa0cdc2861cb8f7cb064344293fdc2695b14542e8fbde3a0036807fcab028",
+    "conclusion": "APPROVE_FOCUSED_RECHECK",
+    "limits": "The two recorded regressions no longer reproduce. This review covers the requested in-memory recheck only. No MT verdict.",
+    "results": {
+      "F1": "RESOLVED",
+      "F2": "SOURCE_REVIEWED",
+      "F3": "RESOLVED_REPRODUCER"
+    },
+    "next": "#/focused_comparison_20261221/next"
   }
 }

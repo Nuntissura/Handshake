@@ -1210,5 +1210,26 @@
     "before_bytes": 112708556588,
     "after_bytes": 112708644237,
     "remaining": "Origin proposal integration, consumer compatibility, affected parity, independent review, guarded publication and host verification pending. No MT verdict."
+  },
+  "private_join_20261221": {
+    "session": "e53972ba-7fc1-48ce-a0b7-9908fac1f203",
+    "observed_generation": 7,
+    "head": "55008d3d7f390b7a8ab24fd4b145f56acdd13fc7",
+    "joined": "a49fa1afb60e8def64970359bcfa22fe8cc70741",
+    "identical_product_tree": "486959dae2aa040cf8ee92dad46f6af0bc69f0b6",
+    "state": "Private merge, draft r3 PROOF_REQUIRED. No publication or host adoption.",
+    "next": "Retain ev03. Evaluate remaining affected UI, text, Vulkan and old95 parity. Resolve explicit host 0.1.0 pin vs 0.2.0 candidate, preserve prior rollback and require independent consumer proof and review."
+  },
+  "evaluation_20261221_ev04": {
+    "head": "55008d3d7f390b7a8ab24fd4b145f56acdd13fc7",
+    "product_tree": "486959dae2aa040cf8ee92dad46f6af0bc69f0b6",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-198/ev04/report.json",
+    "sha256": "1b849028dbda0d03128846b89362db160c3832735ab08b2ba3913cc5fdb20691",
+    "reviewer": "kum_eval",
+    "scope": "Private joined lines only",
+    "observed": "83 fresh passes (29 UI, 2 text, 52 Vulkan), one ignored supervisor case unproven. Retain the 32 ev03 passes on the identical product tree. 648 old95 comparisons, 0 differ.",
+    "before_bytes": 112708644237,
+    "after_bytes": 112713922278,
+    "remaining": "Portal owner checks and exact consumer review. Handshake 52cc81b9 src/frontend/handshake_shell_gate/Cargo.toml:19 explicitly requires =0.1.0, src/frontend/handshake_host_ports/author_ids/Cargo.toml:17 also pins 95daa7d3. No host adoption, publication or MT PASS."
   }
 }

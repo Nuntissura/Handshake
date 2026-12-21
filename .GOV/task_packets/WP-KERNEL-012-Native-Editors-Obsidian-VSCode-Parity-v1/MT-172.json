@@ -33488,5 +33488,82 @@
       "MT-159"
     ],
     "proof": "MT-172/r08/val. Transfer r07/t after exclusive coder release. Add only os_keychain_vault_round_trips_against_windows_credential_manager for GP-131 before SpecRouter."
+  },
+  "host_lead_decision_20261221_replay_records": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_by": "host lead",
+    "recorded_at_utc": "2026-12-21T01:50:04.875159+00:00",
+    "owner": "Team C sole schema writer",
+    "scope": "MT-172 r09, batch-14 rows 2/18. Source only until compile and proof admission. No code change for row 10, general diagnostics or MT-168.",
+    "base": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "paths": [
+      "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+      "src/backend/handshake_core/src/storage/surreal/model_lane.rs",
+      "src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs",
+      "src/backend/handshake_core/src/storage/surreal.rs",
+      "src/backend/handshake_core/tests/model_lane_recovery_surreal_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_navigation_api_tests.rs"
+    ],
+    "amends": "#/host_lead_decision_20261216_statement_context_fence/other_batch14_decisions_20261216 lane lease only",
+    "authority": [
+      "Master Spec v02.230 spec-modules/04-llm-infrastructure.md:1685-1695 requires canonical replay, explicit lease/restart and status markers.",
+      "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-007.json:326-336,349 explicitly requires both real provider APIs and receipt-backed replay. No production invoker of record_lane_lease found beyond test consumers.",
+      "model_lane_navigation_api_tests.rs:521-574,942 and model_lane_recovery_surreal_tests.rs:79-83,164-188 call those APIs with existing exact Workspace/Create fs.write. crdt_workspace.rs:349-354 confirms that operation. This binding is a host implementation decision for existing producers, not a new grant or a mapping inferred from navigation or recovery."
+    ],
+    "finding": "r07/batch-14/rG/A-6 and B-9 stop at purpose NONE. record_mt_runtime_status immediately follows with the same missing purpose. Navigation fixture passes the earlier source sequence despite intervening writes and exact pre-write high-watermark enforcement.",
+    "decision": [
+      "Bind record_lane_lease and record_mt_runtime_status to separate immutable record purposes. Use only their existing authenticated fs.write Workspace/Create operation. Keep other purposes and default denial intact. No new capability, action, actor, caller, fallback, renewal, mutable lease or CRDT change.",
+      "For each branch require original operation, exact authenticated identity and five-field scope, run ownership, real held run fence and lane fence whenever named, exact stream and ledger pairing, schema/aggregate/event/payload hash and immutable idempotency. Only hsk.model_lane_lease@1 with lease_id or hsk.model_lane_mt_runtime_status@1 with mt_status_id as appropriate. Scope any necessary reads to exact linked records. No broadening read grants.",
+      "Use true pre-write head in the navigation fixture, asserting equality to the last recorded status. Preserve existing assertions and production high-watermark guard. Keep revision-172 pins and upgrade/inverse proof per existing batch-14 rules."
+    ],
+    "required_proof": [
+      "Keep prior RED. Use focused replay and navigation positives, existing lease scope/expiry and exact retry logic. Add targeted missing fence, foreign scope, wrong purpose/action, wrong schema or mismatched receipt denials with neither authority nor ledger mutation. Test counterfactuals through existing mechanisms only.",
+      "Independent validator on pushed candidate. Preserve B4/B7, pins, affected upgrade tests, unaltered proof and attempt history. Stop on any need for broader authority."
+    ]
+  },
+  "host_lead_decision_20261221_replay_inverse": {
+    "amends": "#/host_lead_decision_20261221_replay_records",
+    "owner": "Team C r09",
+    "path": "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs",
+    "basis": "WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. The existing Inverse::Fragments at 1596-1605 removes only cloud_consent_revocation. Without correction, the new immutable record purposes would leak into the historical catalog.",
+    "decision": "Restore exact pre-r09 revision 171 declarations with Inverse::Previous for the affected operation matrix and only required changed declarations. Preserve every prior inverse and historical fingerprint. No unrelated schema or scope change. Compare against predecessor inverse output and retain upgrade proof.",
+    "waiver": "Report at MT closure per GLOBAL-SCOPE-005. Prior batch exceptions do not grant an end-of-task waiver for this edit."
+  },
+  "host_lead_decision_20261221_diagnostic_probe": {
+    "owner": "Team C r09",
+    "rule": "CX-EXEC-003A",
+    "scope": "MT-172 row 10 only. Preserve both prior failures. One instrumented probe only, neither another unmodified run nor a new attempts budget. Confirmation only after demonstrated correction.",
+    "assertion": "model_lane_recovery_surreal_tests.rs:1093 recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_reason_states expects FlightRecorder-only after writing a single tier.",
+    "attempts": [
+      "r07/batch-14/rF/A-6 after moving to the navigation operation reported missing FlightRecorder/EventLedger.",
+      "r07/batch-14/rG/A-7 after binding navigation_selection hid the actual error at line 1093."
+    ],
+    "hypothesis": "The navigation statement may see the authorized tier but cannot fetch its masked ledger payload via validate_event_link. model_lane_schema.surql:1573-1578 restricts navigation_read. storage/surreal/model_lane.rs:9548 reads payload fields and swarm_orchestration/model_lane.rs:8484 requires that validation before filtering behavior. Distinguish zero visible rows, filtered rows and validation error.",
+    "probe": "Preserve original assertion and all controls. Add only bounded test-only stage, count or static error category reporting at the failing posture and test. No payload, IDs, secrets, sensitive strings or extra reads. Include this one selector in the r09 recovery binary batch.",
+    "intended_fix": "If masked-link mismatch is confirmed, use the existing scoped navigation receipt and projection machinery only after checking equivalent identity, event linkage, content integrity, scope and non-vacuous negatives. Preserve every mask and all other callers. No permission change or weaker validation. Return actual diagnosis to host before editing behavior.",
+    "paths": [
+      "src/backend/handshake_core/tests/model_lane_recovery_surreal_tests.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs"
+    ]
+  },
+  "device_placement_20261221_r08": {
+    "rule": "HBR-DEVICE-001..003",
+    "host_profile_ref": "Handshake_Artifacts/WP-KERNEL-012/teams/.local/host-profile.yaml",
+    "profile_scope": "External machine-local WP team workspace. Excluded from version control. Placement and restart evidence only. No replacement of pinned task contracts.",
+    "candidate": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "observed": "Cargo check used a retained HDD target. The in-flight r08 validator test build also used that legacy target to reuse profile-matched artifacts. Its link placement does not satisfy HBR-DEVICE-001. No scheduling or timing proof claimed from it. Keep independent functional evidence per the operator delta.",
+    "correction": "Check-only on HDD, locate compatible warm SSD target for subsequent links with exclusive owner and fresh cap, cleanup and free-space observations. Separate test runtime on guarded HDD with no competing heavy work there.",
+    "restart_evidence": "Windows System log, events 1074, 6008, 41 and 1001. No crash attribution."
+  },
+  "host_lead_20261221_r09_measurement": {
+    "snapshot": "88e44e0b21d5d936eb983823acb94c1dd375d792",
+    "parent": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "owner": "pin (independent measurement)",
+    "purpose": "Measure BASE and FINAL using the exact schema catalog before replacing revision 172 pins. Both changed SQL bodies are embedded by the library. Existing r07 m5 and MT168 r02 measurements cover different schema text.",
+    "selector": "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+    "device": "Exclusive transfer of team-b SSD target and previous MT-168/r02 measurement profile only. No timing or product verdict. Preserve MT168 original binaries.",
+    "proof": "Private source measurement only. Fresh independent pin and upgrade proof after exact replacement on compiled pushed candidate. Retain r07/t for contract compile-only."
   }
 }
