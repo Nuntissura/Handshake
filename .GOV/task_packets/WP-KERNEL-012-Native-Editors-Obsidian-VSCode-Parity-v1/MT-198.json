@@ -1464,5 +1464,22 @@
       }
     },
     "disposition": "Both temporary checkouts gone. All four source and host inventories unchanged. C temporary stock scratch only under MT-198/c1/t, reported 501-byte sentinel retained. Both slots released."
+  },
+  "host_lead_20261221_revised_draft": {
+    "ref": [
+      "packet.json#/operator_delegation_20261221",
+      "packet.json#/operator_decision_20261217_kumihimo_parallel",
+      "#/publication_plan_20261217",
+      "#/host_lead_20261221_consumer_pass"
+    ],
+    "draft": "st01/release01/kumihimo-r4-review.json",
+    "sha256": "fa8f1731e3d59527cb14193b8bbfd0ae37a4e5d2c0cc7d26328457e4f655f1aa",
+    "owner_review": "/root/owner_review APPROVE draft only. Host checked exact package records, metadata, source and inventory.",
+    "status": "AUTHORIZED_DRAFT_ONLY",
+    "reason": "r3/g14 independent /root/review_kum_final approved 69c7c605. No submission of that decision. Stale draft metadata would misstate source and three package versions. ASSET-PORTAL-011 preserves reviewed metadata and asset-work.md requires new session on STALE. Preserve prior checks and reviews on original revision only.",
+    "capability_version": "0.2.0",
+    "authority": "Apply N3/N4 to original owner-reviewed join. Existing registered project and same asset only. Publisher /root/surfaces may defer the original unqueued intent with receipt, preserve all work, save only the reviewed full .entry with expected revision 3 and verify r4. Stop on conflict. No adoption or release by this record.",
+    "continuation": "After r4 verified, one isolated new owner session in MT-198/st02, single approved source base 940aa11cabdf3820492725d7663f47dbe7b12092 to exact existing SOURCE_STAGED 69c7c6054fdb902b41c1815e6b74ab045856356a. One generated codex/asset-<UUID> local ref in that isolated workspace only, preserve it. Exempt only this new private session copy from advance naming and push/merge requirements for the verified fast-forward to the existing commit. No changes to remote branches, no new source or stage branch. Require exact review of current impact and stock preconditions before separate check release.",
+    "confirmation": "Renew stock proof only for changed revision and impact. Permit one internal temporary codex/asset-<UUID> ref pair and automatic disposal only within new isolated stock sandboxes on same asset commit and 52cc81b9 host if still eligible. Same isolated exception. Separate release and fresh reviewer required."
   }
 }
