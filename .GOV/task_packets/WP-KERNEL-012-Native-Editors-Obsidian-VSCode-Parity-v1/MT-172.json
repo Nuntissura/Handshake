@@ -35921,5 +35921,32 @@
     "command": "cargo +1.97.1 test --locked -j 1 --no-run --features app-runtime,surreal-test-support,test-utils --lib --message-format=json-render-diagnostics",
     "profile": "plain dev, incremental 0, line-tables-only, no opt override, verify emitted profile",
     "measurement": "One separately released exact storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog in Mem against reviewed private 9ae825f4. No prior executable embeds this change. Preserve R17 662 raw records. Require same BASE and bounded production Atelier, unchanged identities, counts and negative control. Only FINAL database receipt function body and corresponding digest expected to differ. Check actual tuple at schema.rs:12914. No pin adoption from assertion alone. No MT138, MT109, historical or live reruns here. Sole measurement, no acceptance or additional revoke attempt."
+  },
+  "host_lead_20261221_r27_downstream": {
+    "ref": "#/r172_batch14_20261216/rows/4_9",
+    "base": "b7385ca67c9cde45f2a7f6345290ebd7982003ff",
+    "path": "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+    "blob": "2d48fa918cd0abca8b3058e63144121ad1a72bc5",
+    "owner": "Team C MT-172/r27/h",
+    "selector": "model_lane_context_bundle_surreal_tests::model_lane_context_bundle_persists_selection_state_and_replays",
+    "red": [
+      {
+        "path": "MT-172/r07/batch-14/rF/B-4",
+        "sha256_stderr": "2b1f743b799f12de039037ebea0c2c0adea37ad960e59adeb0db79a0fcf3923f",
+        "exit": 101,
+        "seconds": 569
+      },
+      {
+        "path": "MT-172/r07/batch-14/rG/B-3",
+        "sha256_stderr": "7eba993ef4b118ddf061297b6757658e120fe496f6b47d6af723354212d2f24a",
+        "exit": 101,
+        "seconds": 755
+      }
+    ],
+    "attempts": "B13 l1-4 :79, cb-1 and l2-3 :1722, B14 r1/C-1 :1723 and r2/C-1 :1818 failed before downstream denial. rF/B-4 reached lane-missing. rG/B-3 repeated on a busy disk after the fixture changes, same :261:5. No second diagnostic cycle. B15 held.",
+    "failure": "Expect explicit downstream_lane_id denial on missing lane. Both attempts got 0 ms operation budget. Quiet disk cannot create a missing canonical lane.",
+    "basis": "coordinator.rs:4682 to swarm_orchestration/model_lane.rs:6194-98 starts Consume before :6222-29. storage/surreal/model_lane.rs:5386-90 acquires run and requested lane. model_lane_schema.surql:245-57,260,311 requires a canonical lane. A missing lane cannot qualify. :2226-36 acquisition treats no rows as busy at :6255-67 and waits until spent. No evidence that timeout is caused solely by competing work.",
+    "decision": "Use exact scoped read for a denial only before acquiring a nonexistent lane. Preserve indistinguishable hidden and absent cases, current authority and error propagation. Keep original reads, authorization, revalidation, event links, run and lane coordination and every positive path inside the protected transaction. No widened lookup or grants, no retries, timeout, schema, API or test changes. Stop on any conflict.",
+    "proof": "CX-EXEC-003A no blind rerun. After source review and combined check, one exact confirmation on published candidate, original assertions, GP131 and quiet disk. No separate probe released. No status change."
   }
 }

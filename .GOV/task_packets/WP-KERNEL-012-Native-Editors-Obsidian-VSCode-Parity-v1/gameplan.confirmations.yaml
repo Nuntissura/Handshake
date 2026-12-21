@@ -7435,3 +7435,5 @@ confirmations:
 - {id: GP-385, at: '2026-12-21T10:00:09Z', head: b7385ca67c9cde45f2a7f6345290ebd7982003ff, by: wp_validator, note: 'R26 unchanged conjunction reviewed, FINAL only. lib:276 mod:39 surreal:86 schema:11569/12797. PID 77896 idle.'}
 - {id: GP-356, at: '2026-12-21T10:00:09Z', head: b7385ca67c9cde45f2a7f6345290ebd7982003ff, by: wp_validator, note: 'R26 unchanged conjunction reviewed, FINAL only. lib:276 mod:39 surreal:86 schema:11569/12797. PID 77896 idle.'}
 - {id: GP-415, at: '2026-12-21T10:00:09Z', head: b7385ca67c9cde45f2a7f6345290ebd7982003ff, by: wp_validator, note: 'R26 unchanged conjunction reviewed, FINAL only. lib:276 mod:39 surreal:86 schema:11569/12797. PID 77896 idle.'}
+- {id: GP-153, at: '2026-12-21T10:02:31Z', head: b7385ca67c9cde45f2a7f6345290ebd7982003ff, by: wp_validator, note: R26 detached watcher 77896 and Bash 137496/95952 -> runner 87960 -> Cargo 23224. Live 45s samples and cl.}
+- {id: GP-157, at: '2026-12-21T10:02:31Z', head: b7385ca67c9cde45f2a7f6345290ebd7982003ff, by: wp_validator, note: R26 detached watcher 77896 and Bash 137496/95952 -> runner 87960 -> Cargo 23224. Live 45s samples and cl.}
