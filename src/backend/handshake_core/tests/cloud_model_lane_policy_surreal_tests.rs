@@ -868,50 +868,85 @@ async fn cloud_run_and_lane_require_a_currently_valid_consent_without_rows() {
         .expect("positive control: cloud_lane under a current consent");
     assert_eq!(currency_rows(&harness, "run-currency-ok").await, (1, 1, 2, 0));
 
+    async fn record_brief_consent(
+        harness: &Harness,
+        run: &str,
+        lane: &str,
+    ) -> chrono::DateTime<chrono::Utc> {
+        let plan = harness
+            .as_create(harness.store.record_cloud_projection_plan(projection(
+                run,
+                lane,
+                &harness.scope,
+            )))
+            .await
+            .expect("persist projection");
+        let from = valid_window().0;
+        harness
+            .as_create(async {
+                let until = chrono::Utc::now() + chrono::Duration::seconds(20);
+                harness
+                    .store
+                    .record_cloud_consent_receipt(receipt(
+                        run,
+                        lane,
+                        &plan.projection_plan_hash,
+                        &harness.scope,
+                        &from,
+                        &until.to_rfc3339(),
+                    ))
+                    .await?;
+                Ok(until)
+            })
+            .await
+            .expect("persist briefly valid consent")
+    }
+
     // Share the existing launch race's wait with a live lane that expires before completion.
     let read = owner_read(&harness).await;
-    let expires = chrono::Utc::now() + chrono::Duration::seconds(20);
-    let expiring = prepared_cloud_lane(
-        &harness,
-        "run-completion-expiry",
-        "lane-completion-expiry",
-        (valid_window().0, expires.to_rfc3339()),
-    )
-    .await;
+    let (run, lane) = ("run-completion-expiry", "lane-completion-expiry");
+    let records = (currency_cloud_run(run, lane), cloud_lane(run, lane));
+    let expires = record_brief_consent(&harness, run, lane).await;
+    let (_, expiring) = harness
+        .as_create(harness.store.record_prepared_launch(records))
+        .await
+        .expect("launch through authenticated cloud and ordinary stores");
+    assert_eq!(expiring.status, ModelLaneStatus::Ready);
+    assert_eq!(expiring.restart_generation, 0);
+    assert!(chrono::Utc::now() < expires, "consent expired before Ready");
     assert_lane_history(&harness, &read, &expiring, None).await;
-    assert!(chrono::Utc::now() < expires);
 
     // Expiry between the launch check and the write.
-    let now = chrono::Utc::now();
-    let race_until = now + chrono::Duration::seconds(20);
-    let plan = harness
-        .as_create(harness.store.record_cloud_projection_plan(projection("run-currency-race", "lane-currency-race", &harness.scope)))
-        .await
-        .expect("persist projection");
-    harness
-        .as_create(harness.store.record_cloud_consent_receipt(receipt(
-            "run-currency-race", "lane-currency-race", &plan.projection_plan_hash, &harness.scope,
-            &(now - chrono::Duration::minutes(5)).to_rfc3339(), &race_until.to_rfc3339(),
-        )))
-        .await
-        .expect("persist briefly valid consent");
+    let (run, lane) = ("run-currency-race", "lane-currency-race");
+    let records = (currency_cloud_run(run, lane), cloud_lane(run, lane));
     let entered = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
-    let launch = harness.as_create(harness.store.test_record_prepared_launch_holding_receipt_fence(
-        (currency_cloud_run("run-currency-race", "lane-currency-race"), cloud_lane("run-currency-race", "lane-currency-race")),
-        entered.clone(),
-        release.clone(),
-    ));
-    let control = async {
-        if tokio::time::timeout(std::time::Duration::from_secs(120), entered.notified()).await.is_err() {
-            return;
-        }
-        let wait = (race_until - chrono::Utc::now()).to_std().unwrap_or_default() + std::time::Duration::from_secs(1);
-        tokio::time::sleep(wait).await;
-        release.notify_one();
-    };
-    let (raced, ()) = tokio::join!(launch, control);
-    let raced = raced.expect_err("a consent that expired after the launch check cannot authorize the write");
+    let launch = harness
+        .store
+        .test_record_prepared_launch_holding_receipt_fence(
+            records,
+            entered.clone(),
+            release.clone(),
+        );
+    let mut launch = Box::pin(harness.as_create(launch));
+    let race_until = record_brief_consent(&harness, run, lane).await;
+    tokio::select! {
+        _ = entered.notified() => {},
+        _ = &mut launch => panic!("launch returned before receipt fence"),
+        _ = tokio::time::sleep(std::time::Duration::from_secs(120)) => panic!("receipt fence timeout"),
+    }
+    let now = chrono::Utc::now();
+    assert!(now < race_until, "consent expired before receipt fence");
+    let wait = (race_until - now).to_std().unwrap() + std::time::Duration::from_secs(1);
+    tokio::time::sleep(wait).await;
+    assert!(
+        chrono::Utc::now() >= race_until,
+        "receipt still valid at release"
+    );
+    release.notify_one();
+    let raced = launch
+        .await
+        .expect_err("a consent that expired after the launch check cannot authorize the write");
     eprintln!("N5 race: {raced}");
     assert_eq!(currency_rows(&harness, "run-currency-race").await, (0, 0, 0, 0), "expiry race wrote launch rows");
     assert!(chrono::Utc::now() >= expires);
