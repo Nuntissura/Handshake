@@ -6,7 +6,7 @@ mod surreal_test_store_support;
 use handshake_core::storage::surreal::SurrealStorage;
 use handshake_core::swarm_orchestration::model_lane::{
     ModelLaneAuthorityTestCorruption, ModelLaneDiagnosticTier, ModelLaneDiagnosticTierState,
-    ModelLaneError, ModelLaneStore, NewModelLaneDiagnosticTierStatus,
+    ModelLaneError, ModelLaneResult, ModelLaneStore, NewModelLaneDiagnosticTierStatus,
 };
 use handshake_core::swarm_orchestration::resource_scope::{
     AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
@@ -15,7 +15,7 @@ use handshake_core::swarm_orchestration::resource_scope::{
 use handshake_core::test_harness::crdt_workspace::{
     build_surreal_admissible_crdt_posture_authenticated,
     build_surreal_admissible_crdt_posture_with_model, AuthenticatedModelLaneFixture,
-    AuthenticatedModelLaneTestOperation,
+    AuthenticatedModelLaneIdentity, AuthenticatedModelLaneTestOperation,
     SurrealAdmissibleCrdtPosture,
 };
 use serde_json::json;
@@ -33,7 +33,6 @@ use surreal_test_store_support::IsolatedSurrealTestStore;
 /// Create, reads under Read; the posture comes from
 /// `build_surreal_admissible_crdt_posture_authenticated`.
 struct Harness {
-    isolated: IsolatedSurrealTestStore,
     storage: SurrealStorage,
     exact: ExactResourceScopeAttribution,
     store: ModelLaneStore,
@@ -47,14 +46,8 @@ struct Harness {
 }
 
 impl Harness {
-    async fn create(label: &str) -> Self {
-        let isolated = IsolatedSurrealTestStore::create()
-            .await
-            .expect("allocate diagnostics database");
-        let storage = isolated.storage().clone();
-        let fixture = AuthenticatedModelLaneFixture::create(&storage, &format!("diagnostics-{label}"), &[])
-            .await
-            .expect("canonical authenticated ModelLane fixture");
+    async fn create(label: &str, fixture: AuthenticatedModelLaneFixture) -> Self {
+        let storage = fixture.storage.clone();
         let document_id = fixture
             .create_document(&format!("Diagnostics {label}"))
             .await
@@ -83,7 +76,6 @@ impl Harness {
             .await
             .expect("record canonical diagnostics message");
         Self {
-            isolated,
             storage,
             exact,
             store,
@@ -106,18 +98,391 @@ impl Harness {
         )
     }
 
-    async fn close(self) {
-        drop(self.store);
-        drop(self.create);
-        drop(self.read);
-        drop(self.document_update);
-        drop(self.fixture);
-        drop(self.storage);
-        self.isolated
-            .shutdown_and_cleanup()
+    async fn diagnostics<T>(
+        &self,
+        projection: impl std::future::Future<Output = ModelLaneResult<T>>,
+    ) -> ModelLaneResult<T> {
+        self.fixture
+            .workspace_diagnostics_read()
+            .await?
+            .run_with_configured_registry(self.fixture.capabilities.clone(), projection)
             .await
-            .expect("cleanup diagnostics database");
     }
+}
+
+fn diagnostic_state(
+    storage: &SurrealStorage,
+    llm_client: Arc<dyn handshake_core::llm::LlmClient>,
+) -> handshake_core::AppState {
+    let recorder = Arc::new(NoopRecorder);
+    handshake_core::AppState {
+        storage: Arc::new(handshake_core::storage::surreal::SurrealDatabase::new(
+            storage.clone(),
+        )),
+        surreal: storage.clone(),
+        flight_recorder: recorder.clone(),
+        diagnostics: recorder,
+        llm_client,
+        capability_registry: Arc::new(handshake_core::capabilities::CapabilityRegistry::new()),
+        session_registry: Arc::new(handshake_core::workflows::SessionRegistry::new(
+            handshake_core::workflows::SessionSchedulerConfig::default(),
+        )),
+    }
+}
+
+fn owner_state(storage: &SurrealStorage) -> handshake_core::AppState {
+    diagnostic_state(
+        storage,
+        Arc::new(handshake_core::llm::InMemoryLlmClient::new(
+            "diagnostics-owner".into(),
+        )),
+    )
+}
+
+async fn owner_request(
+    router: &axum::Router,
+    path: &str,
+    channel: &str,
+    session: Option<&str>,
+    post: Option<serde_json::Value>,
+    expected: StatusCode,
+) -> serde_json::Value {
+    use account_session_support::{CHANNEL_BINDING_TOKEN_HEADER, SESSION_TOKEN_HEADER};
+
+    let mut request = Request::builder()
+        .uri(path)
+        .header(CHANNEL_BINDING_TOKEN_HEADER, channel);
+    if let Some(token) = session {
+        request = request.header(SESSION_TOKEN_HEADER, token);
+    }
+    let body = if let Some(input) = post {
+        request = request
+            .method("POST")
+            .header("content-type", "application/json");
+        Body::from(input.to_string())
+    } else {
+        Body::empty()
+    };
+    let response = router
+        .clone()
+        .oneshot(request.body(body).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), expected, "owner request {path}");
+    let bytes = axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024)
+        .await
+        .unwrap();
+    serde_json::from_slice(&bytes).unwrap_or_else(|_| panic!("invalid response for {path}"))
+}
+
+async fn open_owner(
+    storage: &SurrealStorage,
+    channel: &str,
+    label: &str,
+    issued: &mut Option<(String, String)>,
+) -> AuthenticatedModelLaneFixture {
+    use handshake_core::api::{authority, workspaces};
+    use sha2::{Digest, Sha256};
+
+    let state = owner_state(storage);
+    let router = authority::routes(state.clone()).merge(workspaces::routes(state));
+    let login = json!({"account_name":"Owner","password":Uuid::now_v7().to_string()});
+    let mut setup = login.clone();
+    setup["diagnostics_read"] = json!({"enabled":true,"request_id":Uuid::now_v7()});
+    let setup_result = owner_request(
+        &router,
+        "/authority/setup",
+        channel,
+        None,
+        Some(setup.clone()),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(setup_result["setup_required"], false);
+    if label == "hbr" {
+        assert_eq!(
+            owner_request(
+                &router,
+                "/authority/setup",
+                channel,
+                None,
+                Some(setup),
+                StatusCode::OK
+            )
+            .await,
+            setup_result
+        );
+    }
+    let credential = owner_request(
+        &router,
+        "/authority/login",
+        channel,
+        None,
+        Some(login),
+        StatusCode::OK,
+    )
+    .await;
+    let exchange = json!({
+        "account_id": credential["account_id"],
+        "principal_id": credential["principal_id"],
+        "access_space_id": credential["access_space_id"],
+        "authentication_token": credential["token"],
+    });
+    let session = owner_request(
+        &router,
+        "/authority/session",
+        channel,
+        None,
+        Some(exchange),
+        StatusCode::OK,
+    )
+    .await;
+    let token = session["session_token"].as_str().expect("session token");
+    let session_id = session["session_id"].as_str().expect("session id");
+    *issued = Some((session_id.to_owned(), token.to_owned()));
+    let channel_binding_hash = hex::encode(Sha256::digest(channel.as_bytes()));
+    let context = storage
+        .authenticate_local_session(token, &channel_binding_hash)
+        .await
+        .expect("authenticate issued session");
+    assert_eq!(context.session_id, session_id);
+    assert_eq!(credential["account_id"], context.identity.account_id);
+    assert_eq!(credential["principal_id"], context.identity.principal_id);
+    assert_eq!(
+        credential["access_space_id"],
+        context.identity.access_space_id
+    );
+    let mut create = json!({
+        "name":format!("diagnostics-{label}"),
+        "diagnostics_read":{"enabled":true,"request_id":Uuid::now_v7()},
+    });
+    let workspace = owner_request(
+        &router,
+        "/workspaces",
+        channel,
+        Some(token),
+        Some(create.clone()),
+        StatusCode::CREATED,
+    )
+    .await;
+    if label == "hbr" {
+        let retry = owner_request(
+            &router,
+            "/workspaces",
+            channel,
+            Some(token),
+            Some(create.clone()),
+            StatusCode::CREATED,
+        )
+        .await;
+        assert_eq!(retry, workspace);
+        create["name"] = json!("changed");
+        owner_request(
+            &router,
+            "/workspaces",
+            channel,
+            Some(token),
+            Some(create),
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+    }
+    let exact = serde_json::from_value(json!({
+        "owner_account_id":context.identity.account_id,
+        "actor_principal_id":context.identity.principal_id,
+        "authenticated_session_id":context.session_id,
+        "access_space_id":context.identity.access_space_id,
+        "workspace_id":workspace["id"],
+    }))
+    .expect("persisted owner scope");
+    let identity = AuthenticatedModelLaneIdentity {
+        scope: resource_scope(&exact),
+        exact,
+        session_token: token.to_owned(),
+        channel_binding_hash,
+        account_id: context.identity.account_id,
+        principal_id: context.identity.principal_id,
+        access_space_id: context.identity.access_space_id,
+        session_id: context.session_id,
+        actor_kind: context.actor_kind,
+        actor_id: context.actor_id,
+        workspace_id: workspace["id"].as_str().unwrap().to_owned(),
+    };
+    AuthenticatedModelLaneFixture::attach(identity, storage)
+        .await
+        .expect("attach authenticated owner")
+}
+
+async fn assert_owner_routes(harness: &Harness, channel: &str) {
+    use handshake_core::api::{account_scope::ProductLocalResourceScope, diagnostics, workspaces};
+    let state = owner_state(&harness.storage);
+    let session = Some(harness.fixture.identity.session_token.as_str());
+    let routes = |exact| {
+        diagnostics::routes(state.clone()).layer(Extension(
+            ProductLocalResourceScope::from_exact(exact).unwrap(),
+        ))
+    };
+    let app = routes(harness.exact.clone());
+    let latest = "/swarm/model-lanes/diagnostics/latest";
+    let by_id = format!("/swarm/model-lanes/diagnostics/{}", harness.posture.run_id);
+    owner_request(&app, latest, channel, None, None, StatusCode::FORBIDDEN).await;
+    owner_request(
+        &app,
+        latest,
+        &"a".repeat(64),
+        session,
+        None,
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    let ordinary = owner_request(
+        &workspaces::routes(state.clone()),
+        "/workspaces",
+        channel,
+        session,
+        Some(json!({"name":"no-diagnostics-grant"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    let mut ungranted = harness.exact.clone();
+    ungranted.workspace_id = WorkspaceScopeRef::new(ordinary["id"].as_str().unwrap()).unwrap();
+    let no_grant = routes(ungranted);
+    for uri in [latest, by_id.as_str()] {
+        owner_request(
+            &no_grant,
+            uri,
+            channel,
+            session,
+            None,
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+        let projection = owner_request(&app, uri, channel, session, None, StatusCode::OK).await;
+        assert_eq!(projection["run"]["run_id"], harness.posture.run_id);
+        assert_eq!(projection["diagnostic_tiers"].as_array().unwrap().len(), 3);
+        let text = projection.to_string();
+        let identity = &harness.fixture.identity;
+        for raw in [
+            &identity.account_id,
+            &identity.principal_id,
+            &identity.session_id,
+            &identity.access_space_id,
+            &identity.workspace_id,
+        ] {
+            assert!(
+                !text.contains(raw),
+                "public projection must redact scope identifiers"
+            );
+        }
+    }
+}
+
+#[cfg(feature = "os-keychain")]
+fn clear_issued_secret(isolated: &IsolatedSurrealTestStore, session_id: &str) -> bool {
+    use handshake_core::model_runtime::cloud::secrets_vault::{
+        OsKeychainSecretsVault, SecretsVault, SecretsVaultError,
+    };
+    use sha2::{Digest, Sha256};
+
+    // Match authority::store_session_secret only for this owned installation and server-issued key.
+    let Ok(marker) = std::fs::read_to_string(isolated.owner_marker_path_for_proof()) else {
+        return false;
+    };
+    let mut ids = marker.lines();
+    let (Some(id), Some(token), None) = (ids.next(), ids.next(), ids.next()) else {
+        return false;
+    };
+    if isolated.store_path() != isolated.scope_path().join("embedded")
+        || isolated.namespace() != format!("hs_test_ns_{id}")
+        || isolated.database() != format!("hs_test_db_{token}")
+        || Uuid::parse_str(session_id).is_err()
+    {
+        return false;
+    }
+    let identity = serde_json::to_vec(&(
+        isolated.store_path().to_string_lossy(),
+        isolated.namespace(),
+        isolated.database(),
+    ))
+    .unwrap();
+    let installation = hex::encode(Sha256::digest(identity));
+    let vault = OsKeychainSecretsVault::new(format!("handshake-local-accounts-{installation}"));
+    match vault.delete(session_id) {
+        Ok(()) => true,
+        Err(SecretsVaultError::NoSecretForLane(missing)) => missing == session_id,
+        Err(_) => false,
+    }
+}
+
+async fn with_owner(
+    label: &str,
+    check: impl std::ops::AsyncFnOnce(Harness, &mut IsolatedSurrealTestStore, &str),
+) {
+    use futures::FutureExt;
+    use std::panic::AssertUnwindSafe;
+
+    let _lock = account_session_support::NATIVE_BINDING_ENV_LOCK
+        .lock()
+        .await;
+    let binding = account_session_support::NativeBindingEnv::install();
+    let channel = binding.token();
+    let mut isolated = IsolatedSurrealTestStore::create()
+        .await
+        .expect("allocate diagnostics database");
+    let original_scope_path = isolated.scope_path().to_owned();
+    let original_marker_path = isolated.owner_marker_path_for_proof().to_owned();
+    let mut issued = None;
+    let outcome = AssertUnwindSafe(async {
+        let fixture = Box::pin(open_owner(isolated.storage(), channel, label, &mut issued)).await;
+        let harness = Box::pin(Harness::create(label, fixture)).await;
+        Box::pin(check(harness, &mut isolated, channel)).await;
+    })
+    .catch_unwind()
+    .await;
+    let mut logged_out = true;
+    if let Some((_session_id, token)) = issued {
+        logged_out = AssertUnwindSafe(async {
+            let router = handshake_core::api::authority::routes(owner_state(isolated.storage()));
+            owner_request(
+                &router,
+                "/authority/logout",
+                channel,
+                Some(&token),
+                Some(serde_json::Value::Null),
+                StatusCode::OK,
+            )
+            .await;
+        })
+        .catch_unwind()
+        .await
+        .is_ok();
+        if !logged_out {
+            eprintln!("diagnostics owner logout failed");
+            #[cfg(feature = "os-keychain")]
+            if !std::panic::catch_unwind(AssertUnwindSafe(|| {
+                clear_issued_secret(&isolated, &_session_id)
+            }))
+            .unwrap_or(false)
+            {
+                eprintln!("diagnostics owner session secret cleanup failed");
+            }
+        }
+    }
+    let cleanup = AssertUnwindSafe(isolated.shutdown_and_cleanup())
+        .catch_unwind()
+        .await;
+    if !matches!(cleanup, Ok(Ok(()))) {
+        eprintln!("diagnostics isolated store cleanup failed");
+    }
+    if let Err(cause) = outcome {
+        std::panic::resume_unwind(cause);
+    }
+    assert!(logged_out, "diagnostics owner logout failed");
+    cleanup
+        .unwrap_or_else(|cause| std::panic::resume_unwind(cause))
+        .expect("cleanup diagnostics database");
+    assert!(!original_scope_path.exists());
+    assert!(!original_marker_path.exists());
 }
 
 fn anchor_catalog(
@@ -203,7 +568,10 @@ async fn assert_original_lane_anchor(
 
 #[tokio::test]
 async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts() {
-    let harness = Harness::create("hbr").await;
+    with_owner("hbr", check_hbr).await;
+}
+
+async fn check_hbr(harness: Harness, isolated: &mut IsolatedSurrealTestStore, channel: &str) {
     harness
         .create
         .run(harness.store.record_diagnostic_tier_status(tier_status(
@@ -213,8 +581,11 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
         .await
         .expect("record FlightRecorder tier");
     let flight_only = harness
-        .read
-        .run(harness.store.diagnostics_projection(&harness.posture.run_id))
+        .diagnostics(
+            harness
+                .store
+                .diagnostics_projection(&harness.posture.run_id),
+        )
         .await
         .expect_err("FlightRecorder-only posture must fail HBR-INT-009");
     assert!(
@@ -233,16 +604,32 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
             .expect("complete HBR tier posture");
     }
     let projection = harness
-        .read
-        .run(harness.store.diagnostics_projection(&harness.posture.run_id))
+        .diagnostics(
+            harness
+                .store
+                .diagnostics_projection(&harness.posture.run_id),
+        )
         .await
         .expect("project canonical diagnostics");
     assert_eq!(projection.run.run_id, harness.posture.run_id);
     assert_eq!(projection.diagnostic_tiers.len(), 3);
-    assert_eq!(
+    assert!(
         harness
             .read
-            .run(harness.store.latest_diagnostics_projection())
+            .run_with_configured_registry(
+                harness.fixture.capabilities.clone(),
+                harness
+                    .store
+                    .diagnostics_projection(&harness.posture.run_id),
+            )
+            .await
+            .is_err(),
+        "source replay authority cannot admit diagnostics"
+    );
+    Box::pin(assert_owner_routes(&harness, channel)).await;
+    assert_eq!(
+        harness
+            .diagnostics(harness.store.latest_diagnostics_projection())
             .await
             .expect("resolve latest diagnostics inside owner scope"),
         projection
@@ -272,8 +659,10 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
     )
     .await;
     let missing = harness
-        .read
-        .run(bound.diagnostics_projection_with_model_catalog(&harness.posture.run_id, Some(&catalog)))
+        .diagnostics(
+            bound
+                .diagnostics_projection_with_model_catalog(&harness.posture.run_id, Some(&catalog)),
+        )
         .await
         .unwrap();
     let legacy_lane = missing
@@ -352,8 +741,9 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
     let reminted_catalog = anchor_catalog(different_id, [0x5a; 32], true);
     for current in [&catalog, &reminted_catalog] {
         let projected = harness
-            .read
-            .run(bound.diagnostics_projection_with_model_catalog(&registered.run_id, Some(current)))
+            .diagnostics(
+                bound.diagnostics_projection_with_model_catalog(&registered.run_id, Some(current)),
+            )
             .await
             .unwrap();
         let projected_lane = projected
@@ -377,8 +767,9 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
     ));
     for current in [Some(unloaded.as_ref()), Some(deleted.as_ref()), None] {
         let projected = harness
-            .read
-            .run(bound.diagnostics_projection_with_model_catalog(&registered.run_id, current))
+            .diagnostics(
+                bound.diagnostics_projection_with_model_catalog(&registered.run_id, current),
+            )
             .await
             .unwrap();
         let projected_lane = projected
@@ -467,7 +858,6 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
     drop(drifted);
     drop(bound);
     let Harness {
-        mut isolated,
         storage,
         store,
         exact,
@@ -542,8 +932,17 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
         reopened_lane.event_ledger_seq,
         original_lane.event_ledger_seq
     );
-    let reopened_projection = reopened_read
-        .run(reopened.diagnostics_projection_with_model_catalog(&registered.run_id, Some(&reminted_catalog)))
+    let reopened_projection = reopened_fixture
+        .workspace_diagnostics_read()
+        .await
+        .expect("reauthorize diagnostics after reopen")
+        .run_with_configured_registry(
+            reopened_fixture.capabilities.clone(),
+            reopened.diagnostics_projection_with_model_catalog(
+                &registered.run_id,
+                Some(&reminted_catalog),
+            ),
+        )
         .await
         .unwrap();
     let reopened_projected_lane = reopened_projection
@@ -567,28 +966,39 @@ async fn diagnostics_require_complete_hbr_posture_and_project_canonical_receipts
     drop(reopened_read);
     drop(reopened_fixture);
     drop(reopened_storage);
-    isolated.shutdown_and_cleanup().await.unwrap();
-    assert!(!original_scope_path.exists());
-    assert!(!original_marker_path.exists());
 }
 
 #[tokio::test]
 async fn diagnostics_by_id_and_latest_are_absent_shaped_for_every_foreign_scope_field() {
-    let harness = Harness::create("owner-filter").await;
+    with_owner("owner-filter", check_foreign_scopes).await;
+}
+
+async fn check_foreign_scopes(
+    harness: Harness,
+    _isolated: &mut IsolatedSurrealTestStore,
+    _channel: &str,
+) {
     for tier in [
         ModelLaneDiagnosticTier::FlightRecorder,
         ModelLaneDiagnosticTier::InternalDiagnostics,
         ModelLaneDiagnosticTier::Palmistry,
     ] {
         harness
-            .store
-            .record_diagnostic_tier_status(tier_status(&harness.posture, tier))
+            .create
+            .run(
+                harness
+                    .store
+                    .record_diagnostic_tier_status(tier_status(&harness.posture, tier)),
+            )
             .await
             .expect("record complete owner diagnostics");
     }
     let owner_projection = harness
-        .store
-        .diagnostics_projection(&harness.posture.run_id)
+        .diagnostics(
+            harness
+                .store
+                .diagnostics_projection(&harness.posture.run_id),
+        )
         .await
         .expect("positive owner projection");
     let owner_receipts = harness
@@ -598,23 +1008,30 @@ async fn diagnostics_by_id_and_latest_are_absent_shaped_for_every_foreign_scope_
         .expect("owner authority watermark");
 
     for foreign_exact in one_field_mismatches(&harness.exact) {
-        let foreign =
-            ModelLaneStore::new_scoped(harness.storage.clone(), resource_scope(&foreign_exact));
+        let foreign = harness
+            .fixture
+            .store_for(resource_scope(&foreign_exact))
+            .unwrap();
         assert!(matches!(
-            foreign
-                .diagnostics_projection(&harness.posture.run_id)
+            harness
+                .diagnostics(foreign.diagnostics_projection(&harness.posture.run_id))
                 .await,
             Err(ModelLaneError::NotFound(_))
         ));
         assert!(matches!(
-            foreign.latest_diagnostics_projection().await,
+            harness
+                .diagnostics(foreign.latest_diagnostics_projection())
+                .await,
             Err(ModelLaneError::NotFound(_))
         ));
     }
     assert_eq!(
         harness
-            .store
-            .diagnostics_projection(&harness.posture.run_id)
+            .diagnostics(
+                harness
+                    .store
+                    .diagnostics_projection(&harness.posture.run_id)
+            )
             .await
             .expect("owner projection remains available"),
         owner_projection
@@ -627,12 +1044,14 @@ async fn diagnostics_by_id_and_latest_are_absent_shaped_for_every_foreign_scope_
             .expect("foreign denials are non-mutating"),
         owner_receipts
     );
-    harness.close().await;
 }
 
 #[tokio::test]
 async fn diagnostics_projection_rejects_tampered_projection_event_link() {
-    let harness = Harness::create("tamper").await;
+    with_owner("tamper", check_tamper).await;
+}
+
+async fn check_tamper(harness: Harness, _isolated: &mut IsolatedSurrealTestStore, _channel: &str) {
     let mut records = Vec::new();
     for tier in [
         ModelLaneDiagnosticTier::FlightRecorder,
@@ -641,15 +1060,22 @@ async fn diagnostics_projection_rejects_tampered_projection_event_link() {
     ] {
         records.push(
             harness
-                .store
-                .record_diagnostic_tier_status(tier_status(&harness.posture, tier))
+                .create
+                .run(
+                    harness
+                        .store
+                        .record_diagnostic_tier_status(tier_status(&harness.posture, tier)),
+                )
                 .await
                 .expect("record canonical diagnostic tier"),
         );
     }
     harness
-        .store
-        .diagnostics_projection(&harness.posture.run_id)
+        .diagnostics(
+            harness
+                .store
+                .diagnostics_projection(&harness.posture.run_id),
+        )
         .await
         .expect("positive projection before corruption");
     harness
@@ -662,11 +1088,13 @@ async fn diagnostics_projection_rejects_tampered_projection_event_link() {
         .await
         .expect("inject deterministic receipt corruption");
     assert!(harness
-        .store
-        .diagnostics_projection(&harness.posture.run_id)
+        .diagnostics(
+            harness
+                .store
+                .diagnostics_projection(&harness.posture.run_id)
+        )
         .await
         .is_err());
-    harness.close().await;
 }
 
 fn tier_status(
@@ -859,7 +1287,17 @@ impl handshake_core::llm::LlmClient for DiagnosticsCatalogClient {
 // The mounted route uses real persisted credentials and grants. Host scope supplies only workspace.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn diagnostics_route_requires_persisted_session_capability_and_workspace_grant() {
-    let harness = Harness::create("route-admission").await;
+    let isolated = IsolatedSurrealTestStore::create()
+        .await
+        .expect("allocate diagnostics database");
+    let fixture = AuthenticatedModelLaneFixture::create(
+        isolated.storage(),
+        "diagnostics-route-admission",
+        &[],
+    )
+    .await
+    .expect("canonical authenticated ModelLane fixture");
+    let harness = Harness::create("route-admission", fixture).await;
     let _binding_lock = account_session_support::NATIVE_BINDING_ENV_LOCK
         .lock()
         .await;
@@ -924,20 +1362,7 @@ async fn diagnostics_route_requires_persisted_session_capability_and_workspace_g
         calls: std::sync::atomic::AtomicUsize::new(0),
         gate: DiagnosticsCatalogGate::new(),
     });
-    let recorder = Arc::new(NoopRecorder);
-    let state = handshake_core::AppState {
-        storage: Arc::new(handshake_core::storage::surreal::SurrealDatabase::new(
-            harness.storage.clone(),
-        )),
-        surreal: harness.storage.clone(),
-        flight_recorder: recorder.clone(),
-        diagnostics: recorder,
-        llm_client: catalog_client.clone(),
-        capability_registry: Arc::new(handshake_core::capabilities::CapabilityRegistry::new()),
-        session_registry: Arc::new(handshake_core::workflows::SessionRegistry::new(
-            handshake_core::workflows::SessionSchedulerConfig::default(),
-        )),
-    };
+    let state = diagnostic_state(&harness.storage, catalog_client.clone());
     // The four host identity dimensions deliberately differ from the actual principal.
     let app = handshake_core::api::diagnostics::routes(state.clone()).layer(Extension(
         handshake_core::api::account_scope::ProductLocalResourceScope::from_exact(
@@ -1420,5 +1845,9 @@ async fn diagnostics_route_requires_persisted_session_capability_and_workspace_g
     drop(send);
     drop(app);
     drop(binding);
-    harness.close().await;
+    drop(harness);
+    isolated
+        .shutdown_and_cleanup()
+        .await
+        .expect("cleanup diagnostics database");
 }

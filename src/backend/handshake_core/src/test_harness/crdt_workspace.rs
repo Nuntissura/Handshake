@@ -347,6 +347,24 @@ impl AuthenticatedModelLaneFixture {
             }, self.identity.exact.clone()).await
     }
 
+    /// Acquire diagnostics authority separately from source replay.
+    pub async fn workspace_diagnostics_read(
+        &self,
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<AuthenticatedModelLaneTestOperation>
+    {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        crate::storage::surreal::with_configured_capability_registry(
+            self.capabilities.clone(),
+            self.operation(
+                ResourceKind::Workspace,
+                &self.identity.workspace_id,
+                ResourceAction::Read,
+                "diagnostics.read",
+            ),
+        )
+        .await
+    }
+
     /// The original Workspace Create (fs.write) operation.
     pub async fn workspace_create(&self) -> crate::swarm_orchestration::model_lane::ModelLaneResult<AuthenticatedModelLaneTestOperation> {
         use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
