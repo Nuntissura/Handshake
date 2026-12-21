@@ -9789,5 +9789,65 @@
       }
     },
     "decision": "11/11 PASS. Includes shared MT157 PIN-CONFIRM. Historical revisions 166 and 171 preserved on published candidate. No route or full-MT verdict."
+  },
+  "host_lead_20261221_r06_route": {
+    "actor": "/root/pin",
+    "head": "44510a11981bb38c76e98de2730de4d0ce843f4e",
+    "build": "31175fbdaecdf13b25000251d71f67cf29db4ffc7336287529542e390f3c7b3b",
+    "path": "MT-153/r06/val/logs/route.json",
+    "receipt": "38afb299eeac232409d95383b2186a1d2bcd64cb800f991a64dbe9451d38cb0b",
+    "log": "9972420e0052b049c34422d66570a42c0a671abd204a496860fd47e9d0eac38d",
+    "matrix": "8209992b234277b3ef3a641aa7ddbcd24c2532f98d130c28d68067fd2bc19243",
+    "families": [
+      "blocks+pins+metrics",
+      "folders",
+      "wiki+overlays",
+      "markdown import + asset import",
+      "content types",
+      "tags+edges",
+      "assets+tiers",
+      "collections",
+      "views+graph+search",
+      "quick-switcher",
+      "AI jobs+suggestions",
+      "canvas",
+      "block-view definitions",
+      "daily journal"
+    ],
+    "outcome": "PASS 1/1 across all 14 families. Both import writes HTTP 200, unauthorized writes 403. Empty store, restored exact 50, outer and child exit zero. Prior R25 import failure resolved. Reuse this binary for remaining affected library cases. No MT-wide verdict."
+  },
+  "host_lead_20261221_r07": {
+    "actor": "/root/pin",
+    "root": "MT-153/r07/val/logs",
+    "head": "44510a11981bb38c76e98de2730de4d0ce843f4e",
+    "build": "31175fbdaecdf13b25000251d71f67cf29db4ffc7336287529542e390f3c7b3b",
+    "checks": {
+      "workspace": {
+        "sha256": "632edb6b13d3db48ef84f19c5e14aed5a01cf14e044bdb4ba269f9c6d8b919bf",
+        "log": "20c1d521ba9c32f1a27918490f807eb43ca213177baad1b934a786653cf5c0ff",
+        "passed": 2,
+        "checks": [
+          "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit",
+          "api::workspaces::tests::mt109_c2_memory_surfaces_provisioned_and_process_routes_deny_by_default"
+        ]
+      },
+      "saved": {
+        "sha256": "1faff8f0e941c035ea508f4594876450156127c163ba6043259056484b90b79e",
+        "log": "ac7a52bf4fa0de1eb8a95f472153315ac6021c119ba00d932f2f474631053f36",
+        "passed": 1,
+        "checks": [
+          "api::loom::tests::mt153_owner_workspace_delete_removes_saved_view"
+        ]
+      },
+      "outbox": {
+        "sha256": "41d1d4e4b9cc0d0d6e6310633608361e3ed020a9cd777cb8be8c4990df5823e8",
+        "log": "75c059832304e150c3d0f64a5c4dd09473d9c4752f42bcb8756bdeb1a0a8ac0d",
+        "passed": 1,
+        "checks": [
+          "api::loom::tests::mt027_block_view_publication_survives_outage_restart_races_and_retention"
+        ]
+      }
+    },
+    "scope": "Four exact cases passed with the R06 binary. Confirm workspace pair, saved view, MT027 outbox. Stores empty, protected baseline restored. No MT157-specific breakpoint verdict. No MT-wide verdict."
   }
 }
