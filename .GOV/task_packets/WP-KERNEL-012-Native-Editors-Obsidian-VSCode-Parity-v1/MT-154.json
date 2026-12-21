@@ -5300,5 +5300,29 @@
     "native": "f51605039317e850410d9d8559a36dde569826a0",
     "result": "Detached, all five source bytes and Git blobs equal reviewed R06, exact paths, clean two-step diff. Source proof only. No dashboard or route import. Separate R06 formatting debt retained.",
     "next": "Both steps required before MT153 login proofs. Core storage/tests.rs:403-405 on 6691995b deletes before close. Bundle with MT172 diagnostics_owner correction. No fixture validation credit until independent controls and GP131."
+  },
+  "host_lead_20261221_native_bundle": {
+    "ref": "MT-172.json#/host_lead_20261221_r23_compile",
+    "base": "6691995bb58f71cbee7e792c868572009e888a35",
+    "head": "b7385ca67c9cde45f2a7f6345290ebd7982003ff",
+    "tree": "262407b0c4d854567cdeda1ae859030ccafd7bd1",
+    "owner": "MT-154",
+    "covered": [
+      "MT-154",
+      "MT-153"
+    ],
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-154/r08",
+    "launcher": {
+      "launch.cmd": "d9e139a705e22b8709a118a99aaa28be85e104bbbf398583a8fa97b24fe82b94",
+      "native.py": "cd473561db068de399892a6d86d8153757fcc24127de67f1826b7bc4198817ca"
+    },
+    "target": "C team-n retained warm lease, separate D logs and temp",
+    "features": "integration,integration_tests",
+    "targets": [
+      "test_owned_backend_vault_cleanup",
+      "test_block_collection_view",
+      "test_canvas_board"
+    ],
+    "limits": "Compile --locked --no-run only after R19 and fresh approved inventory under 220 GB total. No screenshot feature or renderer substitution. Preserve R23 snapshot and compile paths for backend freshness. Independent proof only after publication, exact executable and configuration binding, separately built production backend, fresh GP131 and teardown controls. No MT143 or dashboard."
   }
 }
