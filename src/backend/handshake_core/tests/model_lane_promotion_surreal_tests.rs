@@ -379,10 +379,60 @@ async fn model_lane_promotion_rejects_stale_base_schema_mismatch_and_direct_muta
             3
         );
     }).catch_unwind().await;
-    let cleanup = std::panic::AssertUnwindSafe(harness.cleanup()).catch_unwind().await;
-    if result.is_err() || cleanup.is_err() {
+    let mut cleanup: Vec<Box<dyn std::any::Any + Send>> = Vec::new();
+    let has_runtime = harness
+        .authorities
+        .lock()
+        .await
+        .values()
+        .any(|entry| entry.runtime.is_some());
+    if has_runtime {
+        let mut entered = false;
+        let drain = std::panic::AssertUnwindSafe(async {
+            let create = harness.store.operation(ResourceAction::Create).await?;
+            create
+                .run_with_configured_registry(
+                    harness.store.bootstrap.capability_registry.clone(),
+                    async {
+                        entered = true;
+                        Harness::shutdown_roles(&harness.authorities).await;
+                        Ok(())
+                    },
+                )
+                .await
+        })
+        .catch_unwind()
+        .await;
+        match drain {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => cleanup.push(Box::new(error)),
+            Err(panic) => cleanup.push(panic),
+        }
+        // Authorization can fail before shutdown_roles takes the retained runtime.
+        if !entered {
+            if let Err(panic) =
+                std::panic::AssertUnwindSafe(Harness::shutdown_roles(&harness.authorities))
+                    .catch_unwind()
+                    .await
+            {
+                cleanup.push(panic);
+            }
+        }
+    }
+    if let Err(panic) = std::panic::AssertUnwindSafe(harness.cleanup())
+        .catch_unwind()
+        .await
+    {
+        cleanup.push(panic);
+    }
+    if result.is_err() || !cleanup.is_empty() {
         std::panic::resume_unwind(Box::new(PromotionFixtureFailure {
-            primary: result.err(), cleanup: cleanup.err(),
+            primary: result.err(),
+            cleanup: if cleanup.is_empty() {
+                None
+            } else {
+                Some(Box::new(cleanup))
+            },
         }));
     }
 }
@@ -1093,7 +1143,9 @@ async fn seed_authority(store: &AuthenticatedPromotionStore, label: &str, includ
         } else { 1 };
         Ok((run, lane, artifact, version))
     }).await.expect("persist original promotion inputs under real authenticated Create boundary");
-    drop(operation);
+    let probe_create = handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE
+        .try_with(|_| operation)
+        .ok();
     if include_messages {
         let candidate = sample_decision(label, &format!("role-production-{label}"),
             &format!("role-production-{label}"), version);
@@ -1113,10 +1165,30 @@ async fn seed_authority(store: &AuthenticatedPromotionStore, label: &str, includ
             ]});
         let mut authorities = store.authorities.lock().await;
         assert!(!authorities.contains_key(&run.run_id), "one original role producer per persisted run");
-        let authority = Ac9RoleAuthorityFixture::produce(&store.bootstrap, store.store.clone(),
-            store.authorization.clone(), &run, &lane, &artifact, &candidate,
-            retention.clone(), retention, task).await
-            .expect("actual registered Validator review and authenticated Operator approval");
+        let produce = Ac9RoleAuthorityFixture::produce(
+            &store.bootstrap,
+            store.store.clone(),
+            store.authorization.clone(),
+            &run,
+            &lane,
+            &artifact,
+            &candidate,
+            retention.clone(),
+            retention,
+            task,
+        );
+        let authority = match probe_create {
+            Some(create) => {
+                create
+                    .run_with_configured_registry(
+                        store.bootstrap.capability_registry.clone(),
+                        produce,
+                    )
+                    .await
+            }
+            None => produce.await,
+        }
+        .expect("actual registered Validator review and authenticated Operator approval");
         let selectors = authority.selectors();
         authorities.insert(run.run_id.clone(), HeldPromotionAuthority {
             operations: BTreeMap::new(), selectors, runtime: Some(authority),
