@@ -34491,5 +34491,226 @@
       "tree": "782b4135e0531159a439b3d767fd0e86d6ea6dfc",
       "verified": "Exact four MT-153 parent/postimage modes, blobs and working bytes, diff --check clean. No runtime. Hold for R12 outcomes."
     }
+  },
+  "host_lead_20261221_r12_mem": {
+    "ref": "#/host_lead_20261221_r12_build_result",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "head": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "actor": "/root/binding",
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r12/val/logs",
+    "cases": {
+      "route": {
+        "selector": "storage::surreal::schema::routing_catalog_header_tests::routing_successor_preserves_exact_revision166_shared_source",
+        "binary": "529d0a3adc65fda202febd5212fcf6f61797e5563c7c8c61305019aa56f2f850",
+        "log": "a2ce56c24cdd0c2b2663e5f54422a12484b3aaf540facbf2a2cc21d0cef86708",
+        "sha256": "21684b9e0c89518f59028c364908b556697167de5adc057e79ee11e7cab3dac7",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 0.334
+      },
+      "rev166": {
+        "selector": "storage::surreal::schema::tests::revision166_upgrade::exact_first_pin_tuple_and_complete_declaration_delta_are_preserved",
+        "binary": "529d0a3adc65fda202febd5212fcf6f61797e5563c7c8c61305019aa56f2f850",
+        "log": "94bb76faa563c0feea6d588f56d207dfac8280439cc58490e20ecd29bdebb717",
+        "sha256": "aee3f7e23cd88c680099f82fa7e19ff701818fba57301fd98cc7229b2abdc2cc",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 2.144
+      },
+      "delta": {
+        "selector": "storage::surreal::schema::tests::schema_delta_upgrade_statements_re_emit_every_mt154_delta",
+        "binary": "529d0a3adc65fda202febd5212fcf6f61797e5563c7c8c61305019aa56f2f850",
+        "log": "92c0065a3e5601cd74a45be6eb4396cd62327f4a6f3693c638530c8101e274c9",
+        "sha256": "b3c37f3f0e4cd272b173522f4fc1da4f22ec7db9838ca9a1da41acd4ad3b9f4d",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 5.849
+      },
+      "mt139": {
+        "selector": "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+        "binary": "529d0a3adc65fda202febd5212fcf6f61797e5563c7c8c61305019aa56f2f850",
+        "log": "becbfcffcf23e22d644d2349869fb6037ab7fabce40269c95c16cbd90d4f917a",
+        "sha256": "169b31c4d96e3c2e2102bc4e5ac4992d44e3420aeb247a65f6d4f83d035b82bb",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 5.007
+      },
+      "mt138": {
+        "selector": "storage::surreal::schema::tests::mt138_canonical_atelier_catalog_fingerprint_matches_compiled_pin",
+        "binary": "529d0a3adc65fda202febd5212fcf6f61797e5563c7c8c61305019aa56f2f850",
+        "log": "d02efa20ec2a6dd5e2aee7427a096e687488d69a93468332381606c715af0f99",
+        "sha256": "29c58b297186c231bd2d55f1f9f42501be747327f99dd62474c48bbb84a43908",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 1.995
+      },
+      "mt109": {
+        "selector": "storage::surreal::schema::tests::mt109_loom_catalog_dependencies_are_complete_and_deterministic",
+        "binary": "529d0a3adc65fda202febd5212fcf6f61797e5563c7c8c61305019aa56f2f850",
+        "log": "1e7380ef0b5afc200f8e9259181c1f81f385696bc461ab47a6daadf3299e58e4",
+        "sha256": "4537a7288e6c49dc045c39338b262820105a5544a7a1d4f67b06a24eaa5cf87b",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 0.764
+      }
+    },
+    "catalogs": [
+      {
+        "stage": "BASE",
+        "tables": 316,
+        "fields": 4049,
+        "indexes": 863,
+        "info_sha256": "30d16d80b6571e7fbf178ecb0c75dcde5bd9b720185568afe7ada9c5f5394999",
+        "base_generated_sha256": "e752205f51bfa593d9c56b8814528160b38aeea1a43383c594dc53d812345e28"
+      },
+      {
+        "stage": "FINAL",
+        "tables": 344,
+        "fields": 4632,
+        "indexes": 940,
+        "info_sha256": "6b03f4cb8ed4adadadd5349b9b30c997ee91a78bf9b7c28946af5af730ee8291",
+        "base_generated_sha256": "e752205f51bfa593d9c56b8814528160b38aeea1a43383c594dc53d812345e28"
+      }
+    ],
+    "result": "Six exact controls green. Keep unchanged inputs. R17 changes current and forward SQL, not bounded Atelier/Loom. No historical physical upgrade, live store or full acceptance verdict from these cases."
+  },
+  "host_lead_20261221_r12_upgrade": {
+    "ref": "#/host_lead_20261221_r12_mem",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "head": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "actor": "/root/binding",
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r12/val/logs",
+    "cases": {
+      "rev171": {
+        "selector": "storage::surreal::schema::tests::revision_171_upgrade_and_reopen_preserves_base_and_final",
+        "binary": "529d0a3adc65fda202febd5212fcf6f61797e5563c7c8c61305019aa56f2f850",
+        "log": "af548e22ef94b7d59c3b193285674781fa78387cfeea675fb395b2c99ce488ea",
+        "sha256": "be4fde8d1acf622ad2566aaa0f49fb63e9b71ac8bb5c8e71813175331b39d6ef",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 36.349
+      },
+      "gp131": {
+        "selector": "os_keychain_vault_round_trips_against_windows_credential_manager",
+        "binary": "c102e5577447507889eac2f58c9c79bd40f964d148b4c3f1dffbe34e09fe19b3",
+        "log": "13bb1a6e90cfcbd7b87d32815b13de5a9a12bd2b2ea23f9fb50f437a85aee834",
+        "sha256": "181365e0958956514cc171f2d8169602173da886dffcd8fa9e2493b82d019456",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 0.158
+      }
+    },
+    "result": "Physical revision 171 predecessor upgrade and reopen BASE and FINAL passed on bbc24f66. GP-131 isolated Windows Credential Manager roundtrip passed 50 to 50 identical targets, zero orphans. Six D samples 05:49:45Z to 05:54:45Z all zero after earlier spike. Fresh queue and vault controls for live cases. Revalidate affected physical upgrade after R17 SQL changes. No overall verdict."
+  },
+  "host_lead_20261221_replay_expiry": {
+    "ref": [
+      "#/host_lead_decision_20261221_replay_records",
+      "#/host_lead_20261221_r12_upgrade"
+    ],
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "head": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "actor": "/root/binding",
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r12/val/logs",
+    "cases": {
+      "replay": {
+        "selector": "replay_records_require_original_create_scope_fences_and_paired_receipts",
+        "binary": "219d670e3d22dc34e30871e49278e042cc9e99a9a9c1515e6e13f5568831ac5a",
+        "log": "441893a47b80d00adb5923b48dcbe3c8cc05ce2ef89480cf4cae9e6381df5d38",
+        "sha256": "b7b8304daccf03da06adad9dce90686ff99874f5ccbcc192626666b6c2c56bd3",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 52.27
+      },
+      "expiry": {
+        "selector": "recovery_lease_expiry_is_deterministic_and_does_not_widen_scope",
+        "binary": "219d670e3d22dc34e30871e49278e042cc9e99a9a9c1515e6e13f5568831ac5a",
+        "log": "1c98d20bbcf0e63f0b49e5d71011e521e0b79f525885b20a264e9a0b76f476fd",
+        "sha256": "0b27ef19d436b0278f7c4a337a4c246224e40faad33c621443dd61e0c02ec241",
+        "result": "FAIL",
+        "exit": 101,
+        "duration_seconds": 97.519
+      }
+    },
+    "vault": "Both guards restored identical target set 50 to 50. Failed expiry fixture retained.",
+    "failure": "First located exact expiry attempt. Real signed-in Create checkpoint and lease reached tests/model_lane_recovery_surreal_tests.rs:310:10, recover expired lease returned Err at fixed 01:00Z for lease ending 00:00Z on 2026-09-02. R12 redaction retained location, not the inner variant. Do not claim exact runtime cause. Preserve existing budgets on all shared failures.",
+    "hypothesis": "swarm_orchestration/model_lane.rs:9040 and 9092 validate retrieved lease and MT status using storage/surreal/model_lane.rs:9647–65. model_lane_schema.surql:2174 admits these projections under recovery_execute. schema.surql:9051 limits linked read to source_read, :10759 rejects both receipt kinds for recovery_execute. Not a missing lane fence: storage/surreal/model_lane.rs:5413–38 discovers canonical lanes under run guard. No evidence for changing clock, fixture or fences.",
+    "intended_fix": "Only an exact dereference of an immutable matching original Create receipt through the existing authenticated Workspace Update recovery_execute read path with actual fences. No enumeration, arbitrary new read, weakening or writer change. Require original scope, ledger authority, canonical identity, stream, sequence, grant, payload and matched authoritative record. Denial and nonmutation controls, typed safe diagnostic before further attempt. Hold restart and race with expiry. Navigation uses separate branch 10660. Row10 independent.",
+    "budget": "CX-EXEC-003A. No repeat on unchanged inputs. At most one focused probe and one confirmation after correction. No further run yet."
+  },
+  "host_lead_20261221_r12_diagnostics": {
+    "ref": [
+      "#/host_lead_decision_20261221_diagnostic_probe",
+      "#/operator_diagnostics_opt_in_20261221"
+    ],
+    "head": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "actor": "/root/binding",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r12/val/logs",
+    "scripts": {
+      "r12/val/launch-row10.sh": "c709e067914a87792fa66706cdeba0bb9860cd71412330f52940e1ea8b7bf626",
+      "r12/val/validate-row10.py": "fa4e6f6428dd38f1ee2da4fbac4c9c42a6bbc4a650d16bafbbeca6e73f84b8e1",
+      "r12/val/launch-diagnostics.sh": "4673c3116dc46255675d7e3e9de51cc04a7c0bab833f6d679d01f72d24df8114",
+      "r12/val/validate-diagnostics.py": "9d4d94b762cb553da32675235a058b8069302d3c41d389db2fd66cec37656050"
+    },
+    "cases": {
+      "row10": {
+        "selector": "recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_reason_states",
+        "binary": "219d670e3d22dc34e30871e49278e042cc9e99a9a9c1515e6e13f5568831ac5a",
+        "log": "6e190c11497ecb9b3ee4ad6bbf7db3e8dd74e9cde254c25ab4bc3c3e0c2da9a6",
+        "sha256": "71841ae4e2c5c41970fc0963ab9323da56ab189a5aeae8db60eeddced9e8abd3",
+        "result": "FAIL",
+        "exit": 101,
+        "duration_seconds": 39.748
+      },
+      "foreign": {
+        "selector": "diagnostics_by_id_and_latest_are_absent_shaped_for_every_foreign_scope_field",
+        "binary": "d9df388d57bfeff16629507fa38b1f831c7e63706d43bd3a96723a1fc9981485",
+        "log": "f6b3f3279d798d5777128e6aea3a5ed6967a5c84aad13a2475808dca23caa7a1",
+        "sha256": "c755155029d780daa2b56dfaa525e6e820c03eabc049f66053925cd705fd4bdc",
+        "result": "FAIL",
+        "exit": 101,
+        "duration_seconds": 13.426
+      }
+    },
+    "row10": "RED. The single diagnostic probe is consumed. Initial absence control returned zero visible and matching rows. Single-tier write succeeded. Next read failed at :1102 embedded storage before the visible count. No evidence of reaching validate_event_link on that read.",
+    "cause": "Original selector is injected. On nonempty list_run in swarm_orchestration/model_lane.rs the stored row requires record_json and idempotency_key strings hidden by model_lane_schema.surql:1658-63. The exact DB subtype is unobserved.",
+    "limit": "Keep navigation masks and current permissions. Only one confirmation after demonstrated correction. No blind retry or credit.",
+    "foreign": "RED. model_lane_diagnostics_surreal_tests.rs:182 /workspaces returned 403 expected 201 before foreign assertions. Hold shared setup tests. Both cases restored identical vault 50/50."
+  },
+  "host_lead_decision_20261221_recovery_receipt": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_at_utc": "2026-12-21T06:12:23.780199+00:00",
+    "recorded_by": "host lead",
+    "owner": "Team C sole schema writer /root/runtime",
+    "base": "ea2b493e5417a04b2ac4a945abd365bbe114e746",
+    "paths": [
+      "src/backend/handshake_core/src/storage/surreal/model_lane.rs",
+      "src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "src/backend/handshake_core/tests/model_lane_recovery_surreal_tests.rs"
+    ],
+    "ref": [
+      "#/host_lead_20261221_replay_expiry",
+      "#/host_lead_decision_20261221_replay_records"
+    ],
+    "authority": [
+      "Master Spec v02.230 spec-modules/04-llm-infrastructure.md:1685-1695 requires canonical replay, explicit lease/restart and status markers.",
+      "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-007.json:326-336,349 explicitly requires both real provider APIs and receipt-backed replay. No production invoker of record_lane_lease found beyond test consumers."
+    ],
+    "cause": "Expiry :310 failed at recovery, variant unobserved. Lease/status authority is visible but schema.surql:10759 filters their linked receipts under recovery_execute. The head flag is absent from the isolated function arguments. This also affects checkpoint head, orphan source :677 and membership :9878.",
+    "scope": "Only implement exact linked immutable lease and MT status reads required by the existing recovery contract. Preserve original operation, five-field authority, scoped Workspace grant, held run and lane, original Create identity, stream, sequence, schema, profile, linkage, semantic payload and hash. Full receipt only for exact validated recovery_execute bindings. Head metadata only for scoped checkpoint and recovery. No general source or consume, other purposes, raw discovery, permission promotion or write change. No historical edits, no pin changes pending review.",
+    "proof": "Retain all prior assertions and retry counts. Exact affected denial controls through existing mechanisms, stage and error class only. No Cargo until review. No trial if unverified branch or unresolved authority."
   }
 }
