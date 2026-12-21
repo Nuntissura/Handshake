@@ -35644,5 +35644,57 @@
     "vault": "GP131 and expiry 50 to 50 identical targets. No orphan.",
     "result": "Revision 171 physical upgrade and reopen passed. GP131 passed. Exact expiry at R12 :310 failed previously, now passed on 6691995b. Bare lease event ID stayed hidden, no active lease and exactly lease-expired reclaimable. Actual prior inner variant remains unknown. No repeat.",
     "hold": "Reserve the three operator confirmations until current fixture proof. Chat uses direct provisioning but asserts teardown at operator_chat_surreal_tests.rs:559-569,1250. Posture and row10 use the R21 login path. AC9 requires R22. No limited attempt spent."
+  },
+  "host_lead_20261221_r19_producer": {
+    "ref": "#/host_lead_20261221_r19_expiry",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "head": "6691995bb58f71cbee7e792c868572009e888a35",
+    "actor": "/root/binding",
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r19/val/logs",
+    "cases": {
+      "producer": {
+        "selector": "checkpoint_producer_head_denies_read_foreign_stale_and_revoked_authority",
+        "binary": "7887cebeaf919f117115eba5e0bf6d919329138b3cbf1f44d1909d0c1d54493d",
+        "log": "46ee9bcfcf069b2baa07c4caf763821fd868ca472dbceffbe0e8ece6c99989e7",
+        "sha256": "3164017364d04d9d0f4eb7d90b6c8c74b492200fe9ba79af4f2c8646cdc67983",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 225.461
+      }
+    },
+    "vault": "50 to 50",
+    "result": "Canonical checkpoint head controls passed under default sync. Includes denial for unauthorized, foreign, stale and revoked authority. D queue reached 12 at 08:56:16Z during a concurrent read-only log lookup. That lookup was stopped. Require six fresh qualifying queue samples for next start.",
+    "race": {
+      "ref": [
+        "#/host_lead_20261221_r19_expiry",
+        "#/host_lead_decision_20261221_replay_records",
+        "#/host_lead_decision_20261221_recovery_receipt"
+      ],
+      "selector": "recovery_serializes_public_append_and_two_recoveries_with_current_orphans_and_later_boot",
+      "head": "6691995bb58f71cbee7e792c868572009e888a35",
+      "prior": [
+        {
+          "log": "r07/batch-14/r2/B-2/stderr.log",
+          "sha256": "0ad0e133cda81a9cd1000045ed2ac7a2d856b15f5be2ca19b075313f55050572",
+          "assertion": "canonical in-bound recovery event",
+          "line": 1356,
+          "change": "Historical event-ledger branch denied canonical in-bound event. Subsequent rG attempt passed that assertion.",
+          "exit": 101
+        },
+        {
+          "log": "r07/batch-14/rG/A-9/stderr.log",
+          "sha256": "bb1ccbf3b7a46174fb379183a8ccd868c2f758be759dcfb887c0badde5332e61",
+          "assertion": "current canonical lease",
+          "line": 1381,
+          "change": "Batch 14 recovery event fence repair exposed absence of a lease writer purpose. No grant mapped to NONE.",
+          "exit": 101
+        }
+      ],
+      "method": "swarm_orchestration/model_lane.rs:8293,8447 and model_lane_schema.surql:292,947,2311. Original Workspace Update for recovery event, LaneLeaseRecord via Create with held run and lane instead of missing purpose. Recovery receipt now limited to exact held query and linked authenticated original. Expiry restored, not proof of concurrent serialization.",
+      "limit": "CX-EXEC-003A. Only one targeted run after both expiry and producer PASS, GP131 and six fresh D samples. Keep default sync, original barrier, timeout, later boot, all assertions and retry history. No automatic retry or broad replay."
+    }
   }
 }
