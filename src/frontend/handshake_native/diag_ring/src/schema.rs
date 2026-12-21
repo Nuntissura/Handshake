@@ -38,6 +38,7 @@
 //! ```
 
 use bytemuck::{Pod, Zeroable};
+#[cfg(feature = "evidence")]
 use serde::{Deserialize, Serialize};
 
 /// Fixed, compiled-in size of a [`DiagEvent`] in bytes. Asserted at compile time below and in the
@@ -53,7 +54,8 @@ pub const DIAG_EVENT_SIZE: usize = 56;
 /// Adding a variant is a deliberate, reviewed code change — this is the allowlist gate. New
 /// discriminants MUST be appended with explicit values so existing codes never shift (forward/
 /// backward compat for the shared map across `version` bumps, per WP-016).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "evidence", derive(Serialize, Deserialize))]
 #[repr(u16)]
 pub enum DiagEventCode {
     /// UI-thread heartbeat tick (MT-084 writes this every egui frame).
@@ -88,11 +90,16 @@ pub enum DiagEventCode {
     /// Escape hatch for an event that does not fit a named code. Still carries NO text — only the
     /// numeric counters — so it cannot become a free-text smuggling channel.
     Other = 65535,
+    /// Presentation stalled (Degraded/Warn) or resumed (Recovered/Info).
+    /// Appended after Other to preserve serde variant indices as well as wire discriminants.
+    PresentStalled = 14,
 }
 
 impl DiagEventCode {
     pub(crate) const fn is_ordinary_code(code: u16) -> bool {
-        matches!(code, 0..=11 | 65535) || code == Self::VulkanDeviceLost.as_u16()
+        matches!(code, 0..=11 | 65535)
+            || code == Self::VulkanDeviceLost.as_u16()
+            || code == Self::PresentStalled.as_u16()
     }
 
     /// Raw `u16` discriminant as stored in the POD record's `event_code` field.
@@ -104,7 +111,8 @@ impl DiagEventCode {
 
 /// Coarse phase marker for an event (where in a lifecycle the event sits). Small closed enum; the
 /// raw `u8` is only ever produced from one of these variants.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "evidence", derive(Serialize, Deserialize))]
 #[repr(u8)]
 pub enum DiagPhase {
     /// Beginning of a tracked span/operation.
@@ -128,7 +136,8 @@ impl DiagPhase {
 }
 
 /// Severity of an event. Small closed enum.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "evidence", derive(Serialize, Deserialize))]
 #[repr(u8)]
 pub enum DiagSeverity {
     /// Informational, expected.
@@ -161,7 +170,8 @@ impl DiagSeverity {
 ///   documented at each constructor, e.g. cpu_milli / rss_kb for a resource sample).
 /// - `metric_micros` : a duration/metric in microseconds (e.g. frame time).
 /// - `timestamp_nanos`: a monotonic timestamp in nanoseconds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Pod, Zeroable, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Pod, Zeroable)]
+#[cfg_attr(feature = "evidence", derive(Serialize, Deserialize))]
 #[repr(C)]
 pub struct DiagEvent {
     /// Numeric event kind — a [`DiagEventCode`] discriminant.
@@ -196,12 +206,19 @@ const _: () = assert!(core::mem::size_of::<DiagEvent>() == DIAG_EVENT_SIZE);
 const _: () = assert!(core::mem::align_of::<DiagEvent>() == 8);
 
 impl DiagEvent {
+    fn is_present_transition(phase: u8, severity: u8) -> bool {
+        (phase == DiagPhase::Degraded.as_u8() && severity == DiagSeverity::Warn.as_u8())
+            || (phase == DiagPhase::Recovered.as_u8() && severity == DiagSeverity::Info.as_u8())
+    }
+
     /// Whether the record belongs in a durable Palmistry survivor snapshot.
     pub fn is_survivable_ordinary(&self) -> bool {
         DiagEventCode::is_ordinary_code(self.event_code)
             && self.phase_marker <= DiagPhase::Degraded.as_u8()
             && self.severity <= DiagSeverity::Error.as_u8()
             && self._reserved == [0; 4]
+            && (self.event_code != DiagEventCode::PresentStalled.as_u16()
+                || Self::is_present_transition(self.phase_marker, self.severity))
     }
 
     /// Vulkan device loss with a recorder sequence and monotonic timestamp.
@@ -311,6 +328,52 @@ impl DiagEvent {
         )
     }
 
+    /// Presentation stalled (Degraded/Warn). Record the previous published beat in `counter_a`,
+    /// watched-window count in `counter_b` and elapsed wait in `metric_micros`. Use the event
+    /// sequence and a monotonic nanosecond timestamp, independent of the beat counter.
+    pub fn present_stalled(
+        thread_id: u64,
+        sequence_id: u64,
+        previous_beat: u64,
+        watched_windows: u64,
+        wait_micros: u64,
+        timestamp_nanos: u64,
+    ) -> Self {
+        Self::new(
+            DiagEventCode::PresentStalled,
+            DiagPhase::Degraded,
+            DiagSeverity::Warn,
+            thread_id,
+            sequence_id,
+            previous_beat,
+            watched_windows,
+            wait_micros,
+            timestamp_nanos,
+        )
+    }
+
+    /// Presentation resumed (Recovered/Info), with the same fields as [`Self::present_stalled`].
+    pub fn present_recovered(
+        thread_id: u64,
+        sequence_id: u64,
+        previous_beat: u64,
+        watched_windows: u64,
+        wait_micros: u64,
+        timestamp_nanos: u64,
+    ) -> Self {
+        Self::new(
+            DiagEventCode::PresentStalled,
+            DiagPhase::Recovered,
+            DiagSeverity::Info,
+            thread_id,
+            sequence_id,
+            previous_beat,
+            watched_windows,
+            wait_micros,
+            timestamp_nanos,
+        )
+    }
+
     /// A backend-unreachable event (the motivating freeze incident). `port` carries the numeric TCP
     /// port that was unreachable (still no text).
     #[inline]
@@ -384,6 +447,10 @@ impl DiagEvent {
     /// numeric payload; still no text. Use a named constructor when one exists. The argument count
     /// mirrors the typed allowlist fields one-to-one (every field is an explicit primitive), so a
     /// flat parameter list is clearer here than a builder.
+    ///
+    /// For [`DiagEventCode::PresentStalled`] only Degraded/Warn and Recovered/Info describe a
+    /// transition. This infallible API classifies other pairs as [`DiagEventCode::Other`] while
+    /// retaining the supplied phase, severity and numeric fields.
     #[inline]
     #[allow(clippy::too_many_arguments)]
     pub fn generic(
@@ -397,6 +464,13 @@ impl DiagEvent {
         metric_micros: u64,
         timestamp_nanos: u64,
     ) -> Self {
+        let code = if code == DiagEventCode::PresentStalled
+            && !Self::is_present_transition(phase.as_u8(), severity.as_u8())
+        {
+            DiagEventCode::Other
+        } else {
+            code
+        };
         Self::new(
             code,
             phase,
@@ -429,8 +503,12 @@ const _: [(); DIAG_EVENT_V2_SIZE] = [(); std::mem::size_of::<DiagEventV2>()];
 
 impl DiagEventV2 {
     /// Ordinary v1 events have an entirely zero v2 extension. Code 12 needs explicit provenance.
+    /// Code 14 requires a valid presentation transition and zero reserved bytes.
     pub fn ordinary(event: DiagEvent) -> Option<Self> {
-        if event.event_code == DiagEventCode::ModelLaneBehaviorObservation.as_u16() {
+        if event.event_code == DiagEventCode::ModelLaneBehaviorObservation.as_u16()
+            || (event.event_code == DiagEventCode::PresentStalled.as_u16()
+                && !event.is_survivable_ordinary())
+        {
             return None;
         }
         Some(Self {

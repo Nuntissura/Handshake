@@ -9,7 +9,7 @@
 //!   PALMISTRY wired to MT-091) and passes `validate()`.
 //!
 //! Artifact hygiene (CX-212E, HARD): every artifact is written ONLY to the external
-//! `Handshake_Artifacts/handshake-test` root; `assert_no_local_artifact_dir` fails the test if a
+//! artifact root under the assigned test owner. `assert_no_local_artifact_dir` fails the test if a
 //! repo-local `test_output/` or `tests/screenshots/` directory ever appears.
 //!
 //! The pure-logic pass/fail/duplicate/empty-evidence cases (PT-015-B) live in the in-crate unit tests
@@ -22,12 +22,89 @@ use handshake_diag_ring::{
     run_at_now, DiagTier, ThreeTierDiagnosticWiringRecord, TierWiring, EVIDENCE_FILE_NAME,
 };
 
-/// Crate-relative path to the external artifacts root (CX-212E), disk-agnostic. This crate sits at
-/// `<repo>/src/frontend/handshake_native/diag_ring`, so FIVE `..` reach `<repo>/..` where
-/// `Handshake_Artifacts` is a sibling of the repo worktree. (The handshake_native crate one level up
-/// uses FOUR `..`; this nested crate uses FIVE — matching `.cargo/config.toml`.)
-fn external_artifact_dir(subdir: &str) -> PathBuf {
-    Path::new("../../../../../Handshake_Artifacts/handshake-test").join(subdir)
+fn checked_path(path: &Path) -> PathBuf {
+    assert!(path.is_absolute());
+    assert!(!path
+        .components()
+        .any(|c| c == std::path::Component::ParentDir));
+    for component in path.ancestors() {
+        let metadata = std::fs::symlink_metadata(component).expect("inspect evidence path");
+        assert!(!metadata.file_type().is_symlink());
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+            assert_eq!(metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT, 0);
+        }
+    }
+    path.canonicalize().expect("resolve evidence path")
+}
+
+/// Private validation clones live inside the artifact tree. Never derive a second root there.
+fn external_artifact_dir() -> PathBuf {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(4)
+        .expect("diag_ring worktree")
+        .canonicalize()
+        .expect("resolve worktree");
+    let is_root = |p: &Path| {
+        p.file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.eq_ignore_ascii_case("Handshake_Artifacts"))
+    };
+    let private = repo.ancestors().find(|p| is_root(p));
+    let configured = std::env::var_os("HANDSHAKE_ARTIFACTS_ROOT").map(PathBuf::from);
+    let owner = std::env::var_os("HANDSHAKE_TEST_ARTIFACTS_ROOT").map(PathBuf::from);
+    if private.is_some() || owner.is_some() {
+        assert!(
+            configured.is_some() && owner.is_some(),
+            "set both artifact roots for WP evidence"
+        );
+    }
+    let root = configured.unwrap_or_else(|| {
+        let sibling = repo.parent().unwrap().join("Handshake_Artifacts");
+        if !sibling.exists() {
+            std::fs::create_dir(&sibling).expect("create external artifact root");
+        }
+        sibling
+    });
+    let root = checked_path(&root);
+    assert!(root.is_dir() && is_root(&root) && !root.starts_with(&repo));
+    assert!(!root.ancestors().skip(1).any(is_root));
+    if let Some(boundary) = private {
+        assert_eq!(root.as_path(), boundary);
+    }
+    let parent = match owner {
+        Some(dir) => {
+            let dir = checked_path(&dir);
+            assert_eq!(
+                dir.parent().unwrap(),
+                root.join("WP-KERNEL-012").join("MT-223").as_path()
+            );
+            dir
+        }
+        None => {
+            let legacy = root.join("handshake-test");
+            if !legacy.exists() {
+                std::fs::create_dir(&legacy).expect("create external test directory");
+            }
+            assert_eq!(checked_path(&legacy), legacy);
+            legacy
+        }
+    };
+    assert!(parent.is_dir() && !parent.starts_with(&repo) && !repo.starts_with(&parent));
+    let out = parent.join(format!(
+        "three-tier-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&out).expect("reserve fresh evidence directory");
+    assert_eq!(checked_path(&out), out);
+    out
 }
 
 /// Fail if any repo-local test-artifact directory exists under the crate (CX-212E artifact hygiene).
@@ -39,7 +116,7 @@ fn assert_no_local_artifact_dir() {
         assert!(
             !path.exists(),
             "CX-212E: no repo-local `{local}` dir may exist — three-tier evidence artifacts go to \
-             the external Handshake_Artifacts/handshake-test root only (found {})",
+             the external Handshake_Artifacts root only (found {})",
             path.display()
         );
     }
@@ -84,7 +161,17 @@ fn heartbeat_example_record() -> ThreeTierDiagnosticWiringRecord {
 #[test]
 fn three_tier_evidence_emit_to_external_root_and_parse_back() {
     // AC-015-1 / AC-015-4 / PT-015-A.
-    let out_dir = external_artifact_dir("MT-095");
+    let out_dir = external_artifact_dir();
+    assert_eq!(
+        EVIDENCE_FILE_NAME,
+        "test_run_with_three_tier_diagnostic_wiring_record.json"
+    );
+    let expected = out_dir.join(EVIDENCE_FILE_NAME);
+    assert_eq!(expected.parent(), Some(out_dir.as_path()));
+    assert_eq!(
+        std::fs::symlink_metadata(&expected).unwrap_err().kind(),
+        std::io::ErrorKind::NotFound
+    );
     let record = heartbeat_example_record();
 
     // The real example record must be well-formed evidence.
@@ -103,10 +190,13 @@ fn three_tier_evidence_emit_to_external_root_and_parse_back() {
     );
     assert!(written.exists(), "emitted evidence file must exist on disk");
     assert!(
-        written.starts_with(Path::new("../../../../../Handshake_Artifacts")),
+        written.starts_with(&out_dir),
         "evidence must be written under the external Handshake_Artifacts root, got {}",
         written.display()
     );
+    assert_eq!(written, expected);
+    assert_eq!(checked_path(&written), expected);
+    assert!(written.is_file());
 
     // Parse it back into the typed struct and assert it round-trips exactly.
     let reloaded = ThreeTierDiagnosticWiringRecord::load(&written)

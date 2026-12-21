@@ -61,6 +61,7 @@ fn constructors_set_typed_codes() {
     assert_eq!(be._reserved, [0u8; 4]);
 }
 
+#[cfg(feature = "evidence")]
 #[test]
 fn diag_event_serde_round_trips_for_survivor_store() {
     // The later survivor store (MT-092) serializes DiagEvent to JSON. Prove serde round-trips and

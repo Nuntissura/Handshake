@@ -137,7 +137,7 @@ fn reader_refuses_too_small_file() {
 #[test]
 fn additive_v2_roundtrip_preserves_v1_and_refuses_mixed_layouts() {
     use handshake_diag_ring::ring::{DiagRingReaderV2, DiagRingWriterV2};
-    use handshake_diag_ring::schema::DiagEventV2;
+    use handshake_diag_ring::schema::{DiagEventCode, DiagEventV2, DiagPhase, DiagSeverity};
     let path = temp_ring_path("v2-roundtrip");
     let _guard = PathGuard(path.clone());
     let nonce = [0x55; 16];
@@ -181,6 +181,78 @@ fn additive_v2_roundtrip_preserves_v1_and_refuses_mixed_layouts() {
     unknown.event.event_code = u16::MAX - 1;
     assert!(!writer.write(unknown));
 
+    let stalled = DiagEvent::present_stalled(7, 5, 101, 2, 15_000, 20_000_000);
+    let recovered = DiagEvent::present_recovered(7, 6, 102, 3, 17_000, 22_000_000);
+    for event in [stalled, recovered] {
+        let ordinary = DiagEventV2::ordinary(event).unwrap();
+        let mut with_provenance = ordinary;
+        with_provenance.launch_nonce = nonce;
+        assert!(!writer.write(with_provenance));
+        assert!(writer.write(ordinary));
+    }
+    let records = reader.read_last_n(2);
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0].event, recovered);
+    assert_eq!(records[1].event, stalled);
+    for record in &records {
+        let event = record.event;
+        assert_eq!(event.event_code, 14);
+        assert!(event.is_survivable_ordinary());
+        assert_eq!(event._reserved, [0; 4]);
+        assert_eq!(&bytemuck::bytes_of(record)[56..], &[0; 64]);
+        assert_eq!(event.thread_id, 7);
+    }
+    assert_eq!(stalled.phase_marker, DiagPhase::Degraded.as_u8());
+    assert_eq!(stalled.severity, DiagSeverity::Warn.as_u8());
+    assert_eq!(stalled.sequence_id, 5);
+    assert_eq!(stalled.counter_a, 101);
+    assert_eq!(stalled.counter_b, 2);
+    assert_eq!(stalled.metric_micros, 15_000);
+    assert_eq!(stalled.timestamp_nanos, 20_000_000);
+    assert_eq!(recovered.phase_marker, DiagPhase::Recovered.as_u8());
+    assert_eq!(recovered.severity, DiagSeverity::Info.as_u8());
+    assert_eq!(recovered.sequence_id, 6);
+    assert_eq!(recovered.counter_a, 102);
+    assert_eq!(recovered.counter_b, 3);
+    assert_eq!(recovered.metric_micros, 17_000);
+    assert_eq!(recovered.timestamp_nanos, 22_000_000);
+
+    for (phase, severity, valid) in [
+        (DiagPhase::Degraded, DiagSeverity::Warn, true),
+        (DiagPhase::Recovered, DiagSeverity::Info, true),
+        (DiagPhase::Degraded, DiagSeverity::Info, false),
+        (DiagPhase::Recovered, DiagSeverity::Warn, false),
+        (DiagPhase::Tick, DiagSeverity::Warn, false),
+    ] {
+        let raw = DiagEvent {
+            phase_marker: phase.as_u8(),
+            severity: severity.as_u8(),
+            ..stalled
+        };
+        assert_eq!(raw.is_survivable_ordinary(), valid);
+        assert_eq!(DiagEventV2::ordinary(raw).is_some(), valid);
+        let generic = DiagEvent::generic(
+            DiagEventCode::PresentStalled,
+            phase,
+            severity,
+            raw.thread_id,
+            raw.sequence_id,
+            raw.counter_a,
+            raw.counter_b,
+            raw.metric_micros,
+            raw.timestamp_nanos,
+        );
+        let mut expected = raw;
+        if !valid {
+            expected.event_code = DiagEventCode::Other.as_u16();
+        }
+        assert_eq!(generic, expected);
+    }
+    let mut dirty = recovered;
+    dirty._reserved[0] = 1;
+    assert!(!dirty.is_survivable_ordinary());
+    assert!(DiagEventV2::ordinary(dirty).is_none());
+
     writer.write_heartbeat(100, 200);
     let heartbeat = reader.read_heartbeat().unwrap();
     assert_eq!(heartbeat.counter, 100);
@@ -198,4 +270,7 @@ fn additive_v2_roundtrip_preserves_v1_and_refuses_mixed_layouts() {
     assert_eq!(v1reader.read_last_n(1)[0].counter_a, 3);
     v1writer.write(device_loss);
     assert_eq!(v1reader.read_last_n(1), vec![device_loss]);
+    v1writer.write(stalled);
+    v1writer.write(recovered);
+    assert_eq!(v1reader.read_last_n(2), vec![recovered, stalled]);
 }

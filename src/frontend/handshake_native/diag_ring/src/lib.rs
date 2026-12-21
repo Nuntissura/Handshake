@@ -22,9 +22,24 @@
 //! See the `ring` and `schema` module docs for the seqlock protocol, memory ordering, and the
 //! cross-process backing-file pattern.
 //!
-//! # Also in this crate: the HBR-INT-009 three-tier EVIDENCE format (MT-095)
+//! # Presentation stalls
 //!
-//! [`three_tier_evidence`] is a SEPARATE concern from the runtime ring above: it is the
+//! Use [`DiagEvent::present_stalled`] and [`DiagEvent::present_recovered`] for the two transitions
+//! of ordinary code 14. Both carry the previous published beat, watched-window count and elapsed
+//! wait in microseconds, alongside the thread ID, event sequence and monotonic timestamp. Check
+//! [`DiagEvent::is_survivable_ordinary`] on raw records before including them in a survivor snapshot.
+//! Raw v2 publication checks only the envelope. Validate phase and severity at the typed boundary.
+//!
+//! Upgrade readers before enabling code 14. On rollback disable emission first and keep a matching
+//! reader for prior records. An older reader may skip the event or reject a whole mixed snapshot.
+//!
+//! # Features
+//!
+//! The default `evidence` feature enables serde for diagnostic events and the HBR-INT-009
+//! three-tier evidence API. With `default-features = false` the standalone ring retains the same
+//! wire layouts and typed constructors without serialization or JSON dependencies.
+//!
+//! `three_tier_evidence` is a SEPARATE concern from the runtime ring above: it is the
 //! build/test-time governance EVIDENCE record (`ThreeTierDiagnosticWiringRecord`) a WP/MT emits to
 //! prove how an observable behavior is wired across the three tiers
 //! (`FLIGHT_RECORDER`/`INTERNAL_DIAGNOSTICS`/`PALMISTRY`). It lives in THIS crate — not in either
@@ -35,6 +50,7 @@
 
 pub mod ring;
 pub mod schema;
+#[cfg(feature = "evidence")]
 pub mod three_tier_evidence;
 
 // Public re-exports so downstream crates can `use handshake_diag_ring::{DiagRingWriter, ...}`.
@@ -43,6 +59,7 @@ pub use ring::{
     RECORD_SLOT_SIZE, RING_MAGIC, RING_VERSION, SEQLOCK_READ_RETRY_BOUND,
 };
 pub use schema::{DiagEvent, DiagEventCode, DiagPhase, DiagSeverity, DIAG_EVENT_SIZE};
+#[cfg(feature = "evidence")]
 pub use three_tier_evidence::{
     format_rfc3339_utc, run_at_now, DiagTier, EmitError, ThreeTierDiagnosticWiringRecord,
     TierWiring, ValidationError, WiringStatus, EVIDENCE_FILE_NAME,

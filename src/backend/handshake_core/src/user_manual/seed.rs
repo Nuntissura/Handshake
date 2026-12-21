@@ -6230,7 +6230,28 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  durable import did not complete; restart Handshake after restoring the backend. \
                  Each recovered row exposes stable Problems-pane author IDs for hung-window probe, \
                  minidump status, and Flight Recorder import status. Minidumps remain local and are \
-                 never part of the recovery payload.",
+                 never part of the recovery payload. \
+                 The diagnostic ring supports `PresentStalled` (code 14), but the current heartbeat \
+                 producer still uses `SlowFrame`. For a compatible reader, `Degraded/Warn` marks a \
+                 presentation stall and `Recovered/Info` marks its end. Check the thread ID, event \
+                 sequence and monotonic timestamp in nanoseconds. Read `counter_a` as the previous \
+                 published beat, `counter_b` as the watched-window count and `metric_micros` as the \
+                 elapsed wait in microseconds. A mapped event alone does not establish a freeze or \
+                 durable recovery. Compare both transitions in the mapped ring with the original \
+                 survivor record when available. The default `evidence` feature includes event \
+                 serialization and three-tier JSON evidence. Disabling default features on the \
+                 standalone ring keeps the wire format but omits both. Upgrade readers before \
+                 enabling code 14. Older readers may skip it or reject a mixed snapshot. Disable \
+                 emission before rolling back readers and keep the original records and a \
+                 compatible reader for recovery. \
+                 For code 14, FLIGHT_RECORDER is NOT_APPLICABLE because presentation timing is \
+                 mechanical and carries no business authority. The Flight Recorder/EventLedger \
+                 import above documents the recovery of a survivor record. \
+                 INTERNAL_DIAGNOSTICS is DEFERRED because the standalone check covers typed \
+                 mapped read-back only. MT-215 must wire and verify the live producer. \
+                 PALMISTRY is DEFERRED because a record eligible for a survivor snapshot still \
+                 needs live reader and producer verification together in MT-215 and MT-214. \
+                 Code 14 adds no watcher, detection rule or process.",
             ),
             section(
                 "safety",
