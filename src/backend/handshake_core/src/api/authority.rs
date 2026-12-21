@@ -2024,9 +2024,64 @@ mod local_account_http_tests {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PasswordLogin {
+struct FirstOwnerSetupInput {
     account_name: String,
     password: String,
+    #[serde(default, deserialize_with = "diagnostics_read_intent")]
+    diagnostics_read: Option<uuid::Uuid>,
+}
+
+// Derived struct deserialization also accepts positional arrays. Require named fields
+// at both boundaries without losing duplicate keys through an intermediate JSON value.
+pub(super) struct CreationObject<T>(pub(super) T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for CreationObject<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ObjectVisitor<T>(std::marker::PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for ObjectVisitor<T> {
+            type Value = CreationObject<T>;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                map: A,
+            ) -> Result<Self::Value, A::Error> {
+                T::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+                    .map(CreationObject)
+            }
+        }
+
+        deserializer.deserialize_map(ObjectVisitor(std::marker::PhantomData))
+    }
+}
+
+pub(super) fn diagnostics_read_intent<'de, D>(
+    deserializer: D,
+) -> Result<Option<uuid::Uuid>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Intent {
+        enabled: bool,
+        request_id: String,
+    }
+
+    let CreationObject(intent) = CreationObject::<Intent>::deserialize(deserializer)?;
+    uuid::Uuid::parse_str(&intent.request_id)
+        .ok()
+        .filter(|id| {
+            intent.enabled
+                && !id.is_nil()
+                && id.to_string().eq_ignore_ascii_case(&intent.request_id)
+        })
+        .map(Some)
+        .ok_or_else(|| serde::de::Error::custom("invalid diagnostics_read"))
 }
 
 // Account-selected fixed confirmation caller; real controller implementation
@@ -2147,10 +2202,39 @@ async fn setup_status(
 async fn setup_owner(
     State(state): State<AccountBootstrapState>,
     headers: HeaderMap,
-    Json(input): Json<PasswordLogin>,
+    request: Result<
+        Json<CreationObject<FirstOwnerSetupInput>>,
+        axum::extract::rejection::JsonRejection,
+    >,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    crate::api::stage::capture_channel_binding(&headers).map_err(|_| constant_denial())?;
-    if state
+    let Json(CreationObject(input)) = request.map_err(|_| constant_denial())?;
+    let channel =
+        crate::api::stage::capture_channel_binding(&headers).map_err(|_| constant_denial())?;
+    if let Some(request_id) = input.diagnostics_read {
+        state
+            .surreal
+            .setup_diagnostics_owner(
+                &input.account_name,
+                input.password,
+                &state.capability_registry,
+                request_id,
+                channel.binding_hash,
+            )
+            .await
+            .map_err(|_| constant_denial())?;
+        if !state
+            .surreal
+            .reconciliation_principal_is_provisioned()
+            .await
+            .map_err(|_| constant_denial())?
+        {
+            state
+                .surreal
+                .provision_reconciliation_principal(&[], None)
+                .await
+                .map_err(|_| constant_denial())?;
+        }
+    } else if state
         .surreal
         .local_owner_setup_required()
         .await

@@ -437,6 +437,115 @@ impl SurrealStorage {
     pub async fn setup_local_owner(
         &self, account_name: &str, verifier: String, capabilities: Vec<String>,
     ) -> Result<ProvisionedIdentity, ResourceAuthorityError> {
+        self.setup_local_owner_original(account_name, verifier, capabilities, None)
+            .await
+    }
+
+    fn retained_diagnostics_setup(
+        &self,
+    ) -> Result<Option<std::sync::Arc<FirstOwnerSetupOperation>>, ResourceAuthorityError> {
+        let retained = self
+            .inner
+            .transaction_settlements
+            .lock()
+            .map_err(|_| ResourceAuthorityError::InvalidInput("setup admission poisoned"))?;
+        Ok(retained.values().find_map(|entry| match entry {
+            Some(super::AuthenticatedTransactionRetention::FirstOwnerSetup(owner))
+                if owner.original.diagnostics.is_some() =>
+            {
+                Some(owner.clone())
+            }
+            _ => None,
+        }))
+    }
+
+    pub(crate) async fn setup_diagnostics_owner(
+        &self,
+        account_name: &str,
+        password: String,
+        registry: &crate::capabilities::CapabilityRegistry,
+        request_id: Uuid,
+        channel_hash: String,
+    ) -> Result<(), ResourceAuthorityError> {
+        let denied = ResourceAuthorityError::InvalidInput("diagnostics setup denied");
+        let mut capabilities = registry
+            .profile_by_id("Operator")
+            .map_err(|_| ResourceAuthorityError::InvalidInput("diagnostics setup denied"))?
+            .allowed
+            .clone();
+        if !registry.first_owner_diagnostics_configured()
+            || request_id.is_nil()
+            || channel_hash.len() != 64
+            || capabilities.is_empty()
+            || capabilities
+                .iter()
+                .any(|id| id == "diagnostics.read" || id.contains('*'))
+        {
+            return Err(denied);
+        }
+        let name = account_name.trim();
+        let intent = SetupDiagnostics {
+            request_id: request_id.to_string(),
+            channel_hash,
+        };
+        capabilities.push("diagnostics.read".to_owned());
+        let retained = self.retained_diagnostics_setup()?;
+        let original_id = if let Some(owner) = retained {
+            if owner.original.diagnostics.as_ref() != Some(&intent)
+                || owner.original.expected.name != name
+                || owner.original.expected.capabilities != capabilities
+            {
+                return Err(denied);
+            }
+            // A join/commit/read failure is not permission to submit a second setup.
+            let _ = owner.wait().await;
+            Some(owner.original.operation_id.to_string())
+        } else if self.local_owner_setup_required().await? {
+            let verifier = new_password_verifier(password).await?;
+            self.setup_local_owner_original(name, verifier, capabilities, Some(intent))
+                .await?;
+            return Ok(());
+        } else {
+            None
+        };
+        let checked = self
+            .verify_administrator_account_password(name, password)
+            .await?;
+        let credential = checked.credential_snapshot(self)?;
+        let namespace = self.config().namespace().to_owned();
+        let database = self.config().database().to_owned();
+        let rows: Vec<String> = self
+            .with_lease(move |client| {
+                Box::pin(async move {
+                    let authority = client.clone();
+                    authority.use_ns(namespace).use_db(database).await?;
+                    let mut response = authority
+                        .query(DIAGNOSTICS_SETUP_REPLAY)
+                        .bind(("intent", intent))
+                        .bind(("credential", credential))
+                        .bind(("capabilities", capabilities))
+                        .await?
+                        .check()?;
+                    Ok(response.take(0)?)
+                })
+            })
+            .await?;
+        let [operation] = rows.as_slice() else {
+            return Err(denied);
+        };
+        if original_id.as_ref().is_some_and(|id| id != operation) {
+            return Err(denied);
+        }
+        Ok(())
+    }
+
+    async fn setup_local_owner_original(
+        &self,
+        account_name: &str,
+        verifier: String,
+        capabilities: Vec<String>,
+        diagnostics: Option<SetupDiagnostics>,
+    ) -> Result<ProvisionedIdentity, ResourceAuthorityError> {
         let name = account_name.trim();
         if name.is_empty() || name.len() > 128 || capabilities.is_empty()
             || capabilities.iter().any(|value| value.contains('*'))
@@ -448,6 +557,27 @@ impl SurrealStorage {
         };
         let event = account_event(crate::kernel::KernelEventType::LocalAccountSetup,
             &identity, None, 1, vec![identity.principal_id.clone()])?;
+        let event = if let Some(intent) = &diagnostics {
+            let mut payload = event.payload;
+            payload["diagnostics_read"] = serde_json::json!({
+                "enabled": true, "request_id": intent.request_id,
+                "setup_operation_id": operation_id.to_string()
+            });
+            crate::kernel::NewKernelEvent::builder(
+                format!("local-account:{operation_id}"),
+                operation_id.to_string(),
+                event.event_type,
+                event.actor,
+            )
+            .aggregate(event.aggregate_type, event.aggregate_id)
+            .source_component(event.source_component)
+            .correlation_id(operation_id.to_string())
+            .payload(payload)
+            .build()
+            .map_err(|_| ResourceAuthorityError::InvalidInput("account audit event invalid"))?
+        } else {
+            event
+        };
         let (_, event) = super::event_ledger::prepare_event(event)
             .map_err(|_| ResourceAuthorityError::InvalidInput("account audit event invalid"))?;
         let receipt = FirstOwnerSetupReceipt {
@@ -461,6 +591,7 @@ impl SurrealStorage {
         let deadline = std::time::Instant::now().checked_add(self.config().statement_timeout())
             .ok_or(ResourceAuthorityError::InvalidInput("setup deadline outside range"))?;
         let original = std::sync::Arc::new(FirstOwnerSetupOriginal {
+            diagnostics,
             storage: self.clone(), operation_id, identity, receipt: receipt.clone(), deadline,
             expected: FirstOwnerSetupExpected { name: name.to_owned(), verifier: verifier.clone(),
                 capabilities: capabilities.clone(), event: event.clone() },
@@ -476,6 +607,9 @@ impl SurrealStorage {
             let admission = self.inner.member_login_admission.lock()
                 .map_err(|_| ResourceAuthorityError::InvalidInput("setup admission poisoned"))?;
             if !*admission { return Err(super::SurrealStorageError::Closed.into()); }
+            if original.diagnostics.is_some() && self.retained_diagnostics_setup()?.is_some() {
+                return Err(ResourceAuthorityError::InvalidInput("setup already submitted"));
+            }
             self.reserve_transaction_settlement(operation_id, Some(
                 super::AuthenticatedTransactionRetention::FirstOwnerSetup(owner.clone())))?;
             let mut state = owner.state.try_lock()
@@ -1486,7 +1620,14 @@ struct FirstOwnerSetupWrite {
     capabilities: Vec<String>,
     event: super::event_ledger::LedgerBulkInsert,
 }
+#[derive(Clone, PartialEq, Eq, SurrealValue)]
+struct SetupDiagnostics {
+    request_id: String,
+    channel_hash: String,
+}
+
 struct FirstOwnerSetupOriginal {
+    diagnostics: Option<SetupDiagnostics>,
     storage: SurrealStorage,
     operation_id: Uuid,
     identity: ProvisionedIdentity,
@@ -1566,6 +1707,34 @@ CREATE first_owner_administration_origins:primary SET setup_operation_id = $orig
  setup_policy_version = $origin.setup_policy_version, first_workspace_state = 'unclaimed',
  first_workspace_receipt_nonce = 0, confirmation_state = 'unconfirmed', created_at = $origin.created_at;
 "#;
+const DIAGNOSTICS_SETUP_CREATE: &str = r#"
+CREATE first_owner_diagnostics:primary SET request_id = $intent.request_id,
+ setup_operation_id = $origin.setup_operation_id, channel_hash = $intent.channel_hash,
+ account = $origin.account, operator_principal = $origin.operator_principal, space = $origin.space,
+ setup_receipt = $origin.setup_receipt, policy_version = $origin.setup_policy_version,
+ created_at = $origin.created_at;
+IF fn::mt172_diagnostics_setup(first_owner_diagnostics:primary) != true
+ { THROW 'HSK-AUTH-SETUP-CLOSED'; };
+"#;
+const DIAGNOSTICS_SETUP_READ: &str = r#"
+SELECT VALUE setup_operation_id FROM first_owner_diagnostics:primary
+ WHERE request_id = $intent.request_id AND channel_hash = $intent.channel_hash
+ AND setup_operation_id = $origin.setup_operation_id AND account = $origin.account
+ AND operator_principal = $origin.operator_principal AND space = $origin.space
+ AND setup_receipt = $origin.setup_receipt AND created_at = $origin.created_at
+ AND policy_version = $origin.setup_policy_version AND fn::mt172_diagnostics_setup(id);
+"#;
+const DIAGNOSTICS_SETUP_REPLAY: &str = r#"
+SELECT VALUE setup_operation_id FROM first_owner_diagnostics:primary
+ WHERE request_id = $intent.request_id AND channel_hash = $intent.channel_hash
+ AND account = $credential.account AND account.account_key = $credential.name
+ AND account.password_verifier = $credential.verifier
+ AND account.credential_revision = $credential.credential_revision
+ AND account.revocation_epoch = $credential.revocation_epoch
+ AND account.policy_version = $credential.policy_version
+ AND operator_principal.delegated_capabilities = $capabilities
+ AND fn::mt172_diagnostics_setup(id);
+"#;
 const FIRST_OWNER_SETUP_READ: &str = r#"
 SELECT setup_operation_id, account, operator_principal, space, purpose, version, setup_receipt,
  setup_policy_version, created_at FROM first_owner_administration_origins:primary
@@ -1628,6 +1797,16 @@ impl SurrealStorage {
                 transaction.query(FIRST_OWNER_SETUP_CREATE).bind(write).await
                     .map_err(super::SurrealStorageError::from)?.check()
                     .map_err(super::SurrealStorageError::from)?;
+                if let Some(intent) = &retained.diagnostics {
+                    transaction
+                        .query(DIAGNOSTICS_SETUP_CREATE)
+                        .bind(("intent", intent.clone()))
+                        .bind(("origin", retained.receipt.clone()))
+                        .await
+                        .map_err(super::SurrealStorageError::from)?
+                        .check()
+                        .map_err(super::SurrealStorageError::from)?;
+                }
                 if std::time::Instant::now() >= retained.deadline {
                     return Err(ResourceAuthorityError::InvalidInput("setup original deadline elapsed"));
                 }
@@ -1643,6 +1822,18 @@ impl SurrealStorage {
                 Err(error) => return Ok(Err(FirstOwnerSetupFailure::Commit(error))),
             };
             let read: Result<(Vec<FirstOwnerSetupReceipt>, Vec<super::event_ledger::LedgerWrite>), super::SurrealStorageError> = async {
+                if let Some(intent) = &retained.diagnostics {
+                    let mut response = canonical
+                        .query(DIAGNOSTICS_SETUP_READ)
+                        .bind(("intent", intent.clone()))
+                        .bind(("origin", retained.receipt.clone()))
+                        .await?
+                        .check()?;
+                    let rows: Vec<String> = response.take(0)?;
+                    if rows.as_slice() != std::slice::from_ref(&retained.receipt.setup_operation_id) {
+                        return Ok((Vec::new(), Vec::new()));
+                    }
+                }
                 let mut response = canonical.query(FIRST_OWNER_SETUP_READ)
                     .bind(FirstOwnerSetupRead { origin: retained.receipt.clone(), expected: retained.expected.clone() }).await?.check()?;
                 Ok((response.take(0)?, response.take(1)?))

@@ -206,6 +206,7 @@ pub fn assert_kernel_authority_storage_mode(mode: ControlPlaneStorageMode) -> Ke
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum KernelEventType {
     LocalAccountSetup,
+    WorkspaceDiagnosticsReadDecision,
     LocalAccountLogin,
     LocalAccountLoginDenied,
     LocalAccountLogout,
@@ -324,6 +325,7 @@ impl KernelEventType {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::LocalAccountSetup => "LOCAL_ACCOUNT_SETUP",
+            Self::WorkspaceDiagnosticsReadDecision => "WORKSPACE_DIAGNOSTICS_READ_DECISION",
             Self::LocalAccountLogin => "LOCAL_ACCOUNT_LOGIN",
             Self::LocalAccountLoginDenied => "LOCAL_ACCOUNT_LOGIN_DENIED",
             Self::LocalAccountLogout => "LOCAL_ACCOUNT_LOGOUT",
@@ -427,6 +429,7 @@ impl KernelEventType {
     pub fn required_first_slice_events() -> &'static [KernelEventType] {
         &[
             KernelEventType::LocalAccountSetup,
+            KernelEventType::WorkspaceDiagnosticsReadDecision,
             KernelEventType::LocalAccountLogin,
             KernelEventType::LocalAccountLoginDenied,
             KernelEventType::LocalAccountLogout,
