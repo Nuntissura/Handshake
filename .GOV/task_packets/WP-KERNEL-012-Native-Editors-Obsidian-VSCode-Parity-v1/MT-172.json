@@ -34836,5 +34836,105 @@
     ],
     "finding": "Restored additional tests decode full @1 at :38-56,406,425 and assert @1 at :407,679,687. Pinned 00cb5f5b5ad18094699d65638ff2e2016cbe9f29 emits @2 and request@1, no @1 output. Distinct from original 17+6. UserManual still describes @1 as active.",
     "decision": "Migrate only the current response representation expectations from full hsk.model_lane_navigation@1 to the actual redacted hsk.model_lane_navigation@2. Keep request@1, preserve stored @1 records/bytes and historical manual compatibility reference explicitly identified as historical, assert current @2 as well. Exact source field equivalents and authorized optional values must be required. No fallback, removed assertions, defaults, widened payload, HTTP, asset or route changes. Keep denials, selectors, ambiguity, statuses, hashes, true recovery and all four genuine FR URI requirements. Any observation lacking equivalent proof stays active and blocking. No additional unchanged FR acquisition or row18 runs. Return exact mapping before publication."
+  },
+  "host_lead_20261221_navigation_kinds": {
+    "ref": "#/host_lead_decision_20261221_navigation_representation",
+    "source": "swarm_orchestration/model_lane.rs:7554,7707-32 on bbc24f66",
+    "mapping": {
+      "run": "run_id",
+      "lane": "lane_id",
+      "message": "message_id",
+      "artifact_context": [
+        "artifact_ref when supplied",
+        "context_bundle_id when no artifact_ref supplied"
+      ],
+      "trace_span": "trace_id"
+    },
+    "limit": "Representation only, unchanged route and exact selector identities. Keep span ID and behavior ID assertions active and blocking where lookup_ref has no equivalent. Keep four FR URIs and recover_run_after_restart required. No runtime change or retry."
+  },
+  "host_lead_20261221_r18_source": {
+    "ref": [
+      "#/host_lead_decision_20261221_navigation_representation",
+      "#/host_lead_20261221_navigation_kinds"
+    ],
+    "base": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "head": "102f55594fdc367446c812911d0728647b91ecf2",
+    "tree": "a998adb4a5214f53a69caa1f743c7cd4ec06f168",
+    "blobs": {
+      "src/backend/handshake_core/tests/model_lane_navigation_api_tests.rs": "d2786a5df3905ed32953fe468c073cdd97b4c1fe",
+      "src/backend/handshake_core/src/user_manual/registry.rs": "3c0f4103872ae59a027fc3af4e50b5654c6fdceb",
+      "src/backend/handshake_core/src/user_manual/seed.rs": "a27aae3a392855c62c06453daa531369844bb94f",
+      "src/backend/handshake_core/tests/user_manual_api_tests.rs": "2435213d4c8b8b734748b0f1319abaa574223fa2"
+    },
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r18/report.json",
+    "sha256": "a1dfa91002689e04ffef1a3b767e7b8fbd3e9d34893ab08ab07baaab932ecd3a",
+    "review": "Independent /root/nav_contract source-only GO and direct host verification of all four files, 8 rustfmt logs and mapping. Inherited drift on seed and navigation test. Unchanged 17+6, original controls retained. No Cargo or acceptance.",
+    "hold": [
+      "Unresolved row18 FR strings remain required: locus://wp1/mt010, loom://mt010, fems://mt010, palmistry://wp1/model-lane/mt010. Current leaf clears flight_recorder_refs. No new FR acquisition authorized.",
+      "recover_run_after_restart remains required. Leaf returns only GET paths for recovery and diagnostics.",
+      "Exact span-{MESSAGE_ID} and HBR-INT-009 lookup_ref assertions remain. Host model_lane.rs:7723-7732,7962 emits trace ID and run ID as lookup refs. No identical observable proved.",
+      "No claim that remaining selectors, private witnesses or errors pass."
+    ],
+    "impact": "seed.rs:147 takes every page into the corpus hash, requiring the actual navigation UserManual response test and affected corpus reseed control on the published candidate. Unrelated standalone page receipt and ABA tests preserved. No new FR acquisition or row18 trial."
+  },
+  "host_lead_20261221_r17_nav_join": {
+    "ref": [
+      "#/host_lead_20261221_r18_source",
+      "#/host_lead_decision_20261221_diagnostic_head"
+    ],
+    "owner": "Team C /root/runtime",
+    "base": "cb3a0929adc81c0fca4f12561e2dcdda723ad4c9 plus the single diagnostic head correction",
+    "posture_report_sha256": "4e72d4015dc6d9355e7b83a78acb8dd2a5b6a8f03e6c3bee4bfd2e2c327bf998",
+    "import_head": "102f55594fdc367446c812911d0728647b91ecf2",
+    "paths": [
+      "src/backend/handshake_core/tests/model_lane_navigation_api_tests.rs",
+      "src/backend/handshake_core/src/user_manual/registry.rs",
+      "src/backend/handshake_core/src/user_manual/seed.rs",
+      "src/backend/handshake_core/tests/user_manual_api_tests.rs"
+    ],
+    "scope": "Import exact four R18 files only after preimage bbc24f66 equality. No reimplementation, conflict resolution or other changes. Independent review, pins, focused compile and validator proof before any verdict. Leave unresolved rows and seven observations open."
+  },
+  "host_lead_20261221_r17_pre_pin": {
+    "ref": [
+      "#/host_lead_20261221_r17_nav_join",
+      "#/host_lead_20261221_r17_recovery",
+      "#/host_lead_decision_20261221_bounded_catalog_probe"
+    ],
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "actor": "independent /root/pin only",
+    "head": "2361f6f2faa980d48d1720f9d463ff386127ce39",
+    "tree": "3dbdc92ae0c93cc310efa044ba5f083eded77558",
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r17",
+    "manifest": "837bc038a2279a1af19b701a3df84844ed43f72bd9cbadcb2293814c20f9a515",
+    "proof": {
+      "r17/report.json": "a35e1692839cc0a89a1409e1686f8aafad3d7792036f2e2fe612706907bf2c61",
+      "r17/report-union.json": "44052a56686ae8c01edc3ae40d7c26b917a5de9a908e87629536eafda056a91c",
+      "r17/report-posture.json": "4e72d4015dc6d9355e7b83a78acb8dd2a5b6a8f03e6c3bee4bfd2e2c327bf998",
+      "r17/report-head.json": "2b020814ee13cdea308a0cf2f72ee667be96aaeb78047a35710c87726ec8e358",
+      "r18/report.json": "a1dfa91002689e04ffef1a3b767e7b8fbd3e9d34893ab08ab07baaab932ecd3a"
+    },
+    "hashes": {
+      "schema.rs": "da8e2b0bd2bcaee377ccf655de0462763c7233ec73b476ac788b63062921b641",
+      "schema.surql": "e56137d6c7e5cf07326d094df806821cf637930e92608bf2680cdf26809c1f8f",
+      "model_lane_schema.surql": "5ff6696c9664437858412cdd4ca4dc511dd7a5f4ed8f7f97381f30c90a299df6"
+    },
+    "review": "Receipt review approved recovery, lookup, posture, diagnostic head and static digest. Navigation source reviewer approved representation only. Host verified 20 paths, 12 commits, all blob identities and physical hashes. No runtime verdict. R12 remains published.",
+    "scripts": {
+      "validate.py": "917a44cbdbe0da5241b49033bfaa22204713ce19b222649369d237d883667c82",
+      "launch.sh": "656f663775a0fb170fc042c4f6b7d261f9c9b70ebb7daa6dbaca39d6e5cd3b80",
+      "observe.py": "85e5d3915ba170c994b7fbb11aa4dc795200036555cd11be38fdb69e85fdb4dd"
+    },
+    "allocation": {
+      "sha256": "e2cb02b104d1e9236a480648449e6978f2705b3f51fb79eb46482a8f552f6d44",
+      "unique": 159121207285,
+      "free": 426911322112,
+      "growth_cap_bytes": 15000000000,
+      "retained": "All useful targets, 19 team-a/team-n diagnostic rings 1246400 B and protected prior cases. No cleanup proven. No shared writers. Team-b TMP empty."
+    },
+    "measurement": "R12 success preserved on original SQL. Private pre-pin only, one team-b warm -j 2 --lib --no-run with WPV-backend-profile.toml. Ledger SELECT and CREATE changed, affecting both bounded catalogs. Measure MT139 BASE/FINAL and production Atelier, MT138 Atelier, MT109 Loom on same binary. One exact execution each, only after host numeric release. Reject any other mismatch, preserve actual results and history. No automatic pin adoption.",
+    "counters": "R12 exact positives after R10 measurements. These are newly changed inputs. Retain prior history. No rerun without changed cause. No product proof against the private candidate."
   }
 }
