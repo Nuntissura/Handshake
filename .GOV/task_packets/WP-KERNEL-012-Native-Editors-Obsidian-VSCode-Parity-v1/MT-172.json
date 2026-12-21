@@ -35324,5 +35324,91 @@
     "preimage": "5268f6a1dfddcc4114206de04f882759fc8d31c9",
     "finding": "Independent loom_validation confirmed at crdt_workspace.rs:642-675,740-775. On failed public logout the fallback tries to reopen a held share_mode(0) marker (surreal_test_store_support.rs:1084-1093) to delete before shutdown. No prior empty baseline. R07 verifies the original held marker and fresh installation after shutdown at :401-436.",
     "decision": "Hold R19 foreign, tamper, grant, posture, restart, row10. Team C private test harness correction only. On Windows only remove the direct fallback and rely on R07 scoped closed-store custody. Keep real public logout and original failures, session tracking, shutdown and teardown assertions, original panic and other platforms. Never land or run without 09fea049 core guard. No scope extension to MT154, no runtime, deletion of existing credentials, changes to permissions or retry authorization."
+  },
+  "host_lead_20261221_b2_remaining": {
+    "ref": "#/r172_remediation_batch10_and_b1_b2_b4_20261214/b2",
+    "candidate": "6691995bb58f71cbee7e792c868572009e888a35",
+    "verdict": null,
+    "record_3": {
+      "actor": "WP_VALIDATOR of MT-174, whole-WP INTEGRATION_VALIDATOR",
+      "source": "MT-172#/source_import_binding/source_acceptance_records/3 = MT-174 record 27 = Phase-01 original_contract_records/239",
+      "identity": "CKC MT-066 31d77a47 exact CRLF source restored in memory, e1e66ae40e8e301a4b7025e34fb0f3cd758c237dd0cc274eb5ead159fee244bb",
+      "finding": "Empty acceptance map and null original_proof. Original scope.summary specifies once per batch cargo test for all atelier_* targets plus manual mapping, shared lane obligations, KB readiness and independent batch handoff. Preserve these, including queued_shared_file_pass. No historical CLI recorded.",
+      "method": "Bind original method to the full resolved handshake_core atelier_* test target set. Enumerate once on the final candidate at the quiet boundary. Compare each original name, explicit manifest targets and enabled auto-discovery. No wildcard shell expansion, missing, skipped or zero-case credit. Use MT174 locked app-runtime,surreal-test-support,test-utils, pinned toolchain and owner-isolated roots. No implementation or run release.",
+      "targets": {
+        "source": "4c429a07906a24ff7be8e999e576d8b23fa60336",
+        "source_count": 61,
+        "source_sha256": "4008ce0022c2618aa161798316538b86a377c9afbcfe579a5b9da097e12586a4",
+        "candidate_count": 62,
+        "candidate_sha256": "36185fc480418adadf8da8f7b46f352b4dbf27cafc657694900869c78f713cc5",
+        "encoding": "UTF-8 sorted target basenames, no .rs, LF after each",
+        "added": [
+          "atelier_manual_rows_parity_tests"
+        ],
+        "explicit": [
+          "atelier_core_data_tests",
+          "atelier_media_bytes_api_tests"
+        ],
+        "limits": "Auto-discovery is not proof of requested manifest wiring. Bind only relevant changes before combined acceptance. No broad repeat of unaffected proof."
+      }
+    },
+    "record_22": {
+      "actor": "WP_VALIDATOR of MT-094",
+      "source": "MT-094.json#/validation_v3_20261216",
+      "verified": "5258b04afbe88e195db185c55cfa1dcdc61510eb47d10d7ed256fba748bf178a",
+      "head": "add2b2b459684756fc081a6666b7565d3f10041d",
+      "finding": "Resolved the old READY_FOR_VALIDATION vs PASS_V1 discrepancy. Canonical and independently re-read verdict agree on PASS_V3. Preserve exactly its scoped acceptance. ICO-012-001 and ICO-012-002 remain open. No new proof for changed app.rs or Cargo.toml, no transfer of this verdict to newer code."
+    },
+    "record_14": {
+      "source": "MT-107.json#/scope and #/validation_v1, MT-172#/source_import_binding/source_acceptance_records/14, Phase-01 record 108",
+      "actor": "MT-107 WP_VALIDATOR",
+      "base": "30d8657afaac31756852929291b669723f97234e",
+      "path": "src/backend/handshake_core/src/workflows.rs",
+      "blob": "786f7851927ac8961a1c5da7818b5f2632f291f2",
+      "decision": "Keep historical PASS_V1 and its waiver intact per packet:1999-2004. Apply packet:3914-3919 to AC2, AC3 and AC4. PostgreSQL startup, managed paths, engines and commands remain historical only. Preserve portable defaults on embedded storage. Require all eleven application behaviors. No automatic lifecycle reopening or cross-credit.",
+      "review": "loom_validation. Launch parser and cases retained but serde_json and uuid changed. Timeout uses embedded storage. Current workflows.rs:9258,9378,9673,10973 and ai_job_store.rs:338,373 still require the other three assertions. No matching selectors at this head.",
+      "existing": [
+        "native_workspace_model_run_requires_explicit_session_id",
+        "native_workspace_model_run_requires_complete_binding_contract",
+        "native_workspace_model_run_rejects_partial_launch_markers",
+        "native_workspace_model_run_rejects_malformed_launch_markers",
+        "native_workspace_model_run_rejects_contradictory_binding_fields",
+        "native_workspace_model_run_accepts_complete_binding_contract",
+        "non_native_model_run_can_still_generate_session_id",
+        "model_run_timeout_ms_fails_before_simulated_runtime_finishes"
+      ],
+      "missing": [
+        "model_run_dispatch_repairs_legacy_null_workflow_run_before_parse_failure",
+        "model_run_startup_repair_backfills_legacy_null_workflow_run",
+        "model_run_capability_denial_marks_precreated_workflow_failed"
+      ],
+      "repair": "MT-107/r01/h specialist private source checkpoint only at candidate under MT107 allowed workflows.rs tests block. Restore three unchanged original observations using setup_state, isolated embedded backend and typed application paths, fixture-only null setup and independent stored status readback. Preserve true job, workflow, identity and failure behavior. No production code, SQL engine fallback, skips, controlled grant, permit change or SpecRouter edits. Stop if fixture authority unavailable. No build, test, push or runtime release.",
+      "required": "MT107 owner on combined candidate using locked core lib, app-runtime,surreal-test-support,test-utils. Bind the 11 exact workflows::tests selectors including non_native fallback separately missed by old prefix. Reuse unchanged eligible proof only. No verdict here.",
+      "portability": "MT107 owner binding of Phase-01 record108 map/7. Original default_data_dir leaf check retained as equivalent current invariant. Keep the two existing lifecycle cases (empty root, equivalent paths) distinct. Require SurrealStorageConfig::from_env with HANDSHAKE_DATA_DIR absent to resolve to dirs::data_local_dir()/handshake/handshake-surreal. Verify only returned path. No filesystem operations there, no store opening or process-global environment mutation. Opposing review and IV remain pending, no acceptance transfer.",
+      "portability_target": "src/backend/handshake_core/tests/surreal_storage_lifecycle_tests.rs",
+      "limits": "MT107 scope tests/ and workflows.rs tests block only, no real store default use, no additional product work. One specific regression per missing original behavior. Final selector names and exact input guard before integration.",
+      "portability_blob": "8a62900bf16a9178d7f764550071963bcf12fe59"
+    }
+  },
+  "host_lead_20261221_r21_source": {
+    "ref": "#/host_lead_20261221_owner_logout",
+    "prerequisite": "MT-154.json#/host_lead_20261221_recovered_fixtures",
+    "manual": "#/host_lead_20261221_b3_version",
+    "base": "6691995bb58f71cbee7e792c868572009e888a35",
+    "head": "96d504e83e7dbeb3672e066d1b0e7a141a9ad6bb",
+    "tree": "8ca0de39d645ea29bbe301e2276da35ff5fe4761",
+    "evidence": [
+      {
+        "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r20/report.json",
+        "sha256": "c942d254263abc12aa49f11b1878110fddbfb4618b03d0a819062041ead8b0a1"
+      },
+      {
+        "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r21/report.json",
+        "sha256": "e93ff0f2662c8dd042b3e316d088b0013638ba8296b0729f36ad938d9c7a6041"
+      }
+    ],
+    "observed": "All 7 working hashes, 5 recovered blobs and exact version and two cfg changes verified. Windows excludes early fallback only. Public logout and failed logout remain asserted. Only the R07 post-close guard handles residual Windows fixture secrets. LF/CRLF differences only for shared helper vs R07 and UserManual mod.rs vs WTC. Previous formatting differences retained.",
+    "limits": "Private source only. No compiler or validation credit. Preserve R19 in progress and its frozen target. AC9 joins the R19 holds due to real public-session exchange. Do not spend the instrumented probe before verified teardown and fresh GP131. No retry grant.",
+    "next": "Combine with applicable scoped repairs after R19. Independent final fixture controls and fresh GP131 before real login-based proofs. MT153 route matrix, workspace pair, mt027 and mt153 delete, four LOOM-TARGETS and two native cases remain. No automatic retries."
   }
 }
