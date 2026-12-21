@@ -35948,5 +35948,144 @@
     "basis": "coordinator.rs:4682 to swarm_orchestration/model_lane.rs:6194-98 starts Consume before :6222-29. storage/surreal/model_lane.rs:5386-90 acquires run and requested lane. model_lane_schema.surql:245-57,260,311 requires a canonical lane. A missing lane cannot qualify. :2226-36 acquisition treats no rows as busy at :6255-67 and waits until spent. No evidence that timeout is caused solely by competing work.",
     "decision": "Use exact scoped read for a denial only before acquiring a nonexistent lane. Preserve indistinguishable hidden and absent cases, current authority and error propagation. Keep original reads, authorization, revalidation, event links, run and lane coordination and every positive path inside the protected transaction. No widened lookup or grants, no retries, timeout, schema, API or test changes. Stop on any conflict.",
     "proof": "CX-EXEC-003A no blind rerun. After source review and combined check, one exact confirmation on published candidate, original assertions, GP131 and quiet disk. No separate probe released. No status change."
+  },
+  "host_lead_20261221_r27_review": {
+    "ref": [
+      "#/host_lead_20261221_r27_downstream",
+      "#/host_lead_20261221_r26_pre_pin"
+    ],
+    "owner": "MT-172",
+    "base": "b7385ca67c9cde45f2a7f6345290ebd7982003ff",
+    "head": "820a46cfcbeec050f8f3110804f765fe986ab1e3",
+    "tree": "ccb5e51b553cdb36cdf1c2668ac8f13aa6dee3ba",
+    "postimage": "2d39f5427da3c59b06ebc7dac8a052dd0f12c32b",
+    "worktree": {
+      "path": "MT-172/r27/h/src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+      "bytes": 914547,
+      "sha256": "14c081d12b93120428541da23b412c12acc004aea746a42e49481fe0b9a44679"
+    },
+    "git_sha256": "89ff5f2293d2e9d826a70f679499ed46943fd2cbed0bf1d32ab2bb1cc26a309c",
+    "report": "MT-172/r27/report.json",
+    "report_sha256": "f6db8e1475f6f7351825a2d0c4622b7f65356840f272ce23d801a05d8db9a649",
+    "review": "Host lead and independent /root/receipt_review source GO. Current record user and Consume exact scope, same missing/hidden outcome, no stored identifiers in mismatch, no storage catch, positive path still performs run and lane coordination, reads and event validation in protected transaction. No overlap with R26. Four static logs verified. Rustfmt 359 preexisting differences. No runtime or compile credit.",
+    "integration": "After verified 662-record R26 measurement retain SQL, apply only measured schema.rs FINAL, then exact downstream blob. Confirm all three postimages and unchanged compile inputs. Combined --lib --tests check before FF. No product push or corpus approval by this entry.",
+    "affected": "Two additional reads on positive path. Do not reuse Consume path proof without reassessment. Keep missing lane assertion :261 and positive reads :239,251 in same exact persists test. Scope denial :309, lock order, run-before-lane :1431 incl 2s deadline :1550, and diagnostics with handoff reads are affected. Preserve budgets and all original controls.",
+    "prior_batch13": {
+      "model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope": [
+        "model_lane_launch_surreal_tests",
+        "r1/l2-5",
+        "exit=0 secs=2854",
+        "2c225fc6410f9cd0ab2080cd6341397bf627aa9ef0c87007d13bd5b33403aa60"
+      ],
+      "cloud_lane_rejects_missing_expired_mismatched_revoked_and_unscoped_consent_before_provider_call": [
+        "cloud_model_lane_policy_surreal_tests",
+        "r1/l1-1",
+        "exit=0 secs=679",
+        "3f65e289543a16c1d64092906c467384df8f9844f0d5bdec2ec71df393e9e377"
+      ],
+      "cloud_projection_and_consent_receipts_persist_and_replay": [
+        "cloud_model_lane_policy_surreal_tests",
+        "r1/l2-1",
+        "exit=0 secs=679",
+        "b3a4ac116db74541bbe966c5ec56a11d0a09b305b1d3346b90d7215f7f0b3361"
+      ],
+      "swarm_orchestration::tests::proof_7_no_orphan_after_run": [
+        "lib",
+        "r6/l2-1",
+        "exit=0 secs=1",
+        "66bd01e5dcc9082dbfd8d717500b21ea409075430e1f4a44ff40840b76d96e9e"
+      ],
+      "model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority": [
+        "model_lane_launch_surreal_tests",
+        "r1/l3-5",
+        "exit=0 secs=237",
+        "40974c7f0ca4f56a8968125dc8fca88131443593de819c43c8f68ad46e3b3d35"
+      ],
+      "mt018_duplicate_conflict_and_binding_to_another_real_update_are_atomic_denials": [
+        "mixed_model_lane_integration_surreal_tests",
+        "r1/l3-3",
+        "exit=0 secs=709",
+        "3b9c0de73fc59f5682c93adabd6945b3b41c49d17780c40b7c7e81fd9a562dc3"
+      ]
+    },
+    "followup": "Batch 14 mkplanF.py and 15 t5.tsv: include launch (both), mixed mt018 and context persist targets in focused compile. Prior Batch 13 results retained historically, dependent on changed live schema and fixtures. Retain T1 proof7 observation 1/1 from batch 15, wildcard profile caveat. Reconcile R13 coordinator dependency for acceptance. Do not claim batch 12 mix-final stdout: promotion reported hash mismatch. No runtime release."
+  },
+  "host_lead_20261221_r26_measurement": {
+    "ref": [
+      "#/host_lead_20261221_r26_pre_pin",
+      "#/host_lead_20261221_r27_review"
+    ],
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "actor": "/root/pin",
+    "root": "MT-172/r26/val/logs",
+    "head": "9ae825f4f5d29c32d7b0720bbb6cf216a7edc7d4",
+    "build": {
+      "receipt": "a3155cbbc51a55b0eb6dee51b80e8d60efd1927fa5cb72b19e7738e201ca34af",
+      "exit": 0,
+      "artifacts": 820,
+      "fresh": 783,
+      "warnings": 497,
+      "profile": "plain opt0",
+      "binary": "2329dfaf9a1fb89c58144414438612ecce5b1d2e5e8324c714c94de330944b76",
+      "duration": 2167.529291300103,
+      "observer": "77896, 51 samples incl terminal, maximum interval 45.135 s. Retired."
+    },
+    "ssd": {
+      "receipt": "5829559d795c107a8c47176d22688c7e646d41824d96bbdbbc681d9826d09f66",
+      "unique": 182512948112,
+      "growth_team_b": 6846888658,
+      "free": 413454606336,
+      "tmp": 0,
+      "review": "Retain new warm target. No other owner growth, no deletion."
+    },
+    "measurement": {
+      "selector": "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+      "state": "UNQUALIFIED_PIN_MISMATCH",
+      "duration_seconds": 16.912579299882054,
+      "exit": 101,
+      "observed": "4b766bdbdd3ff690ad386432ca73791121daf934e089e5af22f1cbc214752883",
+      "prior": "675fbc1726f24e0c38a6d7155657014c93c78a486c937f859f5f1e60dc40abb5",
+      "body_sha256": "3150884707231f4eeaa60ba8a07f7caae08568d3a99dd024ecf438407f4b0688",
+      "raw_diff": "FINAL/database/functions/wp012_model_lane_lane_create_receipt/block",
+      "raw_records": 662,
+      "observations": [
+        {
+          "base_generated_sha256": "e56137d6c7e5cf07326d094df806821cf637930e92608bf2680cdf26809c1f8f",
+          "fields": 4049,
+          "indexes": 863,
+          "info_sha256": "70ac5d6303d20d74e05686bb81e7d0925eba0dd86c2d2c12e6664160447d430c",
+          "production_catalog_sha256": "31e7b4c8f17663dd174a545e8ebaf6c9aecd9e803c3ae622b8e8d4036e502ea7",
+          "production_source_sha256": "36d0610987474679dfbc8229dea54a93af87647ce2009fd7bd1d0883df8b90e1",
+          "qualification": "unqualified_engine_observation",
+          "schema": "handshake.schema_info_measurement@1",
+          "schema_revision": 172,
+          "schema_version": "wp-kernel-012-surreal-v1",
+          "stage": "BASE",
+          "tables": 316
+        },
+        {
+          "base_generated_sha256": "e56137d6c7e5cf07326d094df806821cf637930e92608bf2680cdf26809c1f8f",
+          "fields": 4632,
+          "indexes": 940,
+          "info_sha256": "4b766bdbdd3ff690ad386432ca73791121daf934e089e5af22f1cbc214752883",
+          "production_catalog_sha256": "31e7b4c8f17663dd174a545e8ebaf6c9aecd9e803c3ae622b8e8d4036e502ea7",
+          "production_source_sha256": "36d0610987474679dfbc8229dea54a93af87647ce2009fd7bd1d0883df8b90e1",
+          "qualification": "unqualified_engine_observation",
+          "schema": "handshake.schema_info_measurement@1",
+          "schema_revision": 172,
+          "schema_version": "wp-kernel-012-surreal-v1",
+          "stage": "FINAL",
+          "tables": 344
+        }
+      ],
+      "stdout_sha256": "b6155bb4a23019a72421f2fdd0d0cef3e589d72a3b69811af0871d29e7680bc5",
+      "stderr_sha256": "e1aec101e37fe5220f6d193dda3b0387ce03309ad340a14f097fadcca1ce4a95"
+    },
+    "receipt": "aad3880e3ad81b65e1e4c98d66f9264f59f93bdaa8a5c04ae44368efc513fb01",
+    "independent": "Lead recomputed both source digests from 15 ordered input hashes. Only model_lane changed. 662 catalog entries compared against R17. Exactly one block changed, matches the witness loop substitution including identical predicate. BASE, Atelier and catalog identities unchanged, shared Atelier negative control rejected, no statement errors in either phase. Single expected failure at schema.rs:12914. All children retired.",
+    "decision": "Team C only, after release of R26, change the FINAL digest at src/backend/handshake_core/src/storage/surreal/schema.rs:82 to the observed value. No other pins or counts. Exact R27 import as third commit after that. No PASS. Recheck on published source via MT153 and rev171."
   }
 }
