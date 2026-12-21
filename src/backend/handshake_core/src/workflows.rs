@@ -30235,6 +30235,151 @@ mod tests {
         Ok(())
     }
 
+    fn incomplete_native_model_run(profile: &str, reason: &str) -> crate::storage::NewAiJob {
+        crate::storage::NewAiJob {
+            trace_id: Uuid::now_v7(),
+            job_kind: JobKind::ModelRun,
+            protocol_id: "protocol-default".to_string(),
+            profile_id: "default".to_string(),
+            capability_profile_id: profile.to_string(),
+            access_mode: AccessMode::AnalysisOnly,
+            safety_mode: SafetyMode::Normal,
+            entity_refs: Vec::new(),
+            planned_operations: Vec::new(),
+            status_reason: reason.to_string(),
+            metrics: JobMetrics::zero(),
+            job_inputs: Some(json!({"launch_surface": "handshake_native"})),
+        }
+    }
+
+    async fn stored_model_run_status(
+        state: &AppState,
+        job_id: Uuid,
+        run_id: Uuid,
+    ) -> Result<Option<String>, Box<dyn std::error::Error>> {
+        let mut result = state
+            .surreal
+            .test_admin_query_bound(
+                "SELECT VALUE status FROM type::record('workflow_runs', $run_id) \
+                 WHERE job_id = type::record('ai_jobs', $job_id);"
+                    .to_owned(),
+                json!({"job_id": job_id.to_string(), "run_id": run_id.to_string()}),
+            )
+            .await?
+            .check()?;
+        let mut rows = result.take::<Vec<String>>(0)?;
+        assert!(rows.len() <= 1);
+        Ok(rows.pop())
+    }
+
+    async fn create_legacy_orphan_model_run(
+        state: &AppState,
+    ) -> Result<Uuid, Box<dyn std::error::Error>> {
+        let job = state
+            .storage
+            .create_ai_job(incomplete_native_model_run("Analyst", "legacy_orphan"))
+            .await?;
+        let run_id = job.workflow_run_id.ok_or("missing precreated workflow")?;
+        // MT-107 AC3 models a queued job written before workflow precreation.
+        state
+            .surreal
+            .test_admin_query_bound(
+                "DELETE type::record('workflow_runs', $run_id) \
+                 WHERE job_id = type::record('ai_jobs', $job_id); \
+                 UPDATE type::record('ai_jobs', $job_id) SET workflow_run_id = NONE;"
+                    .to_owned(),
+                json!({"job_id": job.job_id.to_string(), "run_id": run_id.to_string()}),
+            )
+            .await?
+            .check()?;
+        let orphan = state.storage.get_ai_job(&job.job_id.to_string()).await?;
+        assert_eq!(orphan.workflow_run_id, None);
+        assert_eq!(
+            stored_model_run_status(state, job.job_id, run_id).await?,
+            None
+        );
+        Ok(job.job_id)
+    }
+
+    #[tokio::test]
+    async fn model_run_dispatch_repairs_legacy_null_workflow_run_before_parse_failure(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (state, _store) = setup_state().await?;
+        let job_id = create_legacy_orphan_model_run(&state).await?;
+        let queued_job = list_queued_model_run_jobs(&state)
+            .await?
+            .into_iter()
+            .find(|queued| queued.job_id == job_id)
+            .ok_or("legacy orphan model_run job must be queued before dispatch")?;
+        assert_eq!(queued_job.workflow_run_id, None);
+        let config = state.session_registry.scheduler_config().await;
+        let step = dispatch_queued_model_run_job(&state, queued_job, &config).await?;
+        assert_eq!(step, ModelRunDispatchStep::Continue);
+
+        let repaired = state.storage.get_ai_job(&job_id.to_string()).await?;
+        assert!(matches!(repaired.state, JobState::Failed));
+        assert!(repaired.status_reason.contains("launch_mode"));
+        let run_id = repaired
+            .workflow_run_id
+            .ok_or("dispatcher must repair legacy model_run workflow_run_id before failing")?;
+        assert_eq!(
+            stored_model_run_status(&state, job_id, run_id)
+                .await?
+                .as_deref(),
+            Some(JobState::Failed.as_str())
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn model_run_startup_repair_backfills_legacy_null_workflow_run(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (state, _store) = setup_state().await?;
+        let job_id = create_legacy_orphan_model_run(&state).await?;
+        let repaired_count = repair_model_run_workflow_bindings(&state).await?;
+        assert_eq!(repaired_count, 1);
+
+        let repaired = state.storage.get_ai_job(&job_id.to_string()).await?;
+        assert!(matches!(repaired.state, JobState::Queued));
+        let run_id = repaired
+            .workflow_run_id
+            .ok_or("startup repair must backfill legacy model_run workflow_run_id")?;
+        assert_eq!(
+            stored_model_run_status(&state, job_id, run_id)
+                .await?
+                .as_deref(),
+            Some(JobState::Queued.as_str())
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn model_run_capability_denial_marks_precreated_workflow_failed(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (state, _store) = setup_state().await?;
+        let job = state
+            .storage
+            .create_ai_job(incomplete_native_model_run("missing_profile", "queued"))
+            .await?;
+        let job_id = job.job_id;
+        let run_id = job
+            .workflow_run_id
+            .ok_or("model_run job must be precreated with workflow_run_id")?;
+
+        let result = start_workflow_for_job(&state, job, None).await;
+        assert!(matches!(result, Err(WorkflowError::Capability(_))));
+        assert_eq!(
+            stored_model_run_status(&state, job_id, run_id)
+                .await?
+                .as_deref(),
+            Some(JobState::Failed.as_str())
+        );
+        let updated_job = state.storage.get_ai_job(&job_id.to_string()).await?;
+        assert!(matches!(updated_job.state, JobState::Failed));
+        assert_eq!(updated_job.workflow_run_id, Some(run_id));
+        Ok(())
+    }
+
     struct EnvVarGuard {
         key: &'static str,
         previous: Option<String>,
