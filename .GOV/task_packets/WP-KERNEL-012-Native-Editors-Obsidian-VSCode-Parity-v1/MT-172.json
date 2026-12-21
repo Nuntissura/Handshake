@@ -34712,5 +34712,129 @@
     "cause": "Expiry :310 failed at recovery, variant unobserved. Lease/status authority is visible but schema.surql:10759 filters their linked receipts under recovery_execute. The head flag is absent from the isolated function arguments. This also affects checkpoint head, orphan source :677 and membership :9878.",
     "scope": "Only implement exact linked immutable lease and MT status reads required by the existing recovery contract. Preserve original operation, five-field authority, scoped Workspace grant, held run and lane, original Create identity, stream, sequence, schema, profile, linkage, semantic payload and hash. Full receipt only for exact validated recovery_execute bindings. Head metadata only for scoped checkpoint and recovery. No general source or consume, other purposes, raw discovery, permission promotion or write change. No historical edits, no pin changes pending review.",
     "proof": "Retain all prior assertions and retry counts. Exact affected denial controls through existing mechanisms, stage and error class only. No Cargo until review. No trial if unverified branch or unresolved authority."
+  },
+  "host_lead_20261221_r12_late": {
+    "ref": "#/host_lead_20261221_r12_diagnostics",
+    "head": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "actor": "/root/binding",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r12/val/logs",
+    "cases": {
+      "late": {
+        "selector": "recovery_rejects_missing_open_payload_and_late_repair_at_the_original_checkpoint",
+        "binary": "219d670e3d22dc34e30871e49278e042cc9e99a9a9c1515e6e13f5568831ac5a",
+        "log": "bd3fc959f5f0b1b83e18316a0081befecd35a019aad3b1d0ef258658e2d66a3d",
+        "sha256": "cad46fa66c9a9fc7cdf15b0c66816886b0cd13eac0c3710a1789f40412d805c2",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 145.152
+      }
+    },
+    "result": "PASS this selector only. Checkpoint predecessor repaired since r07 batch13. Independent of first-owner opt-in and lease rows. Original vault restored 50/50."
+  },
+  "host_lead_20261221_diagnostics_slots": {
+    "ref": [
+      "#/host_lead_20261221_r12_diagnostics",
+      "#/operator_waivers_20261221_diagnostics"
+    ],
+    "recorded_at_utc": "2026-12-21T06:18:50.258747+00:00",
+    "owner": "Team C /root/runtime as a separate private r17/h commit after the receipt repair",
+    "path": "src/backend/handshake_core/src/storage/surreal/workspaces.rs",
+    "blob": "dddafe2b1e683eea1e85db04d3c828a954dbe04b",
+    "failure": "R12 foreign :182 /workspaces 403 instead of 201 before scope assertions. First affected selector only. Exact subtype unobserved.",
+    "cause": "DIAGNOSTICS_LOOKUP at 881 has BEGIN slot 0 then eligibility, approvals, reservations at 1/2/3. Locked 3.2.0 dbs/executor.rs:1937-44 emits NONE and SDK method/query.rs:156-63 keeps the index. Current workspaces.rs:1008 decodes 0/1/2. Confirmed by /root/optin_trace and host.",
+    "scope": "Shift three result slots only. Short positional note permitted. No policy, fixture, SQL, grant, access, public error or catalog change. Preserve guarded setup. No separate build. First recheck foreign with scoped safe capture, hold dependent diagnostics until proven."
+  },
+  "host_lead_decision_20261221_posture": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_at_utc": "2026-12-21T06:22:34.958426+00:00",
+    "recorded_by": "host lead",
+    "owner": "Team C posture specialist /root/chat_lane, private MT-172/r17/h only after inspection release",
+    "base": "751199b0617ac9f0812044d3c86f9d97b0420110",
+    "paths": [
+      "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+      "src/backend/handshake_core/src/test_harness/crdt_workspace.rs",
+      "src/backend/handshake_core/tests/model_lane_diagnostics_surreal_tests.rs",
+      "src/backend/handshake_core/tests/model_lane_recovery_surreal_tests.rs"
+    ],
+    "ref": [
+      "#/host_lead_20261221_r12_diagnostics",
+      "#/host_lead_20261221_diagnostics_slots",
+      "#/host_lead_decision_20261221_diagnostic_probe",
+      "#/operator_diagnostics_opt_in_20261221"
+    ],
+    "authority": [
+      "WP-1 MT-007.json:328-336 separates full posture and navigation APIs. WP012-P2-AUTH-R2-001 covers eight projection-only GETs. WP012-P2-NAVIGATION-TYPED-PROVENANCE-REDACTION-001 preserves redactions. Neither authorizes full private records.",
+      "Supersede only Dec16 host fixture mapping of full diagnostic posture to navigation and extend the row 6 first-owner fixture to row 10 and the same affected restart selector. Preserve every original scenario and assertion including negative, nonmutation, receipt and same-scope reopen controls."
+    ],
+    "decision": [
+      "Do not return private records via navigation. Retain the genuine scalar navigation control, deny full record reads via that grant. For direct full posture use the existing authenticated Workspace Read diagnostics.read under RoutingDiagnosticsRead and current reauthorization. No nested transaction, no changes to other authorized consumers, serialized fields, policy, permissions, SQL or @2.",
+      "Reuse the real first-owner setup and distinct session-bound per-workspace opt-in already under test. Factor only the shared test-only callback/helper into existing crdt_workspace.rs if needed. No fixture duplication or secret/cleanup weakening. Keep the original account-session/native environment lock and real production routes. No other callers retargeted.",
+      "Preserve named row10 error classes and reason/state fields. Require meaningful matching immutable receipts before/after invalid input. Restart fs.read excludes the required receipt kinds. Preserve fs.read controls and exercise actual authorized scoped receipts for checkpoint and event with matching identity and sequence. No fake evidence."
+    ],
+    "gates": "No runs until source review, published candidate and first-owner foreign passes. Only one row10 confirmation after demonstrated correction. No new attempts or gate changes."
+  },
+  "host_lead_20261221_r17_recovery": {
+    "ref": [
+      "#/host_lead_decision_20261221_recovery_receipt",
+      "#/host_lead_20261221_diagnostics_slots"
+    ],
+    "base": "ea2b493e5417a04b2ac4a945abd365bbe114e746",
+    "commits": [
+      "e4055e15e87a5705e1281f7fc9841d31dd62f803",
+      "751199b0617ac9f0812044d3c86f9d97b0420110"
+    ],
+    "tree": "fc54389d05712593d2709a77816caf2b085d8fba",
+    "blobs": {
+      "src/backend/handshake_core/src/storage/surreal/model_lane.rs": "952611cf6f43d50e1fd3d0e1a942d1c640745a6b",
+      "src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql": "4937b125c2f3b7ec080267325d85a8bc51f49bda",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql": "4074ec84a71d53b6160d51c2a31bfc9c449df7d2",
+      "src/backend/handshake_core/src/storage/surreal/workspaces.rs": "776bce6514b9daa827ec2a9f01d961003c4d1377",
+      "src/backend/handshake_core/tests/model_lane_recovery_surreal_tests.rs": "6cef98413f44afd6fc8af43c4feff11b07cc0fcc"
+    },
+    "review": "Host lead verified 5 blobs/modes and original controls. Independent /root/receipt_review GO for focused compile subject to required refreshed pins. No runtime verdict. Add bounded expiry categories and exact held-query failure labels to safe capture.",
+    "exclusions": "Diagnostic-tier head metadata is separate. Recovery, diagnostics and historical controls require independent affected runtime proof on the delivered candidate."
+  },
+  "host_lead_decision_20261221_diagnostic_head": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_at_utc": "2026-12-21T06:24:18.622172+00:00",
+    "recorded_by": "host lead",
+    "owner": "Team C /root/runtime sole schema writer. Start only with explicit release of private r17/h",
+    "base_ref": "#/host_lead_20261221_r17_recovery",
+    "authority": [
+      "MT-173.json#/round36_navigation_provider_preparation_20261012/recording_purpose_amendment_20261012",
+      "WP-1 MT-007.json:328-336",
+      "#/host_lead_decision_20261216_statement_context_fence"
+    ],
+    "paths": [
+      "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs"
+    ],
+    "failure": "Static missing positive control. checkpoint_producer_head_denies_read_foreign_stale_and_revoked_authority at 751199b0:1072-74 demands the exact diagnostic sequence under checkpoint Create before status. Source kind excludes this tier and recording kind requires diagnostic_record. Verified independently. No claim that this midpoint ran.",
+    "scope": "Only canonical diagnostic_tier metadata under lexical recovery_checkpoint_record Workspace Create fs.write head with live original authority and current grant, five fields, held run, profile, stream, exact canonical source and receipt, evidence integrity and original Create identity. Receipt columns are authoritative. Prepared diagnostic record_json contains unstamped empty/zero fields. Preserve exact semantic equality and payload hash. Never expose diagnostic payload or extend RecoveryExecute, generic read, full record or writes. Retain all lease/status checks, historical declarations and attempts. Update only generated static digest after exact reconciliation.",
+    "proof": "Use original producer-head controls, stale checkpoint and foreign/revoked assertions. No trial before independent source review, catalog proof, compile and push."
+  },
+  "host_lead_decision_20261221_navigation_representation": {
+    "schema_id": "hsk.host_lead_decision@1",
+    "recorded_at_utc": "2026-12-21T06:25:12.806643+00:00",
+    "recorded_by": "Root host lead",
+    "owner": "Team C navigation specialist private r18/h",
+    "base": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "paths": [
+      "src/backend/handshake_core/tests/model_lane_navigation_api_tests.rs",
+      "src/backend/handshake_core/src/user_manual/registry.rs",
+      "src/backend/handshake_core/src/user_manual/seed.rs",
+      "src/backend/handshake_core/tests/user_manual_api_tests.rs"
+    ],
+    "authority": [
+      "WP-1 MT-010.json:524,686-689 permits representation migration only by exact new Root decision",
+      "packet.json:2910-2914 WP012-P2-NAVIGATION-TYPED-PROVENANCE-REDACTION-001 and :12847,12920 open conflict",
+      "MT-172 PT021 and PT025. Keep @2, all original observations, 17 direct plus six API, four real FR URIs, native, UserManual and live Argus."
+    ],
+    "finding": "Restored additional tests decode full @1 at :38-56,406,425 and assert @1 at :407,679,687. Pinned 00cb5f5b5ad18094699d65638ff2e2016cbe9f29 emits @2 and request@1, no @1 output. Distinct from original 17+6. UserManual still describes @1 as active.",
+    "decision": "Migrate only the current response representation expectations from full hsk.model_lane_navigation@1 to the actual redacted hsk.model_lane_navigation@2. Keep request@1, preserve stored @1 records/bytes and historical manual compatibility reference explicitly identified as historical, assert current @2 as well. Exact source field equivalents and authorized optional values must be required. No fallback, removed assertions, defaults, widened payload, HTTP, asset or route changes. Keep denials, selectors, ambiguity, statuses, hashes, true recovery and all four genuine FR URI requirements. Any observation lacking equivalent proof stays active and blocking. No additional unchanged FR acquisition or row18 runs. Return exact mapping before publication."
   }
 }
