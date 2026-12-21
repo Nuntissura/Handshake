@@ -37311,5 +37311,28 @@
       "MT-153/r04": "8e22ae4d109529b55c37a85298026c5043a4a0f5d22a421d0b7b43102c8948c0"
     },
     "relative": "val/logs/archive-retired.jsonl"
+  },
+  "host_lead_20261221_r44_admission": {
+    "authority": "79c6fae1 host_lead_20261221_r44_profile",
+    "candidate": "44510a11981bb38c76e98de2730de4d0ce843f4e",
+    "wp_validator": "binding",
+    "owner": "MT-172/r44/val",
+    "covered": [
+      158,
+      159,
+      172
+    ],
+    "allocation": "257ce84b8772746596e9e5dffcad01a7164e9aeb2b1c2f346a115fcdaf89ad63",
+    "unique_bytes": 204619257764,
+    "free": 388961619968,
+    "reserved": [
+      13500000000,
+      1500000000
+    ],
+    "signal": 10500000000,
+    "observer": "83a0f1e0ce0315b90c604dcc95233fed98b225446653130c996874820a3d85a4",
+    "pid": 105076,
+    "filetime": "134423544384002077",
+    "decision": "Only six named targets with R44 exact config 30414103, --locked -j1 --no-run. Conditioned on fresh guards. No runtime, other build or new retries."
   }
 }
