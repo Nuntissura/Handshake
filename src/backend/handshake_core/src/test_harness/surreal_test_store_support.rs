@@ -108,6 +108,8 @@ pub struct IsolatedSurrealTestStore {
     identity: StoreIdentity,
     storage: Option<SurrealStorage>,
     config: SurrealStorageConfig,
+    vault: crate::storage::tests::TestVault,
+    vault_completed: bool,
     timeout: Duration,
     catalog: Option<SurrealTestMutator>,
     catalog_pending: bool,
@@ -136,6 +138,9 @@ impl IsolatedSurrealTestStore {
         self.reopen_pending = true;
         let storage = SurrealStorage::open(self.config.clone()).await.map_err(storage_error)?;
         self.storage = Some(storage);
+        self.vault
+            .verify(self.storage().config())
+            .map_err(storage_error)?;
         self.reopen_pending = false;
         bootstrap_schema(self.storage()).await.map_err(storage_error).map(|_| ())
     }
@@ -222,47 +227,50 @@ impl IsolatedSurrealTestStore {
                 return Err(storage_error(error));
             }
         };
-        let storage = match SurrealStorage::open(config.clone()).await {
-            Ok(storage) => storage,
-            Err(error) => {
-                let _ =
-                    remove_owned_scope(&root, &scope_path, &marker_path, &identity, owner_marker);
-                return Err(storage_error(error));
-            }
-        };
-        if bootstrap {
-            if let Err(bootstrap_error) = bootstrap_schema(&storage).await {
-                if let Err(shutdown_error) = storage.shutdown().await {
-                    // The close barrier failed, so retain the zero-share marker until
-                    // process exit rather than exposing a potentially live engine.
-                    std::mem::forget(owner_marker);
-                    drop(storage);
-                    return Err(io::Error::new(
-                        io::ErrorKind::Other,
-                        format!(
-                            "schema bootstrap failed ({bootstrap_error}); fail-safe shutdown also failed ({shutdown_error})"
-                        ),
-                    ));
-                }
-                drop(storage);
-                let _ =
-                    remove_owned_scope(&root, &scope_path, &marker_path, &identity, owner_marker);
-                return Err(storage_error(bootstrap_error));
-            }
-        }
-
-        Ok(Self {
+        validate_scope(&root, &scope_path, &identity).map_err(storage_error)?;
+        validate_marker_path(&root, &marker_path, &identity).map_err(storage_error)?;
+        validate_open_marker(&mut owner_marker, &identity).map_err(storage_error)?;
+        let vault =
+            crate::storage::tests::TestVault::before_open(&config).map_err(storage_error)?;
+        // Install the zero-share marker in the cancellation guard before the first await.
+        let mut scope = Self {
             root,
             scope_path,
             marker_path,
             identity,
-            storage: Some(storage), config, timeout,
-            catalog: None, catalog_pending: false, catalog_removed: false,
-            successful_cleanup: None, last_cleanup: None,
-            reopen_pending: false,
+            storage: None,
+            config,
+            vault,
+            vault_completed: false,
+            timeout,
+            catalog: None,
+            catalog_pending: false,
+            catalog_removed: false,
+            successful_cleanup: None,
+            last_cleanup: None,
+            reopen_pending: true,
             owner_marker: Some(owner_marker),
             startup_sweep,
-        })
+        };
+        let storage = SurrealStorage::open(scope.config.clone())
+            .await
+            .map_err(storage_error)?;
+        scope.config = storage.config().clone();
+        scope.storage = Some(storage);
+        scope.vault.verify(&scope.config).map_err(storage_error)?;
+        scope.reopen_pending = false;
+        if bootstrap {
+            if let Err(bootstrap_error) = bootstrap_schema(scope.storage()).await {
+                scope.close_storage_barrier().await.map_err(|error| {
+                    storage_error(format!(
+                        "schema bootstrap failed ({bootstrap_error}); fail-safe shutdown also failed ({error})"
+                    ))
+                })?;
+                scope.remove_closed_owned_path()?;
+                return Err(storage_error(bootstrap_error));
+            }
+        }
+        Ok(scope)
     }
 
     pub fn is_accepting_operations(&self) -> bool {
@@ -369,6 +377,7 @@ impl IsolatedSurrealTestStore {
         self.close_catalog_barrier().await?;
         self.close_storage_barrier().await?;
         if !self.catalog_removed {
+            self.validate_closed_scope()?;
             self.open_catalog().await?;
             diagnostics.database_absent = bounded_scope(self.timeout,
                 self.catalog.as_ref().expect("owned root catalog installed").remove_owned_test_catalog()).await?;
@@ -389,17 +398,55 @@ impl IsolatedSurrealTestStore {
         self.remove_closed_owned_path()
     }
 
+    fn validate_closed_scope(&mut self) -> io::Result<()> {
+        if self.storage.is_some()
+            || self.catalog.is_some()
+            || self.reopen_pending
+            || self.catalog_pending
+            || self.config.path() != self.scope_path.join("embedded")
+            || prepare_root(&self.root)? != self.root
+        {
+            return Err(storage_error("owned scope or close barrier is unverified"));
+        }
+        validate_marker_path(&self.root, &self.marker_path, &self.identity)
+            .map_err(storage_error)?;
+        validate_open_marker(
+            self.owner_marker
+                .as_mut()
+                .ok_or_else(|| storage_error("owner marker is missing"))?,
+            &self.identity,
+        )
+        .map_err(storage_error)?;
+        validate_scope(&self.root, &self.scope_path, &self.identity).map_err(storage_error)?;
+        inspect_contained_tree(&self.scope_path).map_err(storage_error)?;
+        self.vault.verify(&self.config).map_err(storage_error)
+    }
+
     fn remove_closed_owned_path(&mut self) -> io::Result<()> {
         let original = self.root.join(self.identity.scope_name());
         let quarantine = self.root.join(format!("{}{}", self.identity.scope_name(), QUARANTINE_SUFFIX));
+        if !self.vault_completed {
+            self.validate_closed_scope()?;
+            if quarantine.try_exists()? {
+                return Err(storage_error("owned quarantine already exists"));
+            }
+            self.vault.finish(&self.config).map_err(|error| {
+                storage_error(format!("owned OS-vault cleanup is unverified: {error}"))
+            })?;
+            self.vault_completed = true;
+        }
         validate_marker_path(&self.root, &self.marker_path, &self.identity)
-            .map_err(|reason| io::Error::new(io::ErrorKind::PermissionDenied, reason))?;
-        validate_open_marker(self.owner_marker.as_mut().ok_or_else(|| io::Error::new(io::ErrorKind::Other, "owner marker is missing"))?, &self.identity)
-            .map_err(|reason| io::Error::new(io::ErrorKind::PermissionDenied, reason))?;
-        if original.exists() {
-            validate_scope(&self.root, &original, &self.identity)
-                .map_err(|reason| io::Error::new(io::ErrorKind::PermissionDenied, reason))?;
-            inspect_contained_tree(&original).map_err(|reason| io::Error::new(io::ErrorKind::PermissionDenied, reason))?;
+            .map_err(storage_error)?;
+        validate_open_marker(
+            self.owner_marker
+                .as_mut()
+                .ok_or_else(|| storage_error("owner marker is missing"))?,
+            &self.identity,
+        )
+        .map_err(storage_error)?;
+        if original.try_exists()? {
+            validate_scope(&self.root, &original, &self.identity).map_err(storage_error)?;
+            inspect_contained_tree(&original).map_err(storage_error)?;
             if quarantine.exists() { return Err(io::Error::new(io::ErrorKind::AlreadyExists, "owned quarantine already exists")); }
             fs::rename(&original, &quarantine)?;
         }
@@ -539,6 +586,23 @@ pub async fn cleanup_embedded_surreal_scopes(scopes: &mut [IsolatedSurrealTestSt
         attempts.push(EmbeddedSurrealCleanupAttempt { namespace, database, succeeded, diagnostics });
     }
     attempts
+}
+
+#[cfg(all(test, windows, feature = "os-keychain"))]
+#[tokio::test]
+async fn closed_scope_requires_held_owner_marker_before_removal() -> io::Result<()> {
+    let mut scope = IsolatedSurrealTestStore::create().await?;
+    scope.close_storage_barrier().await?;
+    let marker = scope.owner_marker.take().expect("fixture holds its marker");
+    let rejected = scope.remove_closed_owned_path();
+    let retained = scope.scope_path.is_dir() && !scope.vault_completed;
+    scope.owner_marker = Some(marker);
+    scope.cleanup().await?;
+    scope.cleanup().await?;
+    assert!(rejected.is_err());
+    assert!(retained);
+    assert!(scope.vault_completed);
+    Ok(())
 }
 
 impl Drop for IsolatedSurrealTestStore {

@@ -35,6 +35,111 @@ use std::time::Instant;
 use surrealdb::types::SurrealValue;
 use uuid::Uuid;
 
+#[cfg(all(
+    windows,
+    feature = "os-keychain",
+    any(test, feature = "test-utils", feature = "surreal-test-support")
+))]
+mod owned_vault {
+    include!("owned_vault_test_support.rs");
+
+    #[cfg(test)]
+    mod owned_vault_tests {
+        use super::*;
+
+        /// However the data directory is spelled, the installation is the one of its canonical path.
+        #[cfg(windows)]
+        #[test]
+        fn spelling_of_the_data_directory_does_not_change_the_installation() {
+            let name = format!("Owned-Vault-{}", uuid::Uuid::now_v7());
+            let data_dir = std::env::temp_dir().join(&name);
+            std::fs::create_dir(&data_dir).unwrap();
+            let canonical = std::fs::canonicalize(&data_dir).unwrap();
+            let canonical = canonical.to_str().unwrap().trim_start_matches(r"\\?\");
+            let other_spelling = canonical.to_lowercase().replace('\\', "/");
+            let installation = OwnedVaultInstallation::of_data_dir(Path::new(&other_spelling));
+            std::fs::remove_dir(&data_dir).unwrap();
+            assert_ne!(canonical, other_spelling);
+            let store = Path::new(canonical).join("handshake-surreal");
+            assert_eq!(
+                installation.unwrap(),
+                OwnedVaultInstallation::new(&store, "handshake", "primary").unwrap()
+            );
+        }
+
+        /// A product lock file with another hash is an error, never "nothing to clean".
+        #[test]
+        fn a_foreign_recipient_lock_is_an_identity_error() {
+            let dir = std::env::temp_dir().join(format!("owned-vault-{}", uuid::Uuid::now_v7()));
+            std::fs::create_dir(&dir).unwrap();
+            let own = OwnedVaultInstallation::new(Path::new("own/store"), "ns", "db").unwrap();
+            let lock = |hash: &str| dir.join(format!("member-enrollment-recipient-{hash}.lock"));
+            let without_lock = own.verify_recipient_locks(&dir);
+            std::fs::write(lock(&own.hash), "").unwrap();
+            let own_lock = own.verify_recipient_locks(&dir);
+            std::fs::write(lock(&"0".repeat(64)), "").unwrap();
+            let foreign_lock = own.verify_recipient_locks(&dir);
+            std::fs::remove_dir_all(&dir).unwrap();
+            assert_eq!(without_lock, Ok(()));
+            assert_eq!(own_lock, Ok(()));
+            assert!(foreign_lock.is_err());
+        }
+
+        /// Only exact names of this installation are owned: not another hash, not a longer service name,
+        /// not an unknown lane.
+        #[test]
+        fn only_exact_names_of_the_own_installation_are_owned() {
+            let own = OwnedVaultInstallation::new(Path::new("own/store"), "ns", "db").unwrap();
+            let other = OwnedVaultInstallation::new(Path::new("other/store"), "ns", "db").unwrap();
+            let id = "0190b0a0-0000-7000-8000-000000000001";
+            let names = |hash: &str| {
+                [
+                    format!("{id}.handshake-local-accounts-{hash}"),
+                    format!("{RECIPIENT_LANE}.handshake-member-enrollment-recipient-{hash}"),
+                    format!(
+                        "{INVITATION_LANE_PREFIX}{id}.handshake-member-enrollment-invitations-{hash}"
+                    ),
+                ]
+            };
+            for name in names(&own.hash) {
+                assert_eq!(own.classify(&name), Ownership::Owned, "{name}");
+                assert_eq!(other.classify(&name), Ownership::Foreign, "{name}");
+                assert_eq!(
+                    own.classify(&format!("{name}-other")),
+                    Ownership::Foreign,
+                    "{name}"
+                );
+            }
+            for lane in ["", "not-a-session", "server/other"] {
+                for service in [
+                    "handshake-local-accounts",
+                    "handshake-member-enrollment-recipient",
+                    "handshake-member-enrollment-invitations",
+                ] {
+                    let name = format!("{lane}.{service}-{}", own.hash);
+                    assert_eq!(own.classify(&name), Ownership::Unexpected, "{name}");
+                }
+            }
+        }
+
+        #[test]
+        fn ambiguous_vault_names_and_preexisting_targets_fail_closed() {
+            let own = OwnedVaultInstallation::new(Path::new("store"), "ns", "db").unwrap();
+            let id = uuid::Uuid::now_v7();
+            for lane in [
+                id.simple().to_string(),
+                id.braced().to_string(),
+                id.urn().to_string(),
+                "0190B0A0-0000-7000-8000-000000000001".into(),
+            ] {
+                let name = format!("{lane}.handshake-local-accounts-{}", own.hash);
+                assert_eq!(own.classify(&name), Ownership::Unexpected);
+            }
+            assert!(FreshVault::require_empty(&BTreeSet::from(["existing".into()])).is_err());
+        }
+    }
+}
+
 #[cfg(test)]
 const NIL_EDIT_EVENT_ID: &str = "00000000-0000-0000-0000-000000000000";
 const LOOM_TRAVERSAL_PERF_TOTAL_BLOCKS: usize = 10_000;
@@ -124,6 +229,8 @@ pub struct EmbeddedTestBackend {
 
 struct TestStoreCleanupGuard {
     storage: StdMutex<Option<SurrealStorage>>,
+    vault: Arc<TestVault>,
+    completed: std::sync::atomic::AtomicBool,
     data_dir: PathBuf,
 }
 
@@ -137,9 +244,14 @@ impl TestStoreCleanupGuard {
 
     async fn cleanup(&self) -> StorageResult<()> {
         let Some(storage) = self.take_storage() else {
-            return Ok(());
+            return require_completed_cleanup(
+                self.completed.load(std::sync::atomic::Ordering::Acquire),
+            );
         };
-        shutdown_and_remove_test_store(storage, self.data_dir.clone()).await
+        close_owned_store(storage, self.data_dir.clone(), Some(&self.vault)).await?;
+        self.completed
+            .store(true, std::sync::atomic::Ordering::Release);
+        Ok(())
     }
 }
 
@@ -168,7 +280,8 @@ impl Drop for TestStoreCleanupGuard {
             return;
         };
         let data_dir = self.data_dir.clone();
-        let result = blocking_shutdown_and_remove_test_store(storage, data_dir.clone());
+        let result =
+            blocking_shutdown_and_remove_test_store(storage, data_dir.clone(), self.vault.clone());
         if let Err(error) = result {
             eprintln!(
                 "HANDSHAKE_TEST_STORE_CLEANUP_FAILURE {error} (store preserved at {}; unwinding={})",
@@ -185,9 +298,10 @@ impl Drop for TestStoreCleanupGuard {
 /// thread with its own `current_thread` runtime and joins it, so it may be
 /// called from `Drop` and from inside any test runtime. Never panics: a
 /// helper-thread panic is converted into an error.
-pub(crate) fn blocking_shutdown_and_remove_test_store(
+fn blocking_shutdown_and_remove_test_store(
     storage: SurrealStorage,
     data_dir: PathBuf,
+    vault: Arc<TestVault>,
 ) -> StorageResult<()> {
     let cleanup = std::thread::Builder::new()
         .name("handshake-test-store-cleanup".to_owned())
@@ -200,7 +314,46 @@ pub(crate) fn blocking_shutdown_and_remove_test_store(
                         "could not build embedded-test cleanup runtime: {error}"
                     ))
                 })?;
-            runtime.block_on(shutdown_and_remove_test_store(storage, data_dir))
+            // The producer fixture may have already closed this same engine and removed
+            // the store through a clone. Its retained owner can only verify that outcome.
+            #[cfg(all(
+                windows,
+                feature = "os-keychain",
+                any(test, feature = "test-utils", feature = "surreal-test-support")
+            ))]
+            match std::fs::symlink_metadata(&data_dir) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    let config = storage.config();
+                    let root = test_store_root()?;
+                    if !runtime.block_on(storage.is_closed())
+                        || config != &vault.config
+                        || data_dir.parent() != Some(root.as_path())
+                        || config.path() != data_dir.join("handshake-surreal")
+                    {
+                        return Err(StorageError::Database(
+                            "removed fixture lacks verified closure or original identity".into(),
+                        ));
+                    }
+                    runtime.block_on(storage.shutdown_with_report())?;
+                    if !installation(config)
+                        .and_then(|identity| identity.targets())
+                        .map_err(StorageError::Database)?
+                        .is_empty()
+                        || !matches!(
+                            std::fs::symlink_metadata(&data_dir),
+                            Err(error) if error.kind() == std::io::ErrorKind::NotFound
+                        )
+                    {
+                        return Err(StorageError::Database(
+                            "removed fixture directory or vault absence unverified".into(),
+                        ));
+                    }
+                    return Ok(());
+                }
+                Err(error) => return Err(StorageError::Database(error.to_string())),
+                Ok(_) => {}
+            }
+            runtime.block_on(close_owned_store(storage, data_dir, Some(&vault)))
         });
     match cleanup {
         Ok(thread) => match thread.join() {
@@ -273,8 +426,16 @@ pub(crate) async fn open_test_storage_on_engine_runtime(
 
 impl EmbeddedTestBackend {
     pub(crate) async fn reopen_storage(&self) -> StorageResult<SurrealStorage> {
-        self.storage.shutdown().await?;
-        let reopened = open_test_storage_on_engine_runtime(self.storage.config().clone()).await?;
+        // While reopening, neither a racing close nor cancellation may consume a stale handle.
+        let current = self.cleanup.take_storage().ok_or_else(|| {
+            StorageError::Database("embedded store reopening lacks custody".into())
+        })?;
+        current.shutdown().await?;
+        let reopened = open_test_storage_on_engine_runtime(current.config().clone()).await?;
+        self.cleanup
+            .vault
+            .verify(reopened.config())
+            .map_err(StorageError::Database)?;
         let mut owner = match self.cleanup.storage.lock() {
             Ok(owner) => owner,
             Err(poisoned) => poisoned.into_inner(),
@@ -370,45 +531,145 @@ pub(crate) fn record_test_vault_lane(store_path: PathBuf, namespace: String, lan
     }
 }
 
-/// Deletes every recorded OS-vault lane of the store at `store_path` (best effort: a lane
-/// already removed by logout is fine; a failure is reported, never a verdict).
+/// Recorded lanes on non-Windows platforms are the only available exact ownership proof.
 #[cfg(all(test, feature = "os-keychain"))]
-fn delete_test_vault_lanes(store_path: &std::path::Path) {
-    use crate::model_runtime::cloud::secrets_vault::{
-        OsKeychainSecretsVault, SecretsVault, SecretsVaultError,
-    };
-    let owned = match TEST_VAULT_LANES.lock() {
-        Ok(mut lanes) => {
-            let (owned, rest): (Vec<_>, Vec<_>) =
-                lanes.drain(..).partition(|(path, _, _)| path == store_path);
-            *lanes = rest;
-            owned
-        }
-        Err(_) => return,
-    };
-    for (_, namespace, lane) in owned {
-        match OsKeychainSecretsVault::new(namespace).delete(&lane) {
+fn settle_recorded_lanes(store_path: &std::path::Path) -> Result<(), String> {
+    let mut lanes = TEST_VAULT_LANES
+        .lock()
+        .map_err(|_| "test vault log poisoned")?;
+    #[cfg(not(windows))]
+    for (_, namespace, lane) in lanes.iter().filter(|(path, _, _)| path == store_path) {
+        use crate::model_runtime::cloud::secrets_vault::{
+            OsKeychainSecretsVault, SecretsVault, SecretsVaultError,
+        };
+        match OsKeychainSecretsVault::new(namespace.clone()).delete(lane) {
             Ok(()) | Err(SecretsVaultError::NoSecretForLane(_)) => {}
-            Err(error) => {
-                eprintln!("HANDSHAKE_TEST_VAULT_CLEANUP_FAILURE lane={lane} error={error}")
-            }
+            Err(_) => return Err("recorded test session cleanup failed".into()),
         }
     }
+    lanes.retain(|(path, _, _)| path != store_path);
+    Ok(())
+}
+
+pub(crate) struct TestVault {
+    config: SurrealStorageConfig,
+    #[cfg(all(
+        windows,
+        feature = "os-keychain",
+        any(test, feature = "test-utils", feature = "surreal-test-support")
+    ))]
+    vault: owned_vault::FreshVault,
+}
+
+#[cfg(all(
+    windows,
+    feature = "os-keychain",
+    any(test, feature = "test-utils", feature = "surreal-test-support")
+))]
+fn installation(
+    config: &SurrealStorageConfig,
+) -> Result<owned_vault::OwnedVaultInstallation, String> {
+    owned_vault::OwnedVaultInstallation::new(config.path(), config.namespace(), config.database())
+}
+
+impl TestVault {
+    pub(crate) fn before_open(config: &SurrealStorageConfig) -> Result<Self, String> {
+        Ok(Self {
+            config: config.clone(),
+            #[cfg(all(
+                windows,
+                feature = "os-keychain",
+                any(test, feature = "test-utils", feature = "surreal-test-support")
+            ))]
+            vault: owned_vault::FreshVault::before_open(config.path(), installation(config)?)?,
+        })
+    }
+
+    pub(crate) fn verify(&self, opened: &SurrealStorageConfig) -> Result<(), String> {
+        if self.config != *opened {
+            return Err("test store differs from the pre-start configuration".into());
+        }
+        #[cfg(all(
+            windows,
+            feature = "os-keychain",
+            any(test, feature = "test-utils", feature = "surreal-test-support")
+        ))]
+        self.vault.verify(opened.path(), &installation(opened)?)?;
+        Ok(())
+    }
+
+    pub(crate) fn finish(&self, config: &SurrealStorageConfig) -> Result<(), String> {
+        self.verify(config)?;
+        #[cfg(all(
+            windows,
+            feature = "os-keychain",
+            any(test, feature = "test-utils", feature = "surreal-test-support")
+        ))]
+        self.vault.finish_after_close()?;
+        #[cfg(all(test, feature = "os-keychain"))]
+        settle_recorded_lanes(config.path())?;
+        Ok(())
+    }
+}
+
+fn require_completed_cleanup(complete: bool) -> StorageResult<()> {
+    if !complete {
+        return Err(StorageError::Database(
+            "test store closure failed, was cancelled or is still pending".into(),
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) async fn shutdown_and_remove_test_store(
     storage: SurrealStorage,
     data_dir: PathBuf,
 ) -> StorageResult<()> {
-    #[cfg(all(test, feature = "os-keychain"))]
-    delete_test_vault_lanes(storage.config().path());
-    let shutdown = storage.shutdown().await;
-    drop(storage);
-    if let Err(error) = shutdown {
-        return Err(StorageError::Database(format!(
+    close_owned_store(storage, data_dir, None).await
+}
+
+async fn close_owned_store(
+    storage: SurrealStorage,
+    data_dir: PathBuf,
+    vault: Option<&TestVault>,
+) -> StorageResult<()> {
+    let config = storage.config().clone();
+    storage.shutdown().await.map_err(|error| {
+        StorageError::Database(format!(
             "shutdown failed for {}; store preserved because closure is unproven: {error}",
             data_dir.display()
-        )));
+        ))
+    })?;
+    drop(storage);
+    if let Some(vault) = vault {
+        let root = test_store_root()?;
+        if data_dir.parent() != Some(root.as_path())
+            || config.path() != data_dir.join("handshake-surreal")
+            || dunce::canonicalize(config.path()).as_deref().ok() != Some(config.path())
+        {
+            return Err(StorageError::Database(
+                "test store ownership changed".into(),
+            ));
+        }
+        vault.finish(&config).map_err(StorageError::Database)?;
+    } else {
+        // A caller with only a path and handle cannot prove a fresh Windows vault namespace.
+        #[cfg(all(
+            windows,
+            feature = "os-keychain",
+            any(test, feature = "test-utils", feature = "surreal-test-support")
+        ))]
+        if !installation(&config)
+            .and_then(|identity| identity.targets())
+            .map_err(StorageError::Database)?
+            .is_empty()
+        {
+            return Err(StorageError::Database(
+                "test vault entries require their original fixture owner".into(),
+            ));
+        }
+        #[cfg(all(test, feature = "os-keychain"))]
+        settle_recorded_lanes(config.path()).map_err(StorageError::Database)?;
     }
     let removal = std::fs::remove_dir_all(&data_dir);
     let mut failures = Vec::new();
@@ -477,7 +738,7 @@ async fn open_embedded_test_backend(
     configure: fn(SurrealStorageConfig) -> SurrealStorageConfig,
 ) -> StorageResult<EmbeddedTestBackend> {
     let data_dir = test_store_root()?.join(format!("store-{}", Uuid::now_v7().simple()));
-    std::fs::create_dir_all(&data_dir).map_err(|error| {
+    std::fs::create_dir(&data_dir).map_err(|error| {
         StorageError::Database(format!(
             "could not create embedded test store dir {}: {error}",
             data_dir.display()
@@ -487,9 +748,13 @@ async fn open_embedded_test_backend(
         .map_err(|error| cleanup_unopened_test_store(&data_dir, error))?;
     #[cfg(any(test, feature = "surreal-test-support"))]
     let config = config.with_test_sync_from_env();
-    let storage = open_test_storage_on_engine_runtime(configure(config))
-        .await
-        .map_err(|error| cleanup_unopened_test_store(&data_dir, error))?;
+    let config = configure(config);
+    let vault = Arc::new(TestVault::before_open(&config).map_err(StorageError::Database)?);
+    let storage = open_test_storage_on_engine_runtime(config).await?;
+    if let Err(error) = vault.verify(storage.config()) {
+        storage.shutdown().await?;
+        return Err(StorageError::Database(error));
+    }
     let database = SurrealDatabase::new(storage.clone());
     let migration = if run_product_migrations {
         database.run_migrations().await
@@ -508,7 +773,7 @@ async fn open_embedded_test_backend(
     };
     if let Err(error) = migration {
         drop(database);
-        let cleanup = shutdown_and_remove_test_store(storage, data_dir).await;
+        let cleanup = close_owned_store(storage, data_dir, Some(&vault)).await;
         return match cleanup {
             Ok(()) => Err(error),
             Err(cleanup_error) => Err(StorageError::Database(format!(
@@ -518,6 +783,8 @@ async fn open_embedded_test_backend(
     }
     let cleanup = Arc::new(TestStoreCleanupGuard {
         storage: StdMutex::new(Some(storage.clone())),
+        vault,
+        completed: std::sync::atomic::AtomicBool::new(false),
         data_dir: data_dir.clone(),
     });
     Ok(EmbeddedTestBackend {
@@ -3998,4 +4265,141 @@ async fn database_trait_purity_capability_snapshot_reports_surreal() -> StorageR
     assert_eq!(caps.loom_search_observability_tier(), 2);
     drop(db);
     backend.close_and_remove().await
+}
+
+#[cfg(all(test, windows, feature = "os-keychain", feature = "runtime-full"))]
+#[tokio::test]
+async fn failed_shutdown_preserves_vault_and_retry_cannot_report_success() -> StorageResult<()> {
+    let backend = embedded_test_backend().await?;
+    let vault = write_vault_entries_like_the_product(&backend.storage).await;
+    let before = vault.targets().expect("fixture vault before shutdown");
+    let attempted = backend.clone();
+    let failure = backend
+        .storage
+        .with_data_operation(move |_| {
+            Box::pin(async move { Ok(attempted.close_and_remove().await) })
+        })
+        .await?;
+    let retry = backend.clone().close_and_remove().await;
+    let retained = backend.data_dir.is_dir();
+    let after = vault
+        .targets()
+        .expect("vault after refused reentrant close");
+
+    // The failed caller relinquished custody. The test retains the original owner for final teardown.
+    close_owned_store(
+        backend.storage.clone(),
+        backend.data_dir.clone(),
+        Some(&backend.cleanup.vault),
+    )
+    .await?;
+    assert!(failure
+        .expect_err("reentrant shutdown must fail")
+        .to_string()
+        .contains("shutdown cannot be called from inside an embedded database operation"));
+    assert!(retry.is_err(), "empty custody is not proof of closure");
+    assert!(retained);
+    assert_eq!(before.len(), 3);
+    assert_eq!(before, after);
+    assert!(vault
+        .targets()
+        .expect("vault after verified shutdown")
+        .is_empty());
+    Ok(())
+}
+
+/// CX-GIT-003: closing a test store removes exactly its own OS-vault entries. Two stores write their
+/// recipient key, an invitation and a session key through the product's own vault names; closing one
+/// leaves the other's entries alone.
+#[cfg(all(test, windows, feature = "os-keychain", feature = "runtime-full"))]
+#[tokio::test]
+async fn closing_a_test_store_removes_exactly_its_own_vault_entries() -> StorageResult<()> {
+    let first = embedded_test_backend().await?;
+    let second = embedded_test_backend().await?;
+    let first_vault = write_vault_entries_like_the_product(&first.storage).await;
+    let second_vault = write_vault_entries_like_the_product(&second.storage).await;
+    assert_eq!(first_vault.targets().expect("read the vault").len(), 3);
+    let second_targets = second_vault.targets().expect("read the vault");
+    assert_eq!(second_targets.len(), 3);
+
+    first.close_and_remove().await?;
+    let left = first_vault.targets().expect("read the vault");
+    let untouched = second_vault.targets().expect("read the vault");
+    second.close_and_remove().await?;
+    let second_left = second_vault.targets().expect("read the vault");
+    assert!(left.is_empty(), "the closed store left entries: {left:?}");
+    assert_eq!(untouched, second_targets, "another store's entries changed");
+    assert!(
+        second_left.is_empty(),
+        "the closed store left entries: {second_left:?}"
+    );
+    Ok(())
+}
+
+/// The same teardown for the isolated scope fixture that the integration suites use.
+#[cfg(all(
+    test,
+    windows,
+    feature = "os-keychain",
+    feature = "runtime-full",
+    feature = "surreal-test-support"
+))]
+#[tokio::test]
+async fn cleaning_an_isolated_scope_removes_its_vault_entries() {
+    use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
+    let scope = IsolatedSurrealTestStore::create()
+        .await
+        .expect("create isolated scope");
+    let vault = write_vault_entries_like_the_product(scope.storage()).await;
+    assert_eq!(vault.targets().expect("read the vault").len(), 3);
+    scope
+        .shutdown_and_cleanup()
+        .await
+        .expect("clean up isolated scope");
+    let left = vault.targets().expect("read the vault");
+    assert!(left.is_empty(), "the cleaned scope left entries: {left:?}");
+}
+
+#[cfg(all(test, windows, feature = "os-keychain", feature = "runtime-full"))]
+async fn write_vault_entries_like_the_product(
+    storage: &SurrealStorage,
+) -> owned_vault::OwnedVaultInstallation {
+    use crate::model_runtime::cloud::secrets_vault::{
+        load_member_enrollment_recipient_credential, OsKeychainSecretsVault, SecretsVault,
+    };
+    let config = storage.config();
+    let installation = owned_vault::OwnedVaultInstallation::new(
+        config.path(),
+        config.namespace(),
+        config.database(),
+    )
+    .expect("owned vault installation");
+    assert!(installation.targets().expect("fresh vault").is_empty());
+    storage
+        .install_member_recipient_provisioning_schema()
+        .await
+        .expect("install recipient provisioning schema");
+    load_member_enrollment_recipient_credential(storage)
+        .await
+        .expect("provision the recipient key as backend startup does");
+    let invitations = storage
+        .member_invitation_vault_namespace()
+        .expect("invitation vault namespace");
+    // The session vault uses the same installation hash (`api::authority::store_session_secret`).
+    let sessions = invitations.replace(
+        "handshake-member-enrollment-invitations-",
+        "handshake-local-accounts-",
+    );
+    for (namespace, lane) in [
+        (
+            invitations,
+            format!("invitation/identity_enrollment/{}", Uuid::now_v7()),
+        ),
+        (sessions, Uuid::now_v7().to_string()),
+    ] {
+        OsKeychainSecretsVault::new(namespace)
+            .put(&lane, "owned-vault-cleanup-proof")
+            .expect("write a vault entry");
+    }
+    installation
 }
