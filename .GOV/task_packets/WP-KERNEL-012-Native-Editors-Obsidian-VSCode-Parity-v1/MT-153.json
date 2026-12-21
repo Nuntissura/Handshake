@@ -9435,5 +9435,12 @@
     },
     "build": "MT-172.json#/host_lead_20261221_r19_catalog/build",
     "result": "MT-153-BUILD-LIB and MT-153-PIN-CONFIRM passed. The exact predecessor test that failed at 1ad04e43 passed here. Historical failure retained. No verdict. Remaining targeted core and native cases require R07 custody, fresh GP131 and the corresponding published candidate."
+  },
+  "host_lead_20261221_r19_profile": {
+    "ref": [
+      "#/host_lead_20261221_r19_catalog",
+      "MT-172.json#/host_lead_20261221_r24_preflight"
+    ],
+    "status": "R19 7/7 observed only. R17 prepin and R19 profile under review. No acceptance or predecessor credit for affected checks pending eligible profile. Hold dependent dashboard publication. Preserve old proofs and attempts."
   }
 }

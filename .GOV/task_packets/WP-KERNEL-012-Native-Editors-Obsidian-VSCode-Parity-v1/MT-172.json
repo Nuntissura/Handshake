@@ -35764,5 +35764,29 @@
       "hypothesis": "Distinguish same-run acquisition conflict and TransactionSettlementPending masked by storage/surreal/model_lane.rs:6246-55 (acquire at :2226) from scoped checkpoint membership at :9944-66, schema.surql:10658-81 or subsequent exact envelope check. No cause established by log size or successful single-caller proof.",
       "intent": "Preserve all barrier, timing, settlement, authorization, lease, orphan, replay and restart assertions. Repair only confirmed variant. Never retry unobserved settlement. No race launch without separate operator decision."
     }
+  },
+  "host_lead_20261221_r24_preflight": {
+    "ref": "#/host_lead_20261221_r24_diagnosis",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "head": "6691995bb58f71cbee7e792c868572009e888a35",
+    "tree": "097c8d59da4c9c165e0801206ef55645d29f71e1",
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r24/val",
+    "scripts": {
+      "validate.py": "0a5b11eb9f74089a4e359e769ae59ce7f4358b36aa0ad1058cddecbd8dcb47c8",
+      "launch.sh": "34d85f6682e23f79b9c2da62b6a3ebdd093767949a3df3360ba7672f9f8f78e0",
+      "diskq.ps1": "1a236c5dea7031e7f0cf5a2ae0e9af9f32f09ae1e0010e22ea72e3eea8dd4cd8",
+      "candidate.sha": "2f198f2624efd6c3d4b665a7b3be1986e40dd60ad1d6dad45df6b4816a34da58"
+    },
+    "review": "Observed successful and failed outcomes preserved. October backend approval in packet.operator_decisions_20261001 excludes wildcard dependencies. Test extension lists eight database packages. MT-172 Dec 6 diagnostic profile is not standing approval. R08, R12 and R19 use profile.dev.package.\"*\".opt-level=2. Withhold affected acceptance credit pending operator decision or proof with applicable profile. No automatic broad reruns. R17 measurement used WPV-backend-profile.toml outside the named entrypoint. Retain measurement as diagnostic only. R23 default check and R08 native compilation unaffected. No changes to historical MT status, counters or assertions.",
+    "diagnostics": "Independent binding validator, original retained R19 executables only. Matching old receipts and logs, scopes and isolated local directories. Reviewed static labels, no raw error retention. Fresh GP131 before revoke. Race requires separate operator confirmation. One invocation each when released. Hold all three prior confirmations for eligible profile, candidate and prerequisites. D slot after R23 compiler retirement only, fresh queue and identity, no C writes.",
+    "ssd": {
+      "unique_bytes": 175666059454,
+      "free": 420578455552,
+      "cap": 220000000000,
+      "review": "Existing warm outputs, active evidence, retained sources and prior diagnostics only. No additional approved cleanup."
+    }
   }
 }
