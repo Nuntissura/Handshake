@@ -37209,5 +37209,13 @@
     "review": "/root/race_review",
     "authority": "515d1874",
     "decision": "Confirmation spent. No repeat. Authorize MT172/r43/h isolated private diagnostic on 2aaba81d in src/backend/handshake_core/src/storage/surreal/model_lane.rs only. test-utils only. Capture only static phase, transient ordinal, elapsed and outcome class from permit through settlement. No identifiers, payloads, scheduling, deadline, behavior, guard or test changes. Any new instrumented single-case admission requires verified new stage visibility on published build and separate resource release."
+  },
+  "host_lead_20261221_r43": {
+    "path": "MT-172/r43/report.json",
+    "actor": "/root/runtime",
+    "report_sha256": "e586fb00bcee5d88ca117bbebe280c3a02592329eaec26195fcb9bbc538b27d1",
+    "head": "0dae1c05c759bb8c5f2748bf12880304d13fd85c",
+    "tree": "3b4c271a36d763997586a8daf7ff682b0ce0b03f",
+    "decision": "Private only, not compiled. Opt-in timing around recovery permit, acquisition, transaction, release and settlement. No runtime proof or changed deadline. Hold diagnostic until bundled check, publication and independent runner approval."
   }
 }

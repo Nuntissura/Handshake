@@ -9645,5 +9645,27 @@
     "ref": "MT-158.json#/host_lead_20261221_router_schema",
     "head": "62d9e786fb0921791efdbc6e2aa40eb79900d036",
     "decision": "R03 measurement inputs superseded before launch. The Loom function and artifact rename add one changed declaration each vs 171, ledger already differed. Rebind the existing measurement plan to the resulting candidate. Keep every historical value and unaffected proof."
+  },
+  "host_lead_20261221_r04_build": {
+    "path": "MT-153/r04/val/logs",
+    "actor": "/root/pin",
+    "receipt_sha256": "9dd61ad23231a57faf97c637823172a8a5688e0691fbbc755b37134b1cc9fc21",
+    "head": "61ebaecd985726e77850fc9baba9f6fb6ef352a7",
+    "tree": "58afe990efee167b510857ed281fc2824e7e0237",
+    "covered_mts": [
+      "MT-153",
+      "MT-158",
+      "MT-159",
+      "MT-172"
+    ],
+    "proof": "Private pre-pin measurement only, no publication or verdict. GP131 required separately for runtime.",
+    "binary": "f30c964a7f82ea78910359cea6de94808cd04df24e218780122d3b68eb1d96b2",
+    "exit": 0,
+    "seconds": 972.55557950004,
+    "artifacts": 820,
+    "fresh": 794,
+    "post_sha256": "c346c4e6be661ae141ad2c2b494d15e07bdec90f00d83955b2b91ca125ee6e22",
+    "wp_unique_bytes": 210785834755,
+    "portal_reserve": 1500000000
   }
 }

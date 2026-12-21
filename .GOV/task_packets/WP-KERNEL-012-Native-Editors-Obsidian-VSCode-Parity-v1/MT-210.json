@@ -585,5 +585,26 @@
     "source": "69c7c6054fdb902b41c1815e6b74ab045856356a",
     "authority": "515d1874",
     "decision": "Allow /root/schema_asset one stock author join 7b3b5b97-969a-44c7-9639-f468e90e2ff0 in its own empty default Portal workspace. Same branch exception as host_lead_20261221_workspace for exactly one additional generated local codex/asset-<32hex> at this source, under same aggregate 1500000000 byte reservation. Verify exact sole overlap and r3 g3. Require explicit resource release. No other branch, existing ref change, deletion, implementation, compiler, publication or adoption."
+  },
+  "host_lead_20261221_source_interval": {
+    "authority": "515d1874",
+    "session": "7b3b5b97-969a-44c7-9639-f468e90e2ff0",
+    "actor": "/root/schema_asset",
+    "originator": "/root/surfaces",
+    "primary": "/root",
+    "receipt": "MT-210/st02/start-response.json",
+    "sha256": "7614523f3dee30660e6ed253cb9b0a8e914fc0c418d5fe73f6ce62a34a2c2aa2",
+    "local_branch": "codex/asset-d2653f30b22148a8848fde6d9a51721b",
+    "preimages": {
+      "asset-contract.yaml": "8b2564aecfcf53741d153c362122f0c0f8de1de91cc86d3fb69c8f1f9b89a4f7",
+      "Cargo.lock": "f10597eeadfa1025db9ab7a2042282f1316041c713fcdab646f1a584d90f105b",
+      "Cargo.toml": "5da5bf04d3ce630e669b7d7f3b0a09a4ff0b40c2e4813dff64c62640a82d0e11",
+      "README.md": "cf98d0f3d363aff9c75e2d879ba877aa20e0685c1fb9c2c197dccddb484f5f9a",
+      "src/lib.rs": "02c0a90142462e6db93f3088b54806378e9a30af1cccb87cb57b13e5cb061890",
+      "tests/declaration_inventory.rs": "f1cb4e3b02e3190f0fded658bd57cf8600a5a4cf15740b1df829ba68e0e7e968"
+    },
+    "base": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+    "binding": "CSCE-007. Joined r3 g5. Supersede execution.start and source_write_authorized hold only for this interval. No compiler, test, stage, commit, push or adoption. Recheck live board and hashes. End on first drift or proposal handback.",
+    "output": "Default isolated Portal workspace for the joined session, only execution.allowed_write_paths. Apply six exact recovered inputs per host_lead_20261221_recovery, then correct only active custody and private source references in asset-contract.yaml. Keep history and API intact. Independently rebind contract digest before further action."
   }
 }
