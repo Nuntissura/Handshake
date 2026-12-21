@@ -5432,6 +5432,41 @@ impl SurrealModelLaneStore {
             .await
     }
 
+    async fn acquire_recovery_run_permit(
+        &self,
+        scope: &ModelLaneScope,
+        run_id: &str,
+        deadline: std::time::Instant,
+    ) -> Result<std::sync::Arc<super::keyed_lock::KeyedLockGuard>, SurrealStorageError> {
+        validate_scope(scope)?;
+        let key = super::keyed_lock::LockKey::record(
+            "model_lane_context_coordination",
+            stable_record_id("run", run_id, scope),
+        );
+        let cancellation = self.storage.cancellation_token();
+        let permit = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return Err(SurrealStorageError::TransactionCancelled),
+            result = self.storage.inner.recovery_run_gate.acquire_with_deadline(key, Some(deadline)) =>
+                result.map_err(|_| SurrealStorageError::StatementBudgetExhausted { budget_ms: 0 })?,
+        };
+        if cancellation.is_cancelled() {
+            return Err(SurrealStorageError::TransactionCancelled);
+        }
+        if !self.storage.is_accepting_operations() {
+            return Err(SurrealStorageError::Closed);
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(SurrealStorageError::StatementBudgetExhausted { budget_ms: 0 });
+        }
+        if permit.is_noop() {
+            return Err(SurrealStorageError::InvalidModelLaneRecord {
+                reason: "recovery run coordination unavailable",
+            });
+        }
+        Ok(std::sync::Arc::new(permit))
+    }
+
     async fn supervise_context_operation<T, E, F, Fut>(
         &self, purpose: ContextCoordinationPurpose, scope: ModelLaneScope,
         domains: Vec<(&'static str, String, Option<String>)>, operation: F,
@@ -5447,6 +5482,20 @@ impl SurrealModelLaneStore {
         if budget.is_zero() { return Err(E::from(SurrealStorageError::StatementBudgetExhausted { budget_ms: 0 })); }
         let deadline = std::time::Instant::now() + budget;
         let supervisor_id = uuid::Uuid::now_v7();
+        // Queue local contenders before opening transactions. Durable run and lane fences
+        // still decide admission, and release runs under this same permit.
+        let recovery_permit = if purpose == ContextCoordinationPurpose::RecoveryExecute {
+            let Some(("run", id, _)) = domains.first() else {
+                return Err(E::from(SurrealStorageError::TransactionAuthorityRequired));
+            };
+            Some(
+                self.acquire_recovery_run_permit(&scope, id, deadline)
+                    .await
+                    .map_err(E::from)?,
+            )
+        } else {
+            None
+        };
         let cancellation = super::ContextOperationCancellation::new();
         struct CallerLifetime(std::sync::Arc<super::ContextOperationCancellation>);
         impl Drop for CallerLifetime { fn drop(&mut self) { self.0.cancel(); } }
@@ -5555,9 +5604,19 @@ impl SurrealModelLaneStore {
                 if let Some(observer) = busy_observer { return CONTEXT_COORDINATION_BUSY_OBSERVER.scope(observer, scoped_work).await; }
                 scoped_work.await
             };
+            let admitted_work = async move {
+                match recovery_permit {
+                    Some(permit) => {
+                        super::RECOVERY_RUN_PERMIT
+                            .scope(permit, observed_work)
+                            .await
+                    }
+                    None => observed_work.await,
+                }
+            };
             let outcome = storage.with_record_user_scope(authority,
                 super::SurrealStorage::with_operation_deadline(deadline,
-                    super::with_model_lane_operation(purpose, observed_work))).await;
+                    super::with_model_lane_operation(purpose, admitted_work))).await;
             if sender.send(outcome).is_err() {
                 tracing::info!(%supervisor_id, "ContextBundle caller detached; owned settlement and cleanup completed or retained for reconciliation");
             }
@@ -5567,7 +5626,15 @@ impl SurrealModelLaneStore {
         match outcome {
             Ok(Ok(result)) => result,
             Ok(Err(error)) => Err(E::from(SurrealStorageError::TransactionWorker(error.to_string()))),
-            Err(_) => Err(E::from(SurrealStorageError::TransactionSettlementPending { operation_id: supervisor_id })),
+            Err(_) => {
+                #[cfg(feature = "test-utils")]
+                if purpose == ContextCoordinationPurpose::RecoveryExecute {
+                    eprintln!("MT172 recovery pending supervisor timeout");
+                }
+                Err(E::from(SurrealStorageError::TransactionSettlementPending {
+                    operation_id: supervisor_id,
+                }))
+            }
         }
     }
 
@@ -5583,6 +5650,10 @@ impl SurrealModelLaneStore {
             ).await {
                 pending = true;
                 tracing::error!(%operation_id, %error, "owned ContextBundle release remains pending");
+                #[cfg(feature = "test-utils")]
+                if super::RECOVERY_RUN_PERMIT.try_with(|_| ()).is_ok() {
+                    report_recovery_pending("release", &error);
+                }
             }
         }
         if pending { self.storage.retain_context_reconciliation(operation_id, retained); }
@@ -6247,6 +6318,13 @@ impl SurrealModelLaneStore {
             let rows = match outcome {
                 Ok(rows) => rows,
                 Err(error) if self.storage.transaction_settlement_pending(operation_id) => {
+                    #[cfg(feature = "test-utils")]
+                    if purpose == ContextCoordinationPurpose::RecoveryExecute {
+                        report_recovery_pending(
+                            if domain_kind == "run" { "run" } else { "lane" },
+                            &error,
+                        );
+                    }
                     self.storage.retain_context_acquisition(operation_id, pending);
                     return Err(SurrealStorageError::TransactionSettlementPending { operation_id });
                 }
@@ -10873,6 +10951,27 @@ fn cloud_cleanup_json(receipt: &crate::swarm_orchestration::model_lane::DurableS
     }
     serde_json::to_value(Document { schema_id: "hsk.swarm_session_cleanup_receipt@1", receipt })
         .map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "scoped cloud cleanup could not encode its flat receipt" })
+}
+
+#[cfg(feature = "test-utils")]
+fn report_recovery_pending(stage: &'static str, error: &SurrealStorageError) {
+    use super::retry::{classify_surreal_storage_error, RetryClass};
+    let category = match error {
+        SurrealStorageError::TransactionCommit(_) => match classify_surreal_storage_error(error) {
+            RetryClass::RetryableTransient => "commit_conflict",
+            _ => "commit",
+        },
+        SurrealStorageError::Database(_) => match classify_surreal_storage_error(error) {
+            RetryClass::RetryableTransient => "database_conflict",
+            _ => "database",
+        },
+        SurrealStorageError::TransactionCancel(_) => "cancel",
+        SurrealStorageError::Closed => "closed",
+        SurrealStorageError::TransactionWorker(_) => "worker",
+        SurrealStorageError::TransactionSettlementPending { .. } => "pending",
+        _ => "other",
+    };
+    eprintln!("MT172 recovery pending {stage} {category}");
 }
 
 fn stable_record_id(kind: &str, aggregate_id: &str, scope: &ModelLaneScope) -> String {

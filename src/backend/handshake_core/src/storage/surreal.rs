@@ -1163,6 +1163,7 @@ tokio::task_local! {
     static MODEL_LANE_OPERATION_SUBJECT: ModelLaneOperationSubject;
     static MODEL_LANE_FENCES: Vec<model_lane::ContextFenceProof>;
     static MODEL_LANE_CURRENT_GUARDS: Arc<StdMutex<Vec<model_lane::ContextCoordinationGuard>>>;
+    static RECOVERY_RUN_PERMIT: Arc<keyed_lock::KeyedLockGuard>;
     /// MT-142: deadline for one logical (possibly retried) storage operation.
     /// Set by [`SurrealStorage::with_operation_deadline`]; every data operation
     /// underneath clamps its own bound to the remaining budget so a retry loop
@@ -2289,6 +2290,7 @@ enum TransactionSettlementMode {
 
 struct SurrealStorageInner {
     work_profile_authority_gate: keyed_lock::KeyedLockRegistry,
+    recovery_run_gate: keyed_lock::KeyedLockRegistry,
     watcher_admission_credentials: Option<Arc<WatcherAdmissionCredentials>>,
     watcher_admission_configured: AtomicBool,
     watcher_admission_bootstrap_failure: StdMutex<Option<WatcherAdmissionBootstrapFailure>>,
@@ -2778,6 +2780,7 @@ impl SurrealStorage {
         Self {
             inner: Arc::new(SurrealStorageInner {
                 work_profile_authority_gate: keyed_lock::KeyedLockRegistry::keyed(),
+                recovery_run_gate: keyed_lock::KeyedLockRegistry::keyed(),
                 watcher_admission_credentials: load_watcher_admission_credentials_from_environment().ok().map(Arc::new),
                 watcher_admissions: StdMutex::new(BTreeMap::new()),
                 watcher_admission_configured: AtomicBool::new(false),
@@ -4190,6 +4193,7 @@ impl SurrealStorage {
         let operation_subject = MODEL_LANE_OPERATION_SUBJECT.try_with(Clone::clone).ok();
         let operation_fences = MODEL_LANE_FENCES.try_with(Clone::clone).ok();
         let operation_guards = MODEL_LANE_CURRENT_GUARDS.try_with(Arc::clone).ok();
+        let recovery_permit = RECOVERY_RUN_PERMIT.try_with(Arc::clone).ok();
         let (cancel_sender, mut cancelled) = oneshot::channel::<()>();
         let owned_settlement = owned_cancellation.is_some();
 
@@ -4656,6 +4660,8 @@ impl SurrealStorage {
             final_result
         };
         let mut worker = tokio::spawn(async move {
+            // The caller can detach during commit or rollback. Retain the permit through settlement.
+            let _recovery_permit = recovery_permit;
             let execution = async move {
                 if let Some(marker) = authority_mutation {
                     AUTHORITY_MUTATION_SUBMITTED.scope(marker, worker_operation).await
