@@ -34319,5 +34319,36 @@
     "atomicity": "Serialize workspace against revocation and run and lane under a single supervisor. Require exact current CloudLane, BYOK, canonical ProjectionPlan, active applicable ConsentReceipt, identity and ledger linkage, strict time bounds, no terminal overlay or revocation at write, CAS and original event. Check at engine ledger CREATE and projection publication, validate all fences and same receipt. Pass required arguments explicitly, fail closed. Pinned surrealdb-core 3.2.0 doc/check.rs:448-69 and dbs/options.rs:193–207 permit read-only checks inside permission predicates. No raw read widening. Do not rely on out-of-transaction checks. Historical readback remains structural.",
     "ordering": "Completion first: still revoke consent, never contradict a fully matched Completed receipt with a cancellation or second STOP. Exclude only the exact attested completed lane from cancellation targets. Revocation first: preserve CX-MM-007, never accept a later completion. Preserve real denials, retry idempotency, other covered lanes, malformed input failure and all unrelated operation behavior. Stop for unresolved conflict.",
     "proof": "Team C separate r15/h test specialist, last file only. Existing Cloud policy harness. Cover both orders, matched completion and event, unchanged head and no replacement event on expired, revoked, mismatched, foreign or unfenced completion, retry nonduplication. Existing operator_chat STOP stays mandatory. Require genuine authenticated operation and existing assertions. No privileged substitute. Report infeasible controls rather than weakening them. No execution before review. No new operator_chat retry. Remeasure only affected catalogs when combined SQL stable. No edits to historical authority."
+  },
+  "host_lead_20261221_cloud_witness_control": {
+    "ref": "#/host_lead_20261221_cloud_completion",
+    "reason": "Public terminal API takes only lane, status and reason. A missing workspace fence cannot be exercised by that interface alone. storage/surreal.rs:1505 already applies the feature-gated tamper_fence_proofs_for_test helper from storage/surreal/model_lane.rs:1919 to actual bindings.",
+    "limits": "R14 two assigned model_lane.rs files only. Reuse existing test-utils seam for an isolated missing workspace proof on the real Cloud replacement CAS. Preserve all run/lane guards and original caller. Prove injection actually hit the selected publication, not an earlier unrelated step. No production switch, secret output, global interference, bypass, new permission or changes to other tampers. R15 use wrong reason to cover mismatched terminal shape separately from foreign identity and revocation. No runtime attempt yet."
+  },
+  "host_lead_20261221_ac9_caller": {
+    "ref": [
+      "#/operator_ac9_probe_20261221",
+      "#/host_lead_20261221_chat_terminal",
+      "#/host_lead_20261221_coordination_field"
+    ],
+    "base": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "path": "src/backend/handshake_core/tests/model_lane_promotion_surreal_tests.rs",
+    "owner": "Team C chat_lane r16/h. Test invocation only.",
+    "finding": "R13 cannot capture a missing authenticated caller. The AC9 CLI runtime can remain Ready and shutdown must settle its lane. Scope currently ends before produce and the success and error paths reach the same shutdown outside Create. Test :55-61 authorizes the real Workspace. swarm_lane_diagnostics_surreal_tests.rs:2308–12 already invokes the same genuine producer with the original authenticated Create operation.",
+    "decision": "Preserve probe limits. Only for the selected designation test, invoke producer under that same verified Workspace Create with the configured registry. Invoke existing shutdown_roles under the same caller with fresh reauthorization, release the caller before fixture logout or reopen. Retain all primary, authorization and cleanup failures even on panic. Never retry a drain, leave runtime undrained on denied reauthorization or hold storage across reopen. No changes to shutdown implementation, permissions, grants, real actors, runtime, designation, selection, assertions or other tests. No execution before R13/14 integrated, fresh review and original operator budget."
+  },
+  "host_lead_20261221_cloud_cases": {
+    "ref": [
+      "#/host_lead_20261221_cloud_completion",
+      "#/host_lead_20261221_cloud_witness_control"
+    ],
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r15/report.json",
+    "sha256": "f3f6e4ec9530bd0d81e3ca10a774a7f3af6b0859e767f37849782afa64e0cb00",
+    "head": "31e8bbece5695461a9e52431e5463eedb4519967",
+    "base": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "scope": [
+      "src/backend/handshake_core/tests/cloud_model_lane_policy_surreal_tests.rs"
+    ],
+    "review": "Private only. Both existing cases retained. Check replay and links, foreign workspace, revoked and expired consent, missing workspace fence, completion and revoke in both orders, and retry. Wrong reason tests the terminal shape, not stored consent tamper. Existing expiry wait shared. No original assertion dropped. Existing formatter drift. Needs matching R14 hook, compilation and independent runtime. R14 literal 0a371a14 alone withheld. No operator_chat rerun."
   }
 }
