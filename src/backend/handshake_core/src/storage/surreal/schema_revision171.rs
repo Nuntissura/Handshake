@@ -1594,14 +1594,18 @@ const MODEL_LANE_DECLARATIONS: &[(&str, Inverse)] = &[
     ),
     (
         "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_operation_matrix(",
-        Inverse::Fragments(&[
-            (r#"        OR ($kind = 'workspace' AND $purpose = 'recovery_execute' AND $action = 'update')
-        OR ($kind = 'workspace' AND $purpose = 'cloud_consent_revocation' AND $action = 'update')
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_operation_matrix($kind: string, $purpose: string, $action: string) {
+    RETURN ($kind = 'workspace' AND $purpose IN ['consume', 'source_read', 'navigation_read', 'final_promotion_read', 'promotion_decision_read'] AND $action = 'read')
+        OR ($kind = 'workspace' AND $purpose IN ['artifact_binding', 'handoff', 'guarded_message', 'run_create', 'lane_create', 'profile_admission_create', 'profile_admission_transition', 'profile_admission_finalization', 'workspace_claim', 'index_run_claim', 'cloud_projection_plan', 'cloud_consent_receipt', 'cloud_run', 'cloud_lane', 'cloud_consent_denial', 'diagnostic_record', 'recovery_checkpoint_record'] AND $action = 'create')
+        OR ($kind = 'workspace' AND $purpose = 'profile_session_write' AND $action IN ['create', 'update'])
+        OR ($kind = 'workspace' AND $purpose = 'recovery_execute' AND $action = 'update')
         OR ($kind = 'workspace' AND $purpose IN ['routing_create', 'run_attachment'] AND $action = 'create')
-"#, r#"        OR ($kind = 'workspace' AND $purpose = 'recovery_execute' AND $action = 'update')
-        OR ($kind = 'workspace' AND $purpose IN ['routing_create', 'run_attachment'] AND $action = 'create')
-"#),
-        ]),
+        OR ($kind = 'workspace' AND $purpose = 'routing_transition' AND $action = 'update')
+        OR ($kind = 'workspace' AND $purpose = 'routing_diagnostics_read' AND $action = 'read')
+        OR ($kind = 'workspace' AND $purpose = 'final_promotion_record' AND $action = 'create')
+        OR ($kind = 'rich_document' AND $purpose IN ['crdt_update', 'crdt_snapshot', 'document_claim', 'proposal_record', 'proposal_decide', 'proposal_apply'] AND $action = 'update')
+        OR ($kind IN ['workspace', 'rich_document'] AND $purpose IN ['lease_renew', 'lease_release', 'lease_expiry'] AND $action = 'update');
+};"#),
     ),
     (
         "DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_candidate(",

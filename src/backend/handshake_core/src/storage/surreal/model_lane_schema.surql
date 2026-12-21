@@ -181,7 +181,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_key($row: object) {
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_operation_matrix($kind: string, $purpose: string, $action: string) {
     RETURN ($kind = 'workspace' AND $purpose IN ['consume', 'source_read', 'navigation_read', 'final_promotion_read', 'promotion_decision_read'] AND $action = 'read')
-        OR ($kind = 'workspace' AND $purpose IN ['artifact_binding', 'handoff', 'guarded_message', 'run_create', 'lane_create', 'profile_admission_create', 'profile_admission_transition', 'profile_admission_finalization', 'workspace_claim', 'index_run_claim', 'cloud_projection_plan', 'cloud_consent_receipt', 'cloud_run', 'cloud_lane', 'cloud_consent_denial', 'diagnostic_record', 'recovery_checkpoint_record'] AND $action = 'create')
+        OR ($kind = 'workspace' AND $purpose IN ['artifact_binding', 'handoff', 'guarded_message', 'run_create', 'lane_create', 'profile_admission_create', 'profile_admission_transition', 'profile_admission_finalization', 'workspace_claim', 'index_run_claim', 'cloud_projection_plan', 'cloud_consent_receipt', 'cloud_run', 'cloud_lane', 'cloud_consent_denial', 'diagnostic_record', 'recovery_checkpoint_record', 'lane_lease_record', 'mt_runtime_status_record'] AND $action = 'create')
         OR ($kind = 'workspace' AND $purpose = 'profile_session_write' AND $action IN ['create', 'update'])
         OR ($kind = 'workspace' AND $purpose = 'recovery_execute' AND $action = 'update')
         OR ($kind = 'workspace' AND $purpose = 'cloud_consent_revocation' AND $action = 'update')
@@ -265,6 +265,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_envelope($row: object, 
         AND ($kind != 'workspace' OR fn::mt109_has_workspace_access($row.workspace_id, $action, $capability));
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_candidate($row: object, $resource: record<protected_resources>, $grant: record<resource_grants>, $capability: string, $action: string, $purpose: string, $kind: string, $subject: string) {
+    IF $purpose IN ['lane_lease_record', 'mt_runtime_status_record']
+        AND ($capability != 'fs.write' OR $kind != 'workspace' OR $subject != $row.workspace_id
+            OR ($row.domain_kind != 'run' AND !($purpose = 'lane_lease_record' AND $row.domain_kind = 'lane'))) { RETURN false; };
     RETURN fn::wp012_context_coordination_envelope($row, $resource, $grant, $capability, $action, $purpose, $kind, $subject);
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_holder($row: object) {
@@ -306,7 +309,7 @@ DEFINE FIELD OVERWRITE authority_grant_id ON model_lane_context_coordination TYP
 DEFINE FIELD OVERWRITE authority_session_id ON model_lane_context_coordination TYPE record<authenticated_sessions>;
 DEFINE FIELD OVERWRITE authority_capability_id ON model_lane_context_coordination TYPE string;
 DEFINE FIELD OVERWRITE authority_action ON model_lane_context_coordination TYPE 'read' | 'create' | 'update';
-DEFINE FIELD OVERWRITE authority_purpose ON model_lane_context_coordination TYPE 'consume' | 'recovery_execute' | 'artifact_binding' | 'handoff' | 'guarded_message' | 'document_claim' | 'workspace_claim' | 'index_run_claim' | 'lease_renew' | 'lease_release' | 'lease_expiry' | 'crdt_update' | 'crdt_snapshot' | 'proposal_record' | 'proposal_decide' | 'proposal_apply' | 'cloud_projection_plan' | 'cloud_consent_receipt' | 'cloud_run' | 'cloud_lane' | 'cloud_consent_denial' | 'cloud_consent_revocation' | 'recovery_checkpoint_record';
+DEFINE FIELD OVERWRITE authority_purpose ON model_lane_context_coordination TYPE 'consume' | 'recovery_execute' | 'artifact_binding' | 'handoff' | 'guarded_message' | 'document_claim' | 'workspace_claim' | 'index_run_claim' | 'lease_renew' | 'lease_release' | 'lease_expiry' | 'crdt_update' | 'crdt_snapshot' | 'proposal_record' | 'proposal_decide' | 'proposal_apply' | 'cloud_projection_plan' | 'cloud_consent_receipt' | 'cloud_run' | 'cloud_lane' | 'cloud_consent_denial' | 'cloud_consent_revocation' | 'recovery_checkpoint_record' | 'lane_lease_record' | 'mt_runtime_status_record';
 DEFINE FIELD OVERWRITE state ON model_lane_context_coordination TYPE 'held' | 'released';
 DEFINE FIELD OVERWRITE holder_operation_id ON model_lane_context_coordination TYPE uuid;
 DEFINE FIELD OVERWRITE generation ON model_lane_context_coordination TYPE int ASSERT $value > 0;
@@ -555,7 +558,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_original_operation($row: object, 
         AND fn::wp012_model_lane_operation_matrix($kind, $wp012_original_purpose, $wp012_original_action)
         AND ($wp012_original_purpose != 'navigation_read' OR $wp012_original_capability = 'model_lane.navigation.read')
         AND ($wp012_original_purpose != 'recovery_execute' OR $wp012_original_capability = 'model_lane.recovery.execute')
-        AND ($wp012_original_purpose NOT IN ['routing_create', 'routing_transition', 'run_attachment', 'recovery_checkpoint_record'] OR $wp012_original_capability = 'fs.write')
+        AND ($wp012_original_purpose NOT IN ['routing_create', 'routing_transition', 'run_attachment', 'recovery_checkpoint_record', 'lane_lease_record', 'mt_runtime_status_record'] OR $wp012_original_capability = 'fs.write')
         AND ($wp012_original_purpose != 'routing_diagnostics_read' OR $wp012_original_capability = 'diagnostics.read')
         AND ($wp012_original_purpose NOT IN ['final_promotion_read', 'promotion_decision_read'] OR $wp012_original_capability = 'fs.read')
         AND ($wp012_original_purpose != 'final_promotion_record' OR $wp012_original_capability = 'fs.write')
@@ -720,7 +723,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_identity($row: object,
         AND fn::wp012_model_lane_canonical_record_identity($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_recording_kind($kind: string, $wp012_original_purpose: any) {
-    RETURN ($wp012_original_purpose = 'diagnostic_record' AND $kind = 'diagnostic_tier')
+    RETURN ($wp012_original_purpose = 'lane_lease_record' AND $kind = 'lease')
+        OR ($wp012_original_purpose = 'mt_runtime_status_record' AND $kind = 'mt_runtime_status')
+        OR ($wp012_original_purpose = 'diagnostic_record' AND $kind = 'diagnostic_tier')
         OR ($wp012_original_purpose = 'recovery_checkpoint_record' AND $kind = 'recovery_checkpoint');
 };
 
@@ -2082,6 +2087,31 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_access($row: object, $writ
         RETURN $row.record_kind IN ['run', 'lane', 'message', 'context_artifact',
             'recovery_checkpoint', 'recovery_event', 'lease', 'mt_runtime_status', 'launch_admission_transition'];
     };
+    IF $wp012_original_purpose IN ['lane_lease_record', 'mt_runtime_status_record'] {
+        IF $wp012_original_subject_kind != 'workspace' OR $wp012_original_subject_id != $row.workspace_id
+            OR $wp012_original_action != 'create' OR $wp012_original_capability != 'fs.write'
+            OR !fn::wp012_context_coordination_fence($row, 'run', $row.run_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences) { RETURN false; };
+        IF $row.record_kind = 'run' { RETURN !$write AND $row.aggregate_id = $row.run_id; };
+        IF $row.record_kind = 'lane' {
+            RETURN !$write AND $wp012_original_purpose = 'lane_lease_record' AND fn::wp012_context_coordination_fence($row, 'lane', $row.aggregate_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences);
+        };
+        IF !fn::wp012_model_lane_recording_kind($row.record_kind, $wp012_original_purpose) { RETURN false; };
+        LET $body = encoding::json::decode($row.record_json);
+        IF $body.run_id != $row.run_id OR !type::is_string($body.idempotency_key)
+            OR string::trim($body.idempotency_key) = '' { RETURN false; };
+        LET $run_key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'run', $row.run_id,
+            $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
+            $row.access_space_id, $row.workspace_id], '\u0000'));
+        LET $run = SELECT * FROM ONLY type::record('model_lane_authority', $run_key);
+        IF $run = NONE OR $run.record_kind != 'run' OR $run.run_id != $row.run_id
+            OR $run.aggregate_id != $row.run_id OR !fn::wp012_model_lane_canonical_record_identity($run, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
+            OR $body.event_ledger_stream_id != encoding::json::decode($run.record_json).event_ledger_stream_id { RETURN false; };
+        IF $row.record_kind = 'lease' AND $body.scope NOT IN ['run', 'lane'] { RETURN false; };
+        IF $body.lane_id = NONE OR $body.lane_id = NULL {
+            RETURN $row.record_kind = 'mt_runtime_status' OR $body.scope = 'run';
+        };
+        RETURN $row.record_kind = 'lease' AND type::is_string($body.lane_id) AND fn::wp012_context_coordination_fence($row, 'lane', $body.lane_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences);
+    };
     IF $wp012_original_purpose IN ['diagnostic_record', 'recovery_checkpoint_record'] {
         -- Checkpoint write fence (MT-172.json#host_lead_decision_20261216_statement_context_fence,
         -- amendment checkpoint_fence_relocation): a recovery checkpoint is written only while the
@@ -2158,6 +2188,15 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_identity($row: object, $wp
                 AND type::is_string($row.event_id) AND string::trim($row.event_id) != '';
         };
         RETURN fn::wp012_model_lane_canonical_record_identity($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+    };
+    IF $wp012_original_purpose IN ['lane_lease_record', 'mt_runtime_status_record'] {
+        IF !fn::wp012_model_lane_canonical_record_identity($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
+        IF $row.record_kind IN ['run', 'lane'] { RETURN true; };
+        LET $record = encoding::json::decode($row.record_json);
+        RETURN fn::wp012_model_lane_recording_kind($row.record_kind, $wp012_original_purpose)
+            AND $record.idempotency_key = $row.idempotency_key
+            AND $record.event_ledger_event_id = $row.event_id AND $record.event_ledger_seq = $row.event_seq
+            AND $record.event_stream_version = 1 AND $record.transaction_seq = $row.transaction_seq;
     };
     IF $wp012_original_purpose IN ['diagnostic_record', 'recovery_checkpoint_record'] {
         RETURN (fn::wp012_model_lane_recording_kind($row.record_kind, $wp012_original_purpose) OR $row.record_kind IN ['run', 'lane', 'launch_admission_transition'])

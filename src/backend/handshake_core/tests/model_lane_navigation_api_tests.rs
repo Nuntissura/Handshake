@@ -554,7 +554,7 @@ async fn navigation_fixture() -> NavigationFixture {
             .await
             .expect("record original diagnostic tier");
     }
-    canonical
+    let recorded_status = canonical
         .create
         .run(
             canonical
@@ -563,12 +563,18 @@ async fn navigation_fixture() -> NavigationFixture {
         )
         .await
         .expect("record original task status");
+    let head = canonical
+        .create
+        .run(canonical.store.test_recovery_run_high_watermark(RUN_ID))
+        .await
+        .expect("read exact pre-checkpoint stream head");
+    assert_eq!(head, recorded_status.event_ledger_seq);
     canonical
         .create
         .run(
             canonical
                 .store
-                .record_recovery_checkpoint(sample_checkpoint(source.event_ledger_seq)),
+                .record_recovery_checkpoint(sample_checkpoint(head)),
         )
         .await
         .expect("record original checkpoint");

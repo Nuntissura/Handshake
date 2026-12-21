@@ -1090,7 +1090,16 @@ async fn recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_r
         .await.expect("real canonical first tier");
     let error = harness.navigation(harness.store.validate_diagnostic_tier_posture(&posture.run_id, "HBR-INT-009"))
         .await.expect_err("FlightRecorder-only posture must fail");
-    assert!(error.to_string().contains("FlightRecorder-only"));
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneError;
+    let category = match &error {
+        ModelLaneError::InvalidInput(reason) if reason.contains("requires FlightRecorder/EventLedger") => "no flight tier",
+        ModelLaneError::InvalidInput(_) => "invalid posture",
+        ModelLaneError::Surreal(_) => "embedded storage",
+        ModelLaneError::Json(_) => "decoding",
+        ModelLaneError::AuthorityDenied(_) | ModelLaneError::ScopeDenied(_) => "denied",
+        _ => "other",
+    };
+    assert!(error.to_string().contains("FlightRecorder-only"), "single tier failure category: {category}");
     let mut internal = diagnostic(&posture, ModelLaneDiagnosticTier::InternalDiagnostics);
     internal.state = ModelLaneDiagnosticTierState::DeferredWithReason;
     internal.reason = "original integration proof remains pending".into();
@@ -2287,6 +2296,62 @@ async fn recovery_membership_reads_fail_closed_without_the_held_run_fence_or_for
     // Positive control: the same run recovers with the held run fence and its own rows.
     harness.recover(harness.store.recover_run_after_restart(&posture.run_id))
         .await.expect("held run fence admits recovery membership");
+    harness.cleanup().await;
+}
+
+#[tokio::test]
+async fn replay_records_require_original_create_scope_fences_and_paired_receipts() {
+    async fn counts(storage: &SurrealStorage, kind: &str) -> (u64, u64) {
+        let inspector = storage.test_inspector();
+        let authority = inspector.table_selector("model_lane_authority").await.expect("authority catalog");
+        let rows = inspector.row_count(&authority, handshake_core::storage::surreal::RowFilter::FieldEquals {
+            field: authority.field("record_kind").expect("record_kind"),
+            value: kind.to_owned().into(),
+        }).await.expect("count authority rows");
+        (rows, ledger_rows_of(storage, kind).await)
+    }
+
+    let harness = Harness::create("replay-records").await;
+    let posture = harness.posture("replay-records").await;
+    let lease = lease(&posture, "lease-fence", "2099-01-01T00:00:00Z");
+    let status = mt_status(&posture);
+    let lease_before = counts(&harness.storage, "lease").await;
+    let status_before = counts(&harness.storage, "mt_runtime_status").await;
+
+    let mut scope = harness.scope.clone();
+    scope.owner_account_id = OwnerAccountId::mint();
+    let lifecycle = ResourceAccessLifecycleRegistry::new();
+    lifecycle.register_active(ExactResourceScopeAttribution::try_from_resource_scope(&scope)
+        .expect("complete foreign scope")).expect("component lifecycle");
+    let foreign = ModelLaneStore::new_scoped_with_lifecycle(harness.storage.clone(), scope, lifecycle);
+    assert!(harness.create_record(foreign.record_lane_lease(lease.clone())).await.is_err());
+    assert!(harness.create_record(foreign.record_mt_runtime_status(status.clone())).await.is_err());
+    drop(foreign);
+    assert!(harness.recover(harness.store.record_lane_lease(lease.clone())).await.is_err());
+    assert!(harness.recover(harness.store.record_mt_runtime_status(status.clone())).await.is_err());
+
+    for tamper in ["drop_run_proof", "drop_lane_proofs", "wrong_replay_schema", "wrong_replay_purpose"] {
+        harness.store.test_install_checkpoint_fence_tamper(&lease.lease_id, Some(tamper)).await.unwrap();
+        let result = harness.create_record(harness.store.record_lane_lease(lease.clone())).await;
+        harness.store.test_install_checkpoint_fence_tamper(&lease.lease_id, None).await.unwrap();
+        assert!(result.is_err(), "lease admitted with {tamper}");
+        assert_eq!(counts(&harness.storage, "lease").await, lease_before);
+
+        if tamper != "drop_lane_proofs" {
+            harness.store.test_install_checkpoint_fence_tamper(&status.mt_status_id, Some(tamper)).await.unwrap();
+            let result = harness.create_record(harness.store.record_mt_runtime_status(status.clone())).await;
+            harness.store.test_install_checkpoint_fence_tamper(&status.mt_status_id, None).await.unwrap();
+            assert!(result.is_err(), "status admitted with {tamper}");
+            assert_eq!(counts(&harness.storage, "mt_runtime_status").await, status_before);
+        }
+    }
+
+    let stored = harness.create_record(harness.store.record_lane_lease(lease.clone())).await.expect("held lease");
+    assert_eq!(harness.create_record(harness.store.record_lane_lease(lease)).await.expect("lease retry"), stored);
+    let stored = harness.create_record(harness.store.record_mt_runtime_status(status.clone())).await.expect("held status");
+    assert_eq!(harness.create_record(harness.store.record_mt_runtime_status(status)).await.expect("status retry"), stored);
+    assert_eq!(counts(&harness.storage, "lease").await, (lease_before.0 + 1, lease_before.1 + 1));
+    assert_eq!(counts(&harness.storage, "mt_runtime_status").await, (status_before.0 + 1, status_before.1 + 1));
     harness.cleanup().await;
 }
 

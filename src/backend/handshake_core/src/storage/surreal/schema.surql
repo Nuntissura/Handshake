@@ -10493,6 +10493,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_receipt($row: object, $write: boo
         ELSE IF $row.aggregate_type = 'launch_admission_transition' { $record.transition_id }
         ELSE IF $row.aggregate_type = 'selection_audit' { $record.audit_id }
         ELSE IF $row.aggregate_type = 'context_artifact' { $record.artifact_binding_id }
+        ELSE IF $row.aggregate_type = 'lease' { $record.lease_id }
+        ELSE IF $row.aggregate_type = 'mt_runtime_status' { $record.mt_status_id }
         ELSE IF $row.aggregate_type = 'diagnostic_tier' { $record.diagnostic_status_id }
         ELSE IF $row.aggregate_type = 'recovery_checkpoint' { $record.checkpoint_id } ELSE { $record.handoff_id };
     LET $schema = IF $row.aggregate_type = 'run' { 'hsk.model_lane_run@1' }
@@ -10502,9 +10504,16 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_receipt($row: object, $write: boo
         ELSE IF $row.aggregate_type = 'launch_admission_transition' { 'hsk.operator_chat_launch_admission_transition@1' }
         ELSE IF $row.aggregate_type = 'selection_audit' { 'hsk.model_lane_selection_audit@1' }
         ELSE IF $row.aggregate_type = 'context_artifact' { 'hsk.model_lane_context_bundle_artifact@1' }
+        ELSE IF $row.aggregate_type = 'lease' { 'hsk.model_lane_lease@1' }
+        ELSE IF $row.aggregate_type = 'mt_runtime_status' { 'hsk.model_lane_mt_runtime_status@1' }
         ELSE IF $row.aggregate_type = 'diagnostic_tier' { 'hsk.model_lane_diagnostic_tier@1' }
         ELSE IF $row.aggregate_type = 'recovery_checkpoint' { 'hsk.model_lane_recovery_checkpoint@1' } ELSE { 'hsk.model_lane_context_bundle_handoff@1' };
-    RETURN ($payload.schema_id = $schema OR ($wp012_original_purpose IN ['diagnostic_record', 'recovery_checkpoint_record'] AND $row.aggregate_type = 'run' AND $payload.schema_id = 'hsk.model_lane_run_extension@1')) AND $payload.dexterity_kernel = 'Dexterity'
+    IF $row.aggregate_type IN ['lease', 'mt_runtime_status']
+        AND ($row.event_type != 'MODEL_LANE_AUTHORITY_RECORDED'
+            OR $row.authority_action != 'create' OR $row.authority_capability_id != 'fs.write'
+            OR $record.event_ledger_event_id != $row.event_id OR $record.event_ledger_seq != $row.event_sequence
+            OR $record.transaction_seq != $row.event_sequence OR $record.event_stream_version != 1) { RETURN false; };
+    RETURN ($payload.schema_id = $schema OR ($wp012_original_purpose IN ['diagnostic_record', 'recovery_checkpoint_record', 'lane_lease_record', 'mt_runtime_status_record'] AND $row.aggregate_type = 'run' AND $payload.schema_id = 'hsk.model_lane_run_extension@1')) AND $payload.dexterity_kernel = 'Dexterity'
         AND $payload.owner_account_id = $row.owner_account_id AND $payload.actor_principal_id = $row.actor_principal_id
         AND $payload.authenticated_session_id = $row.authenticated_session_id
         AND $payload.access_space_id = $row.access_space_id AND $payload.workspace_id = $row.workspace_id

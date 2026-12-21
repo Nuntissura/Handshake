@@ -4980,8 +4980,9 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // MT-172.json#host_lead_decision_20261216_recovery_event_ledger_branch (incl. amendment read_admission), the checkpoint receipt fence and checkpoint_receipt_read_admission,
 // MT-172.json#host_lead_decision_20261216_statement_context_fence amendment checkpoint_fence_relocation;
 // previous 5edcfcbecc132e17ded4dd32aa3f68b48b4e1082addac77d738d30c9a644353d); sha256 of the LF schema.surql bytes.
+// MT-172 r09 immutable lease and MT status receipts, previous 3f60ebb80919410e78eea2f30b96b8d0fd2700a1e8a60e48a551e4cc540afc69.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "3f60ebb80919410e78eea2f30b96b8d0fd2700a1e8a60e48a551e4cc540afc69";
+    "6fbe4ad6dbf499699f76324bd9886d7f11e8581fdfac3fb3097857dccf96638c";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.

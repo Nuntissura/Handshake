@@ -8280,6 +8280,20 @@ impl ModelLaneStore {
         validate_lane_lease(&input)?;
         let scope = self.surreal_write_scope("record ModelLane lease")?;
         let provider = self.provider().await?;
+        let store = self.clone();
+        provider.with_context_bundle_transaction(
+            crate::storage::surreal::ContextCoordinationPurpose::LaneLeaseRecord,
+            input.run_id.clone(), input.lane_id.iter().cloned().collect(), scope,
+            move || async move { store.record_lane_lease_in_transaction(input).await },
+        ).await
+    }
+
+    async fn record_lane_lease_in_transaction(
+        &self,
+        input: NewModelLaneLease,
+    ) -> ModelLaneResult<ModelLaneLeaseRecord> {
+        let scope = self.surreal_write_scope("record ModelLane lease")?;
+        let provider = self.provider().await?;
         let run_row = provider
             .get(SurrealRecordKind::Run, &input.run_id, &scope)
             .await?
@@ -8339,7 +8353,7 @@ impl ModelLaneStore {
             transaction_seq: 0,
         };
         let stored = provider
-            .put_immutable(
+            .put_context_immutable(
                 SurrealRecordKind::Lease,
                 &prepared.lease_id,
                 &prepared.run_id,
@@ -8476,17 +8490,41 @@ impl ModelLaneStore {
         let scope = self.surreal_read_scope("read ModelLane diagnostic tier posture")?;
         let provider = self.provider().await?;
         let mut latest_by_tier = BTreeMap::new();
-        for stored in provider
+        let visible = provider
             .list_run(SurrealRecordKind::DiagnosticTier, run_id, &scope)
-            .await?
-        {
-            provider
+            .await?;
+        #[cfg(feature = "test-utils")]
+        let probe = behavior_id == "HBR-INT-009"
+            && crate::storage::surreal::current_record_user_scope()
+                .is_some_and(|scope| scope.capability_id == "model_lane.navigation.read");
+        #[cfg(feature = "test-utils")]
+        if probe {
+            eprintln!("diagnostic posture: visible rows={}", visible.len());
+        }
+        for stored in visible {
+            let link = provider
                 .validate_event_link(SurrealRecordKind::DiagnosticTier, &stored, &scope)
-                .await?;
+                .await;
+            #[cfg(feature = "test-utils")]
+            if let (true, Err(error)) = (probe, &link) {
+                let class = match error {
+                    SurrealStorageError::InvalidModelLaneRecord {
+                        reason: "model-lane authority row lacks one exact-scope EventLedger envelope",
+                    } => "missing or ambiguous envelope",
+                    SurrealStorageError::InvalidModelLaneRecord { .. } => "invalid record",
+                    _ => "storage failure",
+                };
+                eprintln!("diagnostic posture: event link failed ({class})");
+            }
+            link?;
             let record = surreal_diagnostic_tier_record(stored)?;
             if record.behavior_id == behavior_id {
                 latest_by_tier.insert(record.tier.as_str().to_owned(), record);
             }
+        }
+        #[cfg(feature = "test-utils")]
+        if probe {
+            eprintln!("diagnostic posture: matching tiers={}", latest_by_tier.len());
         }
         Ok(ModelLaneDiagnosticTierPosture {
             run_id: run_id.to_string(),
@@ -8557,6 +8595,20 @@ impl ModelLaneStore {
         validate_mt_runtime_status(&input)?;
         let scope = self.surreal_write_scope("record ModelLane MT runtime status")?;
         let provider = self.provider().await?;
+        let store = self.clone();
+        provider.with_context_bundle_transaction(
+            crate::storage::surreal::ContextCoordinationPurpose::MtRuntimeStatusRecord,
+            input.run_id.clone(), Vec::new(), scope,
+            move || async move { store.record_mt_runtime_status_in_transaction(input).await },
+        ).await
+    }
+
+    async fn record_mt_runtime_status_in_transaction(
+        &self,
+        input: NewModelLaneMtRuntimeStatus,
+    ) -> ModelLaneResult<ModelLaneMtRuntimeStatusRecord> {
+        let scope = self.surreal_write_scope("record ModelLane MT runtime status")?;
+        let provider = self.provider().await?;
         let run_row = provider
             .get(SurrealRecordKind::Run, &input.run_id, &scope)
             .await?
@@ -8605,7 +8657,7 @@ impl ModelLaneStore {
             transaction_seq: 0,
         };
         let stored = provider
-            .put_immutable(
+            .put_context_immutable(
                 SurrealRecordKind::MtRuntimeStatus,
                 &prepared.mt_status_id,
                 &prepared.run_id,

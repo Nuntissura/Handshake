@@ -1680,7 +1680,7 @@ impl ContextGuardObservation {
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) enum ContextCoordinationPurpose {
-    Consume, SourceRead, NavigationRead, FinalPromotionRead, FinalPromotionRecord, PromotionDecisionRead, RoutingDiagnosticsRead, RoutingCreate, RoutingTransition, RunAttachment, RecoveryExecute, DiagnosticRecord, RecoveryCheckpointRecord, ArtifactBinding, Handoff, GuardedMessage, RunCreate, LaneCreate, ProfileSessionWrite, ProfileAdmissionCreate, ProfileAdmissionTransition, ProfileAdmissionFinalization, CrdtUpdate, CrdtSnapshot,
+    Consume, SourceRead, NavigationRead, FinalPromotionRead, FinalPromotionRecord, PromotionDecisionRead, RoutingDiagnosticsRead, RoutingCreate, RoutingTransition, RunAttachment, RecoveryExecute, DiagnosticRecord, RecoveryCheckpointRecord, LaneLeaseRecord, MtRuntimeStatusRecord, ArtifactBinding, Handoff, GuardedMessage, RunCreate, LaneCreate, ProfileSessionWrite, ProfileAdmissionCreate, ProfileAdmissionTransition, ProfileAdmissionFinalization, CrdtUpdate, CrdtSnapshot,
     DocumentClaim, WorkspaceClaim, SourceRootClaim, IndexRunClaim, LeaseRenew, LeaseRelease, LeaseExpiry,
     ProposalRecord, ProposalDecide, ProposalApply,
     CloudProjectionPlan, CloudConsentReceipt, CloudRun, CloudLane, CloudConsentDenial, CloudConsentRevocation,
@@ -1697,6 +1697,7 @@ impl ContextCoordinationPurpose {
             Self::RoutingCreate => "routing_create", Self::RoutingTransition => "routing_transition",
             Self::RunAttachment => "run_attachment",
             Self::RecoveryExecute => "recovery_execute",
+            Self::LaneLeaseRecord => "lane_lease_record", Self::MtRuntimeStatusRecord => "mt_runtime_status_record",
             Self::DiagnosticRecord => "diagnostic_record", Self::RecoveryCheckpointRecord => "recovery_checkpoint_record",
             Self::Handoff => "handoff", Self::GuardedMessage => "guarded_message",
             Self::RunCreate => "run_create", Self::LaneCreate => "lane_create",
@@ -1727,6 +1728,7 @@ impl ContextCoordinationPurpose {
                 matches!(kind, ResourceKind::Workspace | ResourceKind::RichDocument) && action == ResourceAction::Update,
             Self::WorkspaceClaim | Self::IndexRunClaim | Self::ArtifactBinding | Self::Handoff
                 | Self::GuardedMessage | Self::RunCreate | Self::LaneCreate | Self::ProfileAdmissionCreate | Self::ProfileAdmissionTransition | Self::ProfileAdmissionFinalization | Self::DiagnosticRecord | Self::RecoveryCheckpointRecord
+                | Self::LaneLeaseRecord | Self::MtRuntimeStatusRecord
                 | Self::CloudProjectionPlan | Self::CloudConsentReceipt | Self::CloudRun | Self::CloudLane | Self::CloudConsentDenial =>
                 kind == ResourceKind::Workspace && action == ResourceAction::Create,
             Self::FinalPromotionRecord | Self::RoutingCreate | Self::RunAttachment => kind == ResourceKind::Workspace && action == ResourceAction::Create,
@@ -1861,7 +1863,9 @@ pub(crate) fn message_admission_tamper(message_id: &str) -> Option<MessageAdmiss
 /// then the discovered lanes (supervise_context_operation).
 #[cfg(feature = "test-utils")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CheckpointFenceTamper { DropRunProof, DropLaneProofs, WrongToken, StaleRevision }
+pub(crate) enum CheckpointFenceTamper {
+    DropRunProof, DropLaneProofs, WrongToken, StaleRevision, WrongReplaySchema, WrongReplayPurpose,
+}
 #[cfg(feature = "test-utils")]
 static CHECKPOINT_FENCE_TAMPERS: std::sync::Mutex<Vec<(String, CheckpointFenceTamper)>> =
     std::sync::Mutex::new(Vec::new());
@@ -1917,6 +1921,7 @@ pub(super) fn tamper_fence_proofs_for_test(mut proofs: Vec<ContextFenceProof>) -
         match tamper {
             CheckpointFenceTamper::DropRunProof => { if !proofs.is_empty() { proofs.remove(0); } }
             CheckpointFenceTamper::DropLaneProofs => proofs.truncate(1),
+            CheckpointFenceTamper::WrongReplaySchema | CheckpointFenceTamper::WrongReplayPurpose => {}
             CheckpointFenceTamper::WrongToken => for proof in &mut proofs {
                 proof.token = zeroize::Zeroizing::new(uuid::Uuid::now_v7().to_string());
             },
@@ -2059,7 +2064,8 @@ impl ContextCoordinationGuard {
                 && (self.subject.kind != super::resource_authority::ResourceKind::Workspace
                     || current.action != super::resource_authority::ResourceAction::Update
                     || current.capability_id != "model_lane.recovery.execute"))
-            || (self.purpose == ContextCoordinationPurpose::RecoveryCheckpointRecord
+            || (matches!(self.purpose, ContextCoordinationPurpose::RecoveryCheckpointRecord
+                | ContextCoordinationPurpose::LaneLeaseRecord | ContextCoordinationPurpose::MtRuntimeStatusRecord)
                 && (self.subject.kind != super::resource_authority::ResourceKind::Workspace
                     || current.action != super::resource_authority::ResourceAction::Create
                     || current.capability_id != "fs.write")) {
@@ -6031,7 +6037,8 @@ impl SurrealModelLaneStore {
         if (purpose == ContextCoordinationPurpose::RecoveryExecute
                 && (authority.capability_id != "model_lane.recovery.execute"
                     || subject.external_id != scope.workspace_id))
-            || (purpose == ContextCoordinationPurpose::RecoveryCheckpointRecord
+            || (matches!(purpose, ContextCoordinationPurpose::RecoveryCheckpointRecord
+                | ContextCoordinationPurpose::LaneLeaseRecord | ContextCoordinationPurpose::MtRuntimeStatusRecord)
                 && (authority.capability_id != "fs.write" || subject.external_id != scope.workspace_id))
             || !purpose.accepts_original(subject.kind, authority.action)
             || subject.external_id.trim().is_empty()
@@ -6397,13 +6404,12 @@ impl SurrealModelLaneStore {
         event_payload_json: String,
         scope: &ModelLaneScope,
     ) -> Result<SurrealModelLaneRecord, SurrealStorageError> {
-        if !matches!(kind, ModelLaneRecordKind::ContextArtifact | ModelLaneRecordKind::ContextHandoff) {
-            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "context finalization requires artifact or handoff" });
-        }
         let expected_purpose = match kind {
+            ModelLaneRecordKind::Lease => ContextCoordinationPurpose::LaneLeaseRecord,
+            ModelLaneRecordKind::MtRuntimeStatus => ContextCoordinationPurpose::MtRuntimeStatusRecord,
             ModelLaneRecordKind::ContextArtifact => ContextCoordinationPurpose::ArtifactBinding,
             ModelLaneRecordKind::ContextHandoff => ContextCoordinationPurpose::Handoff,
-            _ => unreachable!("context record kind checked above"),
+            _ => return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "unexpected fenced record kind" }),
         };
         let sealed = super::PROTECTED_TRANSACTION.try_with(|transaction| {
             std::sync::Arc::ptr_eq(&transaction.storage.inner, &self.storage.inner)
@@ -6416,6 +6422,19 @@ impl SurrealModelLaneStore {
         validate_scope(scope)?;
         validate_identity(aggregate_id, idempotency_key)?;
         let expected: Value = serde_json::from_str(&record_json).map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "context prepared record JSON is malformed" })?;
+        #[cfg(feature = "test-utils")]
+        let tamper = match kind {
+            ModelLaneRecordKind::Lease | ModelLaneRecordKind::MtRuntimeStatus => checkpoint_fence_tamper(aggregate_id),
+            _ => None,
+        };
+        #[cfg(feature = "test-utils")]
+        let event_payload_json = if tamper == Some(CheckpointFenceTamper::WrongReplaySchema) {
+            let mut payload: Value = serde_json::from_str(&event_payload_json).expect("prepared replay payload");
+            payload["schema_id"] = Value::String("hsk.model_lane_diagnostic_tier@1".into());
+            payload.to_string()
+        } else {
+            event_payload_json
+        };
         let bindings = WriteBindings {
             event_ledger_stream_id: declared_event_stream(kind, &record_json)?,
             record_id: stable_record_id(kind.as_str(), aggregate_id, scope),
@@ -6425,7 +6444,7 @@ impl SurrealModelLaneStore {
             owner_account_id: scope.owner_account_id.clone(), actor_principal_id: scope.actor_principal_id.clone(),
             authenticated_session_id: scope.authenticated_session_id.clone(), access_space_id: scope.access_space_id.clone(), workspace_id: scope.workspace_id.clone(),
         };
-        let rows = self.storage.with_data_operation(|database| Box::pin(async move {
+        let query = self.storage.with_data_operation(|database| Box::pin(async move {
             database.query_values_at::<StoredRow, _>(
                 "LET $existing = SELECT aggregate_id, run_id, idempotency_key, record_json, event_id, event_seq, event_stream_version, transaction_seq FROM type::record('model_lane_authority', $record_id) WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id;\
                  IF array::len($existing) = 1 { RETURN $existing; } ELSE {\
@@ -6439,7 +6458,17 @@ impl SurrealModelLaneStore {
                    RETURN CREATE type::record('model_lane_authority', $record_id) CONTENT { record_kind: $record_kind, aggregate_id: $aggregate_id, run_id: $run_id, idempotency_key: $idempotency_key, record_json: encoding::json::encode($final_record), search_terms: $search_terms, event_id: $event_id, event_ledger_event_id: type::record('kernel_event_ledger', $event_id), event_seq: $seq, event_stream_version: 1, transaction_seq: $seq, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };\
                  };", bindings, 1,
             ).await
-        })).await?;
+        }));
+        #[cfg(feature = "test-utils")]
+        let rows = match tamper {
+            Some(CheckpointFenceTamper::WrongReplayPurpose) => {
+                super::with_model_lane_operation(ContextCoordinationPurpose::DiagnosticRecord, query).await?
+            }
+            Some(defect) => CHECKPOINT_FENCE_TAMPER.scope(defect, query).await?,
+            None => query.await?,
+        };
+        #[cfg(not(feature = "test-utils"))]
+        let rows = query.await?;
         if rows.len() != 1 { return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "context finalization returned no unique canonical record" }); }
         let row: SurrealModelLaneRecord = rows.into_iter().next().expect("one canonical context row").into();
         let mut actual: Value = serde_json::from_str(&row.record_json).map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "context finalized record JSON is malformed" })?;
@@ -6583,6 +6612,8 @@ impl SurrealModelLaneStore {
             "drop_lane_proofs" => CheckpointFenceTamper::DropLaneProofs,
             "wrong_token" => CheckpointFenceTamper::WrongToken,
             "stale_revision" => CheckpointFenceTamper::StaleRevision,
+            "wrong_replay_schema" => CheckpointFenceTamper::WrongReplaySchema,
+            "wrong_replay_purpose" => CheckpointFenceTamper::WrongReplayPurpose,
             other => panic!("unknown checkpoint fence tamper {other}"),
         });
         install_checkpoint_fence_tamper(checkpoint_id, tamper);
