@@ -34286,5 +34286,38 @@
       "private": "e3438d855177bb0e3ea53d1dffa1913412dc2df6",
       "state": "Reviewed source only, not compiled or promoted. Retain ordinary caller only through the single persisted terminal write. Hold operator_chat for Cloud gate and historical replay. No Cloud exception or test retry authorized."
     }
+  },
+  "host_lead_20261221_coordination_field": {
+    "ref": [
+      "#/host_lead_20261221_diagnostics_restart",
+      "#/host_lead_20261221_r12_delivery"
+    ],
+    "base": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "path": "src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql",
+    "blob": "66618b65f054daf20806d049d6551d822e8daeba",
+    "finding": "At :184 Workspace Create already admits lane_create. At :312 TYPE omits that value. swarm_orchestration/model_lane.rs:6943 and storage/surreal/model_lane.rs:5362,6141 require it when acquiring run and lane coordination. Independent source trace confirmed by chat_lane. posture:879,899 requires terminal and restart under original Create. No red runtime claimed.",
+    "limits": "Team C private r14/h. Repair this one field by admitting only the already required lane_create literal, verify existing checks keep action, scope, capability, fences and receipts. No new grants, read surface, other purpose, cloud behavior, status or run change. Preserve schema_revision171.rs:1723 previous declaration. Reconcile only affected measured pins after combined SQL is stable. No build or test yet.",
+    "hold": "Skip posture on R12. AC9 needs separate original scope review before spending operator probe. Hold operator_chat for Cloud gate. Preserve independent R12 controls."
+  },
+  "host_lead_20261221_cloud_completion": {
+    "ref": [
+      "#/host_lead_20261221_coordination_field",
+      "#/host_lead_20261221_chat_terminal",
+      "#/r172_batch14_20261216/rows/2"
+    ],
+    "base": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "paths": [
+      "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+      "src/backend/handshake_core/src/storage/surreal/model_lane.rs",
+      "src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "src/backend/handshake_core/tests/cloud_model_lane_policy_surreal_tests.rs"
+    ],
+    "authority": "Master Spec v02.230 04-llm-infrastructure.md:1671-74,1703. WP-1 Multi Model MT-012:71–73,221,232. Only ordinary completed per-turn Cloud under original Create. No change to Cloud launch, BYOK, consent, revocation or permission requirements.",
+    "finding": "operator_chat.rs:3756-64 must complete and STOP before replay in operator_chat_surreal_tests:1224-42. model_lane_schema.surql:539 rejects every Cloud predecessor. Immutable cloud_lane remains Ready even if ordinary completion wins. swarm_orchestration/model_lane.rs:9809-9918 otherwise creates contradictory cancellation. R14 literal alone would admit holding coordination with another matching Create capability at model_lane_schema.surql:267. Hold that admission until constrained.",
+    "decision": "Team C r14/h first four files only. Pin LaneCreate acquisition to live Workspace fs.write Create, exact matching subject, run/lane and required Cloud workspace domain only. Keep the existing previous inverse :1638,1723. Only original authenticated grant and five fields for initial Ready v1, generation 0 Cloud to Completed v2 reason completed. No restart, Failed, Cancelled, model, anchor, lane identity, status source or other transition changes. No grant, guest, alternate authority or read permission. All access and scope gates remain.",
+    "atomicity": "Serialize workspace against revocation and run and lane under a single supervisor. Require exact current CloudLane, BYOK, canonical ProjectionPlan, active applicable ConsentReceipt, identity and ledger linkage, strict time bounds, no terminal overlay or revocation at write, CAS and original event. Check at engine ledger CREATE and projection publication, validate all fences and same receipt. Pass required arguments explicitly, fail closed. Pinned surrealdb-core 3.2.0 doc/check.rs:448-69 and dbs/options.rs:193–207 permit read-only checks inside permission predicates. No raw read widening. Do not rely on out-of-transaction checks. Historical readback remains structural.",
+    "ordering": "Completion first: still revoke consent, never contradict a fully matched Completed receipt with a cancellation or second STOP. Exclude only the exact attested completed lane from cancellation targets. Revocation first: preserve CX-MM-007, never accept a later completion. Preserve real denials, retry idempotency, other covered lanes, malformed input failure and all unrelated operation behavior. Stop for unresolved conflict.",
+    "proof": "Team C separate r15/h test specialist, last file only. Existing Cloud policy harness. Cover both orders, matched completion and event, unchanged head and no replacement event on expired, revoked, mismatched, foreign or unfenced completion, retry nonduplication. Existing operator_chat STOP stays mandatory. Require genuine authenticated operation and existing assertions. No privileged substitute. Report infeasible controls rather than weakening them. No execution before review. No new operator_chat retry. Remeasure only affected catalogs when combined SQL stable. No edits to historical authority."
   }
 }
