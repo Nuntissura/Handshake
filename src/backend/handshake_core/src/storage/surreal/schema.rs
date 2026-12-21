@@ -79,7 +79,7 @@ pub const SCHEMA_REVISION: i64 = 172;
 // 6d1a79227a941f2934ecd441bf37ffc2516f62529cecdca531aab14391c7f71f, previous FINAL
 // e44177590110e2dfa996f3d11e93530cf6fe4c2abb5b750abd0be6049f783626; production Atelier catalog unchanged).
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "675fbc1726f24e0c38a6d7155657014c93c78a486c937f859f5f1e60dc40abb5",
+    "4b766bdbdd3ff690ad386432ca73791121daf934e089e5af22f1cbc214752883",
     4632,
     940,
 ));
