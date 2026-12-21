@@ -202,8 +202,8 @@
         "path": "assets/hskernel/compiled_schema_catalog_entries/asset-contract.yaml",
         "contract_id": "CSCE-SOURCE-CONTRACT-v1",
         "asset_id": "HANDSHAKE-COMPILED-SCHEMA-CATALOG-ENTRIES-ASSET-001",
-        "binding_state": "PREIMAGE_BOUND_PENDING_OWNER_REFRESH",
-        "digest": "8b2564aecfcf53741d153c362122f0c0f8de1de91cc86d3fb69c8f1f9b89a4f7",
+        "binding_state": "JOINED_PROPOSAL_VERIFIED_PENDING_OWNER_PROOF",
+        "digest": "02b80ff09abec26a437a7057a10598a20b4d8aa7c77a66f16a85ba7d3dc4a7b3",
         "digest_policy": "SHA256 of the actual owner-updated maintenance contract, independently reread after exact APIs, MT references and author ACK were bound; this is not source publication or execution admission."
       },
       "public_api": [
@@ -606,5 +606,18 @@
     "base": "69c7c6054fdb902b41c1815e6b74ab045856356a",
     "binding": "CSCE-007. Joined r3 g5. Supersede execution.start and source_write_authorized hold only for this interval. No compiler, test, stage, commit, push or adoption. Recheck live board and hashes. End on first drift or proposal handback.",
     "output": "Default isolated Portal workspace for the joined session, only execution.allowed_write_paths. Apply six exact recovered inputs per host_lead_20261221_recovery, then correct only active custody and private source references in asset-contract.yaml. Keep history and API intact. Independently rebind contract digest before further action."
+  },
+  "host_lead_20261221_rebound": {
+    "prior_binding": "8b2564aecfcf53741d153c362122f0c0f8de1de91cc86d3fb69c8f1f9b89a4f7",
+    "current": {
+      "asset-contract.yaml": "02b80ff09abec26a437a7057a10598a20b4d8aa7c77a66f16a85ba7d3dc4a7b3",
+      "Cargo.lock": "079c8523ca5a54d96a639da9e7fa695ab9259d9b9251c2501130b788a1033a47",
+      "Cargo.toml": "cb57ddddea56c5f919c8b348f4b5caf0e658bc79ef48582d689d314a570119ce",
+      "README.md": "9b95aa207e9e20f077b14745d4532448ca1f9b1a5b4403dd0d7ce809b2434bea",
+      "src/lib.rs": "92016ccdbaeb85a749ced8b768e4a69bad0692512b83626479260e73c8d5fef2",
+      "tests/declaration_inventory.rs": "48d8e55a157608171b45d7a11a823f4d434976680c46432e04c7a7edbabb158e"
+    },
+    "scope": "Source write interval ended. Independently verified ownership, source and adoption references and historical selection. Six files unstaged. Authorize read-only Flow nonauthor and Codecheck review only. No compiler, Git writing, adoption or publication.",
+    "actor": "/root"
   }
 }
