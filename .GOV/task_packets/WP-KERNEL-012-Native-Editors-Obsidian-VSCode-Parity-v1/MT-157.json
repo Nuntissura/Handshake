@@ -285,7 +285,7 @@
     ]
   },
   "lifecycle": {
-    "status": "FAIL_V3",
+    "status": "READY_FOR_VALIDATION",
     "depends_on": [
       "MT-153"
     ],
@@ -293,7 +293,7 @@
     "active": false,
     "validator_verdict": "FAIL_V3",
     "prior_validator_verdict": "FAIL_V2",
-    "next_actor": "ORCHESTRATOR: retain failure; MT111 is the sole selected repair",
+    "next_actor": "WP_VALIDATOR after MT-153. Shared pin confirmation closed, verify outstanding affected checks and prior evidence before verdict.",
     "ready_for_validation_transition_10eb7c12": {
       "at_utc": "2026-09-24T13:25:12.6577147Z",
       "by": "KERNEL_BUILDER on explicit Operator instruction",
@@ -2071,5 +2071,17 @@
     "coverage": "MT-157-PIN-CONFIRM and MT-153-PIN-CONFIRM identical seven selectors. Bind once under MT-153 on stabilized push. No new measurement or breakpoint patch.",
     "failure": "validation/proof_records/0/junit maps one failed case to mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current.",
     "remaining": "Affected runtime cases, CHECK-TESTS, CLIPPY-CHANGED and independent verdict still required. No verdict transfer."
+  },
+  "host_lead_20261221_requeued": {
+    "rule": "CX-STATUS-001",
+    "head": "44510a11981bb38c76e98de2730de4d0ce843f4e",
+    "ref": "MT-153.json#/host_lead_20261221_r05_published",
+    "decision": "Newer compiled/pushed shared schema repair. Retain FAIL_V3 and original -32003 exact-predecessor diagnostic as historical. Earlier engine cause unverified. No new verdict. MT153 remains a dependency.",
+    "check": "MT-157-PIN-CONFIRM",
+    "receipt": "MT-153/r06/val/logs/pin153.json",
+    "sha256": "b5c8f044f1121dab39e40a455ab15b7716f29f4e942ccbe29e94541b7ceb5b83",
+    "log_sha256": "ebe9ad9d2b3cc38a321e340be2200cf5f3ae61f7483d3bd01e9c1d07a1839cec",
+    "result": "7/7 PASS, including exact predecessor upgrade, preserved data and restart. No duplicate run.",
+    "remaining": "Independent review including affected runtime cases and check-tests/clippy-changed. No release of unrelated checks."
   }
 }

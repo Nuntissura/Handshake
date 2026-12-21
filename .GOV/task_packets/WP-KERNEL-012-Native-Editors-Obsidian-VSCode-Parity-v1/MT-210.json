@@ -657,5 +657,18 @@
     "log": "f75b454915daddb8c5f2fb7e6e8b612d6e5d4eeaf6dcbb3ae5f0d6ff5f1eeccb",
     "outcome": "PASS 37/37, no skips, identical source before and after. First launcher used mixed-case environment keys and stopped before slot or Cargo. Uppercase keys only corrected, one actual run.",
     "next": "Independent exact named B2 and B3 comparison and lowercase control. Prepare only under MT210/r06/val. No additional fuzz, release or adoption."
+  },
+  "host_lead_20261221_recheck": {
+    "authority": "515d1874",
+    "ref": "#/host_lead_20261221_p1_result",
+    "scope": "One independent recheck against 103a8794, B2/B3 and case-sensitive control, exact curated, d1_base and d2_overlays_and_states only. No mutation sweep.",
+    "actor": "/root/csce_codecheck",
+    "root": "MT-210/r06/val",
+    "scripts": {
+      "compare.py": "137b2051e545e02b9e5ab0083c6e5288aa337477039237c55a6b963f9193b9c1",
+      "frozen.json": "6f83e3f612afeae77e1849821415128f46dfe7438bdd81cb1792270f11b7fa13",
+      "warm.rs": "71971b0f8999c5a858b71fc8e9c7f7c2bf434785de90216bc851fc8f075db3b5"
+    },
+    "reservation": "Only after final fresh inventory, gameplan and explicit release. Exclusive C:/.temp/WP-KERNEL-012/val-asset/target legacy compatible warm reuse, 1GB growth budget, 0.5GB alert, 1.5GB Portal reservation separate, 220GB total. Preserve existing receipts, dependency and host sources. No engine rebuild. D owner scratch and logs. No publication."
   }
 }

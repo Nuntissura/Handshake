@@ -9726,5 +9726,68 @@
     "log": "7f155b581873abc9d2e9d98f70895d85e39da9f629e919b2fe033fc38bf156d4",
     "transfer": "0483574cad6192cdcfd6733ab7804a4abbf276b417ed9d07186b9bbb55a9be78",
     "next": "MT153/r06/val shared MT157 PIN-CONFIRM, then delta, route166, rev166, rev171 and failed route only. Keep other valid proof. Allow one 6GB C growth reservation with 4GB alert after inventory. MT210 aggregate 1.5GB reserve."
+  },
+  "host_lead_20261221_r06_schema": {
+    "actor": "/root/pin",
+    "root": "MT-153/r06/val/logs",
+    "head": "44510a11981bb38c76e98de2730de4d0ce843f4e",
+    "build": "31175fbdaecdf13b25000251d71f67cf29db4ffc7336287529542e390f3c7b3b",
+    "binary": "168f487a1bb18b0ef0c561735019ad2c9970b6fb1e253a0a2f5bea3a1f370d61",
+    "post": "c8257ea3f1d398f970e3c21fafa95ad5c9531fd3d10a2f8cc98780d20a4975a4",
+    "post_bytes": 212931337188,
+    "checks": {
+      "pin153": {
+        "path": "pin153.json",
+        "receipt": "b5c8f044f1121dab39e40a455ab15b7716f29f4e942ccbe29e94541b7ceb5b83",
+        "log": "ebe9ad9d2b3cc38a321e340be2200cf5f3ae61f7483d3bd01e9c1d07a1839cec",
+        "passed": 7,
+        "checks": [
+          "storage::surreal::schema::tests::declarative_schema_catalog_is_complete_and_content_sensitive",
+          "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+          "storage::surreal::schema::tests::mt109_loom_catalog_dependencies_are_complete_and_deterministic",
+          "storage::surreal::schema::tests::mt138_canonical_atelier_catalog_fingerprint_matches_compiled_pin",
+          "storage::surreal::schema::tests::mt138_full_schema_atelier_noop_matches_bounded_projection",
+          "storage::surreal::schema::tests::mt109_authority_catalog_pins_are_deterministic",
+          "storage::surreal::schema::tests::mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current"
+        ]
+      },
+      "delta": {
+        "path": "delta.json",
+        "receipt": "ab35bc02f8f35ae8f175044d783c332be5a5f92436663fdcfc37c84c9e21911d",
+        "log": "0c953229ff589d2c5205575536a73558474369f49dae3078a2a79f6d6925e1f4",
+        "passed": 1,
+        "checks": [
+          "storage::surreal::schema::tests::schema_delta_upgrade_statements_re_emit_every_mt154_delta"
+        ]
+      },
+      "route166": {
+        "path": "route166.json",
+        "receipt": "4681d87ccd0d04f345e15bfb4db33a0d9afacd7c5e04e11844ffad255216c5af",
+        "log": "ce184bb2d53f718a8252134e9191a48a7f2dfdcd475797b1821f32c592ce42c1",
+        "passed": 1,
+        "checks": [
+          "storage::surreal::schema::routing_catalog_header_tests::routing_successor_preserves_exact_revision166_shared_source"
+        ]
+      },
+      "rev166": {
+        "path": "rev166.json",
+        "receipt": "daa632c71f260841184c207dd1278a36fa621e93e25f5d1584a05bd1c346492b",
+        "log": "92b5a0fde7ea848d8acae3e0018ecb7bc913e3f868d0a21881ca9539fa07c120",
+        "passed": 1,
+        "checks": [
+          "storage::surreal::schema::tests::revision166_upgrade::exact_first_pin_tuple_and_complete_declaration_delta_are_preserved"
+        ]
+      },
+      "rev171": {
+        "path": "rev171.json",
+        "receipt": "e9b22cf720c6949305feb73959b400db368e46ca8f961ea565b6977e810e80c0",
+        "log": "19bbb4298c709c29c495832099c3805ecd84e4f22f893ec6f7c09a4b81674d29",
+        "passed": 1,
+        "checks": [
+          "storage::surreal::schema::tests::revision_171_upgrade_and_reopen_preserves_base_and_final"
+        ]
+      }
+    },
+    "decision": "11/11 PASS. Includes shared MT157 PIN-CONFIRM. Historical revisions 166 and 171 preserved on published candidate. No route or full-MT verdict."
   }
 }
