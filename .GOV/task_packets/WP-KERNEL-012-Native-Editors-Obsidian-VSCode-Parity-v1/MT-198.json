@@ -1504,5 +1504,64 @@
     "review": "Deferral g15 retained, old decision never submitted. Saved draft content equals reviewed entry except generated revision and timestamp. Publisher independently checked current board and project. Fresh analysis, binding, consumer proof, review and release still required.",
     "decision": "Scoped exception to C location restriction only for this Portal source session in MT-198/st02 under existing capped C root, retained for audit. No test databases. D remains authoritative logs, receipts, runner and origin. Stock library_contribution._git isolates Git config and _checkout uses fresh init. D maximum 307, C 241. Same one isolated ref exception, approved 940aa11c to 69c7c605 only. No global setting changes.",
     "allocation": "Reserve 1500000000 B on top of current usage including retained earlier outputs, subject to fresh inventory, live ownership, cleanup investigation, device free space, slot and separate release. Publisher conservative estimate 1086406656 B for two full sets of files and objects plus metadata. No launch or cleanup approved by this record."
+  },
+  "host_lead_20261221_r4_consumer": {
+    "root": "MT-198/st02",
+    "session": "f12b4b43-ea96-4149-8c61-5158c7dc6c84",
+    "intent": "55abd2b4-4b06-4abc-ac07-599e04183d75",
+    "candidate": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+    "host": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "impact": "b91d5a9a9129f902c309d290afca98a7f319ab550314de22a2dec3c9bee92554",
+    "start": "codex/asset-30917f91e0404da79c00c2c81469623f",
+    "inputs": {
+      "guard2.py": "a57931a224fc968e72b7a54836683365164bc9fb4ec30d6e6deeae7572013627",
+      "runner.json": "90f13bd7cd52027aa2462ef84ba942a8f778f7f321e6ef016070ca5c9fbcc0f8",
+      "start-response.json": "b85c9900ada44900bc2f5998a7dcc23bd19c8cfacb5d05372c088a4e3bef481f",
+      "ff-response.json": "3fa1f7577fc30f683e6982837dafef13774031de215c08e9a50d5f99e7d8d3cc",
+      "submit-response.json": "799b83400d79b67bf1c611e3ebc246e505856b47acfd116440a87090a3096159",
+      "check01/publisher2.py": "2b5f510d4c4a6e74bf598e568de00a059e00ce731b0e99a386adb7b2d6714ffa",
+      "check01/bind.json": "77a530f2043bd7b08b551421f9317fb1b4bb7d581fdd15708015a7b43fd6fdda",
+      "check01/response.json": "bc7fcd44f03493e0bb97f5b94eeb034e05e29b58fd5450398a3676a0bc309586",
+      "check01/after.json": "13dc7e9e44969589fa32aee91984ae33070841e08df2f13eaedab47405da235c"
+    },
+    "preparation": "profiles accepts no account flags. Original preflight exited before session mutation. Guard2 changes only this invocation and verifies signed-in identity. Previous proposal preserved. Exact delegated stock action limited to the two isolated temporary branches at named heads.",
+    "stock": {
+      "host": "codex/asset-ce57ff9e866f4af3b1232fd951451fc6",
+      "source": "codex/asset-deb4c030907347f8a5a608f62e1b90a8"
+    },
+    "allocation": {
+      "used_before": 208562171630,
+      "reserved": 2000000000,
+      "retained": "Preserved all warm targets, sessions and 501-byte sentinel. Isolated checkout paths now absent and inventories restored."
+    },
+    "report": "MT-198/cv01/stock-1797864154526370900/report.json",
+    "sha256": "74b0fe59eec7a27f170a1f167508e1ab9b61147584a951a677ac8de23a1e6cb1",
+    "check": {
+      "action": "validate",
+      "actor": "Codex-f12b4b43-ea96-4149-8c61-5158c7dc6c84",
+      "actor_authority": "reported",
+      "at": "2026-12-21T14:42:50.679947783+00:00",
+      "authority": "reported",
+      "commit": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+      "expected_impact": "b91d5a9a9129f902c309d290afca98a7f319ab550314de22a2dec3c9bee92554",
+      "generation": 21,
+      "head_revision": 4,
+      "host_commit": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+      "impact": "b91d5a9a9129f902c309d290afca98a7f319ab550314de22a2dec3c9bee92554",
+      "intent_id": "55abd2b4-4b06-4abc-ac07-599e04183d75",
+      "pin_generation": 0,
+      "project_id": "cc71916e-9605-509d-8c45-cf5fa4604d09",
+      "request": "53578333-7dd9-5225-9722-28a3ca1d818a",
+      "result": "passed",
+      "stale": false,
+      "tests": "Host check and consumption receipt sha256 cb8d12d2ada2903bb78ba1becbad5b9aa46273e64f10e05a48c74791025b22fe"
+    },
+    "review": {
+      "ticket": "74cdcf5c7c98c3bbdb208649e04756e75bd2cd0712b0498945b62342c1d7bd20",
+      "reviewer": "/root/review_kum_r4",
+      "decision": "approve",
+      "note": "Reviewed 940aa11c..69c7c605, revision 4 generation 21. The three 0.2.0 packages match the reviewed manifests. Owner evidence shows 115 passes and 648 unchanged default renders. Handshake 52cc81b9 resolved the exact candidate, passed three identity tests and restored both prior manifests and lockfiles at 95daa7d3. One supervised GPU case was ignored. GPU parity and host adoption remain unproven. Review exhaustive enum matches and public literals before adoption."
+    },
+    "status": "g20 unavailable before local binding. g21 single consumer passed 4 locked offline metadata commands, 3/3 identity tests, original manifests and lockfiles restored. Independent decision received. No release or adoption claimed."
   }
 }

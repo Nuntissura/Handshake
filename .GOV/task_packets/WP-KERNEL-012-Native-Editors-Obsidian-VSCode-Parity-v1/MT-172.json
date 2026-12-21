@@ -37014,5 +37014,42 @@
       "result": "RED. /jobs 200 text/plain. Stage finalize.node, heartbeat, job, run then publication.open, execute, artifact.capability_snapshot. Resource authority storage reported embedded database error. No prompt payload marker. No inner statement diagnostic. Vault identical at 50. 0 passes, 1 failure, 49 excluded."
     },
     "decision": "Instrumented probe spent. No retry. Compare authenticated caller state with storage admission at workflows.rs:21964 and write_bytes_artifact. Hold one exact confirmation until demonstrated correction."
+  },
+  "host_lead_20261221_r37_issuance_consent": {
+    "head": "184e41cf8763808b3c532a5374f15720140b8ab3",
+    "root": "MT-172/r37/val/logs",
+    "actor": "binding",
+    "evidence": {
+      "foreign": {
+        "selector": "diagnostics_by_id_and_latest_are_absent_shaped_for_every_foreign_scope_field",
+        "exit": 101,
+        "ok": false,
+        "duration_seconds": 8.134168799966574,
+        "test_probe_env": {
+          "HANDSHAKE_MT172_DIAGNOSTICS_PROBE": "1"
+        },
+        "binary_sha256": "99151d46cb07019740cb3dfff87020bb615881aa2d4f13a2f2676b4c4a896bae",
+        "log_sha256": "bd965c217fde8015cee8a3bd7dc6398a6f536096c4bd5bff6107e646b9d252bf",
+        "vault_before": 50,
+        "vault_after": 50,
+        "vault_restored": true,
+        "receipt": "e142e240dc8f24c77b771ac45ccdcf2a7c91dfa22c65513276dc05de2b4374aa"
+      },
+      "consent": {
+        "selector": "cloud_run_and_lane_require_a_currently_valid_consent_without_rows",
+        "exit": 0,
+        "ok": true,
+        "duration_seconds": 64.69371200003661,
+        "test_probe_env": {},
+        "binary_sha256": "43e62f3a62a40c02abe1d2677ce767fb4c551a2ab291c338327707f3d7ba6b72",
+        "log_sha256": "e10d65c2dfbec7019ffaf5c910bbc6fac2c6a387b3d1854bdb90c348964ffa67",
+        "vault_before": 50,
+        "vault_after": 50,
+        "vault_restored": true,
+        "receipt": "087026cbc9c140610b3e7fe984895d19234a6036f7b0b1bf6ae111177ea71490"
+      }
+    },
+    "foreign": "Single instrumented RED. Fresh lookup and eligibility reached. Issuance statement 0 threw, 1 not_found, 5 threw. Owner POST /workspaces returned 403 expected 201 at crdt_workspace.rs:487. No assumption which guard failed. Keep dependent diagnostics and promotion setup using this path held. No retry until diagnosed.",
+    "consent": "GREEN. Expired and future run, lane and launch negatives, positive control, expiry after precheck with no launch rows and after admission before completion. Preserve unaffected proof. No MT verdict."
   }
 }

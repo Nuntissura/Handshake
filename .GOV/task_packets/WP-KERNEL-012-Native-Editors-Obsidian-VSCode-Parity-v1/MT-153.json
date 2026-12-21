@@ -9640,5 +9640,10 @@
       "storage::surreal::schema::tests::revision_171_upgrade_and_reopen_preserves_base_and_final",
       "api::loom::tests::mt153_loom_route_family_authority_matrix"
     ]
+  },
+  "host_lead_20261221_router_schema": {
+    "ref": "MT-158.json#/host_lead_20261221_router_schema",
+    "head": "62d9e786fb0921791efdbc6e2aa40eb79900d036",
+    "decision": "R03 measurement inputs superseded before launch. The Loom function and artifact rename add one changed declaration each vs 171, ledger already differed. Rebind the existing measurement plan to the resulting candidate. Keep every historical value and unaffected proof."
   }
 }

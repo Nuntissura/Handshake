@@ -2458,5 +2458,10 @@
     "receipt": "72a0f3deecb1e49a1fb5e623d324bbb4690ce7b3a023988cad068c123fc65914",
     "result": "RED",
     "decision": "Instrumented attempt spent on artifact capability snapshot. Preserve unaffected V5 evidence. Single post-fix confirmation held."
+  },
+  "host_lead_20261221_router_schema": {
+    "ref": "MT-158.json#/host_lead_20261221_router_schema",
+    "head": "62d9e786fb0921791efdbc6e2aa40eb79900d036",
+    "decision": "Preserve unaffected V5 checks. One shared confirmation with MT-158."
   }
 }

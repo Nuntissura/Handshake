@@ -2526,5 +2526,52 @@
     "receipt": "72a0f3deecb1e49a1fb5e623d324bbb4690ce7b3a023988cad068c123fc65914",
     "result": "RED",
     "decision": "Instrumented attempt spent on artifact capability snapshot. Preserve unaffected V5 evidence. Single post-fix confirmation held."
+  },
+  "host_lead_20261221_router_schema": {
+    "head": "62d9e786fb0921791efdbc6e2aa40eb79900d036",
+    "base": "8e4c86387500f60f79ebb0053ffd18f5bec102e6",
+    "tree": "119e86b0613c43356aeb5175ee117cd871b2dbfb",
+    "actor": "runtime",
+    "report": "MT-158/r12/report.json",
+    "sha256": "4efb13ccb5c16130f9ed8f85d978654a883e679c50bcd23c9c541e8cbeab2523",
+    "review": "Host checked clean detached parent, all 51 preimages and postimages, eight substitutions inside wp012_artifact_workspace_create only, historical function exact against 167ae6a9 and declarative catalog 5393 unchanged. No runtime verdict.",
+    "scope": {
+      "authority": "GLOBAL-SCOPE-005 operator delegation 20261221, host lead",
+      "covered": [
+        158,
+        159,
+        153
+      ],
+      "paths": [
+        "src/backend/handshake_core/src/storage/surreal/schema.surql",
+        "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs",
+        "src/backend/handshake_core/src/storage/surreal/schema.rs"
+      ],
+      "limit": "Keep the verified workspace reference across nested resource_grants selection. Preserve every predicate, restore the historical declaration and re-emit it on upgrade. Refresh generated text hash and exact changed declaration counts only."
+    },
+    "basis": {
+      "source": "surrealdb-core-3.2.0/src/doc/document.rs:537-539",
+      "sha256": "a6364de810db6d6e9dcb850221b76a174fb1ebfbf374a111796c4eef864de564",
+      "observation": "with_parent_ctx injects current document as parent. The artifact grant subquery must retain the workspace resource binding."
+    },
+    "changed_from_171": {
+      "base": [
+        159,
+        160,
+        161
+      ],
+      "production": [
+        352,
+        353,
+        354
+      ]
+    },
+    "projection": {
+      "base_generated_sha256": "931559c75764502c7f801a2110922c9dc5895e3c89f0cfbe4e1b0287fe431bf1",
+      "production_catalog_sha256": "5208019a796e56f76ff84e09256faaed574da1319e5a5f5f8964a156a0a8c628",
+      "production_source_sha256": "e0ba50a3995b0f89357f48dc5361ff913c6119285bde6d16a642e4649253aa14",
+      "production_generated_sha256": "0af54e70531f554efead578d973ad9696cae2b6e0056fee0c02ccea9d82bb263"
+    },
+    "decision": "Private candidate only. R37 publication failed during artifact registration. Native error order unverified. Keep single post-fix SpecRouter confirmation until current pin, historical, compilation and caller readback gates are complete."
   }
 }
