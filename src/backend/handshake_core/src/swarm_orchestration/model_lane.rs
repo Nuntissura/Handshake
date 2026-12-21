@@ -3122,14 +3122,36 @@ impl ModelLaneStore {
     ) -> ModelLaneResult<Vec<ModelLaneScopedAuthorityReceipt>> {
         let scope = self.surreal_read_scope("inspect scoped canonical authority receipts")?;
         let provider = self.provider().await?;
-        let inspect = provider.test_scoped_authority_receipts(run_id, max_rows, &scope);
-        // A record-user inspection reads as an ordinary source read; without an operation
-        // purpose every model-lane read permission fails on the unset purpose.
-        let rows = if crate::storage::surreal::current_record_user_scope().is_some() {
-            crate::storage::surreal::with_model_lane_operation(
-                crate::storage::surreal::ContextCoordinationPurpose::SourceRead, inspect).await?
+        let original = crate::storage::surreal::current_record_user_scope();
+        let rows = if original.as_ref().is_some_and(|scope| {
+            scope.action == crate::storage::surreal::resource_authority::ResourceAction::Read
+                && scope.capability_id == "diagnostics.read"
+        }) {
+            let provider = provider.clone();
+            let run_id = run_id.to_owned();
+            self.with_routing_read_operation(
+                "diagnostics.read",
+                crate::storage::surreal::ContextCoordinationPurpose::RoutingDiagnosticsRead,
+                run_id.clone(),
+                String::new(),
+                move || async move {
+                    Ok(provider
+                        .test_scoped_authority_receipts(&run_id, max_rows, &scope)
+                        .await?)
+                },
+            )
+            .await?
         } else {
-            inspect.await?
+            let inspect = provider.test_scoped_authority_receipts(run_id, max_rows, &scope);
+            if original.is_some() {
+                crate::storage::surreal::with_model_lane_operation(
+                    crate::storage::surreal::ContextCoordinationPurpose::SourceRead,
+                    inspect,
+                )
+                .await?
+            } else {
+                inspect.await?
+            }
         };
         Ok(rows
             .into_iter()
@@ -7291,9 +7313,11 @@ impl ModelLaneStore {
         }
         let scope = self.surreal_read_scope("read ModelLane diagnostics")?;
         let provider = self.provider().await?;
-        let tier_posture = self
-            .validate_diagnostic_tier_posture(run_id, "HBR-INT-009")
-            .await?;
+        // This projection already owns the revalidated RoutingDiagnosticsRead transaction.
+        let tier_posture = Self::validate_diagnostic_tiers(
+            self.diagnostic_tier_posture_source(run_id, "HBR-INT-009")
+                .await?,
+        )?;
         let mut mt_runtime_statuses = Vec::new();
         for stored in provider
             .list_run(SurrealRecordKind::MtRuntimeStatus, run_id, &scope)
@@ -8600,11 +8624,7 @@ impl ModelLaneStore {
         surreal_diagnostic_tier_record(stored)
     }
 
-    /// Under the authenticated Workspace/Read `model_lane.navigation.read` operation the posture
-    /// is read through the navigation_read transaction with the diagnostic_tier selection (Master
-    /// Spec 11.1.6.1 [WP012-P2-AUTH-R2-001]); the deployed model_lane_authority select admits
-    /// diagnostic_tier rows for that selection by behavior/tier (model_lane_schema.surql
-    /// `$selection.lookup_kind = 'diagnostic_tier'`, ~890). Other callers keep the unchanged path.
+    /// Navigation returns scalar receipts. A direct diagnostics read revalidates its own grant.
     pub async fn diagnostic_tier_posture(
         &self,
         run_id: &str,
@@ -8612,21 +8632,38 @@ impl ModelLaneStore {
     ) -> ModelLaneResult<ModelLaneDiagnosticTierPosture> {
         require_token("run_id", run_id)?;
         require_token("behavior_id", behavior_id)?;
-        if crate::storage::surreal::current_record_user_scope().is_some_and(|scope| {
-            scope.action == crate::storage::surreal::resource_authority::ResourceAction::Read
-                && scope.capability_id == "model_lane.navigation.read"
-        }) {
-            let scope = self.surreal_read_scope("read ModelLane diagnostic tier posture")?;
-            let provider = self.provider().await?.clone();
-            let mut selector = navigation_selector("diagnostic_tier", run_id);
-            selector.behavior_id = Some(behavior_id.to_owned());
-            let store = self.clone();
-            let (run_id, behavior_id) = (run_id.to_owned(), behavior_id.to_owned());
-            return provider.with_navigation_read_transaction(scope, selector, move |_memory_packs| async move {
-                store.diagnostic_tier_posture_source(&run_id, &behavior_id).await
-            }).await;
+        use crate::storage::surreal::{
+            current_record_user_scope, resource_authority::ResourceAction,
+            ContextCoordinationPurpose::RoutingDiagnosticsRead,
+        };
+
+        if let Some(scope) = current_record_user_scope() {
+            if scope.capability_id == "model_lane.navigation.read" {
+                return Err(ModelLaneError::AuthorityDenied(
+                    "navigation cannot read private diagnostic records".into(),
+                ));
+            }
+            if scope.action == ResourceAction::Read && scope.capability_id == "diagnostics.read" {
+                let store = self.clone();
+                let run_id = run_id.to_owned();
+                let behavior_id = behavior_id.to_owned();
+                return self
+                    .with_routing_read_operation(
+                        "diagnostics.read",
+                        RoutingDiagnosticsRead,
+                        run_id.clone(),
+                        String::new(),
+                        move || async move {
+                            store
+                                .diagnostic_tier_posture_source(&run_id, &behavior_id)
+                                .await
+                        },
+                    )
+                    .await;
+            }
         }
-        self.diagnostic_tier_posture_source(run_id, behavior_id).await
+        self.diagnostic_tier_posture_source(run_id, behavior_id)
+            .await
     }
 
     async fn diagnostic_tier_posture_source(
@@ -8640,38 +8677,14 @@ impl ModelLaneStore {
         let visible = provider
             .list_run(SurrealRecordKind::DiagnosticTier, run_id, &scope)
             .await?;
-        #[cfg(feature = "test-utils")]
-        let probe = behavior_id == "HBR-INT-009"
-            && crate::storage::surreal::current_record_user_scope()
-                .is_some_and(|scope| scope.capability_id == "model_lane.navigation.read");
-        #[cfg(feature = "test-utils")]
-        if probe {
-            eprintln!("diagnostic posture: visible rows={}", visible.len());
-        }
         for stored in visible {
-            let link = provider
+            provider
                 .validate_event_link(SurrealRecordKind::DiagnosticTier, &stored, &scope)
-                .await;
-            #[cfg(feature = "test-utils")]
-            if let (true, Err(error)) = (probe, &link) {
-                let class = match error {
-                    SurrealStorageError::InvalidModelLaneRecord {
-                        reason: "model-lane authority row lacks one exact-scope EventLedger envelope",
-                    } => "missing or ambiguous envelope",
-                    SurrealStorageError::InvalidModelLaneRecord { .. } => "invalid record",
-                    _ => "storage failure",
-                };
-                eprintln!("diagnostic posture: event link failed ({class})");
-            }
-            link?;
+                .await?;
             let record = surreal_diagnostic_tier_record(stored)?;
             if record.behavior_id == behavior_id {
                 latest_by_tier.insert(record.tier.as_str().to_owned(), record);
             }
-        }
-        #[cfg(feature = "test-utils")]
-        if probe {
-            eprintln!("diagnostic posture: matching tiers={}", latest_by_tier.len());
         }
         Ok(ModelLaneDiagnosticTierPosture {
             run_id: run_id.to_string(),
@@ -8685,7 +8698,13 @@ impl ModelLaneStore {
         run_id: &str,
         behavior_id: &str,
     ) -> ModelLaneResult<ModelLaneDiagnosticTierPosture> {
-        let posture = self.diagnostic_tier_posture(run_id, behavior_id).await?;
+        Self::validate_diagnostic_tiers(self.diagnostic_tier_posture(run_id, behavior_id).await?)
+    }
+
+    fn validate_diagnostic_tiers(
+        posture: ModelLaneDiagnosticTierPosture,
+    ) -> ModelLaneResult<ModelLaneDiagnosticTierPosture> {
+        let behavior_id = &posture.behavior_id;
         let have_flight = posture
             .tiers
             .iter()

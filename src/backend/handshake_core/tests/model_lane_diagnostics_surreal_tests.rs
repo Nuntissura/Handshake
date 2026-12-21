@@ -14,7 +14,8 @@ use handshake_core::swarm_orchestration::resource_scope::{
 };
 use handshake_core::test_harness::crdt_workspace::{
     build_surreal_admissible_crdt_posture_authenticated, AuthenticatedModelLaneFixture,
-    AuthenticatedModelLaneIdentity, AuthenticatedModelLaneTestOperation,
+    diagnostics_owner::{self, open_owner, owner_request, resource_scope, OwnerSessions},
+    AuthenticatedModelLaneTestOperation,
     SurrealAdmissibleCrdtPosture,
 };
 use serde_json::json;
@@ -150,189 +151,6 @@ fn owner_state(storage: &SurrealStorage) -> handshake_core::AppState {
     )
 }
 
-async fn owner_request(
-    router: &axum::Router,
-    path: &str,
-    channel: &str,
-    session: Option<&str>,
-    post: Option<serde_json::Value>,
-    expected: StatusCode,
-) -> serde_json::Value {
-    use account_session_support::{CHANNEL_BINDING_TOKEN_HEADER, SESSION_TOKEN_HEADER};
-
-    let mut request = Request::builder()
-        .uri(path)
-        .header(CHANNEL_BINDING_TOKEN_HEADER, channel);
-    if let Some(token) = session {
-        request = request.header(SESSION_TOKEN_HEADER, token);
-    }
-    let body = if let Some(input) = post {
-        request = request
-            .method("POST")
-            .header("content-type", "application/json");
-        Body::from(input.to_string())
-    } else {
-        Body::empty()
-    };
-    let response = router
-        .clone()
-        .oneshot(request.body(body).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(response.status(), expected, "owner request {path}");
-    let bytes = axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024)
-        .await
-        .unwrap();
-    serde_json::from_slice(&bytes).unwrap_or_else(|_| panic!("invalid response for {path}"))
-}
-
-struct OwnerSessions {
-    login: serde_json::Value,
-    active: Vec<(String, String)>,
-}
-
-async fn open_owner(
-    storage: &SurrealStorage,
-    channel: &str,
-    label: &str,
-    sessions: &mut OwnerSessions,
-) -> AuthenticatedModelLaneFixture {
-    use handshake_core::api::{authority, workspaces};
-    use sha2::{Digest, Sha256};
-
-    let state = owner_state(storage);
-    let router = authority::routes(state.clone()).merge(workspaces::routes(state));
-    let login = sessions.login.clone();
-    if sessions.active.is_empty() {
-        let mut setup = login.clone();
-        setup["diagnostics_read"] = json!({"enabled":true,"request_id":Uuid::now_v7()});
-        let setup_result = owner_request(
-            &router,
-            "/authority/setup",
-            channel,
-            None,
-            Some(setup.clone()),
-            StatusCode::OK,
-        )
-        .await;
-        assert_eq!(setup_result["setup_required"], false);
-        if label == "hbr" {
-            assert_eq!(
-                owner_request(
-                    &router,
-                    "/authority/setup",
-                    channel,
-                    None,
-                    Some(setup),
-                    StatusCode::OK
-                )
-                .await,
-                setup_result
-            );
-        }
-    }
-    let credential = owner_request(
-        &router,
-        "/authority/login",
-        channel,
-        None,
-        Some(login),
-        StatusCode::OK,
-    )
-    .await;
-    let exchange = json!({
-        "account_id": credential["account_id"],
-        "principal_id": credential["principal_id"],
-        "access_space_id": credential["access_space_id"],
-        "authentication_token": credential["token"],
-    });
-    let session = owner_request(
-        &router,
-        "/authority/session",
-        channel,
-        None,
-        Some(exchange),
-        StatusCode::OK,
-    )
-    .await;
-    let token = session["session_token"].as_str().expect("session token");
-    let session_id = session["session_id"].as_str().expect("session id");
-    sessions
-        .active
-        .push((session_id.to_owned(), token.to_owned()));
-    let channel_binding_hash = hex::encode(Sha256::digest(channel.as_bytes()));
-    let context = storage
-        .authenticate_local_session(token, &channel_binding_hash)
-        .await
-        .expect("authenticate issued session");
-    assert_eq!(context.session_id, session_id);
-    assert_eq!(credential["account_id"], context.identity.account_id);
-    assert_eq!(credential["principal_id"], context.identity.principal_id);
-    assert_eq!(
-        credential["access_space_id"],
-        context.identity.access_space_id
-    );
-    let mut create = json!({
-        "name":format!("diagnostics-{label}"),
-        "diagnostics_read":{"enabled":true,"request_id":Uuid::now_v7()},
-    });
-    let workspace = owner_request(
-        &router,
-        "/workspaces",
-        channel,
-        Some(token),
-        Some(create.clone()),
-        StatusCode::CREATED,
-    )
-    .await;
-    if label == "hbr" {
-        let retry = owner_request(
-            &router,
-            "/workspaces",
-            channel,
-            Some(token),
-            Some(create.clone()),
-            StatusCode::CREATED,
-        )
-        .await;
-        assert_eq!(retry, workspace);
-        create["name"] = json!("changed");
-        owner_request(
-            &router,
-            "/workspaces",
-            channel,
-            Some(token),
-            Some(create),
-            StatusCode::FORBIDDEN,
-        )
-        .await;
-    }
-    let exact = serde_json::from_value(json!({
-        "owner_account_id":context.identity.account_id,
-        "actor_principal_id":context.identity.principal_id,
-        "authenticated_session_id":context.session_id,
-        "access_space_id":context.identity.access_space_id,
-        "workspace_id":workspace["id"],
-    }))
-    .expect("persisted owner scope");
-    let identity = AuthenticatedModelLaneIdentity {
-        scope: resource_scope(&exact),
-        exact,
-        session_token: token.to_owned(),
-        channel_binding_hash,
-        account_id: context.identity.account_id,
-        principal_id: context.identity.principal_id,
-        access_space_id: context.identity.access_space_id,
-        session_id: context.session_id,
-        actor_kind: context.actor_kind,
-        actor_id: context.actor_id,
-        workspace_id: workspace["id"].as_str().unwrap().to_owned(),
-    };
-    AuthenticatedModelLaneFixture::attach(identity, storage)
-        .await
-        .expect("attach authenticated owner")
-}
-
 async fn assert_owner_routes(harness: &Harness, channel: &str) {
     use handshake_core::api::{account_scope::ProductLocalResourceScope, diagnostics, workspaces};
     let state = owner_state(&harness.storage);
@@ -397,43 +215,6 @@ async fn assert_owner_routes(harness: &Harness, channel: &str) {
     }
 }
 
-#[cfg(feature = "os-keychain")]
-fn clear_issued_secret(isolated: &IsolatedSurrealTestStore, session_id: &str) -> bool {
-    use handshake_core::model_runtime::cloud::secrets_vault::{
-        OsKeychainSecretsVault, SecretsVault, SecretsVaultError,
-    };
-    use sha2::{Digest, Sha256};
-
-    // Match authority::store_session_secret only for this owned installation and server-issued key.
-    let Ok(marker) = std::fs::read_to_string(isolated.owner_marker_path_for_proof()) else {
-        return false;
-    };
-    let mut ids = marker.lines();
-    let (Some(id), Some(token), None) = (ids.next(), ids.next(), ids.next()) else {
-        return false;
-    };
-    if isolated.store_path() != isolated.scope_path().join("embedded")
-        || isolated.namespace() != format!("hs_test_ns_{id}")
-        || isolated.database() != format!("hs_test_db_{token}")
-        || Uuid::parse_str(session_id).is_err()
-    {
-        return false;
-    }
-    let identity = serde_json::to_vec(&(
-        isolated.store_path().to_string_lossy(),
-        isolated.namespace(),
-        isolated.database(),
-    ))
-    .unwrap();
-    let installation = hex::encode(Sha256::digest(identity));
-    let vault = OsKeychainSecretsVault::new(format!("handshake-local-accounts-{installation}"));
-    match vault.delete(session_id) {
-        Ok(()) => true,
-        Err(SecretsVaultError::NoSecretForLane(missing)) => missing == session_id,
-        Err(_) => false,
-    }
-}
-
 async fn with_owner(
     label: &str,
     check: impl std::ops::AsyncFnOnce(Harness, &mut IsolatedSurrealTestStore, &str),
@@ -445,20 +226,6 @@ async fn with_owner(
     .await;
 }
 
-async fn logout_owner(storage: &SurrealStorage, channel: &str, token: &str) {
-    let router = handshake_core::api::authority::routes(owner_state(storage));
-    let response = owner_request(
-        &router,
-        "/authority/logout",
-        channel,
-        Some(token),
-        Some(serde_json::Value::Null),
-        StatusCode::OK,
-    )
-    .await;
-    assert_eq!(response["logged_out"], true);
-}
-
 async fn with_owner_sessions(
     label: &str,
     check: impl std::ops::AsyncFnOnce(
@@ -468,77 +235,18 @@ async fn with_owner_sessions(
         &mut OwnerSessions,
     ),
 ) {
-    use futures::FutureExt;
-    use std::panic::AssertUnwindSafe;
-
     let _lock = account_session_support::NATIVE_BINDING_ENV_LOCK
         .lock()
         .await;
     let binding = account_session_support::NativeBindingEnv::install();
     let channel = binding.token();
-    let mut isolated = IsolatedSurrealTestStore::create()
-        .await
-        .expect("allocate diagnostics database");
-    let original_scope_path = isolated.scope_path().to_owned();
-    let original_marker_path = isolated.owner_marker_path_for_proof().to_owned();
-    let mut sessions = OwnerSessions {
-        login: json!({"account_name":"Owner","password":Uuid::now_v7().to_string()}),
-        active: Vec::new(),
-    };
-    let outcome = AssertUnwindSafe(async {
-        let fixture = Box::pin(open_owner(
-            isolated.storage(),
-            channel,
-            label,
-            &mut sessions,
-        ))
-        .await;
-        Box::pin(check(fixture, &mut isolated, channel, &mut sessions)).await;
-    })
-    .catch_unwind()
+    diagnostics_owner::with_owner_sessions(
+        label,
+        channel,
+        async |storage: &SurrealStorage| owner_state(storage),
+        check,
+    )
     .await;
-    let mut logged_out = true;
-    for (_session_id, token) in sessions.active {
-        let result = AssertUnwindSafe(async {
-            // The mounted outage proof deliberately shuts down the real store.
-            if !isolated.storage().is_accepting_operations() {
-                isolated
-                    .reopen()
-                    .await
-                    .expect("reopen owned store for public logout");
-            }
-            logout_owner(isolated.storage(), channel, &token).await;
-        })
-        .catch_unwind()
-        .await;
-        if result.is_err() {
-            logged_out = false;
-            eprintln!("diagnostics owner logout failed");
-            #[cfg(feature = "os-keychain")]
-            if !std::panic::catch_unwind(AssertUnwindSafe(|| {
-                clear_issued_secret(&isolated, &_session_id)
-            }))
-            .unwrap_or(false)
-            {
-                eprintln!("diagnostics owner session secret cleanup failed");
-            }
-        }
-    }
-    let cleanup = AssertUnwindSafe(isolated.shutdown_and_cleanup())
-        .catch_unwind()
-        .await;
-    if !matches!(cleanup, Ok(Ok(()))) {
-        eprintln!("diagnostics isolated store cleanup failed");
-    }
-    if let Err(cause) = outcome {
-        std::panic::resume_unwind(cause);
-    }
-    assert!(logged_out, "diagnostics owner logout failed");
-    cleanup
-        .unwrap_or_else(|cause| std::panic::resume_unwind(cause))
-        .expect("cleanup diagnostics database");
-    assert!(!original_scope_path.exists());
-    assert!(!original_marker_path.exists());
 }
 
 fn anchor_catalog(
@@ -1206,13 +914,6 @@ fn exact_scope(label: &str) -> ExactResourceScopeAttribution {
     }
 }
 
-fn resource_scope(exact: &ExactResourceScopeAttribution) -> ResourceScope {
-    ResourceScope::new(exact.owner_account_id, exact.actor_principal_id)
-        .with_session(exact.authenticated_session_id)
-        .with_access_space(exact.access_space_id)
-        .with_workspace(exact.workspace_id.clone())
-}
-
 fn one_field_mismatches(
     exact: &ExactResourceScopeAttribution,
 ) -> Vec<ExactResourceScopeAttribution> {
@@ -1864,7 +1565,7 @@ async fn check_mounted_rotation(
     let app = mounted_diagnostics(&state, selection.clone());
     Box::pin(check_mounted_pair(&harness, &app, channel, &catalog_client)).await;
     let rotated_fixture = Box::pin(open_owner(
-        isolated.storage(),
+        owner_state(isolated.storage()),
         channel,
         "rotated-route",
         sessions,
@@ -1939,8 +1640,9 @@ async fn check_mounted_rotation(
     assert_eq!(absent["error"], "MODEL_LANE_DIAGNOSTICS_NOT_FOUND");
     assert!(!text.contains(&harness.posture.run_id));
 
-    logout_owner(&harness.storage, channel, &first.session_token).await;
-    sessions.active.retain(|(id, _)| id != &first.session_id);
+    sessions
+        .logout(owner_state(&harness.storage), channel, first)
+        .await;
     owner_request(
         &app,
         path,

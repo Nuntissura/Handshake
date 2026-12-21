@@ -1,6 +1,9 @@
 //! MT-007 embedded-Surreal recovery, lease, diagnostic, and MT-status proof.
 
+mod account_session_support;
 mod surreal_test_store_support;
+#[allow(dead_code)]
+mod user_manual_support;
 
 use chrono::{DateTime, Utc};
 use handshake_core::capabilities::CapabilityRegistry;
@@ -11,6 +14,7 @@ use handshake_core::storage::surreal::resource_authority::{
 };
 use handshake_core::swarm_orchestration::model_lane::{
     ModelLaneAuthority, ModelLaneAuthorityTestCorruption, ModelLaneDiagnosticTier,
+    ModelLaneDiagnosticTierPosture, ModelLaneScopedAuthorityReceipt,
     ModelLaneDiagnosticTierState, ModelLaneMessageKind, ModelLaneNavigationScalar, ModelLaneRecoveryEventRecord,
     ModelLaneLeaseScope, ModelLaneLeaseState, ModelLaneMtRuntimeStatus, ModelLaneRecoveryEventKind,
     ModelLaneRecoveryFailureKind, ModelLaneRecoveryState, ModelLaneRecoveryStatus, ModelLaneResult, ModelLaneStatus, ModelLaneStore,
@@ -23,15 +27,15 @@ use handshake_core::swarm_orchestration::resource_scope::{
     WorkspaceScopeRef, ExactResourceScopeAttribution, ResourceAccessLifecycleRegistry,
 };
 use handshake_core::test_harness::crdt_workspace::{
-    build_surreal_admissible_crdt_posture_authenticated, AuthenticatedModelLaneFixture,
+    build_surreal_admissible_crdt_posture_authenticated, diagnostics_owner, AuthenticatedModelLaneFixture,
     AuthenticatedModelLaneTestOperation,
     SurrealAdmissibleCrdtPosture,
 };
 use serde_json::json;
 use surreal_test_store_support::IsolatedSurrealTestStore;
 
-struct Harness {
-    isolated: IsolatedSurrealTestStore,
+struct Harness<I = IsolatedSurrealTestStore> {
+    isolated: I,
     storage: SurrealStorage,
     scope: ResourceScope,
     lifecycle: ResourceAccessLifecycleRegistry,
@@ -58,6 +62,20 @@ impl Harness {
             &storage, &format!("recovery-{label}"),
             &["model_lane.navigation.read", "model_lane.recovery.execute"],
         ).await.expect("canonical authenticated ModelLane fixture");
+        Self::from_fixture(label, isolated, fixture).await
+    }
+
+    async fn cleanup(mut self) {
+        drop(self.fixture.take());
+        drop(self.store);
+        drop(self.storage);
+        self.isolated.cleanup().await.expect("cleanup recovery scope");
+    }
+}
+
+impl<I> Harness<I> {
+    async fn from_fixture(label: &str, isolated: I, fixture: AuthenticatedModelLaneFixture) -> Self {
+        let storage = fixture.storage.clone();
         let document_id = fixture.create_document(&format!("Recovery {label}"))
             .await.expect("canonical rich document and creator grant");
         Self { isolated, storage, scope: fixture.identity.scope.clone(), lifecycle: fixture.lifecycle.clone(),
@@ -127,18 +145,108 @@ impl Harness {
             &workspace_create, &document_update,
         ).await.expect("seed authenticated production posture")
     }
+}
 
-    async fn cleanup(mut self) {
-        drop(self.fixture.take());
-        drop(self.store);
-        drop(self.storage);
-        self.isolated.cleanup().await.expect("cleanup recovery scope");
+async fn with_diagnostics_owner(
+    label: &str,
+    check: impl std::ops::AsyncFnOnce(Harness<&mut IsolatedSurrealTestStore>),
+) {
+    let _lock = account_session_support::NATIVE_BINDING_ENV_LOCK
+        .lock()
+        .await;
+    let binding = account_session_support::NativeBindingEnv::install();
+    diagnostics_owner::with_owner_sessions(
+        label,
+        binding.token(),
+        async |storage: &SurrealStorage| {
+            let db = handshake_core::storage::surreal::SurrealDatabase::new(storage.clone());
+            user_manual_support::app_state_for(&db).await
+        },
+        async move |fixture, isolated, _, _| {
+            let harness = Box::pin(Harness::from_fixture(label, isolated, fixture)).await;
+            Box::pin(check(harness)).await;
+        },
+    )
+    .await;
+}
+
+impl Harness<&mut IsolatedSurrealTestStore> {
+    async fn validate_posture(
+        &self,
+        run_id: &str,
+    ) -> ModelLaneResult<ModelLaneDiagnosticTierPosture> {
+        self.fixture
+            .as_ref()
+            .expect("live owner fixture")
+            .workspace_diagnostics_read()
+            .await?
+            .run_with_configured_registry(
+                self.capabilities.clone(),
+                self.store
+                    .validate_diagnostic_tier_posture(run_id, "HBR-INT-009"),
+            )
+            .await
     }
+
+    async fn joined_receipts(
+        &self,
+        run_id: &str,
+        max_rows: usize,
+    ) -> Vec<ModelLaneScopedAuthorityReceipt> {
+        let fixture = self.fixture.as_ref().expect("live owner fixture");
+        let rows = fixture
+            .workspace_diagnostics_read()
+            .await
+            .expect("authorize receipt read")
+            .run_with_configured_registry(
+                self.capabilities.clone(),
+                self.store.test_scoped_authority_receipts(run_id, max_rows),
+            )
+            .await
+            .expect("inspect joined authority and EventLedger receipts");
+        let exact = &fixture.identity.exact;
+        assert!(!rows.is_empty());
+        for row in &rows {
+            assert!(row.run_id == run_id && row.workspace_id == exact.workspace_id.as_str());
+            assert!(row.owner_account_id == exact.owner_account_id.as_uuid().to_string());
+            assert!(row.actor_principal_id == exact.actor_principal_id.as_uuid().to_string());
+            assert!(
+                row.authenticated_session_id
+                    == exact.authenticated_session_id.as_uuid().to_string()
+            );
+            assert!(row.access_space_id == exact.access_space_id.as_uuid().to_string());
+        }
+        rows
+    }
+}
+
+fn assert_single_receipt(
+    joined: &[ModelLaneScopedAuthorityReceipt],
+    kind: &str,
+    rows: &[ModelLaneNavigationScalar],
+    run_id: &str,
+    aggregate_id: &str,
+    event_id: &str,
+    sequence: i64,
+) {
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert!(row.run_id == run_id && row.aggregate_id == aggregate_id);
+    assert!(!event_id.is_empty() && row.event_ledger_event_id == event_id);
+    assert!(sequence > 0 && row.event_ledger_seq == sequence);
+    let mut matching = joined.iter().filter(|receipt| receipt.record_kind == kind);
+    let receipt = matching.next().expect("matching joined receipt");
+    assert!(matching.next().is_none(), "ambiguous joined receipt");
+    assert!(receipt.aggregate_id == aggregate_id && receipt.event_id == event_id);
+    assert!(receipt.event_ledger_seq == sequence && !receipt.payload_hash.is_empty());
 }
 
 #[tokio::test]
 async fn recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_after_restart() {
-    let mut harness = Harness::create("replay").await;
+    with_diagnostics_owner("replay", check_restart).await;
+}
+
+async fn check_restart(mut harness: Harness<&mut IsolatedSurrealTestStore>) {
     let posture = harness.posture("replay").await;
     let message = harness.create_record(harness
         .store
@@ -221,7 +329,7 @@ async fn recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_aft
         .await
         .expect("recover exact run");
     assert_eq!(before.checkpoint.checkpoint_id, "checkpoint-replay");
-    assert_eq!(before.recovery_events, vec![stored_event]);
+    assert_eq!(before.recovery_events, vec![stored_event.clone()]);
     assert_eq!(before.active_leases.len(), 1);
     assert!(before.reclaimable_lease_ids.is_empty());
     assert_eq!(before.mt_runtime_statuses.len(), 1);
@@ -230,22 +338,54 @@ async fn recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_aft
     assert_eq!(before.mt_runtime_statuses[0].proof_status_ref, stored_status.proof_status_ref);
     assert_eq!(before.mt_runtime_statuses[0].hbr_status_ref, stored_status.hbr_status_ref);
     assert_eq!(before.mt_runtime_statuses[0].last_runtime_status_ref, stored_status.last_runtime_status_ref);
-    harness.read(harness
-        .store
-        .validate_diagnostic_tier_posture(&posture.run_id, "HBR-INT-009"))
-        .await
-        .expect("three-tier diagnostic posture");
-    let receipts = harness.read(harness
-        .store
-        .test_scoped_authority_receipts(&posture.run_id, 64))
+    let tiers = harness.validate_posture(&posture.run_id).await.expect("three-tier diagnostic posture");
+    assert_eq!(tiers.tiers.len(), 3);
+    let receipts = harness
+        .read(
+            harness
+                .store
+                .test_scoped_authority_receipts(&posture.run_id, 64),
+        )
         .await
         .expect("inspect bounded canonical receipts");
+    assert!(receipts.iter().all(|row| !matches!(
+        row.record_kind.as_str(),
+        "recovery_checkpoint" | "recovery_event"
+    )));
+    let receipts = harness.joined_receipts(&posture.run_id, 64).await;
     assert!(receipts
         .iter()
         .any(|row| row.record_kind == "recovery_checkpoint"));
     assert!(receipts
         .iter()
         .any(|row| row.record_kind == "recovery_event"));
+    assert_eq!(
+        stored_checkpoint.transaction_seq,
+        stored_checkpoint.event_ledger_seq
+    );
+    assert_eq!(stored_event.transaction_seq, stored_event.event_ledger_seq);
+    let recovery = harness
+        .navigation(harness.store.navigation_by_recovery(&posture.run_id))
+        .await
+        .expect("read authorized recovery receipts");
+    assert_single_receipt(
+        &receipts,
+        "recovery_checkpoint",
+        &recovery.recovery_checkpoints,
+        &posture.run_id,
+        &stored_checkpoint.checkpoint_id,
+        &stored_checkpoint.event_ledger_event_id,
+        stored_checkpoint.event_ledger_seq,
+    );
+    assert_single_receipt(
+        &receipts,
+        "recovery_event",
+        &recovery.recovery_events,
+        &posture.run_id,
+        &stored_event.recovery_event_id,
+        &stored_event.event_ledger_event_id,
+        stored_event.event_ledger_seq,
+    );
 
     drop(harness.fixture.take());
     drop(harness.store);
@@ -289,7 +429,6 @@ async fn recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_aft
             .len(),
         1
     );
-    harness.cleanup().await;
 }
 
 #[tokio::test]
@@ -1145,22 +1284,29 @@ async fn recovery_rejects_stale_crdt_admission_and_in_bound_recovery_event() {
 
 #[tokio::test]
 async fn recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_reason_states() {
-    let harness = Harness::create("diagnostic-reasons").await;
-    let posture = harness.posture("diagnostic-reasons").await;
-    // Diagnostic tier posture is a navigation read (host-lead decision 2026-12-16): the deployed
-    // model_lane_authority select admits diagnostic_tier rows only under navigation_read with the
-    // diagnostic_tier selection (model_lane_schema.surql ~890), not under fs.read.
-    harness.fixture.as_ref().expect("live shared fixture").grant_workspace(ResourceAction::Read, "model_lane.navigation.read")
-        .await.expect("canonical exact navigation grant producer");
-    let error = harness.navigation(harness.store.validate_diagnostic_tier_posture(&posture.run_id, "HBR-INT-009"))
-        .await.expect_err("absence of FlightRecorder/EventLedger must fail");
-    assert!(error.to_string().contains("FlightRecorder"));
-    harness.create_record(harness.store.record_diagnostic_tier_status(
-        diagnostic(&posture, ModelLaneDiagnosticTier::FlightRecorder)))
-        .await.expect("real canonical first tier");
-    let error = harness.navigation(harness.store.validate_diagnostic_tier_posture(&posture.run_id, "HBR-INT-009"))
-        .await.expect_err("FlightRecorder-only posture must fail");
+    with_diagnostics_owner("diagnostic-reasons", check_diagnostic_reasons).await;
+}
+
+async fn check_diagnostic_reasons(harness: Harness<&mut IsolatedSurrealTestStore>) {
     use handshake_core::swarm_orchestration::model_lane::ModelLaneError;
+
+    let posture = harness.posture("diagnostic-reasons").await;
+    let error = harness
+        .validate_posture(&posture.run_id)
+        .await
+        .expect_err("absence of FlightRecorder/EventLedger must fail");
+    assert!(error.to_string().contains("FlightRecorder"));
+    let flight = harness
+        .create_record(harness.store.record_diagnostic_tier_status(diagnostic(
+            &posture,
+            ModelLaneDiagnosticTier::FlightRecorder,
+        )))
+        .await
+        .expect("real canonical first tier");
+    let error = harness
+        .validate_posture(&posture.run_id)
+        .await
+        .expect_err("FlightRecorder-only posture must fail");
     let category = match &error {
         ModelLaneError::InvalidInput(reason) if reason.contains("requires FlightRecorder/EventLedger") => "no flight tier",
         ModelLaneError::InvalidInput(_) => "invalid posture",
@@ -1175,11 +1321,33 @@ async fn recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_r
     internal.reason = "original integration proof remains pending".into();
     let mut invalid = internal.clone();
     invalid.follow_up_ref = None;
+    let navigation = harness
+        .navigation(harness.store.navigation_by_diagnostics(
+            &posture.run_id,
+            Some("HBR-INT-009"),
+            None,
+            None,
+        ))
+        .await
+        .expect("read scoped diagnostic receipts");
+    let joined = harness.joined_receipts(&posture.run_id, 256).await;
+    assert_eq!(flight.transaction_seq, flight.event_ledger_seq);
+    assert_single_receipt(
+        &joined, "diagnostic_tier", &navigation.diagnostic_tiers,
+        &posture.run_id, &flight.diagnostic_status_id,
+        &flight.event_ledger_event_id, flight.event_ledger_seq,
+    );
+    assert!(matches!(
+        harness.navigation(harness.store.diagnostic_tier_posture(&posture.run_id, "HBR-INT-009")).await,
+        Err(ModelLaneError::AuthorityDenied(reason)) if reason == "navigation cannot read private diagnostic records"
+    ), "navigation must not return full tier records");
     let before = harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
         .await.expect("before malformed deferred posture");
     assert!(harness.create_record(harness.store.record_diagnostic_tier_status(invalid)).await.is_err());
     assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
         .await.expect("malformed reason posture is nonmutating"), before);
+    assert!(harness.joined_receipts(&posture.run_id, 256).await == joined,
+        "invalid input changed joined diagnostic receipts");
     harness.create_record(harness.store.record_diagnostic_tier_status(internal.clone()))
         .await.expect("honest deferred tier with followup");
     let mut palmistry = diagnostic(&posture, ModelLaneDiagnosticTier::Palmistry);
@@ -1187,7 +1355,7 @@ async fn recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_r
     palmistry.reason = "this isolated storage component does not launch a native watcher".into();
     harness.create_record(harness.store.record_diagnostic_tier_status(palmistry.clone()))
         .await.expect("honest not-applicable tier with reason");
-    let observed = harness.navigation(harness.store.validate_diagnostic_tier_posture(&posture.run_id, "HBR-INT-009"))
+    let observed = harness.validate_posture(&posture.run_id)
         .await.expect("all three real reason states are represented");
     assert_eq!(observed.run_id, posture.run_id);
     assert_eq!(observed.behavior_id, "HBR-INT-009");
@@ -1197,7 +1365,6 @@ async fn recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_r
         && tier.follow_up_ref == internal.follow_up_ref));
     assert!(observed.tiers.iter().any(|tier| tier.tier == palmistry.tier
         && tier.state == palmistry.state && tier.reason == palmistry.reason));
-    harness.cleanup().await;
 }
 
 #[tokio::test]
