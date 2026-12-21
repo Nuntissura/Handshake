@@ -37087,5 +37087,49 @@
     "promotion": "NO_RESULT per CX-EXEC-005. member_issue to case_error before member_redeem. Both logout checks followed by shutdown_error and join_retained_owner before 180s. backend_runtime/mod.rs:143 permanently pending after failed retirement. Delegated manual stop after inner deadline only PID 91320 FT134423382659645916 by held handle at 15:55:21 +0100, exit 99. Wrappers retired. No verdict or rerun.",
     "custody": "VAULT-STOP. Retain all entries and Handshake_Artifacts/.tmp2LaP8Y/cross-account-runtime. Recipient installation and lock match, original identity list not persisted. No authority to assume successful shutdown. Correct global tempdir routing before future launches. No additional vault-dependent launches until resolved.",
     "stop_sha256": "3ac1a109d39723504fa89c5c1a62f7ef2663187af5b29f94d9d22013efd8dc3d"
+  },
+  "host_lead_20261221_r38": {
+    "head": "56596ae18652658a9be1bc2c02d45ab49a872db8",
+    "base": "62d9e786fb0921791efdbc6e2aa40eb79900d036",
+    "tree": "06599c1a86672771714d4bc3ca62cace484296ce",
+    "actor": "runtime",
+    "report": "MT-172/r38/report.json",
+    "sha256": "e2f19112ec06057099ed920f8c0d8594a41627f3f19116a1f32bac56f4efd6c3",
+    "basis": "R37 foreign #0 and #5 thrown and #1 not_found. Pinned SurrealDB 3.2.0 exec/function/builtin/record.rs uses original options for existence while exec/physical_expr/subquery.rs propagates permission evaluation. First owner setup is private. Ledger can enter a Palmistry lookup before fixture module installation. Specific database reason not observed.",
+    "decision": "Approved only identity-bound hidden setup lookup and explicit denial of diagnostics decision on ledger SELECT before unrelated fallbacks. CREATE unchanged. Rebind prior measurement after final scoped repairs. Preserve historical pins and permission guards. One exact post-fix foreign confirmation after prerequisite gates, no automatic retry.",
+    "review": "All 51 before and after hashes checked. Two exact SQL changes plus generated hash. Catalog unchanged, 5393 identities and 92 marked. No build or test verdict.",
+    "projection": {
+      "base_generated_sha256": "67f2ab4c25163e884d349efc0a0febbe84e18c979a319e1aaf734ab9376bc0e0",
+      "production_source_sha256": "87fb4caa1bcb4e9c0186ff612a20ef45a716ca007bfdfe32babbfe5c88c9a33b",
+      "production_generated_sha256": "c6f74b9ed1df400fe53d84ee4bfa4815e9fe8bd63d8f65cf93a7265d15cb7446",
+      "production_catalog_sha256": "5208019a796e56f76ff84e09256faaed574da1319e5a5f5f8964a156a0a8c628"
+    },
+    "delta": [
+      "function:fn::mt153_loom_asset_receipt",
+      "function:fn::mt172_diagnostics_setup",
+      "function:fn::wp012_artifact_workspace_create",
+      "table:kernel_event_ledger"
+    ]
+  },
+  "host_lead_20261221_r40_request": {
+    "ref": "packet.json#/operator_delegation_20261221",
+    "decision": "Approve exact singleton cleanup under delegated operator authority, separate from normal fixture teardown. No other credential, test store or sentinel. Do not retry. Preserve NO_RESULT.",
+    "manifest": "MT-172/r40/val/vault-request.json",
+    "sha256": "2f8082ac261ea9b419e437722c11c1493a671710e8a56110e048346ea03b1e4e",
+    "scope": "Only targets[0] in this immutable request. December 17 proof rule verified using exact canonical store path, namespace and database. Unique installation and recipient lock created within the R37 test process lifetime. No assertion of successful shutdown. Original 50-entry list was not retained.",
+    "guards": [
+      "Preserve the original store, evidence, NO_RESULT and VAULT-STOP. Require fresh exact authorization and exclusive owner before mutation.",
+      "Verify signed-off request digest, canonical store and lock identities, no reparse or competing processes, before-probe evidence, unchanged full set digest and exact single target. Stop on mismatch.",
+      "Use only cmdkey with the single exact approved target. No wildcard, inventory-driven delete, fallback or repetition.",
+      "Require independent enumeration equal to the exact protected complement and no matching installation entry. Confirm 51 to 50 and unchanged protected set.",
+      "Independently verify authorized GP131 isolated nonce roundtrip with exact 50 complement unchanged before and after. Keep original stop and bind a separate successor to verified restoration."
+    ],
+    "digests": {
+      "algorithm": "SHA256 of LF-joined verify-runtime.py vault() byte rows (lowercase, trimmed, sorted, no final LF)",
+      "current_sha256": "e05e6077bbad81ed4b1fc330e0b37dda440a5cff190ea111267aeb70349068f5",
+      "protected_complement_sha256": "3a8c9aecc6478ce4e599d30a9abc0709052624252946c752bf556969065cee21",
+      "basis": "Current set minus only the hash-proven recipient. Original pre-run identity list was in memory only. This is a forward guard."
+    },
+    "status": "Authorization only. Require precise preflight and independent fresh post-cleanup GP131. No additional launch yet."
   }
 }
