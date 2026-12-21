@@ -33860,5 +33860,50 @@
     },
     "manual": "Resolved finding_20261217_manual_reseed_receipt_collision. Three focused PASS including missing-page healing, orphan rejection, A/B/A and predecessor receipts. Preserve these proofs while inputs remain unchanged. No MT verdict.",
     "router": "RED. /jobs returned 200 OK text/plain, artifact publication unresolved (embedded database error), invalid JSON at 1:1. Record-user vault counts all 50 to 50. workflows.rs:11270-11280 wraps any failure with retained authority, including execution and finalization. No unique underlying statement established. Prior V4 and V5 evidence retained. CX-EXEC-003A diagnostic used. No retry. Trace the precise cause on source before targeted repair and one confirmation. No response contract change or softened checks."
+  },
+  "operator_waivers_20261221_diagnostics": {
+    "recorded_at_utc": "2026-12-21T03:42:49.232841+00:00",
+    "rule": "GLOBAL-SCOPE-005",
+    "ref": "#/operator_diagnostics_opt_in_20261221",
+    "root": "src/backend/handshake_core/src/",
+    "decisions": [
+      {
+        "operator_verbatim": "Approve these four scoped changes",
+        "scope": {
+          "storage/surreal/local_accounts.rs": "setup provenance",
+          "storage/surreal/workspaces.rs": "issuance and retry",
+          "storage/surreal/resource_authority.rs": "grant verification",
+          "capabilities.rs": "configured eligibility check"
+        },
+        "limits": "Approved first-owner opt-in only. Ordinary profiles and document access unchanged."
+      },
+      {
+        "operator_verbatim": "Approve this additional inverse and upgrade change",
+        "path": "storage/surreal/schema_revision171.rs",
+        "private_postimage_sha256": "69b490decd5109ebb4ddbb1c785154e0e30ea8ea75a6c016afd8f1e31ae9d4fb",
+        "delta": "27 additions over r09. Remove grant creation clause and three diagnostics guards for revision 171, re-emit guards on upgrade. Prior replay waiver unchanged. Historical proof remains required."
+      }
+    ]
+  },
+  "host_lead_20261221_diagnostics_broker_handoff": {
+    "ref": "#/host_lead_20261221_diagnostics_broker",
+    "waiver": "#/operator_waivers_20261221_diagnostics",
+    "owner": "admission",
+    "base": "927c348fb21f652ea322eb391bf1fbeb74bf0d70",
+    "update": "Rebind private broker patch at clean producer handoff. Only storage/surreal/workspaces.rs changed after c1bd2bd9. Host verified the exact captured-channel guard and unchanged current() call, 438d73c4 postimage, report-channel.json 86c84b71 and v2 dry application. Same exact three paths and v2 hash. No builds, runtime or pushes."
+  },
+  "host_lead_20261221_diagnostics_guarded_result": {
+    "ref": "#/host_lead_20261221_diagnostics_broker_handoff",
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-172",
+    "sha256": {
+      "r08/val/logs/running.jsonl": "20ba04236a5023bec3943fd61f543c5fd3b89c20947516ba0a9b80499bce943a",
+      "r10/report.json": "848c2c72e618d77c16b52ef1ce81c02c22f2f307f6bbd0bcc0a0a0487724a7fe",
+      "r10/report-channel.json": "86c84b711118c654d65a41ecf3ca39f8ac8d8dcf68a78a9f2a688bf4cc685ebb",
+      "r10/account-a/account-a-v2.patch": "b82d980e1dbcfb60aad4759fbbc63d7b682b17fe702fe8318eb55abcae0ee5c4",
+      "r10/team-c/team-c.patch": "ced950456ab355fe9f68dc43b650b9e5f58ec6600126b801299424f7608dd015"
+    },
+    "account": "MT-172/r10/h clean detached bd1cbe4492f6acb531844c85d6568a89ce708712. All three Git and checkout LF postimages equal v2. Earlier private producer and channel proof retained. No Cargo or push.",
+    "schema": "Private r10/team-c/team-c.patch only. Dry application against the exact r09 pre-pin checkpoint passed. No source application, pin change, historical or runtime verdict.",
+    "next": "Independent Central Codecheck of both guarded deltas and minimal consumer surface. Keep R09 private measurement isolated. No unmodified rerun."
   }
 }
