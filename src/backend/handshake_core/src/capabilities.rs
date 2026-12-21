@@ -447,6 +447,17 @@ impl CapabilityRegistry {
         self.enforce_can_perform(requested, &profile.allowed)
     }
 
+    /// Configuration prerequisite only. Issuance and use require persisted approval.
+    pub(crate) fn first_owner_diagnostics_configured(&self) -> bool {
+        self.valid_full_ids.contains("diagnostics.read")
+            && self.profiles.get("Operator").is_some_and(|profile| {
+                profile.id == "Operator"
+                    && profile.allowed.iter().all(|capability| {
+                        capability != "diagnostics.read" && !capability.contains('*')
+                    })
+            })
+    }
+
     /// Returns the CapabilityProfile associated with a specific Job Kind.
     pub fn profile_for_job(&self, job_kind: &str) -> Result<&CapabilityProfile, RegistryError> {
         let profile_id = self.job_profile_map.get(job_kind).ok_or_else(|| {

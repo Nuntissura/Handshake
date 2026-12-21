@@ -282,7 +282,9 @@ struct RegistryPublicationBindings {
 
 const REGISTRY_PUBLICATION_AUTHORITY: &str = canonical_grant_query!(
     "SELECT id AS grant_id, resource_id, account_id, principal_id, principal_id.actor_kind AS actor_kind, principal_id.actor_id AS actor_id, $auth.id AS session_id, access_space_id, grant_version, [policy_version, resource_id.policy_version, account_id.policy_version, principal_id.policy_version, access_space_id.policy_version, $auth.id.policy_version] AS policy_versions, [account_id.revocation_epoch, principal_id.revocation_epoch, access_space_id.revocation_epoch, $auth.id.account_revocation_epoch, $auth.id.principal_revocation_epoch, $auth.id.space_revocation_epoch] AS revocation_epochs, actions, capability_ids, delegation_chain, $auth.id.delegated_capabilities AS session_capabilities, principal_id.delegated_capabilities AS principal_capabilities, principal_id.capability_profile_id AS capability_profile_id, [status, resource_id.lifecycle_state, account_id.status, principal_id.status, access_space_id.status] AS statuses, resource_id.resource_kind AS resource_kind, expires_at AS grant_expires_at, $auth.id.expires_at AS session_expires_at, resource_id.account_administration_lifetime AS administration_lifetime",
-    " AND id = $original_grant AND resource_id != NONE AND resource_id.resource_kind = $kind AND resource_id.policy_version <= policy_version AND policy_version <= $auth.policy_version AND ($auth.principal_id.delegated_capabilities CONTAINS '*' OR $auth.principal_id.delegated_capabilities CONTAINS $capability) AND $auth.id.revoked_at = NONE AND $auth.id.expires_at > time::now()",
+    " AND id = $original_grant AND resource_id != NONE AND resource_id.resource_kind = $kind AND resource_id.policy_version <= policy_version AND policy_version <= $auth.policy_version AND ($auth.principal_id.delegated_capabilities CONTAINS '*' OR $auth.principal_id.delegated_capabilities CONTAINS $capability) AND $auth.id.revoked_at = NONE AND $auth.id.expires_at > time::now()
+      AND ($capability != 'diagnostics.read' OR principal_id.capability_profile_id != 'Operator'
+           OR ($kind = 'workspace' AND $action = 'read' AND fn::mt172_diagnostics_approved(id)))",
     "2"
 );
 
@@ -290,6 +292,32 @@ struct ProducerSourceFacts {
     request: AuthorizationRequest,
     decision: AuthorizationDecision,
     authority: RegistryPublicationAuthority,
+}
+
+impl ProducerSourceFacts {
+    // Called only on the canonical record-user result or after re-reading it.
+    fn configured_for(&self, registry: &crate::capabilities::CapabilityRegistry) -> bool {
+        let profile = &self.authority.capability_profile_id;
+        if profile != "Operator" || self.request.capability_id != "diagnostics.read" {
+            return registry.profile_can(profile, &self.request.capability_id).unwrap_or(false);
+        }
+        let Ok(operator) = registry.profile_by_id(profile) else { return false; };
+        let authority = &self.authority;
+        registry.first_owner_diagnostics_configured()
+            && self.request.resource_kind == ResourceKind::Workspace
+            && self.request.action == ResourceAction::Read
+            && self.request.channel_binding_hash.as_ref().is_some_and(|hash| !hash.is_empty())
+            && authority.grant_version == 1
+            && authority.actions == ["read"]
+            && authority.capability_ids == ["diagnostics.read"]
+            && authority.grant_expires_at.as_ref().is_some_and(|expiry| {
+                expiry.clone().into_inner() <= authority.session_expires_at.clone().into_inner()
+            })
+            && authority.delegation_chain.as_slice() == std::slice::from_ref(&self.decision.principal_id)
+            && authority.principal_capabilities == authority.session_capabilities
+            && authority.session_capabilities.iter().map(String::as_str)
+                .eq(operator.allowed.iter().map(String::as_str).chain(std::iter::once("diagnostics.read")))
+    }
 }
 
 struct ProducerSourceFactsCapture {
@@ -376,9 +404,7 @@ impl RoutingOriginalSources {
     pub(crate) async fn revalidate(&self) -> Result<(), ResourceAuthorityError> {
         let storage = &self.storage;
         storage.revalidate_producer_source_facts(&self.capture).await?;
-        if self.capture.sources.iter().any(|source| !self.registry.profile_can(
-            &source.decision.capability_profile_id, &source.request.capability_id,
-        ).unwrap_or(false)) {
+        if self.capture.sources.iter().any(|source| !source.configured_for(&self.registry)) {
             return Err(ResourceAuthorityError::InvalidInput("routing configured profile changed"));
         }
         if let Some(create) = self.additional_create.get() {
@@ -1881,14 +1907,13 @@ impl SurrealStorage {
         session: &super::local_accounts::LocalSessionContext,
         registry: &crate::capabilities::CapabilityRegistry,
     ) -> Result<ProducerSourceFacts, ResourceAuthorityError> {
-        let decision = self.authorize_protected_resource(request.clone()).await?;
+        let decision = self.authorize_profiled_resource(registry, request.clone()).await?;
         let denied = || ResourceAuthorityError::Denied { decision_id: decision.decision_id.clone() };
         if session.session_id != decision.session_id
             || session.identity.account_id != decision.account_id
             || session.identity.principal_id != decision.principal_id
             || session.identity.access_space_id != decision.access_space_id
             || session.delegation_chain != decision.delegation_chain
-            || !registry.profile_can(&decision.capability_profile_id, &request.capability_id).unwrap_or(false)
         {
             return Err(denied());
         }
@@ -1930,7 +1955,11 @@ impl SurrealStorage {
             grant_expires_at: authority.grant_expires_at.clone(),
             session_expires_at: authority.session_expires_at.clone(),
         }.require_unexpired()?;
-        Ok(ProducerSourceFacts { request, decision, authority: authority.clone() })
+        let source = ProducerSourceFacts { request, decision, authority: authority.clone() };
+        if !source.configured_for(registry) {
+            return Err(ResourceAuthorityError::Denied { decision_id: source.decision.decision_id });
+        }
+        Ok(source)
     }
 
     async fn producer_source_run_authority(
@@ -5292,6 +5321,7 @@ pub(crate) struct CanonicalResourceLocator {
 
 #[derive(SurrealValue)]
 struct AuthorizationRow {
+    first_owner_diagnostics_approved: bool,
     grant_id: RecordId,
     resource_id: RecordId,
     account_id: RecordId,
@@ -6524,6 +6554,22 @@ impl SurrealStorage {
         &self,
         request: AuthorizationRequest,
     ) -> Result<AuthorizationDecision, ResourceAuthorityError> {
+        self.authorize_resource_grant(request, None).await
+    }
+
+    pub(crate) async fn authorize_profiled_resource(
+        &self,
+        registry: &crate::capabilities::CapabilityRegistry,
+        request: AuthorizationRequest,
+    ) -> Result<AuthorizationDecision, ResourceAuthorityError> {
+        self.authorize_resource_grant(request, Some(registry)).await
+    }
+
+    async fn authorize_resource_grant(
+        &self,
+        request: AuthorizationRequest,
+        registry: Option<&crate::capabilities::CapabilityRegistry>,
+    ) -> Result<AuthorizationDecision, ResourceAuthorityError> {
         let decision_id = Uuid::now_v7().to_string();
         if request.session_token.is_empty()
             || request.capability_id.is_empty()
@@ -6548,6 +6594,23 @@ impl SurrealStorage {
         let kind = request.resource_kind.as_str().to_owned();
         let resource = self.canonical_resource_locator(request.resource_kind, &request.external_resource_id).await?.map(|row| row.id);
         let action = request.action.as_str().to_owned();
+        let diagnostics_delegation = if request.capability_id == "diagnostics.read"
+            && request.resource_kind == ResourceKind::Workspace
+            && request.action == ResourceAction::Read
+            && channel_binding_hash.as_ref().is_some_and(|hash| !hash.is_empty())
+        {
+            let configured = super::configured_capability_registry();
+            registry.or(configured.as_deref())
+                .filter(|registry| registry.first_owner_diagnostics_configured())
+                .and_then(|registry| registry.profile_by_id("Operator").ok())
+                .map(|operator| {
+                    let mut capabilities = operator.allowed.clone();
+                    capabilities.push("diagnostics.read".to_owned());
+                    capabilities
+                })
+        } else {
+            None
+        };
 
         let row = self
             .with_lease(move |client| {
@@ -6583,10 +6646,21 @@ impl SurrealStorage {
                         .check()?;
                     let session_rows: Vec<SessionAuthorityRow> = handshake_storage_support::diagnostics::observe_result("authority_response_decode", async { session_response.take(0) }).await?;
                     let session = session_rows.into_iter().next();
+                    let diagnostics = capability == "diagnostics.read";
                     let mut response = handshake_storage_support::diagnostics::observe_result("authority_grant_query", authority
                         .query(
-                            canonical_grant_query!("SELECT id AS grant_id, resource_id, account_id, principal_id, $auth.id AS session_id, access_space_id, principal_id.actor_kind AS actor_kind, principal_id.actor_id AS actor_id, principal_id.capability_profile_id AS capability_profile_id, $auth.delegation_chain AS delegation_chain, math::max([policy_version, resource_id.policy_version, account_id.policy_version, principal_id.policy_version, access_space_id.policy_version]) AS policy_version", "", "1"),
+                            canonical_grant_query!("SELECT id AS grant_id, resource_id, account_id, principal_id, $auth.id AS session_id, access_space_id, principal_id.actor_kind AS actor_kind, principal_id.actor_id AS actor_id, principal_id.capability_profile_id AS capability_profile_id, $auth.delegation_chain AS delegation_chain, math::max([policy_version, resource_id.policy_version, account_id.policy_version, principal_id.policy_version, access_space_id.policy_version]) AS policy_version,
+                                IF $capability = 'diagnostics.read' AND principal_id.capability_profile_id = 'Operator'
+                                  AND $kind = 'workspace' AND $action = 'read'
+                                  AND $auth.id != NONE AND $diagnostics_delegation != NONE
+                                  AND principal_id.delegated_capabilities = $diagnostics_delegation
+                                  AND $auth.id.delegated_capabilities = $diagnostics_delegation
+                                  AND fn::mt172_diagnostics_approved(id) = true
+                                THEN true ELSE false END AS first_owner_diagnostics_approved",
+                                "", "$grant_limit"),
                         )
+                        .bind(("diagnostics_delegation", diagnostics_delegation))
+                        .bind(("grant_limit", if diagnostics { 2_i64 } else { 1_i64 }))
                         .bind(("resource", resource))
                         .bind(("kind", kind))
                         .bind(("action", action))
@@ -6594,15 +6668,24 @@ impl SurrealStorage {
                         .await?
                         .check()?;
                     let rows: Vec<AuthorizationRow> = handshake_storage_support::diagnostics::observe_result("authority_response_decode", async { response.take(0) }).await?;
+                    let unique = rows.len() == 1;
                     Ok(AuthorizationAttempt {
                         session,
-                        grant: rows.into_iter().next(),
+                        grant: rows.into_iter().next().filter(|grant| {
+                            !diagnostics || grant.capability_profile_id != "Operator" || unique
+                        }),
                     })
                 })
             })
             .await?;
 
-        let Some(row) = row.grant else {
+        // Count candidates before testing approval. An extra unapproved grant
+        // must never be hidden by filtering to the original grant first.
+        let Some(row) = row.grant.filter(|grant| {
+            grant.capability_profile_id != "Operator"
+                || request.capability_id != "diagnostics.read"
+                || grant.first_owner_diagnostics_approved
+        }) else {
             handshake_storage_support::diagnostics::observe_result(
                 "authority_audit",
                 self.audit_authorization(
@@ -6635,6 +6718,13 @@ impl SurrealStorage {
             self.audit_authorization(&decision_id, &request, Some(&decision), None, "allow"),
         )
         .await?;
+        if let Some(registry) = registry {
+            if !row.first_owner_diagnostics_approved
+                && !registry.profile_can(&decision.capability_profile_id, &request.capability_id).unwrap_or(false)
+            {
+                return Err(ResourceAuthorityError::Denied { decision_id });
+            }
+        }
         Ok(decision)
     }
 

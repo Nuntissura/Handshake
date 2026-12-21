@@ -2726,7 +2726,7 @@ async fn authorize_resource_request(
         crate::api::stage::capture_channel_binding(headers).map_err(|_| constant_denial())?;
     let channel_binding_hash = channel.binding_hash;
     let decision = storage
-        .authorize_protected_resource(AuthorizationRequest {
+        .authorize_profiled_resource(registry, AuthorizationRequest {
             session_token: session_token.clone(),
             channel_binding_hash: Some(channel_binding_hash.clone()),
             capability_id: capability_id.to_owned(),
@@ -2744,13 +2744,6 @@ async fn authorize_resource_request(
             );
             constant_denial()
         })?;
-
-    if !registry
-        .profile_can(&decision.capability_profile_id, capability_id)
-        .unwrap_or(false)
-    {
-        return Err(constant_denial());
-    }
 
     Ok(AuthorizedResourceContext {
         policy_version: decision.policy_version,
