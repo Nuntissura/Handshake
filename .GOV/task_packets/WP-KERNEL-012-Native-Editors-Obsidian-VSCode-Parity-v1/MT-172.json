@@ -35410,5 +35410,13 @@
     "observed": "All 7 working hashes, 5 recovered blobs and exact version and two cfg changes verified. Windows excludes early fallback only. Public logout and failed logout remain asserted. Only the R07 post-close guard handles residual Windows fixture secrets. LF/CRLF differences only for shared helper vs R07 and UserManual mod.rs vs WTC. Previous formatting differences retained.",
     "limits": "Private source only. No compiler or validation credit. Preserve R19 in progress and its frozen target. AC9 joins the R19 holds due to real public-session exchange. Do not spend the instrumented probe before verified teardown and fresh GP131. No retry grant.",
     "next": "Combine with applicable scoped repairs after R19. Independent final fixture controls and fresh GP131 before real login-based proofs. MT153 route matrix, workspace pair, mt027 and mt153 delete, four LOOM-TARGETS and two native cases remain. No automatic retries."
+  },
+  "host_lead_20261221_r22_custody": {
+    "ref": "#/host_lead_20261221_r21_source",
+    "base": "96d504e83e7dbeb3672e066d1b0e7a141a9ad6bb",
+    "path": "src/backend/handshake_core/tests/model_lane_promotion_surreal_tests.rs",
+    "blob": "672c54daab519fdb0c03cab474349b6e681d6073",
+    "review": "Independent loom_validation. R21 Windows custody source clears diagnostics for dedicated controls. In PublicPromotionFixture::cleanup :1740-1755 public logout asserts before isolated.cleanup. A logout panic bypasses closure, :149-152,422-436 only retain failure and Drop retains marker. Harness::cleanup :216-220 can also skip closure on role drain panic.",
+    "decision": "Team C private MT-172/r22/h, test failure routing only. Preserve every public logout expectation including revocation, every handle drain, all errors and original panic. Ensure caught failures cannot skip the existing isolated cleanup attempt. Do not alter any shutdown implementation, lifecycle order, grant, production behavior or selector. R07 guards retain sole custody. No runtime, credential operation, push or claim of progress on AC9 probe. Same operator probe and confirmation limits."
   }
 }
