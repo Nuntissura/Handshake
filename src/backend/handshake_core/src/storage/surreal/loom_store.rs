@@ -114,6 +114,7 @@ struct ArtifactBindingWrite {
     workflow_id: Option<String>,
     edit_event_id: String,
     ledger: event_ledger::LedgerWrite,
+    binding_grant: Option<RecordId>,
 }
 
 pub(crate) async fn reserve_loom_artifact_binding(
@@ -179,6 +180,10 @@ async fn write_loom_artifact_binding(
         .payload(json!({"type":"loom_asset_artifact_binding","workspace_id":expected.workspace_id,"asset_id":expected.asset_id,"artifact_id":artifact_id,"state":operation,"content_hash":expected.content_hash,"size_bytes":expected.size_bytes,"actor_kind":metadata.actor_kind.as_str(),"actor_id":metadata.actor_id,"job_id":metadata.job_id,"workflow_id":metadata.workflow_id}))
         .build().map_err(|_| StorageError::Validation("Loom artifact event invalid"))?;
     let (_, ledger) = event_ledger::prepare_event(event)?;
+    let binding_grant = super::current_record_user_scope()
+        .and_then(|scope| scope.grant_id)
+        .map(|id| thing("resource_grants", id));
+    // Keep both writes inside the same statement. Record-user denials may return zero rows.
     let row = db.query_first::<LoomArtifactBindingRow, _>(
         "IF (SELECT VALUE id FROM $record WHERE workspace_id = $workspace LIMIT 1)[0] = NONE { THROW 'HSK-LOOM-ARTIFACT-NOT-FOUND'; } ELSE { \
         LET $current = (SELECT * FROM $record)[0]; \
@@ -186,11 +191,25 @@ async fn write_loom_artifact_binding(
         IF $current.artifact_id != NONE AND $current.artifact_id != $artifact_id { THROW 'HSK-LOOM-ARTIFACT-CONFLICT'; }; \
         IF $publish AND $current.artifact_id = NONE { THROW 'HSK-LOOM-ARTIFACT-NOT-RESERVED'; }; \
         IF $current.artifact_id = NONE OR ($publish AND $current.artifact_binding_state = 'reserved') { \
-          CREATE $ledger.record CONTENT { event_id: $ledger.event_id, event_version: $ledger.event_version, kernel_task_run_id: $ledger.kernel_task_run_id, session_run_id: $ledger.session_run_id, aggregate_type: $ledger.aggregate_type, aggregate_id: $ledger.aggregate_id, idempotency_key: $ledger.idempotency_key, event_type: $ledger.event_type, actor_kind: $ledger.actor_kind, actor_id: $ledger.actor_id, causation_id: $ledger.causation_id, correlation_id: $ledger.correlation_id, payload_hash: $ledger.payload_hash, source_component: $ledger.source_component, payload: $ledger.payload, wsids: $ledger.wsids, created_at: $ledger.created_at }; \
-          UPDATE $record SET artifact_id = $artifact_id, artifact_binding_state = IF $publish { 'ready' } ELSE { 'reserved' }, artifact_retention_ttl_days = $ttl, artifact_binding_event_id = $ledger.record, last_actor_kind = $actor_kind, last_actor_id = $actor_id, last_job_id = $job_id, last_workflow_id = $workflow_id, edit_event_id = $edit_event_id; \
+          LET $receipts = (CREATE $ledger.record CONTENT { \
+            event_id: $ledger.event_id, event_version: $ledger.event_version, kernel_task_run_id: $ledger.kernel_task_run_id, session_run_id: $ledger.session_run_id, \
+            aggregate_type: $ledger.aggregate_type, aggregate_id: $ledger.aggregate_id, idempotency_key: $ledger.idempotency_key, event_type: $ledger.event_type, \
+            actor_kind: $ledger.actor_kind, actor_id: $ledger.actor_id, causation_id: $ledger.causation_id, correlation_id: $ledger.correlation_id, \
+            payload_hash: $ledger.payload_hash, source_component: $ledger.source_component, payload: $ledger.payload, wsids: $ledger.wsids, \
+            authority_resource_id: $ledger.authority_resource_id, authority_session_id: $ledger.authority_session_id, authority_grant_id: $binding_grant, \
+            authority_capability_id: $ledger.authority_capability_id, authority_action: $ledger.authority_action, created_at: $ledger.created_at \
+          } RETURN VALUE id); \
+          IF $receipts != [$ledger.record] { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+          LET $bound = (UPDATE $record SET artifact_id = $artifact_id, artifact_binding_state = IF $publish { 'ready' } ELSE { 'reserved' }, \
+            artifact_retention_ttl_days = $ttl, artifact_binding_event_id = $ledger.record, last_actor_kind = $actor_kind, last_actor_id = $actor_id, \
+            last_job_id = $job_id, last_workflow_id = $workflow_id, edit_event_id = $edit_event_id \
+            WHERE workspace_id = $workspace AND content_hash = $content_hash AND size_bytes = $size_bytes \
+              AND (($publish = false AND artifact_id = NONE) OR ($publish AND artifact_id = $artifact_id AND artifact_binding_state = 'reserved')) \
+            RETURN VALUE id); \
+          IF $bound != [$record] { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
         }; \
         RETURN SELECT * FROM $record; };",
-        ArtifactBindingWrite { original_filename: expected.original_filename.clone(), width: expected.width, height: expected.height, created_at: expected.created_at.into(), is_proxy_of: expected.is_proxy_of.clone(), proxy_asset_id: expected.proxy_asset_id.clone(), record: thing(ASSETS_TABLE, &expected.asset_id), workspace: thing("workspaces", &expected.workspace_id), content_hash: expected.content_hash.clone(), size_bytes: expected.size_bytes, mime: expected.mime.clone(), kind: expected.kind.clone(), classification: expected.classification.clone(), exportable: expected.exportable, artifact_id: artifact_id.to_string(), ttl: effective_ttl.map(i64::from), publish, actor_kind: metadata.actor_kind.as_str().to_owned(), actor_id: metadata.actor_id, job_id: metadata.job_id.map(|id| id.to_string()), workflow_id: metadata.workflow_id.map(|id| id.to_string()), edit_event_id: metadata.edit_event_id.to_string(), ledger },
+        ArtifactBindingWrite { original_filename: expected.original_filename.clone(), width: expected.width, height: expected.height, created_at: expected.created_at.into(), is_proxy_of: expected.is_proxy_of.clone(), proxy_asset_id: expected.proxy_asset_id.clone(), record: thing(ASSETS_TABLE, &expected.asset_id), workspace: thing("workspaces", &expected.workspace_id), content_hash: expected.content_hash.clone(), size_bytes: expected.size_bytes, mime: expected.mime.clone(), kind: expected.kind.clone(), classification: expected.classification.clone(), exportable: expected.exportable, artifact_id: artifact_id.to_string(), ttl: effective_ttl.map(i64::from), publish, actor_kind: metadata.actor_kind.as_str().to_owned(), actor_id: metadata.actor_id, job_id: metadata.job_id.map(|id| id.to_string()), workflow_id: metadata.workflow_id.map(|id| id.to_string()), edit_event_id: metadata.edit_event_id.to_string(), ledger, binding_grant },
     ).await.map_err(map_err)?.ok_or(StorageError::NotFound("asset"))?;
     artifact_binding(row)?.ok_or(StorageError::Validation(
         "Loom artifact reservation missing",

@@ -4989,7 +4989,7 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // previous 5edcfcbecc132e17ded4dd32aa3f68b48b4e1082addac77d738d30c9a644353d); sha256 of the LF schema.surql bytes.
 // MT-172 r09 immutable lease and MT status receipts, previous 3f60ebb80919410e78eea2f30b96b8d0fd2700a1e8a60e48a551e4cc540afc69.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "e56137d6c7e5cf07326d094df806821cf637930e92608bf2680cdf26809c1f8f";
+    "db8d5892e53c3150500a7e2730fcacf82447bbacbd5f022b8b335ed578161d0c";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -5029,7 +5029,7 @@ pub const GENERATED_SURREALQL_SHA256: &str =
 // MT-172 batch-08 re-pin: the reviewer function is reverted, so the catalog identities equal batch-06's
 // (previous 5259ba150cae47f8d29ea96d3fbf8873dafa7ce542f0656765317da16e3d20e4); batch-08 f2 manifest.
 pub const DECLARATIVE_SCHEMA_CATALOG_SHA256: &str =
-    "72dcfb1589156492bbe28ebc9d1b2bdd86ba99e818b6b9b5e870432b49c16285";
+    "1341a1fa9c14b19799b2988e5659ad9d38c6882261636fd66192ca03d5e9b482";
 // MT-142 re-pin: the seed gained the rich_document_title_anchors registry row (63 rows).
 pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
     "64d0711c5273c6eb103c3d574b2f7ee98d9d0ebfd46e9c25ad65908b46573b75";
@@ -5527,7 +5527,7 @@ const ACCESS_DEFINITION_COUNT: usize = 4;
 // MT-172 batch-05: +2 (fn::wp012_model_lane_linked_ledger_read, fn::wp012_resource_grant_holder_read).
 // MT-172 batch-06: +1 (fn::wp012_model_lane_crdt_own_ledger_read).
 // MT-172 batch-07: +1 (fn::wp012_model_lane_crdt_reviewer_receipt_read); batch-08: -1 (reverted, host-lead batch-08 decision 1).
-const FUNCTION_DEFINITION_COUNT: usize = 167;
+const FUNCTION_DEFINITION_COUNT: usize = 168;
 const SOURCE_TABLE_COUNT: usize = 313;
 const SOURCE_VIEW_COUNT: usize = 2;
 const SOURCE_NAMED_INDEX_COUNT: usize = 591;
@@ -7848,6 +7848,7 @@ const REVISION_172_SHARED_CATALOG_ADDITIONS: &[&str] = &[
     "field:workspace_diagnostics_requests:space",
     "field:workspace_diagnostics_requests:space_epoch",
     "field:workspace_diagnostics_requests:workspace",
+    "function:fn::mt153_loom_asset_receipt",
     "function:fn::mt172_diagnostics_access",
     "function:fn::mt172_diagnostics_actor",
     "function:fn::mt172_diagnostics_approve",
@@ -15424,7 +15425,7 @@ mod tests {
         // MT-172 batch-05: +2 functions in the revision-172 block (linked ledger read, grant-holder read).
         // MT-172 batch-06: +1 function in the revision-172 block (CRDT own-ledger read).
         // MT-172 batch-08: the batch-07 CRDT reviewer receipt read is reverted (host-lead batch-08 decision 1).
-        assert_eq!(marked.len(), 91);
+        assert_eq!(marked.len(), 92);
         for expected in marked {
             let mut definitions = emitted.iter().filter(|item| item.identity == expected.identity);
             assert_eq!(
