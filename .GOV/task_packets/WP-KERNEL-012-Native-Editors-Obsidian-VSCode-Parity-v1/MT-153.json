@@ -9479,5 +9479,21 @@
     },
     "outcome": "Exact original seven filters in order, serial, production sync. Literal 7 passed, 0 failed, 0 ignored. Replaces held R19 catalog credit for this head. Original V16 data-preserving predecessor case included. No dashboard release, remaining core and native proof open.",
     "verdict": null
+  },
+  "host_lead_20261221_r25_custody": {
+    "actor": "/root/binding",
+    "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "tree": "3922bf6e0e7dc6a70d1f00859f2d0c1a65a9fa87",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172",
+      "MT-153",
+      "MT-154"
+    ],
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r25/val/logs",
+    "build": "3479b19439c2bb40c2f2e08fdd9cba5c303c4c027ed8d7b2bd2894921821d530",
+    "verdict": "Focused results only. No MT verdict or native credit.",
+    "ref": "MT-172.json#/host_lead_20261221_r25_custody/custody",
+    "outcome": "All eight core custody cases passed individually (1/1 each). Default sync, fresh stores empty after exit, exact 50-entry vault baseline restored each time. This does not cover the separate native owned backend."
   }
 }

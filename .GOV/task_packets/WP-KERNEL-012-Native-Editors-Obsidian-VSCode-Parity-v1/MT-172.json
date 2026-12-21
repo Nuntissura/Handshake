@@ -36304,5 +36304,185 @@
     },
     "outcome": "12 exact cases passed at published head. No bootstrap, reference tuple, historical upgrade or GP131 failure. R26 prepin mismatch expected and preserved. No other profile credit. Not an MT verdict. Eight R07 custody controls required before Cloud.",
     "verdict": null
+  },
+  "host_lead_20261221_r25_custody": {
+    "actor": "/root/binding",
+    "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "tree": "3922bf6e0e7dc6a70d1f00859f2d0c1a65a9fa87",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172",
+      "MT-153",
+      "MT-154"
+    ],
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r25/val/logs",
+    "build": "3479b19439c2bb40c2f2e08fdd9cba5c303c4c027ed8d7b2bd2894921821d530",
+    "verdict": "Focused results only. No MT verdict or native credit.",
+    "ref": [
+      "#/host_lead_20261221_r25_schema",
+      "#/host_lead_20261221_r24_result_and_r23_push",
+      "#/host_lead_20261221_r26_measurement"
+    ],
+    "custody": {
+      "names": {
+        "selector": "storage::tests::owned_vault::owned_vault_tests::only_exact_names_of_the_own_installation_are_owned",
+        "binary_sha256": "798e5716f2a86c4643da63f3d6e882d9ad9e20e4a4ea08d2054faf84520d0a79",
+        "log_sha256": "818904d34a78b0766d24cc999a19ee84e65cd248d8a19759f9fd98f803cf14ec",
+        "exit": 0,
+        "evidence_state": "PASS",
+        "duration_seconds": 0.03188829985447228,
+        "vault_before": 50,
+        "vault_after": 50,
+        "vault_restored": true,
+        "surreal_sync": "default",
+        "receipt_sha256": "8fcf40d86bb447901bb5b2b52164d563ee071224d1a6bcc4f89b5381172c5fcf"
+      },
+      "ambiguous": {
+        "selector": "storage::tests::owned_vault::owned_vault_tests::ambiguous_vault_names_and_preexisting_targets_fail_closed",
+        "binary_sha256": "798e5716f2a86c4643da63f3d6e882d9ad9e20e4a4ea08d2054faf84520d0a79",
+        "log_sha256": "baf07da4ce2dfc2af5edc70a2d71e78217d0c3d9b802a28843c7a36bc77ac5b0",
+        "exit": 0,
+        "evidence_state": "PASS",
+        "duration_seconds": 0.03250780003145337,
+        "vault_before": 50,
+        "vault_after": 50,
+        "vault_restored": true,
+        "surreal_sync": "default",
+        "receipt_sha256": "8e01d0f4249e7164a1cc27f3e952320434e698798cdb0e730091c6f43a4d9665"
+      },
+      "lock": {
+        "selector": "storage::tests::owned_vault::owned_vault_tests::a_foreign_recipient_lock_is_an_identity_error",
+        "binary_sha256": "798e5716f2a86c4643da63f3d6e882d9ad9e20e4a4ea08d2054faf84520d0a79",
+        "log_sha256": "bac2bc2a6fa3ccaa0f775802581afa37a5a533ad1123582c3efd5f153bd8d611",
+        "exit": 0,
+        "evidence_state": "PASS",
+        "duration_seconds": 0.03377739991992712,
+        "vault_before": 50,
+        "vault_after": 50,
+        "vault_restored": true,
+        "surreal_sync": "default",
+        "receipt_sha256": "712b34f7b1d5ef40da36ff43d800d3f084a26584d46826cfcb23fb87150cd465"
+      },
+      "spelling": {
+        "selector": "storage::tests::owned_vault::owned_vault_tests::spelling_of_the_data_directory_does_not_change_the_installation",
+        "binary_sha256": "798e5716f2a86c4643da63f3d6e882d9ad9e20e4a4ea08d2054faf84520d0a79",
+        "log_sha256": "e8558a8e9ecb7f5d547e54970bee49b0b21bf7afe46e2c3004e5cf873af2d4b2",
+        "exit": 0,
+        "evidence_state": "PASS",
+        "duration_seconds": 0.03361800010316074,
+        "vault_before": 50,
+        "vault_after": 50,
+        "vault_restored": true,
+        "surreal_sync": "default",
+        "receipt_sha256": "25c88eb542bf5a2ae878c2d3f1473654000a2ceff72b9be38a44e6d46c558551"
+      },
+      "marker": {
+        "selector": "test_harness::surreal_test_store_support::closed_scope_requires_held_owner_marker_before_removal",
+        "binary_sha256": "798e5716f2a86c4643da63f3d6e882d9ad9e20e4a4ea08d2054faf84520d0a79",
+        "log_sha256": "b8324062f150ac0d299270cad7621197b87bcdb8e92fe7f0985e1aaa16383f60",
+        "exit": 0,
+        "evidence_state": "PASS",
+        "duration_seconds": 23.654407300055027,
+        "vault_before": 50,
+        "vault_after": 50,
+        "vault_restored": true,
+        "surreal_sync": "default",
+        "receipt_sha256": "0f18f18f7b8171bdd58890ba11f6ca7abeabee0c1bdcafeee1ab1eded7fe0fc9"
+      },
+      "shutdown": {
+        "selector": "storage::tests::failed_shutdown_preserves_vault_and_retry_cannot_report_success",
+        "binary_sha256": "798e5716f2a86c4643da63f3d6e882d9ad9e20e4a4ea08d2054faf84520d0a79",
+        "log_sha256": "62859901d1ebd542f90ea5c12d1bc58b34eb242f61f89f802f7228d67ddd7b33",
+        "exit": 0,
+        "evidence_state": "PASS",
+        "duration_seconds": 27.477879399899393,
+        "vault_before": 50,
+        "vault_after": 50,
+        "vault_restored": true,
+        "surreal_sync": "default",
+        "receipt_sha256": "7428bd688bff4db140819a49a105ba6af96d313500a8227c6bb2c0078dac1eb2"
+      },
+      "closing": {
+        "selector": "storage::tests::closing_a_test_store_removes_exactly_its_own_vault_entries",
+        "binary_sha256": "798e5716f2a86c4643da63f3d6e882d9ad9e20e4a4ea08d2054faf84520d0a79",
+        "log_sha256": "f81896cff398c234c8df13dfcae8bbabf06814755a2957c90af49f5f099b190c",
+        "exit": 0,
+        "evidence_state": "PASS",
+        "duration_seconds": 57.03168600006029,
+        "vault_before": 50,
+        "vault_after": 50,
+        "vault_restored": true,
+        "surreal_sync": "default",
+        "receipt_sha256": "36f4bf60cecddd7a4c852ad84c5b63fe609ec2caa8f5cac551932fd8102de607"
+      },
+      "isolated": {
+        "selector": "storage::tests::cleaning_an_isolated_scope_removes_its_vault_entries",
+        "binary_sha256": "798e5716f2a86c4643da63f3d6e882d9ad9e20e4a4ea08d2054faf84520d0a79",
+        "log_sha256": "e83da2826b721a244be9c68396ff754a317c59205e961694cffedcb97fa8d6c0",
+        "exit": 0,
+        "evidence_state": "PASS",
+        "duration_seconds": 27.910462399944663,
+        "vault_before": 50,
+        "vault_after": 50,
+        "vault_restored": true,
+        "surreal_sync": "default",
+        "receipt_sha256": "dd114e26a64bcc95980c89dd75614949aee0ccaa62a92ecaf2e785fad464f41e"
+      }
+    },
+    "outcome": "All eight core custody cases passed individually (1/1 each). Default sync, fresh stores empty after exit, exact 50-entry vault baseline restored each time. This does not cover the separate native owned backend.",
+    "cloud": {
+      "covered": [
+        "MT-172"
+      ],
+      "cases": {
+        "revoke": {
+          "selector": "cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_eventledger_evidence",
+          "binary_sha256": "a8b85bcc93ad03e204f47b7f05863077ceb9172dcf567781e3246ba7d96271ff",
+          "log_sha256": "b0b65606615ae6eb67c92eeb840672a4269497690a2edfd1917637478de57a59",
+          "exit": 0,
+          "evidence_state": "PASS",
+          "duration_seconds": 197.70870630000718,
+          "vault_before": 50,
+          "vault_after": 50,
+          "vault_restored": true,
+          "surreal_sync": "never",
+          "receipt_sha256": "db20aff9a6f236d56e44cf6028b954828c771c09e87431abae2df37d701bec62"
+        },
+        "consent": {
+          "selector": "cloud_run_and_lane_require_a_currently_valid_consent_without_rows",
+          "binary_sha256": "a8b85bcc93ad03e204f47b7f05863077ceb9172dcf567781e3246ba7d96271ff",
+          "log_sha256": "9df88bcf9d05e2a62a1bc523aee50a5502b2f75975b87bb22c62eccae8b1259c",
+          "exit": 101,
+          "evidence_state": "FAIL",
+          "duration_seconds": 107.57855869992636,
+          "vault_before": 50,
+          "vault_after": 50,
+          "vault_restored": true,
+          "surreal_sync": "never",
+          "diagnostics": [
+            "N5 expired",
+            "error kind InvalidInput",
+            "error kind Surreal",
+            "storage kind InvalidCloudModelLaneRecord",
+            "CX-MM-007",
+            "cloud write cardinality",
+            "N5 future",
+            "error kind InvalidInput",
+            "error kind Surreal",
+            "storage kind InvalidCloudModelLaneRecord",
+            "CX-MM-007",
+            "cloud write cardinality",
+            "panicked at tests/cloud_model_lane_policy_surreal_tests.rs:882:5:",
+            "assertion failed",
+            "isolated store cleanup pending"
+          ],
+          "receipt_sha256": "dd62f0668190d1352aa84864acbc9816ea91658fb86c13c4690a9101ca376204"
+        }
+      },
+      "prior_revoke_receipt": "ce589c937e5f7daeaf1553b1de0e5763c7238f79cbb2072e3b7a54d54b40b966",
+      "revoke": "R19 RED, R24 classified RED at :265, R25 one post-fix confirmation PASS including completed-lane revocation. No further attempt.",
+      "consent": "R25 first observed RED at :882 for new R15 expiry setup. Positive control reached. The 20 s validity assertion failed before launch-race setup. No assertion about which setup step consumed the window. Two entries retained under r25/val/consent/s. Do not retry unchanged. Hold chat pending consent. No use of the chat, posture or row10 approvals.",
+      "limits": "Each exact one case, 3000 s, sync never. Both restored vault and exited without intervention."
+    }
   }
 }

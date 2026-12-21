@@ -5392,5 +5392,21 @@
       "review": "Six preimages, route overlay, postimages, report log hashes and clean detached state checked. Workspace-only Create fs.write for authenticated Operator, record-user claim and matching event with transaction guards. Read fr.read limited to same account, principal, session, access space and workspace. No scoped global sweep, no grant change. Prior rustfmt drift. Runtime and schema not yet proved.",
       "holds": "Team C still required for schema, previous declaration and current catalog measurements, manual version after 2.0.41, compile and independent proof. Require exact opposite record on reads and stored receipt on claim create. Pending event alone cannot establish pairing outside the product transaction. No visibility for unpaired, legacy or four other tables. Keep R23 isolated."
     }
+  },
+  "host_lead_20261221_r25_custody": {
+    "actor": "/root/binding",
+    "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "tree": "3922bf6e0e7dc6a70d1f00859f2d0c1a65a9fa87",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172",
+      "MT-153",
+      "MT-154"
+    ],
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r25/val/logs",
+    "build": "3479b19439c2bb40c2f2e08fdd9cba5c303c4c027ed8d7b2bd2894921821d530",
+    "verdict": "Focused results only. No MT verdict or native credit.",
+    "ref": "MT-172.json#/host_lead_20261221_r25_custody/custody",
+    "outcome": "All eight core custody cases passed individually (1/1 each). Default sync, fresh stores empty after exit, exact 50-entry vault baseline restored each time. This does not cover the separate native owned backend."
   }
 }
