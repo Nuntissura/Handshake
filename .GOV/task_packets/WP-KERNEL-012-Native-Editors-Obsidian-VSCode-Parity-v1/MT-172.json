@@ -33631,5 +33631,17 @@
     ],
     "controls": "No profile/grant/delegation change, privilege borrowing, forged fixture, substitution of navigation for diagnostics, reduced tier check or bypass of document access. Keep the existing denials in #/implementation_record/diagnostics_persisted_admission_reconciliation. Resolve missing positive admission separately before any dependent probe.",
     "verdict": "OPEN"
+  },
+  "operator_diagnostics_opt_in_20261221": {
+    "decision_id": "WP012-MT172-FIRST-OWNER-DIAGNOSTICS-20261221",
+    "question": "Handshake (Product) — MT-172’s diagnostics case has no valid producer under current permissions. WP-1 MT-017 explicitly holds this policy decision. Approve its narrow implementation for a new installation’s first owner only, with explicit opt-in and a separate expiring `diagnostics.read` grant for a newly created workspace? The grant would require verified setup, live session, policy and audit. Existing accounts, ordinary Operator access and document permissions stay unchanged.",
+    "operator_verbatim": "Approve the narrow opt-in path",
+    "applies": "#/host_lead_20261221_diagnostics_scope",
+    "basis": "WP-1 MT-017 law_and_new_policy and selected_behavior at lines 812-832 for this exact path. Preserve the six-item closure requirements. No other MT or role changes.",
+    "constraints": [
+      "Only an explicitly opted-in new first owner through genuine public setup. No effect on existing accounts, ordinary Operator profile, MemberEnrollment, legacy sessions, document authority or other resources. No default, wildcard, arbitrary capability list, backfill, forged principal or automatic grant.",
+      "Separate explicit opt-in for each newly created own workspace. Current verified issuer, identity, channel, policy, authority, original session, exact scope and finite expiration. Atomic typed audit and original operation recovery on uncertain outcome. Preserve the existing Operator denial and all invalid-session and missing-grant tests.",
+      "Resolve exact API, source ownership, original grant, predecessor schema and checks in this MT before a write. No permission added by this record alone. No change to AC9."
+    ]
   }
 }

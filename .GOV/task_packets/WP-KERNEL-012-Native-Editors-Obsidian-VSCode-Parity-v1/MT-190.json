@@ -554,5 +554,41 @@
     },
     "scope": "Only the two assigned gates. Rebind the existing scans to actual Cargo-selected immutable source using existing resolution mechanisms where possible. Fail closed on missing source, wrong pin or ambiguous resolution. Preserve original assertions and all unrelated gates. No fallback to old directories. No edits to manifests, shared exports, assets or any other test.",
     "control": "B1 explicit two-file scope exception. No competing native writer. Return patch and evidence to the host before deletion, compile or integration. Verify any legacy removal separately against #/operator_deletion_request_20261217 and its exact approval. Preserve unchanged proof."
+  },
+  "team_n_20261221_b1_helper": {
+    "amends": "#/team_n_20261221_b1",
+    "owner": "Team N",
+    "path": "src/frontend/handshake_native/tests/support/text_mechanics.rs",
+    "basis": "WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. The two test crates cannot import each other without duplicate test registration. No common native resolver found. handshake_shell/shell/tests/source_scan.rs:280 is a private test in another package.",
+    "scope": "One nested private shared test helper. Verify the single direct Cargo dependency selected in the locked offline graph. Fail closed on missing, ambiguous or diverged source. No new test target, broad scan, public API, hardcoded machine paths, extra dependency, manifest or lock change. Use existing metadata pattern. All other B1 controls stay in force. Report for scope waiver at closure."
+  },
+  "operator_decisions_20261221_b1": {
+    "previous_approval": "packet.json#/operator_decisions_20261217_b WP012-REMOVE-OLD-MODULE-COPIES-20261217",
+    "operator_verbatim": "approved",
+    "scope": "Only the 59 tracked files of the exact ten folders under src/frontend in #/operator_deletion_request_20261217. Team N isolated copy, Git history preserved. Gates repointed in private 7f0f4ca1fed748d65c2aeca40d2eda312e9d2f33. Host independently verified unchanged from 32050bd5 to 52cc81b9 and 7f0f4ca1 with git diff --exit-code and all counts matched.",
+    "helper_waiver_verbatim": "Approve this helper only",
+    "waiver_path": "src/frontend/handshake_native/tests/support/text_mechanics.rs",
+    "waiver_ref": "#/team_n_20261221_b1_helper",
+    "validation": "One native batch for MT-190, MT-192 and MT-194 B1. Preserve existing valid findings, all additional blockers and independent verification. No other deletions."
+  },
+  "team_n_20261221_b1_private": {
+    "finding": "#/validation_v1_20261217/blocking/0",
+    "owner": "MT-190",
+    "covers": [
+      "MT-190",
+      "MT-192",
+      "MT-194"
+    ],
+    "stage": "PRIVATE_SOURCE_ONLY",
+    "decision": "MT-190.json#/operator_decisions_20261221_b1",
+    "base": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "gates": "7f0f4ca1fed748d65c2aeca40d2eda312e9d2f33",
+    "candidate": "4de93e520b3b6bd8e6e87d6e57a80db9421c7ee0",
+    "proof": "Handshake_Artifacts/WP-KERNEL-012/MT-190/r01",
+    "reports": {
+      "report.json": "10f74c3e434d0a7a2814dbad1d836569bdda539b3e4952178effd9227cf3a0fb",
+      "report-b1.json": "98fd9232314f7e38d1eb911a477c2b356bca746e5d68afec5e20911b5d2b8b94"
+    },
+    "readback": "Both report hashes and 23 cited file hashes verified. Two gate changes and one shared resolver inspected. The 59 deletions match the approved ten directory trees at 32050bd5 exactly. Detached clone clean. No tracked product branch change, Cargo, runtime verdict or change to other blockers."
   }
 }

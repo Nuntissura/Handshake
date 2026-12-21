@@ -298,5 +298,25 @@
     "acceptance_ref": "#/validation/original_acceptance_refs",
     "proof_ref": "#/validation/requirements",
     "evidence_ref": "#/validation/proof_records"
+  },
+  "team_n_20261221_b1_private": {
+    "finding": "#/validation_v1_20261217/blocking/0",
+    "owner": "MT-190",
+    "covers": [
+      "MT-190",
+      "MT-192",
+      "MT-194"
+    ],
+    "stage": "PRIVATE_SOURCE_ONLY",
+    "decision": "MT-190.json#/operator_decisions_20261221_b1",
+    "base": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "gates": "7f0f4ca1fed748d65c2aeca40d2eda312e9d2f33",
+    "candidate": "4de93e520b3b6bd8e6e87d6e57a80db9421c7ee0",
+    "proof": "Handshake_Artifacts/WP-KERNEL-012/MT-190/r01",
+    "reports": {
+      "report.json": "10f74c3e434d0a7a2814dbad1d836569bdda539b3e4952178effd9227cf3a0fb",
+      "report-b1.json": "98fd9232314f7e38d1eb911a477c2b356bca746e5d68afec5e20911b5d2b8b94"
+    },
+    "readback": "Both report hashes and 23 cited file hashes verified. Two gate changes and one shared resolver inspected. The 59 deletions match the approved ten directory trees at 32050bd5 exactly. Detached clone clean. No tracked product branch change, Cargo, runtime verdict or change to other blockers."
   }
 }
