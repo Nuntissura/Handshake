@@ -7224,3 +7224,5 @@ confirmations:
 - {id: GP-242, at: '2026-12-21T04:47:36Z', head: 4de93e520b3b6bd8e6e87d6e57a80db9421c7ee0, by: orchestrator, note: 'confirm --help, YAML active ids, bounded report.json and exit status verified. Resumed actors via followup_task.'}
 - {id: GP-387, at: '2026-12-21T04:47:36Z', head: 4de93e520b3b6bd8e6e87d6e57a80db9421c7ee0, by: orchestrator, note: 'confirm --help, YAML active ids, bounded report.json and exit status verified. Resumed actors via followup_task.'}
 - {id: GP-413, at: '2026-12-21T04:47:36Z', head: 4de93e520b3b6bd8e6e87d6e57a80db9421c7ee0, by: orchestrator, note: 'confirm --help, YAML active ids, bounded report.json and exit status verified. Resumed actors via followup_task.'}
+- {id: GP-505, at: '2026-12-21T05:10:17Z', head: 4de93e520b3b6bd8e6e87d6e57a80db9421c7ee0, by: orchestrator, note: 4de93e52 clean pushed. 11 exact R12 private changes compiled. FF product WP branch only. No main integration.}
+- {id: GP-506, at: '2026-12-21T05:10:17Z', head: 4de93e520b3b6bd8e6e87d6e57a80db9421c7ee0, by: orchestrator, note: 4de93e52 clean pushed. 11 exact R12 private changes compiled. FF product WP branch only. No main integration.}

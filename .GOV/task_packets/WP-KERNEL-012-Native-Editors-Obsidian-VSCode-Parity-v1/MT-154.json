@@ -5221,5 +5221,26 @@
       "at": "70715536a817dec5c596ca19da3903ed9675219a",
       "limits": "Anonymous DCC denial and signed-in caller for the original assertions."
     }
+  },
+  "host_lead_20261221_vault_preserve": {
+    "ref": "#/host_lead_decision_20261221_vault_hold",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-154/r06/report2.json",
+    "sha256": "f637fe1560ab89e4fd89e529a1c6fb5b1a50c8490ad2f9d49259e1a057ee2353",
+    "head": "b8b7281eda11b8161ac51d27645162006652e931",
+    "scratch_for_operator_deletion": [],
+    "status": "HOLD",
+    "reviewer": "/root/vault_review",
+    "finding": "producer_authority_tests.rs:263-271,907-923 preserves store on receipt/invitation retirement failure. storage/tests.rs:409-418 must not run generic vault cleanup there. Normal success closes by cloned handle and removes directory with retained owner. Owner drop re-enters :609-617 and unconditionally canonicalizes missing store, false failure.",
+    "repair": "Team D MT-154/r06/h storage/tests.rs only. Restore shutdown-only close_and_preserve. Preserve custody failure and evidence. For already-removed owner drop only, require proven closure, original exact path and independent directory and namespace absence. Never delete on this branch. Fail closed on ambiguous or redirected paths. No other callers or behavior. No tests, builds, live credential operations, or push."
+  },
+  "host_lead_20261221_vault_source_review": {
+    "ref": "#/host_lead_20261221_vault_preserve",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-154/r06/report3.json",
+    "sha256": "ac3e0fca70ff8ef4a8aa753aa2f02dfbe1e69627fd9ba21b709cc6d1b0b0d395",
+    "head": "0e7fc72a8f3f22271aa1c1d0a3604a962eb90711",
+    "scratch_for_operator_deletion": [],
+    "reviewer": "/root/vault_review",
+    "result": "SOURCE_ONLY_GO for Windows os-keychain fixture teardown within the five paths. close_and_preserve shutdown only restored, cloned handle teardown independently verifies closed status, successful shutdown report, original identity and absent directory and empty namespace without deletion at drop. Unwitnessed legacy residue fails closed. No runtime, credential or dashboard permission granted. Route and vault remain private and uncompiled.",
+    "remaining": "Original row 8 preservation proof when affected, named teardown controls from report2, no cleanup of preexisting entries. Prior formatter drift outside touched lines remains."
   }
 }

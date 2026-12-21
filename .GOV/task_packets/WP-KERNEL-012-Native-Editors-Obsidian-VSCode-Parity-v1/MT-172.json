@@ -34231,5 +34231,60 @@
     "guards": "Host verified 11 commits, equality of all 20 paths, blobs and modes on current base and clean diff. All 57 identities match exact new SQL. Six observed values including both Loom literals checked against 18+8 report hashes. R11 excluded.",
     "check": "WP012-P1-MT-172-COMPILE",
     "lease": "Exclusive D check-only r07/t as before. R12 logs and tmp, no SSD build. Exact proof command with +1.97.1 and -j 1 per MT, prior 1455. GP 18/29 before_dispatch, remaining unrelated to this compile-only action (cleanup, interruption, backlinks, recurring tasks, command encodings, installer, passive stage). Recheck resource use, paths and identity before launch. No testing or product verdict. Independent B7 still required."
+  },
+  "host_lead_20261221_chat_terminal": {
+    "ref": [
+      "#/r172_batch14_20261216/rows/2",
+      "#/host_lead_20261221_diagnostics_restart"
+    ],
+    "owner": "Team C coordinator specialist in MT-172/r13/h only",
+    "base": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "path": "src/backend/handshake_core/src/swarm_orchestration/coordinator.rs",
+    "evidence": {
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-14/rF/B-7/stderr.log": "bf8abd53948b34a9766868dc57a65f8a3de6e9c9723344466d94066472f13a2b",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-14/rG/C-1/stderr.log": "8376698caa54216d0f924f3c1c6823b355004e9f61a97c04a61253615d11162e"
+    },
+    "case": "operator_chat_surreal_tests::operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end",
+    "finding": "rF/B-7 captured local lane but replay showed human only. rG/C-1 failed same test at :1191. No new run authorized. R12 introduces a separate deterministic failure before the old assertion. Launch runs in original fs.write/Create test :1081-1102. operator_chat.rs:3762 awaits complete_session. coordinator.rs:6857-75 detaches into a new task, capturing only cloud revocation. :7199 loses caller task-local authority now mandatory at model_lane.rs:6827-32. No claim that this caused the older RED.",
+    "authority": "Master Spec v02.230 04-llm-infrastructure.md:1671-74. Preserve authenticated status, exact scope and EventLedger. Cloud requires existing ProjectionPlan and ConsentReceipt.",
+    "limits": "Only ordinary live owner with persisted terminal lane. Use original capture_model_lane_operation before detach and with_captured_model_lane_operation around the terminal write only, preserving absence, exact original authorization and deadline. Never assign cloud revocation authority to ordinary cleanup. No privilege, session invention, new permission, consent, retry, receipt, shutdown or restart change. Do not blanket-wrap the owner. Stop for unresolved conflict. Private commit only, no test/build. Further test held pending reconciliation of cloud and historical budget."
+  },
+  "host_lead_20261221_r12_delivery": {
+    "ref": "#/host_lead_20261221_r12_compile",
+    "head": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "branch": "refs/heads/feat/WP-KERNEL-012",
+    "verified": "FF from 4de93e520b3b6bd8e6e87d6e57a80db9421c7ee0 GP505/506 2/2. Remote and fresh tracking verified 06:10 +01, clean. No main integration.",
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-172",
+    "sha256": {
+      "r12/report.json": "bcbe07bbcd52a3b0c7918ab84423ee851027fb78bd80a4f1ad6fed3bbdd853d6",
+      "r12/logs/result.json": "081fe1a5bdd161ce5d2690e0fef6b4a617c808a88bfad68b5893a346255331a4",
+      "r12/logs/check.log": "645768485aa6af5fa5193d0f28c042f0295b683537f9543d5b9cc38fff529c4c",
+      "r12/val/validate.py": "0d158a2e2168ca0b83348bf31abdd410f118e94c46541cc4f55fdc07f5966265",
+      "r12/val/launch.sh": "08247a0c72a6e548db5f25f7f676be05d1cd6a262ec1cf1549b30b51dbcfe4ce",
+      "r12/val/diskq.ps1": "d95ff0250d34b67f83f5da51a4fe1b2cef0ffebdf3e602393abc5f7d851e914a",
+      "r13/report.json": "d1f91f2150d3ac5de6174ae6cf21f34436d061f3c68c0c34fd8e2f05ccd1ab5f"
+    },
+    "compile": "WP012-P1-MT-172-COMPILE exit 0 in 17m01s. 496 lib test warnings incl 447 duplicates. One 83s monitor gap during context transfer, then automated 26s samples. Formatting differences remain. No independent B7 or runtime verdict.",
+    "review": "All assigned files equal to reviewed R10. First-owner opted-in session and new Workspace only. Workspace input requires named fields and rejects unknown keys. Populated diagnostics via opted-in owner, Analyst admitted empty/foreign cases only. See rotation record.",
+    "allocation": {
+      "unique_ssd_bytes": 149725598780,
+      "free_bytes": 436828839936,
+      "at": "2026-12-21T06:10:50+01:00",
+      "reuse": "Exclusive R08 C target 31.394 GB, empty tmp. R12 D logs. Other targets retained for active reuse. No deletion."
+    },
+    "validator": {
+      "owner": "MT-172",
+      "covered": [
+        "MT-172"
+      ],
+      "actor": "/root/binding",
+      "round": "r12/val",
+      "admit": "One warm --no-run -j 1 for changed lib, recovery, navigation, diagnostics, promotion and mandatory vault control. No global reruns. Mem cases before physical, GP131 before vault users. AC9 and row10 remain individually bounded. Hold dependencies on confirmed failures."
+    },
+    "separate": {
+      "ref": "#/host_lead_20261221_chat_terminal",
+      "private": "e3438d855177bb0e3ea53d1dffa1913412dc2df6",
+      "state": "Reviewed source only, not compiled or promoted. Retain ordinary caller only through the single persisted terminal write. Hold operator_chat for Cloud gate and historical replay. No Cloud exception or test retry authorized."
+    }
   }
 }
