@@ -6818,6 +6818,22 @@ impl ModelLaneStore {
         Ok(matches.pop())
     }
 
+    #[cfg(feature = "test-utils")]
+    pub async fn test_complete_cloud_lane_without_workspace_fence(
+        &self,
+        lane_id: &str,
+    ) -> (bool, ModelLaneResult<ModelLaneRecord>) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let hit = std::sync::Arc::new(AtomicBool::new(false));
+        let result = CLOUD_COMPLETION_WITHOUT_WORKSPACE
+            .scope(
+                hit.clone(),
+                self.record_lane_terminal_status(lane_id, ModelLaneStatus::Completed, "completed"),
+            )
+            .await;
+        (hit.load(Ordering::Acquire), result)
+    }
+
     pub async fn record_lane_terminal_status(
         &self,
         lane_id: &str,
@@ -6860,6 +6876,19 @@ impl ModelLaneStore {
         let existing_event_stream_version = existing_row.event_stream_version;
         let original: SurrealStoredModelLane = serde_json::from_str(&existing_row.record_json)?;
         let existing = surreal_lane_record(existing_row)?;
+        if is_cloud_lane(&original.inner)
+            && (status != ModelLaneStatus::Completed
+                || reason != "completed"
+                || original.inner.restart_generation != 0
+                || !matches!(
+                    existing.status,
+                    ModelLaneStatus::Ready | ModelLaneStatus::Completed
+                ))
+        {
+            return Err(ModelLaneError::AuthorityDenied(
+                "Cloud terminal status requires ordinary completion".into(),
+            ));
+        }
         if matches!(
             existing.status,
             ModelLaneStatus::Completed | ModelLaneStatus::Failed | ModelLaneStatus::Cancelled
@@ -6929,8 +6958,10 @@ impl ModelLaneStore {
         &self, next: SurrealStoredModelLane, expected_version: i64, payload: String,
         event_id: String, scope: SurrealModelLaneScope,
     ) -> ModelLaneResult<ModelLaneRecord> {
-        use crate::storage::surreal::{ContextCoordinationPurpose, current_model_lane_subject, current_record_user_scope,
-            resource_authority::{ResourceAction, ResourceKind}};
+        use crate::storage::surreal::{
+            current_model_lane_subject, current_record_user_scope,
+            resource_authority::{ResourceAction, ResourceKind},
+        };
         if !current_record_user_scope().is_some_and(|original| original.action == ResourceAction::Create
             && original.capability_id == "fs.write" && original.grant_id.is_some())
             || !current_model_lane_subject().is_some_and(|subject|
@@ -6940,19 +6971,57 @@ impl ModelLaneStore {
         let provider = self.provider().await?;
         let worker = provider.clone();
         let store = self.clone();
-        provider.with_context_bundle_transaction(ContextCoordinationPurpose::LaneCreate,
-            next.inner.run_id.clone(), vec![next.inner.lane_id.clone()], scope.clone(), move || async move {
-                store.access.require_lifecycle_active()?;
-                let lane_id = &next.inner.lane_id;
-                let stored = worker.replace_if_version_with_event_id(
-                    SurrealRecordKind::Lane, lane_id, expected_version, serde_json::to_string(&next)?,
-                    lane_search_terms(&next.inner), payload, event_id, &scope,
-                ).await?.ok_or_else(|| ModelLaneError::IdempotencyConflict(
-                    format!("lane_id {lane_id} changed while the lane transition was committing")))?;
-                worker.validate_event_link(SurrealRecordKind::Lane, &stored, &scope).await?;
-                store.access.require_lifecycle_active()?;
-                surreal_lane_record(stored)
-            }).await
+        let cloud = is_cloud_lane(&next.inner);
+        if cloud && (expected_version != 1 || next.inner.status != ModelLaneStatus::Completed) {
+            return Err(ModelLaneError::AuthorityDenied(
+                "Cloud replacement requires the initial completed transition".into(),
+            ));
+        }
+        #[cfg(feature = "test-utils")]
+        let missing_workspace = CLOUD_COMPLETION_WITHOUT_WORKSPACE
+            .try_with(Clone::clone)
+            .ok();
+        provider
+            .with_lane_replacement_transaction(
+                next.inner.run_id.clone(),
+                next.inner.lane_id.clone(),
+                scope.clone(),
+                cloud,
+                move || async move {
+                    store.access.require_lifecycle_active()?;
+                    let lane_id = &next.inner.lane_id;
+                    let publication = worker.replace_if_version_with_event_id(
+                        SurrealRecordKind::Lane,
+                        lane_id,
+                        expected_version,
+                        serde_json::to_string(&next)?,
+                        lane_search_terms(&next.inner),
+                        payload,
+                        event_id,
+                        &scope,
+                    );
+                    #[cfg(feature = "test-utils")]
+                    let publication = async {
+                        match missing_workspace {
+                            Some(hit) if cloud => {
+                                worker.test_drop_workspace_proof(hit, publication).await
+                            }
+                            _ => publication.await,
+                        }
+                    };
+                    let stored = publication.await?.ok_or_else(|| {
+                        ModelLaneError::IdempotencyConflict(format!(
+                            "lane_id {lane_id} changed while the lane transition was committing"
+                        ))
+                    })?;
+                    worker
+                        .validate_event_link(SurrealRecordKind::Lane, &stored, &scope)
+                        .await?;
+                    store.access.require_lifecycle_active()?;
+                    surreal_lane_record(stored)
+                },
+            )
+            .await
     }
 
     pub(crate) async fn original_run_create_canonical_set(
@@ -17001,6 +17070,11 @@ fn merge_diagnostic_payload(mut base: Value, overlay: Value) -> Value {
         }
         (_, overlay) => overlay,
     }
+}
+
+#[cfg(feature = "test-utils")]
+tokio::task_local! {
+    static CLOUD_COMPLETION_WITHOUT_WORKSPACE: std::sync::Arc<std::sync::atomic::AtomicBool>;
 }
 
 fn is_cloud_lane(input: &NewModelLane) -> bool {

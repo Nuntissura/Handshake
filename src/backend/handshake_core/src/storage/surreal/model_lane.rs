@@ -1916,7 +1916,19 @@ fn tamper_membership_bindings(mut bindings: RunEventBindings) -> RunEventBinding
     bindings
 }
 #[cfg(feature = "test-utils")]
+tokio::task_local! {
+    static DROP_CLOUD_WORKSPACE_PROOF: std::sync::Arc<std::sync::atomic::AtomicBool>;
+}
+
+#[cfg(feature = "test-utils")]
 pub(super) fn tamper_fence_proofs_for_test(mut proofs: Vec<ContextFenceProof>) -> Vec<ContextFenceProof> {
+    if proofs.len() == 3 {
+        let _ = DROP_CLOUD_WORKSPACE_PROOF.try_with(|hit| {
+            // The replacement supervisor holds run, lane, then workspace.
+            proofs.pop();
+            hit.store(true, std::sync::atomic::Ordering::Release);
+        });
+    }
     if let Ok(tamper) = CHECKPOINT_FENCE_TAMPER.try_with(|tamper| *tamper) {
         match tamper {
             CheckpointFenceTamper::DropRunProof => { if !proofs.is_empty() { proofs.remove(0); } }
@@ -2064,11 +2076,16 @@ impl ContextCoordinationGuard {
                 && (self.subject.kind != super::resource_authority::ResourceKind::Workspace
                     || current.action != super::resource_authority::ResourceAction::Update
                     || current.capability_id != "model_lane.recovery.execute"))
-            || (matches!(self.purpose, ContextCoordinationPurpose::RecoveryCheckpointRecord
-                | ContextCoordinationPurpose::LaneLeaseRecord | ContextCoordinationPurpose::MtRuntimeStatusRecord)
-                && (self.subject.kind != super::resource_authority::ResourceKind::Workspace
-                    || current.action != super::resource_authority::ResourceAction::Create
-                    || current.capability_id != "fs.write")) {
+            || (matches!(
+                self.purpose,
+                ContextCoordinationPurpose::LaneCreate
+                    | ContextCoordinationPurpose::RecoveryCheckpointRecord
+                    | ContextCoordinationPurpose::LaneLeaseRecord
+                    | ContextCoordinationPurpose::MtRuntimeStatusRecord
+            ) && (self.subject.kind != super::resource_authority::ResourceKind::Workspace
+                || current.action != super::resource_authority::ResourceAction::Create
+                || current.capability_id != "fs.write"))
+        {
             return Err(SurrealStorageError::TransactionAuthorityRequired);
         }
         Ok(())
@@ -5364,6 +5381,47 @@ impl SurrealModelLaneStore {
         self.supervise_context_operation(purpose, scope, domains, operation).await
     }
 
+    #[cfg(feature = "test-utils")]
+    pub(crate) async fn test_drop_workspace_proof<T>(
+        &self,
+        hit: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        publication: impl std::future::Future<Output = T>,
+    ) -> T {
+        DROP_CLOUD_WORKSPACE_PROOF.scope(hit, publication).await
+    }
+
+    pub(crate) async fn with_lane_replacement_transaction<T, E, F, Fut>(
+        &self,
+        run_id: String,
+        lane_id: String,
+        scope: ModelLaneScope,
+        cloud: bool,
+        operation: F,
+    ) -> Result<T, E>
+    where
+        T: Send + 'static,
+        E: From<SurrealStorageError> + Send + 'static,
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = Result<T, E>> + Send + 'static,
+    {
+        let purpose = ContextCoordinationPurpose::LaneCreate;
+        if !cloud {
+            return self
+                .with_context_bundle_transaction(purpose, run_id, vec![lane_id], scope, operation)
+                .await;
+        }
+        if super::PROTECTED_TRANSACTION.try_with(|_| ()).is_ok() {
+            return Err(E::from(SurrealStorageError::TransactionAuthorityRequired));
+        }
+        let domains = vec![
+            ("run", run_id.clone(), Some(run_id.clone())),
+            ("lane", lane_id, Some(run_id)),
+            ("workspace", scope.workspace_id.clone(), None),
+        ];
+        self.supervise_context_operation(purpose, scope, domains, operation)
+            .await
+    }
+
     async fn supervise_context_operation<T, E, F, Fut>(
         &self, purpose: ContextCoordinationPurpose, scope: ModelLaneScope,
         domains: Vec<(&'static str, String, Option<String>)>, operation: F,
@@ -5399,7 +5457,22 @@ impl SurrealModelLaneStore {
                     }
                     // Do not abandon an in-flight acquisition: observe its outcome
                     // before deciding which real guards are owned and releasable.
-                    match provider.acquire_context_coordination(purpose, kind, &id, run.as_deref(), &scope).await {
+                    let acquisition = provider.acquire_context_coordination(
+                        purpose,
+                        kind,
+                        &id,
+                        run.as_deref(),
+                        &scope,
+                    );
+                    let acquired = if purpose == ContextCoordinationPurpose::LaneCreate
+                        && kind == "workspace"
+                    {
+                        let proofs = guards.iter().map(ContextCoordinationGuard::proof).collect();
+                        super::MODEL_LANE_FENCES.scope(proofs, acquisition).await
+                    } else {
+                        acquisition.await
+                    };
+                    match acquired {
                         Ok(guard) => guards.push(guard),
                         Err(error) => {
                             if matches!(error, SurrealStorageError::TransactionSettlementPending { .. }) {
@@ -6037,9 +6110,14 @@ impl SurrealModelLaneStore {
         if (purpose == ContextCoordinationPurpose::RecoveryExecute
                 && (authority.capability_id != "model_lane.recovery.execute"
                     || subject.external_id != scope.workspace_id))
-            || (matches!(purpose, ContextCoordinationPurpose::RecoveryCheckpointRecord
-                | ContextCoordinationPurpose::LaneLeaseRecord | ContextCoordinationPurpose::MtRuntimeStatusRecord)
-                && (authority.capability_id != "fs.write" || subject.external_id != scope.workspace_id))
+            || (matches!(
+                purpose,
+                ContextCoordinationPurpose::LaneCreate
+                    | ContextCoordinationPurpose::RecoveryCheckpointRecord
+                    | ContextCoordinationPurpose::LaneLeaseRecord
+                    | ContextCoordinationPurpose::MtRuntimeStatusRecord
+            ) && (authority.capability_id != "fs.write"
+                || subject.external_id != scope.workspace_id))
             || !purpose.accepts_original(subject.kind, authority.action)
             || subject.external_id.trim().is_empty()
             || authority.workspace_id.as_deref() != Some(scope.workspace_id.as_str())

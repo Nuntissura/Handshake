@@ -10509,7 +10509,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_receipt($row: object, $write: boo
     IF $row.aggregate_type = 'lane' AND $row.event_type = 'MODEL_LANE_AUTHORITY_REPLACED' {
         IF $wp012_recovery_head_only = true OR $wp012_recovery_discovery_only = true
             OR $wp012_original_purpose NOT IN ['lane_create', 'source_read', 'routing_diagnostics_read']
-            OR !fn::wp012_model_lane_lane_create_receipt($row, $write, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }) { RETURN false; };
+            OR !fn::wp012_model_lane_lane_create_receipt($row, $write, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant, fences: $wp012_fences }) { RETURN false; };
         LET $key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'lane', $row.aggregate_id,
             $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
             $row.access_space_id, $row.workspace_id], '\u0000'));
