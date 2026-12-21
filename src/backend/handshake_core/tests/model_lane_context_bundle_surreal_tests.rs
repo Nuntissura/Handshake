@@ -124,7 +124,7 @@ impl Harness {
         let workspace_read = AuthenticatedModelLaneTestOperation::authorize(storage.clone(),
             request(ResourceKind::Workspace, workspace_id, ResourceAction::Read, "fs.read"), exact)
             .await.expect("original consumer authorization");
-        bootstrap_production_schemas(&storage).await.expect("administratively prepare canonical metadata for the persisted session/workspace before business operations");
+        handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture::compose_module_schemas(&storage).await.expect("administratively prepare canonical metadata for the persisted session/workspace before business operations");
         Self { isolated, storage, scope, store, reader_store, account, state, workspace_create, document_update,
             workspace_read, document_id, model_id, catalog }
     }
