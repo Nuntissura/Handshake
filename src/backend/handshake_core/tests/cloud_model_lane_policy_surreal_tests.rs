@@ -10,7 +10,8 @@ use std::sync::{
 use async_trait::async_trait;
 use axum::Extension;
 use cloud_model_lane_surreal_support::{
-    cloud_lane, exact_scope, expired_window, projection, receipt, valid_window, Harness,
+    cloud_lane, exact_scope, expired_window, projection, receipt, valid_window, CloudContext,
+    Harness,
 };
 use handshake_core::api::account_scope::ProductLocalResourceScope;
 use handshake_core::api::operator_chat::{scoped_routes, OperatorChatState};
@@ -21,7 +22,7 @@ use handshake_core::model_runtime::catalog::ModelCatalog;
 use handshake_core::process_ledger::{LedgerBatcher, LedgerBatcherConfig, NoopOverflowSink};
 use handshake_core::swarm_orchestration::model_lane::{
     ModelLaneCloudConsentReceiptStatus, ModelLaneCloudConsentScope, ModelLaneError,
-    ModelLaneStatus, ModelLaneStore,
+    ModelLaneRecord, ModelLaneStatus, ModelLaneStore,
 };
 use handshake_core::swarm_orchestration::operator_chat::{
     OperatorChatLaneKind, OperatorChatLaunchService, OperatorChatSelection,
@@ -34,6 +35,265 @@ use handshake_core::swarm_orchestration::{
     LiveSession, ModelSessionFactory, RecordingSwarmSink, RunBudget, SpawnRequest, SwarmConfig,
     SwarmCoordinator, SwarmError,
 };
+use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation;
+
+async fn prepared_cloud_lane(
+    harness: &Harness,
+    run: &str,
+    lane: &str,
+    (from, until): (String, String),
+) -> ModelLaneRecord {
+    let plan = harness
+        .as_create(harness.store.record_cloud_projection_plan(projection(
+            run,
+            lane,
+            &harness.scope,
+        )))
+        .await
+        .expect("record projection");
+    harness
+        .as_create(harness.store.record_cloud_consent_receipt(receipt(
+            run,
+            lane,
+            &plan.projection_plan_hash,
+            &harness.scope,
+            &from,
+            &until,
+        )))
+        .await
+        .expect("record consent");
+    let (_, ready) = harness
+        .as_create(
+            harness
+                .store
+                .record_prepared_launch((currency_cloud_run(run, lane), cloud_lane(run, lane))),
+        )
+        .await
+        .expect("launch through authenticated cloud and ordinary stores");
+    assert_eq!(ready.status, ModelLaneStatus::Ready);
+    assert_eq!(ready.restart_generation, 0);
+    ready
+}
+
+async fn owner_read(harness: &Harness) -> AuthenticatedModelLaneTestOperation {
+    use handshake_core::storage::surreal::resource_authority::{
+        AuthorizationRequest, ResourceAction, ResourceKind,
+    };
+    use sha2::{Digest, Sha256};
+
+    let exact = ExactResourceScopeAttribution::try_from_resource_scope(&harness.scope).unwrap();
+    let owner = &harness.account.owner;
+    AuthenticatedModelLaneTestOperation::authorize(
+        harness.storage.clone(),
+        AuthorizationRequest {
+            session_token: owner.session_token.clone(),
+            channel_binding_hash: Some(hex::encode(Sha256::digest(
+                owner.channel_binding_token.as_bytes(),
+            ))),
+            capability_id: "fs.read".into(),
+            resource_kind: ResourceKind::Workspace,
+            external_resource_id: exact.workspace_id.to_string(),
+            action: ResourceAction::Read,
+        },
+        exact,
+    )
+    .await
+    .expect("authenticate owner Workspace Read")
+}
+
+async fn assert_lane_history(
+    harness: &Harness,
+    read: &AuthenticatedModelLaneTestOperation,
+    ready: &ModelLaneRecord,
+    completed: Option<&ModelLaneRecord>,
+) {
+    use handshake_core::storage::surreal::RowFilter;
+
+    let replay = read
+        .run_source_read_with_configured_registry(
+            harness.capabilities.clone(),
+            harness.store.replay_run(&ready.run_id),
+        )
+        .await
+        .expect("owner reads the canonical ordinary lane");
+    assert_eq!(
+        replay.lanes.as_slice(),
+        std::slice::from_ref(completed.unwrap_or(ready))
+    );
+
+    // Count even orphaned events that authenticated head replay would not expose.
+    let inspector = harness.storage.test_inspector();
+    let ledger = inspector
+        .table_selector("kernel_event_ledger")
+        .await
+        .unwrap();
+    let fields =
+        ["event_type", "event_sequence", "payload"].map(|field| ledger.field(field).unwrap());
+    let mut events = inspector
+        .project(
+            &ledger,
+            &fields,
+            RowFilter::FieldEquals {
+                field: ledger.field("aggregate_id").unwrap(),
+                value: ready.lane_id.as_str().into(),
+            },
+        )
+        .await
+        .expect("inspect all events for the unique lane id");
+    events.sort_by_key(|row| row.values["event_sequence"].as_i64().unwrap());
+    assert_eq!(events.len(), if completed.is_some() { 2 } else { 1 });
+    for (index, record) in std::iter::once(ready).chain(completed).enumerate() {
+        let row = &events[index];
+        assert_eq!(row.record_id.key, record.event_ledger_event_id);
+        assert_eq!(row.values["event_sequence"], record.event_ledger_seq);
+        let payload = &row.values["payload"];
+        assert_eq!(payload["event_stream_version"], index + 1);
+        let event: serde_json::Value =
+            serde_json::from_str(payload["event_payload_json"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            event["record"],
+            serde_json::to_value(&record.inner).unwrap()
+        );
+        if index == 0 {
+            assert_eq!(row.values["event_type"], "MODEL_LANE_AUTHORITY_RECORDED");
+        } else {
+            assert_eq!(row.values["event_type"], "MODEL_LANE_AUTHORITY_REPLACED");
+            assert_eq!(
+                event["previous_event_ledger_event_id"],
+                ready.event_ledger_event_id
+            );
+            assert_eq!(event["previous_event_ledger_seq"], ready.event_ledger_seq);
+            assert_eq!(event["reason"], "completed");
+        }
+    }
+}
+
+async fn complete_cloud(
+    ctx: &CloudContext,
+    lane: &str,
+    reason: &str,
+) -> Result<ModelLaneRecord, ModelLaneError> {
+    ctx.as_create(async {
+        Ok(ctx
+            .store
+            .record_lane_terminal_status(lane, ModelLaneStatus::Completed, reason)
+            .await)
+    })
+    .await
+    .expect("authenticate the original Workspace Create before attempting completion")
+}
+
+async fn check_cloud_completion(
+    harness: &Harness,
+    foreign: &CloudContext,
+    read: &AuthenticatedModelLaneTestOperation,
+) {
+    let revoked = prepared_cloud_lane(
+        harness,
+        "run-revoke-first",
+        "lane-revoke-first",
+        valid_window(),
+    )
+    .await;
+    assert_lane_history(harness, read, &revoked, None).await;
+    let cancelled = harness
+        .as_update(harness.store.test_commit_cloud_consent_revocation(
+            revoked.consent_receipt_ref.as_deref().unwrap(),
+            "operator-action://mt006/revoke-first",
+            "withdraw consent before completion",
+        ))
+        .await
+        .expect("revoke an admitted lane");
+    assert_eq!(cancelled.len(), 1);
+    assert_eq!(cancelled[0].lane_id, revoked.lane_id);
+    assert_eq!(cancelled[0].status, ModelLaneStatus::Cancelled);
+    assert_eq!(cancelled[0].failstate_code.as_deref(), Some("CX-MM-007"));
+    complete_cloud(&harness.ctx, &revoked.lane_id, "completed")
+        .await
+        .expect_err("cannot complete after revocation");
+    assert_lane_history(harness, read, &revoked, None).await;
+
+    let ready = prepared_cloud_lane(harness, "run-complete", "lane-complete", valid_window()).await;
+    let lane = &ready.lane_id;
+    assert_lane_history(harness, read, &ready, None).await;
+    complete_cloud(foreign, lane, "completed")
+        .await
+        .expect_err("another authenticated workspace cannot complete this lane");
+    assert_lane_history(harness, read, &ready, None).await;
+    complete_cloud(&harness.ctx, lane, "cancelled")
+        .await
+        .expect_err("completion reason must match the terminal transition");
+    assert_lane_history(harness, read, &ready, None).await;
+
+    let (injected, attempted) = harness
+        .as_create(async {
+            Ok(harness
+                .store
+                .test_complete_cloud_lane_without_workspace_fence(lane)
+                .await)
+        })
+        .await
+        .expect("authenticate the publication counterfactual");
+    assert!(
+        injected,
+        "workspace proof must be removed at the terminal CAS"
+    );
+    attempted.expect_err("run and lane fences alone cannot publish Cloud completion");
+    assert_lane_history(harness, read, &ready, None).await;
+
+    let completed = complete_cloud(&harness.ctx, lane, "completed")
+        .await
+        .expect("finish live cloud turn");
+    assert_eq!(completed.status, ModelLaneStatus::Completed);
+    assert_eq!(completed.restart_generation, 0);
+    assert_lane_history(harness, read, &ready, Some(&completed)).await;
+    assert_eq!(
+        complete_cloud(&harness.ctx, lane, "completed")
+            .await
+            .unwrap(),
+        completed
+    );
+    assert_lane_history(harness, read, &ready, Some(&completed)).await;
+
+    let cancelled = harness
+        .as_update(harness.store.test_commit_cloud_consent_revocation(
+            ready.consent_receipt_ref.as_deref().unwrap(),
+            "operator-action://mt006/revoke-completed",
+            "withdraw consent after completion",
+        ))
+        .await
+        .expect("revocation still takes effect after completion");
+    assert!(cancelled.is_empty());
+    let authority = read
+        .run_source_read_with_configured_registry(
+            harness.capabilities.clone(),
+            harness.store.replay_cloud_consent_authority(&ready.run_id),
+        )
+        .await
+        .expect("read the revoked consent");
+    assert_eq!(authority.consent_receipts.len(), 1);
+    assert_eq!(
+        authority.consent_receipts[0].status,
+        ModelLaneCloudConsentReceiptStatus::Revoked
+    );
+    assert!(!authority.consent_receipts[0].approved);
+    let kinds = currency_kinds(
+        &harness.storage.test_inspector(),
+        "model_lane_cloud_event_ledger",
+        "aggregate_kind",
+        &ready.run_id,
+    )
+    .await;
+    assert_eq!(
+        kinds
+            .iter()
+            .filter(|kind| *kind == "consent_revocation")
+            .count(),
+        1
+    );
+    assert!(!kinds.iter().any(|kind| kind == "lane_terminal"));
+    assert_lane_history(harness, read, &ready, Some(&completed)).await;
+}
 
 #[derive(Default)]
 struct NoEgressRecorder;
@@ -225,6 +485,9 @@ async fn cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_e
         switched_revoke.to_string().contains("CX-MM-007"),
         "{switched_revoke}"
     );
+    let read = owner_read(&harness).await;
+    check_cloud_completion(&harness, &switched, &read).await;
+    drop(read);
     drop(switched);
     harness.close().await;
 }
@@ -605,6 +868,19 @@ async fn cloud_run_and_lane_require_a_currently_valid_consent_without_rows() {
         .expect("positive control: cloud_lane under a current consent");
     assert_eq!(currency_rows(&harness, "run-currency-ok").await, (1, 1, 2, 0));
 
+    // Share the existing launch race's wait with a live lane that expires before completion.
+    let read = owner_read(&harness).await;
+    let expires = chrono::Utc::now() + chrono::Duration::seconds(20);
+    let expiring = prepared_cloud_lane(
+        &harness,
+        "run-completion-expiry",
+        "lane-completion-expiry",
+        (valid_window().0, expires.to_rfc3339()),
+    )
+    .await;
+    assert_lane_history(&harness, &read, &expiring, None).await;
+    assert!(chrono::Utc::now() < expires);
+
     // Expiry between the launch check and the write.
     let now = chrono::Utc::now();
     let race_until = now + chrono::Duration::seconds(20);
@@ -638,5 +914,11 @@ async fn cloud_run_and_lane_require_a_currently_valid_consent_without_rows() {
     let raced = raced.expect_err("a consent that expired after the launch check cannot authorize the write");
     eprintln!("N5 race: {raced}");
     assert_eq!(currency_rows(&harness, "run-currency-race").await, (0, 0, 0, 0), "expiry race wrote launch rows");
+    assert!(chrono::Utc::now() >= expires);
+    complete_cloud(&harness.ctx, &expiring.lane_id, "completed")
+        .await
+        .expect_err("expired consent cannot complete an already admitted lane");
+    assert_lane_history(&harness, &read, &expiring, None).await;
+    drop(read);
     harness.close().await;
 }
