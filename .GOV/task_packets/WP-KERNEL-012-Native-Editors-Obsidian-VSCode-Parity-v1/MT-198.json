@@ -1242,5 +1242,40 @@
     "observed_generation": 8,
     "draft_revision": 3,
     "checks_pending": "Session stage, exact consumer checks, separate independent release review, publisher readback and controlled adoption."
+  },
+  "private_stage_20261221": {
+    "session": "e53972ba-7fc1-48ce-a0b7-9908fac1f203",
+    "entry": "5a6ad287-debd-53dc-9eab-41af6c74c18f",
+    "revision": 3,
+    "generation": 11,
+    "consumer_gate": "CHECKS_REQUIRED",
+    "source": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+    "tree": "2e41e3cc0806da529a397b59324ec2340603a043",
+    "product": "486959dae2aa040cf8ee92dad46f6af0bc69f0b6",
+    "checks_passed": 2,
+    "status": "SOURCE_STAGED",
+    "proof": "Handshake_Artifacts/WP-KERNEL-012/MT-198/st01/stage-response.json",
+    "sha256": "6f5be627238d4a7c0c684b22f4ad51f65f8c51910838f88033274a85185aa1b3",
+    "cleanup": "RETAINED candidate-wyld7ijo. validation input changed: proof/.git/index",
+    "remaining": "Handshake consumer binding and execution, independent release review, queue, publication, readback and controlled adoption. No MT verdict."
+  },
+  "operator_portal_check_20261221": {
+    "decision_id": "WP012-MT198-PORTAL-CHECK-20261221",
+    "recorded_at_utc": "2026-12-21T02:31:30.319586+00:00",
+    "recorded_by": "host lead",
+    "question": "Repo Governance — CX-GIT-001/C requires your approval. May the stock Portal checker create and automatically discard exactly two temporary local `codex/asset-<generated UUID>` branches for the MT-198 consumer check, one at Kumihimo `69c7c605` and one at Handshake `52cc81b9`? The checker generates the names internally. This would exempt only these isolated copies from advance naming and merge/push requirements. No branch in either real repository would change.",
+    "operator_verbatim": "Approve this isolated check only",
+    "branch_pattern": "codex/asset-<generated UUID>",
+    "purpose": "One stock Portal MT-198 consumer check under library_contribution.py _run_host. TemporaryDirectory only. No changes to canonical or backup refs. Automatic disposal of those two embedded repos only. Verify original inventories and capture temporary names and disposition.",
+    "session": "e53972ba-7fc1-48ce-a0b7-9908fac1f203",
+    "source": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+    "host": "52cc81b97f40f03417cfb96b76910e22a4063ba5"
+  },
+  "consumer_preflight_20261221": {
+    "source": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+    "host": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "proof": "Handshake_Artifacts/WP-KERNEL-012/MT-198/cv01/metadata-1797820699519461600/report.json",
+    "sha256": "30a31c93c2ed3f503f09f6a9f94a50f71c85ecc2795e03486888334fec2b1e9e",
+    "result": "Isolated offline metadata only. Candidate dependency selection and rollback resolved. Stock checker and runtime consumption still pending. No adoption."
   }
 }

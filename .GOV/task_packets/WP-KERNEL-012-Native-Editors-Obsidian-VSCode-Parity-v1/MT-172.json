@@ -33575,5 +33575,21 @@
     "exit": 101,
     "failure": "Two rustc consumers could not map libhandshake_core-80e37d32560100f0.rlib. Windows paging error 1455 on micro_task_executor_tests and user_manual_content_tests with six simultaneous workers. Cargo exited after drain. No SpecRouter probe executed.",
     "direction": "CX-VERIFY-006. Serialize memory-heavy compile/link work at -j 1 after the evidenced error 1455. Keep exact toolchain, flags, assertions, source and selector union. Use a scoped SSD target after inspecting placement, free bytes and selective warm reuse. Verify Cargo cache identity without editing fingerprints. Preserve original target and logs."
+  },
+  "host_lead_20261221_r08_reuse": {
+    "candidate": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "proof": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r08/val/logs/probe-transfer.json",
+    "sha256": "38d4da3688b8ee173242585592ee364dcc3f150996103fbaad1cd3c32023d097",
+    "bytes": 19840061762,
+    "files": 9886,
+    "links": 113,
+    "target": "MT-172/r08/val/target on approved SSD",
+    "inventory": {
+      "unique_bytes": 132553984040,
+      "free_bytes": 421756534784,
+      "eligible_owner_cleanup": false
+    },
+    "result": "Transfer verified. Cargo retained 887 of 904 dependency stamps including RocksDB. libduckdb-sys emitted an absolute OUT_DIR/duckdb/manifest.json input. Cargo invalidated this and dependents after placement changed. Team A, B and N have no matching compiled unit. Keep this SSD target stable. No fingerprint edits.",
+    "retry": "Same proof union, serial -j 1, logs/retry-build.log. Build only. No test verdict."
   }
 }
