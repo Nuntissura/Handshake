@@ -9401,5 +9401,39 @@
     ],
     "assertion": "1ad04e43 FAIL_V16 exact predecessor upgrade -32003. MT172#r172_16_older_imports_replay_pass_20261129 later recorded that test passing. Different SQL and six replaced current literals invalidate that outcome here. No historical pins changed.",
     "method": "One seven-filter serial libtest call as specified, includes common MT139 MT138 MT109 once. Keep production sync for reopen, per-test 1500s expiry, literal results 7/7 required. No confirmation retries. Same feature set and --locked under MT172 R12-compatible Windows x64 -j1. Hold remaining native cases for teardown guard, GP131 and verified backend. No MT154 schema or route changes."
+  },
+  "host_lead_20261221_r19_catalog": {
+    "ref": "#/host_lead_20261221_r19",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172",
+      "MT-153"
+    ],
+    "head": "6691995bb58f71cbee7e792c868572009e888a35",
+    "actor": "/root/binding",
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r19/val/logs",
+    "cases": {
+      "pin153": {
+        "selector": [
+          "storage::surreal::schema::tests::declarative_schema_catalog_is_complete_and_content_sensitive",
+          "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+          "storage::surreal::schema::tests::mt109_loom_catalog_dependencies_are_complete_and_deterministic",
+          "storage::surreal::schema::tests::mt138_canonical_atelier_catalog_fingerprint_matches_compiled_pin",
+          "storage::surreal::schema::tests::mt138_full_schema_atelier_noop_matches_bounded_projection",
+          "storage::surreal::schema::tests::mt109_authority_catalog_pins_are_deterministic",
+          "storage::surreal::schema::tests::mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current"
+        ],
+        "binary": "a09f92b98f37b18810f91e02e2607f0c1d63a1caf9497a4e5b0db7b7f72c004b",
+        "log": "b133f6c64c70b333c346d31bdc370aa2708a75a4a9d706d19a80a0293581e73b",
+        "sha256": "471c5892adbf553b26dbf33a601716077660012cb6df4a845aa7d69994435e98",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 38.42,
+        "controls": "Seven distinct exact literal selectors. Default sync. Full test output 7 passed, 0 failed, 0 ignored. Original V16 predecessor upgrade included.",
+        "vault_restored": true
+      }
+    },
+    "build": "MT-172.json#/host_lead_20261221_r19_catalog/build",
+    "result": "MT-153-BUILD-LIB and MT-153-PIN-CONFIRM passed. The exact predecessor test that failed at 1ad04e43 passed here. Historical failure retained. No verdict. Remaining targeted core and native cases require R07 custody, fresh GP131 and the corresponding published candidate."
   }
 }

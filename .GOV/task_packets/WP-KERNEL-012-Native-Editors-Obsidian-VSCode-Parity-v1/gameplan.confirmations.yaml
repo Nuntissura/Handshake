@@ -7385,3 +7385,4 @@ confirmations:
 - {id: GP-194, at: '2026-12-21T08:29:47Z', head: 6691995bb58f71cbee7e792c868572009e888a35, by: wp_validator, note: 'R19 6edfe953: scoped denial/order, typed panic capture, hash and all-result scan. R12 becbfcff CRDT guard unchanged.'}
 - {id: GP-368, at: '2026-12-21T08:29:47Z', head: 6691995bb58f71cbee7e792c868572009e888a35, by: wp_validator, note: 'R19 6edfe953: scoped denial/order, typed panic capture, hash and all-result scan. R12 becbfcff CRDT guard unchanged.'}
 - {id: GP-517, at: '2026-12-21T08:29:47Z', head: 6691995bb58f71cbee7e792c868572009e888a35, by: wp_validator, note: 'R19 6edfe953: scoped denial/order, typed panic capture, hash and all-result scan. R12 becbfcff CRDT guard unchanged.'}
+- {id: GP-131, at: '2026-12-21T08:51:51Z', head: 6691995bb58f71cbee7e792c868572009e888a35, by: wp_validator, note: 'R19 a45b1125 exact Windows OS vault roundtrip PASS, 50 to 50 identical targets, zero orphans, 6691995b.'}

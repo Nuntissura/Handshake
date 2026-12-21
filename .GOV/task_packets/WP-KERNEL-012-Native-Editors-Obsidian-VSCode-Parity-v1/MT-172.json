@@ -35464,5 +35464,185 @@
     "launcher": "329b0fac1d7705d3cd6f457f471214c28bdd3057f9c8505c8df58a40a95156b1",
     "command": "cargo +1.97.1 check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 1",
     "limits": "Same locked R17 D check only, one worker. No builds until the head-bound R19 round retires and host checks preflight and gives release. Source checkpoint only. MT-154.json#/host_lead_20261221_native_bundle covers two native files."
+  },
+  "host_lead_20261221_r19_catalog": {
+    "ref": "#/host_lead_20261221_r19",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "head": "6691995bb58f71cbee7e792c868572009e888a35",
+    "actor": "/root/binding",
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r19/val/logs",
+    "cases": {
+      "route": {
+        "selector": "storage::surreal::schema::routing_catalog_header_tests::routing_successor_preserves_exact_revision166_shared_source",
+        "binary": "a09f92b98f37b18810f91e02e2607f0c1d63a1caf9497a4e5b0db7b7f72c004b",
+        "log": "83d2bd96883a761ef918ca155bf9f1693d6edd8d8a2c5ce1e40343b1e929df4c",
+        "sha256": "e7cd388eea8e868e2b24b9b72952f910a63f135ac52895879d93c1172ff04ae9",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 0.414
+      },
+      "rev166": {
+        "selector": "storage::surreal::schema::tests::revision166_upgrade::exact_first_pin_tuple_and_complete_declaration_delta_are_preserved",
+        "binary": "a09f92b98f37b18810f91e02e2607f0c1d63a1caf9497a4e5b0db7b7f72c004b",
+        "log": "69b56a5592e0cdfd282f1d313ffc429e309aa3ddafc9b2ac0b9ce38970a99518",
+        "sha256": "d74a4c0c0f842f98d7ea8bf9cb380074c20d4f31d72a901377096e6918e42a99",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 2.122
+      },
+      "delta": {
+        "selector": "storage::surreal::schema::tests::schema_delta_upgrade_statements_re_emit_every_mt154_delta",
+        "binary": "a09f92b98f37b18810f91e02e2607f0c1d63a1caf9497a4e5b0db7b7f72c004b",
+        "log": "e2290f4fa8dc785bb606de6c19eb82f9afd49fa9fe000978d0c4c2bcb7123fff",
+        "sha256": "296df27f5db07a30fd2c34375254b17f60cf988bf1f134d4439a8d665f7e900f",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 6.122
+      }
+    },
+    "build": {
+      "ref": "#/host_lead_20261221_r19",
+      "owner": "MT-172",
+      "covered": [
+        "MT-172",
+        "MT-153"
+      ],
+      "actor": "/root/binding",
+      "head": "6691995bb58f71cbee7e792c868572009e888a35",
+      "command": [
+        "cargo",
+        "+1.97.1",
+        "test",
+        "--no-run",
+        "--locked",
+        "-j",
+        "1",
+        "--manifest-path",
+        "src/backend/handshake_core/Cargo.toml",
+        "--features",
+        "app-runtime,surreal-test-support,test-utils",
+        "--config",
+        "profile.dev.package.\"*\".opt-level=2",
+        "--lib",
+        "--message-format=json-render-diagnostics",
+        "--test",
+        "model_lane_recovery_surreal_tests",
+        "--test",
+        "model_lane_diagnostics_surreal_tests",
+        "--test",
+        "model_lane_promotion_surreal_tests",
+        "--test",
+        "cloud_os_keychain_vault_tests",
+        "--test",
+        "cloud_model_lane_policy_surreal_tests",
+        "--test",
+        "user_manual_api_tests",
+        "--test",
+        "user_manual_content_tests",
+        "--test",
+        "operator_chat_surreal_tests"
+      ],
+      "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r19/val/logs",
+      "sha256": "ced3b6ff417b818660fae949fdb938815b281a3372b6303ee1f6ec183c135fa4",
+      "log_sha256": "5e8dac1f0e53bb1ccecfaaab3485ce95e83904d60c6123ce9bd28ae0c0b52ad4",
+      "binaries": {
+        "operator_chat_surreal_tests": "53fa412a38404c7bd4cec4b7d728fae1cd303dafa7ea846f3a17ba2d59173df1",
+        "model_lane_diagnostics_surreal_tests": "8200658ce85acde10c48fe9e46a45764d19fe57c6f2be902424da27bad582094",
+        "cloud_os_keychain_vault_tests": "cd682dfbe76647d0af67bf3820de70008d19070d8a2208af5f57bd02c5b6104e",
+        "model_lane_recovery_surreal_tests": "7887cebeaf919f117115eba5e0bf6d919329138b3cbf1f44d1909d0c1d54493d",
+        "cloud_model_lane_policy_surreal_tests": "62104fd7726c61d99b6442586aba55e9ab15c0aa29ad760a5df4280e989ad0d4",
+        "handshake_core": "a09f92b98f37b18810f91e02e2607f0c1d63a1caf9497a4e5b0db7b7f72c004b",
+        "model_lane_promotion_surreal_tests": "d9f9f5fa48997b4e4c05da7c8fd6210a7978d6b25800e8e36cff5bd1e9b7bf17",
+        "user_manual_api_tests": "99f1354f10d6b290f382a306e0ab6529f2c4169b916e5773f0424d7c4cedf46e",
+        "user_manual_content_tests": "03cf7d6d86e05e2137c2da089ab0ecde8e9d3af0602912a30ae3468d2ca34c00"
+      },
+      "result": "MT-153-BUILD-LIB, shared independent runtime prerequisites. Cargo exit 0 Finished 40m03s. 794/848 fresh, 9 exact binaries rehashed. C slot released and tmp empty. No runtime verdict or B7 from this build.",
+      "ssd_post": {
+        "unique_bytes": 174080036825,
+        "growth": 12899902719,
+        "cap": 220000000000,
+        "review": "Only R08 grew. Fresh target 53689017210 bytes, all 9 binaries live proof inputs. No deletion."
+      }
+    },
+    "pin153": {
+      "selector": [
+        "storage::surreal::schema::tests::declarative_schema_catalog_is_complete_and_content_sensitive",
+        "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+        "storage::surreal::schema::tests::mt109_loom_catalog_dependencies_are_complete_and_deterministic",
+        "storage::surreal::schema::tests::mt138_canonical_atelier_catalog_fingerprint_matches_compiled_pin",
+        "storage::surreal::schema::tests::mt138_full_schema_atelier_noop_matches_bounded_projection",
+        "storage::surreal::schema::tests::mt109_authority_catalog_pins_are_deterministic",
+        "storage::surreal::schema::tests::mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current"
+      ],
+      "binary": "a09f92b98f37b18810f91e02e2607f0c1d63a1caf9497a4e5b0db7b7f72c004b",
+      "log": "b133f6c64c70b333c346d31bdc370aa2708a75a4a9d706d19a80a0293581e73b",
+      "sha256": "471c5892adbf553b26dbf33a601716077660012cb6df4a845aa7d69994435e98",
+      "result": "PASS",
+      "exit": 0,
+      "duration_seconds": 38.42,
+      "controls": "Seven distinct exact literal selectors. Default sync. Full test output 7 passed, 0 failed, 0 ignored. Original V16 predecessor upgrade included.",
+      "vault_restored": true
+    },
+    "result": "Three predecessor, routing and forward delta cases and seven MT153 catalog controls passed. Shared MT139, MT138, MT109 tested once. No B7, native proof or verdict."
+  },
+  "operator_decision_20261221_three_confirmations": {
+    "ref": "#/host_lead_decision_20261221_chat_replay",
+    "recorded_at_utc": "2026-12-21T08:52:49.238566+00:00",
+    "operator_verbatim": "Approve one confirmation per named case",
+    "selectors": {
+      "chat": "operator_chat_surreal_tests::operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end",
+      "posture": "model_lane_diagnostics_surreal_tests::diagnostics_require_complete_hbr_posture_and_project_canonical_receipts",
+      "row10": "model_lane_recovery_surreal_tests::recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_reason_states"
+    },
+    "limit": "One post-fix confirmation each after applicable prerequisites, no automatic retries or weaker assertions. Preserve earlier REDs, history and CX-EXEC-003A. Validate each original route, binding, replay, message, process/non-process and posture assertion. Require actual published source, schema and GP131. No release by this record.",
+    "requirements": {
+      "chat": "Require revoke, consent and verified session custody path.",
+      "posture_row10": "Not on R19. Corrected owner sign-out with R07, independent controls, fresh GP131 and foreign prerequisite first."
+    }
+  },
+  "host_lead_20261221_r19_expiry": {
+    "ref": "#/host_lead_20261221_r19_catalog",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "head": "6691995bb58f71cbee7e792c868572009e888a35",
+    "actor": "/root/binding",
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r19/val/logs",
+    "cases": {
+      "rev171": {
+        "selector": "storage::surreal::schema::tests::revision_171_upgrade_and_reopen_preserves_base_and_final",
+        "binary": "a09f92b98f37b18810f91e02e2607f0c1d63a1caf9497a4e5b0db7b7f72c004b",
+        "log": "81963629ff898bb850f2e71582a66c6984a71edf2ec649f6c75388ccd91f264d",
+        "sha256": "b4205012ae65c4219c7940a7ddb62363f8941137d48c043d095ca20bb562aa1e",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 37.154
+      },
+      "gp131": {
+        "selector": "os_keychain_vault_round_trips_against_windows_credential_manager",
+        "binary": "cd682dfbe76647d0af67bf3820de70008d19070d8a2208af5f57bd02c5b6104e",
+        "log": "e75b0df37ffccf53fb5382c428f7dc2d8152e7ec3dc6d2a5f388a7f780f1f4e7",
+        "sha256": "a45b1125eb28921a8a5d89188832d1ff118aa4a8d987b0b86af61dc1003693f2",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 0.263
+      },
+      "expiry": {
+        "selector": "recovery_lease_expiry_is_deterministic_and_does_not_widen_scope",
+        "binary": "7887cebeaf919f117115eba5e0bf6d919329138b3cbf1f44d1909d0c1d54493d",
+        "log": "ce68b48b59db8d6c3c63ecfdffbae1ec3b13cc8f5090c211c826e856288deeb9",
+        "sha256": "de6524d0d3322c861b97cf04ea706b0f2b7213c838b7a30ca61ecf2eb177ed82",
+        "result": "PASS",
+        "exit": 0,
+        "duration_seconds": 125.403
+      }
+    },
+    "vault": "GP131 and expiry 50 to 50 identical targets. No orphan.",
+    "result": "Revision 171 physical upgrade and reopen passed. GP131 passed. Exact expiry at R12 :310 failed previously, now passed on 6691995b. Bare lease event ID stayed hidden, no active lease and exactly lease-expired reclaimable. Actual prior inner variant remains unknown. No repeat.",
+    "hold": "Reserve the three operator confirmations until current fixture proof. Chat uses direct provisioning but asserts teardown at operator_chat_surreal_tests.rs:559-569,1250. Posture and row10 use the R21 login path. AC9 requires R22. No limited attempt spent."
   }
 }
