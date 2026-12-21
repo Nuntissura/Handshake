@@ -1424,5 +1424,45 @@
     "result": "CHECKS_REQUIRED unavailable. Source fetch 0, checkout 128 at attempted codex/asset-648b49da30b2412297454f16a5f9de64. No host/adaptor run or publication. All four inventories unchanged. Alias removed. Diagnostic allowance spent.",
     "cause": "Single detached source checkout in cv01/t at same depth, no refs. fatal: cannot create directory at 'Ferric_Forager/.GOV/archive/work_packets/WP-FF-007-transport-fingerprint-spike/WP-FF-007-transport-fingerprint-spike-v1': Filename too long",
     "next": "Allow temporary stock scratch only under C:/.temp/WP-KERNEL-012/MT-198/c1/t within existing SSD ceiling, retain evidence on D. No alias. Preserve previous adapter, bind and proofs. Identical checks with exact new sandbox guard on successor. Require reviewed paths, sizes, identities, no refs outside sandbox, both slots, separate release before one stock confirmation."
+  },
+  "host_lead_20261221_consumer_pass": {
+    "ref": [
+      "#/host_lead_20261221_checkout",
+      "#/host_lead_20261221_instrumented_preflight"
+    ],
+    "publisher": "/root/surfaces",
+    "consumer": "/root/consumer",
+    "confirmation": "SPENT",
+    "sha256": {
+      "cv01/stock-1797860069776679800/report.json": "ba3667035d6da9bd66555396e4c744c8a8bb7234d5261691d99f78c0e1eb1443",
+      "cv01/check-c1.py": "b744a262268bc7a20ed18d01d0f9451a250d2784d8449a403c4da906eb434afd",
+      "cv01/bind-c1.json": "147bcd8996807f881e6438c233c2cd82ce58baa68dd7282e599627a24ab4bba3",
+      "st01/diag03/publisher.py": "38802e0afff52557720c67ccdafdba6e4afcd2f8070eca39cb351a35da906f50",
+      "st01/diag03/monitor.py": "98d619138468bd9e68661b77a7c76312a4b96ca4e30cd583ac34185de11c6879",
+      "st01/diag03/before.json": "001919c8c910cbb2402f57f402436db6fa2d57fb8ecb04073a6934aaf9ad40ee",
+      "st01/diag03/events.jsonl": "0713d9f66e329ca95a7eba228336969f2a759fbc80b7310be11d774037eeac6c",
+      "st01/diag03/response.json": "bcc49b405fd6a9a4aa7ba01eab1f2cdca84748648019928f9cfbc2ac29538699",
+      "st01/diag03/after.json": "f3b35f07507fd42ec9ac3a7e3b1dd6e4f34e9f5e48ea10d932fe0f4d02c1a9e6"
+    },
+    "session": "e53972ba-7fc1-48ce-a0b7-9908fac1f203",
+    "revision": 3,
+    "generation": 14,
+    "candidate": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+    "host": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "impact": "b91d5a9a9129f902c309d290afca98a7f319ab550314de22a2dec3c9bee92554",
+    "result": "Portal receipt passed. Four offline metadata checks and three existing ID policy cases passed. Prior pin rollback checked, no GPU execution, no real host adoption. Independent review required. No publication or MT verdict.",
+    "temporary": {
+      "host": {
+        "path": "C:\\.temp\\WP-KERNEL-012\\MT-198\\c1\\t\\portal-check-9mpesr3x\\host",
+        "branch": "codex/asset-b4575b32766c4fc0adff07fedab817d8",
+        "head": "52cc81b97f40f03417cfb96b76910e22a4063ba5"
+      },
+      "source": {
+        "path": "C:\\.temp\\WP-KERNEL-012\\MT-198\\c1\\t\\portal-check-9mpesr3x\\source",
+        "branch": "codex/asset-e49dca3c8c6c4a9bb2f9c0d7559f0673",
+        "head": "69c7c6054fdb902b41c1815e6b74ab045856356a"
+      }
+    },
+    "disposition": "Both temporary checkouts gone. All four source and host inventories unchanged. C temporary stock scratch only under MT-198/c1/t, reported 501-byte sentinel retained. Both slots released."
   }
 }

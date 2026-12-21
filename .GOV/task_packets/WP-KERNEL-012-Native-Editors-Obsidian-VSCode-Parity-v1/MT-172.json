@@ -36801,5 +36801,68 @@
       "policy": "Use exact eight DB opt2 packages only with --config, --locked, -j 1, line-tables-only, existing features, debug assertions and overflow checks. Verify actual inheritance per Cargo JSON and verbose compile output including Fresh artifacts. Core and every other dependency opt0. No wildcard, no deadline or assertion changes, no relink of already valid proof. Keep R25 and app-runtime plain. No retroactive credit."
     },
     "next": "No retry until reviewed correction, compile, publication, validator binding and preconditions. Exact R28 race first for this correction. Map 10s sibling and remaining directly affected operations."
+  },
+  "host_lead_20261221_r37_preparation": {
+    "ref": [
+      "packet.json#/operator_delegation_20261221",
+      "#/host_lead_20261221_r36_check"
+    ],
+    "candidate": "184e41cf8763808b3c532a5374f15720140b8ab3",
+    "preflight": "16db3552fd19f35835720a5087acc895613fe9a8240e58cb59e6234aff67ceab",
+    "observer": "8e8d7c2d6b2bace6bbbf4ad81bfd51755367765da67327a1704927ea61a0980e",
+    "technical": "/root/binding independent release to compile only. Local per-storage guard, original scope, durable auth and deadlines. Worker retains permit through detach. No nested acquisition found. No runtime verdict. Host reconciled 35 inputs including 8 changed.",
+    "budget": {
+      "pre": 204185651032,
+      "cap": 220000000000,
+      "needed": 18000000000,
+      "reason": "Seven affected R37 targets including GP131. Estimate 12.85GB direct and earlier residual with additional link peak and transient copies. 15.81GB available before further cleanup. Keep all compatible warm dependencies and R25. No concurrent builds."
+    },
+    "cleanup": {
+      "authority": "Host lead and independent /root/binding. Retire only six exact superseded pre-pin files below. Stage on D under original MT and owner, verify hash equality with source and historical exe hash. Before removal require contained native paths, fresh slots, single links, absence of users and verified archived bytes. Preserve validation receipts, history, all other files and directories. No action on mismatch.",
+      "scope": "C:/.temp/WP-KERNEL-012/team-b/target/debug/deps",
+      "paths": [
+        {
+          "owner": "mt172-r09-pin",
+          "sha": "88e44e0b21d5d936eb983823acb94c1dd375d792",
+          "report": "r09/val/report.json",
+          "report_sha256": "07553ae913a7573ddb4d2050b5ab6823710384c4b46aefe7b08070157f11dee1",
+          "paths": [
+            "handshake_core-7f3dd938bed1c04b.exe",
+            "handshake_core-7f3dd938bed1c04b.pdb"
+          ],
+          "exe_sha256": "6150fd00b5f4a1157bfbf3d22de20385484d9e2b335c634698157e85a15fa31a",
+          "bytes": 2006046720,
+          "dest": "r09/val/archive"
+        },
+        {
+          "owner": "mt172-r10-pin2",
+          "sha": "8c1f066eee4d6422e7ce2661daa41370d7bf857b",
+          "report": "r10/val2/report.json",
+          "report_sha256": "ea69a95d62db211466b2eb584aec68c305452548443a3138a627641e06c98ccd",
+          "paths": [
+            "handshake_core-8e7f5ae118909321.exe",
+            "handshake_core-8e7f5ae118909321.pdb"
+          ],
+          "exe_sha256": "b65a466320086040926d7313bd2184436aa536f0223a38bf1050ca74380df6e5",
+          "bytes": 2012171776,
+          "dest": "r10/val2/archive"
+        },
+        {
+          "owner": "mt172-r26-pin",
+          "sha": "9ae825f4f5d29c32d7b0720bbb6cf216a7edc7d4",
+          "report": "r26/val/logs/build.json",
+          "report_sha256": "a3155cbbc51a55b0eb6dee51b80e8d60efd1927fa5cb72b19e7738e201ca34af",
+          "paths": [
+            "handshake_core-56cb32469d5aa9b8.exe",
+            "handshake_core-56cb32469d5aa9b8.pdb"
+          ],
+          "exe_sha256": "2329dfaf9a1fb89c58144414438612ecce5b1d2e5e8324c714c94de330944b76",
+          "bytes": 2100733952,
+          "dest": "r26/val/archive"
+        }
+      ],
+      "bytes": 6118952448
+    },
+    "status": "Preparation only. Require new usage and free space before release."
   }
 }

@@ -1464,6 +1464,48 @@
       "residual_risks"
     ],
     "attempt_diagnoses": {
+      "MT-153-ROUTE-MATRIX-4d46facb": {
+        "diagnosis_id": "MT153-IMPORT-500-20261221",
+        "recorded_at_utc": "2026-12-21T13:38:18Z",
+        "ref": "#/host_lead_20261221_core_validation",
+        "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+        "actor": "/root/loom_validation",
+        "evidence_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-153/val-core-01/logs/route.json",
+        "receipt": "a218c778b63e3e046ea0d9fab8b315e1b2c00f84b891e46c470a2abb5977ce10",
+        "log_sha256": "e4226022fd1ffe6a6c1d5936e149beef12a30f26f7d5737bc7faba154dcdfa4a",
+        "failing_assertion": "api/loom.rs:11412 owner_ok, :11959-11984 fourth family markdown POST 200 then asset POST /loom/import 500. No preserved internal DB cause.",
+        "tests": [
+          {
+            "selector": "api::loom::tests::mounted_record_user_loom_creates_are_atomic_and_denied_writes_leave_no_rows",
+            "duration_seconds": 101.37762590008788,
+            "result": "ok",
+            "finished": 1797859800.0885727,
+            "store_empty_at_observation": true
+          },
+          {
+            "selector": "api::loom::tests::mt153_loom_route_family_authority_matrix",
+            "duration_seconds": 91.99952209996991,
+            "result": "FAILED",
+            "finished": 1797859892.088096
+          }
+        ],
+        "exit": 101,
+        "families": [
+          "blocks+pins+metrics",
+          "folders",
+          "wiki+overlays",
+          "markdown import + asset import"
+        ],
+        "vault_restored": true,
+        "store_empty": true,
+        "attempts": [
+          "Prior #/handoff/attempt_diagnoses/MT-153-ROUTE-MATRIX-37ee7c5b retained including stack failure. #/validation_round_4d0da145 prior success before path changed, original XML unavailable.",
+          "fb5624af replaced direct file write with artifact binding. R25 4d46facb one fresh exact pair, atomic passed, owner asset import 500. No retry. Other groups held."
+        ],
+        "root_cause_hypothesis": "Team Loom and host found loom_store.rs:189 omits four authority fields prepared in event_ledger.rs:383-391. schema.surql:6949 requires them and lacks an exact loom_artifact_store / loom_asset receipt branch. assets.artifact_binding_event_id requires the durable receipt. No evidence that this is a saved-view outbox failure.",
+        "intended_fix": "Within execution.allowed_write_paths only. Preserve the four trusted fields, authorize only genuine scoped binding reservation and ready receipts with matching existing asset, actor, current session and exact grant, validate single receipt and matched update atomically. No generic event write. Preserve denial, historical schema and all checks. Reconcile only affected pins.",
+        "next_runs": "Carry all previous attempts. Delegated authority packet.json#/operator_delegation_20261221 allows one changed-input confirmation of the failed matrix selector after reviewed repair and affected schema proof. Hold for explicit release. Preserve atomic success subject to dependency check. No automatic retry."
+      },
       "MT-153-ROUTE-MATRIX-37ee7c5b": {
         "diagnosis_id": "MT153-VISUAL-EDGE-ANON-401",
         "recorded_at_utc": "2026-09-30T10:15:21Z",

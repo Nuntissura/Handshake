@@ -7525,3 +7525,6 @@ confirmations:
 - {id: GP-145, at: '2026-12-21T13:25:55Z', head: 4d46facb56d879bac7ac87175ab272b7e3c6a867, by: orchestrator, note: Fresh fetch 4d46facb. R28 retired. No builds or pushes during pinned validation. Keep validator until all settle.}
 - {id: GP-147, at: '2026-12-21T13:25:55Z', head: 4d46facb56d879bac7ac87175ab272b7e3c6a867, by: orchestrator, note: Fresh fetch 4d46facb. R28 retired. No builds or pushes during pinned validation. Keep validator until all settle.}
 - {id: GP-152, at: '2026-12-21T13:25:55Z', head: 4d46facb56d879bac7ac87175ab272b7e3c6a867, by: orchestrator, note: Fresh fetch 4d46facb. R28 retired. No builds or pushes during pinned validation. Keep validator until all settle.}
+- {id: GP-292, at: '2026-12-21T13:37:25Z', head: 4d46facb56d879bac7ac87175ab272b7e3c6a867, by: coder, note: 'R36 interim 184e41cf bounded config reads no runner; full log verdict; CRDT schema unchanged explicit IF:4289.'}
+- {id: GP-368, at: '2026-12-21T13:37:25Z', head: 4d46facb56d879bac7ac87175ab272b7e3c6a867, by: coder, note: 'R36 interim 184e41cf bounded config reads no runner; full log verdict; CRDT schema unchanged explicit IF:4289.'}
+- {id: GP-517, at: '2026-12-21T13:37:25Z', head: 4d46facb56d879bac7ac87175ab272b7e3c6a867, by: coder, note: 'R36 interim 184e41cf bounded config reads no runner; full log verdict; CRDT schema unchanged explicit IF:4289.'}

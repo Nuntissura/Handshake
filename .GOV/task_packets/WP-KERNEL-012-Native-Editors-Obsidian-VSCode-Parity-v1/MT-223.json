@@ -12,13 +12,13 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-223",
   "created_at_utc": "2026-11-28T06:56:07Z",
-  "updated_at_utc": "2026-11-28T06:56:07Z",
+  "updated_at_utc": "2026-12-21T13:38:19Z",
   "identity": {
     "mt_id": "MT-223",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Diagnostic ring code 14 and optional evidence",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "wp_pin": "896f4e15",
@@ -39,7 +39,7 @@
       "MT-095.json#/scope",
       "MT-215.json#/diag_ring_owner_review_20261126",
       "packet.json#/operator_decisions_20261127_shell_gaps/execution_record_20261127/numbering",
-      "Handshake_Artifacts/WP-KERNEL-012/MT-215/gui-agent/diag-ring-typed-addition-request.json"
+      "MT-215.json#/slice2_remediation_20261126/diag_ring_request"
     ],
     "pillar_refs": [
       "HBR-INT-009",
@@ -90,7 +90,7 @@
       },
       {
         "id": "AC223-4",
-        "text": "The six direct consumer manifests remain byte-identical and resolve with locked offline metadata. A source-only candidate with exact origin revision, subtree, Cargo.lock and toolchain digests and independent proof is ready for pinned adoption. No MT-215, MT-214, Palmistry, Core or default consumer changes in this source commit."
+        "text": "The six direct consumer manifests remain byte-identical and resolve with locked offline metadata. A source-only candidate with exact origin revision, subtree, Cargo.lock and toolchain digests and independent proof is ready for pinned adoption. No MT-215, MT-214, Palmistry, Core or default consumer changes in this source commit. Scope exception for HBR-MAN-004 only per host_lead_20261221_activation. Keep the additional internal diagnostics manifest unchanged and prove the same edge from the locked native and shell graphs."
       }
     ]
   },
@@ -105,7 +105,7 @@
     "module_ref": "src/frontend/handshake_native/diag_ring",
     "build_unit_ref": "src/frontend/handshake_native/diag_ring/Cargo.toml",
     "write_scope_source": "allowed_write_paths",
-    "product_worktree": "../wtc-WP-KERNEL-012",
+    "product_worktree": "../wtc-native-editors-v1",
     "product_branch": "feat/WP-KERNEL-012",
     "foreground_or_interactive_tools_forbidden": true,
     "depends_on": [],
@@ -118,7 +118,9 @@
       "src/frontend/handshake_native/diag_ring/src/three_tier_evidence.rs",
       "src/frontend/handshake_native/diag_ring/tests/test_ring_roundtrip.rs",
       "src/frontend/handshake_native/diag_ring/tests/test_schema_allowlist.rs",
-      "src/frontend/handshake_native/diag_ring/tests/test_three_tier_evidence.rs"
+      "src/frontend/handshake_native/diag_ring/tests/test_three_tier_evidence.rs",
+      "src/backend/handshake_core/src/user_manual/seed.rs",
+      "src/backend/handshake_core/src/user_manual/mod.rs"
     ],
     "forbidden_write_paths": [
       "All paths outside execution.allowed_write_paths",
@@ -128,11 +130,12 @@
       "src/frontend/handshake_host_ports/**",
       "src/frontend/handshake_shell/**",
       "src/frontend/palmistry/**",
-      "src/backend/**",
+      "src/backend/** except only the two manual edits in host_lead_20261221_activation",
       ".GOV/**"
     ],
     "shared_resource_locks": [
-      "src/frontend/handshake_native/diag_ring has one writer for R1/R2. MT-081 and MT-095 predecessors have settled PASS_V1, with invalidation assessed on actual candidate under the WP pin; never take their old claims."
+      "src/frontend/handshake_native/diag_ring has one writer for R1/R2. MT-081 and MT-095 predecessors have settled PASS_V1, with invalidation assessed on actual candidate under the WP pin; never take their old claims.",
+      "Team C /root/runtime sole writer for ring and UserManual hunk. Revalidate exact manual predecessor before integration. Serialize against MT-154 and other manual changes."
     ],
     "implementation_steps": [
       {
@@ -145,11 +148,15 @@
       },
       {
         "n": 3,
+        "step": "Update canonical typed manual and version with module in one commit per host_lead_20261221_activation. Preserve all unrelated manual entries and consumer behavior."
+      },
+      {
+        "n": 4,
         "step": "Run only the admitted compile/static source check and report. Commit the source-only paths, run independent named proof under the WP topology and verify the pushed origin revision independently. Do not enable adoption or rewrite prior PASS records on local proof."
       }
     ],
     "expected_outputs": [
-      "Existing ring module only",
+      "Existing ring module with same-commit UserManual entry and version only",
       "Named focused source-proof references, independently read origin source SHA, subtree, Cargo.lock, toolchain and scoped evidence digests",
       "Pinned handoff to MT-215 adoption slice"
     ],
@@ -192,7 +199,8 @@
         "src/backend/handshake_core/Cargo.toml"
       ],
       "public_contract": "Fixed-width typed events in the existing ring, existing v2 mmap and nonce rules, a default-preserved evidence API, optional evidence-free ring consumers, no private recorder/watcher.",
-      "rollback": "Before host emission, candidate contains new readers only and old producers retain existing SlowFrame. After activation, disable/revert the producer mapping before reverting receiver packages. Keep a matching new reader for already-written code-14 survivor records; old readers may skip code 14 and old Palmistry can reject an entire mixed record, so preserve those records for a compatible reader and never silently drop/rewrite them."
+      "rollback": "Before host emission, candidate contains new readers only and old producers retain existing SlowFrame. After activation, disable/revert the producer mapping before reverting receiver packages. Keep a matching new reader for already-written code-14 survivor records; old readers may skip code 14 and old Palmistry can reject an entire mixed record, so preserve those records for a compatible reader and never silently drop/rewrite them.",
+      "additional_consumer_edge": "src/frontend/handshake_internal_diagnostics/Cargo.toml"
     }
   },
   "proof": {
@@ -248,7 +256,7 @@
         "claim_refs": [
           "AC223-4"
         ],
-        "command_or_method": "Verify source-only scoped diff and actual default consumer manifests and their current locks; run `cargo metadata --locked --offline --format-version 1 --manifest-path <declared manifest>` for the six manifest paths under execution.module_maintenance, with workspace/lock equivalent results reused only when the selected graph is equivalent. Independently fetch and read the existing origin product branch after the source-only commit is pushed; match source commit, subtree, lock and proof before adoption.",
+        "command_or_method": "Verify source-only scoped diff and actual default consumer manifests and their current locks; run `cargo metadata --locked --offline --format-version 1 --manifest-path <declared manifest>` for the six manifest paths under execution.module_maintenance, with workspace/lock equivalent results reused only when the selected graph is equivalent. Independently fetch and read the existing origin product branch after the source-only commit is pushed; match source commit, subtree, lock and proof before adoption. Confirm handshake_internal_diagnostics depends on handshake-diag-ring in both existing parent lock graphs, preserving the seventh direct manifest. Do not generate a standalone lock. Verify same-commit manual diff, version, diagnostic linkage and applicable focused UserManual checks against the resulting corpus.",
         "expected": "All direct consumer inputs and lock compatibility resolve without editing a consumer or claiming host runtime. An independent remote identity matches the proven canonical source.",
         "timeout_seconds": 120,
         "on_timeout": "record_timeout",
@@ -284,7 +292,10 @@
       "src/frontend/palmistry/Cargo.lock",
       "src/frontend/handshake_host_ports/Cargo.lock",
       "src/frontend/handshake_shell/Cargo.lock",
-      "src/backend/handshake_core/Cargo.lock"
+      "src/backend/handshake_core/Cargo.lock",
+      "src/frontend/handshake_internal_diagnostics/Cargo.toml",
+      "src/backend/handshake_core/src/user_manual/seed.rs",
+      "src/backend/handshake_core/src/user_manual/mod.rs"
     ]
   },
   "authority_files": {
@@ -296,12 +307,12 @@
     "microtask_projection": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-223.md"
   },
   "lifecycle": {
-    "status": "PENDING",
+    "status": "READY",
     "depends_on": [],
     "blocks": [],
     "active": false,
     "validator_verdict": "PENDING",
-    "next_actor": "Orchestrator to resolve the pinned proof and single-writer prerequisites before claim."
+    "next_actor": "Host lead dispatch Team C on reserved MT-223 source and same-commit manual scope after private base and slot checks."
   },
   "scope": {
     "summary": "Grant the existing handshake-diag-ring module its narrow source owner for code 14 and optional evidence with default compatibility. Host adoption is a separate pinned slice on MT-215.",
@@ -313,7 +324,9 @@
       "src/frontend/handshake_native/diag_ring/src/three_tier_evidence.rs",
       "src/frontend/handshake_native/diag_ring/tests/test_ring_roundtrip.rs",
       "src/frontend/handshake_native/diag_ring/tests/test_schema_allowlist.rs",
-      "src/frontend/handshake_native/diag_ring/tests/test_three_tier_evidence.rs"
+      "src/frontend/handshake_native/diag_ring/tests/test_three_tier_evidence.rs",
+      "src/backend/handshake_core/src/user_manual/seed.rs",
+      "src/backend/handshake_core/src/user_manual/mod.rs"
     ],
     "forbidden_paths": [
       "All paths outside execution.allowed_write_paths",
@@ -323,7 +336,7 @@
       "src/frontend/handshake_host_ports/**",
       "src/frontend/handshake_shell/**",
       "src/frontend/palmistry/**",
-      "src/backend/**",
+      "src/backend/** except only the two manual edits in host_lead_20261221_activation",
       ".GOV/**"
     ],
     "acceptance_criteria": [
@@ -351,14 +364,15 @@
   "user_manual_obligation": {
     "required": true,
     "same_change_update_required": true,
-    "manual_version_bump_required": false,
+    "manual_version_bump_required": true,
     "target_entries": [
-      "src/frontend/handshake_native/src/manual_content_editors.rs::palmistry_body (existing entry; writer unresolved)",
-      "src/frontend/handshake_native/diag_ring/src/lib.rs and src/schema.rs (standalone module contract)"
+      "src/backend/handshake_core/src/user_manual/seed.rs::page_model_lane_diagnostics (Palmistry crash and freeze recovery)",
+      "src/frontend/handshake_native/diag_ring/src/lib.rs and src/schema.rs (standalone module contract)",
+      "src/backend/handshake_core/src/user_manual/mod.rs::USER_MANUAL_VERSION"
     ],
     "expected_evidence": [
       "Existing module rustdoc describes the two feature configurations, event semantics and rollback.",
-      "Resolve the exact in-product entry, existing manual version rules and a single authorized writer for the same change before claim."
+      "Same commit as ring, inspected canonical entry, version and diagnostic linkage. Reuse unchanged evidence only. No live adoption claim."
     ]
   },
   "resource_privacy_obligation": {
@@ -400,9 +414,9 @@
     },
     {
       "rule_ref": "HBR-VIS-004",
-      "disposition": "APPLICABLE",
+      "disposition": "DEFERRED",
       "proof_ref": "MT223-TRACEPROJECTION-DISPOSITION",
-      "obligation_or_reason": "Typed ring read-back supports standalone ABI proof only. Resolve the exact durable projection proof or a justified applicability disposition before claim."
+      "obligation_or_reason": "Standalone mapped transport has no durable session. MT-215 host adoption retains durable TraceProjection per host_lead_20261221_activation."
     },
     {
       "rule_ref": "HBR-QUIET-001",
@@ -426,7 +440,7 @@
       "rule_ref": "HBR-MAN-004",
       "disposition": "APPLICABLE",
       "proof_ref": "MT223-USERMANUAL-OWNER",
-      "obligation_or_reason": "Bind the exact existing in-product manual entry and same-change writer before claim; module rustdoc covers only source usage."
+      "obligation_or_reason": "Same-commit version and existing typed entry assigned under host_lead_20261221_activation."
     }
   ],
   "hbr_int_009_tier_obligations": [
@@ -490,13 +504,17 @@
       "id": "MT223-USERMANUAL-OWNER",
       "condition": "Pin the in-product UserManual entry and name one authorized writer for the same change under HBR-MAN-004.",
       "found": "Existing frontend entry is palmistry_body in src/frontend/handshake_native/src/manual_content_editors.rs. MT-214 and MT-215 name the frontend entry and src/backend/handshake_core/src/user_manual as a shared single-writer surface. No MT-223 write grant or same-change route to this entry is recorded.",
-      "effect": "Source crate rustdoc can document the API; it does not satisfy in-product HBR-MAN-004 on its own."
+      "effect": "Source crate rustdoc can document the API; it does not satisfy in-product HBR-MAN-004 on its own.",
+      "status": "RESOLVED",
+      "resolution_ref": "#/host_lead_20261221_activation"
     },
     {
       "id": "MT223-TRACEPROJECTION-DISPOSITION",
       "condition": "Bind the existing durable TraceProjection run to the exact scoped claim or record a justified applicable-status decision under pinned HBR-VIS-004.",
       "found": "The existing projection requires a durable EventLedger chain. The standalone mapped-ring fixture proves ABI and typed events only.",
-      "effect": "If HBR-VIS-004 applies, the observation must identify task, context, return, tool calls, artifact, validation and promotion where applicable, bound to the exact candidate. Do not create a synthetic business event."
+      "effect": "If HBR-VIS-004 applies, the observation must identify task, context, return, tool calls, artifact, validation and promotion where applicable, bound to the exact candidate. Do not create a synthetic business event.",
+      "status": "RESOLVED",
+      "resolution_ref": "#/host_lead_20261221_activation"
     }
   ],
   "canonical_manual_trace_readback_20261128": {
@@ -535,5 +553,40 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "host_lead_20261221_activation": {
+    "ref": [
+      "packet.json#/operator_delegation_20261221",
+      "packet.json#/operator_decisions_20261128_diag_ring",
+      "#/canonical_manual_trace_readback_20261128"
+    ],
+    "base": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "subtree": "82bf8a3d53cf85696ee2678ab8a107dd9195b25e",
+    "manual_preimage": {
+      "src/backend/handshake_core/src/user_manual/seed.rs": "a27aae3a392855c62c06453daa531369844bb94f",
+      "src/backend/handshake_core/src/user_manual/mod.rs": "56ac60ae8626a0d77188c66dbaaadcd7f7ef0b67"
+    },
+    "decision": "Both original blockers resolved for source dispatch only. Earlier records retained as historical. Master Spec v02.230 scoped sections 5.8.2-6, 6.13.4-8, 10.15.1 and GUI-DESKTOP-049/050/053 match v02.229. Use the MT-215 R1/R2/R3 contract transcription and owner review because the archived request file is absent.",
+    "scope": "GLOBAL-SCOPE-005 and AC223-4 exception only for Team C /root/runtime as sole same-commit writer at page_model_lane_diagnostics, Palmistry crash and freeze recovery, and USER_MANUAL_VERSION 2.0.41 to 2.0.42. State source support and adoption limits, feature modes, typed fields, usage, failure, rollback and evidence. HBR-INT-009 tier dispositions unchanged. No producer, watcher, runtime, core logic, consumer or host enablement changes. Recheck if manual preimage moves.",
+    "trace": "HBR-VIS-004 deferred to MT-215/214 adoption for durable EventLedger to TraceProjection evidence on exact adopting run including task, context, return, tool calls, artifact, validation and promotion. Source-only claim is typed mapped ABI. No synthetic business event or stand-in for durable evidence.",
+    "research": {
+      "owner": "/root/ring_basis",
+      "sources": [
+        "MT-081.json#/research_provenance",
+        "MT-095.json#/research_provenance",
+        "https://doc.rust-lang.org/reference/items/enumerations.html",
+        "https://raw.githubusercontent.com/torvalds/linux/master/include/uapi/linux/perf_event.h",
+        "https://docs.rs/bytemuck/1.25.0/bytemuck/trait.Pod.html",
+        "https://learn.microsoft.com/en-us/windows/win32/memory/file-mapping",
+        "https://raw.githubusercontent.com/RazrFalcon/memmap2-rs/v0.9.11/src/windows.rs",
+        "https://doc.rust-lang.org/cargo/reference/features.html",
+        "https://doc.rust-lang.org/cargo/reference/cargo-targets.html",
+        "https://raw.githubusercontent.com/bitflags/bitflags/main/src/external.rs",
+        "https://doc.rust-lang.org/cargo/reference/semver.html#enum-variant-new"
+      ],
+      "asset": "Work Software Assets 99/99. hskernel r4, handshake-palmistry-lifecycle r2 and handshake_swarm_lane_diagnostics r2 have other contracts. Extend existing private ring module only.",
+      "choice": "Explicit additive code 14 preserving all ordinals, fixed POD, zero extension and both existing mapped versions. Gate serde and evidence together behind default feature. No new layout, SlowFrame reuse, dev-dependency workaround or host patch.",
+      "risks": "Check exhaustive match consumers, invalid typed pairs, existing unknown-code rejection and genuine isolated feature graphs. Older readers may reject new records. Upgrade readers before host activation and roll back producer first. Run DR223-R1/R2/ORIGIN only for ring scope. No crash durability claim from coherent mapping."
+    }
   }
 }
