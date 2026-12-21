@@ -948,6 +948,20 @@ async fn model_lane_navigation_user_manual_entries_are_current() {
     let body = page.to_string();
     assert_internal_diagnostics_and_palmistry_wired(&body);
 
+    let contract = page["sections"]
+        .as_array()
+        .expect("navigation manual sections")
+        .iter()
+        .find(|section| section["section_kind"] == "schema")
+        .expect("navigation schema section");
+    let schema = &contract["body_json"];
+    assert_eq!(schema["schema_id"], "hsk.model_lane_navigation@2");
+    assert_eq!(
+        schema["input_schema_ref"],
+        "hsk.model_lane_navigation_request@1"
+    );
+    assert_eq!(schema["output_schema_ref"], "hsk.model_lane_navigation@2");
+
     for required in [
         "Dexterity ModelLane Backend Navigation",
         "hsk.model_lane_navigation@1",

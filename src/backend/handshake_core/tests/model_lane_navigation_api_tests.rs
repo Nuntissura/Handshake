@@ -1,5 +1,5 @@
 //! Restores the pinned WP-1 MT-010 selectors over the current authenticated embedded store.
-//! The original @1 wire assertions remain active and conflict with the current @2 projection.
+//! The @2 wire contract exposes receipt-backed scalars and authorized witnesses.
 
 mod account_session_support;
 mod surreal_test_store_support;
@@ -34,30 +34,21 @@ const LANE_ID: &str = "lane-mt018-mt010-navigation";
 const MESSAGE_ID: &str = "message-mt018-mt010-navigation";
 const LOOM_BLOCK_ID: &str = "loom-block-mt010-navigation-handoff";
 
-#[derive(serde::Deserialize)]
-pub struct PinnedNavigationProjection {
-    pub schema_id: String,
-    pub surface_contract_id: String,
-    pub route_id: String,
-    pub lookup_kind: String,
-    pub lookup_ref: String,
-    pub input_schema_ref: String,
-    pub output_schema_ref: String,
-    pub manual_refs: Vec<String>,
-    pub run: Option<ModelLaneRunRecord>,
-    pub lanes: Vec<ModelLaneRecord>,
-    pub messages: Vec<ModelLaneMessageRecord>,
-    pub artifacts: Vec<ModelLaneContextBundleArtifactBindingRecord>,
-    pub context_handoffs: Vec<ModelLaneContextBundleHandoffRecord>,
-    pub recovery_checkpoints: Vec<ModelLaneRecoveryCheckpointRecord>,
-    pub recovery_events: Vec<ModelLaneRecoveryEventRecord>,
-    pub leases: Vec<ModelLaneLeaseRecord>,
-    pub diagnostic_tiers: Vec<ModelLaneDiagnosticTierStatusRecord>,
-    pub mt_runtime_statuses: Vec<ModelLaneMtRuntimeStatusRecord>,
-    pub event_ledger_refs: Vec<String>,
-    pub flight_recorder_refs: Vec<String>,
-    pub error_codes: Vec<String>,
-    pub recovery_routes: Vec<String>,
+async fn navigation_projection(response: reqwest::Response) -> ModelLaneNavigationProjection {
+    let wire: Value = response.json().await.expect("navigation projection JSON");
+    let projection: ModelLaneNavigationProjection =
+        serde_json::from_value(wire.clone()).expect("typed navigation projection");
+    assert!(
+        serde_json::to_value(&projection).expect("serialize projection") == wire,
+        "navigation response contains fields outside the public projection"
+    );
+    assert_eq!(projection.schema_id, "hsk.model_lane_navigation@2");
+    assert_eq!(
+        projection.input_schema_ref,
+        "hsk.model_lane_navigation_request@1"
+    );
+    assert_eq!(projection.output_schema_ref, "hsk.model_lane_navigation@2");
+    projection
 }
 
 #[tokio::test]
@@ -68,8 +59,10 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
     let run = fx
         .get_projection(&format!("/swarm/model-lanes/navigation/runs/{RUN_ID}"))
         .await;
-    assert_projection_header(&run, "model_lane.navigation.run", "run", RUN_ID);
-    assert_eq!(run.run.as_ref().expect("run").run_id, RUN_ID);
+    assert_projection_header(&run, "model_lane.navigation.run", "run_id", RUN_ID);
+    let run_row = run.run.as_ref().expect("run");
+    assert_eq!(run_row.run_id, RUN_ID);
+    assert_eq!(run_row.source.run_id, RUN_ID);
     assert_eq!(run.lanes.len(), 1);
     assert_eq!(run.messages.len(), 1);
     assert_eq!(run.artifacts.len(), 1);
@@ -106,15 +99,16 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
         .recovery_routes
         .iter()
         .any(|value| value.contains("recover_run_after_restart")));
-    let run_event_id = run.run.as_ref().expect("run").event_ledger_event_id.clone();
-    let run_event_seq = run.run.as_ref().expect("run").event_ledger_seq.to_string();
-    let memory_pack_ref = run.run.as_ref().expect("run").memory_pack_ref.clone();
-    let memory_pack_hash = run.run.as_ref().expect("run").memory_pack_hash.clone();
+    let run_event_id = run_row.source.event_ledger_event_id.clone();
+    let run_event_seq = run_row.source.event_ledger_seq.to_string();
+    let memory_pack = run_row.memory_pack.as_ref().expect("authorized MemoryPack");
+    let memory_pack_ref = memory_pack.reference.clone();
+    let memory_pack_hash = memory_pack.hash.clone();
 
     let lane = fx
         .get_projection(&format!("/swarm/model-lanes/navigation/lanes/{LANE_ID}"))
         .await;
-    assert_projection_header(&lane, "model_lane.navigation.lane", "lane", LANE_ID);
+    assert_projection_header(&lane, "model_lane.navigation.lane", "lane_id", LANE_ID);
     assert_eq!(lane.lanes[0].lane_id, LANE_ID);
     assert_eq!(lane.messages[0].message_id, MESSAGE_ID);
 
@@ -126,11 +120,15 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
     assert_projection_header(
         &message,
         "model_lane.navigation.message",
-        "message",
+        "message_id",
         MESSAGE_ID,
     );
     assert_eq!(message.messages[0].message_id, MESSAGE_ID);
-    assert_eq!(message.artifacts[0].artifact_ref, payload_ref(MESSAGE_ID));
+    let message_aliases = message.artifacts[0]
+        .aliases
+        .as_ref()
+        .expect("authorized message artifact");
+    assert_eq!(message_aliases.artifact_ref, payload_ref(MESSAGE_ID));
 
     let artifact = fx
         .get_projection(&format!(
@@ -141,35 +139,27 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
     assert_projection_header(
         &artifact,
         "model_lane.navigation.artifact_context",
-        "artifact_context",
+        "artifact_ref",
         &payload_ref(MESSAGE_ID),
     );
-    assert_eq!(
-        artifact.artifacts[0].artifact_binding_id,
-        artifact_binding_id(MESSAGE_ID)
-    );
+    let aliases = artifact.artifacts[0]
+        .aliases
+        .as_ref()
+        .expect("authorized artifact aliases");
+    assert_eq!(aliases.artifact_binding_id, artifact_binding_id(MESSAGE_ID));
     assert_eq!(artifact.messages[0].message_id, MESSAGE_ID);
     let artifact_aliases = vec![
-        ("artifact_ref", artifact.artifacts[0].artifact_ref.clone()),
-        (
-            "artifact_binding_id",
-            artifact.artifacts[0].artifact_binding_id.clone(),
-        ),
+        ("artifact_ref", aliases.artifact_ref.clone()),
+        ("artifact_binding_id", aliases.artifact_binding_id.clone()),
         (
             "artifact_manifest_ref",
-            artifact.artifacts[0].artifact_manifest_ref.clone(),
+            aliases.artifact_manifest_ref.clone(),
         ),
-        (
-            "artifact_payload_ref",
-            artifact.artifacts[0].artifact_payload_ref.clone(),
-        ),
-        (
-            "artifact_sha256",
-            artifact.artifacts[0].artifact_sha256.clone(),
-        ),
-        ("content_hash", artifact.artifacts[0].content_hash.clone()),
+        ("artifact_payload_ref", aliases.artifact_payload_ref.clone()),
+        ("artifact_sha256", aliases.artifact_sha256.clone()),
+        ("content_hash", aliases.content_hash.clone()),
     ];
-    let artifact_content_hash = artifact.artifacts[0].content_hash.clone();
+    let artifact_content_hash = aliases.content_hash.clone();
     for (selector, value) in artifact_aliases {
         let artifact_by_alias = fx
             .get_projection(&format!(
@@ -177,7 +167,11 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
             ))
             .await;
         assert_eq!(
-            artifact_by_alias.artifacts[0].content_hash,
+            artifact_by_alias.artifacts[0]
+                .aliases
+                .as_ref()
+                .expect("authorized alias lookup")
+                .content_hash,
             artifact_content_hash
         );
         assert_eq!(artifact_by_alias.messages[0].message_id, MESSAGE_ID);
@@ -211,7 +205,7 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
     assert_projection_header(
         &context,
         "model_lane.navigation.artifact_context",
-        "artifact_context",
+        "context_bundle_id",
         &format!("{context_bundle_id}"),
     );
     assert_eq!(context.run.as_ref().expect("context run").run_id, RUN_ID);
@@ -224,7 +218,7 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
     assert_projection_header(
         &trace,
         "model_lane.navigation.trace_span",
-        "trace_span",
+        "trace_id",
         &format!("span-{MESSAGE_ID}"),
     );
     assert_eq!(trace.messages[0].message_id, MESSAGE_ID);
@@ -241,7 +235,10 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
         "HBR-INT-009",
     );
     assert_eq!(diagnostics.diagnostic_tiers.len(), 1);
-    assert_eq!(diagnostics.mt_runtime_statuses[0].micro_task_id, MT_ID);
+    assert_eq!(
+        diagnostics.mt_runtime_statuses[0].micro_task_id.as_deref(),
+        Some(MT_ID)
+    );
 
     let recovery = fx
         .get_projection(&format!("/swarm/model-lanes/navigation/recovery/{RUN_ID}"))
@@ -253,11 +250,11 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
         RUN_ID,
     );
     assert_eq!(
-        recovery.recovery_events[0].recovery_event_id,
+        recovery.recovery_events[0].aggregate_id,
         "recovery-event-mt010-001"
     );
     assert_eq!(
-        recovery.recovery_checkpoints[0].checkpoint_id,
+        recovery.recovery_checkpoints[0].aggregate_id,
         "checkpoint-mt010"
     );
 
@@ -402,15 +399,16 @@ async fn model_lane_navigation_user_manual_registry_rows_match_runtime_routes() 
             surface.route,
             response.status()
         );
-        let projection: PinnedNavigationProjection =
-            response.json().await.expect("navigation projection");
-        assert_eq!(projection.schema_id, "hsk.model_lane_navigation@1");
+        let projection = navigation_projection(response).await;
+        assert!(surface
+            .expected_output
+            .starts_with("JSON hsk.model_lane_navigation@2 "));
         assert_eq!(projection.route_id, surface.surface_id);
     }
 }
 
 impl NavigationFixture {
-    async fn get_projection(&self, path: &str) -> PinnedNavigationProjection {
+    async fn get_projection(&self, path: &str) -> ModelLaneNavigationProjection {
         let response = self
             .http
             .get(format!("{}{}", self.base, path))
@@ -422,10 +420,10 @@ impl NavigationFixture {
             "GET {path} must succeed, got {}",
             response.status()
         );
-        response.json().await.expect("navigation projection json")
+        navigation_projection(response).await
     }
 
-    async fn get_lookup_projection(&self, key: &str, value: &str) -> PinnedNavigationProjection {
+    async fn get_lookup_projection(&self, key: &str, value: &str) -> ModelLaneNavigationProjection {
         let response = self
             .http
             .get(format!("{}/swarm/model-lanes/navigation/lookup", self.base))
@@ -438,7 +436,7 @@ impl NavigationFixture {
             "GET lookup {key}={value} must succeed, got {}",
             response.status()
         );
-        response.json().await.expect("lookup projection json")
+        navigation_projection(response).await
     }
 
     async fn expect_error(&self, path: &str, status: reqwest::StatusCode, error: &str) {
@@ -671,12 +669,11 @@ fn artifact_binding_id(message_id: &str) -> String {
 }
 
 fn assert_projection_header(
-    projection: &PinnedNavigationProjection,
+    projection: &ModelLaneNavigationProjection,
     route_id: &str,
     lookup_kind: &str,
     lookup_ref: &str,
 ) {
-    assert_eq!(projection.schema_id, "hsk.model_lane_navigation@1");
     assert_eq!(
         projection.surface_contract_id,
         "native_swarm_lane_diagnostics"
@@ -684,7 +681,6 @@ fn assert_projection_header(
     assert_eq!(projection.route_id, route_id);
     assert_eq!(projection.lookup_kind, lookup_kind);
     assert_eq!(projection.lookup_ref, lookup_ref);
-    assert_eq!(projection.output_schema_ref, "hsk.model_lane_navigation@1");
 }
 
 fn seeded_navigation_path(route: &str) -> String {

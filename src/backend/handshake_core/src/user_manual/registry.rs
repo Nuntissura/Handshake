@@ -1522,7 +1522,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/swarm/model-lanes/navigation/runs/:run_id",
         "Load one Dexterity ModelLane run navigation projection from embedded SurrealDB/EventLedger authority.",
         "run_id path param.",
-        "JSON hsk.model_lane_navigation@1 projection with run, lanes, messages, artifacts, recovery, diagnostics, EventLedger refs, Flight Recorder refs, and manual refs."
+        "JSON hsk.model_lane_navigation@2 projection with authorized run, lane, message, artifact, recovery and diagnostic identifiers, EventLedger refs and manual refs."
     ),
     surface!(
         "model_lane.navigation.lane",
@@ -1531,7 +1531,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/swarm/model-lanes/navigation/lanes/:lane_id",
         "Load one lane-scoped Dexterity navigation projection and related messages, leases, and recovery rows.",
         "lane_id path param.",
-        "JSON hsk.model_lane_navigation@1 projection filtered to the lane and its EventLedger-backed evidence."
+        "JSON hsk.model_lane_navigation@2 projection with lane and message identifiers and their EventLedger evidence."
     ),
     surface!(
         "model_lane.navigation.message",
@@ -1540,7 +1540,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/swarm/model-lanes/navigation/messages/:message_id",
         "Load one message-scoped Dexterity navigation projection and related lane/artifact/handoff rows.",
         "message_id path param.",
-        "JSON hsk.model_lane_navigation@1 projection filtered to the message payload and EventLedger-backed row."
+        "JSON hsk.model_lane_navigation@2 projection with the message identifier, source receipt and any authorized artifact aliases."
     ),
     surface!(
         "model_lane.navigation.artifact_context",
@@ -1549,7 +1549,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/swarm/model-lanes/navigation/artifacts",
         "Lookup ModelLane artifact and ContextBundle handoff authority by artifact ref, content hash, binding id, or context_bundle_id.",
         "One artifact selector query param (`artifact_ref`, `artifact_binding_id`, `artifact_manifest_ref`, `artifact_payload_ref`, `artifact_sha256`, or `content_hash`) and/or `context_bundle_id`; optional `run_id` narrows shared hashes/refs.",
-        "JSON hsk.model_lane_navigation@1 projection with matching artifact, message, handoff, Locus/Loom/FEMS, EventLedger, and Flight Recorder refs."
+        "JSON hsk.model_lane_navigation@2 projection with matching artifact and handoff identifiers, authorized aliases and EventLedger refs."
     ),
     surface!(
         "model_lane.navigation.trace_span",
@@ -1558,7 +1558,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/swarm/model-lanes/navigation/traces/:trace_id",
         "Lookup Dexterity run/lane/message/recovery rows by trace_id and optional span_id.",
         "trace_id path param; optional span_id query param.",
-        "JSON hsk.model_lane_navigation@1 projection filtered by trace/span evidence and linked span contexts."
+        "JSON hsk.model_lane_navigation@2 projection with matching source identifiers and EventLedger evidence for the trace or span."
     ),
     surface!(
         "model_lane.navigation.diagnostic_tier",
@@ -1567,7 +1567,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/swarm/model-lanes/navigation/diagnostics/:run_id",
         "Lookup HBR diagnostic tiers and MT runtime status for a Dexterity run.",
         "run_id path param; optional behavior_id, tier, and mt_id query params.",
-        "JSON hsk.model_lane_navigation@1 projection filtered to diagnostic tier and MT status rows with recovery refs."
+        "JSON hsk.model_lane_navigation@2 projection with diagnostic tier and MT status identifiers, authorized microtask IDs and recovery links."
     ),
     surface!(
         "model_lane.navigation.recovery",
@@ -1576,7 +1576,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/swarm/model-lanes/navigation/recovery/:run_id",
         "Lookup checkpoint, recovery event, lease, diagnostic, and MT runtime recovery state for a Dexterity run.",
         "run_id path param.",
-        "JSON hsk.model_lane_navigation@1 projection with checkpoint, recovery event, lease, diagnostic, MT status, EventLedger, and Flight Recorder refs."
+        "JSON hsk.model_lane_navigation@2 projection with checkpoint, recovery event, lease, diagnostic and MT status identifiers and EventLedger refs."
     ),
     surface!(
         "model_lane.navigation.lookup",
@@ -1585,7 +1585,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/swarm/model-lanes/navigation/lookup",
         "Resolve one ModelLane selector from the full no-context lookup matrix to an authoritative navigation projection.",
         "Exactly one query selector: run_id, lane_id, message_id, model_session_id, session_id, wp_id/work_packet_id, mt_id/micro_task_id, task_board_id, artifact_ref, context_bundle_id, locus_ref, loom_ref, fems_ref, memory_pack_ref/hash, event_ledger_event_id/seq, trace_id, span_id, or error_code.",
-        "JSON hsk.model_lane_navigation@1 projection for the resolved run; typed bad_request/not_found/internal_error envelope on failure."
+        "JSON hsk.model_lane_navigation@2 projection for the resolved run. Errors include bad_request, not_found, ambiguous_lookup and internal_error."
     ),
     // -- UserManual (api/user_manual.rs — this group's own surface) --------
     surface!(

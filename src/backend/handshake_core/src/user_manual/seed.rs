@@ -6353,28 +6353,33 @@ fn page_model_lane_navigation() -> NewUserManualPage {
         "Dexterity ModelLane navigation is the no-context lookup surface for model-lane \
          runtime state. It resolves runs, lanes, messages, artifact/context bundle rows, \
          traces/spans, diagnostic tiers, and recovery rows from embedded SurrealDB plus \
-         kernel_event_ledger. The navigation projection is read-only: models propose edits, \
-         Handshake validates and performs deterministic writes elsewhere, and this surface \
-         shows the linked authority, Flight Recorder aliases, Locus/Loom/FEMS refs, \
-         ContextBundle refs, MemoryPack refs, and UserManual recovery routes.",
+         kernel_event_ledger. Navigation is read-only. Use the linked EventLedger receipts \
+         to identify authorized sources before following up in the owning tools.",
         vec![
             section_with_json(
                 "schema",
                 "Projection contract",
-                "Every route returns `hsk.model_lane_navigation@1` as \
-                 `ModelLaneNavigationProjection`. The output includes `route_id`, \
-                 `lookup_kind`, `lookup_ref`, input/output schema refs, manual refs, run, \
-                 lane, message, artifact, context handoff, recovery checkpoint/event, lease, \
-                 diagnostic tier, MT runtime status rows, EventLedger refs, Flight Recorder \
-                 refs, error codes, and recovery routes. Lookup keys include `run_id`, \
+                "All eight GET routes accept the `hsk.model_lane_navigation_request@1` contract \
+                 and return `hsk.model_lane_navigation@2` as `ModelLaneNavigationProjection`. \
+                 The historical `hsk.model_lane_navigation@1` response described full records. \
+                 Read `route_id`, `lookup_kind`, `lookup_ref`, input/output schema refs, manual \
+                 refs, error codes, and recovery routes from the current projection. Runs, lanes, \
+                 and messages carry a nested `source` with identifiers and EventLedger receipt \
+                 coordinates. Artifacts, context handoffs, recovery checkpoints and events, \
+                 leases, diagnostic tiers and MT status expose these fields directly. \
+                 Run `memory_pack`, artifact `aliases`, and MT status `micro_task_id` can be \
+                 absent. Never infer hidden data from another row. The current projection \
+                 leaves `flight_recorder_refs` empty. Lookup keys include `run_id`, \
                  `lane_id`, `message_id`, `model_session_id`, `session_id`, `wp_id`, \
-                 `mt_id`, `task_board_id`, `artifact_ref`, `context_bundle_id`, Locus refs, Loom refs, FEMS \
+                 `mt_id`, `task_board_id`, `artifact_ref`, `context_bundle_id`, Locus refs, Loom refs, FEMS refs, \
                  MemoryPack refs, EventLedger event IDs/sequences, `trace_id`, `span_id`, \
                  and error codes carried by the recovered rows. Selectors that are not \
                  natural route path parameters use `GET /swarm/model-lanes/navigation/lookup` \
                  with exactly one query selector.",
                 json!({
-                    "schema_id": "hsk.model_lane_navigation@1",
+                    "schema_id": "hsk.model_lane_navigation@2",
+                    "input_schema_ref": "hsk.model_lane_navigation_request@1",
+                    "output_schema_ref": "hsk.model_lane_navigation@2",
                     "surface_contract_id": "native_swarm_lane_diagnostics",
                     "backend_methods": [
                         "ModelLaneStore::navigation_by_run",
@@ -6415,9 +6420,9 @@ fn page_model_lane_navigation() -> NewUserManualPage {
             section(
                 "workflows",
                 "Lookup workflow",
-                "Start with the narrowest stable id. Use `/runs/:run_id` for a full run, \
+                "Start with the narrowest stable id. Use `/runs/:run_id` for a run projection, \
                  `/lanes/:lane_id` for a lane and its messages/recovery rows, \
-                 `/messages/:message_id` for a payload-centered drilldown, `/artifacts` with \
+                 `/messages/:message_id` for message receipts, `/artifacts` with \
                  `artifact_ref`, `artifact_binding_id`, `artifact_manifest_ref`, \
                  `artifact_payload_ref`, `artifact_sha256`, `content_hash`, or \
                  `context_bundle_id` for ContextBundle handoff recovery, \
@@ -6427,8 +6432,8 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  `/lookup` for `model_session_id`, `session_id`, `wp_id`, `mt_id`, \
                  `task_board_id`, `Locus`, `Loom`, `FEMS`, `MemoryPack`, EventLedger, \
                  trace/span, or error-code selectors. Use \
-                 returned EventLedger refs and Flight Recorder refs before trusting UI rows or \
-                 provider traces.",
+                 returned EventLedger refs for correlation. Inspect Flight Recorder evidence \
+                 separately through authorized diagnostics before trusting UI rows or provider traces.",
             ),
             section(
                 "failure_modes",
@@ -6473,10 +6478,9 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                 "The restored original selectors \
                  `model_lane_navigation_routes_return_run_lane_message_artifact_trace_and_recovery` \
                  and `model_lane_navigation_user_manual_registry_rows_match_runtime_routes` are \
-                 retained source/provenance, not runnable proof instructions here. Reconciliation \
-                 remains blocked on their legacy @1 projection and Flight Recorder/error payload \
-                 expectations against the current @2 privacy projection. No passing verdict or \
-                 substitution by the current commands is claimed. Current commands: \
+                 designed to check the @2 response. Their Flight Recorder URI, lookup, error, and \
+                 recovery assertions still require runtime proof. Manual checks cannot replace \
+                 those assertions. Current commands include \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_api_tests model_lane_navigation_user_manual_entries_are_current -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`.",
             ),
