@@ -3948,5 +3948,16 @@
     "decision": "F1/F2 and F3 source changes approved by successor. No product PASS.",
     "finding": "Links follow original records and edge lists deduplicate before concatenation. Static missing-functions warning omitted PRE_ARGUS_CURRENT_BASE_HEADERS from imported_schema_upgrade_spans.",
     "next": "Preserve independent runtime, physical EXACT163 upgrade, authority and timing proof. Do not repair the false-positive warning as a product defect."
+  },
+  "focused_comparison_20261221": {
+    "candidate": "e801f7b3c6bcbed55ec593bf3153090fa72f8760",
+    "reviewer": "binding",
+    "source": "Handshake_Artifacts/WP-KERNEL-012/val/MT-168-review-r02/logs/",
+    "logs": {
+      "r02-f1-live.log": "34d402fc7b4888796d080de0d68478a8aba060538289bd7b8ccf5d61c3f344b0",
+      "r02-f3-limit.log": "8f79920ec95aed77a6de31b078a39cc9bdbcafcef8adc06987fbada9f11db521"
+    },
+    "observed": "Both exits 0. Eleven LIVE comparisons matched. Both allowed the edge at 19000 evidence rows. R02 3 s, original 425 s in Mem. Both logged the same schema-state database NONE statement error during setup. These observations do not establish physical upgrade, timing, permission equivalence beyond the cases or MT acceptance.",
+    "next": "Physical old-code baseline before candidate and Exact163 proof under diagnosis_20261217_authority_refetch integration_gate. Serialize with Team C."
   }
 }

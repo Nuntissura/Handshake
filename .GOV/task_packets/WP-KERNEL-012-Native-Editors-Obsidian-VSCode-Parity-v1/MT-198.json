@@ -1172,5 +1172,43 @@
     "private_join": "9175b1334a310418203de4d7416c5effcfbb9168",
     "proof": "PENDING",
     "next": "Origin session integrates the joined proposal after E0063 repair. Preserve literal construction, prior behavior and both legacy trees. Review and verify immutable releases before adoption."
+  },
+  "evaluation_20261221_ev02": {
+    "head": "87b5f15fed80eef2234858541a33a32d3880701a",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-198/ev02/report.json",
+    "sha256": "18296be37fe100bfae52b11493f2aaacb559878fecffe284624e4638dc840a0b",
+    "reviewer": "kum_eval",
+    "verdict": "FAIL",
+    "counts": {
+      "tree": [
+        18,
+        18
+      ],
+      "metadata": [
+        1,
+        1
+      ],
+      "frame": [
+        12,
+        13
+      ]
+    },
+    "before_bytes": 112702327823,
+    "after_bytes": 112708556588,
+    "warm_target": "team-k/s1",
+    "failure": "kumihimo-ui/tests/frame.rs:74 ruler_ticks_labels_drop_and_cap sees Paint::Annotated instead of Paint::Ruler when Seams(8) is present. E0063 fixed.",
+    "direction": "Joined author repairs direct public paint matching on seamed drawings. Preserve Node/Tree literals, existing test assertions, ownership and builder semantics. Renew only affected validation."
+  },
+  "evaluation_20261221_ev03": {
+    "head": "a49fa1afb60e8def64970359bcfa22fe8cc70741",
+    "base": "87b5f15fed80eef2234858541a33a32d3880701a",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-198/ev03/report.json",
+    "sha256": "aa1b007671294765c3f6694efa83459dd6885f6ebda45658892cc12de706843d",
+    "reviewer": "kum_eval",
+    "scope": "KUM-ID-005 regression, seam metadata and frame only",
+    "observed": "Frame 13/13, tree 18/18 and metadata 1/1 green. Unchanged direct Ruler match and literal Node now pass. Warm team-k/s1 build 3.99 s.",
+    "before_bytes": 112708556588,
+    "after_bytes": 112708644237,
+    "remaining": "Origin proposal integration, consumer compatibility, affected parity, independent review, guarded publication and host verification pending. No MT verdict."
   }
 }
