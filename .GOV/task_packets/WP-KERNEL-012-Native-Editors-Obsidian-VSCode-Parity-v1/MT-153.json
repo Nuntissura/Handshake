@@ -9667,5 +9667,44 @@
     "post_sha256": "c346c4e6be661ae141ad2c2b494d15e07bdec90f00d83955b2b91ca125ee6e22",
     "wp_unique_bytes": 210785834755,
     "portal_reserve": 1500000000
+  },
+  "host_lead_20261221_r04_measurement": {
+    "actor": "/root/pin",
+    "independent": "/root/pin_readback",
+    "path": "MT-153/r04/val",
+    "original": {
+      "state": "NO_RESULT",
+      "reason": "SQL error",
+      "exit": 101,
+      "pin_summary": "test result: FAILED. 1 passed; 6 failed; 0 ignored; 0 measured; 2623 filtered out; finished in 99.91s",
+      "output_sha256": "7c0d6a3c72848fc93700f842605446ea7bfbfd0bb0a08fbbbfe5815785634c91",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "f30c964a7f82ea78910359cea6de94808cd04df24e218780122d3b68eb1d96b2"
+    },
+    "outer": 1,
+    "hashes": {
+      "recheck/readback.json": "242715520d5ee87694adcf76a81fff582c0de091e1578ff38c4ac69d9fd02b0d",
+      "recheck/readback.py": "f43836c26f254687a99118cef511924bd373a1dbd0195019e72e0713f51824ff",
+      "logs/pin153.json": "5796d5e03e8dc92e62c022a8b0b134a4511582694395ed664e1b2326cb80e41d",
+      "logs/pin153.log": "0c1ca9101c2dd7ea29c0202b899d3a12d103fdc174d5b544da3c842c22920a68"
+    },
+    "cause": "validate.py:612 prefix matched schema.rs:12865 mandatory zero counters. Offline readback required both exact zero counters and rejected all other statement and masked error tags. No runtime rerun.",
+    "raw": 662,
+    "diff": [
+      "database/functions/mt153_loom_asset_receipt",
+      "database/functions/wp012_artifact_workspace_create",
+      "database/functions/mt172_diagnostics_setup",
+      "database/tables/kernel_event_ledger/permissions/{select,create}"
+    ],
+    "state": "UNQUALIFIED_PIN_MISMATCH",
+    "values": {
+      "base": "ce04be18e14579138bd140ef85cd495b3b6ccd373df3580d7b4e0e2b2d9f6a0e",
+      "final": "ac5cb79b61e446c4b408d0335862df21317d55bb293bd7c0d8cb04ae66dbfc42",
+      "loom": "32042947a5e42707eb158253bd74115753a3afa479c114d4e24faeec7686dc54",
+      "shared_atelier": "144b327aa85f8e8841650f280428eef367a20a92dafb41a4b013099669a9b348",
+      "production_atelier": "b7cf3dd4d1c246a5ff558c83b49745eb73f8a92657ed9d98233dbcee1bf66a67",
+      "predecessor": "8803fbcc07ae64c671d6ecdc206f5a48efdf4d536444ff011d0db66d023672ca"
+    },
+    "decision": "Measurement only. Update six current literals including both Loom occurrences. Preserve predecessor, generated and historical values. Confirm on published revision."
   }
 }
