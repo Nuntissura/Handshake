@@ -6186,7 +6186,24 @@ impl ModelLaneStore {
         require_token("downstream_lane_id", downstream_lane_id)?;
         require_exact_context_bundle_read_scope(&self.access)?;
         let scope = self.surreal_read_scope("consume ContextBundle for downstream")?;
+        crate::storage::surreal::current_record_user_scope()
+            .ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
         let provider = self.provider().await?.clone();
+        // An absent domain cannot acquire a guard. Reject it before the busy loop,
+        // then reread both records and verify their event links under the guards.
+        crate::storage::surreal::with_model_lane_operation(
+            crate::storage::surreal::ContextCoordinationPurpose::Consume,
+            async {
+                provider
+                    .get(SurrealRecordKind::Run, run_id, &scope)
+                    .await?
+                    .ok_or_else(|| ModelLaneError::NotFound(format!("run_id {run_id}")))?;
+                let lane =
+                    Self::read_downstream_lane(&provider, &scope, downstream_lane_id).await?;
+                require_equal("downstream.run_id", &lane.run_id, "run_id", run_id)
+            },
+        )
+        .await?;
         let store = self.clone();
         let run = run_id.to_owned();
         let bundle = context_bundle_id.to_owned();
@@ -6196,6 +6213,21 @@ impl ModelLaneStore {
             run.clone(), vec![downstream.clone()], scope,
             move || async move { store.consume_context_bundle_for_downstream_in_transaction(&run, &bundle, &downstream).await },
         ).await
+    }
+
+    async fn read_downstream_lane(
+        provider: &SurrealModelLaneStore,
+        scope: &SurrealModelLaneScope,
+        downstream_lane_id: &str,
+    ) -> ModelLaneResult<SurrealModelLaneRecord> {
+        provider
+            .get(SurrealRecordKind::Lane, downstream_lane_id, scope)
+            .await?
+            .ok_or_else(|| {
+                ModelLaneError::InvalidInput(format!(
+                    "downstream_lane_id {downstream_lane_id} is not replayable: lane_id {downstream_lane_id}"
+                ))
+            })
     }
 
     async fn consume_context_bundle_for_downstream_in_transaction(
@@ -6219,16 +6251,7 @@ impl ModelLaneStore {
             .await?;
         let run = surreal_run_record(run_row)?;
         require_equal("run.run_id", &run.run_id, "run_id", run_id)?;
-        let lane_row = provider
-            .get(SurrealRecordKind::Lane, downstream_lane_id, &scope)
-            .await?
-            .ok_or_else(|| ModelLaneError::NotFound(format!("lane_id {downstream_lane_id}")))
-            .map_err(|err| match err {
-                ModelLaneError::NotFound(message) => ModelLaneError::InvalidInput(format!(
-                    "downstream_lane_id {downstream_lane_id} is not replayable: {message}"
-                )),
-                other => other,
-            })?;
+        let lane_row = Self::read_downstream_lane(provider, &scope, downstream_lane_id).await?;
         provider
             .validate_event_link(SurrealRecordKind::Lane, &lane_row, &scope)
             .await?;
