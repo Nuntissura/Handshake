@@ -278,6 +278,7 @@ async fn model_lane_context_bundle_persists_selection_state_and_replays() {
     context_bundle_assertions::selection_assert!(equal, harness.workspace_read.run(harness.reader_store.replay_context_bundle_handoffs(&posture.run_id, &context_bundle_id))
         .await.expect("handoff survives authenticated same-owner restart"), replay);
     {
+        use futures::FutureExt;
         use handshake_core::storage::surreal::{RowFilter, ScalarValue, TestFieldMutation, TestMutationValue};
         let inspector = harness.storage.test_inspector();
         let table = inspector.table_selector("model_lane_authority").await.unwrap();
@@ -290,13 +291,50 @@ async fn model_lane_context_bundle_persists_selection_state_and_replays() {
         let before = rows[0].values["record_json"].clone();
         let mut altered: serde_json::Value = serde_json::from_str(before.as_str().unwrap()).unwrap();
         altered["context_bundle_hash"] = json!("forged-projection-hash");
+        let forged = serde_json::to_string(&altered).unwrap();
         let mutator = harness.storage.test_mutator();
-        mutator.corrupt_row_field(&table, key.clone(), &TestFieldMutation::new(field.clone(),
-            TestMutationValue::string(serde_json::to_string(&altered).unwrap()))).await.unwrap();
-        let denied = harness.workspace_read.run(harness.reader_store.replay_context_bundle_handoffs(
-            &posture.run_id, &context_bundle_id)).await;
-        mutator.corrupt_row_field(&table, key.clone(), &TestFieldMutation::new(field.clone(),
-            TestMutationValue::json(before.clone()))).await.unwrap();
+        let observed = std::panic::AssertUnwindSafe(async {
+            mutator
+                .corrupt_row_field(
+                    &table,
+                    key.clone(),
+                    &TestFieldMutation::new(
+                        field.clone(),
+                        TestMutationValue::string(forged.clone()),
+                    ),
+                )
+                .await
+                .unwrap();
+            let interim = inspector
+                .project(&table, &[field.clone()], RowFilter::IdEquals(key.clone()))
+                .await
+                .unwrap();
+            context_bundle_assertions::selection_assert!(
+                condition,
+                interim.len() == 1
+                    && interim[0].values["record_json"].as_str() == Some(forged.as_str()),
+                "fixture must persist the forged handoff before replay"
+            );
+            harness
+                .workspace_read
+                .run(
+                    harness
+                        .reader_store
+                        .replay_context_bundle_handoffs(&posture.run_id, &context_bundle_id),
+                )
+                .await
+        })
+        .catch_unwind()
+        .await;
+        mutator
+            .corrupt_row_field(
+                &table,
+                key.clone(),
+                &TestFieldMutation::new(field.clone(), TestMutationValue::json(before.clone())),
+            )
+            .await
+            .unwrap();
+        let denied = observed.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         let error = denied.expect_err("mutable context projection hash drift fails closed");
         context_bundle_assertions::selection_assert!(condition, error.to_string().contains("context_bundle_hash"), "exact immutable hash diagnostic: {error}");
         context_bundle_assertions::selection_assert!(equal, inspector.project(&table, &[field], RowFilter::IdEquals(key)).await.unwrap()[0]

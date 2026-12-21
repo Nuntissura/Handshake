@@ -8835,6 +8835,73 @@ COMMIT TRANSACTION;
         ).await
     }
 
+    pub(crate) async fn validate_context_handoff_membership(
+        &self,
+        run_id: &str,
+        context_bundle_id: &str,
+        scope: &ModelLaneScope,
+        records: &[crate::swarm_orchestration::model_lane::ModelLaneContextBundleHandoffRecord],
+    ) -> Result<(), SurrealStorageError> {
+        validate_scope(scope)?;
+        if !super::PROTECTED_TRANSACTION
+            .try_with(|transaction| {
+                std::sync::Arc::ptr_eq(&transaction.storage.inner, &self.storage.inner)
+            })
+            .unwrap_or(false)
+            || super::MODEL_LANE_OPERATION_PURPOSE
+                .try_with(|purpose| *purpose)
+                .ok()
+                != Some(ContextCoordinationPurpose::Consume)
+        {
+            return Err(SurrealStorageError::TransactionAuthorityRequired);
+        }
+
+        // A projection that differs from its receipt is hidden by the authority SELECT.
+        // Read receipt identities independently, under the same run guard and scope.
+        #[derive(SurrealValue)]
+        struct HandoffReceipt {
+            aggregate_id: String,
+            event_id: String,
+            event_sequence: i64,
+            context_bundle_hash: String,
+        }
+        let bindings = scoped_bindings(
+            ModelLaneRecordKind::ContextHandoff,
+            "",
+            run_id,
+            context_bundle_id,
+            scope,
+        );
+        let receipts = self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values::<HandoffReceipt, _>(
+                "SELECT aggregate_id, event_id, event_sequence, handoff.context_bundle_hash AS context_bundle_hash
+                 FROM (SELECT aggregate_id, event_id, event_sequence,
+                              encoding::json::decode(payload.event_payload_json).record AS handoff
+                       FROM kernel_event_ledger
+                       WHERE source_component = 'model_lane' AND event_type = 'MODEL_LANE_AUTHORITY_RECORDED'
+                         AND aggregate_type = $record_kind AND kernel_task_run_id = $run_id
+                         AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id
+                         AND authenticated_session_id = $authenticated_session_id
+                         AND access_space_id = $access_space_id AND workspace_id = $workspace_id)
+                 WHERE handoff.context_bundle_id = $search_term ORDER BY event_sequence ASC;",
+                bindings,
+            ).await
+        })).await?;
+        if receipts.len() != records.len()
+            || receipts.iter().zip(records).any(|(receipt, record)| {
+                receipt.aggregate_id != record.handoff_id
+                    || receipt.event_id != record.event_ledger_event_id
+                    || receipt.event_sequence != record.event_ledger_seq
+                    || receipt.context_bundle_hash != record.context_bundle_hash
+            })
+        {
+            return Err(SurrealStorageError::InvalidModelLaneRecord {
+                reason: "context_bundle_hash cannot be verified against the complete ContextBundle receipt sequence",
+            });
+        }
+        Ok(())
+    }
+
     // This scalar candidate is never returned to callers. The exact run and receipt must
     // be reread in the original routing transaction before a projection can be released.
     pub(crate) async fn latest_diagnostics_candidate(

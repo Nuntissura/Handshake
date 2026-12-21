@@ -6257,21 +6257,9 @@ impl ModelLaneStore {
             .await?;
         let lane = surreal_lane_record(lane_row)?;
         require_equal("downstream.run_id", &lane.run_id, "run_id", run_id)?;
-        let mut records = Vec::new();
-        for stored in provider
-            .list_run(SurrealRecordKind::ContextHandoff, run_id, &scope)
-            .await?
-        {
-            provider
-                .validate_event_link(SurrealRecordKind::ContextHandoff, &stored, &scope)
-                .await?;
-            let record = surreal_context_bundle_handoff_record(stored)?;
-            if record.context_bundle_id == context_bundle_id
-                && record.downstream_lane_id == downstream_lane_id
-            {
-                records.push(record);
-            }
-        }
+        let mut records =
+            Self::read_context_handoffs(provider, &scope, run_id, context_bundle_id).await?;
+        records.retain(|record| record.downstream_lane_id == downstream_lane_id);
         if records.is_empty() {
             return Err(ModelLaneError::InvalidInput(format!(
                 "context_bundle_id {context_bundle_id} has no replayable handoffs for downstream_lane_id {downstream_lane_id}"
@@ -6326,19 +6314,8 @@ impl ModelLaneStore {
         require_exact_context_bundle_read_scope(&self.access)?;
         let scope = self.surreal_read_scope("replay ContextBundle handoffs")?;
         let provider = self.provider().await?;
-        let mut records = Vec::new();
-        for stored in provider
-            .list_run(SurrealRecordKind::ContextHandoff, run_id, &scope)
-            .await?
-        {
-            provider
-                .validate_event_link(SurrealRecordKind::ContextHandoff, &stored, &scope)
-                .await?;
-            let record = surreal_context_bundle_handoff_record(stored)?;
-            if record.context_bundle_id == context_bundle_id {
-                records.push(record);
-            }
-        }
+        let records =
+            Self::read_context_handoffs(provider, &scope, run_id, context_bundle_id).await?;
         for record in &records {
             let validated = self
                 .prepare_context_bundle_handoff_surreal(provider, &scope, record.inner.clone())
@@ -6350,6 +6327,31 @@ impl ModelLaneStore {
                 )));
             }
         }
+        Ok(records)
+    }
+
+    async fn read_context_handoffs(
+        provider: &SurrealModelLaneStore,
+        scope: &SurrealModelLaneScope,
+        run_id: &str,
+        context_bundle_id: &str,
+    ) -> ModelLaneResult<Vec<ModelLaneContextBundleHandoffRecord>> {
+        let mut records = Vec::new();
+        for stored in provider
+            .list_run(SurrealRecordKind::ContextHandoff, run_id, scope)
+            .await?
+        {
+            provider
+                .validate_event_link(SurrealRecordKind::ContextHandoff, &stored, scope)
+                .await?;
+            let record = surreal_context_bundle_handoff_record(stored)?;
+            if record.context_bundle_id == context_bundle_id {
+                records.push(record);
+            }
+        }
+        provider
+            .validate_context_handoff_membership(run_id, context_bundle_id, scope, &records)
+            .await?;
         Ok(records)
     }
 
