@@ -2800,5 +2800,21 @@
     "released_from": "MT-212 holder ended. Team A S2 landed, S3 navigation staged in a separate interrupted clone and held. No active writer.",
     "released_to": "Team N sole app.rs writer MT-143/r01/h",
     "scope": "Only recover 46e8edfd notice strip and existing regression against verified unchanged blob. No other changes. Hold proof and integration for host. Original test, targets, controls, live per-frame and Vulkan requirements retained. No credential, asset, build, test or WTC changes."
+  },
+  "host_lead_20261221_recovered_notice": {
+    "ref": "#/host_lead_20261221_notice_recovery",
+    "private": "71ad66f66bb185da8e1b56e765e073d18b2160f6",
+    "tree": "95627bf1e37322c04f357c35259bbb91eb1cfd35",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-143/r01/report.json",
+    "sha256": "790b4b9d723f4ed3f9369a6f4748c8557b25ecfc35c7411adeb19cad835a196e",
+    "diff": "003fc1586067b2a1f4c35e591417e717d3b53964a0e7778664a8ca2703ba5925",
+    "review": "All 28 cited hashes, preimage and staged/final diff checked against private 46e8edfd. Host read the app.rs change and new regression. Text, controls, ids, date_nav.rs and test_calendar_interop.rs preserved. First-frame behavior not established. rustfmt check nonzero (pre-existing drift). No build or test in this recovery.",
+    "evidence": "71-final-calendar.log 1 passed 36 filtered at e672526d prior to rebase. Different app.rs and layer changes. No transfer.",
+    "remaining": [
+      "AC1/2: require corrected per-frame id, rect, projection, in-flight click, real second date traffic. PC-143-01 on integrated tree. AC3 manual accepted V4.",
+      "AC4 PC-143-02 calendar and owned live backend, including live open/create. AC5 PC-143-04/05/07 stage, other pillar and lib failures. Preserve V4 PC-143-03/06 evidence subject to review of changed inputs. AC6 class disclosure in V4.",
+      "Independent live GUI, Argus and Vulkan assessment retained. No credential, service, seed, device or kernel work. Host to integrate and own proof scheduling."
+    ],
+    "decision": "Preserve detached, compile only in compatible native union. No validation or pass. No other private changes adopted. End Team N exclusive app.rs recovery."
   }
 }

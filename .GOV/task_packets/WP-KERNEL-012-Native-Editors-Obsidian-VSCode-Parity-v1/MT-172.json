@@ -35069,5 +35069,143 @@
       ],
       "finding": "Batch 13 and 14 each recorded incomplete tier reads. Batch 14 navigation binding still masks full records. R12 probe found nonempty read missing the ledger fields. R17 uses authenticated grant only for full reads. Count across batches. Exclude distinct allocation failures. R12 probe proceeded from incomplete history. No verdict credit."
     }
+  },
+  "host_lead_decision_20261221_r17_pins": {
+    "ref": [
+      "#/host_lead_20261221_r17_pre_pin",
+      "#/host_lead_20261221_r10_measurement_result"
+    ],
+    "head": "2361f6f2faa980d48d1720f9d463ff386127ce39",
+    "tree": "3dbdc92ae0c93cc310efa044ba5f083eded77558",
+    "actor": "/root/pin independent private measurements only",
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r17/val/logs",
+    "build": {
+      "exit": 0,
+      "seconds": 2531,
+      "artifacts": 820,
+      "fresh": 788,
+      "warnings": 496,
+      "sha256": "ae35ed8a92cead5c46b8170c6fab660112595ebb1a55b9ea438150c1fee2adcf",
+      "binary": "37158b55a1fdb95df0a8e95f79b42a2c469cac3453a28f2523995c9f9d64f850",
+      "observer_max_gap_seconds": 45.1,
+      "post": "0ae1eed3c69bb4e700f4a3519bfdb9374515613b991608d7db15855077aba965",
+      "bytes": 161180134106,
+      "free": 435153088512,
+      "team_b": 49248538497,
+      "tmp": 0,
+      "released": true
+    },
+    "results": {
+      "mt139": {
+        "selector": "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+        "observed": "631bbe0fe101b8b24fdae03d33e6c9c963509619f3311517f29d4fea2d8e8a47",
+        "prior": "197962ca93c6b6753c79cc1315d6745a537862f29bb4607048a87033a28b2362",
+        "panic_line": 12898,
+        "stdout_sha256": "ace0591e9a74d4ca588b6669e75309d0fbea3c73e774654509a34851245abcf6",
+        "stderr_sha256": "d72283d321735dcc76d358518af7bb63a4fd5d3a5a25f6a81fc18cb4dc180929",
+        "exit": 101,
+        "state": "UNQUALIFIED_PIN_MISMATCH"
+      },
+      "mt138": {
+        "selector": "storage::surreal::schema::tests::mt138_canonical_atelier_catalog_fingerprint_matches_compiled_pin",
+        "observed": "530ae26ccb29fcd3cccafefb8eb4bcb30fa1a7eb853f7ad4832037dd8cbc9173",
+        "prior": "027a8180ebfbde8c2d299b6229d737b78099c9fd41cddb6963cb2193425bff89",
+        "panic_line": 12099,
+        "stdout_sha256": "eba11161032687b52b7424472931ba2021276b504d1231810d688b5dca7b3740",
+        "stderr_sha256": "cd6680daf23ae3292b800dcb89efd0afaf2f6df8a72ed0a3fd8145065846bc5a",
+        "exit": 101,
+        "state": "UNQUALIFIED_PIN_MISMATCH"
+      },
+      "mt109": {
+        "selector": "storage::surreal::schema::tests::mt109_loom_catalog_dependencies_are_complete_and_deterministic",
+        "observed": "cc25cacf02731eb55aed3f823e16b1a52513d477994b0a1c6a4dcca359b9e940",
+        "prior": "577d8f8a79039a05afa73aa10c8d79b81c6736db0781b58a84d40ab971d5794d",
+        "panic_line": 12709,
+        "stdout_sha256": "1abeadaab0ec1de00c3d3e017d3445c21b60d092213f772e34a070126295a9e2",
+        "stderr_sha256": "988c9c6520b5f9d58dc3e88206c347a1e5969449fbabdaa562f4d7b8d2cf18b9",
+        "exit": 101,
+        "state": "UNQUALIFIED_PIN_MISMATCH"
+      }
+    },
+    "observations": [
+      {
+        "base_generated_sha256": "e56137d6c7e5cf07326d094df806821cf637930e92608bf2680cdf26809c1f8f",
+        "fields": 4049,
+        "indexes": 863,
+        "info_sha256": "70ac5d6303d20d74e05686bb81e7d0925eba0dd86c2d2c12e6664160447d430c",
+        "production_catalog_sha256": "31e7b4c8f17663dd174a545e8ebaf6c9aecd9e803c3ae622b8e8d4036e502ea7",
+        "production_source_sha256": "c99434f69cfe7e01c37478f5dc19608280a2fc1e427f006e97017a9900363190",
+        "qualification": "unqualified_engine_observation",
+        "schema": "handshake.schema_info_measurement@1",
+        "schema_revision": 172,
+        "schema_version": "wp-kernel-012-surreal-v1",
+        "stage": "BASE",
+        "tables": 316
+      },
+      {
+        "base_generated_sha256": "e56137d6c7e5cf07326d094df806821cf637930e92608bf2680cdf26809c1f8f",
+        "fields": 4632,
+        "indexes": 940,
+        "info_sha256": "675fbc1726f24e0c38a6d7155657014c93c78a486c937f859f5f1e60dc40abb5",
+        "production_catalog_sha256": "31e7b4c8f17663dd174a545e8ebaf6c9aecd9e803c3ae622b8e8d4036e502ea7",
+        "production_source_sha256": "c99434f69cfe7e01c37478f5dc19608280a2fc1e427f006e97017a9900363190",
+        "qualification": "unqualified_engine_observation",
+        "schema": "handshake.schema_info_measurement@1",
+        "schema_revision": 172,
+        "schema_version": "wp-kernel-012-surreal-v1",
+        "stage": "FINAL",
+        "tables": 344
+      }
+    ],
+    "raw": "Independent full comparison 662 of 662 matched record identities. Counts and production inventory unchanged. 19 changes across args, blocks, permission expressions, event bodies and field kind. BASE ledger SELECT and CREATE plus wp012_model_lane_receipt. FINAL also coordination candidate, transition, authority_purpose, coordination permissions, lane creation receipt, original operation, lane authority update, admission preimage guard. Compared with 2361f6f2 source. All three 101 only at named old literal assertions. No verdict.",
+    "owner": "Team C runtime only, MT-172/r17/h",
+    "path": "src/backend/handshake_core/src/storage/surreal/schema.rs",
+    "preimage": "da8e2b0bd2bcaee377ccf655de0462763c7233ec73b476ac788b63062921b641",
+    "changes": {
+      "BASE": {
+        "before": "30d16d80b6571e7fbf178ecb0c75dcde5bd9b720185568afe7ada9c5f5394999",
+        "after": "70ac5d6303d20d74e05686bb81e7d0925eba0dd86c2d2c12e6664160447d430c"
+      },
+      "FINAL": {
+        "before": "6b03f4cb8ed4adadadd5349b9b30c997ee91a78bf9b7c28946af5af730ee8291",
+        "after": "675fbc1726f24e0c38a6d7155657014c93c78a486c937f859f5f1e60dc40abb5"
+      },
+      "mt139": {
+        "before": "197962ca93c6b6753c79cc1315d6745a537862f29bb4607048a87033a28b2362",
+        "after": "631bbe0fe101b8b24fdae03d33e6c9c963509619f3311517f29d4fea2d8e8a47"
+      },
+      "mt138": {
+        "before": "027a8180ebfbde8c2d299b6229d737b78099c9fd41cddb6963cb2193425bff89",
+        "after": "530ae26ccb29fcd3cccafefb8eb4bcb30fa1a7eb853f7ad4832037dd8cbc9173"
+      },
+      "mt109": {
+        "before": "577d8f8a79039a05afa73aa10c8d79b81c6736db0781b58a84d40ab971d5794d",
+        "after": "cc25cacf02731eb55aed3f823e16b1a52513d477994b0a1c6a4dcca359b9e940"
+      }
+    },
+    "action": "Replace only these 6 current SHA literals at lines 82,87,5154,5156,6060,12711. MT109 in both locations. No count, historical pin, logic or test changes. Hold until independent source verification, coder compile, push and focused independent proof."
+  },
+  "host_lead_20261221_r17_compile": {
+    "ref": [
+      "#/host_lead_decision_20261221_r17_pins",
+      "MT-153.json#/host_lead_20261221_r17_union"
+    ],
+    "owner": "MT-172",
+    "covered": [
+      "MT-172",
+      "MT-153"
+    ],
+    "base": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "head": "6691995bb58f71cbee7e792c868572009e888a35",
+    "tree": "097c8d59da4c9c165e0801206ef55645d29f71e1",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r17/val/report.json",
+    "sha256": "0d838b03cc573339c47579f26be1aee8914ac8a2329dd9710c10b60559fb2a50",
+    "measurement": "62 hashes and three independent raw observations matched. Build and observers retired. 4 records changed out of 662, properties itemized in the R17 decision. No candidate verdict.",
+    "review": "Six substitutions exact on disk and Git. 19 other files as reviewed, 20 total, 13 commits, all blob identities and modes verified, clean. Only owner Team C runtime. No R11 or GUI changes.",
+    "checks": [
+      "WP012-P1-MT-172-COMPILE",
+      "MT-153-CHECK-TESTS"
+    ],
+    "lease": "Reuse D r07/t check only. Same R12 locked toolchain, profile and -j 1 settings for the union. R17 logs and temp. No live validator, no SSD allocation. GP 19/29. Unrelated cleanup, shutdown, backlink, heartbeat, recurring task, token inspection, helper, JS patch, waiting launcher and controller-add checks excluded. Verify process, RAM and queue before start. No tests or runtime verdict."
   }
 }
