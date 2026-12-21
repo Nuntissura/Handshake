@@ -8693,11 +8693,30 @@ COMMIT TRANSACTION;
             || original.channel_binding_hash.as_deref().is_none_or(str::is_empty) {
             return Err(SurrealStorageError::TransactionAuthorityRequired);
         }
-        let decision = self.storage.authorize_profiled_resource(&registry, AuthorizationRequest {
-            session_token: original.session_token, channel_binding_hash: original.channel_binding_hash,
-            capability_id: original.capability_id, resource_kind: subject.kind,
-            external_resource_id: subject.external_id.clone(), action: original.action,
-        }).await.map_err(SurrealStorageError::from)?;
+        use super::resource_authority::ResourceAuthorityError;
+        let decision = self
+            .storage
+            .authorize_profiled_resource(
+                &registry,
+                AuthorizationRequest {
+                    session_token: original.session_token,
+                    channel_binding_hash: original.channel_binding_hash,
+                    capability_id: original.capability_id,
+                    resource_kind: subject.kind,
+                    external_resource_id: subject.external_id.clone(),
+                    action: original.action,
+                },
+            )
+            .await
+            .map_err(|error| match error {
+                ResourceAuthorityError::Storage(error) => error,
+                ResourceAuthorityError::Entropy(_) => {
+                    SurrealStorageError::ResourceAuthorityUnavailable
+                }
+                ResourceAuthorityError::Denied { .. } | ResourceAuthorityError::InvalidInput(_) => {
+                    SurrealStorageError::TransactionAuthorityRequired
+                }
+            })?;
         if original.grant_id.as_deref() != Some(decision.grant_id.as_str())
             || original.resource_id != decision.resource_id || original.session_id != decision.session_id {
             return Err(SurrealStorageError::TransactionAuthorityRequired);

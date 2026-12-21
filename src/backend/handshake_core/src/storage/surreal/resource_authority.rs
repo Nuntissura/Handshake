@@ -1765,8 +1765,22 @@ impl SurrealStorage {
         if capture.sources.iter().any(|source| source.authority.resource_id != capture.sources[0].authority.resource_id) {
             return Err(ResourceAuthorityError::InvalidInput("captured workspace operations differ in canonical resource"));
         }
-        self.producer_source_run_authority(&capture, 0, store, action).await
-            .map_err(|_| ResourceAuthorityError::InvalidInput("routing captured scope differs"))?;
+        self.producer_source_run_authority(&capture, 0, store, action)
+            .await
+            .map_err(|error| {
+                use crate::swarm_orchestration::model_lane::ModelLaneError;
+                use crate::swarm_orchestration::resource_scope::ScopeDenied;
+
+                let absent = ResourceAuthorityError::InvalidInput("routing captured scope differs");
+                if capability != "diagnostics.read" {
+                    return absent;
+                }
+                match error {
+                    ModelLaneError::ScopeDenied(ScopeDenied::ExactAttributionMismatch) => absent,
+                    ModelLaneError::Surreal(error) => ResourceAuthorityError::Storage(error),
+                    _ => ResourceAuthorityError::InvalidInput("routing original operation differs"),
+                }
+            })?;
         let sources = std::sync::Arc::new(RoutingOriginalSources {
             capture, storage: self.clone(), registry, original, run_id, execution_id, selecting_decision_id, input_ref, create_index, additional_create: Default::default(),
         });
@@ -1993,8 +2007,15 @@ impl SurrealStorage {
             workspace_id: WorkspaceScopeRef::new(source.request.external_resource_id.clone())
                 .map_err(|_| denied())?,
         };
-        if store.access().exact_read_scope() != Some(&exact)
-            || store.access().lifecycle_authority() != Some(&capture.lifecycle)
+        if store.access().exact_read_scope() != Some(&exact) {
+            if source.request.capability_id == "diagnostics.read" && action == ResourceAction::Read
+            {
+                use crate::swarm_orchestration::resource_scope::ScopeDenied;
+                return Err(ScopeDenied::ExactAttributionMismatch.into());
+            }
+            return Err(denied());
+        }
+        if store.access().lifecycle_authority() != Some(&capture.lifecycle)
             || store.surreal_storage().resource_access_lifecycle() != capture.lifecycle
             || store.surreal_storage().config().namespace() != self.config().namespace()
             || store.surreal_storage().config().database() != self.config().database()

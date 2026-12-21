@@ -644,6 +644,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_original_operation($row: object, 
         AND ($wp012_original_purpose != 'recovery_execute' OR $wp012_original_capability = 'model_lane.recovery.execute')
         AND ($wp012_original_purpose NOT IN ['routing_create', 'routing_transition', 'run_attachment', 'recovery_checkpoint_record', 'lane_lease_record', 'mt_runtime_status_record'] OR $wp012_original_capability = 'fs.write')
         AND ($wp012_original_purpose != 'routing_diagnostics_read' OR $wp012_original_capability = 'diagnostics.read')
+        AND ($wp012_original_capability != 'diagnostics.read' OR $wp012_original_purpose = 'routing_diagnostics_read'
+            OR $auth.principal_id.capability_profile_id != 'Operator')
         AND ($wp012_original_purpose NOT IN ['final_promotion_read', 'promotion_decision_read'] OR $wp012_original_capability = 'fs.read')
         AND ($wp012_original_purpose != 'final_promotion_record' OR $wp012_original_capability = 'fs.write')
         AND ($wp012_original_purpose NOT IN ['proposal_record', 'proposal_decide', 'proposal_apply'] OR $wp012_original_capability = 'fs.write')

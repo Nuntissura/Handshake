@@ -1079,28 +1079,57 @@ impl ModelLaneStore {
     {
         use crate::storage::surreal::resource_authority::{ResourceAction, with_routing_original_sources};
         self.surreal_read_scope("routing selected read")?;
-        let sources = self.storage.capture_routing_original_sources(
-            self, ResourceAction::Read, capability, run_id, execution_id, None, None, false,
-        ).await.map_err(|error| match error {
-            crate::storage::surreal::resource_authority::ResourceAuthorityError::InvalidInput("routing captured scope differs")
-                if purpose == crate::storage::surreal::ContextCoordinationPurpose::RoutingDiagnosticsRead =>
-                ModelLaneError::NotFound("model lane run not found".into()),
-            other => other.into(),
-        })?;
+        let authority_error = move |error| {
+            use crate::storage::surreal::resource_authority::ResourceAuthorityError;
+            use crate::storage::surreal::ContextCoordinationPurpose::RoutingDiagnosticsRead;
+
+            match error {
+                ResourceAuthorityError::InvalidInput("routing captured scope differs")
+                    if purpose == RoutingDiagnosticsRead =>
+                {
+                    ModelLaneError::NotFound("model lane run not found".into())
+                }
+                ResourceAuthorityError::InvalidInput(_) if purpose == RoutingDiagnosticsRead => {
+                    ModelLaneError::ScopeDenied(ScopeDenied::LifecycleUnknown)
+                }
+                other => other.into(),
+            }
+        };
+        let sources = self
+            .storage
+            .capture_routing_original_sources(
+                self,
+                ResourceAction::Read,
+                capability,
+                run_id,
+                execution_id,
+                None,
+                None,
+                false,
+            )
+            .await
+            .map_err(authority_error)?;
         let worker = sources.clone();
-        let read = self.storage.with_authenticated_transaction(sources.operation_id(), move |_| Box::pin(async move {
-            let sources = worker.clone();
-            let work = async move {
-                worker.revalidate().await?;
-                let value = operation().await?;
-                worker.revalidate().await?;
-                Ok::<_, ModelLaneError>((value, worker))
-            };
-            crate::storage::surreal::with_configured_capability_registry(sources.registry(),
-                with_routing_original_sources(sources, work)).await
-        }));
+        let read = self
+            .storage
+            .with_authenticated_transaction(sources.operation_id(), move |_| {
+                Box::pin(async move {
+                    let sources = worker.clone();
+                    let work = async move {
+                        worker.revalidate().await.map_err(authority_error)?;
+                        let value = operation().await?;
+                        worker.revalidate().await.map_err(authority_error)?;
+                        Ok::<_, ModelLaneError>((value, worker))
+                    };
+                    crate::storage::surreal::with_configured_capability_registry(
+                        sources.registry(),
+                        with_routing_original_sources(sources, work),
+                    )
+                    .await
+                })
+            });
         let (value, owner) = crate::storage::surreal::with_model_lane_operation(purpose, read).await?;
-        owner.revalidate().await?;
+        owner.revalidate().await.map_err(authority_error)?;
         Ok(value)
     }
 
@@ -7108,7 +7137,9 @@ impl ModelLaneStore {
     pub async fn latest_diagnostics_projection(
         &self,
     ) -> ModelLaneResult<ModelLaneDiagnosticsProjection> {
-        self.read_diagnostics_projection(None).await
+        self.read_diagnostics_projection(None)
+            .await
+            .map_err(Self::diagnostics_read_error)
     }
 
     pub async fn latest_diagnostics_projection_with_model_catalog(
@@ -7135,7 +7166,29 @@ impl ModelLaneStore {
         run_id: &str,
     ) -> ModelLaneResult<ModelLaneDiagnosticsProjection> {
         require_token("run_id", run_id)?;
-        self.read_diagnostics_projection(Some(run_id)).await
+        self.read_diagnostics_projection(Some(run_id))
+            .await
+            .map_err(Self::diagnostics_read_error)
+    }
+
+    fn diagnostics_read_error(error: ModelLaneError) -> ModelLaneError {
+        match error {
+            ModelLaneError::AuthorityDenied(_)
+            | ModelLaneError::Surreal(SurrealStorageError::TransactionAuthorityRequired) => {
+                ModelLaneError::ScopeDenied(ScopeDenied::LifecycleUnknown)
+            }
+            ModelLaneError::Surreal(SurrealStorageError::Database(error))
+                if error.not_allowed_details().is_some() =>
+            {
+                ModelLaneError::ScopeDenied(ScopeDenied::LifecycleUnknown)
+            }
+            ModelLaneError::Surreal(_)
+            | ModelLaneError::Storage(_)
+            | ModelLaneError::ScopeDenied(ScopeDenied::LifecycleAuthorityUnavailable) => {
+                ModelLaneError::Surreal(SurrealStorageError::ResourceAuthorityUnavailable)
+            }
+            other => other,
+        }
     }
 
     async fn read_diagnostics_projection(
