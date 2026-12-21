@@ -34936,5 +34936,138 @@
     },
     "measurement": "R12 success preserved on original SQL. Private pre-pin only, one team-b warm -j 2 --lib --no-run with WPV-backend-profile.toml. Ledger SELECT and CREATE changed, affecting both bounded catalogs. Measure MT139 BASE/FINAL and production Atelier, MT138 Atelier, MT109 Loom on same binary. One exact execution each, only after host numeric release. Reject any other mismatch, preserve actual results and history. No automatic pin adoption.",
     "counters": "R12 exact positives after R10 measurements. These are newly changed inputs. Retain prior history. No rerun without changed cause. No product proof against the private candidate."
+  },
+  "host_lead_decision_20261221_chat_replay": {
+    "ref": [
+      "#/host_lead_20261221_chat_terminal",
+      "#/host_lead_20261221_r17_pre_pin"
+    ],
+    "rule": "CX-EXEC-003A",
+    "selector": "operator_chat_surreal_tests::operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end",
+    "assertion": "operator_chat_surreal_tests.rs expected routed lane persisted on Workspace Read replay",
+    "attempts": [
+      "Batch 13 r5/oc-1 and r6/l1-8 exit 101 same expectation :1285 and :1191. No kind inferred. See historical below.",
+      "r1/C-2 exit 101 in 42 s :1192 LocalModel absent, only HumanOperator replayed. First observed baseline. Retained hR1:2177 also rejects every event_stream_version other than 1.",
+      "r07 batch-14 rF/B-7 exit 101 in 177 s at :1192. DIAG-B14 launch and replay evidence identified missing Local with HumanOperator only.",
+      "rG/C-1 exit 101 in 172 s :1191 same expectation, no kind marker. No change to v1 filter in retained hA/hF. No presumption that rG observed the same lane.",
+      "Three binaries ea4b57e8, ba29f9e5 and e2eec5d3. Batch 14 changes recovery and checkpoint handling, rG has no DIAG marker. No replacement-read change shown in any retained pre-fix copy. Retained copies do not prove exact intermediate source."
+    ],
+    "logs": {
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-14/rF/B-7/stderr.log": "bf8abd53948b34a9766868dc57a65f8a3de6e9c9723344466d94066472f13a2b",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-14/rG/C-1/stderr.log": "8376698caa54216d0f924f3c1c6823b355004e9f61a97c04a61253615d11162e",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-14/r1/C-2/stderr.log": "2983fb7f411ce0dae142156a256000ab5adf84c53cf94ac40df97c811224a635"
+    },
+    "hypothesis": "Authenticated completed lane is a replacement, not an initial receipt. Prior model_lane_schema.surql:2178-83 requires event_stream_version 1 and RECORDED. Terminal completion replaces using v+1. R10 232bc32e introduces source_read validation of replacement identity, exact previous launch and status. At 2361f6f2 see model_lane_schema.surql:2389-92,720-38 and schema.surql:10509-22. R13 captures original Create for terminal cleanup. R14 admits coordination and verifies Cloud completion. No evidence that R16 or the new lease reads fixed Local.",
+    "decision": "HOLD chat, posture and row10. Earlier attempts found in batch 13 after R12. Operator asked for only one confirmation per named assertion after source change, application to pushed candidate, schema and applicable Cloud or first-owner prerequisites. Require all four original routes, replay, binding, messages, process/non-process checks and all original posture assertions. Only safe stage labels. No retries. No credit until independently observed.",
+    "owner": "WP_VALIDATOR /root/binding",
+    "review": "Root and /root/chat_replay inspected original code, logs, unchanged selector and replacement predicate. No further source change requested.",
+    "historical": {
+      "prefix": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/batch-<batch>/<run>/stderr.log",
+      "tuple": [
+        "batch/run",
+        "panic_line",
+        "sha256"
+      ],
+      "assertions": {
+        "chat": "expected routed lane persisted",
+        "posture": "flight_only internal diagnostics or missing tier",
+        "row10": "FlightRecorder-only"
+      },
+      "same_assertion_failures": {
+        "chat": [
+          [
+            "13/r5/oc-1",
+            1285,
+            "e1673b721ca35c88e2969e4c537a6ff2a8808804f97a384df57e1003cf42768a"
+          ],
+          [
+            "13/r6/l1-8",
+            1191,
+            "3f8d790197c81f0c18b99072940b2307f75087ab3b09a27a8ea81a306a854609"
+          ],
+          [
+            "14/r1/C-2",
+            1192,
+            "2983fb7f411ce0dae142156a256000ab5adf84c53cf94ac40df97c811224a635"
+          ],
+          [
+            "14/rF/B-7",
+            1192,
+            "bf8abd53948b34a9766868dc57a65f8a3de6e9c9723344466d94066472f13a2b"
+          ],
+          [
+            "14/rG/C-1",
+            1191,
+            "8376698caa54216d0f924f3c1c6823b355004e9f61a97c04a61253615d11162e"
+          ]
+        ],
+        "posture": [
+          [
+            "13/r5/dg-1",
+            321,
+            "ec848e1a74c961accdce32069a3f6e47d1122732f322c2a12deebb1b32703b06"
+          ],
+          [
+            "13/r6/l1-4",
+            220,
+            "11b768a4a864ef02abb3745e7139dc35a04d6401241fece38c043619a4cd0989"
+          ],
+          [
+            "14/r1/B-1",
+            221,
+            "0fd5203e1026483707f80252c585efaeffff95329f4a16ac7dc12c8ed624b0f8"
+          ],
+          [
+            "14/rF/B-5",
+            220,
+            "cc153ab4703113d9a207daf0ae5c1f6d58f9c757d41647a2e12b4e84988b40d2"
+          ],
+          [
+            "14/rG/B-10",
+            220,
+            "a2f89fc50e7a9da1526340888c38c3726825e927c6ac8228963d927dfd83e91e"
+          ]
+        ],
+        "row10": [
+          [
+            "13/r4/rc-4",
+            1141,
+            "9a094c7b6da028ad553b48f8dd8bb9b68a020a351cfce0d38b3e828680eea352"
+          ],
+          [
+            "13/r6/l4-1",
+            1081,
+            "2f7bdec9221ad659ec3a34e8d5a6071d73f6f7558f8188a7a4be18c2a3456d01"
+          ],
+          [
+            "14/r1/A-3",
+            1082,
+            "e7418c0d713a5aea0174fc0f04afb2291a60622c897085e69454f5552dfb2ae2"
+          ],
+          [
+            "14/rC/A-5",
+            1093,
+            "d8ff868ac54373f99dd08f729890d710bde28311b8c960fbff55d730296b552a"
+          ],
+          [
+            "14/rF/A-6",
+            1094,
+            "3bc6ac98e5664c2713903cd25e59840f12c829b766cf1040b3abdb75522f1d63"
+          ],
+          [
+            "14/rG/A-7",
+            1093,
+            "ece67e27b68a1e72163ec1a29d9a2cf95da34220bcee951acfc87cf63834817e"
+          ]
+        ]
+      },
+      "additional_row10": "#/host_lead_20261221_r12_diagnostics/cases/row10",
+      "basis": [
+        "#/r172_remediation_batch13_20261215/rows_open",
+        "#/r172_batch14_20261216/rows",
+        "#/host_lead_decision_20261221_posture"
+      ],
+      "finding": "Batch 13 and 14 each recorded incomplete tier reads. Batch 14 navigation binding still masks full records. R12 probe found nonempty read missing the ledger fields. R17 uses authenticated grant only for full reads. Count across batches. Exclude distinct allocation failures. R12 probe proceeded from incomplete history. No verdict credit."
+    }
   }
 }

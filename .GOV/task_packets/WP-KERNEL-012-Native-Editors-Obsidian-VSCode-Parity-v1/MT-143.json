@@ -2782,5 +2782,23 @@
     ],
     "acceptance_ref": "#/scope/acceptance_criteria",
     "proof_ref": "#/scope/proof_targets"
+  },
+  "host_lead_20261221_notice_recovery": {
+    "ref": [
+      "#/diagnosis_20261217_notice_takes_click",
+      "#/validation_v4_20261217",
+      "MT-218.json#/host_lead_decision_20261217_host_file_release"
+    ],
+    "rule": "WP012-ADAPT-002",
+    "basis": "Preserve Team N implementation in scope. All four prior hashes verified, both screenshots inspected. As shipped y=325.5..343.5 within notice y=203..343.7. Without notice release advances Dec 17 to 18 and sends GET+PUT. 60-notice.log and 71-final-calendar.log private results only. V4 unchanged.",
+    "base": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "source": "Handshake_Artifacts/WP-KERNEL-012/MT-098/r01/h",
+    "commit": "46e8edfd1a3b045d8ef2e2cae03fa3a4f93060af",
+    "path": "src/frontend/handshake_native/src/app.rs",
+    "before": "8592acead5da64da0424f5532fe1216278c2e955",
+    "after": "98246751da289853dd424707f2abcda25fbcdea1",
+    "released_from": "MT-212 holder ended. Team A S2 landed, S3 navigation staged in a separate interrupted clone and held. No active writer.",
+    "released_to": "Team N sole app.rs writer MT-143/r01/h",
+    "scope": "Only recover 46e8edfd notice strip and existing regression against verified unchanged blob. No other changes. Hold proof and integration for host. Original test, targets, controls, live per-frame and Vulkan requirements retained. No credential, asset, build, test or WTC changes."
   }
 }
