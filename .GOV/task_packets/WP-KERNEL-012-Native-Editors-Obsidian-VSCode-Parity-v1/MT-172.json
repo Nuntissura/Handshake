@@ -37266,5 +37266,36 @@
       "MT-153/r04/val/archive"
     ],
     "decision": "Copy only to corresponding D owner using verified canonical paths, idle processes, C+D ownership, confirmed file identities, exclusive streams and CreateNew. Double hash re-read and retain independent manifest. No deletion. Require separate lead review before retirement. Preserve all other files and original proof."
+  },
+  "host_lead_20261221_r44_retire": {
+    "authority": "515d1874 delegated exact list, 79c6fae1 copy and lead verification",
+    "root": "C:/.temp/WP-KERNEL-012/",
+    "exact_paths": [
+      "MT-172/r08/val/target/debug/deps/libhandshake_core-3bcd2d063a727591.rlib",
+      "MT-172/r08/val/target/debug/deps/libhandshake_core-3bcd2d063a727591.rmeta",
+      "MT-172/r08/val/target/debug/deps/libhandshake_core-4affa01013a995d0.rlib",
+      "MT-172/r08/val/target/debug/deps/libhandshake_core-4affa01013a995d0.rmeta",
+      "team-b/target/debug/deps/handshake_core-fa3c60292e60bcda.exe",
+      "team-b/target/debug/deps/handshake_core-fa3c60292e60bcda.pdb"
+    ],
+    "bytes": [
+      2778402394,
+      359749760,
+      2779186818,
+      360010804,
+      463197696,
+      1637093376
+    ],
+    "archive": [
+      "MT-172/r12/val/archive",
+      "MT-172/r19/val/archive",
+      "MT-153/r04/val/archive"
+    ],
+    "receipt_sha256": [
+      "77f1e6e8b81246af4b9248520f85d658b5fc6f316291c6f3f248c4bc8bfb3793",
+      "e8e22badd89f5d428bc5c5ee0ffbb44096d559e92acb49f915ef1e9727722611",
+      "ba3c89c168e38cced76552187f61ec6388d591b23eb769a636cd95866cc8fa12"
+    ],
+    "decision": "Only after separate release, retire exactly these six superseded C temp files, 8377640848 bytes. Require exclusive C+D slots, no competing processes, unchanged real paths, single links and canonical source/archive identities, sizes and locked SHA256 verification against receipts, native PowerShell only. Preserve every D copy, current warm artifacts, proof and all other files. Stop on drift. Verify absence and fresh inventory before build."
   }
 }
