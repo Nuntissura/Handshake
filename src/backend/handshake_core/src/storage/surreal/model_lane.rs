@@ -4069,6 +4069,63 @@ pub(crate) async fn bootstrap_model_lane_schema(
         .await
 }
 
+#[cfg(feature = "test-utils")]
+#[derive(Clone, Copy)]
+struct RecoveryTiming {
+    ordinal: usize,
+    start: std::time::Instant,
+}
+
+#[cfg(feature = "test-utils")]
+impl RecoveryTiming {
+    fn begin(purpose: ContextCoordinationPurpose) -> Option<Self> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(1);
+        if purpose != ContextCoordinationPurpose::RecoveryExecute
+            || std::env::var_os("HANDSHAKE_MT172_RECOVERY_TIMING").as_deref()
+                != Some(std::ffi::OsStr::new("1"))
+        {
+            return None;
+        }
+        Some(Self {
+            ordinal: NEXT.fetch_add(1, Ordering::Relaxed),
+            start: std::time::Instant::now(),
+        })
+    }
+
+    fn mark(self, stage: &'static str, outcome: &'static str) {
+        use std::io::Write;
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "HSK_MT172_RECOVERY ordinal={} elapsed_ms={} stage={stage} outcome={outcome}",
+            self.ordinal,
+            self.start.elapsed().as_millis()
+        );
+    }
+}
+
+macro_rules! recovery_stage {
+    ($probe:ident, $stage:expr, $outcome:expr) => {
+        #[cfg(feature = "test-utils")]
+        if let Some(timing) = $probe {
+            timing.mark($stage, $outcome);
+        }
+    };
+    ($probe:ident, $stage:expr => $operation:expr) => {{
+        #[cfg(feature = "test-utils")]
+        {
+            recovery_stage!($probe, $stage, "begin");
+            let result = $operation;
+            recovery_stage!($probe, $stage, if result.is_ok() { "ok" } else { "error" });
+            result
+        }
+        #[cfg(not(feature = "test-utils"))]
+        {
+            $operation
+        }
+    }};
+}
+
 impl SurrealModelLaneStore {
     #[cfg(test)]
     pub(crate) fn observe_current_context_guards(&self) -> Option<ContextGuardObservation> {
@@ -5484,14 +5541,17 @@ impl SurrealModelLaneStore {
         let supervisor_id = uuid::Uuid::now_v7();
         // Queue local contenders before opening transactions. Durable run and lane fences
         // still decide admission, and release runs under this same permit.
+        #[cfg(feature = "test-utils")]
+        let timing = RecoveryTiming::begin(purpose);
         let recovery_permit = if purpose == ContextCoordinationPurpose::RecoveryExecute {
             let Some(("run", id, _)) = domains.first() else {
                 return Err(E::from(SurrealStorageError::TransactionAuthorityRequired));
             };
             Some(
-                self.acquire_recovery_run_permit(&scope, id, deadline)
-                    .await
-                    .map_err(E::from)?,
+                recovery_stage!(timing, "permit" =>
+                    self.acquire_recovery_run_permit(&scope, id, deadline).await
+                )
+                .map_err(E::from)?,
             )
         } else {
             None
@@ -5511,11 +5571,14 @@ impl SurrealModelLaneStore {
                 let mut domains = std::collections::VecDeque::from(domains);
                 while let Some((kind, id, run)) = domains.pop_front() {
                     if cancellation.is_cancelled() {
-                        provider.release_owned_guards(supervisor_id, guards).await;
+                        provider.release_owned_guards(supervisor_id, guards, #[cfg(feature = "test-utils")] timing).await;
                         return Err(E::from(SurrealStorageError::TransactionCancelled));
                     }
                     // Do not abandon an in-flight acquisition: observe its outcome
                     // before deciding which real guards are owned and releasable.
+                    #[cfg(feature = "test-utils")]
+                    let stage = if kind == "run" { "run" } else { "lane" };
+                    recovery_stage!(timing, stage, "begin");
                     let acquisition = provider.acquire_context_coordination(
                         purpose,
                         kind,
@@ -5531,19 +5594,21 @@ impl SurrealModelLaneStore {
                     } else {
                         acquisition.await
                     };
+                    recovery_stage!(timing, stage, if acquired.is_ok() { "ok" } else { "error" });
                     match acquired {
                         Ok(guard) => guards.push(guard),
                         Err(error) => {
                             if matches!(error, SurrealStorageError::TransactionSettlementPending { .. }) {
                                 provider.storage.retain_context_reconciliation(supervisor_id, guards);
                             } else {
-                                provider.release_owned_guards(supervisor_id, guards).await;
+                                provider.release_owned_guards(supervisor_id, guards, #[cfg(feature = "test-utils")] timing).await;
                             }
                             return Err(E::from(error));
                         }
                     }
                     if matches!(purpose, ContextCoordinationPurpose::RecoveryExecute | ContextCoordinationPurpose::RecoveryCheckpointRecord) && kind == "run" {
                         let current = std::sync::Arc::new(std::sync::Mutex::new(guards.clone()));
+                        recovery_stage!(timing, "discovery", "begin");
                         let discovered = super::MODEL_LANE_CURRENT_GUARDS.scope(current, async {
                             let run = provider.get(ModelLaneRecordKind::Run, &id, &scope).await?
                                 .ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
@@ -5562,6 +5627,7 @@ impl SurrealModelLaneStore {
                             }
                             Ok::<_, SurrealStorageError>(lanes)
                         }).await;
+                        recovery_stage!(timing, "discovery", if discovered.is_ok() { "ok" } else { "error" });
                         match discovered {
                             Ok(mut lanes) => {
                                 lanes.extend(domains.iter().filter(|(kind, _, _)| *kind == "lane")
@@ -5573,7 +5639,7 @@ impl SurrealModelLaneStore {
                                 if matches!(error, SurrealStorageError::TransactionSettlementPending { .. }) {
                                     provider.storage.retain_context_reconciliation(supervisor_id, guards);
                                 } else {
-                                    provider.release_owned_guards(supervisor_id, guards).await;
+                                    provider.release_owned_guards(supervisor_id, guards, #[cfg(feature = "test-utils")] timing).await;
                                 }
                                 return Err(E::from(error));
                             }
@@ -5581,10 +5647,14 @@ impl SurrealModelLaneStore {
                     }
                 }
                 if cancellation.is_cancelled() {
-                    provider.release_owned_guards(supervisor_id, guards).await;
+                    provider.release_owned_guards(supervisor_id, guards, #[cfg(feature = "test-utils")] timing).await;
                     return Err(E::from(SurrealStorageError::TransactionCancelled));
                 }
-                provider.execute_context_operation(guards, cancellation, operation).await
+                provider.execute_context_operation(
+                    guards, cancellation, operation,
+                    #[cfg(feature = "test-utils")]
+                    timing,
+                ).await
             });
             let scoped_work = async move {
                 let work = async move {
@@ -5617,12 +5687,19 @@ impl SurrealModelLaneStore {
             let outcome = storage.with_record_user_scope(authority,
                 super::SurrealStorage::with_operation_deadline(deadline,
                     super::with_model_lane_operation(purpose, admitted_work))).await;
+            recovery_stage!(timing, "worker", if outcome.is_ok() { "ok" } else { "error" });
             if sender.send(outcome).is_err() {
                 tracing::info!(%supervisor_id, "ContextBundle caller detached; owned settlement and cleanup completed or retained for reconciliation");
             }
         });
         let outcome = tokio::time::timeout_at((deadline + self.storage.config().statement_timeout()).into(), receiver).await;
         drop(caller);
+        recovery_stage!(timing, "supervisor", match &outcome {
+            Ok(Ok(Ok(_))) => "ok",
+            Ok(Ok(Err(_))) => "error",
+            Ok(Err(_)) => "detached",
+            Err(_) => "timeout",
+        });
         match outcome {
             Ok(Ok(result)) => result,
             Ok(Err(error)) => Err(E::from(SurrealStorageError::TransactionWorker(error.to_string()))),
@@ -5638,16 +5715,23 @@ impl SurrealModelLaneStore {
         }
     }
 
-    async fn release_owned_guards(&self, operation_id: uuid::Uuid, guards: Vec<ContextCoordinationGuard>) {
+    async fn release_owned_guards(
+        &self,
+        operation_id: uuid::Uuid,
+        guards: Vec<ContextCoordinationGuard>,
+        #[cfg(feature = "test-utils")] timing: Option<RecoveryTiming>,
+    ) {
         let retained = guards.clone();
         let mut pending = false;
         // Publication's exhausted deadline cannot prevent separately bounded
         // finalization under the unchanged original authority and subject.
         let release_deadline = std::time::Instant::now() + self.storage.config().statement_timeout();
         for guard in guards.into_iter().rev() {
-            if let Err(error) = super::SurrealStorage::with_operation_deadline(
-                release_deadline, guard.release(&self.storage),
-            ).await {
+            if let Err(error) = recovery_stage!(timing, "release" =>
+                super::SurrealStorage::with_operation_deadline(
+                    release_deadline, guard.release(&self.storage),
+                ).await
+            ) {
                 pending = true;
                 tracing::error!(%operation_id, %error, "owned ContextBundle release remains pending");
                 #[cfg(feature = "test-utils")]
@@ -5664,6 +5748,7 @@ impl SurrealModelLaneStore {
         guards: Vec<ContextCoordinationGuard>,
         cancellation: std::sync::Arc<super::ContextOperationCancellation>,
         operation: F,
+        #[cfg(feature = "test-utils")] timing: Option<RecoveryTiming>,
     ) -> Result<T, E>
     where
         T: Send + 'static,
@@ -5675,21 +5760,36 @@ impl SurrealModelLaneStore {
         let operation_id = guards.iter().find_map(|guard| guard.routing_sources.as_ref())
             .map(|sources| sources.operation_id()).unwrap_or_else(uuid::Uuid::now_v7);
         let routing_sources = guards.iter().find_map(|guard| guard.routing_sources.clone());
+        recovery_stage!(timing, "transaction", "begin");
         let outcome = self.storage.with_owned_authenticated_transaction(operation_id, cancellation, move |transaction| Box::pin(async move {
             let work = async move {
+            recovery_stage!(timing, "transaction", "entered");
             let mut current = Vec::with_capacity(guards.len());
             for guard in guards {
-                current.push(guard.fence_in_transaction(&transaction).await.map_err(E::from)?);
+                current.push(
+                    recovery_stage!(timing, "fence" =>
+                        guard.fence_in_transaction(&transaction).await
+                    )
+                    .map_err(E::from)?,
+                );
             }
             let current = std::sync::Arc::new(std::sync::Mutex::new(current));
-            let value = super::MODEL_LANE_CURRENT_GUARDS.scope(current.clone(), async move { operation().await }).await?;
+            let value = recovery_stage!(timing, "body" =>
+                super::MODEL_LANE_CURRENT_GUARDS.scope(current.clone(), async move { operation().await }).await
+            )?;
             let current = current.lock().map_err(|_| E::from(SurrealStorageError::InvalidModelLaneRecord { reason: "coordination guard state poisoned" }))?.clone();
             // Final engine authorization/token checks share the transaction
             // that read the canonical dependencies and publishes the result.
             let mut final_guards = Vec::with_capacity(current.len());
             for guard in current {
-                final_guards.push(guard.fence_in_transaction(&transaction).await.map_err(E::from)?);
+                final_guards.push(
+                    recovery_stage!(timing, "final_fence" =>
+                        guard.fence_in_transaction(&transaction).await
+                    )
+                    .map_err(E::from)?,
+                );
             }
+            recovery_stage!(timing, "transaction", "prepared");
             Ok((value, final_guards))
             };
             if let Some(sources) = routing_sources {
@@ -5699,13 +5799,16 @@ impl SurrealModelLaneStore {
         })).await;
         match outcome {
             Ok((value, guards)) => {
+                recovery_stage!(timing, "transaction", "committed");
                 #[cfg(feature = "test-utils")]
                 self.completion_test_control.after_observed_commit(operation_id).await;
                 let publication_sources = guards.iter().filter_map(|guard| guard.routing_sources.clone()).collect::<Vec<_>>();
-                self.release_owned_guards(operation_id, guards).await;
+                self.release_owned_guards(operation_id, guards, #[cfg(feature = "test-utils")] timing).await;
                 if self.storage.context_reconciliation_pending(operation_id) {
+                    recovery_stage!(timing, "postcommit", "pending");
                     return Err(E::from(SurrealStorageError::TransactionSettlementPending { operation_id }));
                 }
+                recovery_stage!(timing, "postcommit", "ok");
                 for sources in publication_sources {
                     sources.revalidate().await.map_err(|error| E::from(match error {
                         super::resource_authority::ResourceAuthorityError::Storage(error) => error,
@@ -5717,9 +5820,12 @@ impl SurrealModelLaneStore {
             Err(error) => {
                 // Unknown settlement retains ownership. Only observed rollback
                 // permits release with the original, unrotated guards.
+                recovery_stage!(timing, "transaction", "error");
                 if !self.storage.transaction_settlement_pending(operation_id) {
-                    self.release_owned_guards(operation_id, rollback_guards).await;
+                    recovery_stage!(timing, "settlement", "not_pending");
+                    self.release_owned_guards(operation_id, rollback_guards, #[cfg(feature = "test-utils")] timing).await;
                 } else {
+                    recovery_stage!(timing, "settlement", "pending");
                     self.storage.retain_context_reconciliation(operation_id, rollback_guards);
                 }
                 Err(error)
