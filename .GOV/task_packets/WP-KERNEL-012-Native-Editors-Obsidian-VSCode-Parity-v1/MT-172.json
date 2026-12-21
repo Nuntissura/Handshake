@@ -37217,5 +37217,54 @@
     "head": "0dae1c05c759bb8c5f2748bf12880304d13fd85c",
     "tree": "3b4c271a36d763997586a8daf7ff682b0ce0b03f",
     "decision": "Private only, not compiled. Opt-in timing around recovery permit, acquisition, transaction, release and settlement. No runtime proof or changed deadline. Hold diagnostic until bundled check, publication and independent runner approval."
+  },
+  "host_lead_20261221_r44_profile": {
+    "authority": "515d1874 plus WP012-OPERATOR-MT167-OPTIMIZE-TEST-DB-20261001",
+    "head": "44510a11981bb38c76e98de2730de4d0ce843f4e",
+    "config": "WPV-backend-profile.toml",
+    "config_sha256": "304141037aa802c844b08bbcbd9798ab9297b1908020bd425f804bd1376d1729",
+    "owner": "MT-172",
+    "covered_mts": [
+      "MT-172",
+      "MT-158",
+      "MT-159"
+    ],
+    "targets": [
+      "micro_task_executor_tests",
+      "model_lane_diagnostics_surreal_tests",
+      "model_lane_context_bundle_surreal_tests",
+      "model_lane_recovery_surreal_tests",
+      "model_lane_promotion_surreal_tests",
+      "operator_chat_surreal_tests"
+    ],
+    "policy": "Prospective narrow extension of R36 profile to this R44 WP_VALIDATOR batch only. Use exact eight listed database packages opt2, all others opt0 including Core. Preserve --locked -j 1, line-tables-only, original features, overflow checks and debug assertions. Verify actual inherited config and fresh dependencies via Cargo JSON and verbose log. No wildcard, deadline or assertion change. Preserve eligible prior results. No other targets.",
+    "conditions": "After fresh inventory, scoped cleanup and separate actual release only. Warm team-b. 13.5GB growth reservation, 10.5GB alert, 50GiB free floor, Portal 1.5GB independent reserve within 220GB total. Bind R40 GP131 and R06 protected complement. No runtime admission."
+  },
+  "host_lead_20261221_r44_copy": {
+    "authority": "515d1874",
+    "reason": "R44 WP threshold 205000000000 after Portal and build reserve. Fresh pre-copy inventory required. R12 and R19 root outputs from retired profiles are incompatible. R04 used only for superseded pre-pin measurement, successful R06 successor is 4d1be52f0c518c14.",
+    "root": "C:/.temp/WP-KERNEL-012/",
+    "exact_paths": [
+      "MT-172/r08/val/target/debug/deps/libhandshake_core-3bcd2d063a727591.rlib",
+      "MT-172/r08/val/target/debug/deps/libhandshake_core-3bcd2d063a727591.rmeta",
+      "MT-172/r08/val/target/debug/deps/libhandshake_core-4affa01013a995d0.rlib",
+      "MT-172/r08/val/target/debug/deps/libhandshake_core-4affa01013a995d0.rmeta",
+      "team-b/target/debug/deps/handshake_core-fa3c60292e60bcda.exe",
+      "team-b/target/debug/deps/handshake_core-fa3c60292e60bcda.pdb"
+    ],
+    "bytes": [
+      2778402394,
+      359749760,
+      2779186818,
+      360010804,
+      463197696,
+      1637093376
+    ],
+    "archive": [
+      "MT-172/r12/val/archive",
+      "MT-172/r19/val/archive",
+      "MT-153/r04/val/archive"
+    ],
+    "decision": "Copy only to corresponding D owner using verified canonical paths, idle processes, C+D ownership, confirmed file identities, exclusive streams and CreateNew. Double hash re-read and retain independent manifest. No deletion. Require separate lead review before retirement. Preserve all other files and original proof."
   }
 }

@@ -670,5 +670,19 @@
       "warm.rs": "71971b0f8999c5a858b71fc8e9c7f7c2bf434785de90216bc851fc8f075db3b5"
     },
     "reservation": "Only after final fresh inventory, gameplan and explicit release. Exclusive C:/.temp/WP-KERNEL-012/val-asset/target legacy compatible warm reuse, 1GB growth budget, 0.5GB alert, 1.5GB Portal reservation separate, 220GB total. Preserve existing receipts, dependency and host sources. No engine rebuild. D owner scratch and logs. No publication."
+  },
+  "host_lead_20261221_recheck_result": {
+    "candidate": "103a87945db08d7deab41258f7032eba6d336214",
+    "subtree": "6c22c93650e549eea74201155048629cc2688ac0",
+    "root": "MT-210/r06/val",
+    "result_sha256": "7f6ea7873fa294e00c84ed705d3accfd21c75d1224c7bba5aa2ca20ba5487ab9",
+    "identity_sha256": "0b6b7bcb114fc6af54d2d7e7235ccaab62174c6255bfb0b8d0ce8a1fd13d90e1",
+    "log_sha256": "128c434d7fbb3e8c38d9188ebd6e8cc69be53fbbbd7cc9541177096083ba7234",
+    "outer_sha256": "6792dfbb4d5201b431bc53c346d607c4140c778681991be743d70529051a2099",
+    "selection": "curated, d1_base, d2_overlays_and_states. Exact 3/3 PASS. Independent recheck spent. 21 curated cases. Engine accepted lowercase EVENT, both original case-sensitive contracts returned table:real only, extra event count rejected. 5335 base, 882 ordered union including deduplication.",
+    "codecheck": "/root/csce_codecheck PASS B2/B3 on this exact subtree and owner handback",
+    "flow": "/root/mt210_handoff PASS immutable handback with P1 and independent recheck",
+    "preserved": "retained-r2/manifest.json",
+    "remaining": "Prepare originating-session stage plan only. No publication, consumer, release or adoption verdict."
   }
 }
