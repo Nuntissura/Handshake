@@ -35696,5 +35696,47 @@
       "method": "swarm_orchestration/model_lane.rs:8293,8447 and model_lane_schema.surql:292,947,2311. Original Workspace Update for recovery event, LaneLeaseRecord via Create with held run and lane instead of missing purpose. Recovery receipt now limited to exact held query and linked authenticated original. Expiry restored, not proof of concurrent serialization.",
       "limit": "CX-EXEC-003A. Only one targeted run after both expiry and producer PASS, GP131 and six fresh D samples. Keep default sync, original barrier, timeout, later boot, all assertions and retry history. No automatic retry or broad replay."
     }
+  },
+  "host_lead_20261221_r19_closed": {
+    "ref": "#/host_lead_20261221_r19_producer",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "head": "6691995bb58f71cbee7e792c868572009e888a35",
+    "actor": "/root/binding",
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r19/val/logs",
+    "cases": {
+      "race": {
+        "selector": "recovery_serializes_public_append_and_two_recoveries_with_current_orphans_and_later_boot",
+        "binary": "7887cebeaf919f117115eba5e0bf6d919329138b3cbf1f44d1909d0c1d54493d",
+        "log": "8ffca94f2bd45bae80652f354a1f81247e063b2280ed00cebedf992bbccdf4ed",
+        "sha256": "158402822794b0442d41d708d6ff8301ebc5d8450c8878d188bd732e908bf3bf",
+        "result": "FAIL",
+        "exit": 101,
+        "duration_seconds": 99.809
+      },
+      "revoke": {
+        "selector": "cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_eventledger_evidence",
+        "binary": "62104fd7726c61d99b6442586aba55e9ab15c0aa29ad760a5df4280e989ad0d4",
+        "log": "0fdbd4424d7fbfe9ff655c359470daefd9ab549384e2ed8248ee0de2845ecd1d",
+        "sha256": "547fcdd37cfe4ff91344a47d553abe60eb5421ee123aceeee86e19737b69c78f",
+        "result": "FAIL",
+        "exit": 101,
+        "duration_seconds": 38.348
+      }
+    },
+    "round_closed": true,
+    "counts": {
+      "pass": 14,
+      "fail": 2
+    },
+    "vault": "50 to 50, same set each",
+    "observer": "PID 81256 retired via diskq.stop. No build, worker or slot remaining.",
+    "findings": {
+      "race": "Default sync. Earlier event and lease assertions crossed. Both recovery calls returned inner errors (model_lane_recovery_surreal_tests.rs:1670,1679), settled before panic at 1753. No join or append error marker. No inner reason retained. Prior attempts in referenced producer record. No retry released.",
+      "revoke": "Sync never. After R15 addition, live completion, idempotency and history crossed. Post-completion test_commit_cloud_consent_revocation returned Surreal / Database at cloud_model_lane_policy_surreal_tests.rs:265 before cancelled.is_empty(). No deeper cause observed. Consent and chat held."
+    },
+    "holds": "Preserve all historical counts. Three operator confirmations unspent. No dependent reruns or task verdict. Investigate both failures independently before any further attempt."
   }
 }
