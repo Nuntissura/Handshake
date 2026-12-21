@@ -35788,5 +35788,107 @@
       "cap": 220000000000,
       "review": "Existing warm outputs, active evidence, retained sources and prior diagnostics only. No additional approved cleanup."
     }
+  },
+  "host_lead_20261221_r23_checked": {
+    "ref": "#/host_lead_20261221_r23_compile",
+    "native": "MT-154.json#/host_lead_20261221_native_compile_and_dashboard/native",
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r23/compile/logs",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172",
+      "MT-107",
+      "MT-153",
+      "MT-154"
+    ],
+    "head": "b7385ca67c9cde45f2a7f6345290ebd7982003ff",
+    "tree": "262407b0c4d854567cdeda1ae859030ccafd7bd1",
+    "checksums": {
+      "result.json": "53893239d9319ff8a3cff41d762f0670fe24b718741a8d758665256e58f51670",
+      "check.log": "02b1c5463a5545cf3aa1cc208b09ba49a2da86199f4c84fbc091d1a46a465b36",
+      "observe.jsonl": "2edded2d6ab438b63037466a0ab7b6828d96618cf7ac3eca445d837f858ba745",
+      "slot-release.json": "fb5ca617cd47bf7b6161c5e066aebf24bd463afa683a1287c5c970b70290e2bf"
+    },
+    "status": "COMPILE_ONLY",
+    "exit": 0,
+    "samples": 39,
+    "max_interval_seconds": 30.082,
+    "inputs_unchanged": 32,
+    "profile": "Default dev check, debuginfo=2, incremental off, warm D r07/t, one job",
+    "limits": "17m16 Cargo check. 497 lib test warnings including 447 duplicates. Observed final process retirement and release after Finished. No runtime, verdict or push inferred. Retain R23 path for native fixture freshness."
+  },
+  "host_lead_20261221_r24_result_and_r23_push": {
+    "ref": [
+      "#/host_lead_20261221_r24_preflight",
+      "#/host_lead_20261221_r23_checked"
+    ],
+    "owner": "MT-172",
+    "actor": "/root/binding",
+    "head": "6691995bb58f71cbee7e792c868572009e888a35",
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r24/val/logs",
+    "diagnostics": {
+      "gp131": {
+        "selector": "os_keychain_vault_round_trips_against_windows_credential_manager",
+        "receipt": "eded160bc76c792eabf1fa1fca16b800bc8a99b1968ee29d64a87d22b213b070",
+        "log": "25a750da372b2713214e594f1174fe16792b7c4e6e4d498b807b633492ad53d9",
+        "exit": 0,
+        "observed": "PASS",
+        "markers": null,
+        "vault": [
+          50,
+          50
+        ]
+      },
+      "revoke": {
+        "selector": "cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_eventledger_evidence",
+        "receipt": "ce589c937e5f7daeaf1553b1de0e5763c7238f79cbb2072e3b7a54d54b40b966",
+        "log": "3e514b94b6409484907248b6b1aa3dfcc7aae24a3a3799c78c0a93e98d3b83a0",
+        "exit": 101,
+        "observed": "FAIL",
+        "markers": [
+          "panicked at tests/cloud_model_lane_policy_surreal_tests.rs:265:10:",
+          "revocation still takes effect after completion",
+          "error kind Surreal",
+          "storage kind Database",
+          "HSK-CLOUD-COMPLETION-PROVENANCE-UNVERIFIABLE",
+          "statement throw",
+          "database internal",
+          "database detail Internal"
+        ],
+        "vault": [
+          50,
+          50
+        ]
+      }
+    },
+    "diskq": "f364248ca565e1e2dd0aa23ca7763fc756f6c82425a60d31462255869f2d16f8",
+    "result": "Revoke diagnostic consumed. Failure after completion at cloud_model_lane_policy_surreal_tests.rs:265 is the exact statement throw at model_lane_schema.surql:785, not proof which predicate. One confirmation only after demonstrated correction. Consent and chat held. No retry. No race launched. No acceptance. All 9 processes retired, stop marker matched PID 96812 and creation, no slot held.",
+    "publication": {
+      "head": "b7385ca67c9cde45f2a7f6345290ebd7982003ff",
+      "tree": "262407b0c4d854567cdeda1ae859030ccafd7bd1",
+      "base": "6691995bb58f71cbee7e792c868572009e888a35",
+      "commits": 7,
+      "files": 10,
+      "remote": "refs/heads/feat/WP-KERNEL-012",
+      "covered": [
+        "MT-172",
+        "MT-107",
+        "MT-153",
+        "MT-154"
+      ],
+      "review": "After R24 retirement GP505/506 passed. Fast-forward only after matching backup. Verified clean WTC, refreshed tracking and ls-remote. R23 native and default core compile only. MT-107 historical PASS preserved. No main integration or verdict. R24 remains historical, do not retarget original launcher."
+    }
+  },
+  "host_lead_20261221_r26_cloud_witnesses": {
+    "ref": [
+      "#/host_lead_20261221_r24_result_and_r23_push",
+      "#/host_lead_20261221_cloud_completion"
+    ],
+    "base": "b7385ca67c9cde45f2a7f6345290ebd7982003ff",
+    "path": "src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql",
+    "blob": "4937b125c2f3b7ec080267325d85a8bc51f49bda",
+    "owner": "Team C MT-172/r26/h",
+    "failure": "R19 Database then R24 diagnostic HSK-CLOUD-COMPLETION-PROVENANCE-UNVERIFIABLE at post-completion revocation. Probe spent. No further attempt except one post-fix confirmation.",
+    "basis": "Rust source fields and previous successful completion and replay align with :778-782. Failure points to projection at :783. SQL :605-638 reads the ledger and calls cloud_record_identity inside array::map. In locked surrealdb-core 3.2.0 exec/permission.rs:193 vs doc/check.rs:461, streaming permission propagation differs from legacy. exec/function/builtin/array.rs:109-125 passes options to legacy closure. exec/physical_expr/function/closure.rs:44 and val/closure.rs:154 isolate referenced parameters only. Ledger access relies on original bindings. The throw does not distinguish the inner false operand.",
+    "decision": "Replace only that map and all wrapper by FOR over identical witnesses with fail-closed IF and RETURN. Preserve entire per-record conjunction and all nested checks, exact typed attribution and original operation, no changes to privileges or callers. exec/physical_expr/subquery.rs:53, exec/operators/foreach.rs:180-206 and exec/plan_or_compute.rs carry permission context and control flow. Require independent source comparison before compile. Existing schema_revision171.rs inverse removes receipt function. No historical changes. Measure affected current digests after SQL stabilization. No build, test, push or runtime release by this record."
   }
 }
