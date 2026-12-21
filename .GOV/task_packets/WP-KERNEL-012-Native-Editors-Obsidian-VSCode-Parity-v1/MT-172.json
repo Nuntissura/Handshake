@@ -36518,5 +36518,52 @@
       "hypothesis": "Real 20s includes setup and replay before sampling Ready. No per-step attribution. Race not reached.",
       "fix": "Team C MT-172/r29/h test only tests/cloud_model_lane_policy_surreal_tests.rs. Prepare projection and inputs before each 20s window, check live Ready before both retained history comparisons and actual entry into launch fence before expiration. Preserve 120s and +1s wait, real clock, denial, rows and both completion orders. No runtime release."
     }
+  },
+  "delegated_resolution_20261221": {
+    "authority": "packet.json#/operator_delegation_20261221",
+    "ref": [
+      "#/host_lead_20261221_r28_preflight",
+      "#/host_lead_20261221_r24_diagnosis",
+      "#/host_lead_20261221_specrouter_stage"
+    ],
+    "decision": "Host lead plus assigned teams. Preserve prior counts, tests, timings, auth, settlement and gates. One bounded diagnostic per named exhausted failure and one confirmation after demonstrated correction only. No automatic retries. Each runtime requires review and separate release.",
+    "foreign": {
+      "artifact": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r28/val/logs",
+      "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+      "case": {
+        "selector": "diagnostics_by_id_and_latest_are_absent_shaped_for_every_foreign_scope_field",
+        "binary_sha256": "503448b4543e5ab4d14f9984e63bb9d069cf069bc8639f8051ff9537689be265",
+        "log_sha256": "37894e1b0affc0461fea4bf41c5ac884a2a0a271b368e627a12ec63dd7466ca5",
+        "exit": 101,
+        "evidence_state": "FAIL",
+        "duration_seconds": 17.92409610003233,
+        "vault_before": 50,
+        "vault_after": 50,
+        "vault_restored": true,
+        "surreal_sync": "never",
+        "diagnostics": [
+          "panicked at src/test_harness/crdt_workspace.rs:487:9:",
+          "owner request /workspaces",
+          "HTTP left: 403",
+          "HTTP right: 201"
+        ],
+        "timeout_seconds": 3000,
+        "receipt": "45260057276bd7dc83e0a15661ca8059f18c04a1737867df893ce865fbf8650c"
+      },
+      "history": "R12 failed setup, lookup index change 751199b0 then R28 failed same 403 instead of 201. Current assertion crdt_workspace.rs:487. Same failure, new line. No row or grant cause observed. Hold tamper, grant, posture, row10 and dependent restart.",
+      "next": "Team C inspect credential to issue path, eligibility and commit. If needed, capture only feature-gated categories for exact failing test, no values, secrets, IDs or new grants. Bind source and cause before further attempts."
+    },
+    "consent": {
+      "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r29/report.json",
+      "sha256": "0c6fd4001542d907860f5e6814a619e09ed9058852bc41f6e157e9d99a8e3d66",
+      "head": "ed9a3e9e718d72de3ca535f4cd24754ab4f50403",
+      "base": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+      "tree": "b3f3e96ab470511afacf36e5370efc8eb4a85dc7",
+      "scope": "src/backend/handshake_core/tests/cloud_model_lane_policy_surreal_tests.rs",
+      "review": "One selector. Canonical before and after blobs match, unchanged through 870 and from N5 race log. Live Ready now checked immediately, history before and after retained. Launch must cross the actual check before expiry and wait through expiry. 20s, 120s and +1s intact. R25 revoke proof retained. Private, no compile yet."
+    },
+    "race": "Allow one instrumented R24 classifier probe adapted to R25 for :1670/1679/1753 after review, no retries of unobserved settlement. Preserve B14 and R19 RED.",
+    "promotion": "One instrumented row3 foreign_scope_run_and_lane_cannot_manufacture_message_append_authority only after diagnosis and review in tests/model_lane_promotion_surreal_tests.rs. Preserve six B13/B14 failures, original 900/180 and outer 3000s deadlines and original shutdown. Static phase markers only. No force or blanket retry.",
+    "specrouter": "GLOBAL-SCOPE-005 scope for R11 workflows.rs test-utils gated phase markers only per referenced record and MT158/159 failing selector. Preserve workflow semantics, R23 MT107 changes, public behavior and original authorized one probe then one post-fix confirmation. No added attempt."
   }
 }

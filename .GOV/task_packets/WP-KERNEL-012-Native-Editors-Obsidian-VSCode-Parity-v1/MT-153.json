@@ -9510,5 +9510,10 @@
     },
     "observed": "Both exits 1. Removing only line numbers gives identical output, 19 api/loom.rs, 25 flight_recorder/mod.rs and 11 nested flight_recorder/duckdb.rs differences. No subsequent change to any of the four R01 files or child. Attribution-only waiver excludes unrelated format edits, child outside scope.",
     "request": "Allow only these exact inherited differences for MT-153-FMT on this repair, with independent verification. Preserve every other gate. Otherwise request explicit formatting scope for those three files. No edits or credit pending decision."
+  },
+  "delegated_resolution_20261221": {
+    "authority": "packet.json#/operator_delegation_20261221",
+    "ref": "#/operator_decision_request_20261221_fmt",
+    "decision": "Lead permits only the 55 exact inherited differences shown in both reports for this repair, subject to independent comparison. No unrelated formatting, changes to duckdb.rs or any other exemption. Retain raw exit 1 and record as waiver, never zero or formatter PASS. New differences fail."
   }
 }

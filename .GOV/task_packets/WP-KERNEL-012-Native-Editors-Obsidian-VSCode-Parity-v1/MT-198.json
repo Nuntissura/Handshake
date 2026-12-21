@@ -1352,5 +1352,13 @@
       "inventory_match": true
     },
     "status": "Local bare fetch passed. Exact stock exception unverified. No new Portal invocation. No named refs or FETCH_HEAD. No active alias. Original blocked result retained."
+  },
+  "delegated_resolution_20261221": {
+    "authority": "packet.json#/operator_delegation_20261221",
+    "ref": [
+      "#/operator_portal_check_20261221",
+      "#/consumer_diagnosis_result_20261221"
+    ],
+    "decision": "Lead permits one further instrumented stock check and one confirmation only after demonstrated correction. Each check may create and discard at most two internally generated codex/asset-<UUID> local refs only within the isolated checker for 69c7c605 Kumihimo and 52cc81b9 Handshake. Same exemption from advance naming and merge or push only there. Preserve original unavailable result. Require verified account, current identical candidate and consumer contract, no changes to source, real refs or stock tool, no raw sensitive capture. No release without actual independent acceptance."
   }
 }

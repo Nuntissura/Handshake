@@ -17952,5 +17952,38 @@
     ],
     "status": "NOT_DELETED",
     "result": "Automatic approval review rejected the scoped cleanup and the narrower attempt on only zero-byte files and empty directories as blocked by policy. All five targets still present. No file data reclaimable (30 empty files). No warm targets or proof removed."
+  },
+  "operator_delegation_20261221": {
+    "decision_id": "WP012-OPERATOR-AUTONOMY-20261221",
+    "recorded_at_utc": "2026-12-21T12:37:00.133228+00:00",
+    "operator_verbatim": "You have waivers and grants to execute and dicide  everything autonomously with your team to resolve blockers and questions without my input. I am away for a couple of hours and want you to finish every Mt to a passing validation.",
+    "ref": [
+      "#/operator_adaptive_delivery_delegation_20261014/operator_absence_full_control_20261016",
+      "#/operator_decision_20261221_ssd",
+      "#/operator_direction_20261221"
+    ],
+    "application": "Root with specialized teams resolves outstanding and subsequent WP-012 blockers and waivers without additional operator input. Preserve proof, original behaviors, independent verdicts, attribution, protected branches, platform safeguards, later operator directions and total 220 GB SSD ceiling. Record each concrete decision separately. No inferred PASS or blanket re-execution.",
+    "decisions_by_host_lead": {
+      "cleanup": {
+        "scope": "C:/.temp/WP-KERNEL-012/MT-172/r08/val/target/debug/deps",
+        "paths": [
+          "micro_task_executor_tests-a3269c8b2dacb963.exe",
+          "micro_task_executor_tests-a3269c8b2dacb963.pdb",
+          "user_manual_content_tests-89b1cf2f6fe90a90.exe",
+          "user_manual_content_tests-89b1cf2f6fe90a90.pdb",
+          "user_manual_storage_tests-b1ae6f928be7738a.exe",
+          "user_manual_storage_tests-b1ae6f928be7738a.pdb",
+          "cloud_os_keychain_vault_tests-954019230b31d91c.exe",
+          "cloud_os_keychain_vault_tests-954019230b31d91c.pdb",
+          "libhandshake_core-80e37d32560100f0.rlib",
+          "libhandshake_core-80e37d32560100f0.rmeta"
+        ],
+        "bytes": 6362438575,
+        "reason": "No eligible production backend. Measured direct outputs 6215370147 B plus transitives and linker peak lack verified margin under 9451910393 B. R08 52cc81b9 superseded and R12, R19, R24 and R25 independent. Team B and shared dependencies retained.",
+        "controls": "Only the exact previously presented list. Lead and /root/loom_validation require current ownership, slot, links, path, space and process checks. Archive original bytes to Handshake_Artifacts/WP-KERNEL-012/MT-172/r08/val/archive on D, verify all hashes before retiring only matching source files. No directory, proof, broader cleanup or branch changes. No removal on mismatch."
+      },
+      "profiles": "Keep R25 plain dev. Permit independent assessment of earlier non-performance observations with wildcard optimization only for demonstrated unchanged inputs and original assertions, never deadlines or performance claims. No retrospective claim that launch was compliant. Production backend plain app-runtime only. No blanket rebuild or new wildcard launch.",
+      "proof": "MT-153, MT-172 and MT-198 decisions in corresponding MT records under delegated_resolution_20261221. All prior failures counted."
+    }
   }
 }
