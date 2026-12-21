@@ -165,6 +165,50 @@ fn data_operation_facade_has_no_clone_or_deref_escape() {
 }
 
 #[test]
+fn from_env_defaults_are_disk_agnostic() {
+    use handshake_core::storage::surreal::HANDSHAKE_DATA_DIR_ENV;
+
+    // A suite can set its own root. Isolate the default case without changing other tests.
+    if std::env::var_os(HANDSHAKE_DATA_DIR_ENV).is_some() {
+        const CHILD: &str = "HANDSHAKE_MT107_DEFAULT_PATH_CHILD";
+        assert!(
+            std::env::var_os(CHILD).is_none(),
+            "data root still set in child"
+        );
+        let mut child = std::process::Command::new(std::env::current_exe().expect("test binary"));
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            child.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        let output = child
+            .args([
+                "--exact",
+                "from_env_defaults_are_disk_agnostic",
+                "--test-threads=1",
+            ])
+            .env_remove(HANDSHAKE_DATA_DIR_ENV)
+            .env(CHILD, "1")
+            .output()
+            .expect("start isolated default-path check");
+        assert!(
+            output.status.success()
+                && String::from_utf8_lossy(&output.stdout)
+                    .contains("test result: ok. 1 passed; 0 failed"),
+            "isolated default-path check failed: {output:?}"
+        );
+        return;
+    }
+
+    let expected = dirs::data_local_dir()
+        .expect("local application data root")
+        .join("handshake")
+        .join("handshake-surreal");
+    let config = SurrealStorageConfig::from_env().expect("configure default data root");
+    assert_eq!(config.path(), expected);
+}
+
+#[test]
 fn empty_data_root_is_rejected() {
     assert!(matches!(
         SurrealStorageConfig::for_data_dir(""),
