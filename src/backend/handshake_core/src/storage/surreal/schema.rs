@@ -79,12 +79,12 @@ pub const SCHEMA_REVISION: i64 = 172;
 // 6d1a79227a941f2934ecd441bf37ffc2516f62529cecdca531aab14391c7f71f, previous FINAL
 // e44177590110e2dfa996f3d11e93530cf6fe4c2abb5b750abd0be6049f783626; production Atelier catalog unchanged).
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "4b766bdbdd3ff690ad386432ca73791121daf934e089e5af22f1cbc214752883",
+    "ac5cb79b61e446c4b408d0335862df21317d55bb293bd7c0d8cb04ae66dbfc42",
     4632,
     940,
 ));
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("70ac5d6303d20d74e05686bb81e7d0925eba0dd86c2d2c12e6664160447d430c");
+    Some("ce04be18e14579138bd140ef85cd495b3b6ccd373df3580d7b4e0e2b2d9f6a0e");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
@@ -5151,9 +5151,9 @@ pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "6f3dfff2786829ca4c54d54680b763289
 // The complete production schema overrides the shared kernel_event_ledger payload
 // permissions. MT139 measures this projection after all production modules have loaded.
 const PRODUCTION_ATELIER_CATALOG_SHA256: &str =
-    "631bbe0fe101b8b24fdae03d33e6c9c963509619f3311517f29d4fea2d8e8a47";
+    "b7cf3dd4d1c246a5ff558c83b49745eb73f8a92657ed9d98233dbcee1bf66a67";
 const EXPECTED_ATELIER_CATALOG_SHA256: &str =
-    "530ae26ccb29fcd3cccafefb8eb4bcb30fa1a7eb853f7ad4832037dd8cbc9173";
+    "144b327aa85f8e8841650f280428eef367a20a92dafb41a4b013099669a9b348";
 const PENDING_SCHEMA_INFO_SHA256: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
 /// Second allowlisted lineage (MT-142): every store bootstrapped at schema revision 157 before
@@ -6057,7 +6057,7 @@ pub async fn bootstrap_loom_receipt_test_schema(
     // MT-168 PIN-MEASURE PENDING (also the test literal in
     // mt109_loom_catalog_dependencies_are_complete_and_deterministic): e012e80d value; re-measure.
     const EXPECTED_CATALOG_SHA256: &str =
-        "cc25cacf02731eb55aed3f823e16b1a52513d477994b0a1c6a4dcca359b9e940";
+        "32042947a5e42707eb158253bd74115753a3afa479c114d4e24faeec7686dc54";
     let ddl = loom_receipt_test_schema_ddl();
     let expected_tables = loom_receipt_test_tables()
         .iter()
@@ -12709,7 +12709,7 @@ mod tests {
         // MT-172 batch-08 re-pin (previous d9c00115db7512d3af564b1c8ab95c8d0dc4f4d978dbfbdbf31dae30dc6bd9d3): reviewer branch reverted, role-create readback workspace binding; batch-08 f3.
         assert_eq!(
             fingerprints[0],
-            "cc25cacf02731eb55aed3f823e16b1a52513d477994b0a1c6a4dcca359b9e940"
+            "32042947a5e42707eb158253bd74115753a3afa479c114d4e24faeec7686dc54"
         );
     }
 
