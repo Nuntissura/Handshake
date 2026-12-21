@@ -35890,5 +35890,36 @@
     "failure": "R19 Database then R24 diagnostic HSK-CLOUD-COMPLETION-PROVENANCE-UNVERIFIABLE at post-completion revocation. Probe spent. No further attempt except one post-fix confirmation.",
     "basis": "Rust source fields and previous successful completion and replay align with :778-782. Failure points to projection at :783. SQL :605-638 reads the ledger and calls cloud_record_identity inside array::map. In locked surrealdb-core 3.2.0 exec/permission.rs:193 vs doc/check.rs:461, streaming permission propagation differs from legacy. exec/function/builtin/array.rs:109-125 passes options to legacy closure. exec/physical_expr/function/closure.rs:44 and val/closure.rs:154 isolate referenced parameters only. Ledger access relies on original bindings. The throw does not distinguish the inner false operand.",
     "decision": "Replace only that map and all wrapper by FOR over identical witnesses with fail-closed IF and RETURN. Preserve entire per-record conjunction and all nested checks, exact typed attribution and original operation, no changes to privileges or callers. exec/physical_expr/subquery.rs:53, exec/operators/foreach.rs:180-206 and exec/plan_or_compute.rs carry permission context and control flow. Require independent source comparison before compile. Existing schema_revision171.rs inverse removes receipt function. No historical changes. Measure affected current digests after SQL stabilization. No build, test, push or runtime release by this record."
+  },
+  "host_lead_20261221_r26_pre_pin": {
+    "ref": "#/host_lead_20261221_r26_cloud_witnesses",
+    "head": "9ae825f4f5d29c32d7b0720bbb6cf216a7edc7d4",
+    "base": "b7385ca67c9cde45f2a7f6345290ebd7982003ff",
+    "tree": "c1664e9f3c6404cbdc2b73d4ee25c2d8ebf45f6b",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "actor": "/root/pin independent WP_VALIDATOR",
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r26/val",
+    "scripts": {
+      "launch.sh": "c28f56f7de1668e44345756ac6ab359e4eb0a6b011afc93a5f8c35a9beaada1a",
+      "observe.py": "f9bd08a1d9928ee5e3a7f415c0eb01a3925dc6c3f866522d24dd4a5ad5eb2f31",
+      "validate.py": "d7d9ade7f56754e00bce284cbe7437a91f321ba42c4488e60ac8b598c0c94a69"
+    },
+    "report": "fc2ff2d6d50ea76c3eaeb028ab7540f0ea72daa3731e793484a23d1a96bc62ae",
+    "review": "Independent receipt_review and lead checked sole four-line SQL change. All 2965 bytes of conjunction identical, nested lookup and identity guard retained, truth and return propagate on both engines. Runtime outcome unknown. No historical changes.",
+    "inventory": {
+      "sha256": "5129b96dcfbc66bcd3930352526094835b58f0b9cce672f13394094aa49bcfe3",
+      "unique": 175666059454,
+      "free": 420573716480,
+      "cap": 220000000000,
+      "growth_cap": 20000000000,
+      "signal": 15000000000,
+      "review": "By-owner totals match latest native snapshot. Team B tmp empty. Retain warm DuckDB, other caches, diagnostics and source. No further approved cleanup. Exclusive team-b C lease with TMP, D receipts, only after release."
+    },
+    "command": "cargo +1.97.1 test --locked -j 1 --no-run --features app-runtime,surreal-test-support,test-utils --lib --message-format=json-render-diagnostics",
+    "profile": "plain dev, incremental 0, line-tables-only, no opt override, verify emitted profile",
+    "measurement": "One separately released exact storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog in Mem against reviewed private 9ae825f4. No prior executable embeds this change. Preserve R17 662 raw records. Require same BASE and bounded production Atelier, unchanged identities, counts and negative control. Only FINAL database receipt function body and corresponding digest expected to differ. Check actual tuple at schema.rs:12914. No pin adoption from assertion alone. No MT138, MT109, historical or live reruns here. Sole measurement, no acceptance or additional revoke attempt."
   }
 }
