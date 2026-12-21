@@ -214,10 +214,28 @@ impl Harness {
     }
 
     async fn cleanup(&mut self) {
-        Self::shutdown_roles(&self.authorities).await;
+        let roles = std::panic::AssertUnwindSafe(Self::shutdown_roles(&self.authorities))
+            .catch_unwind()
+            .await;
         drop(self.store.0.take());
         drop(self.storage.0.take());
-        self.fixture.cleanup().await;
+        finish_cleanup(roles, self.fixture.cleanup()).await;
+    }
+}
+
+async fn finish_cleanup(
+    first: std::thread::Result<()>,
+    cleanup: impl std::future::Future<Output = ()>,
+) {
+    let Err(primary) = first else {
+        return cleanup.await;
+    };
+    match std::panic::AssertUnwindSafe(cleanup).catch_unwind().await {
+        Ok(()) => std::panic::resume_unwind(primary),
+        Err(cleanup) => std::panic::resume_unwind(Box::new(PromotionFixtureFailure {
+            primary: Some(primary),
+            cleanup: Some(cleanup),
+        })),
     }
 }
 
@@ -1737,7 +1755,8 @@ mod authenticated_promotion_fixture {
             self.isolated.storage().revoke_session(&session).await.expect("native revocation of the actual original session");
             self.session_revoked_for_retry = true;
         }
-        pub(super) async fn cleanup(&mut self) {
+
+        async fn logout(&mut self) {
             if let Some(session) = self.session.as_ref() {
                 let router = self.router();
                 let (status, body) = dispatch(&router, "POST", "/authority/logout", &self.channel.token,
@@ -1751,8 +1770,20 @@ mod authenticated_promotion_fixture {
                 drop(router);
                 self.session.take();
             }
+        }
+
+        pub(super) async fn cleanup(&mut self) {
+            let logout = std::panic::AssertUnwindSafe(self.logout())
+                .catch_unwind()
+                .await;
             drop(self.bootstrap.take());
-            self.isolated.cleanup().await.expect("close actual promotion fixture database");
+            finish_cleanup(logout, async {
+                self.isolated
+                    .cleanup()
+                    .await
+                    .expect("close actual promotion fixture database");
+            })
+            .await;
         }
     }
 
