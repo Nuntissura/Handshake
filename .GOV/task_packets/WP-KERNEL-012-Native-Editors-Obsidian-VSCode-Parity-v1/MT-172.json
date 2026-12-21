@@ -36087,5 +36087,109 @@
     "receipt": "aad3880e3ad81b65e1e4c98d66f9264f59f93bdaa8a5c04ae44368efc513fb01",
     "independent": "Lead recomputed both source digests from 15 ordered input hashes. Only model_lane changed. 662 catalog entries compared against R17. Exactly one block changed, matches the witness loop substitution including identical predicate. BASE, Atelier and catalog identities unchanged, shared Atelier negative control rejected, no statement errors in either phase. Single expected failure at schema.rs:12914. All children retired.",
     "decision": "Team C only, after release of R26, change the FINAL digest at src/backend/handshake_core/src/storage/surreal/schema.rs:82 to the observed value. No other pins or counts. Exact R27 import as third commit after that. No PASS. Recheck on published source via MT153 and rev171."
+  },
+  "host_lead_20261221_r26_published": {
+    "ref": [
+      "#/host_lead_20261221_r26_measurement",
+      "#/host_lead_20261221_r27_review"
+    ],
+    "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "base": "b7385ca67c9cde45f2a7f6345290ebd7982003ff",
+    "tree": "3922bf6e0e7dc6a70d1f00859f2d0c1a65a9fa87",
+    "commits": [
+      "9ae825f4f5d29c32d7b0720bbb6cf216a7edc7d4",
+      "1ecd4ab88e445a1e66d332657ffe0d61f26c82e5",
+      "4d46facb56d879bac7ac87175ab272b7e3c6a867"
+    ],
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "actor": "/root/runtime",
+    "root": "MT-172/r26",
+    "union": "5d57eb12a0f853470c27d1fe5014ad19308b84b97ee6ac5265a2fe7d468b0620",
+    "postimages": {
+      "src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql": "b889f8f94fc38474962a0220ce1cd9efad5cb9c6",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs": "8fdfebafc207df1d8ca6046986afa15a7b0ae2a3",
+      "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs": "2d39f5427da3c59b06ebc7dac8a052dd0f12c32b"
+    },
+    "protected": 14,
+    "checked": 32,
+    "unchanged_inputs": 29,
+    "observer": "263c902c68c950c1de3d14cad0cb7607d06b2ec48c4e8a8d582426d1ae57b15b",
+    "preflight": "e0fa4269ba320ad9a2cd5c10eba25db9a01505c2af142254ccd4409f18f2caa1",
+    "command": "cargo +1.97.1 check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 1",
+    "target": "MT-172/r07/t",
+    "logs": {
+      "result.json": "51e6443c6592226401b387790e644623aaa221f0f6027024297b3ea10aa54063",
+      "check.log": "db5b6281b7d941ab7fb6c5c2c8e9ed4921ce0545eae88c22f95fe3a5b19246ff",
+      "observe.jsonl": "2c2f9b0c0f88fce61dcfc32e6b39508ba00149b11787f5e7efadb9366da560d8",
+      "slot-release.json": "5b0c285c0b7779299971ad5ac5992258594fe0c4d23187973fbcec40b1131e98"
+    },
+    "exit": 0,
+    "verdict": null,
+    "proof": "COMPILE_ONLY R23 warm dev -j1 16m49s to Cargo message, verified actual exit and release after. 561 lib warnings, 497 lib test including 447 duplicates. R27 inherited rustfmt remains. No runtime verdict.",
+    "published": "Feature-only fast-forward. Local head, tracking, actual remote, 3 checkout hashes, 3 Git changes and clean tree verified. No integration. No release of held retries.",
+    "next": "R25 one combined focused build under plain dev. Reconfirm exact schema and historical upgrade, credential cleanup and the changed cases at the original boundary. Carry prior observations and restrictions."
+  },
+  "host_lead_20261221_r25_build": {
+    "ref": [
+      "#/host_lead_20261221_r26_published",
+      "#/host_lead_20261221_r24_preflight"
+    ],
+    "owner": "MT-172",
+    "covered": [
+      "MT-172",
+      "MT-107",
+      "MT-153",
+      "MT-154"
+    ],
+    "actor": "/root/binding independent WP_VALIDATOR",
+    "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "tree": "3922bf6e0e7dc6a70d1f00859f2d0c1a65a9fa87",
+    "root": "MT-172/r25/val",
+    "scripts": {
+      "validate.py": "c25dfbfa95eeb44f4cfe96052506381e0f91c42c0a2c6e3776006ac60621b5be",
+      "launch.sh": "a4df02696cfadea90b5915347b61e91e400c22d0a1b3226008620080409d6e1c",
+      "observe.py": "a339fb0741ce3800e6888f28277d5fdd169ec31a60e7c831d822866fd89ecda1",
+      "diskq.ps1": "1a236c5dea7031e7f0cf5a2ae0e9af9f32f09ae1e0010e22ea72e3eea8dd4cd8",
+      "candidate.sha": "f7105ce1aa30974c5f8311c0323e2606008f04701a28d0f54cce458a0c00786c"
+    },
+    "candidate": "Published 4d46facb. R26 plus R27 exact three-step history, fresh detached longpaths and 32/32 inputs equal. One launch after GO.",
+    "command": "cargo +1.97.1 test --locked -j 1 --no-run --features app-runtime,surreal-test-support,test-utils --lib --message-format=json-render-diagnostics --test model_lane_recovery_surreal_tests --test model_lane_diagnostics_surreal_tests --test model_lane_promotion_surreal_tests --test cloud_os_keychain_vault_tests --test cloud_model_lane_policy_surreal_tests --test user_manual_api_tests --test user_manual_content_tests --test operator_chat_surreal_tests --test surreal_storage_lifecycle_tests --test loom_daily_journal_tests --test loom_transclusion_tests --test loom_media_tiers_tests --test project_wiki_drift_tests --test user_manual_storage_tests --test user_manual_behavior_coverage_tests --test model_lane_context_bundle_surreal_tests --test mixed_model_lane_integration_surreal_tests --test model_lane_launch_surreal_tests",
+    "targets": [
+      "handshake_core",
+      "model_lane_recovery_surreal_tests",
+      "model_lane_diagnostics_surreal_tests",
+      "model_lane_promotion_surreal_tests",
+      "cloud_os_keychain_vault_tests",
+      "cloud_model_lane_policy_surreal_tests",
+      "user_manual_api_tests",
+      "user_manual_content_tests",
+      "operator_chat_surreal_tests",
+      "surreal_storage_lifecycle_tests",
+      "loom_daily_journal_tests",
+      "loom_transclusion_tests",
+      "loom_media_tiers_tests",
+      "project_wiki_drift_tests",
+      "user_manual_storage_tests",
+      "user_manual_behavior_coverage_tests",
+      "model_lane_context_bundle_surreal_tests",
+      "mixed_model_lane_integration_surreal_tests",
+      "model_lane_launch_surreal_tests"
+    ],
+    "reason": "One compatible build. MT172 affected pins, recovery, diagnostics, R27 ContextBundle, B14 launch and mt018, UserManual and post-fix checks. MT107 restored validation. MT153 six library and four integration targets. MT154 test-owned vault and GP131 prerequisite. No MT158 or dashboard. No current result for these exact inputs. No profile exception.",
+    "profile": "Team B warm R26, dev opt0, line-tables-only, incremental off. C dedicated target and TMP, D evidence. No live action in build.",
+    "allocation": {
+      "sha256": "a8cf220c267486bff6f57c2a4d11b2327676e0fcbf4aa711bb661678e1f781e5",
+      "before": 182512948112,
+      "growth": 31000000000,
+      "alert": 25500000000,
+      "free": 413429972992,
+      "limit": 220000000000,
+      "review": "No byte delta for any owner from R26. Retain R26 dependency cache, diagnostics, prior assets and other reuse. No new deletion. C one worker 50 GiB free floor."
+    },
+    "watcher": "3d673449525b083c5cabb472fa8e74147abb37b64c59454999fd9fe43c753f4e",
+    "holds": "No tests or retries by build release. Require actual exit, exact 19 binary identities, clearance and fresh inventory. GP131 for live use, <=79 at preflight to reserve 6 temporary vault slots within 85. Preserve red results, approval limits, profile holds and separate authority for each live case."
   }
 }
