@@ -1277,5 +1277,80 @@
     "proof": "Handshake_Artifacts/WP-KERNEL-012/MT-198/cv01/metadata-1797820699519461600/report.json",
     "sha256": "30a31c93c2ed3f503f09f6a9f94a50f71c85ecc2795e03486888334fec2b1e9e",
     "result": "Isolated offline metadata only. Candidate dependency selection and rollback resolved. Stock checker and runtime consumption still pending. No adoption."
+  },
+  "consumer_stock_20261221": {
+    "ref": "#/operator_portal_check_20261221",
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-198",
+    "sha256": {
+      "cv01/bind.json": "a3d3e8879a798a983636633be453916525b1bf9e0547b182c210e7309c4576b6",
+      "cv01/prepare-1797825489079810700/report.json": "fe5f55becfad8f14260722e2da9249128b5f89a4a09b475bd084eccae24d200b",
+      "cv01/warm-1797825451567833300/report.json": "918c5bab3ebfbc0e0c86efae39ae40432e21ae5ab102ff5e4042f6e092558067",
+      "st01/stock-watch.jsonl": "61ed004a708413dc1692f53f4d21278d6e944a39a026a76a35f26446b9c13f2c",
+      "st01/stock-response.json": "ed44e982be16b3f11d6441069143c52c8cd27f8d02abf896435435db1add9688",
+      "st01/stock-after.json": "4dc69cbd6b070f2654324e51052ccf90cff1535346a5ccdc07b8655e4168d99b"
+    },
+    "host": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "candidate": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+    "prior": "95daa7d352ec9ceebe31513f351bff0132712953",
+    "prebuild": {
+      "ports-candidate": 0,
+      "gate-candidate": 0,
+      "existing_ids": 0,
+      "kumihimo_display_list": 0,
+      "ports-rollback": 0,
+      "gate-rollback": 0
+    },
+    "stock": {
+      "action": "validate",
+      "actor": "Codex-e53972ba-7fc1-48ce-a0b7-9908fac1f203",
+      "actor_authority": "reported",
+      "at": "2026-12-21T04:04:48.844996256+00:00",
+      "authority": "reported",
+      "commit": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+      "expected_impact": "b91d5a9a9129f902c309d290afca98a7f319ab550314de22a2dec3c9bee92554",
+      "generation": 12,
+      "head_revision": 3,
+      "impact": "b91d5a9a9129f902c309d290afca98a7f319ab550314de22a2dec3c9bee92554",
+      "intent_id": "bd47fab1-1b87-4ca8-abdd-b5d339dff66e",
+      "pin_generation": 0,
+      "project_id": "cc71916e-9605-509d-8c45-cf5fa4604d09",
+      "request": "20bb3765-8413-5746-b996-b0aee1fa9bf2",
+      "result": "unavailable",
+      "stale": false,
+      "tests": "Host execution unavailable. Check local configuration and runner."
+    },
+    "disposition": {
+      "unchanged": true,
+      "no_remaining_temporary_check": true,
+      "no_remaining_git": true,
+      "no_remaining_alias": true
+    },
+    "observed": "One approved bind_checks consumed. Portal generation 12 CHECKS_REQUIRED, no adapter report or observed temporary ref names. No proof of whether temporary branches were created. Stock command exit zero is not consumer proof. No GPU runtime, review ticket, publication, adoption, or retry."
+  },
+  "consumer_diagnosis_20261221": {
+    "ref": "#/consumer_stock_20261221",
+    "reason": "No adapter report or sampled temporary HEAD. library_contribution.py:266-274 and 371-377 fetch the entire asset before the host, suppress Git diagnostics and classify PageError as unavailable. Test only whether the local file transport from the exact session checkout succeeds within that alias and environment.",
+    "scope": "Publisher surfaces, one new bare object store under MT-198/cv01/t, stock Git environment via verified temporary alias, local fetch only same 69c7c605 from session, no named ref, checkout, worktree or remote changes. Capture sanitized reason/exit and compare inventories. Preserve separate evidence, remove alias in finally. No bind or validate retry."
+  },
+  "consumer_diagnosis_result_20261221": {
+    "ref": "#/consumer_diagnosis_20261221",
+    "evidence": "MT-198/st01/stock-fetch-diagnosis.json",
+    "sha256": "b91ba00eb5e80172339f8f52697ee9dbfb460655eed08f5e7fc8f04b83bce40b",
+    "tree": "2e41e3cc0806da529a397b59324ec2340603a043",
+    "fetch": {
+      "t": 1797826104.4757233,
+      "phase": "fetch",
+      "rc": 0,
+      "duration": 2.06,
+      "stderr": "",
+      "stdout_bytes": 0
+    },
+    "disposition": {
+      "t": 1797826105.1708515,
+      "phase": "alias removed",
+      "drive": "X:",
+      "inventory_match": true
+    },
+    "status": "Local bare fetch passed. Exact stock exception unverified. No new Portal invocation. No named refs or FETCH_HEAD. No active alias. Original blocked result retained."
   }
 }

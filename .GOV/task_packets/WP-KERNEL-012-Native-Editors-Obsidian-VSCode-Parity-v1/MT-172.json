@@ -33966,5 +33966,163 @@
       "src/storage/surreal/model_lane_schema.surql"
     ],
     "decision": "Only original authenticated Workspace fs.write Create for this producer, never a diagnostics grant. Require exact current five-field scope, authenticated original grant, predecessor with same lane/run, stable identity under validate_lane_restart, unchanged model and anchor, legitimate terminal transition or checked generation+1 restart after Failed/Cancelled only. Require exact permitted field delta, same transactional CAS, original version+1 and exact receipt/event/payload linkage, original lifecycle and fences. Preserve initial-create restrictions, cloud restrictions, denials, immutable evidence and stale/replay rejection. No generic lane update, user-chosen new authority or privilege fallback. Keep historical schema proofs and negative controls. Report exact additional surfaces before changes."
+  },
+  "host_lead_20261221_diagnostics_restart_receipt": {
+    "ref": "#/host_lead_20261221_diagnostics_restart",
+    "owner": "Team C, separate private restart patch over frozen r10 consumer and reviewed SQL, retain original patch",
+    "path": "src/backend/handshake_core/src/storage/surreal/schema.surql",
+    "sha256": "139cea9ac071cd84469e83c8f93d3adefd56eacc64b2816e3f7e1b897a2129a1",
+    "reason": "Verified team-c schema.surql:10508,10732-38 fn::wp012_model_lane_receipt rejects replacement and requires stream v1. Existing schema_revision171.rs inverse covers that whole declaration.",
+    "limits": "Only exact linked predecessor and checked lane replacement receipts under the same authenticated original operation and strict CAS limits. Keep normal initial rules unchanged, no broader history access or diagnostics writes. No change to inverse or declaration counts. Preserve reviewed source and refresh affected proof before any verdict."
+  },
+  "host_lead_20261221_r09_measurement_result": {
+    "ref": "#/host_lead_20261221_r09_measurement",
+    "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r09/val/report.json",
+    "sha256": "07553ae913a7573ddb4d2050b5ab6823710384c4b46aefe7b08070157f11dee1",
+    "head": "88e44e0b21d5d936eb983823acb94c1dd375d792",
+    "observations": [
+      {
+        "base_generated_sha256": "6fbe4ad6dbf499699f76324bd9886d7f11e8581fdfac3fb3097857dccf96638c",
+        "fields": 4013,
+        "indexes": 860,
+        "info_sha256": "3c33db286bc3fb2d1147bfc98e805108af9a7216cbda2723b261ef828725777b",
+        "production_catalog_sha256": "9ce1c9c0f3d3fcbe15c2d0f6a8a3c9fab6c09d27d91326437eb598e4d43216a5",
+        "production_source_sha256": "e00a37d0d0ace19150e5137264dd3dd8c500c09d2f715c5c1e318625fe8cce99",
+        "qualification": "unqualified_engine_observation",
+        "schema": "handshake.schema_info_measurement@1",
+        "schema_revision": 172,
+        "schema_version": "wp-kernel-012-surreal-v1",
+        "stage": "BASE",
+        "tables": 313
+      },
+      {
+        "base_generated_sha256": "6fbe4ad6dbf499699f76324bd9886d7f11e8581fdfac3fb3097857dccf96638c",
+        "fields": 4596,
+        "indexes": 937,
+        "info_sha256": "e177d60d210130bb3c044d4bed572e0ca6835b18a860af4fcb3229a65cacef19",
+        "production_catalog_sha256": "9ce1c9c0f3d3fcbe15c2d0f6a8a3c9fab6c09d27d91326437eb598e4d43216a5",
+        "production_source_sha256": "e00a37d0d0ace19150e5137264dd3dd8c500c09d2f715c5c1e318625fe8cce99",
+        "qualification": "unqualified_engine_observation",
+        "schema": "handshake.schema_info_measurement@1",
+        "schema_revision": 172,
+        "schema_version": "wp-kernel-012-surreal-v1",
+        "stage": "FINAL",
+        "tables": 341
+      }
+    ],
+    "verdict": "NOT_QUALIFIED. Independent pre-pin compile exit 0. Exact measurement exit 101 on old BASE at schema.rs:12841 after both observations. Host matched all 17 report hashes and both raw observations. No post-pin or historical verdict.",
+    "ssd": "Team-b growth 2054559710 bytes. Total 146161986619, free 405724782592. No discarded warm targets or proof.",
+    "lease": "Team C in MT-172/r09/h after completing and preserving independent r10 scratch patches. Replace only the BASE/FINAL successor constants in src/backend/handshake_core/src/storage/surreal/schema.rs with reviewed measurements. Existing generated hash and Atelier retained. Apply exact approved AC9 probe only. No schema body change, no proof substitution. Separate independent qualification on stable compiled pushed candidate. Never apply r09 values to changed r10 schemas. No build or test without subsequent slot."
+  },
+  "host_lead_20261221_specrouter_stage": {
+    "ref": "#/operator_specrouter_20261221",
+    "authority": "WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003 and explicit one instrumented run",
+    "owner": "Team C SpecRouter specialist, isolated MT-172/r11/h",
+    "guards": {
+      "base": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+      "tests/micro_task_executor_tests.rs": "0da4dc49fde01cbe33983d2cde81362e8c2e56f5",
+      "src/workflows.rs": "786f7851927ac8961a1c5da7818b5f2632f291f2"
+    },
+    "path": "src/backend/handshake_core/src/workflows.rs",
+    "reason": "api/jobs.rs:552 flattens JobRouteError to text. workflows.rs:11270-80 wraps both job and finalization, duplicate propagated errors at 11350-81 and 21729-52 cannot be distinguished at test boundary.",
+    "limits": "Only test feature gated, opt-in static stage and failure category markers for child execution (6005-6044), finalization (11301-11381), publication and output (21729-52), six write_bytes_artifact calls (21950-22283). Never raw data. Preserve control flow, production errors and all original tests. No other edits to this path, no new selector or retry. Same earlier proof and approval limits apply."
+  },
+  "host_lead_20261221_combined_guards": {
+    "ref": "#/host_lead_20261221_diagnostics_upgrade",
+    "owner": "Team C private MT-172/r10/combined only",
+    "base": "334b4a5ef5c3aca091265a5e378a17b340670f85",
+    "account_and_test": "db55b47f503193844c916761f2f5e719e7a9a649",
+    "sha256": {
+      "r10/diagnostics-proof/report.json": "a6fba33ded49ea18fbe48cc488bc81491441384631523d9dc05feb8bb2e8a11c",
+      "r10/team-c/team-c.patch": "ced950456ab355fe9f68dc43b650b9e5f58ec6600126b801299424f7608dd015",
+      "r10/team-c/consumer.patch": "f25639946cc348c6353c94cc5f41046692add8bbfb41a151fd046f6e123d3a1f",
+      "r10/team-c/restart.patch": "c3d30d11aba109b34d928102da45cdfe753a5e4441d1c758702563de296f4202",
+      "r10/team-c/capture.patch": "375190c4cc028393bfde94aa114fa4636651dabe2773344d1ab5ad6fc7de657e",
+      "r10/combined/src/backend/handshake_core/src/storage/surreal/schema.rs": "a70222c0a2ddc26044f516fe60e3442e1198737614f673d9d527698acb49d6d4",
+      "r10/combined/src/backend/handshake_core/src/storage/surreal/schema.surql": "e752205f51bfa593d9c56b8814528160b38aeea1a43383c594dc53d812345e28",
+      "r10/combined/src/backend/handshake_core/src/storage/surreal/schema_revision171.rs": "69b490decd5109ebb4ddbb1c785154e0e30ea8ea75a6c016afd8f1e31ae9d4fb",
+      "r10/combined/src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql": "a5c84fcc8d3724c9e7bf7def21818de450921ba781e620fe1c76cb63a363fdfb"
+    },
+    "scope": "Retain four reviewed patches. schema.rs:8417-31 and 8689-8708 require exact names, counts, generated and catalog hashes. 57 new declarations (3 tables, 35 fields, 3 indexes, 16 functions), plus 4 shared overrides against 171. Additional generated first_owner_diagnostics.delegated_capabilities.* brings 61 to 62 with single original overlap. Exact literal 62, overlap equality preserved. No historical pin changes. Previous engine pins deliberately stale pending independent exact measurement.",
+    "proof": "No verdict. Retain independent source review, exact BASE/FINAL engine observations before pinning, historical replay and current proof. No Analyst writes authorized. No new runtime tests for unaffected green cases."
+  },
+  "host_lead_20261221_r10_pre_pin": {
+    "ref": "#/host_lead_20261221_combined_guards",
+    "candidate": "fb0ef0d3bc643bc03b3ccd62d39783d14c72d5e7",
+    "prior": "334b4a5ef5c3aca091265a5e378a17b340670f85",
+    "inspection": "16 path delta. All nine R10 imported Git blobs identical to db55b47f. Approved inverse exact 69b490de. git diff --check clean. rustfmt still flags touched lines on eight files. No product proof or promotion.",
+    "measurement": "pin as independent measurement owner. MT-172/r10/val, frozen r10/combined. Exclusive team-b warm transfer -j 2 and same R09 profile after resource preflight and independent source review. Exact selector only. Changed SQL and manifest require fresh engine observations. No extra production acceptance, no historical proof substitution.",
+    "selector": "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+    "ssd_before": {
+      "unique_bytes": 146217588667,
+      "free_bytes": 440464273408,
+      "preservation": "Team-b current warm target, R08 needed for linked tests, Team A bound Portal binaries, Team N pending B1, older RED and proof owners retained. Fresh preflight required."
+    },
+    "specrouter_private": {
+      "evidence": "MT-172/r11/report.json",
+      "sha256": "287a9ce5daf15234ded36cd6b23735bd51db8f1901709440feccbfe9f170a828",
+      "head": "2c748cd0519319721db74a0618ec5fff52a6a5ea",
+      "base": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+      "probe": {
+        "selector": "micro_task_executor_spec_router_creates_locus_work_packet_when_routing_metadata_present",
+        "feature": "test-utils",
+        "env": {
+          "HANDSHAKE_SPEC_ROUTER_PROBE": "1"
+        },
+        "output": "capture stderr and stdout --nocapture, --exact --test-threads=1",
+        "markers": 18,
+        "stage_semantics": "Most recent entered call. Publication worker emits open/execute/settle transitions across transaction boundary. Child invokes finalization before child.read. Parent finalization follows output. Static reason, table, field allowlist only. Unknown reason remains redacted."
+      },
+      "verdict": "Private instrumentation only. Nine report logs matched. No compile, push, probe or confirmation."
+    }
+  },
+  "host_lead_20261221_diagnostics_rotation": {
+    "ref": "#/implementation_record/diagnostics_persisted_admission_reconciliation",
+    "base": "fb0ef0d3bc643bc03b3ccd62d39783d14c72d5e7",
+    "file": "src/backend/handshake_core/tests/model_lane_diagnostics_surreal_tests.rs",
+    "blob": "8b4d4312f27173b683e2ab4e441efaef88c4f2e2",
+    "owner": "diagnostics_proof private test patch only, r10/rotation. No changes to frozen combined, roles, authorities or other files.",
+    "selector": "diagnostics_route_requires_persisted_session_capability_and_workspace_grant",
+    "finding": "Central Codecheck approved MT139 measurement only. Mounted fixture :1293-1329 registers an already-owned workspace under another account despite unique resource. :1562-84/1733-55 attempts unbound writes as Analyst without fs.write. Real Operator opt-in binds approval to original session under fn::mt172_diagnostics_actor. Do not feed stale fixture into next validation.",
+    "repair": "Preserve real Analyst grant and exact read admission (empty and foreign absent 404, also independent rotated session), no populated Analyst projection claim. Distinct resource. Preserve all absent/invalid/mismatched/profile/grant/host identity assertions, legacy deny and revocation. Test the populated pair, fingerprints, redaction, mounted catalog with registered stable model, actual rotation, post-broker outage 503 through genuine explicitly opted-in new first owner only. Rotated owner denied on prior workspace, require real second login with own opt-in on a fresh workspace for success, old projection absent. Keep exact session-only scope negative and correct isolated cleanup of both. No auth relaxation, direct record injection, minted content or removal of obligations. Preserve existing receipts, outage timing and prior checks. Review before integration. No build or test by author."
+  },
+  "host_lead_20261221_r10_source_correction": {
+    "ref": "#/host_lead_20261221_r10_pre_pin",
+    "owner": "Team C, after R10 build fully exited. Exclusive successor in private r10/combined only, baseline fb0ef0d3bc643bc03b3ccd62d39783d14c72d5e7.",
+    "failure": "r10/val/logs/build.log build.rs:189 Git hash-object filename too long on MT013 closure, before engine selection. r09/h has local core.longpaths true, combined lacks it. No observations. Preserve evidence and check local setting and actual named file before retry.",
+    "root": "src/backend/handshake_core/src/",
+    "findings": [
+      "model_lane_schema.surql:183,640-650,2220-2235,2654 accepts generic source_read or consume under a diagnostics grant. swarm_orchestration/model_lane.rs:7048-55 selects SourceRead on any Read. Restrict only the new Operator diagnostics.read to routing_diagnostics_read. Entire declaration already restored by schema_revision171.rs:1888.",
+      "storage/surreal/resource_authority.rs:1768-69 collapses storage revalidation error at 1978/2123 into scope absence. storage/surreal/model_lane.rs:8694 maps all broker errors to storage, including denial. Keep exact mismatch absent, denial denied, genuine outage unavailable, no broad From edits or client data."
+    ],
+    "limits": "Only storage/surreal/model_lane_schema.surql on original_operation, storage/surreal/resource_authority.rs routing diagnostics grant revalidation only, storage/surreal/model_lane.rs latest grant verification and swarm_orchestration/model_lane.rs diagnostics mapping only. No expansion of profiles, actions, document access, public text, historical or current proof claims. Preserve controls, get direct review. No Cargo until release.",
+    "treatment": "One targeted negative under the existing opted-in HBR diagnostics test for generic replay denial using this same grant. Preserve positive fs.read and proper projection. Separate test author. Rebind successor engine fingerprints only to reviewed SQL."
+  },
+  "host_lead_20261221_r10_build_result": {
+    "ref": "#/host_lead_20261221_r10_source_correction",
+    "evidence": "MT-172/r10/val/report.json",
+    "sha256": "d9a3dc048f942a3eead8ce20a3f43d5d170877b5dbbca45d886c17e776dd9935",
+    "head": "fb0ef0d3bc643bc03b3ccd62d39783d14c72d5e7",
+    "build_exit": 101,
+    "engine_exit": null,
+    "outcome": "BUILD_BLOCKED MT-013 build.rs:189 Git filename too long on 272-character closure member, pipe 109 secondary. No Mem observations or qualification.",
+    "prep": "GP-005 must be evaluated on the actual clone. A prior confirmation referred to r08, not combined. Verified private local core.longpaths=true with actual 272-character member: git hash-object --no-filters --stdin-paths a8ae0595cd5c93e7e339811011ceadde56d6d411, filtered 097d3443b4a0323003f95faf6ff9b086116274c2 equals index. No system or global change. Required for successor preflight.",
+    "ssd": "C lease released 05:12:31 +01. Team-b +15297185 bytes. Unique 146232885852. No selected tests ran."
+  },
+  "host_lead_20261221_r10_retry": {
+    "ref": "#/host_lead_20261221_r10_source_correction",
+    "head": "8c1f066eee4d6422e7ce2661daa41370d7bf857b",
+    "parent": "a3d3dad125d59fe78ab5d12eaf30a147dfc933e6",
+    "sha256": {
+      "rotation/.git/diagnostics-proof/report.json": "65316ad4ca5728b0ad6c2415f2a704091621e0580685326f330bbf60db7e48fe",
+      "combined/src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql": "7e90e81824ffefbd31197a9e51dc9b836a89c6f8cda810c491ba9f4516c167d9",
+      "combined/src/backend/handshake_core/src/storage/surreal/model_lane.rs": "1e50667c632d50386c83516d3090ea54ec9393588d9866eab6fb44063e8e2bdd",
+      "combined/src/backend/handshake_core/src/storage/surreal/resource_authority.rs": "e2134e9d8921e7e413cba180f387d3e9da09700f20eb64b6de5d5cc8710f1972",
+      "combined/src/backend/handshake_core/src/swarm_orchestration/model_lane.rs": "c32c093dd348ed3e7d378369a11c4e595618d8dfdaba5fc8745d7c3c44e12a24",
+      "combined/src/backend/handshake_core/tests/model_lane_diagnostics_surreal_tests.rs": "34eadbc40fe66ba1f9e4aa211ee585ce8ebcb2e307d87006842147a465f1f46a"
+    },
+    "root": "MT-172/r10",
+    "cause": "Prior build failure only, no engine attempt. Direct 272-character hash-object now matches after clone-local setting. Guard retained for actual checkout. Operator diagnostics.read now restricted to routing_diagnostics_read. Account_check approved exact SQL measurement. Test blob b585c4ab8df40c0664fc033e1b3d6c879261bcd1 equals detached b001fcbc. No runtime verdict.",
+    "lease": "pin, after native release. Same isolated MT139 measurement only, MT-172/r10/val2, team-b exclusive, guard local Git support and changed SQL, retain original failure. Renew inventory, slot and monitor, -j 2 approved. No other target or rerun."
   }
 }

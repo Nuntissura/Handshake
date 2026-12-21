@@ -5149,5 +5149,32 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "host_lead_20261221_recovery": {
+    "ref": "#/host_lead_decision_20261217_kernel_route_authentication",
+    "authority": "WP012-OPERATOR-DEFAULT-SCOPE-AND-SUPERVISED-TEAMS-20261009 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003",
+    "owner": "Team D, isolated MT-154/r06/h only",
+    "base": "4de93e520b3b6bd8e6e87d6e57a80db9421c7ee0",
+    "predecessor": "32050bd5eeb548cb20f7221985268012c696162c",
+    "origin": "MT-155/r07/h read only. Preserve staged and unstaged bytes and entire Git metadata there.",
+    "report": "MT-154/r05/report.json",
+    "report_sha256": "d85c529c31928f32c16cfb19233718a5f12ea360153079eb5e10b21962ecb260",
+    "vault_commit": "b44ecd349f35204b885d1818a8043c76d2d2f774",
+    "vault_working_files": {
+      "src/backend/handshake_core/src/storage/owned_vault_test_support.rs": "6ecaa92940781308666adebf1134b42f52cdaddbb0744b1ce3c2ff2d8aebf631",
+      "src/backend/handshake_core/src/storage/tests.rs": "191cd05bda260c48587eef86c42f612b078787e1d3d90f0999049358a8a870d7",
+      "src/backend/handshake_core/src/test_harness/surreal_test_store_support.rs": "deb2e733c4992dc9b27f7759f2a7fc356b4b7bcaf5b02d5556011e1d947d7175",
+      "src/frontend/handshake_native/tests/backend_proof_support/mod.rs": "f91ea6fad0ef8f89d62e7e5e56ff78f304d916940c28ca126ce9573e996f111e",
+      "src/frontend/handshake_native/tests/test_owned_backend_vault_cleanup.rs": "0db5256d69e33f8c61e51f1bb4deebed5ff8862cdb87c1fac12c6080e5c94914"
+    },
+    "vault_reason": "Test-owned Windows vault entries exhausted provisioning. Preserve prior required scope extension and all guarded postimages of five test paths as separate checkpoint. No credential operations or actual deletion. Prior dirty green core 5 and native 1 supporting only. Independent review before use.",
+    "route_commit": "dfa40fab51b1130fafd5cd3f554440badcb157a0",
+    "routes": [
+      "src/backend/handshake_core/src/api/kernel.rs",
+      "src/backend/handshake_core/src/user_manual/seed.rs",
+      "src/backend/handshake_core/tests/kernel_end_to_end_tests.rs",
+      "src/backend/handshake_core/tests/mt154_non_loom_route_authority_tests.rs"
+    ],
+    "route_reason": "Preserve authenticated four-handler checkpoint with tests (including caller kernel_end_to_end_tests.rs) and page_permissions_and_safety. Preserve R08 seed receipt changes. No other edits. No privileged dashboard read or relaxed assertions. Unresolved owner provenance and receipt visibility per host_lead_decision_20261217_swarm_dashboard_read. No schema, proof, runtime or integration authorization."
   }
 }

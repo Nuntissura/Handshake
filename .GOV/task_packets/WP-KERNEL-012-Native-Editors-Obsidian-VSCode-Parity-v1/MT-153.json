@@ -9274,5 +9274,26 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "host_lead_20261221_view_actor": {
+    "ref": "#/finding_20261217_view_event_without_actor",
+    "owner": "Team C Loom specialist only in MT-153/r01/h",
+    "base": "4de93e520b3b6bd8e6e87d6e57a80db9421c7ee0",
+    "path": "src/backend/handshake_core/src/api/loom.rs",
+    "blob": "27b26211015d465d8bc5b5c318dd924b93dbb390",
+    "case": "test_block_collection_view::block_collection_views_live_surrealdb_self_seed_full_round_trip",
+    "reason": "Confirmed create at 736-761 omits actor_id and hardcodes Human, unlike block_view_flight_actor for updated at 3101-16. Existing test :3312-3352 requires authenticated principal, never actor header. Evidence hash e78d6534b12a34e33dd7bda99920cc9761e38881d21a069363a734f1b63cef4e. Verify actual view_def producer and any outbox path before edit.",
+    "limits": "Repair only authenticated view create event attribution through existing trusted record-user authority. No extra payload properties, client identity, duplicate publication or changes to unrelated events. Stop and report if this exact path cannot correct the asserted behavior. No tests or compile by author. Preserve original assertion and all other proof."
+  },
+  "operator_decision_request_20261221_view_event_scope": {
+    "ref": "#/finding_20261217_view_event_without_actor",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-153/r01/report.json",
+    "sha256": "59b31bbb3f5dd9b22364e3d75951c5c7e7a9f87fe6c9ccf10548274682ffd5b1",
+    "head": "4de93e520b3b6bd8e6e87d6e57a80db9421c7ee0",
+    "scratch_for_operator_deletion": [],
+    "path": "src/backend/handshake_core/src/flight_recorder/mod.rs",
+    "why": "Saved view POST uses block_view_outbox.rs:62-101 which already sets actor_id. DuckDB:933-944 rejects missing exact resource scope and the payload validators at flight_recorder/mod.rs:2798-2843 forbid its keys. Same absence on definition update and card move, test_block_collection_view.rs:3352-3374. Supersedes finalize_loom_block_create hypothesis. No additional failed test claimed.",
+    "limits": "Only permit complete validated trusted scope as an alternative to legacy unscoped payloads for Loom create/update. No read, access, replay, ledger or assertion relaxation. Existing in-scope block_view_store.rs, block_view_outbox.rs and api/loom.rs producers to stamp server-derived attribution before event hashing and card move emission. Preserve idempotency. No new test attempts authorized.",
+    "status": "Pending scope waiver per execution.stop_conditions and GLOBAL-SCOPE-005"
   }
 }

@@ -32,11 +32,11 @@
     "pin_policy": "Original in-flight WP012896f4e15/v02.206 and all adopted amendments/source-WP pins/acceptance/history remain. New source/adoption work follows explicitly adopted current module lifecycle; no old verdict rewritten."
   },
   "lifecycle": {
-    "status": "FAIL_V1",
-    "blocked_on": null,
+    "status": "BLOCKED",
+    "blocked_on": "MT-199 Vulkan host and mounted Argus proof, including MT-202 survival and shutdown evidence. Protected persistence and same-change UserManual acceptance remain unclosed here. MT-020/035 real authenticated and restart cases held in V1 remain unproved in this host round. K1 inline insert, Enter, undo twice remains unrun.",
     "claimed_by": null,
     "completed_by": null,
-    "validator_verdict": "FAIL_V1"
+    "validator_verdict": "BLOCKED"
   },
   "preservation": "All original WP012/CKC/WP1 obligations, native/manual/Argus/privacy/FlightRecorder/diagnostics, source pins, historical failures/spent budgets and independent acceptance remain. No new branch/worktree/backup, foreign process disruption or actual denied-action bypass.",
   "mt_id": "MT-192",
@@ -318,5 +318,66 @@
       "report-b1.json": "98fd9232314f7e38d1eb911a477c2b356bca746e5d68afec5e20911b5d2b8b94"
     },
     "readback": "Both report hashes and 23 cited file hashes verified. Two gate changes and one shared resolver inspected. The 59 deletions match the approved ten directory trees at 32050bd5 exactly. Detached clone clean. No tracked product branch change, Cargo, runtime verdict or change to other blockers."
+  },
+  "team_n_20261221_recheck": {
+    "ref": "#/team_n_20261221_b1_private",
+    "owner": "MT-190",
+    "covered": [
+      "MT-190",
+      "MT-192",
+      "MT-194"
+    ],
+    "candidate": "4de93e520b3b6bd8e6e87d6e57a80db9421c7ee0",
+    "review": "notes_review independent Central Codecheck APPROVE for compilation only. Verified 59 deletion blob identities, gates, helper and cargo source at cd2acf84. No product PASS.",
+    "selector": [
+      "no_unimplemented_markers_on_handler_paths",
+      "no_buffer_mutation_in_decoration_source",
+      "rich_editor::renderer::rich_editor_widget::hs_embed_actions::tests::readonly_ime_stale_owner_revoked_account_and_changed_occurrence_do_not_remove_or_navigate",
+      "rich_editor::renderer::rich_editor_widget::paragraph_layout::tests::layout_changes_keep_cached_and_full_document_geometry_aligned",
+      "rich_editor::renderer::rich_editor_widget::reference_scroll::tests::stale_owner_ime_or_revocation_cancels_queued_reference_scroll"
+    ],
+    "evidence_sha256": {
+      "val/native-r20261217/logs/21-nextest-nonlive.log": "383ae86f56731c9281561b3b8e08c1b5e29314a116191bc2fee0372cad490568",
+      "val/native-r20261217/logs/22-rerun-lib13.log": "c273fe7ef6764605de325f69540ee3bfdbc998a2d00b4f41510e8a31be81ceb9",
+      "MT-213/r02/logs/r-final-lib.log": "6abf57809dba4c51f78ecf16992a98103c11334b710ed4de6727763d25565aff"
+    },
+    "cause": "B1 two existing scans previously green against obsolete copy. B2 lib tests failed in 21 and 22 at 3087825a: anchor with empty composition treated as inactive, different DPI and effective wrapping widths compared. Changed inputs ime_handler.rs anchor.is_some() and paragraph_layout/tests.rs native DPI separated from normalized zoom at 52cc81b9. MT-213 dirty passes supporting only. One focused confirmation on pushed clean candidate under CX-EXEC-003A.",
+    "lease": "Team N sole delegated native compile-only custodian of 4de93e52 MT-190/r01/h. No source/manifest changes. Warm C team-n exclusive lease after inspection. Locked +1.97.1 test --no-run --features integration,integration_tests,wgpu_screenshots --lib --test test_line_ops --test test_bracket_match. Host alone integrates after compile. Transfer for independent WPV nextest on pushed exact commit same profile and only five named selectors. No unrelated proof or broader selection."
+  },
+  "team_n_20261221_pushed": {
+    "ref": "#/team_n_20261221_recheck",
+    "head": "4de93e520b3b6bd8e6e87d6e57a80db9421c7ee0",
+    "tree": "8ad8977334c950402a8aa9bfc62678c55088cc8c",
+    "previous": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "source": "MT-190/r01/report-compile.json",
+    "sha256": "064fb2503f6215b4a7176b58295b14acbcf9d2e52831b118608c4488514a60ab",
+    "readback": "Host verified all log and executable hashes, compile exit 0. GP-505, GP-506 passed. Feature branch fast-forward and GitHub refs/heads/feat/WP-KERNEL-012 matched 4de93e52, clean. No runtime verdict. Independent five-case union assigned native_wpv.",
+    "cargo_reused": 433,
+    "cargo_rebuilt": 35,
+    "slot": "mt190-n-r01 release helper returned 1 after Cargo exit 0. No slot-disk-c directory and no Cargo, rustc or link observed at 05:19:50 +01:00 and slot absent again on recheck. Original three PIDs absent 05:20:18. No retry.",
+    "ssd_growth": 1446531031
+  },
+  "validation_v2_20261221": {
+    "accepted": {
+      "idempotency_key": "eebc9fb6ff4a866c14bd90bb946c18a30e8425cf10cc21522dbb2abc82132027",
+      "verdict": "BLOCKED",
+      "validated_by": "/root/native_wpv",
+      "validated_at_utc": "2026-12-21T04:32:17.610874+00:00",
+      "blocked_on": "MT-199 Vulkan host and mounted Argus proof, including MT-202 survival and shutdown evidence. Protected persistence and same-change UserManual acceptance remain unclosed here. MT-020/035 real authenticated and restart cases held in V1 remain unproved in this host round. K1 inline insert, Enter, undo twice remains unrun.",
+      "closed_findings": [
+        "MT192-V1-B1",
+        "MT192-V1-B2"
+      ],
+      "open_product_findings": [],
+      "new_product_failures": [],
+      "scratch_for_operator_deletion": [],
+      "head": "4de93e520b3b6bd8e6e87d6e57a80db9421c7ee0",
+      "report": "Handshake_Artifacts/WP-KERNEL-012/MT-190/r01/val/verdict-MT-192.json",
+      "sha256": "eebc9fb6ff4a866c14bd90bb946c18a30e8425cf10cc21522dbb2abc82132027"
+    },
+    "completed": {
+      "idempotency_key": "eebc9fb6ff4a866c14bd90bb946c18a30e8425cf10cc21522dbb2abc82132027",
+      "state": "BLOCKED"
+    }
   }
 }
