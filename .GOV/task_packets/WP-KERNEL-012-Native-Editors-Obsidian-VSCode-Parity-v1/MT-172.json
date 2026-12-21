@@ -37157,5 +37157,15 @@
       "exact_complement": true,
       "decision": "One authorized test recipient only. No store removal. Preserve NO_RESULT and original VAULT-STOP. Require fresh GP131 on unchanged proof input before separate follow-on cases."
     }
+  },
+  "host_lead_20261221_r40_confirm": {
+    "actor": "binding",
+    "path": "MT-172/r40/val/logs/gp131.json",
+    "sha256": "4769c1d4eef1e7451a2f51a3f60d5544530f9294faccabe23ad2934f238af1ac",
+    "log_sha256": "12610998774e62e80c921a74e7fc5a7b69fe10115363307f4a063083493e8a0e",
+    "head": "184e41cf8763808b3c532a5374f15720140b8ab3",
+    "published": "5f1fb4fb830780e764efccf3dc96b62af6a44ac8",
+    "status": "PASS on unchanged GP131 inputs, exact protected set of 50 unchanged and outer and child exit 0. No result transferred to promotion. Original store retained.",
+    "decision": "Allow separately gated exact successor checks using unchanged R37 inputs on the prior pushed head. No automatic retries. Preserve R37 original VAULT-STOP, NO_RESULT and restoration evidence."
   }
 }
