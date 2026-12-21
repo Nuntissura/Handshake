@@ -78,10 +78,13 @@ pub const SCHEMA_REVISION: i64 = 172;
 // MT-172.json#host_lead_decision_20261216_recovery_event_ledger_branch; previous BASE
 // 6d1a79227a941f2934ecd441bf37ffc2516f62529cecdca531aab14391c7f71f, previous FINAL
 // e44177590110e2dfa996f3d11e93530cf6fe4c2abb5b750abd0be6049f783626; production Atelier catalog unchanged).
-const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> =
-    Some(("e177d60d210130bb3c044d4bed572e0ca6835b18a860af4fcb3229a65cacef19", 4596, 937));
+const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
+    "6b03f4cb8ed4adadadd5349b9b30c997ee91a78bf9b7c28946af5af730ee8291",
+    4632,
+    940,
+));
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("3c33db286bc3fb2d1147bfc98e805108af9a7216cbda2723b261ef828725777b");
+    Some("30d16d80b6571e7fbf178ecb0c75dcde5bd9b720185568afe7ada9c5f5394999");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
@@ -5148,9 +5151,9 @@ pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "6f3dfff2786829ca4c54d54680b763289
 // The complete production schema overrides the shared kernel_event_ledger payload
 // permissions. MT139 measures this projection after all production modules have loaded.
 const PRODUCTION_ATELIER_CATALOG_SHA256: &str =
-    "35ee235319444e75212c4284f56a671053e6264c89d3f068d4f534789ff6dd98";
+    "197962ca93c6b6753c79cc1315d6745a537862f29bb4607048a87033a28b2362";
 const EXPECTED_ATELIER_CATALOG_SHA256: &str =
-    "ffe1a5e6542e2b30b9f8568443b5c3e64401129a4a4827821452f3094ee59317";
+    "027a8180ebfbde8c2d299b6229d737b78099c9fd41cddb6963cb2193425bff89";
 const PENDING_SCHEMA_INFO_SHA256: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
 /// Second allowlisted lineage (MT-142): every store bootstrapped at schema revision 157 before
@@ -6054,7 +6057,7 @@ pub async fn bootstrap_loom_receipt_test_schema(
     // MT-168 PIN-MEASURE PENDING (also the test literal in
     // mt109_loom_catalog_dependencies_are_complete_and_deterministic): e012e80d value; re-measure.
     const EXPECTED_CATALOG_SHA256: &str =
-        "1cb097999983c18661eeef206ee0ae14254f26e4a9fdfffe023a1e4fc6742a0b";
+        "577d8f8a79039a05afa73aa10c8d79b81c6736db0781b58a84d40ab971d5794d";
     let ddl = loom_receipt_test_schema_ddl();
     let expected_tables = loom_receipt_test_tables()
         .iter()
@@ -7810,6 +7813,63 @@ const REVISION_172_SHARED_CATALOG_ADDITIONS: &[&str] = &[
     "function:fn::wp012_resource_grant_holder_read",
     // MT-172 batch-06: DX-172-CRDT-OWN-LEDGER-READ-01.
     "function:fn::wp012_model_lane_crdt_own_ledger_read",
+    "field:first_owner_diagnostics:account",
+    "field:first_owner_diagnostics:channel_hash",
+    "field:first_owner_diagnostics:created_at",
+    "field:first_owner_diagnostics:delegated_capabilities",
+    "field:first_owner_diagnostics:operator_principal",
+    "field:first_owner_diagnostics:policy_version",
+    "field:first_owner_diagnostics:request_id",
+    "field:first_owner_diagnostics:setup_operation_id",
+    "field:first_owner_diagnostics:setup_receipt",
+    "field:first_owner_diagnostics:space",
+    "field:workspace_diagnostics_approvals:decision",
+    "field:workspace_diagnostics_approvals:grant",
+    "field:workspace_diagnostics_approvals:request",
+    "field:workspace_diagnostics_approvals:workspace_created_at",
+    "field:workspace_diagnostics_approvals:workspace_updated_at",
+    "field:workspace_diagnostics_requests:account",
+    "field:workspace_diagnostics_requests:account_epoch",
+    "field:workspace_diagnostics_requests:account_session",
+    "field:workspace_diagnostics_requests:channel_hash",
+    "field:workspace_diagnostics_requests:created_at",
+    "field:workspace_diagnostics_requests:decision",
+    "field:workspace_diagnostics_requests:expires_at",
+    "field:workspace_diagnostics_requests:grant",
+    "field:workspace_diagnostics_requests:name",
+    "field:workspace_diagnostics_requests:operation_id",
+    "field:workspace_diagnostics_requests:payload_hash",
+    "field:workspace_diagnostics_requests:policy_version",
+    "field:workspace_diagnostics_requests:principal",
+    "field:workspace_diagnostics_requests:principal_epoch",
+    "field:workspace_diagnostics_requests:request_id",
+    "field:workspace_diagnostics_requests:resource",
+    "field:workspace_diagnostics_requests:setup_operation_id",
+    "field:workspace_diagnostics_requests:space",
+    "field:workspace_diagnostics_requests:space_epoch",
+    "field:workspace_diagnostics_requests:workspace",
+    "function:fn::mt172_diagnostics_access",
+    "function:fn::mt172_diagnostics_actor",
+    "function:fn::mt172_diagnostics_approve",
+    "function:fn::mt172_diagnostics_approved",
+    "function:fn::mt172_diagnostics_bound",
+    "function:fn::mt172_diagnostics_current",
+    "function:fn::mt172_diagnostics_decision",
+    "function:fn::mt172_diagnostics_evidence",
+    "function:fn::mt172_diagnostics_exact_grant",
+    "function:fn::mt172_diagnostics_grant_create",
+    "function:fn::mt172_diagnostics_issue_event",
+    "function:fn::mt172_diagnostics_original",
+    "function:fn::mt172_diagnostics_receipt",
+    "function:fn::mt172_diagnostics_settled",
+    "function:fn::mt172_diagnostics_setup",
+    "function:fn::mt172_diagnostics_visible",
+    "index:workspace_diagnostics_approvals:mt172_diagnostics_approval_grant",
+    "index:workspace_diagnostics_requests:mt172_diagnostics_request_grant",
+    "index:workspace_diagnostics_requests:mt172_diagnostics_request_workspace",
+    "table:first_owner_diagnostics",
+    "table:workspace_diagnostics_approvals",
+    "table:workspace_diagnostics_requests",
 ];
 
 const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
@@ -12648,7 +12708,7 @@ mod tests {
         // MT-172 batch-08 re-pin (previous d9c00115db7512d3af564b1c8ab95c8d0dc4f4d978dbfbdbf31dae30dc6bd9d3): reviewer branch reverted, role-create readback workspace binding; batch-08 f3.
         assert_eq!(
             fingerprints[0],
-            "4b68333fc354e3c7ec6377b2e51295b7ad8237e1b8797d157af74b11f7b2484e"
+            "577d8f8a79039a05afa73aa10c8d79b81c6736db0781b58a84d40ab971d5794d"
         );
     }
 
@@ -15364,7 +15424,7 @@ mod tests {
         // MT-172 batch-05: +2 functions in the revision-172 block (linked ledger read, grant-holder read).
         // MT-172 batch-06: +1 function in the revision-172 block (CRDT own-ledger read).
         // MT-172 batch-08: the batch-07 CRDT reviewer receipt read is reverted (host-lead batch-08 decision 1).
-        assert_eq!(marked.len(), 34);
+        assert_eq!(marked.len(), 91);
         for expected in marked {
             let mut definitions = emitted.iter().filter(|item| item.identity == expected.identity);
             assert_eq!(
