@@ -618,5 +618,21 @@
     "check": "cargo +1.97.1-x86_64-pc-windows-msvc check --locked --offline --manifest-path src/frontend/handshake_native/diag_ring/Cargo.toml -j 1 --tests",
     "verdict": "Compile exit 0 only. 28 Git inputs match after CRLF normalization. WTC differs only by CRLF in five working files including lock, toolchain, two configs and three_tier_evidence.rs. Origin feat/WP-KERNEL-012 and tracking verified.",
     "next": "DR223-R1, DR223-R2-DEFAULT, DR223-R2-NODEFAULT and DR223-ORIGIN including manual. No MT-215 adoption."
+  },
+  "host_lead_20261221_ring_results": {
+    "ref": "#/host_lead_20261221_submit",
+    "actor": "ring_validation",
+    "head": "5f1fb4fb830780e764efccf3dc96b62af6a44ac8",
+    "root": "MT-223/r02-wpv",
+    "checks": {
+      "capture/result.json": "1145df96bf896dded37fd2e5c4869ac62b2f7c0c20989f61b1c7dbe3af4083f6",
+      "logs/origin-metadata.json": "78902e14ba9dece870b67f77251c6faf62a8c4fa858f7c9155844479ffbcd908",
+      "capture/tree.log": "c032f1522de7811406973c04220bba17028c77eaa37341d849eca680a348b462",
+      "evidence": "f4e4dd1521f90c48939fcf8fe83b128d7b504b919219e4ff03d382aa2be0a3e9"
+    },
+    "observations": "Combined runner creation and detached start denied by automation. Direct Cargo initial R1 child exit 0 lacked count and remains NO_RESULT. Captured same binary on corrected run. Four tests each executed 1/1 including both configurations. No serde in no-default graph. No host adoption.",
+    "scope": "GP350 filter-platform x86_64-pc-windows-msvc only, six locked offline consumer graphs. Seven unconditional edges including both parent resolutions for the lockless internal manifest. No other platform claim.",
+    "ssd_after": 208637861873,
+    "pending": "DR223-ORIGIN applicable focused UserManual 2.0.42 proof and final independent verdict."
   }
 }

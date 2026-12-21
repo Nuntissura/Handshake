@@ -569,5 +569,9 @@
     "scope_review_sha256": "f5e90e7203f09c8a4df572c3de9afb06e556776318781b29e9ec0365d284cd99",
     "session_request": "7934c29b-b7df-409b-a656-2bc6a0be0d64",
     "conditions": "Only r2/g0 and the existing Handshake identity under host_lead_20261221_recovery.discovery, fresh nonoverlap. Rebind actual revised maintenance digest independently before technical handoff. MT211 held."
+  },
+  "host_lead_20261221_workspace": {
+    "authority": "515d1874",
+    "decision": "Amend draft no-branch clause only. Installed library_contribution.py:266-272,441-448 requires one generated local codex/asset-<32hex> in new private default Portal workspace for session 7934c29b-b7df-409b-a656-2bc6a0be0d64 on 69c7c6054fdb902b41c1815e6b74ab045856356a. Exempt only that generated local branch from advance name and push/merge requirements. No existing branch change or deletion. Reserve 1500000000 bytes under 220GB total for short C workspace after resource gate and explicit release. Evidence MT-210/st01. No source edit or publication."
   }
 }

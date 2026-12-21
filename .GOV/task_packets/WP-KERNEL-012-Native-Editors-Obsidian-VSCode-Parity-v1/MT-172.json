@@ -37167,5 +37167,34 @@
     "published": "5f1fb4fb830780e764efccf3dc96b62af6a44ac8",
     "status": "PASS on unchanged GP131 inputs, exact protected set of 50 unchanged and outer and child exit 0. No result transferred to promotion. Original store retained.",
     "decision": "Allow separately gated exact successor checks using unchanged R37 inputs on the prior pushed head. No automatic retries. Preserve R37 original VAULT-STOP, NO_RESULT and restoration evidence."
+  },
+  "host_lead_20261221_r41_pair": {
+    "actor": "/root/binding",
+    "base": "184e41cf8763808b3c532a5374f15720140b8ab3",
+    "path": "MT-172/r41/val/logs",
+    "results": {
+      "expiry": {
+        "selector": "recovery_lease_expiry_is_deterministic_and_does_not_widen_scope",
+        "duration_seconds": 162.46511550014839,
+        "log_sha256": "ec9ef69aea7b5b159d570aeb8d07ec490e05431b38d62d6048dacda41d4c865c",
+        "evidence_state": "PASS",
+        "receipt_sha256": "c26b9e0eb4f3240de8f5035d71809b87e0e5a70d754cde235db0bd46c8523258"
+      },
+      "producer": {
+        "selector": "checkpoint_producer_head_denies_read_foreign_stale_and_revoked_authority",
+        "duration_seconds": 263.79470470012166,
+        "log_sha256": "0d3cdf52f227e27dcf99ebf650bb53f73fc597c3b6edfba24ef4eb7a42d74425",
+        "evidence_state": "PASS",
+        "receipt_sha256": "5df43fd1dc4bf4434a19b7a5690677874c68b783035af7ecc04fb654cbc549d9"
+      }
+    },
+    "checks": "Original R37 binary, default synchronization, exact 50 restored both cases, outer and child exit zero. No race or sibling verdict implied.",
+    "r42": {
+      "commit": "2aaba81dc1b722886aba8aa1cac5c0e5943e254f",
+      "tree": "bcf3100e3b26439f67c0d62e4569b5ecd6e585b3",
+      "actor": "/root/account_check",
+      "file": "src/backend/handshake_core/tests/model_lane_promotion_surreal_tests.rs",
+      "decision": "Private diagnostic only on 61ebaecd. Static member issue and shutdown stage classes. No assertion, deadline, request or permission changes. Under 515d1874 allow a single instrumented row 3 case only after publication, clean prerequisites, fresh case-local roots and verified shutdown monitoring. No retries on uncertain settlement."
+    }
   }
 }
