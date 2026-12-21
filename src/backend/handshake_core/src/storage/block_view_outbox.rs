@@ -64,9 +64,10 @@ pub(crate) fn build_event(
     workspace_id: &str,
     block_id: &str,
     operation: BlockViewMutationOperation,
+    scope: Option<&crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution>,
 ) -> StorageResult<FlightRecorderEvent> {
     let (actor, actor_id) = actor(metadata);
-    let payload = match operation {
+    let mut payload = match operation {
         BlockViewMutationOperation::Create => json!({
             "type": "loom_block_created",
             "workspace_id": workspace_id,
@@ -82,6 +83,16 @@ pub(crate) fn build_event(
             "updated_by": "user",
         }),
     };
+    if let Some(scope) = scope {
+        if scope.workspace_id.as_str() != workspace_id
+            || scope.actor_principal_id.to_string() != actor_id
+        {
+            return Err(StorageError::Guard("HSK-403-PROTECTED-RESOURCE"));
+        }
+        scope
+            .stamp_json_object(&mut payload)
+            .map_err(|error| StorageError::Serialization(error.to_string()))?;
+    }
     let mut event = FlightRecorderEvent::new(
         operation.event_type(),
         actor,

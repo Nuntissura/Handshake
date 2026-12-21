@@ -23,6 +23,7 @@ use crate::storage::{
     LoomBlockDerived, MutationMetadata, PreviewStatus, StorageError, StorageResult, WriteActorKind,
     BLOCK_VIEW_UNTAGGED_LANE,
 };
+use crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution;
 
 const BLOCKS: &str = "loom_blocks";
 const WORKSPACES: &str = "workspaces";
@@ -506,6 +507,18 @@ impl SurrealStorage {
     }
 }
 
+async fn view_event_scope(
+    db: &SurrealDataContext<'_>,
+    workspace_id: &str,
+) -> StorageResult<Option<ExactResourceScopeAttribution>> {
+    if super::current_record_user_scope().is_none() {
+        return Ok(None);
+    }
+    event_ledger::current_loom_exact_scope(db, workspace_id)
+        .await
+        .map(Some)
+}
+
 pub(crate) async fn create_block_view(
     db: &SurrealDataContext<'_>,
     workspace_id: &str,
@@ -546,6 +559,7 @@ pub(crate) async fn create_block_view(
         workspace_id,
         block_id,
         BlockViewMutationOperation::Create,
+        view_event_scope(db, workspace_id).await?.as_ref(),
     )?;
     let flight_event_json = serde_json::to_value(&flight_event)
         .map_err(|error| StorageError::Serialization(error.to_string()))?;
@@ -723,6 +737,7 @@ pub(crate) async fn update_block_view_definition(
         workspace_id,
         block_id,
         BlockViewMutationOperation::Update,
+        view_event_scope(db, workspace_id).await?.as_ref(),
     )?;
     let flight_event_json = serde_json::to_value(&flight_event)
         .map_err(|error| StorageError::Serialization(error.to_string()))?;

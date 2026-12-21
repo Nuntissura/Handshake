@@ -1345,12 +1345,8 @@ impl FlightRecorderEvent {
             FlightRecorderEventType::DataGoldenQueryFailed => {
                 validate_data_golden_query_failed_payload(&self.payload)
             }
-            FlightRecorderEventType::LoomBlockCreated => {
-                validate_loom_block_created_payload(&self.payload)
-            }
-            FlightRecorderEventType::LoomBlockUpdated => {
-                validate_loom_block_updated_payload(&self.payload)
-            }
+            FlightRecorderEventType::LoomBlockCreated => validate_loom_block_created_payload(self),
+            FlightRecorderEventType::LoomBlockUpdated => validate_loom_block_updated_payload(self),
             FlightRecorderEventType::LoomBlockDeleted => {
                 validate_loom_block_deleted_payload(&self.payload)
             }
@@ -2795,10 +2791,55 @@ fn require_sha256_hex_or_null(map: &Map<String, Value>, key: &str) -> Result<(),
     }
 }
 
-fn validate_loom_block_created_payload(payload: &Value) -> Result<(), RecorderError> {
-    let map = payload_object(payload)?;
-    require_exact_keys(
-        map,
+/// Legacy creates already include a workspace. Any account field requires the full
+/// scope bound to this event's single workspace and authenticated principal.
+fn loom_block_payload<'a>(
+    event: &'a FlightRecorderEvent,
+    required: &[&str],
+    optional: &[&str],
+) -> Result<&'a Map<String, Value>, RecorderError> {
+    const IDS: [&str; 4] = [
+        "owner_account_id",
+        "actor_principal_id",
+        "authenticated_session_id",
+        "access_space_id",
+    ];
+    let map = payload_object(&event.payload)?;
+    if !IDS.iter().any(|key| map.contains_key(*key)) {
+        require_allowed_keys(map, required, optional)?;
+        return Ok(map);
+    }
+
+    let mut scoped = required.to_vec();
+    scoped.extend(IDS);
+    if !required.contains(&"workspace_id") {
+        scoped.push("workspace_id");
+    }
+    require_allowed_keys(map, &scoped, optional)?;
+    for key in IDS {
+        let valid = map[key].as_str().is_some_and(|raw| {
+            Uuid::parse_str(raw).is_ok_and(|id| !id.is_nil() && id.to_string() == raw)
+        });
+        if !valid {
+            return Err(RecorderError::InvalidEvent(format!(
+                "invalid Loom scope field {key}"
+            )));
+        }
+    }
+    require_safe_id_string(map, "workspace_id")?;
+    let workspace_matches = matches!(event.wsids.as_slice(), [ws]
+        if ws.trim() == ws.as_str() && map["workspace_id"].as_str() == Some(ws.as_str()));
+    if !workspace_matches || map["actor_principal_id"].as_str() != Some(event.actor_id.as_str()) {
+        return Err(RecorderError::InvalidEvent(
+            "Loom scope does not match the event envelope".to_owned(),
+        ));
+    }
+    Ok(map)
+}
+
+fn validate_loom_block_created_payload(event: &FlightRecorderEvent) -> Result<(), RecorderError> {
+    let map = loom_block_payload(
+        event,
         &[
             "type",
             "block_id",
@@ -2807,6 +2848,7 @@ fn validate_loom_block_created_payload(payload: &Value) -> Result<(), RecorderEr
             "asset_id",
             "content_hash",
         ],
+        &[],
     )?;
 
     require_fixed_string(map, "type", "loom_block_created")?;
@@ -2827,15 +2869,14 @@ fn validate_loom_block_created_payload(payload: &Value) -> Result<(), RecorderEr
     Ok(())
 }
 
-fn validate_loom_block_updated_payload(payload: &Value) -> Result<(), RecorderError> {
-    let map = payload_object(payload)?;
+fn validate_loom_block_updated_payload(event: &FlightRecorderEvent) -> Result<(), RecorderError> {
     // MT-258 properties-panel tag editing adds optional `tags_added`/`tags_removed`
     // arrays carrying the TagHub block ids mutated by the patch. They are
     // optional so pin/title/favorite patches keep emitting the minimal payload,
     // and array-allow-empty so a tag-only patch records both arrays even when one
     // side is empty.
-    require_allowed_keys(
-        map,
+    let map = loom_block_payload(
+        event,
         &["type", "block_id", "fields_changed", "updated_by"],
         &["tags_added", "tags_removed"],
     )?;

@@ -3099,7 +3099,7 @@ async fn patch_loom_block_inner(
     let block = block.ok_or_else(|| map_storage_error(StorageError::NotFound("loom_block")))?;
 
     let (flight_actor, flight_actor_id) = block_view_flight_actor(&ctx);
-    let event = FlightRecorderEvent::new(
+    let mut event = FlightRecorderEvent::new(
         FlightRecorderEventType::LoomBlockUpdated,
         flight_actor,
         Uuid::now_v7(),
@@ -3114,6 +3114,11 @@ async fn patch_loom_block_inner(
     )
     .with_actor_id(flight_actor_id)
     .with_wsids(vec![workspace_id]);
+    if let Some(scope) = scope.as_ref().filter(|_| tags_mutated) {
+        scope
+            .stamp_json_object(&mut event.payload)
+            .map_err(internal_error)?;
+    }
     let _ = state.flight_recorder.record_event(event).await;
 
     // WP-KERNEL-009 MT-264: an edited title/text changes the block's flattened
