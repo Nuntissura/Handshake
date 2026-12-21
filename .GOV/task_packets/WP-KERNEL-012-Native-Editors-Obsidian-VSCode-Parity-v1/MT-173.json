@@ -5131,5 +5131,23 @@
       "runtime_admitted": false,
       "host_vault_access_admitted": false
     }
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      5,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      20,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

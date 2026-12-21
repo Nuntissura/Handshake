@@ -715,6 +715,21 @@
       "module_maintenance_entry_shape_ref": ".GOV/templates/WORK_PACKET_CONTRACT_TEMPLATE_V2.json#architecture_binding._module_maintenance_entry_shape",
       "enforcement": "Existing manual transitional role/contract admission; no imported schema validator, new scripts, suite or mechanical enforcement claim",
       "inflight_policy": "WP-KERNEL-012 untouched; future authoring and explicitly authorized Studio preparation reassessment only"
+    },
+    {
+      "stock_pack_version": 55,
+      "scope": "24 Operator-selected areas in HANDSHAKE_BUILD_RULES.json#/instruction_binding/areas. BR-HOST maps to HBR-DEVICE to preserve the Vulkan HOST pillar. Other selected BR prefixes map to HBR. Existing project rules and historical mappings retained.",
+      "source_provenance": [
+        {
+          "path": "templates/TEMPLATE-PACK.template.md",
+          "sha256": "45db1558ed4810d9356fec842f33513b97c937b8bd15cd3da9f8148b7603ed3d"
+        },
+        {
+          "path": "templates/authority/BUILD-RULES.template.md",
+          "sha256": "ad1a17b542c39bc040a01d4125b2f23d041d6219463fbd751a411d5d8d9282f0"
+        }
+      ],
+      "rulebook_version": "1.20.0"
     }
   ]
 }

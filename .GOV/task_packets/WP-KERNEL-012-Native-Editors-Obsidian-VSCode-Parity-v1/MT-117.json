@@ -1556,5 +1556,22 @@
     ],
     "refactor_exposure": "low: The observers publish the click-completion declaration on the Vulkan nodes; the receipt mechanism stays. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus the rich editor Kumihimo pane, HANDSHAKE-RICH-DOCUMENT-MODEL-ASSET-001 and the Stage pane of MT-066. Egui-bound today: app.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25).",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      3,
+      4,
+      5,
+      9,
+      13,
+      14,
+      16,
+      17,
+      18,
+      23
+    ],
+    "acceptance_ref": "#/scope/acceptance_criteria",
+    "proof_ref": "#/scope/proof_targets"
   }
 }

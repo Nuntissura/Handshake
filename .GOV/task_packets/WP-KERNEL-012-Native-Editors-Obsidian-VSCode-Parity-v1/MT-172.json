@@ -33381,5 +33381,43 @@
     "cause": "on the read path record::exists in fn::mt109_session_lineage_live runs with the caller's permissions, so ancestor sessions and grants look missing",
     "direction": "fails closed: it refuses what it should allow",
     "owner": "team C: check against Master Spec 2.3.13.12 whether delegated sessions must read, then propose the smallest change; no edit before a host lead decision"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      20,
+      21,
+      22,
+      23
+    ],
+    "acceptance_ref": "#/scope/acceptance_criteria",
+    "proof_ref": "#/proof/checks",
+    "additional_proof": [
+      "#/proof/consumed_source_checks",
+      "#/proof/runtime_acceptance"
+    ],
+    "remediation_rows": {
+      "2,3,7": "Child state, mediation, missing payload, interruption and recovery",
+      "4,9": "ContextBundle and CRDT recovery",
+      "5,6,10": "Promotion, diagnostics and receipts",
+      "12": "UserManual reseed and orphan rejection"
+    }
   }
 }

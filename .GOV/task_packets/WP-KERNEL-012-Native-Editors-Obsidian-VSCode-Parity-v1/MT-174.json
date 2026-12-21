@@ -12461,5 +12461,28 @@
     },
     "root_and_independent_source_readback": "Both patch artifacts passed strict read-only indexed applicability at published 605c106fb. MT174 includes this exact shared path and its existing swarm leases do not allocate it. MT154 has no evidenced active conflicting lease for the file. The registered CKC source contract and reviewed adopted-route auth behavior are preserved.",
     "limits": "Only the route is admitted for working-tree application. No test fixture writing, Cargo, runtime, staging, commit, push or validator verdict follows without the respective scoped handoff."
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      10,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      20,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

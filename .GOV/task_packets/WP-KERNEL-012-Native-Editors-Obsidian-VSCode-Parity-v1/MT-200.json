@@ -1159,5 +1159,20 @@
     "proof_boundary": "The existing motion unit proof covers effective preference and scheduling. The adoption proof must show intent round-trip on the real protected settings path, confirm actual Windows preference refresh in the admitted presenter, and verify an in-flight transition snaps to committed geometry with stable focus and targets and no further wake from that transition. Use the existing quiet and reduced-motion capture policy. An actual Windows notification needs observed delivery on the renderer desktop and initial, changed and restored getter observations within the admitted test profile. Desktop isolation alone supplies no profile isolation. Synthetic messages or injected getter results cover routing only. Quiet frames do not establish active presenter motion. This record supplies no source grant, settings change, compile, runtime or MT verdict.",
     "owner_binding": "MT-214 owns the shell Windows and event paths. MT-200 owns Settings presentation and preference policy. Bind the actual writer for the shared Native settings source before editing it. MT-218 owns effective motion and its approved host-state extraction, outside Windows notification handling.",
     "independent_review": "/root/settings_draft_recheck"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      1,
+      12,
+      16,
+      17,
+      18,
+      20,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

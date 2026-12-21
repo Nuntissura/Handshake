@@ -2768,5 +2768,19 @@
       "split_layout": "test followed an outdated rule; now computed from Kumihimo README:307 and packet requirement 2 (usable minimum sizes); needs team N's af44c4aa to pass"
     },
     "effect": "MT-192 and MT-194 B2: the stale-height cause in those verdicts is not confirmed; no cache change is needed"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      3,
+      5,
+      16,
+      17,
+      18,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/scope/acceptance_criteria",
+    "proof_ref": "#/scope/proof_targets"
   }
 }

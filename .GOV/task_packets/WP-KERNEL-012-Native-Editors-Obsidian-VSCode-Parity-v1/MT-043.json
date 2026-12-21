@@ -793,5 +793,24 @@
     ],
     "refactor_exposure": "low: The agent steps run against the Vulkan shell AccessKit tree instead of the egui adapter; step bodies stay the same. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus Argus/AccessKit steering on that binary. Egui-bound code not inspected (this MT names no existing native source file). Conflict with pure Vulkan, text unchanged here: AC 3 uses the egui AccessKit adapter.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      5,
+      6,
+      7,
+      8,
+      11,
+      12,
+      13,
+      14,
+      16,
+      17,
+      18,
+      23
+    ],
+    "acceptance_ref": "#/scope/acceptance_criteria",
+    "proof_ref": "#/scope/proof_targets"
   }
 }

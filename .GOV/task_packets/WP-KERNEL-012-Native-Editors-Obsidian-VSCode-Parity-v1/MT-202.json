@@ -839,5 +839,21 @@
     ],
     "not_changed": "lifecycle status, verdicts, existing acceptance wording, pins, claims, allocations and recorded history are unchanged; AC202-1..AC202-7 wording and the original three-WP obligations stay",
     "next_actor": "independent validator after the new-shell candidate exists; GUI coding agents for the predecessors"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      1,
+      2,
+      12,
+      14,
+      16,
+      17,
+      18,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

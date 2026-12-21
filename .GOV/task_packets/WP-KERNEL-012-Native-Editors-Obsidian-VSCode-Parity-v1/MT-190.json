@@ -524,5 +524,21 @@
       "MT-192",
       "MT-194"
     ]
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/validation/original_acceptance_refs",
+    "proof_ref": "#/validation/requirements",
+    "evidence_ref": "#/validation/proof_records"
   }
 }

@@ -928,5 +928,30 @@
       "id": "OI224-8",
       "item": "research_basis is pending; implementation may not start until it is recorded."
     }
-  ]
+  ],
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      16,
+      17,
+      18,
+      20,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
+  }
 }

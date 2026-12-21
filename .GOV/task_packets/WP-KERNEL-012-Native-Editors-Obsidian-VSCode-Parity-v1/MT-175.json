@@ -14632,5 +14632,23 @@
     },
     "decision": "Close the bounded three-test repair on the published candidate. The metadata-only recovery bound the three original AMD64 executables without recompiling. The private Nextest run passed exactly the three named cases. The original launcher exit 125 and owner reconciliation remain part of the proof trail.",
     "disposition": "The bounded repair and its proof are complete. Full MT lifecycle and acceptance status remain unchanged. Physical x64 execution remains pending."
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      1,
+      2,
+      12,
+      15,
+      16,
+      17,
+      18,
+      20,
+      21,
+      23,
+      24
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

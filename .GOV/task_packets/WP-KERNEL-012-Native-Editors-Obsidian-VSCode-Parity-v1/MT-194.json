@@ -263,5 +263,21 @@
     },
     "repair": "module r04 on candidate 577d4defdb03aaf33ad429aa7e95fe5f862b21ac (selection, Enter and arrow repairs of finding_20261217_selection_not_replaced, unpublished), then independent review, Portal publication and the host pin",
     "host_part": "team A with the new pin: Cut copies the wrong text in blocks with several runs, the IME commit ignores a selection, at_text_start, and a block id for the new block if the module cannot solve it"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/validation/original_acceptance_refs",
+    "proof_ref": "#/validation/requirements",
+    "evidence_ref": "#/validation/proof_records"
   }
 }

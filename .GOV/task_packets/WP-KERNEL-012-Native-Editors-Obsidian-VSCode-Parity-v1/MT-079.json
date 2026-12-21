@@ -4166,5 +4166,20 @@
     ],
     "result": "a new document binds workspace and account without an id, gets its id once and cannot switch; without an id it cannot be saved, loaded or recovered",
     "still_open": "B2 colours (team N, in its clone); the lifecycle case now stops at the popped-out pane, owner team N; tests/test_app_host_mount.rs:416 stays ignored: it needs a running Core, a tagged workspace, a channel binding and a login"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      1,
+      3,
+      12,
+      16,
+      17,
+      18,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/scope/acceptance_criteria",
+    "proof_ref": "#/scope/proof_targets"
   }
 }

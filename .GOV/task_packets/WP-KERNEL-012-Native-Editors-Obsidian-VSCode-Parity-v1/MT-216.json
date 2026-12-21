@@ -2090,5 +2090,23 @@
     "released_to": "team A, one writer",
     "scope": "MT-216 S3 only",
     "precedent": "MT-216.json#/host_lead_decision_20261217_host_file_release"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      1,
+      5,
+      12,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

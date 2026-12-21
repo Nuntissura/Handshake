@@ -1184,5 +1184,18 @@
     ],
     "refactor_exposure": "low: The latency and memory scenarios are measured again on the Vulkan shell; figures from the egui host stay history for that host only. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus the frame-time source of MT-085 and the GPU owner for memory figures. Egui-bound code not inspected (this MT names no existing native source file).",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      7,
+      12,
+      16,
+      17,
+      18,
+      23
+    ],
+    "acceptance_ref": "#/scope/acceptance_criteria",
+    "proof_ref": "#/scope/proof_targets"
   }
 }

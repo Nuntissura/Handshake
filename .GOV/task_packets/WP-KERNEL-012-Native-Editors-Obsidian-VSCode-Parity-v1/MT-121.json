@@ -2125,5 +2125,20 @@
       "Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv6/target"
     ],
     "not_ours_listed_only": "Handshake_Artifacts/WP-KERNEL-012/val/t (dated 2026-12-15)"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      3,
+      4,
+      12,
+      16,
+      17,
+      18,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/scope/acceptance_criteria",
+    "proof_ref": "#/scope/proof_targets"
   }
 }

@@ -1133,5 +1133,23 @@
     ],
     "missing": "repository_id of the Handforge repository, needed by asset_publish; the Operator can read it in the Portal",
     "published_so_far": "nothing"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      3,
+      7,
+      12,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

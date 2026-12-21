@@ -2493,5 +2493,18 @@
     },
     "blocker": "backend document-create performance (MT-032) and shared-disk contention; not MT-122 code. All MT-122 acceptance criteria otherwise pass (validation_v5_20261216).",
     "recorded_at_utc": "2026-12-16"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      16,
+      17,
+      18,
+      21,
+      22,
+      23
+    ],
+    "acceptance_ref": "#/scope/acceptance_criteria",
+    "proof_ref": "#/scope/proof_targets"
   }
 }

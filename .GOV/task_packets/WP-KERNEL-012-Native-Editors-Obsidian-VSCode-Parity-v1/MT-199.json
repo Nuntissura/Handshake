@@ -1462,5 +1462,26 @@
       "#/zero_egui_shell_migration_20261125/sequence/5": "MT-199 switch-over and MT-202 parity remain pre-merge native proofs. MT-220 owns egui retirement. MT-221 may start its legacy-app census early and gathers native ownership evidence before WP-KERNEL-012 integration. The successor owns residual React/Tauri removal.",
       "#/toolkit_wording_disposition_20261125/rows/4/reading_on_the_vulkan_shell": "The React-shell label and ID clause applies to app/ while those constants remain there. MT-221 maps this legacy evidence. The successor owns any required proof for retiring the remaining app/ references."
     }
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      1,
+      2,
+      7,
+      12,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      23,
+      24
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

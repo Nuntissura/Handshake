@@ -330,5 +330,20 @@
     ],
     "refactor_exposure": "none: governed registry publication; nothing moves to the Vulkan shell from this MT.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      3,
+      4,
+      13,
+      16,
+      17,
+      18,
+      20,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

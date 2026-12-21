@@ -42,7 +42,18 @@
     "CX-MODULE-LIFECYCLE-002",
     "CX-VERIFY-001",
     "CX-VERIFY-002",
-    "CX-VERIFY-003"
+    "CX-VERIFY-003",
+    "HBR-BIND-001",
+    "HBR-BIND-002",
+    "HBR-BIND-003",
+    "HBR-BIND-004",
+    "HBR-BIND-005",
+    "HBR-BIND-006",
+    "HBR-BIND-007",
+    "HBR-BIND-008",
+    "HBR-BIND-009",
+    "HBR-BIND-010",
+    "HBR-CONTRACT-SYNC-001"
   ],
   "_rule_refs_replaces": [
     "contract_authority",

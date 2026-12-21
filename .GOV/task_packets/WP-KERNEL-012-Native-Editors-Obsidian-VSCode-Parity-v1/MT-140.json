@@ -1380,5 +1380,16 @@
     ],
     "refactor_exposure": "low: test-suite port off PostgreSQL language; nothing moves to the Vulkan shell from this MT. 143 test files in handshake_native/tests name egui_kittest (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25); the ones it ports must move to the Vulkan shell test entry with their assertions kept.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      16,
+      17,
+      18,
+      23
+    ],
+    "acceptance_ref": "#/scope/acceptance_criteria",
+    "proof_ref": "#/scope/proof_targets"
   }
 }

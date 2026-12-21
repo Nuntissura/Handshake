@@ -924,5 +924,23 @@
     ],
     "refactor_exposure": "none: child wall-clock budget of one swarm proof harness; nothing moves to the Vulkan shell from this MT. Read by the MT-043 swarm proof (its budget only). The proof re-runs on the Vulkan shell with its own measured budget.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      5,
+      6,
+      7,
+      8,
+      11,
+      12,
+      14,
+      16,
+      17,
+      18,
+      23
+    ],
+    "acceptance_ref": "#/scope/acceptance_criteria",
+    "proof_ref": "#/scope/proof_targets"
   }
 }

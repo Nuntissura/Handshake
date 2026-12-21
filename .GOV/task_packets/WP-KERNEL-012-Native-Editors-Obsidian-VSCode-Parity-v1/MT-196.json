@@ -728,5 +728,25 @@
     ],
     "refactor_exposure": "high: The Engine Profiles tab and chat selector move to the Vulkan shell with complete-profile selection, immutable revision and fingerprint shown; late acknowledgements never switch the profile. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus the one Settings tree, a Kumihimo pane and Handpick for profile pick. Egui-bound today: settings_dialog.rs, operator_chat_pane.rs, app.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25); backend_client.rs holds no egui code.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      1,
+      3,
+      4,
+      10,
+      12,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

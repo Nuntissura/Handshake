@@ -5130,5 +5130,24 @@
     ],
     "known_effect": "tests/parallel_swarm_state_recovery_tests.rs swarm_dashboard_projection_api_exposes_embedded_eventledger_read_model expects the owner to see 1 claim and is expected to go red (from reading, not yet run); its assertion stays unchanged",
     "open": "owner metadata on these rows plus a narrow select permission; proposal due in MT-154 r05 report.json#dashboard_owner_metadata_proposal; schema writer is team C; needs a host-lead decision before any schema edit"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      3,
+      4,
+      7,
+      10,
+      11,
+      13,
+      14,
+      16,
+      17,
+      18,
+      22,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

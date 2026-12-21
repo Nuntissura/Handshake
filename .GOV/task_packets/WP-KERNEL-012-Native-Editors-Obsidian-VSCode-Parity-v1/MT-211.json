@@ -351,5 +351,19 @@
     ],
     "authority": "packet.json#operator_decisions_20261009 required scope expansion",
     "also": "the host now has a second recognizer in schema.rs (since f96d076e) that this MT must remove"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

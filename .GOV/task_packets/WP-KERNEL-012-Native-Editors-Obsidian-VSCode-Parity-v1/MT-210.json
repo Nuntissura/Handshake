@@ -486,5 +486,19 @@
     },
     "changed_approach": "CX-EXEC-003: no further keyword lists. Where the token before '/' does not settle it, compare both readings: if they give the same declarations continue, otherwise return an error that names the byte and the remedy. The engine parser is the test oracle.",
     "limit": "one implementation round and one independent re-check; if silent wrong answers remain, escalate instead of another heuristic"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

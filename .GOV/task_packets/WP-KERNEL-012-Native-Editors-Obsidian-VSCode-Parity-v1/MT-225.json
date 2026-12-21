@@ -1603,5 +1603,28 @@
       "id": "OI225-12",
       "item": "depends_on includes MT-120 (BLOCKED on MT-043) and MT-154 (FAIL_V4) because they list api/flight_recorder.rs; the Operator may instead accept a single-writer allocation so MT-225 is not held by them."
     }
-  ]
+  ],
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      4,
+      5,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      20,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
+  }
 }

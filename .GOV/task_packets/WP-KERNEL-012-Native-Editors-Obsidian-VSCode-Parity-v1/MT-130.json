@@ -928,5 +928,18 @@
     ],
     "refactor_exposure": "low: The chip value contract moves with the shell node; the operator decision named in this MT still gates it. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus the shell node value rule and the Calendar data owner. Egui-bound today: app.rs, find_in_files.rs, mcp/action.rs, loom_search_v2.rs, graph/daily_journal_panel.rs and 1 more files it names (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25).",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      3,
+      16,
+      17,
+      18,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/scope/acceptance_criteria",
+    "proof_ref": "#/scope/proof_targets"
   }
 }

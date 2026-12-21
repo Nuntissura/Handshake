@@ -3923,5 +3923,21 @@
       "F6": "revision 172 is unreleased (first staged 2026-11-28) and is re-pinned in place as before; the default store in %LOCALAPPDATA%/handshake last changed on 2026-09-01, so it predates revision 172. The revision is frozen before integration into main."
     },
     "next": "team B r02, then a re-check by the same reviewer, then the live proof when the credential vault works"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      5,
+      7,
+      12,
+      13,
+      14,
+      16,
+      17,
+      18,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

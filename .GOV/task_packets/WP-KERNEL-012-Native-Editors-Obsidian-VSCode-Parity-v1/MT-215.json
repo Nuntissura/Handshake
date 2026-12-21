@@ -3221,5 +3221,27 @@
     "compiler": "MT-215/uuid-bounded-source-compile-03",
     "replay": "MT-215/uuid-bounded-upper-replay-01",
     "handoff": "GUI writer has handed back the feature branch. MT212 composition-only adoption is a separate subsequent action."
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      1,
+      2,
+      3,
+      4,
+      7,
+      12,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

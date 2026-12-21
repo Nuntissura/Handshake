@@ -766,5 +766,23 @@
     ],
     "remaining": "MT-186 exact compiler and subsequent genuine deployment/authenticated runtime are open. MT-174 publication custody, named human review against an actual extracted draft hash, publication and independent reread are open. This record supplies no compile, runtime, custody, extraction, publication or slot admission.",
     "independent": "/root/backend_checker"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      1,
+      3,
+      4,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

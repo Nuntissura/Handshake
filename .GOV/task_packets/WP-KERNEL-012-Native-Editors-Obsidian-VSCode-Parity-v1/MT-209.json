@@ -964,5 +964,25 @@
     ],
     "refactor_exposure": "high: The panel and its governed actions are built directly for the Vulkan shell with stable row ids; no egui panel is built first. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus a Kumihimo pane for the KernelDcc, with central GPU ownership from MT-203 and the Kumihimo public contract. Egui-bound code is not yet written by this MT; the existing pane hooks are app.rs, editor_pane_factories.rs, flight_recorder_pane.rs, model_runtime_panel.rs, pane_registry.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25).",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      1,
+      2,
+      3,
+      4,
+      7,
+      10,
+      12,
+      14,
+      16,
+      17,
+      18,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

@@ -1502,5 +1502,28 @@
     },
     "independent_review": "/root/notes_acl_receipt_adversary",
     "limitations": "Reuses the original standalone evidence for unchanged renderer inputs. The checkout outer Cargo configuration and tool resolution were not present in the retained src/frontend archive, and current runtime was not executed. The historical normal wrapper had an owned vctip helper still observed at its last capture, which is not a clean drain receipt. No composed host, maintenance1, validation layer, sync validation, physical native x64, or MT-203 independent acceptance verdict. No new runtime or build admission."
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      1,
+      2,
+      5,
+      6,
+      7,
+      10,
+      12,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

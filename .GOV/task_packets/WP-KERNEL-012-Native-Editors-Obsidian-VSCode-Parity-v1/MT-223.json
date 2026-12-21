@@ -520,5 +520,20 @@
       "disposition": "Require the applicable exact host proof or an explicitly authorized source/adoption disposition. Keep the current blocker."
     },
     "lifecycle_change": "none"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      2,
+      4,
+      7,
+      12,
+      16,
+      17,
+      18,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

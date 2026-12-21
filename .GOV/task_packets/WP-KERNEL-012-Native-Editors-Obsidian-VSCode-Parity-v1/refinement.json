@@ -349,5 +349,23 @@
       "ApprovedR2-006/007/010 shared genuinecontext/grant/policy/lifecycle/revocation"
     ],
     "runtime_original_admission_unchanged": true
+  },
+  "hbr_delta_20261221": {
+    "decision_ref": "packet.json#/operator_adoption_20261221",
+    "scope": "24 selected engineering areas assessed on WP-KERNEL-012. Retain all original technical requirements and existing approvals.",
+    "source": "HANDSHAKE_BUILD_RULES.json 1.20.0 instruction_binding.areas from hsrepotemplate pack 55 draft 35",
+    "spec_basis": [
+      "v02.230 §15 GUI-DESKTOP-001..006,020..022,041,044,049..055",
+      "§6.0.2 HTC-1.0 and Tool Gate",
+      "§6.3.6.4 Indexer",
+      "§7.6.1 and ROAD-SDB-001"
+    ],
+    "limits": "No implicit global re-pin, SDK conformance, product-scope expansion, new services or unrelated feature work. Resolve missing specification meaning before dependent implementation.",
+    "red_team": [
+      "A green component can hide an untested host. Preserve exact release and host evidence separately.",
+      "A rule change can cause needless full reruns. Compare changed inputs per assertion and batch only invalidated checks.",
+      "A stale receipt can masquerade as success. Verify actual outcomes and retain atomic denial on orphan receipts."
+    ],
+    "acceptance_ref": "packet.json#/packet_acceptance_matrix/hbr"
   }
 }

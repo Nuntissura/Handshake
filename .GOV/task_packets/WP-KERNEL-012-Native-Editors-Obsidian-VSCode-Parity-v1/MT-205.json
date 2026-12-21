@@ -895,5 +895,28 @@
     ],
     "refactor_exposure": "none: backend MCP ownership and cancellation settlement; nothing moves to the Vulkan shell from this MT. Read by the Dev Command Center pane (MT-209). Its own gui_obligation already names MT-209 as the consumer.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      10,
+      11,
+      12,
+      13,
+      14,
+      16,
+      17,
+      18,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

@@ -1645,5 +1645,19 @@
     ],
     "refactor_exposure": "none: code-nav index cost within the spec baseline; nothing moves to the Vulkan shell from this MT. Read by the proofs of MT-008, MT-064 and MT-065.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      7,
+      12,
+      16,
+      17,
+      18,
+      22,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

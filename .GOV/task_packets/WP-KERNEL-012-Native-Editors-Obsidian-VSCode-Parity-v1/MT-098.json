@@ -3063,5 +3063,28 @@
     "not_run": "supervised Argus loop (PC-098-05); tests/run_mt108_argus_proof.ps1 needs a WP/MT/owner-shaped path, four variables it does not set, and a way to run one surface",
     "infrastructure": "PC-098-02: the test's own probe server stops after 10 s without a connection",
     "fix_budget": "CX-EXEC-015 lifetime limit is not enforced on this pinned WP (packet.json#/paperwork_reconciliation_20260928/authority_resolution/unsupported_lifetime_gate); CX-EXEC-003/003A stay in force: each repair below names a newly located cause"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      10,
+      12,
+      14,
+      16,
+      17,
+      18,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/scope/acceptance_criteria",
+    "proof_ref": "#/scope/proof_targets"
   }
 }

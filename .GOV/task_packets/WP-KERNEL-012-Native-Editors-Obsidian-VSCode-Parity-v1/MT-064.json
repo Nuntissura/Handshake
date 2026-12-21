@@ -1697,5 +1697,22 @@
     ],
     "refactor_exposure": "medium: The dialog moves to shell form controls; the proposal builder stays pure and never commits. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus Kumihimo dialog controls. Egui-bound today: fems/memory_proposal.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25). Its acceptance names egui_kittest as proof tool; the same assertions must run on the Vulkan shell.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      3,
+      4,
+      9,
+      11,
+      13,
+      16,
+      17,
+      18,
+      22,
+      23
+    ],
+    "acceptance_ref": "#/scope/acceptance_criteria",
+    "proof_ref": "#/scope/proof_targets"
   }
 }

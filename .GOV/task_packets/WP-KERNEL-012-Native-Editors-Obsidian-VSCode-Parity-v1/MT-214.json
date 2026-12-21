@@ -8065,5 +8065,25 @@
     },
     "decision": "Reject overlapping capture requests on the same live surface and preserve the original result. Schedule a frame before marking a new capture wanted. Keep existing surface-loss handling and public entry points. The existing signed standalone Palmistry shutdown event is already covered by MT-214 S7/P8b.",
     "scope": "Source candidate for the next compatible one-writer GUI window after the mounted MT-212 proof. Check the original preimages before application. The original presented-frame test with two refusal assertions requires a separately admitted runtime. S5 identity, permission binding and two-host parity are still open."
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      1,
+      5,
+      7,
+      12,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

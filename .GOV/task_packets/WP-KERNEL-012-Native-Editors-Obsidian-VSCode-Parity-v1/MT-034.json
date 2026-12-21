@@ -1958,5 +1958,20 @@
     "decision_id": "WP012-EGUI-SIX-TESTS-VEHICLE-20261127",
     "note": "The six-test file this MT lists is repaired by MT-212 under this decision (blocker WP012-EGUI-SIX-TESTS-E0063-20261127). CX-VAL-009 applies when the file is edited: PASS MTs return to READY_FOR_VALIDATION at that point, not now. No status changed here.",
     "record_ref": "MT-212.json#/egui_six_tests_remediation_20261127"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      3,
+      13,
+      16,
+      17,
+      18,
+      21,
+      22,
+      23
+    ],
+    "acceptance_ref": "#/scope/acceptance_criteria",
+    "proof_ref": "#/scope/proof_targets"
   }
 }

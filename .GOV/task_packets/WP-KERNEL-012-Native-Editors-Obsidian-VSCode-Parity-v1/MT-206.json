@@ -738,5 +738,25 @@
     ],
     "refactor_exposure": "none: backend resource policy at swarm admission; nothing moves to the Vulkan shell from this MT. Read by the Dev Command Center pane (MT-209). It states that MT-203 stays the central GPU owner; its resource limits apply to GPU work only through that owner. Its gui_obligation asks for an operator surface; that is the reader named here, this MT's own write scope has none.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      2,
+      4,
+      5,
+      6,
+      7,
+      8,
+      10,
+      12,
+      14,
+      16,
+      17,
+      18,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

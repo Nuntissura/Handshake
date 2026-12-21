@@ -1819,5 +1819,23 @@
     ],
     "refactor_exposure": "none: SurrealDB swarm concurrency and load hardening with a machine-readable diagnostic surface; nothing moves to the Vulkan shell from this MT.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      5,
+      7,
+      8,
+      11,
+      12,
+      13,
+      14,
+      16,
+      17,
+      18,
+      23
+    ],
+    "acceptance_ref": "#/scope/acceptance_criteria",
+    "proof_ref": "#/scope/proof_targets"
   }
 }

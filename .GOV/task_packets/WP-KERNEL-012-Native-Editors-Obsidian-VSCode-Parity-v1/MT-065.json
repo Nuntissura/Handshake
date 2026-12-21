@@ -1642,5 +1642,19 @@
     ],
     "refactor_exposure": "low: The four proofs run on the Vulkan shell with the same backend. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus Argus/AccessKit steering on that binary. Egui-bound code not inspected (this MT names no existing native source file). Its acceptance names egui_kittest as proof tool; the same assertions must run on the Vulkan shell.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      4,
+      11,
+      13,
+      16,
+      17,
+      18,
+      23
+    ],
+    "acceptance_ref": "#/scope/acceptance_criteria",
+    "proof_ref": "#/scope/proof_targets"
   }
 }

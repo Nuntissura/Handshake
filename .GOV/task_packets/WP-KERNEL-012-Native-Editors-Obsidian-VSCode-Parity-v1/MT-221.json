@@ -735,5 +735,20 @@
       "authority_limit": "Sequencing and bookkeeping only. This approval authorizes no source removal, no approval substitution and no completed MT or WP verdict."
     },
     "disposition": "Record the approved dependency sequence now. Apply it to machine-readable packet and successor ownership before changing merge eligibility. Preserve historical acceptance and every open runtime check."
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      1,
+      15,
+      16,
+      17,
+      18,
+      20,
+      21,
+      23
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

@@ -1061,5 +1061,21 @@
     },
     "p02_limit": "One case selected, zero verdicts, runtime exit 124, no nextest exit, 23 cumulative Job processes, 16 sampled closed handles, zero same-handle terminal rows. The two recovery patches remain statically reviewed and unapplied.",
     "reach": "Case-level mapping for this one census row. Exact direct Vulkan replacement selectors, MT-099 managed runtime, independent both-host proof and switch-over remain open. No product change, Cargo, runtime, custody, retirement or legacy removal authorization."
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      1,
+      15,
+      16,
+      17,
+      18,
+      20,
+      21,
+      23,
+      24
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

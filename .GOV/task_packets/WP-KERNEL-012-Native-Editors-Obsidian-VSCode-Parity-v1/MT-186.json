@@ -1376,5 +1376,25 @@
       "scope": "Frozen artifact hashes, strict in-memory reconstruction, parse, raw current Git status, ordinary pointer digest, full snapshot and unchanged release/cap/argv checks. No launcher import or invocation."
     },
     "remaining": "Original launcher, config and binding artifacts remain intact. Applying the patch requires exact current custody and final configuration and binding refresh, including the actual input count and reused normal preparation. SAME-IV launch review, affected-Core disposition, target envelope and host-authorized slot release remain required. No product, Cargo, runtime, acceptance or slot action."
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      2,
+      3,
+      4,
+      10,
+      12,
+      13,
+      14,
+      16,
+      17,
+      18,
+      20,
+      23,
+      24
+    ],
+    "acceptance_ref": "#/closure_unit/acceptance_refs",
+    "proof_ref": "#/proof/checks"
   }
 }

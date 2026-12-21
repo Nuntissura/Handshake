@@ -2260,5 +2260,25 @@
     ],
     "refactor_exposure": "high: Completion and hover popups move to shell overlays that stay focusable and dismissable; LSP wire logic stays an asset. Needs the zero-egui Vulkan shell (WP-KERNEL-012 MT-199) plus the code editor Kumihimo pane, HANDSHAKE-TEXT-MECHANICS-ASSET-001 and HANDSHAKE-LSP-WIRE-ASSET-001. Egui-bound today: code_editor/panel.rs, code_editor/editor_view.rs (feat/WP-KERNEL-012 working tree at 3f8391ef, read 2026-11-25). Its acceptance names egui_kittest as proof tool; the same assertions must run on the Vulkan shell.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "hbr_delta_20261221": {
+    "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
+    "areas": [
+      2,
+      3,
+      4,
+      6,
+      7,
+      8,
+      10,
+      12,
+      14,
+      16,
+      17,
+      18,
+      23
+    ],
+    "acceptance_ref": "#/scope/acceptance_criteria",
+    "proof_ref": "#/scope/proof_targets"
   }
 }
