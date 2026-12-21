@@ -7465,8 +7465,7 @@ COMMIT TRANSACTION;
             access_space_id: scope.access_space_id.clone(),
             workspace_id: scope.workspace_id.clone(),
         };
-        let rows = query.query_values_at::<StoredRow, _>(
-                "BEGIN TRANSACTION;\
+        let statement = "BEGIN TRANSACTION;\
                  LET $target = type::record('model_lane_authority', $record_id);\
                  LET $current = (SELECT * FROM ONLY $target WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id);\
                  IF $current IS NONE OR $current.event_stream_version != $expected_event_stream_version { RETURN []; } ELSE {\
@@ -7475,10 +7474,22 @@ COMMIT TRANSACTION;
                    LET $seq = $ledger[0].event_sequence;\
                    RETURN UPDATE $target SET record_json = $record_json, search_terms = $search_terms, event_id = $event_id, event_ledger_event_id = type::record('kernel_event_ledger', $event_id), event_seq = $seq, event_stream_version += 1, transaction_seq = $seq;\
                  };\
-                 COMMIT TRANSACTION;",
-                bindings,
-                3,
-        ).await?;
+                 COMMIT TRANSACTION;";
+        // The run and lane fences own this transaction and the final link check.
+        let (statement, index) = if kind == ModelLaneRecordKind::Lane
+            && super::MODEL_LANE_OPERATION_PURPOSE.try_with(|purpose| *purpose).ok()
+                == Some(ContextCoordinationPurpose::LaneCreate) {
+            if super::PROTECTED_TRANSACTION.try_with(|_| ()).is_err() {
+                return Err(SurrealStorageError::TransactionAuthorityRequired);
+            }
+            let body = statement.strip_prefix("BEGIN TRANSACTION;")
+                .and_then(|body| body.strip_suffix("COMMIT TRANSACTION;"))
+                .ok_or(SurrealStorageError::InvalidModelLaneRecord { reason: "lane CAS envelope differs" })?;
+            (body, 2)
+        } else {
+            (statement, 3)
+        };
+        let rows = query.query_values_at::<StoredRow, _>(statement, bindings, index).await?;
         let Some(row) = rows.into_iter().next().map(SurrealModelLaneRecord::from) else {
             return Ok(None);
         };
@@ -8656,6 +8667,62 @@ COMMIT TRANSACTION;
             "SELECT aggregate_id, run_id, idempotency_key, record_json, event_id, event_seq, event_stream_version, transaction_seq FROM model_lane_authority WHERE record_kind = $record_kind AND run_id = $run_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id ORDER BY event_seq ASC;",
             scoped_bindings(kind, "", run_id, "", scope),
         ).await
+    }
+
+    // This scalar candidate is never returned to callers. The exact run and receipt must
+    // be reread in the original routing transaction before a projection can be released.
+    pub(crate) async fn latest_diagnostics_candidate(
+        &self, scope: &ModelLaneScope,
+    ) -> Result<Option<(String, i64)>, SurrealStorageError> {
+        use super::resource_authority::{AuthorizationRequest, ResourceAction, ResourceKind};
+        #[derive(Debug, SurrealValue)]
+        struct Candidate {
+            run_id: String,
+            event_seq: i64,
+        }
+        validate_scope(scope)?;
+        let original = super::current_record_user_scope().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+        let subject = super::current_model_lane_subject().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+        let registry = super::configured_capability_registry().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+        if super::PROTECTED_TRANSACTION.try_with(|_| ()).is_ok()
+            || super::MODEL_LANE_OPERATION_PURPOSE.try_with(|purpose| *purpose).ok()
+                != Some(ContextCoordinationPurpose::RoutingDiagnosticsRead)
+            || original.capability_id != "diagnostics.read" || original.action != ResourceAction::Read
+            || original.grant_id.is_none() || subject.kind != ResourceKind::Workspace
+            || original.workspace_id.as_deref() != Some(subject.external_id.as_str())
+            || original.channel_binding_hash.as_deref().is_none_or(str::is_empty) {
+            return Err(SurrealStorageError::TransactionAuthorityRequired);
+        }
+        let decision = self.storage.authorize_profiled_resource(&registry, AuthorizationRequest {
+            session_token: original.session_token, channel_binding_hash: original.channel_binding_hash,
+            capability_id: original.capability_id, resource_kind: subject.kind,
+            external_resource_id: subject.external_id.clone(), action: original.action,
+        }).await.map_err(SurrealStorageError::from)?;
+        if original.grant_id.as_deref() != Some(decision.grant_id.as_str())
+            || original.resource_id != decision.resource_id || original.session_id != decision.session_id {
+            return Err(SurrealStorageError::TransactionAuthorityRequired);
+        }
+        if scope.workspace_id != subject.external_id || scope.owner_account_id != decision.account_id
+            || scope.actor_principal_id != decision.principal_id || scope.access_space_id != decision.access_space_id
+            || scope.authenticated_session_id != decision.session_id {
+            return Ok(None);
+        }
+        let bindings = scoped_bindings(ModelLaneRecordKind::Run, "", "", "", scope);
+        let rows = self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values_at::<Candidate, _>(
+                "LET $wp012_recovery_discovery_only = true;
+                 SELECT run_id, event_seq FROM model_lane_authority
+                 WHERE record_kind = 'run' AND owner_account_id = $owner_account_id
+                   AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id
+                   AND access_space_id = $access_space_id AND workspace_id = $workspace_id
+                 ORDER BY event_seq DESC LIMIT 1;", bindings, 1,
+            ).await
+        })).await?;
+        match rows.as_slice() {
+            [] => Ok(None),
+            [row] if !row.run_id.trim().is_empty() && row.event_seq > 0 => Ok(Some((row.run_id.clone(), row.event_seq))),
+            _ => Err(SurrealStorageError::InvalidModelLaneRecord { reason: "invalid diagnostics run identity" }),
+        }
     }
 
     pub(crate) async fn list_kind(

@@ -104,6 +104,9 @@ const WORKSPACE_SETTINGS_DECLARATIONS: &[(&str, Inverse)] = &[
 const MODEL_REGISTRY_SOURCE: &str = "model_registry";
 const CLOUD_MODEL_LANE_SOURCE: &str = "cloud_model_lane";
 const MEMBER_PRIOR_SHARED_HEADERS: &[&str] = &[
+    "DEFINE FUNCTION OVERWRITE fn::mt109_has_grant(",
+    "DEFINE FUNCTION OVERWRITE fn::mt109_has_workspace_access(",
+    "DEFINE FUNCTION OVERWRITE fn::mt109_ledger_access(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_lease_receipt(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_receipt(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_receipt(",
@@ -317,7 +320,31 @@ fn unique_offset(source: &str, fragment: &str) -> Option<usize> {
     offset
 }
 
+const DIAGNOSTICS_ACCESS_GUARD: &str = r#"    IF $capability = 'diagnostics.read' AND $auth.principal_id.capability_profile_id = 'Operator' {
+        RETURN fn::mt172_diagnostics_access($grants, $action);
+    };
+"#;
+
 const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
+    (
+        "DEFINE TABLE OVERWRITE resource_grants ",
+        Inverse::Fragments(&[(
+            " OR fn::mt172_diagnostics_grant_create($this)",
+            "",
+        )]),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt109_has_grant(",
+        Inverse::Fragments(&[(DIAGNOSTICS_ACCESS_GUARD, "")]),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt109_has_workspace_access(",
+        Inverse::Fragments(&[(DIAGNOSTICS_ACCESS_GUARD, "")]),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt109_ledger_access(",
+        Inverse::Fragments(&[(DIAGNOSTICS_ACCESS_GUARD, "")]),
+    ),
     // DX-172-GRANT-HOLDER-RESOURCE-READ-01: the grant-holder read branch on the canonical external id.
     (
         "DEFINE FIELD OVERWRITE external_resource_id ON TABLE protected_resources ",

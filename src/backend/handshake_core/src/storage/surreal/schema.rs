@@ -3460,10 +3460,14 @@ fn pre_argus_current_upgrade_statements(production: bool) -> String {
     let external_spans = canonical_upgrade_spans(SCHEMA, &["DEFINE FIELD OVERWRITE external_resource_id ON TABLE protected_resources "]);
     let (&external_start, &external_end) = external_spans.first_key_value().expect("canonical external_resource_id declaration");
     let external_statement = &SCHEMA[external_start..external_end];
-    for continuation in [
-        member_enrollment_upgrade_statements(),
-        revision166::upgrade_statements(production),
-    ] {
+    let grant_spans = canonical_upgrade_spans(SCHEMA, &["DEFINE TABLE OVERWRITE resource_grants "]);
+    let (&start, &end) = grant_spans.first_key_value().expect("canonical resource_grants declaration");
+    let grant = format!("\n{}\n", &SCHEMA[start..end]);
+    let member = member_enrollment_upgrade_statements();
+    assert_eq!(result.matches(grant.as_str()).count(), 1, "Argus must emit the canonical resource_grants table once");
+    assert_eq!(member.matches(grant.as_str()).count(), 1, "member enrollment must repeat the canonical resource_grants table once");
+    let member = member.replacen(grant.as_str(), "\n", 1);
+    for continuation in [member, revision166::upgrade_statements(production)] {
         let (before, after) = continuation
             .split_once(ledger_statement)
             .expect("Argus continuation repeats the canonical ledger declaration");
@@ -4982,7 +4986,7 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // previous 5edcfcbecc132e17ded4dd32aa3f68b48b4e1082addac77d738d30c9a644353d); sha256 of the LF schema.surql bytes.
 // MT-172 r09 immutable lease and MT status receipts, previous 3f60ebb80919410e78eea2f30b96b8d0fd2700a1e8a60e48a551e4cc540afc69.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "6fbe4ad6dbf499699f76324bd9886d7f11e8581fdfac3fb3097857dccf96638c";
+    "e752205f51bfa593d9c56b8814528160b38aeea1a43383c594dc53d812345e28";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -5022,7 +5026,7 @@ pub const GENERATED_SURREALQL_SHA256: &str =
 // MT-172 batch-08 re-pin: the reviewer function is reverted, so the catalog identities equal batch-06's
 // (previous 5259ba150cae47f8d29ea96d3fbf8873dafa7ce542f0656765317da16e3d20e4); batch-08 f2 manifest.
 pub const DECLARATIVE_SCHEMA_CATALOG_SHA256: &str =
-    "820fac0236b9cadc78ceefb84f92c95c297caf13d5862c6261bbe071cd72ddf6";
+    "72dcfb1589156492bbe28ebc9d1b2bdd86ba99e818b6b9b5e870432b49c16285";
 // MT-142 re-pin: the seed gained the rich_document_title_anchors registry row (63 rows).
 pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
     "64d0711c5273c6eb103c3d574b2f7ee98d9d0ebfd46e9c25ad65908b46573b75";
@@ -5486,12 +5490,12 @@ const DATABASE_STRUCTURE_CATEGORIES: [&str; 12] = [
 // alias assertion); no REFERENCE field.
 // MT-150 re-pin: loom_edges.event_ledger_event_id (+1 field, +1 REFERENCE field, +1 explicit
 // record::exists assertion) and idx_loom_edges_event (+1 named index); no new table.
-const TABLE_DEFINITION_COUNT: usize = 313;
+const TABLE_DEFINITION_COUNT: usize = 316;
 // MT-141 V2-R2 re-pin: +2 fields (knowledge_crdt_ai_edit_proposals.applied_update_id /
 // applied_update_sha256); pin_order and the quick-switcher kind unions changed in place.
 // MT-158 re-pin: +2 fields (mt_iterations.owner_account_id, dependencies.owner_account_id; D-154-3
 // extension).
-const SOURCE_FIELD_DEFINITION_COUNT: usize = 3700;
+const SOURCE_FIELD_DEFINITION_COUNT: usize = 3735;
 const FLEXIBLE_WILDCARD_FIELD_DEFINITION_COUNT: usize = 253;
 const FLEXIBLE_FIELD_DEFINITION_COUNT: usize = 194;
 const INTENTIONAL_UNION_ANY_FIELD_DEFINITIONS: [&str; 2] = [
@@ -5501,14 +5505,14 @@ const INTENTIONAL_UNION_ANY_FIELD_DEFINITIONS: [&str; 2] = [
 const AUTHORED_FIELD_DEFINITION_COUNT: usize =
     SOURCE_FIELD_DEFINITION_COUNT + FLEXIBLE_WILDCARD_FIELD_DEFINITION_COUNT;
 // SurrealDB 3.2 reuses an existing (table, field path) for a collection subtype.
-// The canonical 61 generated identities include one already authored wildcard:
-// authenticated_sessions.delegation_grant_edges.*. Only 60 add catalog fields.
+// The canonical 62 generated identities include one already authored wildcard:
+// authenticated_sessions.delegation_grant_edges.*. Only 61 add catalog fields.
 // Independent166 INFO remains unmeasured.
-const ENGINE_GENERATED_COLLECTION_SUBTYPE_FIELD_COUNT: usize = 60;
+const ENGINE_GENERATED_COLLECTION_SUBTYPE_FIELD_COUNT: usize = 61;
 const FIELD_DEFINITION_COUNT: usize =
     AUTHORED_FIELD_DEFINITION_COUNT + ENGINE_GENERATED_COLLECTION_SUBTYPE_FIELD_COUNT;
 // MT-168: +1 index (protected_resources_parent_idx).
-const INDEX_DEFINITION_COUNT: usize = 860;
+const INDEX_DEFINITION_COUNT: usize = 863;
 const EVENT_DEFINITION_COUNT: usize = 50;
 const VIEW_DEFINITION_COUNT: usize = 2;
 const SEQUENCE_DEFINITION_COUNT: usize = 2;
@@ -5520,10 +5524,10 @@ const ACCESS_DEFINITION_COUNT: usize = 4;
 // MT-172 batch-05: +2 (fn::wp012_model_lane_linked_ledger_read, fn::wp012_resource_grant_holder_read).
 // MT-172 batch-06: +1 (fn::wp012_model_lane_crdt_own_ledger_read).
 // MT-172 batch-07: +1 (fn::wp012_model_lane_crdt_reviewer_receipt_read); batch-08: -1 (reverted, host-lead batch-08 decision 1).
-const FUNCTION_DEFINITION_COUNT: usize = 151;
-const SOURCE_TABLE_COUNT: usize = 310;
+const FUNCTION_DEFINITION_COUNT: usize = 167;
+const SOURCE_TABLE_COUNT: usize = 313;
 const SOURCE_VIEW_COUNT: usize = 2;
-const SOURCE_NAMED_INDEX_COUNT: usize = 588;
+const SOURCE_NAMED_INDEX_COUNT: usize = 591;
 const SURREAL_PRIMARY_KEY_INDEX_COUNT: usize = 271;
 const SURREAL_BOOTSTRAP_STATE_TABLE_COUNT: usize = 1;
 const SURREAL_BOOTSTRAP_STATE_INDEX_COUNT: usize = 1;
@@ -6301,6 +6305,7 @@ async fn bootstrap_mt137_test_schema_slice(
 
 const TABLE_NAMES: [&str; TABLE_DEFINITION_COUNT] = [
     "first_owner_administration_origins",
+    "first_owner_diagnostics",
     "member_enrollments",
     "member_enrollment_redemption_permits",
     "member_enrollment_recipient_auth_config",
@@ -6611,6 +6616,8 @@ const TABLE_NAMES: [&str; TABLE_DEFINITION_COUNT] = [
     "workflow_node_executions",
     "workflow_runs",
     "workspace_activation_outcome",
+    "workspace_diagnostics_approvals",
+    "workspace_diagnostics_requests",
     "workspaces",
     "worktree_vm_bindings",
 ];
@@ -14198,7 +14205,7 @@ mod tests {
         let (authored_subtype_fields, generated_subtype_fields) =
             generated_collection_subtype_field_identities(SCHEMA);
         assert_eq!(authored_subtype_fields.len(), AUTHORED_FIELD_DEFINITION_COUNT);
-        assert_eq!(generated_subtype_fields.len(), 61);
+        assert_eq!(generated_subtype_fields.len(), 62);
         let authored_subtype_overlap = generated_subtype_fields
             .intersection(&authored_subtype_fields)
             .cloned()
@@ -15137,7 +15144,8 @@ mod tests {
         // MT-172 batch-06: +1 shared declaration (fn::wp012_model_lane_crdt_own_ledger_read).
         // MT-172 batch-08: the batch-07 reviewer function is reverted (-1 shared declaration).
         // MT-172 batch-09: +1 production declaration (model-lane payload_hash, DX-172-NAV-PAYLOAD-HASH-01).
-        assert_eq!(changed.len(), if production { 291 } else { 98 });
+        // MT-172 diagnostics: +57 shared declarations and four shared overrides (resource_grants and three access functions).
+        assert_eq!(changed.len(), if production { 352 } else { 159 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

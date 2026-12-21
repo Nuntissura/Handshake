@@ -331,10 +331,18 @@ async fn authorize_diagnostics_request(
         return authority::constant_denial().into_response();
     }
     request.extensions_mut().insert(DiagnosticsAdmission(scope));
-    state
-        .surreal
-        .with_record_user_scope(broker.record_user_scope, next.run(request))
-        .await
+    let subject = crate::storage::surreal::ModelLaneOperationSubject {
+        kind: ResourceKind::Workspace,
+        external_id: workspace_id,
+    };
+    crate::storage::surreal::with_configured_capability_registry(
+        state.capability_registry.clone(),
+        crate::storage::surreal::with_model_lane_subject(
+            subject,
+            state.surreal.with_record_user_scope(broker.record_user_scope, next.run(request)),
+        ),
+    )
+    .await
 }
 
 /// Server-authoritative exact scope retains actor, session, AccessSpace, and

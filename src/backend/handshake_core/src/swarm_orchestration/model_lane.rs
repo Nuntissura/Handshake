@@ -1081,7 +1081,12 @@ impl ModelLaneStore {
         self.surreal_read_scope("routing selected read")?;
         let sources = self.storage.capture_routing_original_sources(
             self, ResourceAction::Read, capability, run_id, execution_id, None, None, false,
-        ).await?;
+        ).await.map_err(|error| match error {
+            crate::storage::surreal::resource_authority::ResourceAuthorityError::InvalidInput("routing captured scope differs")
+                if purpose == crate::storage::surreal::ContextCoordinationPurpose::RoutingDiagnosticsRead =>
+                ModelLaneError::NotFound("model lane run not found".into()),
+            other => other.into(),
+        })?;
         let worker = sources.clone();
         let read = self.storage.with_authenticated_transaction(sources.operation_id(), move |_| Box::pin(async move {
             let sources = worker.clone();
@@ -1359,19 +1364,6 @@ impl ModelLaneStore {
     ) -> ModelLaneResult<Vec<super::routing_execution::ModelLaneRoutingExecutionDiagnostics>> {
         let store = self.clone(); let run_id = run_id.to_owned();
         self.with_routing_read_operation("fs.read", crate::storage::surreal::ContextCoordinationPurpose::SourceRead,
-            run_id.clone(), String::new(), move || async move {
-                store.routing_execution_diagnostics_source(&run_id).await
-            }).await
-    }
-
-    async fn routing_diagnostics_for_projection(
-        &self, run_id: &str,
-    ) -> ModelLaneResult<Vec<super::routing_execution::ModelLaneRoutingExecutionDiagnostics>> {
-        let original = crate::storage::surreal::current_record_user_scope()
-            .ok_or(crate::storage::surreal::SurrealStorageError::TransactionAuthorityRequired)?;
-        if original.capability_id == "fs.read" { return self.routing_execution_diagnostics_for_run(run_id).await; }
-        let store = self.clone(); let run_id = run_id.to_owned();
-        self.with_routing_read_operation("diagnostics.read", crate::storage::surreal::ContextCoordinationPurpose::RoutingDiagnosticsRead,
             run_id.clone(), String::new(), move || async move {
                 store.routing_execution_diagnostics_source(&run_id).await
             }).await
@@ -4213,6 +4205,7 @@ impl ModelLaneStore {
             .get(SurrealRecordKind::Lane, &input.lane_id, &scope)
             .await?
         {
+            let expected_version = existing.event_stream_version;
             let original: SurrealStoredModelLane = serde_json::from_str(&existing.record_json)?;
             if original.inner.model_id != input.model_id
                 || original
@@ -4236,22 +4229,9 @@ impl ModelLaneStore {
             validate_lane_restart(&existing, &input)?;
             let event_payload_json =
                 scoped_surreal_event_payload("hsk.model_lane@1", &stored_input, &scope)?;
-            let stored = provider
-                .replace(
-                    SurrealRecordKind::Lane,
-                    &input.lane_id,
-                    serde_json::to_string(&stored_input)?,
-                    lane_search_terms(&input),
-                    event_payload_json,
-                    &scope,
-                )
-                .await?
-                .ok_or_else(|| {
-                    ModelLaneError::AuthorityDenied(
-                        "ModelLane restart authority disappeared during replace".into(),
-                    )
-                })?;
-            return surreal_lane_record(stored);
+            return self.replace_lane_generation(
+                stored_input, expected_version, event_payload_json, format!("evt-model-lane-{}", Uuid::now_v7()), scope,
+            ).await;
         }
         if is_cloud_lane(&input) {
             // HBR-PRIV-006: revocation finds covered lanes only in model_lane_cloud_authority.
@@ -6815,6 +6795,18 @@ impl ModelLaneStore {
         status: ModelLaneStatus,
         reason: &str,
     ) -> ModelLaneResult<ModelLaneRecord> {
+        use crate::storage::surreal::{ContextCoordinationPurpose, resource_authority::ResourceAction};
+        if !crate::storage::surreal::current_record_user_scope()
+            .is_some_and(|scope| scope.action == ResourceAction::Create && scope.capability_id == "fs.write") {
+            return Err(ModelLaneError::AuthorityDenied("lane terminal status requires original Create".into()));
+        }
+        crate::storage::surreal::with_model_lane_operation(ContextCoordinationPurpose::LaneCreate,
+            self.record_lane_terminal_status_authorized(lane_id, status, reason)).await
+    }
+
+    async fn record_lane_terminal_status_authorized(
+        &self, lane_id: &str, status: ModelLaneStatus, reason: &str,
+    ) -> ModelLaneResult<ModelLaneRecord> {
         require_token("lane_id", lane_id)?;
         require_token("terminal_reason", reason)?;
         if !matches!(
@@ -6899,27 +6891,39 @@ impl ModelLaneStore {
         #[cfg(feature = "surreal-test-support")]
         self.terminal_commit_test_control.before_commit().await?;
         self.access.require_lifecycle_active()?;
-        let stored = provider
-            .replace_if_version_with_event_id(
-                SurrealRecordKind::Lane,
-                lane_id,
-                existing_event_stream_version,
-                serde_json::to_string(&stored_lane)?,
-                lane_search_terms(&lane),
-                serde_json::to_string(&payload)?,
-                event_id,
-                &scope,
-            )
-            .await?
-            .ok_or_else(|| {
-                ModelLaneError::IdempotencyConflict(format!(
-                    "lane_id {lane_id} changed while terminal status was committing"
-                ))
-            })?;
-        provider
-            .validate_event_link(SurrealRecordKind::Lane, &stored, &scope)
-            .await?;
-        surreal_lane_record(stored)
+        self.replace_lane_generation(
+            stored_lane, existing_event_stream_version, serde_json::to_string(&payload)?, event_id, scope,
+        ).await
+    }
+
+    async fn replace_lane_generation(
+        &self, next: SurrealStoredModelLane, expected_version: i64, payload: String,
+        event_id: String, scope: SurrealModelLaneScope,
+    ) -> ModelLaneResult<ModelLaneRecord> {
+        use crate::storage::surreal::{ContextCoordinationPurpose, current_model_lane_subject, current_record_user_scope,
+            resource_authority::{ResourceAction, ResourceKind}};
+        if !current_record_user_scope().is_some_and(|original| original.action == ResourceAction::Create
+            && original.capability_id == "fs.write" && original.grant_id.is_some())
+            || !current_model_lane_subject().is_some_and(|subject|
+                subject.kind == ResourceKind::Workspace && subject.external_id == scope.workspace_id) {
+            return Err(ModelLaneError::AuthorityDenied("lane replacement requires original Workspace Create".into()));
+        }
+        let provider = self.provider().await?;
+        let worker = provider.clone();
+        let store = self.clone();
+        provider.with_context_bundle_transaction(ContextCoordinationPurpose::LaneCreate,
+            next.inner.run_id.clone(), vec![next.inner.lane_id.clone()], scope.clone(), move || async move {
+                store.access.require_lifecycle_active()?;
+                let lane_id = &next.inner.lane_id;
+                let stored = worker.replace_if_version_with_event_id(
+                    SurrealRecordKind::Lane, lane_id, expected_version, serde_json::to_string(&next)?,
+                    lane_search_terms(&next.inner), payload, event_id, &scope,
+                ).await?.ok_or_else(|| ModelLaneError::IdempotencyConflict(
+                    format!("lane_id {lane_id} changed while the lane transition was committing")))?;
+                worker.validate_event_link(SurrealRecordKind::Lane, &stored, &scope).await?;
+                store.access.require_lifecycle_active()?;
+                surreal_lane_record(stored)
+            }).await
     }
 
     pub(crate) async fn original_run_create_canonical_set(
@@ -7104,18 +7108,7 @@ impl ModelLaneStore {
     pub async fn latest_diagnostics_projection(
         &self,
     ) -> ModelLaneResult<ModelLaneDiagnosticsProjection> {
-        let scope = self.surreal_read_scope("read latest ModelLane diagnostics")?;
-        let provider = self.provider().await?;
-        let latest = provider
-            .list_kind(SurrealRecordKind::Run, &scope)
-            .await?
-            .into_iter()
-            .max_by_key(|row| row.event_seq)
-            .ok_or_else(|| ModelLaneError::NotFound("no model lane runs recorded".into()))?;
-        provider
-            .validate_event_link(SurrealRecordKind::Run, &latest, &scope)
-            .await?;
-        self.diagnostics_projection(&latest.run_id).await
+        self.read_diagnostics_projection(None).await
     }
 
     pub async fn latest_diagnostics_projection_with_model_catalog(
@@ -7141,7 +7134,39 @@ impl ModelLaneStore {
         &self,
         run_id: &str,
     ) -> ModelLaneResult<ModelLaneDiagnosticsProjection> {
-        let replay = self.replay_run(run_id).await?;
+        require_token("run_id", run_id)?;
+        self.read_diagnostics_projection(Some(run_id)).await
+    }
+
+    async fn read_diagnostics_projection(
+        &self, requested_run: Option<&str>,
+    ) -> ModelLaneResult<ModelLaneDiagnosticsProjection> {
+        use crate::storage::surreal::{with_model_lane_operation, ContextCoordinationPurpose::RoutingDiagnosticsRead};
+        let scope = self.surreal_read_scope("read ModelLane diagnostics")?;
+        let provider = self.provider().await?;
+        let (run_id, expected_seq) = match requested_run {
+            Some(id) => (id.to_owned(), None),
+            None => {
+                let (id, seq) = with_model_lane_operation(RoutingDiagnosticsRead,
+                    provider.latest_diagnostics_candidate(&scope)).await?
+                    .ok_or_else(|| ModelLaneError::NotFound("no model lane runs recorded".into()))?;
+                (id, Some(seq))
+            }
+        };
+        let store = self.clone();
+        self.with_routing_read_operation("diagnostics.read", RoutingDiagnosticsRead,
+            run_id.clone(), String::new(), move || async move {
+                store.diagnostics_projection_source(&run_id, expected_seq).await
+            }).await
+    }
+
+    async fn diagnostics_projection_source(
+        &self, run_id: &str, expected_seq: Option<i64>,
+    ) -> ModelLaneResult<ModelLaneDiagnosticsProjection> {
+        let replay = self.replay_run_source(run_id).await?;
+        if replay.run.run_id != run_id || expected_seq.is_some_and(|seq| replay.run.event_ledger_seq != seq) {
+            return Err(ModelLaneError::IntegrityViolation("diagnostics run identity changed".into()));
+        }
         let scope = self.surreal_read_scope("read ModelLane diagnostics")?;
         let provider = self.provider().await?;
         let tier_posture = self
@@ -7189,7 +7214,7 @@ impl ModelLaneStore {
             .iter()
             .map(|lease| lease.lease_id.clone())
             .collect::<Vec<_>>();
-        let routing_executions = self.routing_diagnostics_for_projection(run_id).await?;
+        let routing_executions = self.routing_execution_diagnostics_source(run_id).await?;
         let messages_by_lane = replay.messages.iter().fold(
             BTreeMap::<String, Vec<&ModelLaneMessageRecord>>::new(),
             |mut acc, msg| {

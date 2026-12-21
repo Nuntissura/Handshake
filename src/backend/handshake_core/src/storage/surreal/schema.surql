@@ -991,7 +991,9 @@ DEFINE SEQUENCE IF NOT EXISTS kernel_event_sequence BATCH 1 START 1;
 -- MT109_AUTHORITY_BEGIN
 DEFINE TABLE OVERWRITE kernel_event_ledger SCHEMAFULL
     PERMISSIONS FOR select WHERE IF $wp012_recovery_discovery_only = true { fn::wp012_recovery_discovery_access($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_recovery_discovery_only) } ELSE IF aggregate_type = 'producer_association' { fn::wp012_validator_association_ledger($this, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_validator_association) } ELSE IF aggregate_type = 'knowledge_crdt_document' AND source_component = 'model_lane_crdt' AND event_type IN ['KNOWLEDGE_CRDT_UPDATE_RECORDED', 'KNOWLEDGE_CRDT_SNAPSHOT_RECORDED'] AND $wp012_original_purpose IN ['crdt_update', 'crdt_snapshot'] { fn::wp012_model_lane_crdt_document_receipt($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant, pending_event_id: $event.event_id }) } ELSE IF aggregate_type = 'run' AND source_component = 'model_lane' AND event_type = 'MODEL_LANE_AUTHORITY_RECORDED' AND $wp012_original_purpose = 'run_create' { fn::wp012_model_lane_run_create_receipt($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }) } ELSE IF aggregate_type = 'lane' AND source_component = 'model_lane' AND event_type = 'MODEL_LANE_AUTHORITY_RECORDED' AND $wp012_original_purpose = 'lane_create' { fn::wp012_model_lane_lane_create_receipt($this, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }) } ELSE { (fn::mt109_ledger_receipt(authority_capability_id, event_type, source_component, aggregate_type, payload, wsids) AND fn::mt109_ledger_reader(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids) AND (aggregate_type != 'argus_action' OR (aggregate_id = payload.action_id AND correlation_id = payload.action_id AND kernel_task_run_id = 'argus:' + payload.connection_id AND session_run_id = 'argus:' + payload.connection_id AND idempotency_key = 'argus-action-receipt:' + payload.diagnostics_session_id + ':' + payload.action_id AND authority_action = 'create' AND authority_resource_id.resource_kind = 'flight_recorder' AND owner_account_id = payload.owner_account_id AND actor_principal_id = payload.actor_principal_id AND authenticated_session_id = payload.authenticated_session_id AND access_space_id = payload.access_space_id AND workspace_id = payload.workspace_id AND authenticated_session_id = record::id(authority_session_id) AND owner_account_id = record::id(authority_session_id.account_id) AND actor_principal_id = record::id(authority_session_id.principal_id) AND access_space_id = record::id(authority_session_id.access_space_id) AND actor_kind IN ['operator', 'toolgate'] AND actor_kind = authority_session_id.principal_id.actor_kind AND actor_id = authority_session_id.principal_id.actor_id))) OR fn::mt120_document_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::mt120_workspace_state_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::mt120_nav_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, session_run_id, false) OR fn::mt120_nav_quiet_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, session_run_id, false) OR fn::mt120_index_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, session_run_id, false) OR fn::mt120_loom_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::mt154_workspace_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::mt154_account_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::mt157_breakpoint_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false) OR fn::wp012_api_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action) OR fn::wp012_model_lane_crdt_own_ledger_read($this, $wp012_original_purpose, $wp012_original_workspace) OR fn::wp012_model_lane_linked_ledger_read($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) OR fn::wp012_model_lane_receipt($this, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_recovery_discovery_only, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id, $execution_id, $stage_id, $record_kind, $aggregate_id, $record_id, $record_json, $event_id, $event_payload_json, $event_ledger_stream_id, $expected_event_stream_version, $expected_last_event_seq) OR fn::wp012_palmistry_watcher_receipt($this, false) OR fn::wp012_palmistry_watcher_read_receipt($this) OR fn::wp012_model_registry_process_receipt_read($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action) OR fn::wp012_member_revoke_receipt($this, false) OR fn::wp012_model_lane_role_ledger_read($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_role_evidence_create, $wp012_role_evidence_consume, $wp012_role_evidence_capture) OR fn::wp012_engine_profile_ledger_read($this) }
-                FOR create WHERE IF aggregate_type = 'producer_association' {
+                FOR create WHERE IF event_type = 'WORKSPACE_DIAGNOSTICS_READ_DECISION' {
+                    fn::mt172_diagnostics_issue_event($this)
+                } ELSE IF aggregate_type = 'producer_association' {
                     fn::wp012_validator_association_ledger($this, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_validator_association)
                 } ELSE IF aggregate_type = 'run' AND source_component = 'model_lane' AND event_type = 'MODEL_LANE_AUTHORITY_RECORDED' AND $wp012_original_purpose = 'run_create' {
                     fn::wp012_model_lane_run_create_receipt($this, true, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant })
@@ -6112,7 +6114,7 @@ DEFINE TABLE OVERWRITE resource_grants TYPE NORMAL SCHEMAFULL
     AND account_id = $auth.account_id
     AND principal_id = $auth.principal_id
     AND access_space_id = $auth.access_space_id) OR fn::wp012_member_recipient_metadata('grant', id),
-  FOR create WHERE fn::mt120_creator_grant($this) FOR update WHERE fn::mt109_live_session() AND account_id = $auth.account_id AND principal_id = $auth.principal_id AND access_space_id = $auth.access_space_id AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now()) AND policy_version <= $auth.policy_version  AND delegation_chain = $auth.delegation_chain AND resource_id.lifecycle_state = 'active' AND resource_id.owner_account_id = $auth.account_id AND resource_id.access_space_id = $auth.access_space_id AND resource_id.created_by_principal_id.status = 'enabled' AND resource_id.policy_version <= policy_version AND ((capability_ids CONTAINS 'fs.write' AND (actions CONTAINS 'create' OR actions CONTAINS 'update' OR actions CONTAINS 'delete') AND ($auth.delegated_capabilities CONTAINS '*' OR $auth.delegated_capabilities CONTAINS 'fs.write') AND ($auth.principal_id.delegated_capabilities CONTAINS '*' OR $auth.principal_id.delegated_capabilities CONTAINS 'fs.write')) OR (capability_ids CONTAINS 'memory.propose' AND (actions CONTAINS 'create' OR actions CONTAINS 'update' OR actions CONTAINS 'delete') AND ($auth.delegated_capabilities CONTAINS '*' OR $auth.delegated_capabilities CONTAINS 'memory.propose') AND ($auth.principal_id.delegated_capabilities CONTAINS '*' OR $auth.principal_id.delegated_capabilities CONTAINS 'memory.propose')) OR (capability_ids CONTAINS 'fs.read' AND actions CONTAINS 'read' AND ($auth.delegated_capabilities CONTAINS '*' OR $auth.delegated_capabilities CONTAINS 'fs.read') AND ($auth.principal_id.delegated_capabilities CONTAINS '*' OR $auth.principal_id.delegated_capabilities CONTAINS 'fs.read')) OR (capability_ids CONTAINS 'fr.read' AND actions CONTAINS 'read' AND ($auth.delegated_capabilities CONTAINS '*' OR $auth.delegated_capabilities CONTAINS 'fr.read') AND ($auth.principal_id.delegated_capabilities CONTAINS '*' OR $auth.principal_id.delegated_capabilities CONTAINS 'fr.read'))) FOR delete NONE;
+  FOR create WHERE fn::mt120_creator_grant($this) OR fn::mt172_diagnostics_grant_create($this) FOR update WHERE fn::mt109_live_session() AND account_id = $auth.account_id AND principal_id = $auth.principal_id AND access_space_id = $auth.access_space_id AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now()) AND policy_version <= $auth.policy_version  AND delegation_chain = $auth.delegation_chain AND resource_id.lifecycle_state = 'active' AND resource_id.owner_account_id = $auth.account_id AND resource_id.access_space_id = $auth.access_space_id AND resource_id.created_by_principal_id.status = 'enabled' AND resource_id.policy_version <= policy_version AND ((capability_ids CONTAINS 'fs.write' AND (actions CONTAINS 'create' OR actions CONTAINS 'update' OR actions CONTAINS 'delete') AND ($auth.delegated_capabilities CONTAINS '*' OR $auth.delegated_capabilities CONTAINS 'fs.write') AND ($auth.principal_id.delegated_capabilities CONTAINS '*' OR $auth.principal_id.delegated_capabilities CONTAINS 'fs.write')) OR (capability_ids CONTAINS 'memory.propose' AND (actions CONTAINS 'create' OR actions CONTAINS 'update' OR actions CONTAINS 'delete') AND ($auth.delegated_capabilities CONTAINS '*' OR $auth.delegated_capabilities CONTAINS 'memory.propose') AND ($auth.principal_id.delegated_capabilities CONTAINS '*' OR $auth.principal_id.delegated_capabilities CONTAINS 'memory.propose')) OR (capability_ids CONTAINS 'fs.read' AND actions CONTAINS 'read' AND ($auth.delegated_capabilities CONTAINS '*' OR $auth.delegated_capabilities CONTAINS 'fs.read') AND ($auth.principal_id.delegated_capabilities CONTAINS '*' OR $auth.principal_id.delegated_capabilities CONTAINS 'fs.read')) OR (capability_ids CONTAINS 'fr.read' AND actions CONTAINS 'read' AND ($auth.delegated_capabilities CONTAINS '*' OR $auth.delegated_capabilities CONTAINS 'fr.read') AND ($auth.principal_id.delegated_capabilities CONTAINS '*' OR $auth.principal_id.delegated_capabilities CONTAINS 'fr.read'))) FOR delete NONE;
 
 DEFINE FIELD OVERWRITE account_id ON TABLE resource_grants TYPE record<local_accounts>;
 
@@ -6454,6 +6456,9 @@ DEFINE FUNCTION OVERWRITE fn::mt109_has_grant($kind: string, $external: string, 
           AND (actions CONTAINS $action)
           AND (capability_ids CONTAINS $capability)
           AND delegation_chain = $chain];
+    IF $capability = 'diagnostics.read' AND $auth.principal_id.capability_profile_id = 'Operator' {
+        RETURN fn::mt172_diagnostics_access($grants, $action);
+    };
     RETURN array::len($grants) > 0;
 };
 
@@ -6489,6 +6494,9 @@ DEFINE FUNCTION OVERWRITE fn::mt109_has_workspace_access($external: string, $act
           AND (actions CONTAINS $action)
           AND (capability_ids CONTAINS $capability)
           AND delegation_chain = $chain];
+    IF $capability = 'diagnostics.read' AND $auth.principal_id.capability_profile_id = 'Operator' {
+        RETURN fn::mt172_diagnostics_access($grants, $action);
+    };
     RETURN array::len($grants) > 0;
 };
 
@@ -7275,6 +7283,9 @@ DEFINE FUNCTION OVERWRITE fn::mt109_ledger_access($resource: option<record<prote
           AND capability_ids CONTAINS $capability
           AND delegation_chain = $chain
           AND ($not_reconciliation OR (principal_id.principal_kind = 'service_identity' AND principal_id.capability_profile_id = 'MT109Reconciler'))];
+    IF $capability = 'diagnostics.read' AND $auth.principal_id.capability_profile_id = 'Operator' {
+        RETURN fn::mt172_diagnostics_access($grants, $action);
+    };
     RETURN array::len($grants) > 0;
 };
 
@@ -9086,6 +9097,272 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_own_ledger_read($row: object
             AND type::is_string($row.payload.crdt_document_id) AND $row.aggregate_id = $row.payload.crdt_document_id
     } ELSE { false };
 };
+-- Explicit first-owner setup and per-workspace consent are separate immutable originals.
+DEFINE TABLE OVERWRITE first_owner_diagnostics TYPE NORMAL SCHEMAFULL PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE request_id ON TABLE first_owner_diagnostics TYPE string READONLY;
+DEFINE FIELD OVERWRITE setup_operation_id ON TABLE first_owner_diagnostics TYPE string READONLY;
+DEFINE FIELD OVERWRITE channel_hash ON TABLE first_owner_diagnostics TYPE string READONLY;
+DEFINE FIELD OVERWRITE account ON TABLE first_owner_diagnostics TYPE record<local_accounts> READONLY;
+DEFINE FIELD OVERWRITE operator_principal ON TABLE first_owner_diagnostics TYPE record<principals> READONLY;
+DEFINE FIELD OVERWRITE space ON TABLE first_owner_diagnostics TYPE record<access_spaces> READONLY;
+DEFINE FIELD OVERWRITE setup_receipt ON TABLE first_owner_diagnostics TYPE record<kernel_event_ledger> READONLY;
+DEFINE FIELD OVERWRITE policy_version ON TABLE first_owner_diagnostics TYPE int READONLY;
+DEFINE FIELD OVERWRITE created_at ON TABLE first_owner_diagnostics TYPE datetime READONLY;
+DEFINE FIELD OVERWRITE delegated_capabilities ON TABLE first_owner_diagnostics TYPE array<string> READONLY
+    VALUE $this.operator_principal.delegated_capabilities;
+
+DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_setup($setup: record<first_owner_diagnostics>) {
+    LET $origin = first_owner_administration_origins:primary;
+    IF $setup != first_owner_diagnostics:primary OR !record::exists($setup) { RETURN false; };
+    LET $principal = $setup.operator_principal;
+    LET $capabilities = $setup.delegated_capabilities;
+    IF $origin.purpose != 'prospective_first_owner_administration' OR $origin.version != 1
+        OR $origin.setup_operation_id != $setup.setup_operation_id OR $origin.setup_receipt != $setup.setup_receipt
+        OR $origin.account != $setup.account OR $origin.operator_principal != $principal OR $origin.space != $setup.space
+        OR $origin.created_at != $setup.created_at OR $origin.setup_policy_version != 1 OR $setup.policy_version != 1
+        OR local_account_setup:primary.account_id != $setup.account OR local_account_setup:primary.principal_id != $principal
+        OR local_account_setup:primary.access_space_id != $setup.space OR local_account_setup:primary.created_at != $setup.created_at
+        OR $setup.account.first_owner_administration_origin != $origin OR $setup.account.account_role != 'Owner'
+        OR $setup.account.status != 'enabled' OR $setup.account.policy_version != 1
+        OR $principal.status != 'enabled' OR $principal.account_id != $setup.account OR $principal.policy_version != 1
+        OR $principal.principal_kind != 'human_account' OR $principal.capability_profile_id != 'Operator'
+        OR $principal.actor_kind != 'operator' OR $principal.actor_id != record::id($principal)
+        OR $setup.space.account_id != $setup.account OR $setup.space.status != 'active' OR $setup.space.policy_version != 1
+        OR $principal.delegated_capabilities != $capabilities
+        OR !($capabilities CONTAINSALL ['fs.read', 'fs.write', 'diagnostics.read'])
+        OR array::len(array::distinct($capabilities)) != array::len($capabilities)
+        OR string::contains(array::join($capabilities, ','), '*')
+        OR !string::matches($setup.channel_hash, /^[0-9a-f]{64}$/) { RETURN false; };
+    LET $event = $setup.setup_receipt;
+    RETURN $event.event_type = 'LOCAL_ACCOUNT_SETUP' AND $event.event_version = 'kernel_event_v1'
+        AND $event.source_component = 'local_account_authority' AND $event.actor_kind = 'operator'
+        AND $event.actor_id = record::id($principal) AND $event.created_at = $setup.created_at
+        AND $event.aggregate_type = 'local_account' AND $event.aggregate_id = record::id($setup.account)
+        AND $event.kernel_task_run_id = 'local-account:' + $setup.setup_operation_id
+        AND $event.session_run_id = $setup.setup_operation_id AND $event.correlation_id = $setup.setup_operation_id
+        AND $event.payload.schema_version = 'hsk.local_account_event@1' AND $event.payload.action = 'LOCAL_ACCOUNT_SETUP'
+        AND $event.payload.account_id = record::id($setup.account) AND $event.payload.principal_id = record::id($principal)
+        AND $event.payload.access_space_id = record::id($setup.space) AND $event.payload.session_id = NULL
+        AND $event.payload.delegation_chain = [record::id($principal)] AND $event.payload.result = 'allow'
+        AND $event.payload.policy_version = 1 AND $event.payload.diagnostics_read = {
+            enabled: true, request_id: $setup.request_id, setup_operation_id: $setup.setup_operation_id
+        };
+};
+
+DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_bound($session: record<authenticated_sessions>) {
+    LET $setup = first_owner_diagnostics:primary;
+    IF !fn::mt172_diagnostics_setup($setup) OR !fn::mt109_session_lineage_live($session)
+        OR $session.authentication_strength != 'credential_exchange' OR $session.parent_session_id != NONE
+        OR $session.account_id != $setup.account OR $session.principal_id != $setup.operator_principal
+        OR $session.access_space_id != $setup.space OR $session.policy_version != $setup.policy_version
+        OR $session.channel_binding_hash = NONE OR $session.channel_binding_hash != $setup.channel_hash
+        OR $session.delegation_chain != [record::id($setup.operator_principal)]
+        OR $session.delegated_capabilities != $setup.delegated_capabilities
+        OR $session.issued_at < $setup.created_at OR $session.expires_at <= time::now() { RETURN NONE; };
+    RETURN $session.expires_at;
+};
+
+DEFINE TABLE OVERWRITE workspace_diagnostics_requests TYPE NORMAL SCHEMAFULL
+    PERMISSIONS FOR select WHERE fn::mt172_diagnostics_actor($this)
+    FOR create, update, delete NONE;
+DEFINE FIELD OVERWRITE request_id ON TABLE workspace_diagnostics_requests TYPE string READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE setup_operation_id ON TABLE workspace_diagnostics_requests TYPE string READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE operation_id ON TABLE workspace_diagnostics_requests TYPE string READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE channel_hash ON TABLE workspace_diagnostics_requests TYPE string READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE name ON TABLE workspace_diagnostics_requests TYPE string READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE payload_hash ON TABLE workspace_diagnostics_requests TYPE string READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE account ON TABLE workspace_diagnostics_requests TYPE record<local_accounts> READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE principal ON TABLE workspace_diagnostics_requests TYPE record<principals> READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE space ON TABLE workspace_diagnostics_requests TYPE record<access_spaces> READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE account_session ON TABLE workspace_diagnostics_requests TYPE record<authenticated_sessions> READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE workspace ON TABLE workspace_diagnostics_requests TYPE record<workspaces> READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE resource ON TABLE workspace_diagnostics_requests TYPE record<protected_resources> READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE grant ON TABLE workspace_diagnostics_requests TYPE record<resource_grants> READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE decision ON TABLE workspace_diagnostics_requests TYPE record<kernel_event_ledger> READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE policy_version ON TABLE workspace_diagnostics_requests TYPE int READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE account_epoch ON TABLE workspace_diagnostics_requests TYPE int READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE principal_epoch ON TABLE workspace_diagnostics_requests TYPE int READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE space_epoch ON TABLE workspace_diagnostics_requests TYPE int READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE created_at ON TABLE workspace_diagnostics_requests TYPE datetime READONLY PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE expires_at ON TABLE workspace_diagnostics_requests TYPE datetime READONLY PERMISSIONS NONE;
+DEFINE INDEX OVERWRITE mt172_diagnostics_request_grant ON TABLE workspace_diagnostics_requests FIELDS grant UNIQUE;
+DEFINE INDEX OVERWRITE mt172_diagnostics_request_workspace ON TABLE workspace_diagnostics_requests FIELDS workspace UNIQUE;
+
+DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_original($row: object, $session: record<authenticated_sessions>, $channel: string) {
+    LET $bound = fn::mt172_diagnostics_bound($session);
+    IF $bound = NONE OR $row.account_session != $session OR $row.channel_hash != $channel
+        OR $session.channel_binding_hash != $channel OR $row.account != $session.account_id
+        OR $row.principal != $session.principal_id OR $row.space != $session.access_space_id
+        OR $row.policy_version != $session.policy_version OR $row.account_epoch != $session.account_revocation_epoch
+        OR $row.principal_epoch != $session.principal_revocation_epoch OR $row.space_epoch != $session.space_revocation_epoch
+        OR $row.id != type::record('workspace_diagnostics_requests', $row.request_id)
+        OR $row.setup_operation_id != first_owner_diagnostics:primary.setup_operation_id
+        OR $row.workspace != type::record('workspaces', $row.operation_id)
+        OR $row.created_at < $session.issued_at OR $row.created_at > time::now()
+        OR $row.expires_at <= time::now() OR $row.expires_at > $bound
+        OR $row.workspace.created_in_session_id != $session OR $row.workspace.created_at < $row.created_at
+        OR $row.resource.resource_kind != 'workspace' OR $row.resource.external_resource_id != $row.operation_id
+        OR $row.resource.created_in_session_id != $session OR $row.resource.created_by_principal_id != $row.principal
+        OR $row.resource.owner_account_id != $row.account OR $row.resource.access_space_id != $row.space
+        OR $row.resource.lifecycle_state != 'active' OR $row.resource.policy_version != $row.policy_version
+        OR $row.resource.parent_resource_id != NONE OR $row.resource.classification != 'account_private'
+        OR $row.resource.created_at < $row.created_at { RETURN false; };
+    LET $creator = $row.resource.creator_grant_id;
+    RETURN $creator != NONE AND $creator != $row.grant AND $creator.account_id = $row.account
+        AND $creator.principal_id = $row.principal AND $creator.access_space_id = $row.space
+        AND $creator.resource_id = $row.resource AND $creator.status = 'active' AND $creator.revoked_at = NONE
+        AND $creator.grant_version = 1 AND $creator.policy_version = $row.policy_version
+        AND $creator.delegation_chain = $session.delegation_chain AND $creator.expires_at = NONE
+        AND $creator.actions = ['create','read','update','delete']
+        AND $creator.capability_ids CONTAINSALL ['fs.write','fs.read']
+        AND !($creator.capability_ids CONTAINS 'diagnostics.read') AND !($creator.capability_ids CONTAINS '*');
+};
+
+-- The signed-in reader can only resolve its own verified request ID. Raw channel and intent stay hidden.
+DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_actor($row: object) {
+    RETURN fn::mt109_live_session() AND $auth.id = $row.account_session
+        AND $auth.channel_binding_hash != NONE AND $auth.channel_binding_hash = $row.channel_hash
+        AND fn::mt172_diagnostics_original($row, $auth.id, $auth.channel_binding_hash);
+};
+
+DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_current($request: record<workspace_diagnostics_requests>) {
+    IF !fn::mt109_live_session() { RETURN false; };
+    RETURN (SELECT VALUE id FROM $request) = [$request];
+};
+
+DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_decision($event: object, $request: object) {
+    LET $payload = $event.payload;
+    LET $key = 'workspace-diagnostics:' + $request.operation_id;
+    RETURN $event.id = $request.decision AND $event.event_id = record::id($request.decision)
+        AND $event.event_type = 'WORKSPACE_DIAGNOSTICS_READ_DECISION' AND $event.event_version = 'kernel_event_v1'
+        AND $event.created_at = $request.created_at AND $event.payload_hash = $request.payload_hash
+        AND $event.kernel_task_run_id = $key AND $event.idempotency_key = $key
+        AND $event.session_run_id = record::id($request.account_session)
+        AND $event.aggregate_type = 'workspace' AND $event.aggregate_id = $request.operation_id
+        AND $event.correlation_id = $request.operation_id AND $event.causation_id = $request.setup_operation_id
+        AND $event.source_component = 'local_account_authority' AND $event.actor_kind = 'operator'
+        AND $event.actor_id = record::id($request.principal) AND $event.wsids = [$request.operation_id]
+        AND $event.authority_resource_id = $request.resource AND $event.authority_session_id = $request.account_session
+        AND $event.authority_capability_id = 'fs.write' AND $event.authority_action = 'create'
+        AND $event.authority_grant_id = NONE AND $event.authority_parent_resource_id = NONE
+        AND type::is_string($payload.expires_at) AND type::datetime($payload.expires_at) = $request.expires_at
+        AND $payload = {
+            schema_version: 'hsk.workspace_diagnostics_read_decision@1', request_id: $request.request_id,
+            setup_operation_id: $request.setup_operation_id, operation_id: $request.operation_id,
+            account_id: record::id($request.account), principal_id: record::id($request.principal),
+            access_space_id: record::id($request.space), session_id: record::id($request.account_session),
+            resource_id: record::id($request.resource), grant_id: record::id($request.grant),
+            policy_version: $request.policy_version, expires_at: $payload.expires_at,
+            action: 'diagnostics.read', result: 'allow'
+        };
+};
+
+DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_issue_event($event: object) {
+    IF !type::is_string($event.payload.request_id) { RETURN false; };
+    LET $key = type::record('workspace_diagnostics_requests', $event.payload.request_id);
+    LET $row = SELECT * FROM ONLY $key;
+    RETURN $row != NONE AND fn::mt172_diagnostics_actor($row)
+        AND $row.name = $row.workspace.name AND !record::exists($row.grant)
+        AND !record::exists(type::record('workspace_diagnostics_approvals', $row.request_id))
+        AND fn::mt172_diagnostics_decision($event, $row);
+};
+
+DEFINE TABLE OVERWRITE workspace_diagnostics_approvals TYPE NORMAL SCHEMAFULL
+    PERMISSIONS FOR select WHERE fn::mt172_diagnostics_visible($this)
+    FOR create WHERE fn::mt172_diagnostics_approve($this)
+    FOR update, delete NONE;
+DEFINE FIELD OVERWRITE request ON TABLE workspace_diagnostics_approvals TYPE record<workspace_diagnostics_requests> READONLY;
+DEFINE FIELD OVERWRITE grant ON TABLE workspace_diagnostics_approvals TYPE record<resource_grants> READONLY;
+DEFINE FIELD OVERWRITE decision ON TABLE workspace_diagnostics_approvals TYPE record<kernel_event_ledger> READONLY;
+DEFINE FIELD OVERWRITE workspace_created_at ON TABLE workspace_diagnostics_approvals TYPE datetime READONLY;
+DEFINE FIELD OVERWRITE workspace_updated_at ON TABLE workspace_diagnostics_approvals TYPE datetime READONLY;
+DEFINE INDEX OVERWRITE mt172_diagnostics_approval_grant ON TABLE workspace_diagnostics_approvals FIELDS grant UNIQUE;
+
+DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_evidence($approval: object, $row: object) {
+    IF $approval.id != type::record('workspace_diagnostics_approvals', $row.request_id)
+        OR $approval.request != $row.id OR $approval.grant != $row.grant OR $approval.decision != $row.decision
+        OR $approval.workspace_created_at != $row.workspace.created_at { RETURN false; };
+    LET $event = SELECT * FROM ONLY $row.decision;
+    RETURN $event != NONE AND fn::mt172_diagnostics_decision($event, $row);
+};
+
+DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_approve($approval: object) {
+    LET $row = SELECT * FROM ONLY $approval.request;
+    RETURN $row != NONE AND fn::mt172_diagnostics_actor($row) AND !record::exists($row.grant)
+        AND $row.name = $row.workspace.name AND $approval.workspace_updated_at = $row.workspace.updated_at
+        AND fn::mt172_diagnostics_evidence($approval, $row);
+};
+
+DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_exact_grant($grant: object, $row: object) {
+    RETURN $grant.id = $row.grant AND $grant.account_id = $row.account AND $grant.principal_id = $row.principal
+        AND $grant.access_space_id = $row.space AND $grant.resource_id = $row.resource
+        AND $grant.actions = ['read'] AND $grant.capability_ids = ['diagnostics.read']
+        AND $grant.status = 'active' AND $grant.revoked_at = NONE AND $grant.grant_version = 1
+        AND $grant.policy_version = $row.policy_version AND $grant.delegation_chain = [record::id($row.principal)]
+        AND $grant.created_at = $row.created_at AND $grant.updated_at = $row.created_at
+        AND $grant.expires_at = $row.expires_at AND $grant.expires_at > time::now();
+};
+
+DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_grant_create($grant: object) {
+    IF $grant.capability_ids != ['diagnostics.read'] OR $grant.actions != ['read'] { RETURN false; };
+    LET $id = $grant.id;
+    LET $matches = SELECT * FROM workspace_diagnostics_approvals WHERE grant = $id LIMIT 2;
+    IF array::len($matches) != 1 { RETURN false; };
+    LET $request = $matches[0].request;
+    LET $row = SELECT * FROM ONLY $request;
+    RETURN $row != NONE AND fn::mt172_diagnostics_actor($row)
+        AND fn::mt172_diagnostics_evidence($matches[0], $row) AND fn::mt172_diagnostics_exact_grant($grant, $row);
+};
+
+-- State-only verification for the privileged original-operation reread and permission predicates.
+DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_receipt($request: record<workspace_diagnostics_requests>,
+    $grant: record<resource_grants>, $account_session: record<authenticated_sessions>, $channel_hash: string) {
+    LET $row = SELECT * FROM ONLY $request;
+    IF $row = NONE OR $row.grant != $grant
+        OR !fn::mt172_diagnostics_original($row, $account_session, $channel_hash) { RETURN false; };
+    LET $key = type::record('workspace_diagnostics_approvals', $row.request_id);
+    LET $approval = SELECT * FROM ONLY $key;
+    RETURN $approval != NONE AND fn::mt172_diagnostics_settled($approval, $row);
+};
+
+DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_settled($approval: object, $row: object) {
+    IF !fn::mt172_diagnostics_evidence($approval, $row) { RETURN false; };
+    LET $matches = SELECT * FROM resource_grants WHERE account_id = $row.account AND principal_id = $row.principal
+        AND access_space_id = $row.space AND resource_id = $row.resource
+        AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now())
+        AND actions CONTAINS 'read' AND capability_ids CONTAINS 'diagnostics.read' LIMIT 2;
+    RETURN array::len($matches) = 1 AND fn::mt172_diagnostics_exact_grant($matches[0], $row);
+};
+
+DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_visible($approval: object) {
+    IF !fn::mt109_live_session() OR $auth.channel_binding_hash = NONE { RETURN false; };
+    IF !record::exists($approval.grant) { RETURN fn::mt172_diagnostics_approve($approval); };
+    LET $row = SELECT * FROM ONLY $approval.request;
+    RETURN $row != NONE AND fn::mt172_diagnostics_actor($row) AND fn::mt172_diagnostics_settled($approval, $row);
+};
+
+DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_approved($grant: record<resource_grants>) {
+    IF !fn::mt109_live_session() OR $auth.principal_id.capability_profile_id != 'Operator'
+        OR $auth.authentication_strength != 'credential_exchange' OR $auth.parent_session_id != NONE
+        OR $auth.delegation_chain != [record::id($auth.principal_id)]
+        OR $auth.delegated_capabilities != $auth.principal_id.delegated_capabilities
+        OR !($auth.delegated_capabilities CONTAINS 'diagnostics.read') OR $auth.delegated_capabilities CONTAINS '*'
+        OR !record::exists($grant) OR $grant.account_id != $auth.account_id OR $grant.principal_id != $auth.principal_id
+        OR $grant.access_space_id != $auth.access_space_id OR $grant.delegation_chain != $auth.delegation_chain
+        OR $grant.capability_ids != ['diagnostics.read'] OR $grant.actions != ['read']
+        OR $grant.expires_at = NONE OR $grant.expires_at <= time::now() { RETURN false; };
+    LET $approvals = SELECT VALUE request FROM workspace_diagnostics_approvals WHERE grant = $grant LIMIT 2;
+    RETURN array::len($approvals) = 1 AND fn::mt172_diagnostics_current($approvals[0]);
+};
+
+-- Table permission evaluation suppresses nested row filters. Recheck the full immutable proof here.
+DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_access($grants: array<object>, $action: string) {
+    IF $action != 'read' OR array::len($grants) != 1 OR $auth.channel_binding_hash = NONE { RETURN false; };
+    LET $grant = $grants[0].id;
+    LET $approvals = SELECT VALUE request FROM workspace_diagnostics_approvals WHERE grant = $grant LIMIT 2;
+    RETURN array::len($approvals) = 1 AND fn::mt172_diagnostics_approved($grant)
+        AND fn::mt172_diagnostics_receipt($approvals[0], $grant, $auth.id, $auth.channel_binding_hash);
+};
 -- WP012_REVISION_172_END
 
 COMMIT TRANSACTION;
@@ -10229,6 +10506,30 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_ledger_read($row: object, $w
 };
 
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_receipt($row: object, $write: bool, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_recovery_discovery_only: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any, $execution_id: any, $stage_id: any, $record_kind: any, $aggregate_id: any, $record_id: any, $record_json: any, $event_id: any, $event_payload_json: any, $event_ledger_stream_id: any, $expected_event_stream_version: any, $expected_last_event_seq: any) {
+    IF $row.aggregate_type = 'lane' AND $row.event_type = 'MODEL_LANE_AUTHORITY_REPLACED' {
+        IF $wp012_recovery_head_only = true OR $wp012_recovery_discovery_only = true
+            OR $wp012_original_purpose NOT IN ['lane_create', 'source_read', 'routing_diagnostics_read']
+            OR !fn::wp012_model_lane_lane_create_receipt($row, $write, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }) { RETURN false; };
+        LET $key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'lane', $row.aggregate_id,
+            $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
+            $row.access_space_id, $row.workspace_id], '\u0000'));
+        LET $current = SELECT * FROM ONLY type::record('model_lane_authority', $key);
+        IF $current = NONE OR $current.run_id != $row.kernel_task_run_id
+            OR $current.aggregate_id != $row.aggregate_id OR $current.record_kind != 'lane' { RETURN false; };
+        IF !$write AND $current.event_ledger_event_id = $row.id {
+            RETURN ($wp012_original_purpose = 'lane_create' OR fn::wp012_model_lane_source_access($current, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id))
+                AND fn::wp012_model_lane_lane_create_projection($current, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant });
+        };
+        RETURN $wp012_original_purpose = 'lane_create' AND $record_kind = 'lane'
+            AND $record_id = $key AND $aggregate_id = $row.aggregate_id AND $event_id = $row.event_id
+            AND $current.event_id = $row.causation_id AND $current.event_stream_version = $expected_event_stream_version
+            AND $row.payload.event_stream_version = $expected_event_stream_version + 1
+            AND $row.payload.event_payload_json = $event_payload_json AND $row.session_run_id = $event_ledger_stream_id
+            AND encoding::json::decode($event_payload_json).record = encoding::json::decode($record_json)
+            AND fn::wp012_model_lane_lane_create_projection($current, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant })
+            AND fn::wp012_context_coordination_fence($current, 'run', $current.run_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)
+            AND fn::wp012_context_coordination_fence($current, 'lane', $current.aggregate_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences);
+    };
     IF $row.aggregate_type = 'session_cleanup_receipt' AND $wp012_original_purpose = 'cloud_consent_revocation' {
         IF $wp012_recovery_head_only = true OR $wp012_recovery_discovery_only = true
             OR $wp012_original_subject_kind != 'workspace' OR $wp012_original_action != 'update'
