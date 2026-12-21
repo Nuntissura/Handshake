@@ -2441,5 +2441,15 @@
     "observed": "49 passed, 1 failed. Non-JSON response hidden by decoder. No final verdict.",
     "owner_ref": "MT-172.json#/host_lead_20261221_r08/repairs/1",
     "next": "Reuse unaffected independent V5 evidence. Resolve SpecRouter first, then missing check sets and clippy for the joint candidate."
+  },
+  "v5_router_probe_20261221": {
+    "ref": "MT-172.json#/host_lead_20261221_r08_cases",
+    "case": {
+      "log": "router.log",
+      "sha256": "a8170e4c021c6904161c5d4f93f93891cdb81652d208cdd71bf1d812f5b5408b",
+      "exit": 101,
+      "selector": "micro_task_executor_spec_router_creates_locus_work_packet_when_routing_metadata_present"
+    },
+    "result": "RED. Retain prior unaffected evidence. No verdict. Fix underlying /jobs error before the single confirming run."
   }
 }

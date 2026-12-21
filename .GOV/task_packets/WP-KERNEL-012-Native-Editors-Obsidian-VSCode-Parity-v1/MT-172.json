@@ -33774,5 +33774,91 @@
     "owner": "Team C, copies in MT-172/r10/team-c only after confirming every SQL guard. Only schema.surql and required schema_revision171.rs inverse/upgrade declarations for this new issuance. Additional inverse scope is required to preserve historical schemas. Report exact delta for separate waiver at closure. Never change r09 or historical pins.",
     "interface": "Supersedes any privileged use of approved in diagnostics_handover. Privileged readback requires state-only fn::mt172_diagnostics_receipt(request,grant,account_session,channel_hash), matching request and original approval plus scope, channel, live lineage, version and expiry. No authorization by this predicate. Setup and bound are server-side facts. current and approved require real record-user auth, exact session, original chain, credential_exchange, non-null channel and unique qualifying active issuance, same grant. No child or wildcard. Retain immutable exact configured delegation snapshot at setup from server-created principal. Preserve strict separation from ordinary grants and existing profile policy. Avoid circular selects. Apply exact Operator-only predicate in three independent grant checks including ledger access. No model lane edits. Preserve ledger inverse, historical sections and all affected upgrade cohorts.",
     "hold": "AccountA patch 3b44fabf changes multi-grant behavior outside Operator. Correct before application. No compilation or runtime authorized by this release."
+  },
+  "host_lead_20261221_diagnostics_broker": {
+    "ref": "#/host_lead_20261221_diagnostics_handover",
+    "producer": "c1bd2bd9cf13c6e06509701353d97c477da3bc5b",
+    "report": "MT-172/r10/report.json",
+    "report_sha256": "848c2c72e618d77c16b52ef1ce81c02c22f2f307f6bbd0bcc0a0a0487724a7fe",
+    "observations": "Setup and workspace requests require named JSON objects. Workspace creation previously ignored unknown fields and now rejects unexpected fields. Verify legacy callers and missing intent behavior. Whole-file rustfmt failures on four previously unformatted files. Producer and schema owners verified the guarded inputs.",
+    "patch": "MT-172/r10/account-a/account-a-v2.patch",
+    "sha256": "b82d980e1dbcfb60aad4759fbbc63d7b682b17fe702fe8318eb55abcae0ee5c4",
+    "review": "Host verified the original diff and independent Codecheck finding. V2 delta restricts ambiguity rejection to Operator diagnostics, explicit Boolean projection checks actual session. git apply --check --whitespace=error against c1bd2bd9 passed. Three guarded paths only.",
+    "lease": "admission as integrating writer only in detached MT-172/r10/h, producer finished and Team C verified all original inputs. Apply only v2 at c1bd2bd9 after fresh guards on api/authority.rs, capabilities.rs and storage/surreal/resource_authority.rs. No change to prior scope. No build, test, push or approval inferred."
+  },
+  "host_lead_20261221_diagnostics_channel": {
+    "ref": "#/host_lead_20261221_diagnostics_sql_release",
+    "evidence": "schema.surql:6008 field authenticated_sessions.channel_binding_hash PERMISSIONS NONE. At 8454 and 9126 existing predicates check the live channel. Locked surrealdb-core 3.2.0 exec/permission.rs:213-238 evaluates the table predicate with nested permission checks disabled. Ordinary DIAGNOSTICS_ISSUE at storage/surreal/workspaces.rs:933-934 cannot rely on visibility of this protected value. No runtime verdict.",
+    "decision": "Team C owns the protected-field equality in the exact authenticated workspace_diagnostics_requests SELECT permission through current(request) and approved(grant), fail closed without exact non-null current channel. No permission change on authenticated_sessions. Preserve scope, session, capability, full chain checks and privileged reserve and lookup. account_producer owns the corresponding storage/surreal/workspaces.rs adjustment at guarded c1bd2bd9 after handoff. Require explicit agreement between captured lookup channel and original immutable reservation at issue. No fallback. Reconcile both sides before compile.",
+    "guard": "636233170e4094cd8cce3cf933abfb931c33c6a19e06ce744da29fe8acee424f",
+    "proof": "Focused valid public setup and new own workspace issuance plus wrong or absent channel denials and direct record-user enforcement on same guarded candidate."
+  },
+  "host_lead_20261221_diagnostics_upgrade": {
+    "ref": "#/host_lead_20261221_diagnostics_sql_release",
+    "owner": "Team C, only MT-172/r10/team-c scratch copy matching the r09/h checkpoint",
+    "path": "src/backend/handshake_core/src/storage/surreal/schema.rs",
+    "sha256": "82fe94d2dc5a2c8bf9552bb121f824025f821ab13ce3f8d2d29fd67e7683e13b",
+    "basis": "Host verified schema.rs:3250,3608 emit the same current resource_grants table in Argus base and member enrollment. 3459-3484 handles overlap in ledger and protected_resources.external_resource_id only. The new creator predicate changes the table, so 15190 requires a single exact emission. 15140 binds the exact number of changed identities.",
+    "lease": "Only remove a provably identical complete duplicate of the new resource_grants declaration in the overlapping continuation. Preserve original ordering, historical fingerprints, inverse chains and unrelated statements. Compute and substantiate delta for both changed identity counts, retain exact counts and unchanged assertions. No dynamic expectation, suppression, edits to pins or other tests. Verify historical roundtrips and exactly-once emission before verdict."
+  },
+  "host_lead_20261221_r08_build_result": {
+    "owner": "MT-172",
+    "covered": [
+      "MT-172",
+      "MT-158",
+      "MT-159"
+    ],
+    "candidate": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-172",
+    "sha256": {
+      "r08/val/logs/retry-build.log": "637acd9847c81c208ac0a284b84b5514ee304e10607bf2a66ba164b19dc229b3",
+      "r08/val/logs/gp131.log": "9bfe6a0e1c05ea82a00840ddc3fa1bd89f7e51d1e21e69ad973ae3450c9fb5cc",
+      "r09/val/build.sh": "9dc32db042684b09fabd792c1aa516216d21046f940efb24257159437fbcabf1",
+      "r09/val/logs/launcher.json": "ed19cc5f512ff3c2ef7fe8174c21cfc2d783106991e9fe39759a0825e406bf23"
+    },
+    "build": "WP_VALIDATOR binding. Cargo 1.97.1 --no-run -j 1 warm retry exit 0. Four test executables, 59m36s, C slot released 04:35:55 +01. Original OS 1455 failure preserved. See r08/val/logs/running.jsonl and retry-build.log.",
+    "gate": "GP-131 isolated Windows Credential Manager roundtrip passed, counts before/during/after 50/50/50. No orphan. No MT verdict.",
+    "allocation": "2026-12-21 04:36:13 +01 fresh aggregate 144107426909 B, 408996077568 free. No deletion. MT-172 31393505986 incl empty tmp. Team-b 43074272360 retained for R09. No intervening allocations.",
+    "measurement": "R09 pre-pin diagnostic, snapshot 88e44e0b21d5d936eb983823acb94c1dd375d792. 04:36:47 +01, exclusive C warm team-b, -j2, Bash 137936, Cargo 139856, 32/5/2, r09/val/logs. No runtime verdict."
+  },
+  "host_lead_20261221_r08_cases": {
+    "ref": "#/host_lead_20261221_r08_build_result",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172",
+      "MT-158",
+      "MT-159"
+    ],
+    "validator": "binding",
+    "candidate": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r08/val/logs",
+    "cases": {
+      "heal": {
+        "log": "heal.log",
+        "sha256": "43e448b97183fdc0bdcb1ba9d6d344993d595ad428e682336e08df0d3487d2e1",
+        "exit": 0,
+        "selector": "mt208_missing_page_fixture_detected_and_healed"
+      },
+      "orphan": {
+        "log": "orphan.log",
+        "sha256": "1fb20334f9147d672ca08745f55944c44610f60ad9975a4eef01c75541e9625c",
+        "exit": 0,
+        "selector": "mt022_page_receipt_retry_is_stable_and_orphan_receipt_fails_closed"
+      },
+      "aba": {
+        "log": "aba.log",
+        "sha256": "54889cd1a26d4127c4fcaed887ef8adbd297bbf86a31114ee7748ba964e09fdc",
+        "exit": 0,
+        "selector": "mt022_product_global_a_b_a_retry_and_predecessor_receipts"
+      },
+      "router": {
+        "log": "router.log",
+        "sha256": "a8170e4c021c6904161c5d4f93f93891cdb81652d208cdd71bf1d812f5b5408b",
+        "exit": 101,
+        "selector": "micro_task_executor_spec_router_creates_locus_work_packet_when_routing_metadata_present"
+      }
+    },
+    "manual": "Resolved finding_20261217_manual_reseed_receipt_collision. Three focused PASS including missing-page healing, orphan rejection, A/B/A and predecessor receipts. Preserve these proofs while inputs remain unchanged. No MT verdict.",
+    "router": "RED. /jobs returned 200 OK text/plain, artifact publication unresolved (embedded database error), invalid JSON at 1:1. Record-user vault counts all 50 to 50. workflows.rs:11270-11280 wraps any failure with retained authority, including execution and finalization. No unique underlying statement established. Prior V4 and V5 evidence retained. CX-EXEC-003A diagnostic used. No retry. Trace the precise cause on source before targeted repair and one confirmation. No response contract change or softened checks."
   }
 }
