@@ -33419,5 +33419,43 @@
       "5,6,10": "Promotion, diagnostics and receipts",
       "12": "UserManual reseed and orphan rejection"
     }
+  },
+  "host_lead_20261221_r08": {
+    "decision_id": "WP012-MT172-R08-20261221",
+    "candidate": "8e28ff8eccba5d8a7e5243dd2ac9a1e35d452aa9",
+    "owner": "Team C",
+    "scope": "Serial author for UserManual and the existing SpecRouter fixture. No schema permission or caller policy changes.",
+    "repairs": [
+      {
+        "finding_ref": "#/finding_20261217_manual_reseed_receipt_collision",
+        "direction": "Require a durable witness of the exact prior completed page before healing. Preserve atomic orphan and stale-writer rejection. No fixture weakening.",
+        "paths": [
+          "src/backend/handshake_core/src/user_manual/store.rs",
+          "src/backend/handshake_core/src/user_manual/seed.rs"
+        ],
+        "selectors": [
+          "mt208_missing_page_fixture_detected_and_healed",
+          "mt022_page_receipt_retry_is_stable_and_orphan_receipt_fails_closed",
+          "mt022_product_global_a_b_a_retry_and_predecessor_receipts"
+        ]
+      },
+      {
+        "id": "WP012-MT172-SPECROUTER-DIAG-01",
+        "consumers": [
+          "MT-158",
+          "MT-159"
+        ],
+        "evidence": "Handshake_Artifacts/WP-KERNEL-012/val/MT-158-159v5/logs/16-reg-mte.log",
+        "assertion": "micro_task_executor_spec_router_creates_locus_work_packet_when_routing_metadata_present",
+        "attempts": "V4 logs 14 and 34 and V5 log 16 all reported JSON parsing failure. No unchanged retry.",
+        "diagnosis": "post_json:819-840 loses path, status, type and failure on non-JSON success. api/jobs.rs:159-164 can return text. Underlying cause unverified.",
+        "paths": [
+          "src/backend/handshake_core/tests/micro_task_executor_tests.rs"
+        ],
+        "direction": "Expose bounded sanitized response diagnostics only in this test. Preserve assertions, denial behavior and public API. One focused diagnostic probe then one confirmation after correction."
+      }
+    ],
+    "batch": "One shared compatible compile and affected test build. Reuse earlier unchanged cases. Keep independent MT verdicts and B4/B7 requirements.",
+    "preparation": "GP-418 and GP-654/655 reference unrelated retired or absent MT168/174 snapshots. No engine projection or MT174 schema repair in this assignment. Apply CX-GP-003 to the actual action and owner. No waiver for affected proofs."
   }
 }

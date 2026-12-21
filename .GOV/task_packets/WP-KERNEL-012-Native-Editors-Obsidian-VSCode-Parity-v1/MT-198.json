@@ -1151,5 +1151,26 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "recovery_20261221": {
+    "owner": "Host lead",
+    "supersedes": "publication_plan_20261217.missing only",
+    "repository_id": 10,
+    "source": "Handforge software-assets 940aa11cabdf3820492725d7663f47dbe7b12092",
+    "entry": "5a6ad287-debd-53dc-9eab-41af6c74c18f",
+    "base_revision": 2,
+    "project_id": "cc71916e-9605-509d-8c45-cf5fa4604d09",
+    "provider": "github",
+    "external_project_id": "1123408483",
+    "intent": "bd47fab1-1b87-4ca8-abdd-b5d339dff66e",
+    "origin_session": "e53972ba-7fc1-48ce-a0b7-9908fac1f203",
+    "joined_session": "51cd04e8-c293-4ac7-967f-a4970db81805",
+    "observed_draft_revision": 3,
+    "observed_generation": 5,
+    "predecessors": "KUM-TEAM-002 dependency agent verified SPEC-KUMIHIMO-v1 r29 and WP-KUM-027 against the historical and current source. Bounded recovery only.",
+    "private_governance": "a6801d4632954871769b7b71ae49eaabe04afd5f",
+    "private_join": "9175b1334a310418203de4d7416c5effcfbb9168",
+    "proof": "PENDING",
+    "next": "Origin session integrates the joined proposal after E0063 repair. Preserve literal construction, prior behavior and both legacy trees. Review and verify immutable releases before adoption."
   }
 }

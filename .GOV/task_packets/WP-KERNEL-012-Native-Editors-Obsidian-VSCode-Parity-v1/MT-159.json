@@ -2432,5 +2432,14 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "v5_recovery_20261221": {
+    "reviewer": "binding (successor WP_VALIDATOR)",
+    "candidate": "3087825a607624fbdb7bb62dbaef94a33729816e",
+    "log": "Handshake_Artifacts/WP-KERNEL-012/val/MT-158-159v5/logs/16-reg-mte.log",
+    "sha256": "27f742e3908f8145707409b0bccd3246ef9c6eb287f3642c0dae34f77344bb97",
+    "observed": "49 passed, 1 failed. Non-JSON response hidden by decoder. No final verdict.",
+    "owner_ref": "MT-172.json#/host_lead_20261221_r08/repairs/1",
+    "next": "Reuse unaffected independent V5 evidence. Resolve SpecRouter first, then missing check sets and clippy for the joint candidate."
   }
 }
