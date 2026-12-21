@@ -36565,5 +36565,41 @@
     "race": "Allow one instrumented R24 classifier probe adapted to R25 for :1670/1679/1753 after review, no retries of unobserved settlement. Preserve B14 and R19 RED.",
     "promotion": "One instrumented row3 foreign_scope_run_and_lane_cannot_manufacture_message_append_authority only after diagnosis and review in tests/model_lane_promotion_surreal_tests.rs. Preserve six B13/B14 failures, original 900/180 and outer 3000s deadlines and original shutdown. Static phase markers only. No force or blanket retry.",
     "specrouter": "GLOBAL-SCOPE-005 scope for R11 workflows.rs test-utils gated phase markers only per referenced record and MT158/159 failing selector. Preserve workflow semantics, R23 MT107 changes, public behavior and original authorized one probe then one post-fix confirmation. No added attempt."
+  },
+  "host_lead_20261221_r28_context": {
+    "ref": [
+      "#/host_lead_20261221_r28_preflight",
+      "#/host_lead_20261221_r27_downstream"
+    ],
+    "actor": "/root/binding",
+    "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "tree": "3922bf6e0e7dc6a70d1f00859f2d0c1a65a9fa87",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r28/val/logs",
+    "case": {
+      "selector": "model_lane_context_bundle_persists_selection_state_and_replays",
+      "binary_sha256": "b58a896e4bcbc82ed8dbff5ffa67e86ce0c8742864a13975102d6a015cbdd22c",
+      "log_sha256": "bb31fedec4060ba92a3fd93f5e8425cc31f12e856c942847222c0f37e6b5e531",
+      "exit": 101,
+      "evidence_state": "FAIL",
+      "duration_seconds": 389.28391220001504,
+      "vault_before": 50,
+      "vault_after": 50,
+      "vault_restored": true,
+      "surreal_sync": "default",
+      "diagnostics": [
+        "panicked at tests/model_lane_context_bundle_surreal_tests.rs:262:97:",
+        "panic detail",
+        "isolated store cleanup pending"
+      ],
+      "timeout_seconds": 1800,
+      "receipt": "7f22d45572363884dbeb49b93afd519cab5379746cfc97d452a12ea569d0ff86"
+    },
+    "observed": "After B14 rF and rG failed at :261, R28 crossed the original missing-lane denial. First observed failure at :262:97 schema_registry_rows().await.unwrap(), subtype suppressed. Preserved two residual entries under persists/s.",
+    "diagnosis": "Harness initializes a current catalog before creating the session and workspace. The second exact-current bootstrap at :127 returns before module installation (storage/surreal.rs:177-182). Required five-field metadata absent from creation path, see storage/surreal/model_lane.rs:3866,10009-38. No specific engine error inferred.",
+    "scope": "Team specialist /root/downstream in MT-172/r32/h, only tests/model_lane_context_bundle_surreal_tests.rs:127. Existing AuthenticatedModelLaneFixture::compose_module_schemas for newly created tuples. Keep real fs.read, full registry tests and reopen without reseeding. One confirmation after review, check, push and prerequisites. No test release or verdict here."
   }
 }

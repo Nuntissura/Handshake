@@ -9515,5 +9515,32 @@
     "authority": "packet.json#/operator_delegation_20261221",
     "ref": "#/operator_decision_request_20261221_fmt",
     "decision": "Lead permits only the 55 exact inherited differences shown in both reports for this repair, subject to independent comparison. No unrelated formatting, changes to duckdb.rs or any other exemption. Retain raw exit 1 and record as waiver, never zero or formatter PASS. New differences fail."
+  },
+  "host_lead_20261221_core_validation": {
+    "ref": [
+      "#/delegated_resolution_20261221",
+      "#/host_lead_20261221_r25_catalog",
+      "#/host_lead_20261221_r25_custody"
+    ],
+    "actor": "/root/loom_validation",
+    "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "tree": "3922bf6e0e7dc6a70d1f00859f2d0c1a65a9fa87",
+    "owner": "MT-153",
+    "covered": [
+      "MT-153"
+    ],
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-153/val-core-01",
+    "scripts": {
+      "validate.py": "813d7b56129409b0658e8b76cfe87cb3bc30a43460ba49dd3c5964831ad93747",
+      "observe.py": "6aa955e3e74d8931763cbf02dbc25ae0817fbe08cf11fe5db2271729914ca6d3",
+      "candidate.sha": "f7105ce1aa30974c5f8311c0323e2606008f04701a28d0f54cce458a0c00786c",
+      "launch.sh": "1feb415fd2c449e9cd60b63890e3218cdac5712e79b786839169f5060532ce15"
+    },
+    "helper": "8ba82ae8459aa0d81e91b69b4760fd4b54630adf402ba20f3f271746b40e1caf",
+    "build": "3479b19439c2bb40c2f2e08fdd9cba5c303c4c027ed8d7b2bd2894921821d530",
+    "gp131": "6a019526a85cb9b227b74c24e168d73dbc29810fa5a0cbb4e9437aa7e522f11b",
+    "source": "Reuse MT-172 R25 plain dev binaries, no build. R17 changes to event actor, outbox, R25 catalog and owned storage require affected live coverage. Preserve historical successes.",
+    "controls": "Exact route and workspace pairs with literal counts and 14 route markers. Saved-view and MT027 outbox isolated. Four serial LOOM-TARGETS complete bins 4/2/6/4. Default sync, 2400 s route and 1800 s others per test. One D slot, quiet queue, verified 50 baseline and fresh roots per process. No retries. No runtime or verdict by this record.",
+    "formatting": "MT-153-FMT WAIVED. Raw exit 1. Independent /root/loom_validation verified original and final reports, logs and each hunk against actual 4de93e52 and 93f656d1 source. Only identical 55 inherited differences after line-offset normalization. Both storage files clean. Five source blobs and checkout hashes unchanged through 4d46facb."
   }
 }
