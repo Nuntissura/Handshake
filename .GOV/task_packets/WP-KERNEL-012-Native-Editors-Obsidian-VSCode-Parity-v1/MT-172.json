@@ -36720,5 +36720,86 @@
       "receipt": "cd5095293d8c6fad681fd4a8618092c5a1c1a37b847d2dfc8546b6a592f74e03"
     },
     "status": "UserManual 2.0.41, changed seed, registry and tools. Four exact in-memory B3 self-consistency cases only including negative. No live backend, API, persisted seed or resync credit. No verdict."
+  },
+  "host_lead_20261221_r28_recovery": {
+    "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "tree": "3922bf6e0e7dc6a70d1f00859f2d0c1a65a9fa87",
+    "owner": "/root/binding",
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r28/val/logs",
+    "producer": {
+      "selector": "checkpoint_producer_head_denies_read_foreign_stale_and_revoked_authority",
+      "binary_sha256": "e2e559d6d610fdda8dd5a0a7f8aa17626a45762abad708524d1c35fd3f4a1594",
+      "log_sha256": "d4c53ccf9b83c6f0a66bed0c1d9381df2cba72dd9604c13692b6b2c3e9345a93",
+      "exit": 0,
+      "evidence_state": "PASS",
+      "duration_seconds": 889.6695101000369,
+      "vault_before": 50,
+      "vault_after": 50,
+      "vault_restored": true,
+      "surreal_sync": "default",
+      "timeout_seconds": 3000,
+      "receipt": "44ca99997c7d8418bd5aec039e47a999ce6395d835972e35ac70437e002a7a6a"
+    },
+    "race": {
+      "selector": "recovery_serializes_public_append_and_two_recoveries_with_current_orphans_and_later_boot",
+      "binary_sha256": "e2e559d6d610fdda8dd5a0a7f8aa17626a45762abad708524d1c35fd3f4a1594",
+      "log_sha256": "e57440d3dee7b66c4847328455058d62f6058da1aa71bc45011a9a0fed969676",
+      "exit": 101,
+      "evidence_state": "FAIL",
+      "duration_seconds": 654.8764963001013,
+      "vault_before": 50,
+      "vault_after": 50,
+      "vault_restored": true,
+      "surreal_sync": "default",
+      "timeout_seconds": 3000,
+      "receipt": "bbddfe6d98b6f7dc9194ad3a575c8fd6272e7b4012859658376f177ef647d89f"
+    },
+    "decision_ref": "#/delegated_resolution_20261221",
+    "observation": "Probe spent. Append and second recovery surfaced TransactionSettlementPending before mixed join deadline. ShutdownStillInProgress on drain. First recovery reported pending after shutdown began. All outcomes observed before cleanup. No forced shutdown. No commit error subtype established. No retries of uncertain outcomes.",
+    "next": "Preserve 15s join and exact race. Inspect admission and settlement of competing same-run RecoveryExecute transactions before post-fix authorization. AC9 held separately. No verdict change."
+  },
+  "host_lead_20261221_r36_check": {
+    "ref": [
+      "packet.json#/operator_delegation_20261221",
+      "#/host_lead_20261221_r28_recovery",
+      "#/host_lead_20261221_r31_reconciled"
+    ],
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-172",
+    "archive": {
+      "sha256": "16340387dc5f46488250ff4842645f99b0fe9c8983e7836d97c4393e88d48af8",
+      "path": "r08/val/logs/archive.jsonl",
+      "saved": "r08/val/archive",
+      "files": 10,
+      "bytes": 6362438575,
+      "result": "Source and archive SHA256 double check before exact removal. Originals absent, archives retained. Owner mt172-r08-archive C+D slots retired. No other changes.",
+      "wp_unique_before": 210548089607,
+      "wp_unique_after": 204185651032,
+      "free_after": 393023324160,
+      "cap": 220000000000
+    },
+    "private": "184e41cf8763808b3c532a5374f15720140b8ab3",
+    "base": "19e3c9c08873d07634f095e2d3608cbd07410a17",
+    "tree": "468bc116fad2dae8708bcb6ac8bd87763ed1ec9d",
+    "sha256": "1e439137a1e46608472b376db140c35344b7301a76a68f260a0029e3ecf7a8e0",
+    "files": {
+      "src/backend/handshake_core/src/storage/surreal.rs": {
+        "preimage": "b56fbe2628a64ec9e8eea26f7e82f6f6bfc4167b",
+        "postimage": "5aec75bf5a9e0fe3a0eb19916f4d80a7c7eefd4d",
+        "sha256": "3ed641afbb0f4eb9cd00392156402133537e4c4885ebd2df67f52f90b0e30b12"
+      },
+      "src/backend/handshake_core/src/storage/surreal/model_lane.rs": {
+        "preimage": "952611cf6f43d50e1fd3d0e1a942d1c640745a6b",
+        "postimage": "f1e93f051f5f2fdb0f306d227813003ed8b3b9fd",
+        "sha256": "56e727100e522946983607d69b195ada80da17920ec821f41273abef8c24e741"
+      }
+    },
+    "decision": "WP012-MT172-R36-CHECK replaces unrun R31 check. Team D private scoped supervisor gate for concurrent RecoveryExecute on same run, five fields, one storage. Preserve grant and SQL fences, worker custody on cancellation, fail closed on unknown settlement. No test change. Static test-utils categories only. No causal inference or 15s claim. Independent review before compile.",
+    "compile": "Team C /root/runtime. r36/compile on warm r07/t serial R31 command plus --test model_lane_recovery_surreal_tests. Cover MT-172 and MT-158/159. Hold for explicit preflight and D release. No B7 credit or proof launch.",
+    "profile": {
+      "sha256": "304141037aa802c844b08bbcbd9798ab9297b1908020bd425f804bd1376d1729",
+      "basis": "WP012-OPERATOR-MT167-OPTIMIZE-TEST-DB-20261001 plus current delegation. Prospective narrow entrypoint extension for MT172 R36 successor WP_VALIDATOR affected tests only. Separate build authorization and launcher hashes required.",
+      "policy": "Use exact eight DB opt2 packages only with --config, --locked, -j 1, line-tables-only, existing features, debug assertions and overflow checks. Verify actual inheritance per Cargo JSON and verbose compile output including Fresh artifacts. Core and every other dependency opt0. No wildcard, no deadline or assertion changes, no relink of already valid proof. Keep R25 and app-runtime plain. No retroactive credit."
+    },
+    "next": "No retry until reviewed correction, compile, publication, validator binding and preconditions. Exact R28 race first for this correction. Map 10s sibling and remaining directly affected operations."
   }
 }

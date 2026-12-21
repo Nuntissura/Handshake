@@ -1405,5 +1405,24 @@
       }
     },
     "decision": "459 host inputs and 11 bound validator hashes unchanged. Keep exact registered host and stock adapter. External monitor corrected before launch to match embedded Python under installed create-assets.cmd, retain host Python for adapter. No client edits. Monitor current inventories independently of old WTC post-check. Alias only to verified cv01/t. Exact two temporary local refs max. Check actual response, adapter execution, stock session and readback. Missing observations never prove absence. One diagnostic after fresh before-use, unaltered board and input verification, no real ref activity, frozen Team A binaries, D slot and separate release. No claim about path length as cause."
+  },
+  "host_lead_20261221_checkout": {
+    "ref": [
+      "packet.json#/operator_delegation_20261221",
+      "#/host_lead_20261221_instrumented_preflight"
+    ],
+    "generation": 13,
+    "revision": 3,
+    "session": "e53972ba-7fc1-48ce-a0b7-9908fac1f203",
+    "sha256": {
+      "cv01/diag01/before.json": "f56d98e44a51f7e2920d0d3515d22ad91f7f53da4d38febb3a3241589a64be7c",
+      "cv01/diag01/after.json": "95ff45ea4717deb8eb4faac569fd4c05615e7b6da90e51035cd5841a0867da41",
+      "cv01/diag01/events.jsonl": "2343440c646710f28fb2057ffaff5abd09907fc65961ce13443bab439f3ca396",
+      "st01/diag01/response.json": "cf5babdb35203ca1ef3b68d98d604151cf05623a0543ace4ef3212cee2e5c2ff",
+      "cv01/diag02/report.json": "3d06e794616edfec43f7a71ad91715a39238cacf2338ebb2fc46752b4953322e"
+    },
+    "result": "CHECKS_REQUIRED unavailable. Source fetch 0, checkout 128 at attempted codex/asset-648b49da30b2412297454f16a5f9de64. No host/adaptor run or publication. All four inventories unchanged. Alias removed. Diagnostic allowance spent.",
+    "cause": "Single detached source checkout in cv01/t at same depth, no refs. fatal: cannot create directory at 'Ferric_Forager/.GOV/archive/work_packets/WP-FF-007-transport-fingerprint-spike/WP-FF-007-transport-fingerprint-spike-v1': Filename too long",
+    "next": "Allow temporary stock scratch only under C:/.temp/WP-KERNEL-012/MT-198/c1/t within existing SSD ceiling, retain evidence on D. No alias. Preserve previous adapter, bind and proofs. Identical checks with exact new sandbox guard on successor. Require reviewed paths, sizes, identities, no refs outside sandbox, both slots, separate release before one stock confirmation."
   }
 }
