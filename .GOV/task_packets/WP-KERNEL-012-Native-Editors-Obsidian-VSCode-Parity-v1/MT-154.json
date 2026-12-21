@@ -5242,5 +5242,21 @@
     "reviewer": "/root/vault_review",
     "result": "SOURCE_ONLY_GO for Windows os-keychain fixture teardown within the five paths. close_and_preserve shutdown only restored, cloned handle teardown independently verifies closed status, successful shutdown report, original identity and absent directory and empty namespace without deletion at drop. Unwitnessed legacy residue fails closed. No runtime, credential or dashboard permission granted. Route and vault remain private and uncompiled.",
     "remaining": "Original row 8 preservation proof when affected, named teardown controls from report2, no cleanup of preexisting entries. Prior formatter drift outside touched lines remains."
+  },
+  "operator_decision_request_20261221_dashboard_claim": {
+    "ref": "#/host_lead_decision_20261217_swarm_dashboard_read",
+    "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-154/r05/dashboard_owner_metadata_proposal.json",
+    "sha256": "5ba2576513be7c0356edf264a8c5183ac1908ece6f6963b403b1a5a9e8034b27",
+    "head": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "private": "0e7fc72a8f3f22271aa1c1d0a3604a962eb90711",
+    "paths": [
+      "src/backend/handshake_core/src/swarm_orchestration/state_recovery.rs",
+      "src/backend/handshake_core/tests/parallel_swarm_state_recovery_tests.rs",
+      "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs"
+    ],
+    "why": "R06 original dashboard API proof :2167–2218 needs exactly one real workspace claim and its receipt. Existing producer has no authenticated owner and accepts any successful query even without rows at state_recovery.rs:1937–2047. schema.surql:4916 PERMISSIONS NONE. Never substitute admin reads or grant solely on workspace membership.",
+    "request": "MT-154 execution stop_conditions and GLOBAL-SCOPE-005. First path for authenticated Workspace claim and atomic SESSION_CLAIMED receipt. Second for real session caller and denial proof without dropping original assertions. Third only to preserve the prior schema and replay on upgrade. No changes pending authorization.",
+    "limits": "Existing exact Workspace Create/fs.write and current Read/fr.read. Require matching account, principal, session, access space, workspace, grant, event and row. No session inference, global sweep, foreign holder disclosure, backfill, new grant, privileged fallback or arbitrary UPDATE/DELETE. Keep global uniqueness, no false success on missing or conflicting rows. Legacy and four other dashboard tables hidden. Reconcile R06 warning and manual. Team C exclusive schema after prerequisites, preserve all historical pins.",
+    "proof": "Original owner claim, link and count, no legacy/other scope or forged identity, denied after revocation, conflict and rollback, existing MT154 access case and applicable upgrade proofs. Hold for MT153 and stable MT172 as recorded."
   }
 }

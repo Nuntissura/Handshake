@@ -34350,5 +34350,64 @@
       "src/backend/handshake_core/tests/cloud_model_lane_policy_surreal_tests.rs"
     ],
     "review": "Private only. Both existing cases retained. Check replay and links, foreign workspace, revoked and expired consent, missing workspace fence, completion and revoke in both orders, and retry. Wrong reason tests the terminal shape, not stored consent tamper. Existing expiry wait shared. No original assertion dropped. Existing formatter drift. Needs matching R14 hook, compilation and independent runtime. R14 literal 0a371a14 alone withheld. No operator_chat rerun."
+  },
+  "host_lead_20261221_r14_r16_review": {
+    "ref": [
+      "#/host_lead_20261221_cloud_cases",
+      "#/host_lead_20261221_ac9_caller"
+    ],
+    "base": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "r14": {
+      "head": "343b2a5db8011d657eafcf5fe23426d57b74f0d1",
+      "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r14/report.json",
+      "sha256": "1bb34cb0fdfbf9b1965cbcfae4584d4dd047fff222bbab6e1638aa9d12798766"
+    },
+    "r16": {
+      "head": "436c4f4f8b72fdefe62578d1b38d63766360f98f",
+      "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r16/report.json",
+      "sha256": "f50b1e455b9652810a1b8bf8bce2ba6db13402c388d2528036492ece21c4ca54"
+    },
+    "reviewer": "/root/account_check",
+    "decision": "Private source only. All 5 before and after blobs and working bytes verified. R13 and R16 retain authenticated Create caller, real producer, teardown once, reauthorization before drain, preserve failures and avoid keeping storage through reopen. No AC9 attempt. R14 GO for measurement only, requiring ordinary original Create and matching Cloud witnesses on both writes, run and lane and workspace acquisition, exact completed lane excluded from cancellation after auth. No production or upgrade verdict. Both retained formatting drift.",
+    "measurement_scope": "pin verified only 1 shared and 7 model-lane declarations changed, no key changes. Existing 171 inverses cover them. Atelier and Loom bounded catalogs unaffected. Warm single exact MT139 needed once stable. Do not copy earlier engine observations into new pins.",
+    "base_generated": {
+      "before": "e752205f51bfa593d9c56b8814528160b38aeea1a43383c594dc53d812345e28",
+      "after": "0960f9ed43f1db33f80d04d4b88f03f66128032f82d8053c52d32f34742c446f"
+    },
+    "hold": "Review R15 integration and R12 results first. Preserve existing independent validation pin and original operator budgets."
+  },
+  "host_lead_20261221_r17_join": {
+    "ref": [
+      "#/host_lead_20261221_r14_r16_review",
+      "#/host_lead_20261221_cloud_cases"
+    ],
+    "owner": "Team C runtime only, isolated MT-172/r17/h",
+    "base": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "paths": [
+      "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+      "src/backend/handshake_core/src/storage/surreal/model_lane.rs",
+      "src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql",
+      "src/backend/handshake_core/tests/cloud_model_lane_policy_surreal_tests.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/coordinator.rs",
+      "src/backend/handshake_core/tests/model_lane_promotion_surreal_tests.rs",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs"
+    ],
+    "import_heads": {
+      "r13": "e3438d855177bb0e3ea53d1dffa1913412dc2df6",
+      "r14": "343b2a5db8011d657eafcf5fe23426d57b74f0d1",
+      "r15": "31e8bbece5695461a9e52431e5463eedb4519967",
+      "r16": "436c4f4f8b72fdefe62578d1b38d63766360f98f"
+    },
+    "review": "/root/account_check cleared R15 with R14 for focused compilation, selected CAS control and authenticated operation on source only.",
+    "limits": "Combine reviewed private changes only, preserving exact seven imported blobs. Rebind schema.rs:4991 GENERATED_SURREALQL_SHA256 to independently verified LF schema.surql SHA at r14_r16_review.base_generated.after. No other literal, catalog, schema, runtime or test edits. No compilation, measurement or push during join. Reconcile R12 when available."
+  },
+  "host_lead_20261221_r17_join_result": {
+    "ref": "#/host_lead_20261221_r17_join",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r17/report.json",
+    "sha256": "a35e1692839cc0a89a1409e1686f8aafad3d7792036f2e2fe612706907bf2c61",
+    "head": "0de1b28b7f9e3cfbfd3d39bd6fdfb32085a50b4a",
+    "tree": "bb16c6378c6706c56b91d7e8cd797fd817b72830",
+    "inspection": "Verified four source heads, all seven modes, blobs and working bytes, no extra paths. Only generated LF SHA literal changed in schema.rs against bbc24f66. No runtime, upgrade, measurement or integration verdict. Existing rustfmt differences remain."
   }
 }
