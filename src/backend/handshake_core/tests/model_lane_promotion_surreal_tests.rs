@@ -2082,9 +2082,32 @@ mod cross_account_append {
                 .header("x-hsk-channel-binding-token", self.channel)
                 .timeout(self.deadline.saturating_duration_since(tokio::time::Instant::now())).json(&body);
             if let Some(token) = token { request = request.header("x-hsk-session-token", token); }
-            let response = request.send().await.map_err(|e| e.to_string())?;
+            let issuing = path == "/authority/member-enrollments";
+            let response = request.send().await.map_err(|error| {
+                if issuing {
+                    if error.is_timeout() {
+                        eprintln!("MT172_ROW3 member_issue_send_timeout");
+                    } else {
+                        eprintln!("MT172_ROW3 member_issue_send_error");
+                    }
+                }
+                error.to_string()
+            })?;
+            if issuing {
+                match response.status() {
+                    reqwest::StatusCode::OK => eprintln!("MT172_ROW3 member_issue_http_ok"),
+                    reqwest::StatusCode::ACCEPTED => eprintln!("MT172_ROW3 member_issue_http_accepted"),
+                    reqwest::StatusCode::FORBIDDEN => eprintln!("MT172_ROW3 member_issue_http_forbidden"),
+                    status if status.is_client_error() => eprintln!("MT172_ROW3 member_issue_http_client_error"),
+                    status if status.is_server_error() => eprintln!("MT172_ROW3 member_issue_http_server_error"),
+                    _ => eprintln!("MT172_ROW3 member_issue_http_other"),
+                }
+            }
             if !response.status().is_success() { return Err(format!("public {path} denied with {}", response.status())); }
-            response.json().await.map_err(|e| e.to_string())
+            response.json().await.map_err(|error| {
+                if issuing { eprintln!("MT172_ROW3 member_issue_decode_error"); }
+                error.to_string()
+            })
         }
         async fn exchange(&self, credential: Value, tokens: &mut Vec<String>) -> CaseResult<(String, Value)> {
             let identity = self.request(reqwest::Method::POST, "/authority/session", None, json!({
@@ -2198,7 +2221,8 @@ mod cross_account_append {
                     "request_id":Uuid::now_v7(),"account_name":member_name,"workspace_id":workspace_id,
                     "administrator_resource":administration_resource,"current_password":password
                 })).await?;
-                let operation = field(&issued,"operation_id")?;
+                let operation = field(&issued,"operation_id")
+                    .inspect_err(|_| eprintln!("MT172_ROW3 member_issue_invalid_operation_id"))?;
                 let member_password = "isolated actual enrolled Member password";
                 eprintln!("MT172_ROW3 member_redeem");
                 http.request(Method::POST, &format!("/authority/member-enrollments/{operation}/redeem"), None,
@@ -2250,7 +2274,28 @@ mod cross_account_append {
             let shutdown = runtime.shutdown_at(deadline).await;
             match &shutdown {
                 Ok(()) => eprintln!("MT172_ROW3 shutdown_ok"),
-                Err(_) => eprintln!("MT172_ROW3 shutdown_error"),
+                Err(error) => {
+                    eprintln!("MT172_ROW3 shutdown_error");
+                    // The owner may prefix its retirement reason with arbitrary consumer errors.
+                    if error.ends_with("member enrollment retirement remains unproven; backend owner retained") {
+                        eprintln!("MT172_ROW3 shutdown_enrollment_unsettled");
+                    } else if error.ends_with("production runtime retirement failed") {
+                        eprintln!("MT172_ROW3 shutdown_runtime_unsettled");
+                    } else if error.ends_with("embedded SurrealDB store did not close cleanly at shutdown") {
+                        eprintln!("MT172_ROW3 shutdown_storage_unsettled");
+                    } else if error == "account HTTP drain timed out" {
+                        eprintln!("MT172_ROW3 shutdown_http_drain_timeout");
+                    } else if error == "backend shutdown missed the caller deadline; owner retained" {
+                        eprintln!("MT172_ROW3 shutdown_caller_deadline");
+                    } else {
+                        eprintln!("MT172_ROW3 shutdown_other");
+                    }
+                    if runtime.retirement_settled() {
+                        eprintln!("MT172_ROW3 shutdown_owner_settled");
+                    } else {
+                        eprintln!("MT172_ROW3 shutdown_owner_unsettled");
+                    }
+                }
             }
             if shutdown.is_err() || !runtime.retirement_settled() {
                 // Keep this exact owner and LocalSet alive; timeout/error never proves retirement.
