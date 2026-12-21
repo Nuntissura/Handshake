@@ -41,7 +41,7 @@
     "coder_protocol": ".GOV/roles/coder/CODER_PROTOCOL.md"
   },
   "lifecycle": {
-    "status": "FAIL_V16",
+    "status": "READY_FOR_VALIDATION",
     "depends_on": [],
     "blocks": [
       "MT-154",
@@ -51,7 +51,7 @@
     "active": true,
     "validator_verdict": "FAIL_V16",
     "prior_validator_verdict": "FAIL_V14",
-    "next_actor": "CODER team C, then WP_VALIDATOR core round",
+    "next_actor": "WP_VALIDATOR independent R19 core round. Native proof after fixture and backend prerequisites.",
     "ready_status_repair": {
       "by": "KERNEL_BUILDER on explicit Operator instruction 2026-09-24",
       "rule": "CX-STATUS-001",
@@ -9329,5 +9329,77 @@
     ],
     "review": "Independent account_check and host confirmed 4 matching parent blobs at R17. Original saved view regression uses server actor and exact scoped payload through outbox and canonical receipt. Existing inputs and native case unchanged. Source GO only.",
     "limits": "Team C runtime only, reuse private MT-172/r17/h. Apply exact approved Loom postimages in one additional commit. No further edits. Preserve R17 report. Hold for any necessary R12 repair. No runtime, verdict, build or candidate push until separately authorized. Bundle MT-153-CHECK-TESTS with WP012-P1-MT-172-COMPILE. MT-153 original native case remains mandatory before acceptance."
+  },
+  "host_lead_20261221_r17_delivery": {
+    "ref": "#/host_lead_20261221_r17_union",
+    "rule": "CX-STATUS-001",
+    "recorded_at_utc": "2026-12-21T07:59:45.980192+00:00",
+    "prior": {
+      "status": "FAIL_V16",
+      "validator_verdict": "FAIL_V16",
+      "next_actor": "CODER team C, then WP_VALIDATOR core round",
+      "blocked_on": null
+    },
+    "status": "READY_FOR_VALIDATION",
+    "commits": [
+      "ea2b493e5417a04b2ac4a945abd365bbe114e746"
+    ],
+    "changed_paths": [
+      "src/backend/handshake_core/src/api/loom.rs",
+      "src/backend/handshake_core/src/flight_recorder/mod.rs",
+      "src/backend/handshake_core/src/storage/block_view_outbox.rs",
+      "src/backend/handshake_core/src/storage/surreal/block_view_store.rs"
+    ],
+    "base": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "head": "6691995bb58f71cbee7e792c868572009e888a35",
+    "tree": "097c8d59da4c9c165e0801206ef55645d29f71e1",
+    "remote": "refs/heads/feat/WP-KERNEL-012",
+    "push": "Fast-forward on feature only, GP505/506 2/2. Verified clean worktree, remote branch, tracking ref, tree and all 20 file postimages. .cargo/config.toml and rust-toolchain.toml differ only in worktree line endings with identical Git contents and TOML.",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172",
+      "MT-153"
+    ],
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r17/compile/logs/result.json",
+    "sha256": "f7e75435b96b698100e656dadb91282607004a8db80600a8456197bf55bc1e4e",
+    "commands_run": [
+      {
+        "command": "cargo +1.97.1 check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 1",
+        "exit": 0,
+        "log": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r17/compile/logs/check.log",
+        "sha256": "7818e1864e7681791140dd8e88343804821c062327146f822ffabc6dc57f70d5",
+        "result": "Finished `dev` profile [unoptimized + debuginfo] target(s) in 16m 57s"
+      }
+    ],
+    "scratch_for_operator_deletion": [],
+    "verification": "WP012-P1-MT-172-COMPILE and MT-153-CHECK-TESTS combined. R12 compatible warm D check. 24/24 hashes identical before and after. 38 samples, max 30.083 s. lib test 496 warnings incl 447 duplicates. Original observer rejected R12 string 0 before slot or Cargo. Corrected reader only. No tests or acceptance. Prior verdict retained.",
+    "remaining": "Current PIN-CONFIRM V16 repair under independent test, latest saved view assertion and affected routes. Native tests wait for scoped fixture teardown and current backend. Retain all other checks."
+  },
+  "host_lead_20261221_r19": {
+    "ref": "#/host_lead_20261221_r17_delivery",
+    "head": "6691995bb58f71cbee7e792c868572009e888a35",
+    "tree": "097c8d59da4c9c165e0801206ef55645d29f71e1",
+    "actor": "independent WP_VALIDATOR /root/binding",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172",
+      "MT-153"
+    ],
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r19",
+    "scripts": {
+      "validate.py": "6edfe953562ea8e62eaddaef1d3d76bb2a30530c3ce63faf05efd4774218dbf2",
+      "diskq.ps1": "1a236c5dea7031e7f0cf5a2ae0e9af9f32f09ae1e0010e22ea72e3eea8dd4cd8",
+      "observe-build.py": "a41dfdcfdd1af99cc479dbc91a7bb4b23f7b6183ed26da6ff8cee69f08fa0e29",
+      "launch.sh": "f43ccfe81f26ee7c126adde2f4a080a18d59ac8ef908a40e20937f7fa29eb608",
+      "candidate.sha": "2f198f2624efd6c3d4b665a7b3be1986e40dd60ad1d6dad45df6b4816a34da58"
+    },
+    "verdict": null,
+    "limits": "R19 preparation and shared --lib --no-run plus named affected targets only, launch after live resource/observer release. No whole-run timeout. No acceptance or test authority from compilation. Release each action separately.",
+    "checks": [
+      "MT-153-BUILD-LIB",
+      "MT-153-PIN-CONFIRM"
+    ],
+    "assertion": "1ad04e43 FAIL_V16 exact predecessor upgrade -32003. MT172#r172_16_older_imports_replay_pass_20261129 later recorded that test passing. Different SQL and six replaced current literals invalidate that outcome here. No historical pins changed.",
+    "method": "One seven-filter serial libtest call as specified, includes common MT139 MT138 MT109 once. Keep production sync for reopen, per-test 1500s expiry, literal results 7/7 required. No confirmation retries. Same feature set and --locked under MT172 R12-compatible Windows x64 -j1. Hold remaining native cases for teardown guard, GP131 and verified backend. No MT154 schema or route changes."
   }
 }
