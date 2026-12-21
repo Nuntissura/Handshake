@@ -5258,5 +5258,37 @@
     "request": "MT-154 execution stop_conditions and GLOBAL-SCOPE-005. First path for authenticated Workspace claim and atomic SESSION_CLAIMED receipt. Second for real session caller and denial proof without dropping original assertions. Third only to preserve the prior schema and replay on upgrade. No changes pending authorization.",
     "limits": "Existing exact Workspace Create/fs.write and current Read/fr.read. Require matching account, principal, session, access space, workspace, grant, event and row. No session inference, global sweep, foreign holder disclosure, backfill, new grant, privileged fallback or arbitrary UPDATE/DELETE. Keep global uniqueness, no false success on missing or conflicting rows. Legacy and four other dashboard tables hidden. Reconcile R06 warning and manual. Team C exclusive schema after prerequisites, preserve all historical pins.",
     "proof": "Original owner claim, link and count, no legacy/other scope or forged identity, denied after revocation, conflict and rollback, existing MT154 access case and applicable upgrade proofs. Hold for MT153 and stable MT172 as recorded."
+  },
+  "host_lead_20261221_vault_isolation": {
+    "ref": "#/host_lead_20261221_vault_source_review",
+    "approval": "#/operator_waivers_20261221_recovery/vault",
+    "actor": "Team D",
+    "base": "6691995bb58f71cbee7e792c868572009e888a35",
+    "source": "0e7fc72a8f3f22271aa1c1d0a3604a962eb90711",
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-154/r07/h",
+    "pre_post_git_blobs": {
+      "src/backend/handshake_core/src/storage/owned_vault_test_support.rs": [
+        null,
+        "e928fe7cc35e62a6c8ace1674cf9c1a795c02152"
+      ],
+      "src/backend/handshake_core/src/storage/tests.rs": [
+        "27702ddd385481d66e5d9d51b9dc9ddc59b96cc4",
+        "6daf7005cf82504064ea29f6d515f1da0bf58201"
+      ],
+      "src/backend/handshake_core/src/test_harness/surreal_test_store_support.rs": [
+        "cd6797076ee1b049704e7cca1acfbbf5f9f82cd6",
+        "fb1682d1d8f7ea0316e5a4a4f6989ebb43b1b1cb"
+      ],
+      "src/frontend/handshake_native/tests/backend_proof_support/mod.rs": [
+        "763ec031e01142a8c1b7f69c4e64192f97a20fe4",
+        "8a720b5d104a57509410815e8c411267dd46f724"
+      ],
+      "src/frontend/handshake_native/tests/test_owned_backend_vault_cleanup.rs": [
+        null,
+        "317e5df7523fb965c5f0fe0fe74dc8aea7940b80"
+      ]
+    },
+    "reason": "MT153 READY_FOR_VALIDATION. Native backend_runtime/mod.rs:251-253 creates recipient before backend_proof_support/mod.rs:850-862 baseline. Session cleanup alone cannot prove teardown. Separate fixture-only work from route recovery.",
+    "limits": "Detached source only. First isolate shared helper and two native files, then separate two core harness files for later integration. Exact reviewed bytes only. No dashboard, route, schema, credentials, execution, builds, deletion, pushes or changes to the R19 candidate. Independent teardown and GP131 required before native live proof."
   }
 }
