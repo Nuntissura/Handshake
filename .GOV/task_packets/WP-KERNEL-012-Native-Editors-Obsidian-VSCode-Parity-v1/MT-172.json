@@ -33905,5 +33905,66 @@
     "account": "MT-172/r10/h clean detached bd1cbe4492f6acb531844c85d6568a89ce708712. All three Git and checkout LF postimages equal v2. Earlier private producer and channel proof retained. No Cargo or push.",
     "schema": "Private r10/team-c/team-c.patch only. Dry application against the exact r09 pre-pin checkpoint passed. No source application, pin change, historical or runtime verdict.",
     "next": "Independent Central Codecheck of both guarded deltas and minimal consumer surface. Keep R09 private measurement isolated. No unmodified rerun."
+  },
+  "host_lead_20261221_diagnostics_consumer": {
+    "ref": "#/host_lead_20261221_diagnostics_guarded_result",
+    "review": "Independent Central Codecheck account_check confirmed guarded private producer, broker, channel and SQL including inverse and counts. Released targeted consumer and proof source only. No test verdict.",
+    "proof_base": "bd1cbe4492f6acb531844c85d6568a89ce708712",
+    "proof_paths": {
+      "src/test_harness/crdt_workspace.rs": "a837549ff10589735b739b3d6342ca5df99c78c05cf18467dee031915c9d3649",
+      "tests/model_lane_diagnostics_surreal_tests.rs": "4a8e075f66fe43eab9405d5a137bafea0c3b341bff8f1117e2a48238ba986a59"
+    },
+    "proof_owner": "diagnostics_proof only in r10/h",
+    "proof_scope": "Repair row 6 B-10 and same affected diagnostics harness, same assertions and protections. Public setup with explicit opt-in, credential exchange and new own workspace via original HTTP routes. No fabricated authority. Use the actual tuple with AuthenticatedModelLaneFixture::attach. Add only a test-only fixture method for configured diagnostics operation acquisition. Self registry first, then execute under this grant with revalidation. No permission borrowing. Keep source-only replay separate. Preserve absence-shape, evidence corruption and HTTP denial controls and distinct real production positive. No broadening unrelated test scope.",
+    "consumer_base": "88e44e0b21d5d936eb983823acb94c1dd375d792",
+    "consumer_paths": {
+      "src/api/diagnostics.rs": "dcbfef1b89c0e29d8f9058ba8ca5df4c25501d61a4c8cd5c561963e031c4e885",
+      "src/swarm_orchestration/model_lane.rs": "50dee609cbd57eff94aa3031f207fc8ec7f8a7fe0fa116653089988d103f2965",
+      "src/storage/surreal/model_lane.rs": "26e7af3dc2ce60c16007a476ed9ee65ae2c8d32bf7d64d3130d097c1f272f0bd"
+    },
+    "consumer_owner": "Team C in copies under r10/team-c only",
+    "consumer_scope": "Install verified configured registry and Workspace subject alongside broker scope in api/diagnostics.rs. Protect entire diagnostics projection under original exact revalidated operation. Preserve source-only replay and exact scope. By-ID and latest use same protected path. Latest select run_id/event_seq only under authorized scope then verify exact run before projection. No wildcard, blank subject, unprotected discovery, lost CRDT/document access check or persistence outside current session. Report before any additional SQL or grant, identity or schema change.",
+    "limits": "No build, push, execution or new authorization by this record. Keep frozen measurement, producer proof and reviewed SQL inputs intact."
+  },
+  "operator_specrouter_20261221": {
+    "ref": "#/host_lead_20261221_r08_cases/cases/router",
+    "rule": "CX-EXEC-003A",
+    "question": "Approve one additional instrumented run of this single MT-158/159 case and one confirmation after a demonstrated fix?",
+    "operator_verbatim": "Approve one instrumented run and one confirmation",
+    "case": "micro_task_executor_spec_router_creates_locus_work_packet_when_routing_metadata_present",
+    "scope": "Only sanitized stage, nested WorkflowError variant and database error class, never unfiltered response bodies, credentials, payloads, native raw errors or public response changes. One additional instrumented run and one confirmation only after demonstrated fix. No other selector or count reset.",
+    "history": "V4 logs 14 and 34 and V5 log 16 lost the response at JSON decoding. R08 52cc81b9 captured HTTP 200 text/plain artifact publication unresolved and embedded database error. Receipt evidence at r08/val/logs/router.log. No surviving test DB. workflows.rs:11270-80 wraps every error with retained authority, including artifact registration, child operation and finalization. micro_task_executor_tests.rs:853-916 dropped the inner variant and reason. No direct proof yet of which stage failed.",
+    "hypothesis": "A retained-authority database operation inside run_and_finalize_workflow_job_inner fails before completion. Determine the focused cause using non-sensitive markers for statement stage, inner variant and reason. Use evidence from the invoked boundary and fix only the corresponding failing operation. Preserve grant, transaction, audit and response behavior.",
+    "second_issue": "Separate deterministic scope mismatch on success. At :1026 run_locus_job creates an unbound root job (:276-302), whereas workflows.rs:6018-28 carries the authenticated workspace. locus_store.rs:337,358,520-535,1528-1561 create account+ID key and would read bare ID. Query status through original authenticated account and workspace, preserve stub, STUB, artifact and exact one-child assertions and cleanup. Not evidence of the earlier failure.",
+    "source_guards": {
+      "base": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+      "tests/micro_task_executor_tests.rs": "0da4dc49fde01cbe33983d2cde81362e8c2e56f5",
+      "src/workflows.rs": "786f7851927ac8961a1c5da7818b5f2632f291f2"
+    },
+    "lease": "Team C SpecRouter specialist, isolated MT-172/r11 detached checkout at base only. Test file only for existing fixture and safe failure observability. If stage cannot be determined there, identify exact test-only instrumentation points before any further file writes. No test run or push by coder."
+  },
+  "host_lead_20261221_diagnostics_selection": {
+    "ref": "#/host_lead_20261221_diagnostics_consumer",
+    "owner": "Team C, r10/team-c scratch only, separate patch against 88e44e0b",
+    "path": "src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql",
+    "sha256": "9ad2ce9e79e2d5edd392035f77b14ca751724f15bdf6fb59f7442cd528e31a36",
+    "reason": "api/diagnostics.rs:346 and swarm_orchestration/model_lane.rs:7104 require latest by owned event sequence. resource_authority.rs:1747 rejects an unbound original, schema:2036,2174,3522 require an exact run. schema:3531-3539 excludes the exact selecting decision required for nonempty routing execution receipt verification by model_lane.rs:1325-1332.",
+    "limits": "Under approved diagnostics.read Workspace/Read only, allow narrow run discovery with the exact five-field authenticated original, matching subject, reverified grant and applicable document controls. Keep body and receipt fields hidden, select run_id/event_seq only, rebind exact run before any data. No blank-run routing authority, direct unrestricted discovery or changed recovery behavior. Permit only validation of the selecting decision tied by persisted run, execution, decision and receipt, no arbitrary decision read, new public fields or document rights. Prefer existing inverse-covered declarations. No further inverse or schema changes without specific review. Preserve all prior negative controls and historical proof."
+  },
+  "host_lead_20261221_diagnostics_restart": {
+    "ref": "#/host_lead_20261221_diagnostics_consumer",
+    "basis": [
+      "WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003",
+      "Master Spec v02.230 04-llm-infrastructure.md:1671-1672 requires every launch, relaunch and status transition in ModelLane, SurrealDB and EventLedger. Dexterity launch authority unchanged.",
+      "model_lane_diagnostics_surreal_tests.rs:413+ requires terminal write with preserved anchor then generation+1 restart through original authenticated Workspace Create."
+    ],
+    "reason": "swarm_orchestration/model_lane.rs:6812-6923 lacks an operation purpose. record_lane:4187+ and validate_lane_restart:9966+ require a replacement on restart. model_lane_schema.surql:498-540 accepts initial version only. 2574-77 excludes lane CAS. storage/surreal/model_lane.rs:7474+ writes a replacement event and increments stream version.",
+    "owner": "Team C, separate private change on guarded r10/team-c consumer copies only",
+    "paths": [
+      "src/swarm_orchestration/model_lane.rs",
+      "src/storage/surreal/model_lane.rs",
+      "src/storage/surreal/model_lane_schema.surql"
+    ],
+    "decision": "Only original authenticated Workspace fs.write Create for this producer, never a diagnostics grant. Require exact current five-field scope, authenticated original grant, predecessor with same lane/run, stable identity under validate_lane_restart, unchanged model and anchor, legitimate terminal transition or checked generation+1 restart after Failed/Cancelled only. Require exact permitted field delta, same transactional CAS, original version+1 and exact receipt/event/payload linkage, original lifecycle and fences. Preserve initial-create restrictions, cloud restrictions, denials, immutable evidence and stale/replay rejection. No generic lane update, user-chosen new authority or privilege fallback. Keep historical schema proofs and negative controls. Report exact additional surfaces before changes."
   }
 }
