@@ -540,5 +540,19 @@
     "acceptance_ref": "#/validation/original_acceptance_refs",
     "proof_ref": "#/validation/requirements",
     "evidence_ref": "#/validation/proof_records"
+  },
+  "team_n_20261221_b1": {
+    "owner": "Team N",
+    "stage": "Detached private source repair only. No Cargo build, runtime, push, deletion, registry or asset source change.",
+    "base": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "predecessor": "MT-189.json#/lifecycle",
+    "finding": "#/validation_v1_20261217/blocking/0",
+    "source_pin": "cd2acf846766b3af8ab36b2538369c269047ea28",
+    "preimages": {
+      "src/frontend/handshake_native/tests/test_line_ops.rs": "bbc4d5480df5fc52650ffb2b509b4ce8925c7685",
+      "src/frontend/handshake_native/tests/test_bracket_match.rs": "abf83d5663f245447db0bed42bf4906ccb988a6f"
+    },
+    "scope": "Only the two assigned gates. Rebind the existing scans to actual Cargo-selected immutable source using existing resolution mechanisms where possible. Fail closed on missing source, wrong pin or ambiguous resolution. Preserve original assertions and all unrelated gates. No fallback to old directories. No edits to manifests, shared exports, assets or any other test.",
+    "control": "B1 explicit two-file scope exception. No competing native writer. Return patch and evidence to the host before deletion, compile or integration. Verify any legacy removal separately against #/operator_deletion_request_20261217 and its exact approval. Preserve unchanged proof."
   }
 }

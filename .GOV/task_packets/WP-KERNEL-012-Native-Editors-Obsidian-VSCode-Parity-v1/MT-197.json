@@ -613,8 +613,114 @@
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
   },
   "design_result": {
-    "status": "NOT_STARTED",
-    "effective_coverage_ref": "#/ac197_1_effective_coverage_314_20261129",
+    "status": "IN_PROGRESS",
+    "coverage_20261221": {
+      "base_ref": "#/ac197_1_effective_coverage_314_20261129",
+      "memberships": {
+        "wp012": 218,
+        "ckc": 68,
+        "wp1": 30,
+        "total": 316
+      },
+      "ranges": {
+        "wp012": [
+          [
+            1,
+            175
+          ],
+          [
+            183,
+            225
+          ]
+        ],
+        "ckc": [
+          [
+            1,
+            68
+          ]
+        ],
+        "wp1": [
+          [
+            1,
+            30
+          ]
+        ]
+      },
+      "primary_refs": [
+        "MT-212.json#/picotask_plan/original_contract_coverage",
+        "MT-212.json#/picotask_plan/items",
+        "MT-212.json#/vulkan_direct_routing_20261125"
+      ],
+      "join": {
+        "keys": [
+          "source_domain",
+          "source_mt"
+        ],
+        "contract_fields": [
+          "source_contract_ref",
+          "original_contract"
+        ],
+        "workflows": "picos[] -> items.id. Resolve actions, visible_actions or gui.actions, acceptance or focused_acceptance and proof. Keep all original acceptance and proof references and unresolved cases with the current source contract.",
+        "rows": 302,
+        "links": 468,
+        "items": 92
+      },
+      "wp012_remaining": {
+        "MT-212": [
+          "#/scope/acceptance_criteria",
+          "#/picotask_plan/items",
+          "#/proof/checks"
+        ],
+        "MT-213..MT-225": [
+          "#/closure_unit/materialized_acceptance",
+          "#/proof/checks",
+          "#/gui_obligation",
+          "#/user_manual_obligation",
+          "#/hbr_int_009_tier_obligations",
+          "#/lifecycle"
+        ]
+      },
+      "affected_refs": [
+        "MT-121.json#/proof_commands/live_backend_env",
+        "MT-154.json#/execution/allowed_write_paths",
+        "MT-155.json#/proof/checks/0/expected",
+        "MT-158.json#/proof/checks/3",
+        "MT-159.json#/proof/checks/3",
+        "MT-190.json#/execution/start",
+        "MT-190.json#/execution/source_adoption",
+        "MT-192.json#/execution/source_adoption",
+        "MT-194.json#/execution/source_adoption",
+        "MT-200.json#/reduced_motion_windows_and_legacy_proof_binding_20261201",
+        "MT-201.json#/gui_obligation/expected_evidence",
+        "MT-201.json#/handpick_late_source_preview_workspace_switch_proof_binding_20261201",
+        "MT-210.json#/execution/publication",
+        "MT-213.json#/execution/start_precondition"
+      ],
+      "new_members": [
+        {
+          "id": "MT-224",
+          "scope": "Delegated launches, attribution, revocation and denial. Keep backend trace. Visible changes require OI224-5 owner and GUI proof.",
+          "acceptance": 9,
+          "checks": 8
+        },
+        {
+          "id": "MT-225",
+          "scope": "Flight Recorder migration to SurrealDB, retention, replay, export and trace. Preserve AC225-13 pane regression. Visible changes require the GUI owner and Argus.",
+          "acceptance": 13,
+          "checks": 11
+        }
+      ],
+      "preserved": "Retain all live obligations, including all applicable hbr_delta_20261221 bindings, MT-220 mappings and original holds. Resolve MT-203 by its GPU owner and MT-223 by its GUI and proof links with MT-214 and MT-215 adoption separate. Eight prior WP012 and three CKC proof exceptions remain visible through base_ref. Legacy coverage digests are historical. The six external files were unavailable. The live join uses typed source contracts. No native verdict or new runtime authority."
+    },
+    "design_review_refs_20261221": [
+      "#/ac197_2_workbench_material_reference_static_review_20261201",
+      "#/ac197_6_settings_hierarchy_reference_static_review_20261201",
+      "#/ac197_7_central_gpu_ownership_design_static_review_20261201",
+      "#/ac197_8_owner_diagnostics_source_binding_static_review_20261201",
+      "#/ac197_4_renderer_decision_current_source_qualification_20261201"
+    ],
+    "allocation_basis_20261221": "Historical design directions and their limitations remain pinned to their original dates. This update binds existing proof and allocation only. No native or independent MT verdict.",
+    "effective_coverage_ref": "#/design_result/coverage_20261221",
     "all_contract_coverage": [
       {
         "artifact_ref": "WP-KERNEL-012/ui-design-candidates-20261024-01/gui-contract-sequencing/wp012-current-all-mt-vulkan-reconciliation-candidate.json",
@@ -684,7 +790,13 @@
       ],
       "not_done": "No layout, icon set, component sheet or workflow map is designed. AC197-2 and AC197-3 (distinct expert designer, separate workflow tester) are unmet."
     },
-    "prototype_workflow_feedback": [],
+    "prototype_workflow_feedback": [
+      {
+        "ref": "#/ac197_3_escape_prototype_confirmation_20261129",
+        "prior": "#/ac197_3_exact_handle_prototype_result_20261129",
+        "scope": "Separate evaluator. Handpick Tab containment, modeled composition, Escape, query retention and opener restoration only. Original failures preserved. No native IME or complete workflow verdict."
+      }
+    ],
     "renderer_decision": {
       "record_id": "WP012-RENDERER-DIRECTION-20261125",
       "state": "DIRECTION_RECORDED_NOT_PROVEN",
@@ -797,8 +909,59 @@
         "kernel issuer for device.gpu.shell has no acceptance row"
       ]
     },
-    "exact_source_allocation": null,
-    "spec_refinement_disposition": null,
+    "exact_source_allocation": {
+      "team_ref": "packet.json#/operator_professional_desktop_ui_20261024/team_plan",
+      "parallel_candidates": [
+        {
+          "role": "gui_coder_a",
+          "scope": "material-docking/**",
+          "mts": [
+            "MT-200.json",
+            "MT-201.json"
+          ]
+        },
+        {
+          "role": "gui_coder_b",
+          "scope": "vulkan-renderer/**",
+          "mts": [
+            "MT-198.json",
+            "MT-199.json"
+          ]
+        }
+      ],
+      "source_pin": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+      "hook_root": "src/frontend/handshake_native",
+      "serial_hooks": [
+        "Cargo.toml",
+        "Cargo.lock",
+        "src/main.rs",
+        "src/lib.rs",
+        "src/app.rs",
+        "src/backend_client.rs",
+        "src/split_layout.rs",
+        "src/layout_persistence.rs",
+        "src/settings_dialog.rs"
+      ],
+      "custody_refs": [
+        "MT-199.json#/execution/ownership",
+        "MT-200.json#/execution/ownership",
+        "MT-201.json#/execution/ownership",
+        "MT-212.json#/execution/path_authority",
+        "MT-215.json#/operator_decision_20261127_s8_phase_b/custody_record",
+        "MT-190.json#/native_six_notes_sole_primary_allocation_20261205",
+        "MT-218.json#/host_lead_decision_20261217_host_file_release"
+      ],
+      "custody": "Design allocation only. Team A assigns one shared-hook writer per admitted slice after verifying the exact original blob, holder release and receiver acknowledgement. Preserve MT-215 S8 and MT-218 autosave limits, MT-198 owner boundaries and MT-213 acceptance before shell drawing. No live lease.",
+      "roles": "Keep the named technical leader, expert designer, separate workflow tester, dependency checker and independent partner under team_ref. Retain the distinct MT-212.json#/execution/ownership/codecheck review and all original front-to-back, adversarial and held proofs."
+    },
+    "spec_refinement_disposition": {
+      "refs": [
+        "packet.json#/operator_vulkan_gui_refactor_20261125",
+        "refinement.json#/hbr_delta_20261221",
+        ".GOV/spec/SPEC_CURRENT.md"
+      ],
+      "basis": "v02.230 §15 GUI-DESKTOP-001..055, including GUI-DESKTOP-044. Existing contract linkage only. No semantic change. Resolve any later design/specification delta in its owning contract before dependent adoption."
+    },
     "note": "Populate this owning result without duplicate report/inventory. Prototype feedback is not real-app acceptance.",
     "settings_hierarchy": null,
     "central_gpu_ownership_and_memory_contract": null,
