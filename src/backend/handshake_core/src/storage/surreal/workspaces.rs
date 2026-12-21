@@ -960,6 +960,79 @@ IF $issued != [$original.grant] OR fn::mt172_diagnostics_approved($original.gran
  { THROW 'HSK-403-PROTECTED-RESOURCE'; };
 "#;
 
+#[cfg(feature = "test-utils")]
+#[derive(Clone, Copy)]
+struct DiagnosticsWorkspaceProbe(bool);
+
+#[cfg(feature = "test-utils")]
+impl DiagnosticsWorkspaceProbe {
+    fn new(name: &str) -> Self {
+        Self(
+            name == "diagnostics-owner-filter"
+                && matches!(
+                    std::env::var("HANDSHAKE_MT172_DIAGNOSTICS_PROBE").as_deref(),
+                    Ok("1")
+                ),
+        )
+    }
+
+    fn mark(self, phase: &'static str, class: &'static str) {
+        if self.0 {
+            eprintln!("HSK_MT172_DIAGNOSTICS phase={phase} class={class}");
+        }
+    }
+
+    fn kind(error: &surrealdb::Error) -> &'static str {
+        use surrealdb::types::ValidationError;
+        match error.validation_details() {
+            Some(ValidationError::Parse) => "parse",
+            Some(ValidationError::InvalidParameter { .. }) => "invalid_parameter",
+            Some(ValidationError::InvalidContent { .. }) => "invalid_content",
+            _ if error.is_serialization() => "serialization",
+            _ if error.is_already_exists() => "already_exists",
+            _ if error.is_not_found() => "not_found",
+            _ if error.is_internal() => {
+                first_owner_workspace_receipt_internal_family(error.message())
+            }
+            _ => first_owner_workspace_claim_error_kind(error),
+        }
+    }
+
+    fn decoded<T>(self, phase: &'static str, result: &Result<T, surrealdb::Error>) {
+        if self.0 {
+            if let Err(error) = result {
+                self.mark(phase, Self::kind(error));
+            }
+        }
+    }
+
+    fn inspect(
+        self,
+        phase: &'static str,
+        result: Result<surrealdb::IndexedResults, surrealdb::Error>,
+    ) -> Result<surrealdb::IndexedResults, surrealdb::Error> {
+        if !self.0 {
+            return result;
+        }
+        let mut response = result.inspect_err(|error| self.mark(phase, Self::kind(error)))?;
+        // Untouched SDK 3.2 responses are indexed in insertion order. Preserve check()'s first error.
+        let mut errors = response.take_errors().into_iter().collect::<Vec<_>>();
+        errors.sort_unstable_by_key(|(index, _)| *index);
+        for (index, error) in &errors {
+            const SLOTS: [&str; 14] = [
+                "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13",
+            ];
+            let slot = SLOTS.get(*index).copied().unwrap_or("other");
+            let class = Self::kind(error);
+            eprintln!("HSK_MT172_DIAGNOSTICS phase={phase} statement={slot} class={class}");
+        }
+        if let Some((_, error)) = errors.into_iter().next() {
+            return Err(error);
+        }
+        Ok(response)
+    }
+}
+
 impl SurrealStorage {
     fn retained_diagnostics_workspace(
         &self,
@@ -991,6 +1064,17 @@ impl SurrealStorage {
     ) -> Result<(DiagnosticsEligibility, Option<Workspace>), ResourceAuthorityError> {
         let namespace = self.config().namespace().to_owned();
         let database = self.config().database().to_owned();
+        #[cfg(feature = "test-utils")]
+        let probe = DiagnosticsWorkspaceProbe::new(&lookup.name);
+        #[cfg(feature = "test-utils")]
+        probe.mark(
+            "lookup",
+            if retained.is_some() {
+                "reread"
+            } else {
+                "initial"
+            },
+        );
         let (eligible, receipts, reservations): (
             Vec<DiagnosticsEligibility>,
             Vec<DiagnosticsResult>,
@@ -1000,15 +1084,36 @@ impl SurrealStorage {
                 Box::pin(async move {
                     let authority = client.clone();
                     authority.use_ns(namespace).use_db(database).await?;
-                    let mut response = authority
-                        .query(DIAGNOSTICS_LOOKUP)
-                        .bind(lookup)
-                        .await?
-                        .check()?;
-                    Ok((response.take(1)?, response.take(2)?, response.take(3)?))
+                    let response = authority.query(DIAGNOSTICS_LOOKUP).bind(lookup).await;
+                    #[cfg(feature = "test-utils")]
+                    let response = probe.inspect("lookup", response);
+                    let mut response = response?.check()?;
+                    let eligible = response.take(1);
+                    #[cfg(feature = "test-utils")]
+                    probe.decoded("decode_eligibility", &eligible);
+                    let eligible = eligible?;
+                    let receipts = response.take(2);
+                    #[cfg(feature = "test-utils")]
+                    probe.decoded("decode_receipt", &receipts);
+                    let receipts = receipts?;
+                    let reservations = response.take(3);
+                    #[cfg(feature = "test-utils")]
+                    probe.decoded("decode_reservation", &reservations);
+                    Ok((eligible, receipts, reservations?))
                 })
             })
             .await?;
+        #[cfg(feature = "test-utils")]
+        if probe.0 {
+            let class = match eligible.as_slice() {
+                [] => "absent",
+                [row] if row.bound.is_none() => "unbound",
+                [row] if row.reserved => "reserved",
+                [_] => "fresh",
+                _ => "ambiguous",
+            };
+            probe.mark("eligibility", class);
+        }
         let [eligible] = <[DiagnosticsEligibility; 1]>::try_from(eligible)
             .map_err(|_| workspace_creation_denied())?;
         let bound = eligible
@@ -1018,6 +1123,8 @@ impl SurrealStorage {
         if bound.clone().into_inner() > eligible.session_expires_at.clone().into_inner()
             || bound.clone().into_inner() <= chrono::Utc::now()
         {
+            #[cfg(feature = "test-utils")]
+            probe.mark("eligibility", "invalid_bound");
             return Err(workspace_creation_denied());
         }
         let workspace = match (receipts.as_slice(), reservations.as_slice()) {
@@ -1032,6 +1139,8 @@ impl SurrealStorage {
                     || reservation.expires_at.clone().into_inner() > bound.clone().into_inner()
                     || reservation.expires_at.clone().into_inner() <= chrono::Utc::now()
                 {
+                    #[cfg(feature = "test-utils")]
+                    probe.mark("receipt", "mismatch");
                     return Err(workspace_creation_denied());
                 }
                 Some(Workspace {
@@ -1041,7 +1150,18 @@ impl SurrealStorage {
                     updated_at: row.workspace_updated_at.clone().into_inner(),
                 })
             }
-            _ => return Err(workspace_creation_denied()),
+            _ => {
+                #[cfg(feature = "test-utils")]
+                probe.mark(
+                    "receipt",
+                    match (receipts.is_empty(), reservations.is_empty()) {
+                        (true, false) => "missing_receipt",
+                        (false, true) => "missing_reservation",
+                        _ => "cardinality",
+                    },
+                );
+                return Err(workspace_creation_denied());
+            }
         };
         Ok((eligible, workspace))
     }
@@ -1058,14 +1178,18 @@ impl SurrealStorage {
             Box::pin(async move {
                 let authority = client.clone();
                 authority.use_ns(namespace).use_db(database).await?;
-                authority
+                #[cfg(feature = "test-utils")]
+                let probe = DiagnosticsWorkspaceProbe::new(&lookup.name);
+                let response = authority
                     .query(DIAGNOSTICS_RESERVE)
                     .bind(("original", original))
                     .bind(("request", lookup.request))
                     .bind(("approval", lookup.approval))
                     .bind(("token_hash", lookup.token_hash))
-                    .await?
-                    .check()?;
+                    .await;
+                #[cfg(feature = "test-utils")]
+                let response = probe.inspect("reservation", response);
+                response?.check()?;
                 Ok(())
             })
         })
@@ -1084,6 +1208,10 @@ impl SurrealStorage {
     ) -> Result<Workspace, ResourceAuthorityError> {
         use sha2::{Digest, Sha256};
 
+        #[cfg(feature = "test-utils")]
+        let probe = DiagnosticsWorkspaceProbe::new(&workspace.name);
+        #[cfg(feature = "test-utils")]
+        probe.mark("create", "entered");
         if request_id.is_nil() {
             return Err(workspace_creation_denied());
         }
@@ -1105,6 +1233,27 @@ impl SurrealStorage {
             || channel_hash.len() != 64
             || workspace.name.trim().is_empty()
         {
+            #[cfg(feature = "test-utils")]
+            if probe.0 {
+                let class = if !registry.first_owner_diagnostics_configured() {
+                    "registry"
+                } else if context.delegated_capabilities != capabilities {
+                    "delegation"
+                } else if context.principal_kind != "human_account"
+                    || context.actor_kind != "operator"
+                {
+                    "actor_kind"
+                } else if context.actor_id != context.identity.principal_id {
+                    "actor_identity"
+                } else if context.delegation_chain.as_slice()
+                    != std::slice::from_ref(&context.actor_id)
+                {
+                    "chain"
+                } else {
+                    "input"
+                };
+                probe.mark("precondition", class);
+            }
             return self.deny_diagnostics_workspace(context, &request_id).await;
         }
         let lookup = DiagnosticsLookup {
@@ -1164,6 +1313,8 @@ impl SurrealStorage {
         };
         let expires_at = eligible.bound.ok_or_else(workspace_creation_denied)?;
         let key = format!("workspace-diagnostics:{operation_id}");
+        #[cfg(feature = "test-utils")]
+        probe.mark("create", "decision");
         let decision = crate::kernel::NewKernelEvent::builder(
             &key,
             &context.session_id,
@@ -1226,6 +1377,8 @@ impl SurrealStorage {
             reservation,
             event,
         };
+        #[cfg(feature = "test-utils")]
+        probe.mark("create", "begin");
         self.begin_workspace_original(context, &scope, workspace, Some(diagnostics))
             .await?
             .workspace()
@@ -1334,7 +1487,7 @@ pub(super) struct WorkspaceCreationSuccess {
     workspace: Workspace,
     witness: Option<Arc<FirstOwnerWorkspaceCreationWitness>>,
 }
-#[cfg(test)]
+#[cfg(any(test, feature = "test-utils"))]
 fn first_owner_workspace_claim_error_kind(error: &surrealdb::Error) -> &'static str {
     use surrealdb::types::QueryError;
 
@@ -1352,7 +1505,7 @@ fn first_owner_workspace_claim_error_kind(error: &surrealdb::Error) -> &'static 
 }
 
 // SurrealDB 3.2.0 maps these engine errors to the SDK's generic Internal kind.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-utils"))]
 fn first_owner_workspace_receipt_internal_family(message: &str) -> &'static str {
     const KVS_PREFIX: &str = "There was a problem with the key-value store: ";
     match message.strip_prefix(KVS_PREFIX) {
@@ -1621,6 +1774,10 @@ impl FirstOwnerWorkspaceCreationOperation {
             };
             *state = FirstOwnerWorkspaceState::Observed(observed);
             if let Some((phase, class)) = diagnostic {
+                #[cfg(feature = "test-utils")]
+                if let Some(intent) = &self.original.diagnostics {
+                    DiagnosticsWorkspaceProbe::new(&intent.lookup.name).mark(phase, class);
+                }
                 tracing::warn!(
                     target: "handshake_core", phase, class,
                     "workspace create observation returned an error"
@@ -1877,8 +2034,23 @@ impl SurrealStorage {
                             "HSK_FIRST_OWNER_WORKSPACE_CLAIM_QUERY stage=await statement=none kind={}",
                             first_owner_workspace_claim_error_kind(&error),
                         );
+                        #[cfg(all(feature = "test-utils", not(test)))]
+                        if let Some(intent) = &captured.diagnostics {
+                            let probe = DiagnosticsWorkspaceProbe::new(&intent.lookup.name);
+                            if probe.0 {
+                                probe.mark("claim", DiagnosticsWorkspaceProbe::kind(&error));
+                            }
+                        }
                         claim_write_error(error)
                     })?;
+                #[cfg(all(feature = "test-utils", not(test)))]
+                let response = if let Some(intent) = &captured.diagnostics {
+                    DiagnosticsWorkspaceProbe::new(&intent.lookup.name)
+                        .inspect("claim", Ok(response))
+                        .map_err(claim_write_error)?
+                } else {
+                    response
+                };
                 #[cfg(not(test))]
                 response.check().map_err(claim_write_error)?;
                 #[cfg(test)]
@@ -1942,7 +2114,7 @@ impl SurrealStorage {
                     let fail = |error| FirstOwnerWorkspaceFailure::at("diagnostics_issuance")(
                         SurrealStorageError::from(error),
                     );
-                    tx.transaction
+                    let response = tx.transaction
                         .query(DIAGNOSTICS_ISSUE)
                         .bind(("captured_channel", intent.lookup.channel_hash.clone()))
                         .bind(("request", intent.lookup.request.clone()))
@@ -1950,10 +2122,11 @@ impl SurrealStorage {
                         .bind(("original", intent.reservation.clone()))
                         .bind(("capabilities", intent.lookup.capabilities.clone()))
                         .bind(("event", super::event_ledger::LedgerBulkInsert::from(intent.event.clone())))
-                        .await
-                        .map_err(fail)?
-                        .check()
-                        .map_err(fail)?;
+                        .await;
+                    #[cfg(feature = "test-utils")]
+                    let response = DiagnosticsWorkspaceProbe::new(&intent.lookup.name)
+                        .inspect("issuance", response);
+                    response.map_err(fail)?.check().map_err(fail)?;
                 }
                 captured.expected.set(expected).map_err(|_| {
                     #[cfg(test)]
