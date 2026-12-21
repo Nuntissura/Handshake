@@ -684,5 +684,28 @@
     "flow": "/root/mt210_handoff PASS immutable handback with P1 and independent recheck",
     "preserved": "retained-r2/manifest.json",
     "remaining": "Prepare originating-session stage plan only. No publication, consumer, release or adoption verdict."
+  },
+  "host_lead_20261221_stage": {
+    "authority": "515d1874 delegated decision, GLOBAL-ASSETS-014 through 030",
+    "session": "7934c29b-b7df-409b-a656-2bc6a0be0d64",
+    "proposal": "103a87945db08d7deab41258f7032eba6d336214",
+    "base": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+    "entry": "56ec5aef-7d1c-5b47-903b-643d072f60c9",
+    "revision": 3,
+    "generation": 6,
+    "plan": "MT-210/st03/plan.json",
+    "plan_sha256": "76bfe774445be9850b0bf93026a6b8018289e1882deae427118498d2e6208ac1",
+    "verifier_sha256": "912c03c65cb3d5cfb9406247e1ff296e005cc6aabbbe03f539795c4def5943b1",
+    "scope": [
+      "assets/hskernel/compiled_schema_catalog_entries/Cargo.toml",
+      "assets/hskernel/compiled_schema_catalog_entries/src/lib.rs",
+      "assets/hskernel/compiled_schema_catalog_entries/tests/declaration_inventory.rs",
+      "assets/hskernel/compiled_schema_catalog_entries/README.md",
+      "assets/hskernel/compiled_schema_catalog_entries/Cargo.lock",
+      "assets/hskernel/compiled_schema_catalog_entries/asset-contract.yaml",
+      "assets-index.yaml",
+      "repo-governance/skills/create-assets/references/assets-index.yaml"
+    ],
+    "decision": "After current bootstrap and originator sync with unchanged inputs, allow stock private-index stage_session only. Preserve and verify prior latest.json SHA256 80ea280195b5aa58c72390dbb63b6b3d8635230fb61435f6b43f1b8f2bca3e62 before replacement. Allow helper-owned isolated snapshot lifecycle only and one local codex/stage-<generated request UUID> on the originator under CX-GIT-001/C. Private Handforge codex/handpick fast-forward after proof only, fresh readback and derived skill sync. 1.5GB total Portal reserve. Preserve author workspaces, real indexes, unrelated files. Stop for drift or ambiguity. No host checks, release or adoption yet."
   }
 }
