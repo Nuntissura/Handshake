@@ -33720,5 +33720,59 @@
     ],
     "reason": "The existing producer creates no diagnostics grant or setup authority, and static role checks cannot distinguish the approved provenance from a hostile delegated grant. Only the addressed issuance and verification paths are included. Report actual extra files for waiver at closure.",
     "proof": "No verdict or retry authorized. Preserve all earlier failures, negative matrix, historical revisions and holds. Reconcile this source with SQL, consumers, and independent proof before release."
+  },
+  "host_lead_20261221_diagnostics_account_a": {
+    "ref": "#/host_lead_20261221_diagnostics_producer",
+    "owner": "admission (AccountA)",
+    "lease": "MT-172/r10/account-a copies of the two assigned source paths only. Prepare patch for the producer checkout, no changes to r10/h, no compiler, build, tests or Git refs. Handover for api/authority.rs remains pending.",
+    "paths": {
+      "capabilities.rs": "42d7805218418dec554fd780d6df04d05a0493e8d792dc9b836136dafc752d9c",
+      "storage/surreal/resource_authority.rs": "e7bf74ae181f057e4db7bc0d3e4500cd1cdf4b3e11190ecfbb13a1f660dc6f6d"
+    },
+    "boundaries": "CapabilityRegistry::first_owner_diagnostics_configured verifies existing exact capability and restrictive configured Operator profile only. No ordinary profile change or implied authority. Derive and recheck narrowly typed eligibility from persisted issuer evidence and exact expiring grant under the live session, channel and policy. Preserve other operations and existing denials. Resource and grant checks use original five-field identity, verified current grant and nonambiguous cardinality.",
+    "coordination": "Account producer owns server-only immutable reservation, committed approval, grant and typed event issuance. Reconcile shared signatures before dependent edits. Team C exclusive schema. Keep held paths closed until matched source and independent verification."
+  },
+  "host_lead_20261221_diagnostics_handover": {
+    "ref": "#/host_lead_20261221_diagnostics_account_a",
+    "owner": "admission (AccountA)",
+    "source": "MT-172/r10/h@6f3d41658ef5ce11b3b1e0089bd2a200aa21a298",
+    "path": "src/backend/handshake_core/src/api/authority.rs",
+    "sha256": "10eae8e17a25481bde3a61f30b76df07a4703572814fe703632dca32d95f3025",
+    "lease": "Producer released. Read and copy verified postimage once to account-a for private broker and revalidation patch only. Prior limits apply. Keep AuthorizationDecision public shape unchanged. Preserve HTTP 403 and grant persistence at model_lane_diagnostics_surreal_tests.rs:983-1049.",
+    "proposed_sql_interface": "First-owner diagnostics producer contract for MT-172 r10:\nfirst_owner_diagnostics:primary fields request_id, setup_operation_id, channel_hash strings, account, operator_principal, space, setup_receipt record refs, policy_version int=1, created_at datetime. LOCAL_ACCOUNT_SETUP adds diagnostics_read:{enabled:true,request_id,setup_operation_id} payload only for opt-in. workspace_diagnostics_requests:<request_id> server-only immutable request_id/setup_operation_id/operation_id/channel_hash/name/payload_hash strings, account/principal/space/account_session/workspace/resource/grant/decision record refs, policy_version/account_epoch/principal_epoch/space_epoch ints, created_at/expires_at datetime. workspace_diagnostics_approvals:<request_id> request/grant/decision refs. Authenticated tx after ordinary creates, check fn::mt172_diagnostics_current($request), insert decision, CREATE approval, CREATE resource_grants row actions=['read'], capability_ids=['diagnostics.read'], chain=$auth.delegation_chain, grant_version=1, active, same scope/policy and created_at=updated_at=request.created_at, expires_at=request.expires_at, then require fn::mt172_diagnostics_approved($grant) and exact approvals on privileged reread. fn::mt172_diagnostics_bound($session) option<datetime>. SQL GRANT checks approval and event, approve checks exact record refs and event, insert event checks request with existing destination + creator and exactly this persisted session incl nonnull channel. Existing creator excludes diagnostic. No changes legacy.\nWORKSPACE_DIAGNOSTICS_READ_DECISION ledger shape on issuance: kernel_event_v1, kernel_task_run_id=idempotency_key='workspace-diagnostics:'+operation_id, session_run_id=session_id, aggregate_type='workspace', aggregate_id=correlation_id=operation_id, causation_id=setup_operation_id, source_component='local_account_authority', actor_kind='operator', actor_id=principal_id, wsids=[operation_id], authority_resource_id=resource, authority_session_id=account_session, authority_capability_id='fs.write', authority_action='create'. Payload exactly {schema_version:'hsk.workspace_diagnostics_read_decision@1',request_id,setup_operation_id,operation_id,account_id,principal_id,access_space_id,session_id,resource_id,grant_id,policy_version,expires_at,action:'diagnostics.read',result:'allow'} with string IDs, int policy_version, RFC3339 UTC expires_at. decision record, payload_hash and created_at from prepared event. Denials privileged only, no positive receipt.\nfn::mt172_diagnostics_setup($setup: record<first_owner_diagnostics>) -> bool for setup tx, canonical readback, replay and workspace eligibility. workspace_diagnostics_approvals also requires workspace_created_at,workspace_updated_at datetime fields bound to the exact original workspace timestamps on issue for durable replay. fn::mt172_diagnostics_approved(id) must check unique qualifying active row, channel and exact current authenticated session, and apply to direct authenticated fn::mt109_has_grant path without blocking persistence of the ordinary negative control grant or changing unrelated grants.",
+    "state": "UNPROVEN, Team C schema assignment pending"
+  },
+  "host_lead_20261221_diagnostics_sql_review": {
+    "refs": [
+      "#/host_lead_20261221_diagnostics_six_items",
+      "#/host_lead_20261221_diagnostics_handover"
+    ],
+    "stage": "HOLD_FOR_GUARDS_AND_INDEPENDENT_CODECHECK",
+    "base": "88e44e0b21d5d936eb983823acb94c1dd375d792",
+    "root": "src/backend/handshake_core/src/storage/surreal",
+    "guards": {
+      "schema.surql": "6fbe4ad6dbf499699f76324bd9886d7f11e8581fdfac3fb3097857dccf96638c",
+      "schema_revision171.rs": "d8cd7e2aba1d2c5d847015070c0ea461bb07e7a8b2c47c100556e59bba4e33a6",
+      "model_lane_schema.surql": "9ad2ce9e79e2d5edd392035f77b14ca751724f15bdf6fb59f7442cd528e31a36"
+    },
+    "owner": "Team C, only after release, prepared copies under MT-172/r10 only. Preserve r09 for measurement.",
+    "reason": "schema.surql:6108 creator-only. fn::mt109_has_grant at 6424, fn::mt109_has_workspace_access at 6460 and fn::mt109_ledger_access each independently accept a nonempty grant set. model_lane_schema.surql fn::wp012_model_lane_original_grant checks the chosen ID and calls ledger_access. Preserve record-user boundaries. For Operator diagnostics.read only require exact unique current issuance including this session and chosen grant on every applicable protected path. No generic profile admission, changed document rights or ordinary creator grant. Preserve existing non-Operator behavior.",
+    "review": "Verify exact interface against authoritative source. Restrict changes to schema.surql for new issuance, reads, ledger, protected access and proofs. schema_revision171.rs only necessary inverse and revision 172 upgrade selection, record separate scope waiver if touched. model_lane_schema.surql read only at this stage. No additional application or manifest edits. Preserve historical pins, section order and full historical catalog. Previous waiver covers r09 only."
+  },
+  "host_lead_20261221_diagnostics_sql_release": {
+    "ref": "#/host_lead_20261221_diagnostics_sql_review",
+    "authority": "WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003, operator_diagnostics_opt_in_20261221",
+    "producer": "c1bd2bd9cf13c6e06509701353d97c477da3bc5b",
+    "guards": {
+      "api/authority.rs": "10eae8e17a25481bde3a61f30b76df07a4703572814fe703632dca32d95f3025",
+      "api/workspaces.rs": "c84bb537749a82dcc752aca07207caf8b6a943a0ca1f5f1156d30d0a49a9d35d",
+      "storage/surreal/local_accounts.rs": "a136595c1ecfc99f0f6dc5e840dd0313845e3f6caa0c23aa444da1ce79e5dd91",
+      "storage/surreal/workspaces.rs": "636233170e4094cd8cce3cf933abfb931c33c6a19e06ce744da29fe8acee424f",
+      "kernel/mod.rs": "cb4980f6e93ed4098e478fea933855665852d08895698856db18ff3b2b590747"
+    },
+    "review": "Independent Central Codecheck account_check RELEASE after three SQL guards matched and producer inspected. Host read setup and issue SQL and confirmed all producer hashes. Private patch only. Prior limits and all historical proof requirements apply.",
+    "owner": "Team C, copies in MT-172/r10/team-c only after confirming every SQL guard. Only schema.surql and required schema_revision171.rs inverse/upgrade declarations for this new issuance. Additional inverse scope is required to preserve historical schemas. Report exact delta for separate waiver at closure. Never change r09 or historical pins.",
+    "interface": "Supersedes any privileged use of approved in diagnostics_handover. Privileged readback requires state-only fn::mt172_diagnostics_receipt(request,grant,account_session,channel_hash), matching request and original approval plus scope, channel, live lineage, version and expiry. No authorization by this predicate. Setup and bound are server-side facts. current and approved require real record-user auth, exact session, original chain, credential_exchange, non-null channel and unique qualifying active issuance, same grant. No child or wildcard. Retain immutable exact configured delegation snapshot at setup from server-created principal. Preserve strict separation from ordinary grants and existing profile policy. Avoid circular selects. Apply exact Operator-only predicate in three independent grant checks including ledger access. No model lane edits. Preserve ledger inverse, historical sections and all affected upgrade cohorts.",
+    "hold": "AccountA patch 3b44fabf changes multi-grant behavior outside Operator. Correct before application. No compilation or runtime authorized by this release."
   }
 }
