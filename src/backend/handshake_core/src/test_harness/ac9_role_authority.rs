@@ -25,6 +25,80 @@ fn prerequisite(error: impl std::fmt::Display) -> ModelLaneError {
     ModelLaneError::InvalidInput(format!("AC9 genuine role runtime prerequisite: {error}"))
 }
 
+tokio::task_local! {
+    pub static AC9_DESIGNATION_PROBE: ();
+}
+
+fn report_designation_fault(error: &crate::swarm_orchestration::operator_chat::OperatorChatError) {
+    use crate::storage::surreal::{
+        resource_authority::{
+            ResourceAuthorityError as Authority, ValidatorAssociationFault as Fault,
+        },
+        SurrealStorageError as Storage,
+    };
+    use crate::swarm_orchestration::operator_chat::OperatorChatError;
+
+    let OperatorChatError::ValidatorAssociationRetained(retained) = error else {
+        return;
+    };
+    let category = retained.with_fault(|fault| match fault {
+        Fault::ControlledIdentityRetained { phase } => *phase,
+        Fault::MissingCanonicalSourceCapture => "missing_canonical_source_capture",
+        Fault::MissingControlledIdentityWorker => "missing_controlled_identity_worker",
+        Fault::OriginalDeadlineReached { .. } => "original_deadline_reached",
+        Fault::DriverJoin(_) => "driver_join",
+        Fault::DriverFinishedWithoutOutcome => "driver_no_outcome",
+        Fault::Panicked(_) => "driver_panic",
+        Fault::CanonicalSourceJson(_) => "canonical_source_json",
+        Fault::TaskSnapshotDecode(_) => "task_snapshot_decode",
+        Fault::Codec(_) => "association_codec",
+        Fault::Scope(_) => "scope_denied",
+        Fault::Runtime(error) => error.class().as_str(),
+        Fault::Authority(Authority::Denied { .. }) => "authority_denied",
+        Fault::Authority(Authority::Entropy(_)) => "authority_entropy",
+        Fault::Authority(Authority::InvalidInput(reason)) => match *reason {
+            "requested association task differs from server policy" => "task_policy_mismatch",
+            "original task binding differs" => "task_binding_mismatch",
+            "original canonical run has no complete Locus" => "run_locus_incomplete",
+            "controlled Validator original Create/Read identity differs" => "create_read_mismatch",
+            "controlled Validator source cardinality differs" => "source_cardinality",
+            "controlled Validator child cardinality differs" => "child_cardinality",
+            "controlled Validator full source changed before creation" => {
+                "source_changed_before_create"
+            }
+            "original child expiry elapsed" => "child_expired",
+            "original runtime incarnation differs" => "runtime_incarnation_mismatch",
+            "association canonical source changed" => "canonical_source_changed",
+            "association readback canonical source changed" => "readback_source_changed",
+            "designation differs from original association intent" => "designation_intent_mismatch",
+            _ => "authority_invalid_input",
+        },
+        Fault::Designation(ModelLaneError::AuthorityDenied(_)) => "designation_denied",
+        Fault::Designation(ModelLaneError::ScopeDenied(_)) => "designation_scope",
+        Fault::Designation(ModelLaneError::InvalidInput(_)) => "designation_input",
+        Fault::Designation(ModelLaneError::IntegrityViolation(_)) => "designation_integrity",
+        Fault::Designation(ModelLaneError::Surreal(_)) => "designation_surreal",
+        Fault::Designation(_) => "designation_other",
+        Fault::Authority(Authority::Storage(error)) | Fault::Storage(error) => match error {
+            Storage::Database(_) => "storage_database",
+            Storage::TransactionCommit(_) => "storage_commit",
+            Storage::TransactionCancel(_) => "storage_cancel",
+            Storage::TransactionAuthorityRequired => "storage_missing_authority",
+            Storage::TransactionSettlementPending { .. } => "storage_pending_settlement",
+            Storage::TransactionRetentionMismatch { .. } => "storage_retention_mismatch",
+            Storage::TransactionCallbackPanicked => "storage_callback_panic",
+            Storage::StatementTimeout { .. } => "storage_statement_timeout",
+            Storage::StatementBudgetExhausted { .. } => "storage_statement_budget",
+            Storage::InvalidModelLaneRecord { .. } => "storage_invalid_model_lane_record",
+            _ => "storage_other",
+        },
+    });
+    eprintln!(
+        "AC9 validator designation retained={}",
+        category.unwrap_or("unavailable")
+    );
+}
+
 /// Owns the same runtime, ledger and durable event bridge used by production.
 pub(crate) struct Ac9RoleAuthorityRuntime {
     pub(crate) service: Arc<OperatorChatLaunchService>,
@@ -347,7 +421,12 @@ impl Ac9RoleAuthorityFixture {
                     runner,
                     requested_task_snapshot,
                 },
-            ).await.map_err(prerequisite)?;
+            )
+            .await
+            .inspect_err(|error| {
+                let _ = AC9_DESIGNATION_PROBE.try_with(|_| report_designation_fault(error));
+            })
+            .map_err(prerequisite)?;
             let (validator, read_custody) = runtime.service.review_designated_validator_with_custody(bootstrap, auth, &designation,
                 operator.clone(), crate::model_runtime::GenerateRequest {
                     id: instance.model_id, prompt: prompt.into(), sampling: Default::default(),

@@ -139,7 +139,13 @@ struct Harness {
 
 impl Harness {
     async fn create(_label: &str) -> Self {
-        let mut fixture = authenticated_promotion_fixture::PublicPromotionFixture::create().await;
+        Self::from_fixture(authenticated_promotion_fixture::PublicPromotionFixture::create().await)
+            .await
+    }
+
+    async fn from_fixture(
+        mut fixture: authenticated_promotion_fixture::PublicPromotionFixture,
+    ) -> Self {
         let authenticated = std::panic::AssertUnwindSafe(fixture.authenticate_workspace()).catch_unwind().await;
         if let Err(primary) = authenticated {
             let cleanup = std::panic::AssertUnwindSafe(fixture.cleanup()).catch_unwind().await.err();
@@ -279,11 +285,38 @@ async fn model_lane_promotion_appends_eventledger_and_replays_decision() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn model_lane_promotion_rejects_stale_base_schema_mismatch_and_direct_mutation() {
-    let mut harness = Harness::create("promotion-denials").await;
+    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
+    use surreal_test_store_support::{canonical_artifacts_root_for_proof, TEST_STORE_ROOT_ENV};
+
+    let assigned = canonical_artifacts_root_for_proof()
+        .expect("verified promotion artifact root")
+        .join("WP-KERNEL-012")
+        .join("MT-172");
+    let owner = std::path::PathBuf::from(
+        std::env::var_os(TEST_STORE_ROOT_ENV).expect("configured AC9 test store required"),
+    );
+    assert!(owner.starts_with(&assigned));
+    assert!(!owner
+        .components()
+        .any(|part| part == std::path::Component::ParentDir));
+    let canonical = dunce::canonicalize(&owner).expect("canonical AC9 test store required");
+    let native = owner
+        .to_str()
+        .expect("UTF-8 AC9 test store required")
+        .replace('/', std::path::MAIN_SEPARATOR_STR);
+    assert!(canonical.as_os_str() == std::ffi::OsStr::new(&native));
+    assert!(canonical != assigned && canonical.starts_with(&assigned));
+    let fixture = authenticated_promotion_fixture::PublicPromotionFixture::create_in(&owner).await;
+    let mut harness = Harness::from_fixture(fixture).await;
     let result = std::panic::AssertUnwindSafe(async {
-        let seeded = seed_authority(&harness.store, "promotion-denials", true).await;
+        let seeded = AC9_DESIGNATION_PROBE
+            .scope(
+                (),
+                seed_authority(&harness.store, "promotion-denials", true),
+            )
+            .await;
 
         let mut stale = sample_decision(
             "promotion-denials",
@@ -1528,8 +1561,14 @@ mod authenticated_promotion_fixture {
                 .join("MT-004").join("apf");
             assert!(owner.starts_with(&root));
             std::fs::create_dir_all(&owner).expect("create assigned promotion fixture descendant");
-            let isolated = IsolatedSurrealTestStore::create_in(&owner).await.expect("isolated promotion database");
-            let channel = NativeChannel::create(&owner);
+            Self::create_in(&owner).await
+        }
+
+        pub(super) async fn create_in(owner: &Path) -> Self {
+            let isolated = IsolatedSurrealTestStore::create_in(owner)
+                .await
+                .expect("isolated promotion database");
+            let channel = NativeChannel::create(owner);
             let registry = Arc::new(CapabilityRegistry::new());
             registry.profile_by_id("Operator").expect("actual loaded Operator profile");
             let database: Arc<dyn Database> = Arc::new(SurrealDatabase::new(isolated.storage().clone()));
