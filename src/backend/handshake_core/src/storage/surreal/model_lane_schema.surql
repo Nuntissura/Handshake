@@ -603,14 +603,14 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
                 LET $consents = $witnesses[WHERE kind = 'consent_receipt'];
                 IF array::len($witnesses) != 3 OR array::len($lanes) != 1
                     OR array::len($plans) != 1 OR array::len($consents) != 1 { RETURN false; };
-                IF !array::all(array::map($witnesses, |$source| {
+                FOR $source IN $witnesses {
                     LET $record = encoding::json::decode($source.record_json);
                     LET $ledger = (SELECT * FROM ONLY $source.receipt_id);
                     LET $body = encoding::json::decode($source.event_payload_json);
                     LET $key = crypto::sha256(array::join(['handshake.model-lane.cloud-authority.v1', $source.kind,
                         $source.idempotency_key, $source.owner_account_id, $source.actor_principal_id,
                         $source.authenticated_session_id, $source.access_space_id, $source.workspace_id], '\u0000'));
-                    $ledger != NONE AND $ledger.id = $source.receipt_id AND record::id($source.id) = $key
+                    IF !($ledger != NONE AND $ledger.id = $source.receipt_id AND record::id($source.id) = $key
                         AND $source.run_id = $previous.run_id AND $ledger.run_id = $source.run_id
                         AND $ledger.aggregate_kind = $source.kind AND $ledger.aggregate_id = $source.aggregate_id
                         AND $ledger.event_id = record::id($ledger.id) AND $ledger.event_id = $source.event_id
@@ -634,8 +634,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
                         AND $ledger.authority_capability_id = $source.authority_capability_id AND $ledger.authority_purpose = $source.authority_purpose
                         AND fn::wp012_cloud_record_identity($source, $record, $operation.resource_id, $operation.grant_id,
                             $operation.session_id, $operation.workspace_id, $operation.capability, $operation.action,
-                            $operation.purpose, $operation.subject_kind, $operation.subject_id);
-                })) { RETURN false; };
+                            $operation.purpose, $operation.subject_kind, $operation.subject_id)) { RETURN false; };
+                };
                 LET $plan = encoding::json::decode($plans[0].record_json);
                 LET $consent = encoding::json::decode($consents[0].record_json);
                 LET $binding = encoding::json::decode($lanes[0].record_json);
