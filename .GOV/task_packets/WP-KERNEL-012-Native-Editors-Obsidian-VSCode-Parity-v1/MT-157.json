@@ -2066,5 +2066,10 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "host_lead_20261221_confirmation": {
+    "coverage": "MT-157-PIN-CONFIRM and MT-153-PIN-CONFIRM identical seven selectors. Bind once under MT-153 on stabilized push. No new measurement or breakpoint patch.",
+    "failure": "validation/proof_records/0/junit maps one failed case to mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current.",
+    "remaining": "Affected runtime cases, CHECK-TESTS, CLIPPY-CHANGED and independent verdict still required. No verdict transfer."
   }
 }

@@ -37196,5 +37196,18 @@
       "file": "src/backend/handshake_core/tests/model_lane_promotion_surreal_tests.rs",
       "decision": "Private diagnostic only on 61ebaecd. Static member issue and shutdown stage classes. No assertion, deadline, request or permission changes. Under 515d1874 allow a single instrumented row 3 case only after publication, clean prerequisites, fresh case-local roots and verified shutdown monitoring. No retries on uncertain settlement."
     }
+  },
+  "host_lead_20261221_r41_race": {
+    "actor": "/root/binding",
+    "head": "184e41cf8763808b3c532a5374f15720140b8ab3",
+    "path": "MT-172/r41/val/logs/race.json",
+    "receipt_sha256": "aa6e7b4ec4f259275821793506317f43450629ffa972d37a1983da8b1ec611b1",
+    "log_sha256": "ecc93e1465dbcd7b64e3aa4f3915716e9999ea0323f47fe15465b12edfba837d",
+    "seconds": 204.16895500011742,
+    "selector": "recovery_serializes_public_append_and_two_recoveries_with_current_orphans_and_later_boot",
+    "outcome": "FAIL 101 after original 15s join deadline. Subsequent shutdown, release errors and cancellations cannot identify first delay. All children retired and exact protected 50 unchanged. Sibling held.",
+    "review": "/root/race_review",
+    "authority": "515d1874",
+    "decision": "Confirmation spent. No repeat. Authorize MT172/r43/h isolated private diagnostic on 2aaba81d in src/backend/handshake_core/src/storage/surreal/model_lane.rs only. test-utils only. Capture only static phase, transient ordinal, elapsed and outcome class from permit through settlement. No identifiers, payloads, scheduling, deadline, behavior, guard or test changes. Any new instrumented single-case admission requires verified new stage visibility on published build and separate resource release."
   }
 }
