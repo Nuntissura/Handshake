@@ -36601,5 +36601,50 @@
     "observed": "After B14 rF and rG failed at :261, R28 crossed the original missing-lane denial. First observed failure at :262:97 schema_registry_rows().await.unwrap(), subtype suppressed. Preserved two residual entries under persists/s.",
     "diagnosis": "Harness initializes a current catalog before creating the session and workspace. The second exact-current bootstrap at :127 returns before module installation (storage/surreal.rs:177-182). Required five-field metadata absent from creation path, see storage/surreal/model_lane.rs:3866,10009-38. No specific engine error inferred.",
     "scope": "Team specialist /root/downstream in MT-172/r32/h, only tests/model_lane_context_bundle_surreal_tests.rs:127. Existing AuthenticatedModelLaneFixture::compose_module_schemas for newly created tuples. Keep real fs.read, full registry tests and reopen without reseeding. One confirmation after review, check, push and prerequisites. No test release or verdict here."
+  },
+  "host_lead_20261221_r31_repair": {
+    "ref": [
+      "#/host_lead_20261221_r28_context",
+      "#/delegated_resolution_20261221",
+      "#/operator_ac9_probe_20261221",
+      "#/host_lead_20261221_ac9_caller",
+      "packet.json#/operator_adaptive_delivery_delegation_20261014"
+    ],
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-172",
+    "base": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "private": "457a192686af0cce1a1d79871a3d13fca7b0479d",
+    "evidence": {
+      "r11": "287a9ce5daf15234ded36cd6b23735bd51db8f1901709440feccbfe9f170a828",
+      "r29": "0c6fd4001542d907860f5e6814a619e09ed9058852bc41f6e157e9d99a8e3d66",
+      "r30": "a0ff450e8ebc75e7764aed687d5f5833ddc062a8d7b31b98fa37b40c27bb1eba",
+      "r31": "e9bf4bf45bfcf1ebd085a8b22f3d48920cc7da55edf552dbabab0990bd2fb89b",
+      "r32": "1c5645195910a4bbb9632b7a6c1a6e7cf196d0faeecebe1f4131ca172bfc96e9",
+      "r31/report-r32.json": "bf235fe4c15dd6c643f2c20302c49a9b208edcb04444c3773ff13ab3dd82dd80"
+    },
+    "review": "Through R32. Verified R29, R30, R11 executor and R32 exact source blobs. workflows.rs matches R11 with published 145 MT107 lines inserted intact. Static inspection only. R30 distinguishes reauth vs diagnostics preconditions, lookup, reservation, grant and readback after two 403s. Test-only static categories gated by exact workspace and HANDSHAKE_MT172_DIAGNOSTICS_PROBE=1, no SQL or authority change. R11 HANDSHAKE_SPEC_ROUTER_PROBE=1 only on SpecRouter selector.",
+    "interim": {
+      "check_id": "WP012-MT172-R31-CHECK",
+      "executor": "Team C primary /root/runtime",
+      "owner": "MT-172",
+      "covered": [
+        "MT-172",
+        "MT-158",
+        "MT-159"
+      ],
+      "command": "cargo +1.97.1 check --locked --manifest-path src/backend/handshake_core/Cargo.toml --test micro_task_executor_tests --test cloud_model_lane_policy_surreal_tests --test model_lane_diagnostics_surreal_tests --test model_lane_context_bundle_surreal_tests --test model_lane_promotion_surreal_tests --features app-runtime,surreal-test-support,test-utils -j 1",
+      "reason": "Compile only the five changed integration targets including gated diagnostics and library dependencies. R11 router, R29 consent, R30 workspace, R32 registry and R33 row3. Reuse R26 environment including D MT-172/r07/t and -j 1 after OS1455. No runtime or final compile credit.",
+      "evidence": "Exact source and R33 review before launch, command, toolchain, config, fresh slot, process observations, exit 0 Finished and no compile errors. Preserve original full B7 on stable candidate. No launch from this record."
+    },
+    "probe": {
+      "root": "r28/val",
+      "scripts": {
+        "validate-probe.py": "96443121ea6ce02ace85ae7c270e4e074ac55c81ef1f6fe4821c3d2cd7f7ad16",
+        "observe-probe.py": "e66357b44baaaf645186ae2360634e3a20d0eb295829e3ac348dac2dbc8114ef",
+        "launch-probe.sh": "d294b5eed99e976b473227c96fbf0586e023b33ab4c6962dfb804bbb3d39ba40"
+      },
+      "owner": "/root/binding",
+      "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+      "preflight": "GP131 and custody exact, R19 failure and R28 expiry and producer for race. AC9 requires known channel bootstrap and original fixture. It uses ordinary create_account_workspace at api/workspaces.rs:718, unlike failing first-owner opt-in at :705. Preserve common authentication. Hold if common fault. Require separate lead release. No retries."
+    }
   }
 }
