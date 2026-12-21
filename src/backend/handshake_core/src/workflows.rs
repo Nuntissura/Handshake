@@ -6002,12 +6002,26 @@ fn build_spec_router_locus_create_wp_params(
     }))
 }
 
+// Static labels survive the publication worker boundary without exposing request data.
+macro_rules! spec_router_stage {
+    ($stage:literal) => {
+        #[cfg(feature = "test-utils")]
+        if std::env::var_os("HANDSHAKE_SPEC_ROUTER_PROBE").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+        {
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr(), concat!("SpecRouter stage=", $stage));
+        }
+    };
+}
+
 async fn run_child_locus_operation(
     state: &AppState,
     parent_job: &AiJob,
     protocol_id: &str,
     job_inputs: Value,
 ) -> Result<Option<Value>, WorkflowError> {
+    spec_router_stage!("child.create");
     let child_job = state
         .storage
         .create_ai_job(crate::storage::NewAiJob {
@@ -6039,8 +6053,10 @@ async fn run_child_locus_operation(
         .await?;
 
     let child_job_id = child_job.job_id;
+    spec_router_stage!("child.start");
     start_workflow_for_job_boxed(state, child_job).await?;
 
+    spec_router_stage!("child.read");
     let child_job = state.storage.get_ai_job(&child_job_id.to_string()).await?;
     match child_job.state {
         JobState::Completed | JobState::CompletedWithIssues => Ok(child_job.job_outputs),
@@ -11347,6 +11363,7 @@ async fn run_and_finalize_workflow_job_inner(
         }
     };
 
+    spec_router_stage!("finalize.node");
     let updated_node = state
         .storage
         .update_workflow_node_execution_status(
@@ -11357,11 +11374,13 @@ async fn run_and_finalize_workflow_job_inner(
         )
         .await?;
 
+    spec_router_stage!("finalize.heartbeat");
     state
         .storage
         .heartbeat_workflow(workflow_run.id, Utc::now())
         .await?;
 
+    spec_router_stage!("finalize.job");
     state
         .storage
         .update_ai_job_status(JobStatusUpdate {
@@ -11376,6 +11395,7 @@ async fn run_and_finalize_workflow_job_inner(
         })
         .await?;
 
+    spec_router_stage!("finalize.run");
     let completed_run = state
         .storage
         .update_workflow_run_status(workflow_run.id, final_status.clone(), error_message.clone())
@@ -21726,28 +21746,36 @@ async fn run_spec_router_job(
         WorkflowError::Terminal("spec_router requires authenticated artifact publication authority".to_string()))?;
     let operation_state = state.clone();
     let operation_job = job.clone();
-    let (outcome, deferred) = state.surreal.with_workspace_artifact_publication(
-        &authority,
-        move |publication| Box::pin(async move {
-            let mut deferred = SpecRouterDeferredEffects::default();
-            let outcome = run_spec_router_job_in_publication(
-                &operation_state,
-                &operation_job,
-                workflow_run_id,
-                trace_id,
-                &publication,
-                &mut deferred,
-            ).await?;
-            Ok::<_, WorkflowError>((outcome, deferred))
-        }),
-    ).await?;
+    spec_router_stage!("publication.open");
+    let (outcome, deferred) = state
+        .surreal
+        .with_workspace_artifact_publication(&authority, move |publication| {
+            Box::pin(async move {
+                let mut deferred = SpecRouterDeferredEffects::default();
+                spec_router_stage!("publication.execute");
+                let outcome = run_spec_router_job_in_publication(
+                    &operation_state,
+                    &operation_job,
+                    workflow_run_id,
+                    trace_id,
+                    &publication,
+                    &mut deferred,
+                )
+                .await?;
+                spec_router_stage!("publication.settle");
+                Ok::<_, WorkflowError>((outcome, deferred))
+            })
+        })
+        .await?;
     if let Some(event) = deferred.inference_event {
         record_event_safely(state, event).await;
     }
     if let Some(params) = deferred.locus_create_wp {
+        spec_router_stage!("child.submit");
         submit_locus_create_wp(state, job, params).await?;
     }
     if let Some(output) = outcome.output.as_ref() {
+        spec_router_stage!("publication.outputs");
         state.storage.set_job_outputs(&job.job_id.to_string(), Some(output.clone())).await?;
     }
     Ok(outcome)
@@ -21933,6 +21961,7 @@ async fn run_spec_router_job_in_publication(
     let cap_value = serde_json::to_value(&capability_snapshot)
         .map_err(|e| WorkflowError::Terminal(e.to_string()))?;
     let cap_bytes = crate::llm::canonical_json_bytes_nfc(&cap_value);
+    spec_router_stage!("artifact.capability_snapshot");
     let (cap_manifest, cap_handle) = write_bytes_artifact(
         publication,
         Uuid::now_v7(),
@@ -22018,6 +22047,7 @@ async fn run_spec_router_job_in_publication(
         spec_router::spec_prompt_compiler::render_prompt_envelope_text(&envelope);
 
     // Local-only prompt payload artifact (sensitive)
+    spec_router_stage!("artifact.prompt_payload");
     let (_prompt_payload_manifest, prompt_payload_handle) = write_bytes_artifact(
         publication,
         Uuid::now_v7(),
@@ -22087,6 +22117,7 @@ async fn run_spec_router_job_in_publication(
     let cs_value = serde_json::to_value(&context_snapshot)
         .map_err(|e| WorkflowError::Terminal(e.to_string()))?;
     let cs_bytes = crate::llm::canonical_json_bytes_nfc(&cs_value);
+    spec_router_stage!("artifact.context_snapshot");
     let (_cs_manifest, cs_handle) = write_bytes_artifact(
         publication,
         context_snapshot_id,
@@ -22225,6 +22256,7 @@ async fn run_spec_router_job_in_publication(
     });
 
     let spec_intent_bytes = crate::llm::canonical_json_bytes_nfc(&spec_intent);
+    spec_router_stage!("artifact.spec_intent");
     let (_intent_manifest, intent_handle) = write_bytes_artifact(
         publication,
         Uuid::now_v7(),
@@ -22246,6 +22278,7 @@ async fn run_spec_router_job_in_publication(
     ).await?;
 
     let decision_bytes = crate::llm::canonical_json_bytes_nfc(&decision);
+    spec_router_stage!("artifact.decision");
     let (_decision_manifest, decision_handle) = write_bytes_artifact(
         publication,
         Uuid::now_v7(),
@@ -22266,6 +22299,7 @@ async fn run_spec_router_job_in_publication(
         ],
     ).await?;
 
+    spec_router_stage!("artifact.spec_artifact");
     let (_spec_manifest, spec_handle) = write_bytes_artifact(
         publication,
         Uuid::now_v7(),

@@ -852,8 +852,15 @@ async fn micro_task_executor_spec_router_creates_locus_work_packet_when_routing_
             .map_err(|_| format!("{path} returned {status} ({media_type}), body read failed"))?;
         serde_json::from_slice(&bytes).map_err(|error| {
             // JobRouteError::Message can be a text success. Never echo the body or a token.
+            // The retained publication wrapper spans execution and finalization.
+            let outer = "artifact publication unresolved: ";
+            let (wrapper, cause) = match bytes.strip_prefix(outer.as_bytes()) {
+                Some(cause) => (outer, cause),
+                None => ("", bytes.as_ref()),
+            };
             let class = if path == "/jobs" {
                 [
+                    "Resource authority error: resource authority storage failed:",
                     "Terminal error: child locus operation locus_create_wp_v1",
                     "Terminal error: spec_router requires authenticated artifact publication authority",
                     "Terminal error: spec_router requires one canonical job workspace",
@@ -883,19 +890,22 @@ async fn micro_task_executor_spec_router_creates_locus_work_packet_when_routing_
                     "Serialization error:",
                 ]
                 .into_iter()
-                .find(|prefix| bytes.starts_with(prefix.as_bytes()))
+                .find(|prefix| cause.starts_with(prefix.as_bytes()))
                 .unwrap_or("unclassified job response")
             } else {
                 "non-job response"
             };
             let detail = if path == "/jobs" {
-                let prefix = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]);
-                [
+                let message = String::from_utf8_lossy(cause).to_ascii_lowercase();
+                let reason = [
                     "HSK-403-PROTECTED-RESOURCE",
                     "HSK-JOB-CREATION-UNKNOWN",
                     "HSK-JOB-CREATION-INTEGRITY",
                     "HSK-JOB-CREATION-CONFLICT",
                     "HSK-WORKFLOW-RUN-MISSING",
+                    "HSK-LOCUS-WP-MISSING",
+                    "HSK-LOCUS-WP-DUPLICATE",
+                    "HSK-LOCUS-WP-STALE",
                     "authorization denied",
                     "resource authority input is invalid",
                     "resource authority infrastructure is unavailable",
@@ -903,6 +913,48 @@ async fn micro_task_executor_spec_router_creates_locus_work_packet_when_routing_
                     "has an unresolved settlement",
                     "embedded transaction commit failed",
                     "embedded transaction cancellation failed",
+                    "no record was returned",
+                    "field must conform to",
+                    "field is readonly",
+                    "no such field exists for table",
+                    "couldn't coerce value for field",
+                    "couldn't coerce return value",
+                    "cannot convert",
+                    "missing field",
+                    "invalid type",
+                    "deserialize",
+                    "database index",
+                    "already exists",
+                    "not enough permissions",
+                    "permission denied",
+                    "don't have permission",
+                    "not allowed",
+                    "transaction conflict",
+                    "exceeded the timeout",
+                    "invalid query",
+                    "unexpected token",
+                    "type mismatch",
+                    "length mismatch",
+                    "out of range for type",
+                    "expected record",
+                    "expected string",
+                    "expected object",
+                    "expected array",
+                    "expected datetime",
+                    "expected int",
+                    "expected bool",
+                    "expected uuid",
+                    "expected option",
+                    "failed to convert",
+                    "expected a record",
+                    "expected a value",
+                    "invalid record",
+                    "not found",
+                    "cannot execute",
+                    "already contains",
+                    "error processing field",
+                    "internal database error",
+                    "failed transaction",
                     "embedded database error",
                     "workspace root resolve failed",
                     "invalid relative path",
@@ -912,13 +964,48 @@ async fn micro_task_executor_spec_router_creates_locus_work_packet_when_routing_
                     "io error",
                 ]
                 .into_iter()
-                .find(|marker| prefix.contains(*marker))
-                .unwrap_or("unknown")
+                .find(|marker| message.contains(marker.to_ascii_lowercase().as_str()))
+                .unwrap_or("unknown");
+                // Only known schema labels, never an id, a query or a submitted value.
+                let table = [
+                    "artifact_publication",
+                    "protected_resources",
+                    "ai_jobs",
+                    "work_packets",
+                    "workflow_node_executions",
+                    "workflow_runs",
+                ]
+                .into_iter()
+                .find(|name| message.contains(*name));
+                let field = [
+                    "external_resource_id",
+                    "parent_resource_id",
+                    "owner_account_id",
+                    "created_by_principal_id",
+                    "created_in_session_id",
+                    "storage_locator_hash",
+                    "manifest_json",
+                    "artifact_resource_id",
+                    "workspace_resource_id",
+                    "workflow_run_id",
+                    "job_inputs",
+                    "job_outputs",
+                    "output_payload",
+                    "wp_id",
+                    "entity_refs",
+                ]
+                .into_iter()
+                .find(|name| message.contains(*name));
+                [Some(reason), table, field]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(", ")
             } else {
-                "redacted"
+                "redacted".to_owned()
             };
             format!(
-                "{path} returned {status} ({media_type}), {class} ({detail}), invalid JSON at {}:{}",
+                "{path} returned {status} ({media_type}), {wrapper}{class} ({detail}), invalid JSON at {}:{}",
                 error.line(),
                 error.column()
             )
@@ -1006,13 +1093,15 @@ async fn micro_task_executor_spec_router_creates_locus_work_packet_when_routing_
         let job_id = run.get("job_id").and_then(Value::as_str)
             .ok_or("workflow response returned no job id")?.to_owned();
 
-        let updated_job = state.storage.get_ai_job(&job_id.to_string()).await.map_err(|error| error.to_string())?;
+        let updated_job = state
+            .storage
+            .get_ai_job(&job_id)
+            .await
+            .map_err(|_| "SpecRouter job read failed")?;
         assert!(
             matches!(updated_job.state, JobState::Completed),
-            "spec router job must complete; state={:?} status_reason={:?} outputs={:?}",
-            updated_job.state,
-            updated_job.status_reason,
-            updated_job.job_outputs
+            "spec router job must complete; state={:?}",
+            updated_job.state
         );
         assert!(
             updated_job
@@ -1023,12 +1112,55 @@ async fn micro_task_executor_spec_router_creates_locus_work_packet_when_routing_
             "spec_router output should still include spec_artifact_ref"
         );
 
-        let wp_status = run_locus_job(
-            &state,
-            "locus_get_wp_status_v1",
-            json!({ "wp_id": routed_wp_id }),
+        // MT-158/159 scope Locus keys by account. Read as the original workspace owner.
+        let status_run = post_json(
+            &task_router,
+            "/jobs",
+            &task_binding,
+            Some(&task_token),
+            json!({
+                "job_kind": "locus_operation",
+                "protocol_id": "locus_get_wp_status_v1",
+                "workspace_id": workspace_id,
+                "job_inputs": { "wp_id": routed_wp_id },
+            }),
         )
-        .await.map_err(|error| error.to_string())?;
+        .await?;
+        let status_id = status_run
+            .get("job_id")
+            .and_then(Value::as_str)
+            .ok_or("Locus status run returned no job id")?;
+        let request = Request::get(format!("/jobs/{status_id}"))
+            .header("x-hsk-channel-binding-token", task_binding.as_str())
+            .header("x-hsk-session-token", task_token.as_str())
+            .body(Body::empty())
+            .map_err(|_| "invalid Locus status request")?;
+        let response = task_router
+            .clone()
+            .oneshot(request)
+            .await
+            .map_err(|_| "Locus status request failed")?;
+        if !response.status().is_success() {
+            return Err(format!("Locus status read returned {}", response.status()));
+        }
+        let bytes = to_bytes(response.into_body(), 1024 * 1024)
+            .await
+            .map_err(|_| "Locus status body read failed")?;
+        let status_job: handshake_core::storage::AiJob =
+            serde_json::from_slice(&bytes).map_err(|_| "invalid Locus status job")?;
+        assert!(
+            status_job.job_id.to_string() == status_id,
+            "wrong Locus status job"
+        );
+        assert!(
+            matches!(
+                status_job.state,
+                JobState::Completed | JobState::CompletedWithIssues
+            ),
+            "expected Locus status job to complete, got {}",
+            status_job.state.as_str()
+        );
+        let wp_status = status_job.job_outputs.ok_or("missing locus job outputs")?;
         assert_eq!(
             wp_status.get("status").and_then(Value::as_str),
             Some("stub")
@@ -1041,7 +1173,8 @@ async fn micro_task_executor_spec_router_creates_locus_work_packet_when_routing_
         let child_jobs = state
             .storage
             .list_ai_jobs(AiJobListFilter::default())
-            .await.map_err(|error| error.to_string())?;
+            .await
+            .map_err(|_| "SpecRouter child job listing failed")?;
         assert_eq!(
             child_jobs
                 .iter()
