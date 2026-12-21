@@ -37051,5 +37051,41 @@
     },
     "foreign": "Single instrumented RED. Fresh lookup and eligibility reached. Issuance statement 0 threw, 1 not_found, 5 threw. Owner POST /workspaces returned 403 expected 201 at crdt_workspace.rs:487. No assumption which guard failed. Keep dependent diagnostics and promotion setup using this path held. No retry until diagnosed.",
     "consent": "GREEN. Expired and future run, lane and launch negatives, positive control, expiry after precheck with no launch rows and after admission before completion. Preserve unaffected proof. No MT verdict."
+  },
+  "host_lead_20261221_r37_custody": {
+    "actor": "binding",
+    "root": "MT-172/r37/val/logs",
+    "rows": {
+      "persists": {
+        "selector": "model_lane_context_bundle_persists_selection_state_and_replays",
+        "exit": 101,
+        "duration_seconds": 148.03213139995933,
+        "evidence_state": "FAIL",
+        "vault_before": 50,
+        "vault_after": 50,
+        "vault_restored": true,
+        "log_sha256": "9ba732bceaa49707fa4f5585e4e722557f9631932420c8d9ed9efda04960e60f",
+        "binary_sha256": "a52bb7936015720e5313fde626ac5c12bd015ebeac1a804ef088d19c40a6ae71",
+        "head": "184e41cf8763808b3c532a5374f15720140b8ab3",
+        "sha256": "d0e4dacbfcf807df146b29f0271ed0e753ad87eae7c1c1dc4c7853e4eee10944"
+      },
+      "promotion": {
+        "selector": "foreign_scope_run_and_lane_cannot_manufacture_message_append_authority",
+        "exit": 99,
+        "duration_seconds": 256.04990300000645,
+        "evidence_state": "NO_RESULT",
+        "vault_before": 50,
+        "vault_after": 51,
+        "vault_restored": false,
+        "log_sha256": "192726a31b2cdd7481aa6478551ed3f52227ac9d3050201b46655bc571cfd039",
+        "binary_sha256": "a99f450392a61b5b9578c2b1b805ae16bbb27f5bf3a9dd21064639dc8515dc5a",
+        "head": "184e41cf8763808b3c532a5374f15720140b8ab3",
+        "sha256": "9c6d0140dc4ab7f0b65d5fa4e34fe21cf1e156b5a7f55ee2cb8438c6870497af"
+      }
+    },
+    "persists": "RED at model_lane_context_bundle_surreal_tests.rs:300 after authenticated reopen. Test mutation call returned and replay unexpectedly succeeded. Actual interim contents not observed. Preserve diagnostic and restoration assertions.",
+    "promotion": "NO_RESULT per CX-EXEC-005. member_issue to case_error before member_redeem. Both logout checks followed by shutdown_error and join_retained_owner before 180s. backend_runtime/mod.rs:143 permanently pending after failed retirement. Delegated manual stop after inner deadline only PID 91320 FT134423382659645916 by held handle at 15:55:21 +0100, exit 99. Wrappers retired. No verdict or rerun.",
+    "custody": "VAULT-STOP. Retain all entries and Handshake_Artifacts/.tmp2LaP8Y/cross-account-runtime. Recipient installation and lock match, original identity list not persisted. No authority to assume successful shutdown. Correct global tempdir routing before future launches. No additional vault-dependent launches until resolved.",
+    "stop_sha256": "3ac1a109d39723504fa89c5c1a62f7ef2663187af5b29f94d9d22013efd8dc3d"
   }
 }

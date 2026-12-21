@@ -1563,5 +1563,36 @@
       "note": "Reviewed 940aa11c..69c7c605, revision 4 generation 21. The three 0.2.0 packages match the reviewed manifests. Owner evidence shows 115 passes and 648 unchanged default renders. Handshake 52cc81b9 resolved the exact candidate, passed three identity tests and restored both prior manifests and lockfiles at 95daa7d3. One supervised GPU case was ignored. GPU parity and host adoption remain unproven. Review exhaustive enum matches and public literals before adoption."
     },
     "status": "g20 unavailable before local binding. g21 single consumer passed 4 locked offline metadata commands, 3/3 identity tests, original manifests and lockfiles restored. Independent decision received. No release or adoption claimed."
+  },
+  "host_lead_20261221_join_published": {
+    "root": "MT-198/st02",
+    "actor": "surfaces",
+    "prior": "host_lead_20261221_r4_consumer",
+    "decision": "Authorized exact reviewed join under WP012-KUMIHIMO-PARALLEL-PUBLISH-20261217 and N4. Verbatim independent approval g22, advance 0.2.0 g23 sole ready queue head. Verified release entry differences and exact submitted and saved source.",
+    "version": "0.2.0",
+    "source": {
+      "path": "Kumihimo",
+      "commit": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+      "repository_id": 10
+    },
+    "receipt": {
+      "items": [
+        {
+          "commit": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+          "generation": 24,
+          "id": "5a6ad287-debd-53dc-9eab-41af6c74c18f",
+          "revision": 5
+        }
+      ],
+      "request": "077b3df3-713c-4c0e-b5b9-70c5b7a49a18"
+    },
+    "checksums": {
+      "review-response.json": "e60ef7db6e3c66333983fb44d3beb413a2e9ed8cb39276c17c26c1aa99509ea4",
+      "advance-response.json": "ad2847523e1bce2b1d70c75d7b6d343bf7a7f9e15693087e122858e8db8c25ce",
+      "release-entry.json": "527519292a19ce5aaab6c3aa821827a12fb8c39a396a2e472167d409de426df7",
+      "release-request.json": "598baa73ea0d48822fcf28f183ea7a55ca339c112ad4439698cb6052f01692be",
+      "release-response.json": "20ff445c5920994584503aa97a3931a031b51772f635a6981e69a89f9df4ff14"
+    },
+    "readback": "Publisher independently resolved r5/g24, checked 13 groups and source, Handshake inbox update available unpinned. No host adoption, GPU parity or remaining KG verdict. Retain staging copy with changed proof index."
   }
 }
