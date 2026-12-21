@@ -707,5 +707,16 @@
       "repo-governance/skills/create-assets/references/assets-index.yaml"
     ],
     "decision": "After current bootstrap and originator sync with unchanged inputs, allow stock private-index stage_session only. Preserve and verify prior latest.json SHA256 80ea280195b5aa58c72390dbb63b6b3d8635230fb61435f6b43f1b8f2bca3e62 before replacement. Allow helper-owned isolated snapshot lifecycle only and one local codex/stage-<generated request UUID> on the originator under CX-GIT-001/C. Private Handforge codex/handpick fast-forward after proof only, fresh readback and derived skill sync. 1.5GB total Portal reserve. Preserve author workspaces, real indexes, unrelated files. Stop for drift or ambiguity. No host checks, release or adoption yet."
+  },
+  "host_lead_20261221_stage_result": {
+    "stage": "MT-210/st03/stage-response.json",
+    "sha256": "1ced9d25d608f4e17fb648d1c36d1913300949699d9ad46e4b6411541b228eae",
+    "candidate": "aa63b208186b20957281c216ba30f3c0696ab629",
+    "tree": "850400fd15e8936b2d6d9e5ce31e87f9928ab8d9",
+    "subtree": "6c22c93650e549eea74201155048629cc2688ac0",
+    "impact": "b91d5a9a9129f902c309d290afca98a7f319ab550314de22a2dec3c9bee92554",
+    "intent": "9a429955-ca9e-4da1-9d95-2bcad9c7f33b",
+    "state": "CHECKS_REQUIRED r3/g9, scoped source stage exit 0. Six source paths plus two generated inventories only. Former latest preserved at st03/prior-latest.json. Retain originator codex/stage-35ec7bed-00f7-4ebd-859f-32d7a498a03c and helper-owned candidate-9xw3bj60 awaiting publication.",
+    "next": "Handshake project cc71916e-9605-509d-8c45-cf5fa4604d09 GitHub 1123408483 pin generation 0 unavailable without local binding. Assigned /root/csce_host_validation to prepare actual compatibility and rollback against 44510a11. No consumer result, release or adoption."
   }
 }

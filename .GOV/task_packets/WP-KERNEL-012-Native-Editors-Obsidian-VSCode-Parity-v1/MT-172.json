@@ -37297,5 +37297,19 @@
       "ba3c89c168e38cced76552187f61ec6388d591b23eb769a636cd95866cc8fa12"
     ],
     "decision": "Only after separate release, retire exactly these six superseded C temp files, 8377640848 bytes. Require exclusive C+D slots, no competing processes, unchanged real paths, single links and canonical source/archive identities, sizes and locked SHA256 verification against receipts, native PowerShell only. Preserve every D copy, current warm artifacts, proof and all other files. Stop on drift. Verify absence and fresh inventory before build."
+  },
+  "host_lead_20261221_r44_retired": {
+    "decision": "85b05354",
+    "script_sha256": "a92b378b955caf83dacfc68ce6d068e5518256dff1afda15a101b7879ffe9bc1",
+    "inventory_before": "bb9d29cd110ac4da3b01171d369bde30a4d9033a1e52164ea8a6fe0e1d061b27",
+    "prior_unique": 212996898612,
+    "removed": 8377640848,
+    "result": "Exit 0. Both slots released at 19:16:48Z. All six C temp originals absent and D copies retained. No other cleanup. Fresh inventory required.",
+    "journals": {
+      "MT-172/r12": "af29e872e52b09dc51e9d2489be1540806584cfe86aa3ed37870ed860bf9b809",
+      "MT-172/r19": "31aca5706f0978a2f2d339d7ac8ec57f43681648100414629cf95d577554da95",
+      "MT-153/r04": "8e22ae4d109529b55c37a85298026c5043a4a0f5d22a421d0b7b43102c8948c0"
+    },
+    "relative": "val/logs/archive-retired.jsonl"
   }
 }
