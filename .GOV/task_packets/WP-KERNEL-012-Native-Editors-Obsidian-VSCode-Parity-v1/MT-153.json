@@ -9495,5 +9495,20 @@
     "verdict": "Focused results only. No MT verdict or native credit.",
     "ref": "MT-172.json#/host_lead_20261221_r25_custody/custody",
     "outcome": "All eight core custody cases passed individually (1/1 each). Default sync, fresh stores empty after exit, exact 50-entry vault baseline restored each time. This does not cover the separate native owned backend."
+  },
+  "operator_decision_request_20261221_fmt": {
+    "ref": [
+      "#/host_lead_20261221_view_private",
+      "#/operator_decision_20261221_view_event_scope"
+    ],
+    "check": "MT-153-FMT",
+    "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-153/r01",
+    "hashes": {
+      "fmt-before.log": "aa241095f81bea58f266d7c7be9088ee9138365285181024f7130a4e4f184a64",
+      "fmt-final.log": "bdbb85f8e9637f130b26c7ef406fbae49ebcf83aa626aa57845e337ece7f4163"
+    },
+    "observed": "Both exits 1. Removing only line numbers gives identical output, 19 api/loom.rs, 25 flight_recorder/mod.rs and 11 nested flight_recorder/duckdb.rs differences. No subsequent change to any of the four R01 files or child. Attribution-only waiver excludes unrelated format edits, child outside scope.",
+    "request": "Allow only these exact inherited differences for MT-153-FMT on this repair, with independent verification. Preserve every other gate. Otherwise request explicit formatting scope for those three files. No edits or credit pending decision."
   }
 }
