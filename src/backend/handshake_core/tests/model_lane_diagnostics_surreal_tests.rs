@@ -13,8 +13,7 @@ use handshake_core::swarm_orchestration::resource_scope::{
     OwnerAccountId, ResourceAccessLifecycleRegistry, ResourceScope, WorkspaceScopeRef,
 };
 use handshake_core::test_harness::crdt_workspace::{
-    build_surreal_admissible_crdt_posture_authenticated,
-    build_surreal_admissible_crdt_posture_with_model, AuthenticatedModelLaneFixture,
+    build_surreal_admissible_crdt_posture_authenticated, AuthenticatedModelLaneFixture,
     AuthenticatedModelLaneIdentity, AuthenticatedModelLaneTestOperation,
     SurrealAdmissibleCrdtPosture,
 };
@@ -47,13 +46,25 @@ struct Harness {
 
 impl Harness {
     async fn create(label: &str, fixture: AuthenticatedModelLaneFixture) -> Self {
+        Self::create_with_model(label, fixture, "model://local/mt018", None).await
+    }
+
+    async fn create_with_model(
+        label: &str,
+        fixture: AuthenticatedModelLaneFixture,
+        model_id: &str,
+        catalog: Option<Arc<handshake_core::model_runtime::ModelCatalog>>,
+    ) -> Self {
         let storage = fixture.storage.clone();
         let document_id = fixture
             .create_document(&format!("Diagnostics {label}"))
             .await
             .expect("canonical rich document and creator grant");
         let exact = fixture.identity.exact.clone();
-        let store = fixture.store();
+        let mut store = fixture.store();
+        if let Some(catalog) = catalog {
+            store = store.with_model_catalog(catalog);
+        }
         let create = fixture.workspace_create().await.expect("authorize canonical workspace Create");
         let read = fixture.workspace_read().await.expect("authorize canonical workspace Read");
         let document_update = fixture
@@ -64,7 +75,7 @@ impl Harness {
             &store,
             exact.workspace_id.as_str(),
             &format!("diagnostics-{label}"),
-            "model://local/mt018",
+            model_id,
             &document_id,
             &create,
             &document_update,
@@ -175,43 +186,50 @@ async fn owner_request(
     serde_json::from_slice(&bytes).unwrap_or_else(|_| panic!("invalid response for {path}"))
 }
 
+struct OwnerSessions {
+    login: serde_json::Value,
+    active: Vec<(String, String)>,
+}
+
 async fn open_owner(
     storage: &SurrealStorage,
     channel: &str,
     label: &str,
-    issued: &mut Option<(String, String)>,
+    sessions: &mut OwnerSessions,
 ) -> AuthenticatedModelLaneFixture {
     use handshake_core::api::{authority, workspaces};
     use sha2::{Digest, Sha256};
 
     let state = owner_state(storage);
     let router = authority::routes(state.clone()).merge(workspaces::routes(state));
-    let login = json!({"account_name":"Owner","password":Uuid::now_v7().to_string()});
-    let mut setup = login.clone();
-    setup["diagnostics_read"] = json!({"enabled":true,"request_id":Uuid::now_v7()});
-    let setup_result = owner_request(
-        &router,
-        "/authority/setup",
-        channel,
-        None,
-        Some(setup.clone()),
-        StatusCode::OK,
-    )
-    .await;
-    assert_eq!(setup_result["setup_required"], false);
-    if label == "hbr" {
-        assert_eq!(
-            owner_request(
-                &router,
-                "/authority/setup",
-                channel,
-                None,
-                Some(setup),
-                StatusCode::OK
-            )
-            .await,
-            setup_result
-        );
+    let login = sessions.login.clone();
+    if sessions.active.is_empty() {
+        let mut setup = login.clone();
+        setup["diagnostics_read"] = json!({"enabled":true,"request_id":Uuid::now_v7()});
+        let setup_result = owner_request(
+            &router,
+            "/authority/setup",
+            channel,
+            None,
+            Some(setup.clone()),
+            StatusCode::OK,
+        )
+        .await;
+        assert_eq!(setup_result["setup_required"], false);
+        if label == "hbr" {
+            assert_eq!(
+                owner_request(
+                    &router,
+                    "/authority/setup",
+                    channel,
+                    None,
+                    Some(setup),
+                    StatusCode::OK
+                )
+                .await,
+                setup_result
+            );
+        }
     }
     let credential = owner_request(
         &router,
@@ -239,7 +257,9 @@ async fn open_owner(
     .await;
     let token = session["session_token"].as_str().expect("session token");
     let session_id = session["session_id"].as_str().expect("session id");
-    *issued = Some((session_id.to_owned(), token.to_owned()));
+    sessions
+        .active
+        .push((session_id.to_owned(), token.to_owned()));
     let channel_binding_hash = hex::encode(Sha256::digest(channel.as_bytes()));
     let context = storage
         .authenticate_local_session(token, &channel_binding_hash)
@@ -418,6 +438,36 @@ async fn with_owner(
     label: &str,
     check: impl std::ops::AsyncFnOnce(Harness, &mut IsolatedSurrealTestStore, &str),
 ) {
+    with_owner_sessions(label, async move |fixture, isolated, channel, _sessions| {
+        let harness = Box::pin(Harness::create(label, fixture)).await;
+        Box::pin(check(harness, isolated, channel)).await;
+    })
+    .await;
+}
+
+async fn logout_owner(storage: &SurrealStorage, channel: &str, token: &str) {
+    let router = handshake_core::api::authority::routes(owner_state(storage));
+    let response = owner_request(
+        &router,
+        "/authority/logout",
+        channel,
+        Some(token),
+        Some(serde_json::Value::Null),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(response["logged_out"], true);
+}
+
+async fn with_owner_sessions(
+    label: &str,
+    check: impl std::ops::AsyncFnOnce(
+        AuthenticatedModelLaneFixture,
+        &mut IsolatedSurrealTestStore,
+        &str,
+        &mut OwnerSessions,
+    ),
+) {
     use futures::FutureExt;
     use std::panic::AssertUnwindSafe;
 
@@ -431,32 +481,38 @@ async fn with_owner(
         .expect("allocate diagnostics database");
     let original_scope_path = isolated.scope_path().to_owned();
     let original_marker_path = isolated.owner_marker_path_for_proof().to_owned();
-    let mut issued = None;
+    let mut sessions = OwnerSessions {
+        login: json!({"account_name":"Owner","password":Uuid::now_v7().to_string()}),
+        active: Vec::new(),
+    };
     let outcome = AssertUnwindSafe(async {
-        let fixture = Box::pin(open_owner(isolated.storage(), channel, label, &mut issued)).await;
-        let harness = Box::pin(Harness::create(label, fixture)).await;
-        Box::pin(check(harness, &mut isolated, channel)).await;
+        let fixture = Box::pin(open_owner(
+            isolated.storage(),
+            channel,
+            label,
+            &mut sessions,
+        ))
+        .await;
+        Box::pin(check(fixture, &mut isolated, channel, &mut sessions)).await;
     })
     .catch_unwind()
     .await;
     let mut logged_out = true;
-    if let Some((_session_id, token)) = issued {
-        logged_out = AssertUnwindSafe(async {
-            let router = handshake_core::api::authority::routes(owner_state(isolated.storage()));
-            owner_request(
-                &router,
-                "/authority/logout",
-                channel,
-                Some(&token),
-                Some(serde_json::Value::Null),
-                StatusCode::OK,
-            )
-            .await;
+    for (_session_id, token) in sessions.active {
+        let result = AssertUnwindSafe(async {
+            // The mounted outage proof deliberately shuts down the real store.
+            if !isolated.storage().is_accepting_operations() {
+                isolated
+                    .reopen()
+                    .await
+                    .expect("reopen owned store for public logout");
+            }
+            logout_owner(isolated.storage(), channel, &token).await;
         })
         .catch_unwind()
-        .await
-        .is_ok();
-        if !logged_out {
+        .await;
+        if result.is_err() {
+            logged_out = false;
             eprintln!("diagnostics owner logout failed");
             #[cfg(feature = "os-keychain")]
             if !std::panic::catch_unwind(AssertUnwindSafe(|| {
@@ -626,6 +682,24 @@ async fn check_hbr(harness: Harness, isolated: &mut IsolatedSurrealTestStore, ch
             .is_err(),
         "source replay authority cannot admit diagnostics"
     );
+    let diagnostics = harness
+        .fixture
+        .workspace_diagnostics_read()
+        .await
+        .expect("admitted diagnostics grant");
+    assert!(
+        matches!(
+            diagnostics
+                .run_with_configured_registry(
+                    harness.fixture.capabilities.clone(),
+                    harness.store.replay_run(&harness.posture.run_id)
+                )
+                .await,
+            Err(ModelLaneError::NotFound(_) | ModelLaneError::AuthorityDenied(_))
+        ),
+        "diagnostics authority cannot admit generic source replay"
+    );
+    drop(diagnostics);
     Box::pin(assert_owner_routes(&harness, channel)).await;
     assert_eq!(
         harness
@@ -1284,27 +1358,24 @@ impl handshake_core::llm::LlmClient for DiagnosticsCatalogClient {
     }
 }
 
-// The mounted route uses real persisted credentials and grants. Host scope supplies only workspace.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn diagnostics_route_requires_persisted_session_capability_and_workspace_grant() {
-    let isolated = IsolatedSurrealTestStore::create()
-        .await
-        .expect("allocate diagnostics database");
-    let fixture = AuthenticatedModelLaneFixture::create(
-        isolated.storage(),
-        "diagnostics-route-admission",
-        &[],
-    )
-    .await
-    .expect("canonical authenticated ModelLane fixture");
-    let harness = Harness::create("route-admission", fixture).await;
-    let _binding_lock = account_session_support::NATIVE_BINDING_ENV_LOCK
-        .lock()
-        .await;
-    let binding = account_session_support::NativeBindingEnv::install();
+fn mounted_diagnostics(
+    state: &handshake_core::AppState,
+    selection: ExactResourceScopeAttribution,
+) -> axum::Router {
+    handshake_core::api::diagnostics::routes(state.clone()).layer(Extension(
+        handshake_core::api::account_scope::ProductLocalResourceScope::from_exact(selection)
+            .expect("validated host workspace selection"),
+    ))
+}
+
+async fn check_analyst_controls(
+    harness: &Harness,
+    state: &handshake_core::AppState,
+    binding_token: &str,
+) -> ExactResourceScopeAttribution {
     let token_hash = {
         use sha2::{Digest, Sha256};
-        hex::encode(Sha256::digest(binding.token().as_bytes()))
+        hex::encode(Sha256::digest(binding_token.as_bytes()))
     };
     let key = format!("diagnostics-analyst-{}", Uuid::now_v7());
     let principal = harness
@@ -1322,54 +1393,17 @@ async fn diagnostics_route_requires_persisted_session_capability_and_workspace_g
         )
         .await
         .expect("persist diagnostics Analyst session");
+    let analyst_workspace = Uuid::now_v7().to_string();
+    assert_ne!(analyst_workspace, harness.fixture.identity.workspace_id);
     let resource = harness
         .storage
-        .register_workspace_resource(&principal.identity, harness.exact.workspace_id.as_str())
+        .register_workspace_resource(&principal.identity, &analyst_workspace)
         .await
-        .expect("register owned diagnostics workspace");
-    let catalog_model_id = handshake_core::model_runtime::ModelId::new_v7();
-    let mut registry = handshake_core::model_runtime::ModelRegistry::default();
-    registry
-        .register(handshake_core::model_runtime::ModelRegistration {
-            model_id: catalog_model_id.clone(),
-            artifact_path: "models/diagnostics-fixture.gguf".into(),
-            sha256: [0x5a; 32],
-            runtime_binding: handshake_core::model_runtime::RuntimeBinding::LlamaCpp,
-            declared_capabilities: handshake_core::model_runtime::ModelCapabilities::default(),
-            base_model_tag: handshake_core::model_runtime::BaseModelTag::new(
-                "diagnostics-catalog-fixture",
-            ),
-            registered_at_utc: chrono::Utc::now(),
-            registered_by: handshake_core::model_runtime::OperatorId::new("diagnostics-fixture"),
-            provider: handshake_core::model_runtime::ProviderKind::Local,
-        })
-        .expect("register actual catalog fixture model");
-    registry
-        .mark_loaded(catalog_model_id.clone())
-        .expect("mark catalog model loaded");
-    let catalog = handshake_core::model_runtime::ModelCatalog::from_registry(Arc::new(registry));
-    assert_eq!(
-        catalog
-            .entry_for_stable_anchor(&"5a".repeat(32))
-            .unwrap()
-            .display_name,
-        "diagnostics-catalog-fixture",
-        "actual current catalog has a loaded stable anchor"
-    );
-    let catalog_client = Arc::new(DiagnosticsCatalogClient {
-        inner: handshake_core::llm::InMemoryLlmClient::new("diagnostics-admission".into()),
-        catalog: Arc::clone(&catalog),
-        calls: std::sync::atomic::AtomicUsize::new(0),
-        gate: DiagnosticsCatalogGate::new(),
-    });
-    let state = diagnostic_state(&harness.storage, catalog_client.clone());
-    // The four host identity dimensions deliberately differ from the actual principal.
-    let app = handshake_core::api::diagnostics::routes(state.clone()).layer(Extension(
-        handshake_core::api::account_scope::ProductLocalResourceScope::from_exact(
-            harness.exact.clone(),
-        )
-        .expect("validated host workspace selection"),
-    ));
+        .expect("register distinct Analyst workspace");
+    // All four identity dimensions come from the persisted session, never the host.
+    let mut selection = harness.exact.clone();
+    selection.workspace_id = WorkspaceScopeRef::new(analyst_workspace.clone()).unwrap();
+    let app = mounted_diagnostics(state, selection);
     let send = |token: Option<String>,
                 channel: Option<String>,
                 owner: Option<String>,
@@ -1394,8 +1428,8 @@ async fn diagnostics_route_requires_persisted_session_capability_and_workspace_g
     let path = "/swarm/model-lanes/diagnostics/latest";
     for (token, channel) in [
         (None, None),
-        (Some("malformed".into()), Some(binding.token().to_owned())),
-        (None, Some(binding.token().to_owned())),
+        (Some("malformed".into()), Some(binding_token.to_owned())),
+        (None, Some(binding_token.to_owned())),
     ] {
         assert_eq!(
             send(token, channel, None, "GET", path)
@@ -1446,13 +1480,7 @@ async fn diagnostics_route_requires_persisted_session_capability_and_workspace_g
             .expect("persist negative exact read grant");
         let mut host_selection = harness.exact.clone();
         host_selection.workspace_id = WorkspaceScopeRef::new(workspace).unwrap();
-        let negative_app =
-            handshake_core::api::diagnostics::routes(state.clone()).layer(Extension(
-                handshake_core::api::account_scope::ProductLocalResourceScope::from_exact(
-                    host_selection,
-                )
-                .unwrap(),
-            ));
+        let negative_app = mounted_diagnostics(state, host_selection);
         let response = negative_app
             .oneshot(
                 Request::builder()
@@ -1463,7 +1491,7 @@ async fn diagnostics_route_requires_persisted_session_capability_and_workspace_g
                     )
                     .header(
                         account_session_support::CHANNEL_BINDING_TOKEN_HEADER,
-                        binding.token(),
+                        binding_token,
                     )
                     .body(Body::empty())
                     .unwrap(),
@@ -1476,7 +1504,7 @@ async fn diagnostics_route_requires_persisted_session_capability_and_workspace_g
     let credentials = || {
         (
             Some(principal.session.token.clone()),
-            Some(binding.token().to_owned()),
+            Some(binding_token.to_owned()),
         )
     };
     let (token, channel) = credentials();
@@ -1504,6 +1532,19 @@ async fn diagnostics_route_requires_persisted_session_capability_and_workspace_g
         )
         .await
         .expect("grant diagnostics read");
+    let admitted_exact: ExactResourceScopeAttribution = serde_json::from_value(json!({
+        "owner_account_id": principal.identity.account_id,
+        "actor_principal_id": principal.identity.principal_id,
+        "authenticated_session_id": principal.session.session_id,
+        "access_space_id": principal.identity.access_space_id,
+        "workspace_id": analyst_workspace,
+    }))
+    .expect("persisted Analyst scope");
+    AuthenticatedModelLaneFixture::register_active(
+        &harness.storage,
+        &resource_scope(&admitted_exact),
+    )
+    .unwrap();
     let (token, channel) = credentials();
     assert_eq!(
         send(
@@ -1550,54 +1591,140 @@ async fn diagnostics_route_requires_persisted_session_capability_and_workspace_g
             "legacy contents and mutation are not admitted by a read grant"
         );
     }
-    let admitted_exact: ExactResourceScopeAttribution = serde_json::from_value(json!({
-        "owner_account_id": principal.identity.account_id,
-        "actor_principal_id": principal.identity.principal_id,
-        "authenticated_session_id": principal.session.session_id,
-        "access_space_id": principal.identity.access_space_id,
-        "workspace_id": harness.exact.workspace_id.as_str(),
-    }))
-    .expect("original persisted principal scope");
-    let admitted_store =
-        ModelLaneStore::new_scoped(harness.storage.clone(), resource_scope(&admitted_exact))
-            .with_model_catalog(Arc::clone(&catalog));
-    let admitted_posture = build_surreal_admissible_crdt_posture_with_model(
-        &admitted_store,
-        admitted_exact.workspace_id.as_str(),
-        "diagnostics-admitted-route",
-        &catalog_model_id.to_string(),
-    )
-    .await
-    .expect("seed admitted diagnostic run");
-    admitted_store
-        .record_message(admitted_posture.message.clone())
+    let rotated = harness
+        .storage
+        .issue_authenticated_session(
+            &principal.identity.account_id,
+            &principal.identity.principal_id,
+            &principal.identity.access_space_id,
+            Some(&token_hash),
+            std::time::Duration::from_secs(3600),
+        )
         .await
-        .expect("record admitted message");
+        .expect("issue real second authenticated session");
+    assert_ne!(rotated.session_id, principal.session.session_id);
+    let mut rotated_exact = admitted_exact.clone();
+    rotated_exact.authenticated_session_id =
+        AuthenticatedSessionRef::from_uuid(Uuid::parse_str(&rotated.session_id).unwrap());
+    AuthenticatedModelLaneFixture::register_active(
+        &harness.storage,
+        &resource_scope(&rotated_exact),
+    )
+    .unwrap();
+    let foreign = format!("/swarm/model-lanes/diagnostics/{}", harness.posture.run_id);
+    for credential in [&principal.session.token, &rotated.token] {
+        for uri in [path, foreign.as_str()] {
+            let (body, text) =
+                mounted_response(&app, uri, binding_token, credential, StatusCode::NOT_FOUND).await;
+            assert_eq!(body["error"], "MODEL_LANE_DIAGNOSTICS_NOT_FOUND");
+            assert!(!text.contains(&harness.posture.run_id));
+        }
+    }
+    check_assertion_headers(
+        &app,
+        binding_token,
+        &principal.session.token,
+        &admitted_exact,
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    harness
+        .storage
+        .revoke_session(&principal.session.session_id)
+        .await
+        .expect("revoke actual persisted session");
+    let (token, channel) = credentials();
+    assert_eq!(
+        send(token, channel, None, "GET", path)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN,
+        "revoked persisted credentials are denied before projection lookup"
+    );
+    admitted_exact
+}
+
+async fn mounted_owner(
+    label: &str,
+    fixture: AuthenticatedModelLaneFixture,
+    model_id: &str,
+    catalog: Arc<handshake_core::model_runtime::ModelCatalog>,
+) -> Harness {
+    let harness = Box::pin(Harness::create_with_model(
+        label,
+        fixture,
+        model_id,
+        Some(catalog),
+    ))
+    .await;
     for tier in [
         ModelLaneDiagnosticTier::FlightRecorder,
         ModelLaneDiagnosticTier::InternalDiagnostics,
         ModelLaneDiagnosticTier::Palmistry,
     ] {
-        admitted_store
-            .record_diagnostic_tier_status(tier_status(&admitted_posture, tier))
+        harness
+            .create
+            .run(
+                harness
+                    .store
+                    .record_diagnostic_tier_status(tier_status(&harness.posture, tier)),
+            )
             .await
             .expect("complete admitted HBR posture");
     }
+    harness
+}
+
+async fn mounted_response(
+    app: &axum::Router,
+    uri: &str,
+    channel: &str,
+    token: &str,
+    expected: StatusCode,
+) -> (serde_json::Value, String) {
+    let request = Request::builder()
+        .uri(uri)
+        .header(account_session_support::SESSION_TOKEN_HEADER, token)
+        .header(
+            account_session_support::CHANNEL_BINDING_TOKEN_HEADER,
+            channel,
+        )
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), expected);
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let text = String::from_utf8(bytes.to_vec()).unwrap();
+    (serde_json::from_str(&text).unwrap(), text)
+}
+
+async fn check_mounted_pair(
+    harness: &Harness,
+    app: &axum::Router,
+    binding_token: &str,
+    catalog_client: &DiagnosticsCatalogClient,
+) {
+    let identity = &harness.fixture.identity;
+    let path = "/swarm/model-lanes/diagnostics/latest";
+    let admitted_posture = &harness.posture;
+    let before = catalog_client
+        .calls
+        .load(std::sync::atomic::Ordering::SeqCst);
     for uri in [
         path.to_owned(),
         format!("/swarm/model-lanes/diagnostics/{}", admitted_posture.run_id),
     ] {
-        let (token, channel) = credentials();
-        let response = send(token, channel, None, "GET", &uri).await.unwrap();
-        assert_eq!(
-            response.status(),
+        let (projection, text) = mounted_response(
+            app,
+            &uri,
+            binding_token,
+            &identity.session_token,
             StatusCode::OK,
-            "actual Analyst/session/grant admits its projection"
-        );
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        let projection: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        )
+        .await;
         assert_eq!(projection["run"]["run_id"], admitted_posture.run_id);
         let lane = projection["lanes"]
             .as_array()
@@ -1625,12 +1752,12 @@ async fn diagnostics_route_requires_persisted_session_capability_and_workspace_g
                 64
             );
         }
-        let text = String::from_utf8(body.to_vec()).unwrap();
         for raw in [
-            &principal.identity.account_id,
-            &principal.identity.principal_id,
-            &principal.session.session_id,
-            &principal.identity.access_space_id,
+            &identity.account_id,
+            &identity.principal_id,
+            &identity.session_id,
+            &identity.access_space_id,
+            &identity.workspace_id,
         ] {
             assert!(
                 !text.contains(raw),
@@ -1638,36 +1765,33 @@ async fn diagnostics_route_requires_persisted_session_capability_and_workspace_g
             );
         }
     }
-    let (token, channel) = credentials();
-    let foreign_response = send(
-        token,
-        channel,
-        None,
-        "GET",
-        &format!("/swarm/model-lanes/diagnostics/{}", harness.posture.run_id),
-    )
-    .await
-    .unwrap();
-    assert_eq!(foreign_response.status(), StatusCode::NOT_FOUND);
-    let foreign_body = axum::body::to_bytes(foreign_response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    assert!(!String::from_utf8(foreign_body.to_vec())
-        .unwrap()
-        .contains(&harness.posture.run_id));
     assert!(
         catalog_client
             .calls
             .load(std::sync::atomic::Ordering::SeqCst)
-            >= 2,
+            >= before + 2,
         "both admitted endpoint handlers consume the actual mounted catalog"
     );
+    check_assertion_headers(
+        app,
+        binding_token,
+        &identity.session_token,
+        &harness.exact,
+        StatusCode::OK,
+    )
+    .await;
+}
+
+async fn check_assertion_headers(
+    app: &axum::Router,
+    binding_token: &str,
+    session_token: &str,
+    exact: &ExactResourceScopeAttribution,
+    matching: StatusCode,
+) {
+    let path = "/swarm/model-lanes/diagnostics/latest";
     for (owner_assertion, workspace_assertion, expected) in [
-        (
-            None,
-            Some(harness.exact.workspace_id.as_str()),
-            StatusCode::OK,
-        ),
+        (None, Some(exact.workspace_id.as_str()), matching),
         (None, Some("another-workspace"), StatusCode::FORBIDDEN),
         (None, Some(" "), StatusCode::FORBIDDEN),
         (Some("not-a-uuid"), None, StatusCode::FORBIDDEN),
@@ -1675,13 +1799,10 @@ async fn diagnostics_route_requires_persisted_session_capability_and_workspace_g
     ] {
         let mut request = Request::builder()
             .uri(path)
-            .header(
-                account_session_support::SESSION_TOKEN_HEADER,
-                &principal.session.token,
-            )
+            .header(account_session_support::SESSION_TOKEN_HEADER, session_token)
             .header(
                 account_session_support::CHANNEL_BINDING_TOKEN_HEADER,
-                binding.token(),
+                binding_token,
             );
         if let Some(owner) = owner_assertion {
             request = request.header("x-handshake-owner-account", owner);
@@ -1698,116 +1819,151 @@ async fn diagnostics_route_requires_persisted_session_capability_and_workspace_g
             expected
         );
     }
-    let rotated = harness
-        .storage
-        .issue_authenticated_session(
-            &principal.identity.account_id,
-            &principal.identity.principal_id,
-            &principal.identity.access_space_id,
-            Some(&token_hash),
-            std::time::Duration::from_secs(3600),
-        )
-        .await
-        .expect("issue real second authenticated session");
-    assert_ne!(rotated.session_id, principal.session.session_id);
-    let response = send(
-        Some(rotated.token.clone()),
-        Some(binding.token().to_owned()),
-        None,
-        "GET",
-        path,
-    )
-    .await
-    .unwrap();
+}
+
+// The mounted route uses real persisted credentials and grants. Host scope supplies only workspace.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn diagnostics_route_requires_persisted_session_capability_and_workspace_grant() {
+    with_owner_sessions("route-admission", check_mounted_rotation).await;
+}
+
+async fn check_mounted_rotation(
+    fixture: AuthenticatedModelLaneFixture,
+    isolated: &mut IsolatedSurrealTestStore,
+    channel: &str,
+    sessions: &mut OwnerSessions,
+) {
+    let catalog_model_id = handshake_core::model_runtime::ModelId::new_v7();
+    let catalog = anchor_catalog(catalog_model_id.clone(), [0x5a; 32], true);
     assert_eq!(
-        response.status(),
-        StatusCode::NOT_FOUND,
-        "new actual session must not impersonate the original exact-session projection"
-    );
-    let rotated_exact: ExactResourceScopeAttribution = serde_json::from_value(json!({
-        "owner_account_id": principal.identity.account_id, "actor_principal_id": principal.identity.principal_id,
-        "authenticated_session_id": rotated.session_id, "access_space_id": principal.identity.access_space_id,
-        "workspace_id": harness.exact.workspace_id.as_str(),
-    })).unwrap();
-    let rotated_store =
-        ModelLaneStore::new_scoped(harness.storage.clone(), resource_scope(&rotated_exact))
-            .with_model_catalog(Arc::clone(&catalog));
-    let rotated_posture = build_surreal_admissible_crdt_posture_with_model(
-        &rotated_store,
-        rotated_exact.workspace_id.as_str(),
-        "diagnostics-rotated-route",
-        &catalog_model_id.to_string(),
-    )
-    .await
-    .expect("seed original second-session projection");
-    rotated_store
-        .record_message(rotated_posture.message.clone())
-        .await
-        .unwrap();
-    for tier in [
-        ModelLaneDiagnosticTier::FlightRecorder,
-        ModelLaneDiagnosticTier::InternalDiagnostics,
-        ModelLaneDiagnosticTier::Palmistry,
-    ] {
-        rotated_store
-            .record_diagnostic_tier_status(tier_status(&rotated_posture, tier))
-            .await
-            .unwrap();
-    }
-    let response = send(
-        Some(rotated.token.clone()),
-        Some(binding.token().to_owned()),
-        None,
-        "GET",
-        path,
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        response.status(),
-        StatusCode::OK,
-        "new persisted session admits only its own exact projection"
-    );
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let projection: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(projection["run"]["run_id"], rotated_posture.run_id);
-    assert!(!String::from_utf8(body.to_vec())
-        .unwrap()
-        .contains(&rotated.session_id));
-    harness
-        .storage
-        .revoke_session(&principal.session.session_id)
-        .await
-        .expect("revoke actual persisted session");
-    let (token, channel) = credentials();
-    assert_eq!(
-        send(token, channel, None, "GET", path)
-            .await
+        catalog
+            .entry_for_stable_anchor(&"5a".repeat(32))
             .unwrap()
-            .status(),
-        StatusCode::FORBIDDEN,
-        "revoked persisted credentials are denied before projection lookup"
+            .display_name,
+        "diagnostics-catalog-fixture",
+        "actual current catalog has a loaded stable anchor"
     );
+    let catalog_client = Arc::new(DiagnosticsCatalogClient {
+        inner: handshake_core::llm::InMemoryLlmClient::new("diagnostics-admission".into()),
+        catalog: Arc::clone(&catalog),
+        calls: std::sync::atomic::AtomicUsize::new(0),
+        gate: DiagnosticsCatalogGate::new(),
+    });
+    let model_id = catalog_model_id.to_string();
+    let harness = Box::pin(mounted_owner(
+        "admitted-route",
+        fixture,
+        &model_id,
+        catalog.clone(),
+    ))
+    .await;
+    let state = diagnostic_state(&harness.storage, catalog_client.clone());
+    let mut selection = Box::pin(check_analyst_controls(&harness, &state, channel)).await;
+    // The Analyst host selection cannot replace the signed-in owner's identity.
+    selection.workspace_id = harness.exact.workspace_id.clone();
+    let app = mounted_diagnostics(&state, selection.clone());
+    Box::pin(check_mounted_pair(&harness, &app, channel, &catalog_client)).await;
+    let rotated_fixture = Box::pin(open_owner(
+        isolated.storage(),
+        channel,
+        "rotated-route",
+        sessions,
+    ))
+    .await;
+    let first = &harness.fixture.identity;
+    let second = &rotated_fixture.identity;
+    assert_eq!(first.account_id, second.account_id);
+    assert_eq!(first.access_space_id, second.access_space_id);
+    assert_eq!(first.principal_id, second.principal_id);
+    assert_ne!(first.session_id, second.session_id);
+    assert_ne!(first.workspace_id, second.workspace_id);
+    let path = "/swarm/model-lanes/diagnostics/latest";
+    let prior = format!("/swarm/model-lanes/diagnostics/{}", harness.posture.run_id);
+    for uri in [path, prior.as_str()] {
+        owner_request(
+            &app,
+            uri,
+            channel,
+            Some(&second.session_token),
+            None,
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+    }
+
+    // Keep the first grant and change only the requested session.
+    let mut session_only = harness.exact.clone();
+    session_only.authenticated_session_id = second.exact.authenticated_session_id;
+    let foreign = harness
+        .fixture
+        .store_for(resource_scope(&session_only))
+        .unwrap();
+    assert!(matches!(
+        harness
+            .diagnostics(foreign.diagnostics_projection(&harness.posture.run_id))
+            .await,
+        Err(ModelLaneError::NotFound(_))
+    ));
+    assert!(matches!(
+        harness
+            .diagnostics(foreign.latest_diagnostics_projection())
+            .await,
+        Err(ModelLaneError::NotFound(_))
+    ));
+
+    let rotated = Box::pin(mounted_owner(
+        "rotated-route",
+        rotated_fixture,
+        &model_id,
+        catalog,
+    ))
+    .await;
+    selection.workspace_id = rotated.exact.workspace_id.clone();
+    let rotated_app = mounted_diagnostics(&state, selection);
+    Box::pin(check_mounted_pair(
+        &rotated,
+        &rotated_app,
+        channel,
+        &catalog_client,
+    ))
+    .await;
+    let rotated_token = &rotated.fixture.identity.session_token;
+    let (absent, text) = mounted_response(
+        &rotated_app,
+        &prior,
+        channel,
+        rotated_token,
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    assert_eq!(absent["error"], "MODEL_LANE_DIAGNOSTICS_NOT_FOUND");
+    assert!(!text.contains(&harness.posture.run_id));
+
+    logout_owner(&harness.storage, channel, &first.session_token).await;
+    sessions.active.retain(|(id, _)| id != &first.session_id);
+    owner_request(
+        &app,
+        path,
+        channel,
+        Some(&first.session_token),
+        None,
+        StatusCode::FORBIDDEN,
+    )
+    .await;
     catalog_client
         .gate
         .armed
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let outage_request = Request::builder()
         .uri(path)
-        .header(
-            account_session_support::SESSION_TOKEN_HEADER,
-            &rotated.token,
-        )
+        .header(account_session_support::SESSION_TOKEN_HEADER, rotated_token)
         .header(
             account_session_support::CHANNEL_BINDING_TOKEN_HEADER,
-            binding.token(),
+            channel,
         )
         .body(Body::empty())
         .unwrap();
-    let outage_app = app.clone();
-    let request_task = tokio::spawn(async move { outage_app.oneshot(outage_request).await });
+    let request_task = tokio::spawn(async move { rotated_app.oneshot(outage_request).await });
     tokio::time::timeout(
         std::time::Duration::from_secs(5),
         catalog_client.gate.entered.notified(),
@@ -1840,14 +1996,4 @@ async fn diagnostics_route_requires_persisted_session_capability_and_workspace_g
         serde_json::from_slice::<serde_json::Value>(&body).unwrap()["error"],
         "MODEL_LANE_DIAGNOSTICS_AUTHORITY_UNAVAILABLE"
     );
-    drop(rotated_store);
-    drop(admitted_store);
-    drop(send);
-    drop(app);
-    drop(binding);
-    drop(harness);
-    isolated
-        .shutdown_and_cleanup()
-        .await
-        .expect("cleanup diagnostics database");
 }
