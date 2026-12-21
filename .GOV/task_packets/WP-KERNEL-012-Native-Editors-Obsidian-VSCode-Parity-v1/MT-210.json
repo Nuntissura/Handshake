@@ -573,5 +573,17 @@
   "host_lead_20261221_workspace": {
     "authority": "515d1874",
     "decision": "Amend draft no-branch clause only. Installed library_contribution.py:266-272,441-448 requires one generated local codex/asset-<32hex> in new private default Portal workspace for session 7934c29b-b7df-409b-a656-2bc6a0be0d64 on 69c7c6054fdb902b41c1815e6b74ab045856356a. Exempt only that generated local branch from advance name and push/merge requirements. No existing branch change or deletion. Reserve 1500000000 bytes under 220GB total for short C workspace after resource gate and explicit release. Evidence MT-210/st01. No source edit or publication."
+  },
+  "host_lead_20261221_join": {
+    "receipt": "MT-210/st01/start-response.json",
+    "sha256": "397e65b649c0b43df8c1c1e72b60289147479c12d55d0eba8626cee0dc3e9f45",
+    "project": "cc71916e-9605-509d-8c45-cf5fa4604d09",
+    "origin": "7934c29b-b7df-409b-a656-2bc6a0be0d64",
+    "intent": "9a429955-ca9e-4da1-9d95-2bcad9c7f33b",
+    "status": "WORKING r3 g3, no publication",
+    "local_branch": "codex/asset-1c40b6312578464097d2b744ad919489",
+    "source": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+    "authority": "515d1874",
+    "decision": "Allow /root/schema_asset one stock author join 7b3b5b97-969a-44c7-9639-f468e90e2ff0 in its own empty default Portal workspace. Same branch exception as host_lead_20261221_workspace for exactly one additional generated local codex/asset-<32hex> at this source, under same aggregate 1500000000 byte reservation. Verify exact sole overlap and r3 g3. Require explicit resource release. No other branch, existing ref change, deletion, implementation, compiler, publication or adoption."
   }
 }
