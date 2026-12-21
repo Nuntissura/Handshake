@@ -399,5 +399,59 @@
     ],
     "refactor_exposure": "none: backend launch-contract validation and managed test harness re-scope; nothing moves to the Vulkan shell from this MT. Read by the model session launch of MT-101.",
     "recorded_at": "2026-11-25T19:05:27Z"
+  },
+  "host_lead_20261221_parser_and_default": {
+    "ref": "MT-172.json#/host_lead_20261221_b2_remaining/record_14",
+    "owner": "MT-107",
+    "covered": [
+      "MT-107",
+      "MT-172"
+    ],
+    "actor": "/root/loom_validation",
+    "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "tree": "3922bf6e0e7dc6a70d1f00859f2d0c1a65a9fa87",
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-107/val-core-01/logs",
+    "build": "3479b19439c2bb40c2f2e08fdd9cba5c303c4c027ed8d7b2bd2894921821d530",
+    "scripts": {
+      "observe.py": "168f1d748aa09ae3b1ab03a1593bebe1d34981ba2b387495ac333fe6235998e2",
+      "validate.py": "ebd085aaf33aee0c0070d715a899fede51e2a98dc3cb731c4a76df6611baa9d7",
+      "launch.sh": "f522bbcf357ff7fdeeaafeb268b3b401398beb0b111114510121760bc9ebf071",
+      "candidate.sha": "f7105ce1aa30974c5f8311c0323e2606008f04701a28d0f54cce458a0c00786c"
+    },
+    "results": {
+      "parser": {
+        "binary_sha256": "798e5716f2a86c4643da63f3d6e882d9ad9e20e4a4ea08d2054faf84520d0a79",
+        "log_sha256": "a0caf583b9d5ad7ffaa59dccac1ee6a63389f17f87450603e700497491c934b6",
+        "exit": 0,
+        "selector": [
+          "workflows::tests::native_workspace_model_run_requires_explicit_session_id",
+          "workflows::tests::native_workspace_model_run_requires_complete_binding_contract",
+          "workflows::tests::native_workspace_model_run_rejects_partial_launch_markers",
+          "workflows::tests::native_workspace_model_run_rejects_malformed_launch_markers",
+          "workflows::tests::native_workspace_model_run_rejects_contradictory_binding_fields",
+          "workflows::tests::native_workspace_model_run_accepts_complete_binding_contract",
+          "workflows::tests::non_native_model_run_can_still_generate_session_id"
+        ],
+        "summary": "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 2623 filtered out; finished in 0.00s",
+        "store_empty": true,
+        "implementation_sha256": "8e73c2c300cd1daba8a0d5ce0a8a30279d7940591101e497ed8fbaadeb55a781",
+        "data_dir_present": true,
+        "receipt": "6b2e93b27e739ca2216c8eefe9a3adb6af6f8c78842fe1c1a2b50861a2b091b1"
+      },
+      "portable": {
+        "binary_sha256": "35d37b5d73c53c8b8eb674d613e092bd7c408e1f6f625abd7a251ea6b8bbf134",
+        "log_sha256": "c973b783025c0c83e76b485adb96482c23dc79a0ef6ef082c6e01e2024591064",
+        "exit": 0,
+        "selector": [
+          "from_env_defaults_are_disk_agnostic"
+        ],
+        "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s",
+        "store_empty": true,
+        "implementation_sha256": "bdfddcb9c50e59183e922a180161e72578ceb646175e2c5fb135da55cf1c172c",
+        "data_dir_present": false,
+        "receipt": "fd464fc74974d56d66a425457ac6baff511520e4aa08b251abe1ddc483ade598"
+      }
+    },
+    "status": "Exact 7/7 including non-native fallback and 1/1 portable defaults, no configured data directory in portability process. No store, login or vault. Four embedded cases remain. No new verdict."
   }
 }

@@ -36646,5 +36646,46 @@
       "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
       "preflight": "GP131 and custody exact, R19 failure and R28 expiry and producer for race. AC9 requires known channel bootstrap and original fixture. It uses ordinary create_account_workspace at api/workspaces.rs:718, unlike failing first-owner opt-in at :705. Preserve common authentication. Hold if common fault. Require separate lead release. No retries."
     }
+  },
+  "host_lead_20261221_r31_reconciled": {
+    "ref": [
+      "#/host_lead_20261221_r31_repair",
+      "MT-107.json#/host_lead_20261221_parser_and_default"
+    ],
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-172",
+    "base": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "private": "19e3c9c08873d07634f095e2d3608cbd07410a17",
+    "tree": "d2e13ff68444f426a309f92493d2115b1f2d337e",
+    "union": "30feac8877417b52cd34955da96b44206fc75c36ad6d811c97c3056893980399",
+    "r33": "d33b4da0acd5ad103f8d4c12774bedebfe62e549624c1ccc04a99aaf0b6f10bf",
+    "scripts": {
+      "observer.py": "079ce25710b29683930ed680f821330013c48ee5977598cb7e7a9e2f5573b11b",
+      "preflight.json": "12d988695f0110e8565620ee672df05bc3cac74e9d0a8b79c9309076b8ac9299"
+    },
+    "review": "Checked five commits, six Git identities and physical hashes. R33 only adds static cross-account phase labels after six attempts, no changed assertions, shutdown, deadline or AC9 behavior. Single compile WP012-MT172-R31-CHECK pending slot and fresh live checks, no verdict.",
+    "r28": {
+      "actor": "/root/binding",
+      "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+      "owner": "MT-172",
+      "covered": [
+        "MT-172"
+      ],
+      "logs": "r28/val/logs",
+      "expiry": {
+        "selector": "recovery_lease_expiry_is_deterministic_and_does_not_widen_scope",
+        "binary_sha256": "e2e559d6d610fdda8dd5a0a7f8aa17626a45762abad708524d1c35fd3f4a1594",
+        "log_sha256": "60939ac02c65acfef9568ec6710be6960a2c8baad1703809abad46f8c0eacc98",
+        "exit": 0,
+        "evidence_state": "PASS",
+        "duration_seconds": 516.1537967999466,
+        "vault_before": 50,
+        "vault_after": 50,
+        "vault_restored": true,
+        "surreal_sync": "default",
+        "timeout_seconds": 3000,
+        "receipt": "1ee57341135ca002cc4954ddfcae5c51ae13771af0b2a38c6144381087c3dc93"
+      },
+      "outcome": "Lease expiry 1/1, exact bare authority denial and expiration with 50-entry vault restored. Producer separate. No runtime release from record."
+    }
   }
 }
