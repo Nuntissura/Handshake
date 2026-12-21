@@ -1360,5 +1360,50 @@
       "#/consumer_diagnosis_result_20261221"
     ],
     "decision": "Lead permits one further instrumented stock check and one confirmation only after demonstrated correction. Each check may create and discard at most two internally generated codex/asset-<UUID> local refs only within the isolated checker for 69c7c605 Kumihimo and 52cc81b9 Handshake. Same exemption from advance naming and merge or push only there. Preserve original unavailable result. Require verified account, current identical candidate and consumer contract, no changes to source, real refs or stock tool, no raw sensitive capture. No release without actual independent acceptance."
+  },
+  "host_lead_20261221_instrumented_preflight": {
+    "ref": [
+      "#/delegated_resolution_20261221",
+      "#/consumer_stock_20261221"
+    ],
+    "publisher": "/root/surfaces",
+    "consumer": "/root/consumer",
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-198",
+    "inputs": {
+      "st01/diag01/publisher.py": "f964d6b53f586a083b9e2b44c7e7eef6cb93e7d4020e8b0e64f3fb097492ce3f",
+      "cv01/diag01/monitor.py": "910e210449df43af355e9ad2cd8d35104c73c13628ce67883e3a39e3d4c47d96",
+      "cv01/diag01/preflight.json": "fe1ede6d039b32311165cb93cef34cc839b228ca7d3d5b0b93c4b6141f1ff41d",
+      "cv01/bind.json": "a3d3e8879a798a983636633be453916525b1bf9e0547b182c210e7309c4576b6"
+    },
+    "current": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "host": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "candidate": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+    "paths": {
+      "host": {
+        "alias": {
+          "files": 7932,
+          "max": 193,
+          "at_least_260": 0
+        },
+        "physical": {
+          "files": 7932,
+          "max": 293,
+          "at_least_260": 108
+        }
+      },
+      "source": {
+        "alias": {
+          "files": 3614,
+          "max": 194,
+          "at_least_260": 0
+        },
+        "physical": {
+          "files": 3614,
+          "max": 294,
+          "at_least_260": 69
+        }
+      }
+    },
+    "decision": "459 host inputs and 11 bound validator hashes unchanged. Keep exact registered host and stock adapter. External monitor corrected before launch to match embedded Python under installed create-assets.cmd, retain host Python for adapter. No client edits. Monitor current inventories independently of old WTC post-check. Alias only to verified cv01/t. Exact two temporary local refs max. Check actual response, adapter execution, stock session and readback. Missing observations never prove absence. One diagnostic after fresh before-use, unaltered board and input verification, no real ref activity, frozen Team A binaries, D slot and separate release. No claim about path length as cause."
   }
 }

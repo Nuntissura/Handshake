@@ -36687,5 +36687,38 @@
       },
       "outcome": "Lease expiry 1/1, exact bare authority denial and expiration with 50-entry vault restored. Producer separate. No runtime release from record."
     }
+  },
+  "host_lead_20261221_r34_manual": {
+    "ref": "#/host_lead_20261221_r25_build",
+    "actor": "/root/loom_validation",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "tree": "3922bf6e0e7dc6a70d1f00859f2d0c1a65a9fa87",
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r34/val/logs",
+    "build": "3479b19439c2bb40c2f2e08fdd9cba5c303c4c027ed8d7b2bd2894921821d530",
+    "scripts": {
+      "observe.py": "67d86e85f7e268a880b4c6e400b2c1d73a09da2ab978dc3c92d353cc05b72dbc",
+      "validate.py": "908efcb6b08f9d7ef0b9103de52b23d1daf05e1389549d8248e91d1bf5663b5b",
+      "launch.sh": "8e7d069f72179c5a9d82615ca724a2506dea600bc56370b0cc9e4af3ef551d55",
+      "candidate.sha": "f7105ce1aa30974c5f8311c0323e2606008f04701a28d0f54cce458a0c00786c"
+    },
+    "results": {
+      "binary_sha256": "060db597e2dbffe3ec0ea68dfac7e1a4ee807cb22d16d8fc773e698da534f388",
+      "log_sha256": "c6944489665f348a84f5eaa7aa13dffc2628bd640864ac2685a378ac4ebb0378",
+      "exit": 0,
+      "selector": [
+        "behavior_coverage_matrix_generated_from_model_lane_registries",
+        "behavior_coverage_fails_on_missing_manual_diagnostic_or_runtime_route",
+        "mixed_model_lane_behaviors_have_manual_coverage",
+        "user_manual_behavior_coverage_matrix_is_machine_readable_and_fails_on_any_missing_column"
+      ],
+      "summary": "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.32s",
+      "store_empty": true,
+      "receipt": "cd5095293d8c6fad681fd4a8618092c5a1c1a37b847d2dfc8546b6a592f74e03"
+    },
+    "status": "UserManual 2.0.41, changed seed, registry and tools. Four exact in-memory B3 self-consistency cases only including negative. No live backend, API, persisted seed or resync credit. No verdict."
   }
 }
