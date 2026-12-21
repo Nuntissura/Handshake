@@ -500,5 +500,49 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "host_lead_20261221_recovery": {
+    "ref": [
+      "packet.json#/operator_delegation_20261221",
+      "#/validation_v1_20261217/operator_decision_needed",
+      "#/source_review_r03_20261217"
+    ],
+    "decision": "CX-MODULE-LIFECYCLE-002, HBR-MODULE-LIFECYCLE-007 and GLOBAL-ASSETS-007/017 agree. Supersede historical GitHub-assets publication destination only. Use Work / Software Assets in the Portal with private Handforge source storage. GitHub historical sources are read-only for recovery. No host adoption or new pin before actual publication and independent reread.",
+    "discovery": {
+      "actor": "/root/surfaces",
+      "entry": "56ec5aef-7d1c-5b47-903b-643d072f60c9",
+      "revision": 2,
+      "generation": 0,
+      "project": "cc71916e-9605-509d-8c45-cf5fa4604d09",
+      "registered_for_asset": false,
+      "source": "No published source revision. Same six-file tree at legacy ef0922e8 and private 69c7c605.",
+      "tree": "dadf13b04445c363e9f10652ddddf1e81cadb2cd"
+    },
+    "recovered": {
+      "actor": "/root/schema_asset",
+      "root": "MT-210/r01/h",
+      "uncommitted": true,
+      "prior": "1a40991fabcfea8113834e747bc00f232bf8055e",
+      "files": {
+        "asset-contract.yaml": "963cb4f27c4ff0067a002ae778496ec6317ebe1c2f47157fe944a61300e60403",
+        "Cargo.lock": "079c8523ca5a54d96a639da9e7fa695ab9259d9b9251c2501130b788a1033a47",
+        "Cargo.toml": "cb57ddddea56c5f919c8b348f4b5caf0e658bc79ef48582d689d314a570119ce",
+        "README.md": "9b95aa207e9e20f077b14745d4532448ca1f9b1a5b4403dd0d7ce809b2434bea",
+        "src/lib.rs": "92016ccdbaeb85a749ced8b768e4a69bad0692512b83626479260e73c8d5fef2",
+        "tests/declaration_inventory.rs": "48d8e55a157608171b45d7a11a823f4d434976680c46432e04c7a7edbabb158e"
+      },
+      "logs": {
+        "50-build-tests": "91cbdf551257653e0a27f68876501e024f04ceba97c256a85bfac94ac05399dd",
+        "50-clippy": "80e1d39d05c55753d88383029dd678fab190aa7ec1b1ac75191aa5c3e6cf9c66",
+        "50-build-probe": "3118a942e6459c7f4d2197e7989bd967434b74cffaf1fe99d18d503a52f2d8b3",
+        "50-build-engine": "deaa4af197bff31dee1e0418a062303562a5fe6b05c80b118fbc4c20f42faf64",
+        "50-contract-test": "55fb23497ca175c4b33d375938ca19e6c4ed89e7de9409af007506ef87ff4ec8",
+        "50-probe": "87a577f2167de4fcb0a30b7e47b6794a22399aef6c8f13471a775d5fac7f5806",
+        "50-real": "b49faaadf7ca599b71e6d8880357be1df6ba276c8a1e3c5759919de2d1e6e54e",
+        "50-fuzz": "2671187ff04ee0133b1be0e829f9c89cec04958e81f3d116dc9aa9b654234864"
+      },
+      "status": "Developer logs 37/37 contract tests plus named cases. No immutable R04 binding. Preserve uncommitted changes. Lowercase define EVENT in 46-fuzz-second.log reclassified in probe, so 50-fuzz does not establish general correctness. Preserve prior failures."
+    },
+    "next": "Reconcile owner, identity, exact maintenance contract and preimages under active Portal controls before any source writes. Preserve separate nonauthor and Codecheck review with original three lenses. One independent recheck only. Verify named B2 and B3, original API and supported case semantics without rerunning broad fuzz. MT211 held. Discovery only, no action admission."
   }
 }

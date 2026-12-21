@@ -9610,5 +9610,35 @@
     "reviewer": "/root/loom_validation",
     "decision": "Private integration for pin measurement. No runtime verdict. The API task-local supplies signed-in actor, current grant and session, both statements require a matching receipt. Prior HTTP 500 omitted the database cause. R02 addresses a demonstrated mismatch, not established sole cause. The matrix reads the first receipt per aggregate only.",
     "scope": "Both preimages retained through 184e41cf. Existing Loom account-session manual covers signed-in imports and receipts. Team C exclusive schema owner to preserve R02 on the reviewed manual candidate and reconcile current pins. New function count 167 to 168. No historical pin edit. Verify revision 171, current catalog and affected route. Preserve original attempts, unchanged proof and earlier format disposition within its exact scope."
+  },
+  "host_lead_20261221_pre_pin": {
+    "ref": [
+      "#/host_lead_20261221_loom_receipt",
+      "MT-223.json#/host_lead_20261221_candidate"
+    ],
+    "head": "8e4c86387500f60f79ebb0053ffd18f5bec102e6",
+    "base": "5f1fb4fb830780e764efccf3dc96b62af6a44ac8",
+    "tree": "86bed8babc1d56c5a4243132b2671c9529cf7a83",
+    "actor": "/root/runtime",
+    "reviewer": "/root/pin",
+    "report": "MT-153/r03/report.json",
+    "sha256": "9caf54739b639c9a706513de2601f510c24ecb1e8cb949287e64a82e2ce2d14b",
+    "decision": "Private pre-pin source eligible for MT-153-PIN-MEASURE after separate release. No change to measured or historical pins. No test, build or validation verdict.",
+    "review": "Host checked 51 inputs against Git and working bytes. Reviewed r02 blobs exact. 5392 to 5393 identities and 167 to 168 functions. Reproduced both generated SQL hashes and both sorted catalog hashes. Added current function to revision 172 removal list to preserve historical identities. Authorize literal marked count 91 to 92 only. Earlier block retained plus the new receipt function, exact statement and no duplicate assertions unchanged.",
+    "projection": {
+      "base_generated_sha256": "db8d5892e53c3150500a7e2730fcacf82447bbacbd5f022b8b335ed578161d0c",
+      "production_source_sha256": "e84f04ef7aa134f8eb88747864c63f375f3ebadd2c1791bf64363797f6745ce8",
+      "production_catalog_sha256": "5208019a796e56f76ff84e09256faaed574da1319e5a5f5f8964a156a0a8c628",
+      "production_generated_sha256": "83999844a01de1a27dad7e516caa5698424e62c272d1fcc23b4ccd25c9d999e8"
+    },
+    "limits": "Legacy routing_predecessor_catalog_sha256 is selected only for shared. Unused true variant returns the same 3c6fa617... on both inputs, not the unused PRE_ROUTING_PRODUCTION_CATALOG value. Active revision166::predecessor_catalog_sha256 matches both historical pins. No change to historical values. Bounded Loom and Atelier include the ledger but omit the new function for the full asset-import scope. No support claim for asset publication in bounded catalogs.",
+    "measurement": "One seven-selector measurement in a single locked plain dev lib build, serial. Reconcile R26 and R03 BASE and FINAL raw source, catalog and identities before adopting current values. Retain all historical pins. Verify current and predecessor, re-emission and affected route after current pin correction.",
+    "affected": [
+      "storage::surreal::schema::tests::schema_delta_upgrade_statements_re_emit_every_mt154_delta",
+      "storage::surreal::schema::routing_catalog_header_tests::routing_successor_preserves_exact_revision166_shared_source",
+      "storage::surreal::schema::tests::revision166_upgrade::exact_first_pin_tuple_and_complete_declaration_delta_are_preserved",
+      "storage::surreal::schema::tests::revision_171_upgrade_and_reopen_preserves_base_and_final",
+      "api::loom::tests::mt153_loom_route_family_authority_matrix"
+    ]
   }
 }

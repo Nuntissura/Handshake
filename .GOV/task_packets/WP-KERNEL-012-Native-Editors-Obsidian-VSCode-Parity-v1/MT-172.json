@@ -36932,5 +36932,87 @@
       "correction": "The first clone copied loose objects. Halted only the verified owned clone 46348 before checkout. Children retired naturally. Preserve r37/h/.git. Shared alternate in hs verified. Only guard change is that directory.",
       "plan": "One built set, no test execution in build stage. Explicit release only after current observer and scoped preparations. Re-evaluate only affected proof."
     }
+  },
+  "host_lead_20261221_r37_build": {
+    "ref": [
+      "#/host_lead_20261221_r36_published",
+      "#/host_lead_20261221_r36_check"
+    ],
+    "head": "184e41cf8763808b3c532a5374f15720140b8ab3",
+    "tree": "468bc116fad2dae8708bcb6ac8bd87763ed1ec9d",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172",
+      "MT-158",
+      "MT-159"
+    ],
+    "actor": "/root/binding",
+    "root": "MT-172/r37/val/logs",
+    "result": "BUILT",
+    "receipt": "291954a0098aed607d980ab66a3a2989c82618b93343cf69294086c1f0c2badf",
+    "log": "20acc3c27eeaeb742c98589a48b0782beb5ac09ddbd0e5066f0cbd6a8b24aff1",
+    "verbose": "5e90e3d6771310d71ec756e8dc42100add3ba2b22b0b67ee5b42a44828893f49",
+    "duration_seconds": 1642.4883003002033,
+    "exit": 0,
+    "artifacts": 846,
+    "fresh": 794,
+    "binary_sha256": {
+      "model_lane_diagnostics_surreal_tests": "99151d46cb07019740cb3dfff87020bb615881aa2d4f13a2f2676b4c4a896bae",
+      "model_lane_context_bundle_surreal_tests": "a52bb7936015720e5313fde626ac5c12bd015ebeac1a804ef088d19c40a6ae71",
+      "cloud_os_keychain_vault_tests": "6af72f40c3224d57eb008bc510478d5a7b00c5a480689826599986162e547bc7",
+      "model_lane_recovery_surreal_tests": "2d09eaf49f3cc5731825e8e1e2c0d9ade408048ee405057297e71f901051ad8a",
+      "model_lane_promotion_surreal_tests": "a99f450392a61b5b9578c2b1b805ae16bbb27f5bf3a9dd21064639dc8515dc5a",
+      "micro_task_executor_tests": "59b28594d14e89e62336f2ceea06c469a8fa627ccb9150210fcce1ca09c28d82",
+      "cloud_model_lane_policy_surreal_tests": "43e62f3a62a40c02abe1d2677ce767fb4c551a2ab291c338327707f3d7ba6b72"
+    },
+    "profile": "Eight approved DB packages opt2 fresh and verified. Other compiler artifacts opt0. No wildcard or test run. 69 observer rows, passive before release, active maximum sample gap 26.151 s.",
+    "post": {
+      "sha256": "973173002c4ac10bf7fb909413b183fcbdc56e3f0c80de642805bdc52c607da3",
+      "unique": 208446403037,
+      "growth": 10379703952,
+      "free": 388672286720,
+      "peak_estimate": 211167308621,
+      "cleanup": "R12 and R19 four superseded rlib/rmeta files total 6277349776 B. Enough space for next allocation now. Preserve pending fresh checks before separate archival release. No removal in this round."
+    },
+    "runtime": {
+      "verify-runtime.py": "3b27fff4ebec1d41b8b3296c06b797366510d5dfa7286d22c9cb89126bd8df23",
+      "launch-runtime.sh": "862293cddb63355e9808e44b50044c57de7ba8618e6bba3480002a63de9e2c89",
+      "observe-runtime.py": "ab3162d9e0d8640f717c3cb710fc736cb109dfa36c802ed4a949ea3105c7c2c1"
+    },
+    "review": "Dormant d02cdf6b lacked both opt-ins and diagnostic filters. Replaced before any probe. Runtime 3b27fff4 binds router and foreign switches separately. 18 SpecRouter stages, 29 promotion markers, R30 phases and 19 error classes, exact case bindings checked. R25 eight unchanged custody results independently reverified. Fresh live prerequisites and separate launch gates remain."
+  },
+  "host_lead_20261221_r37_router": {
+    "ref": [
+      "#/host_lead_20261221_r37_build",
+      "#/host_lead_20261221_r31_repair",
+      "MT-158.json#/v5_router_probe_20261221"
+    ],
+    "head": "184e41cf8763808b3c532a5374f15720140b8ab3",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172",
+      "MT-158",
+      "MT-159"
+    ],
+    "actor": "/root/binding",
+    "logs": "MT-172/r37/val/logs",
+    "gp131": {
+      "receipt": "2e593445577d4ba6c0566cd09fe5932a9a73a8e17725c5d620b58fb27849709e",
+      "log": "cec1e1e738fe870b01acac890e0aaf748765b45ae80acebd4555e0a0f4f7e607",
+      "result": "1 passed. Vault baseline restored 50 to 50."
+    },
+    "router": {
+      "receipt": "72a0f3deecb1e49a1fb5e623d324bbb4690ce7b3a023988cad068c123fc65914",
+      "log": "aec451b49aecf9366121b07bb7a258be37b09a92fe74a804fa905097a12c5348",
+      "selector": "micro_task_executor_spec_router_creates_locus_work_packet_when_routing_metadata_present",
+      "binary": "59b28594d14e89e62336f2ceea06c469a8fa627ccb9150210fcce1ca09c28d82",
+      "exit": 101,
+      "elapsed": 22.962874099845067,
+      "probe": {
+        "HANDSHAKE_SPEC_ROUTER_PROBE": "1"
+      },
+      "result": "RED. /jobs 200 text/plain. Stage finalize.node, heartbeat, job, run then publication.open, execute, artifact.capability_snapshot. Resource authority storage reported embedded database error. No prompt payload marker. No inner statement diagnostic. Vault identical at 50. 0 passes, 1 failure, 49 excluded."
+    },
+    "decision": "Instrumented probe spent. No retry. Compare authenticated caller state with storage admission at workflows.rs:21964 and write_bytes_artifact. Hold one exact confirmation until demonstrated correction."
   }
 }

@@ -2451,5 +2451,12 @@
       "selector": "micro_task_executor_spec_router_creates_locus_work_packet_when_routing_metadata_present"
     },
     "result": "RED. Retain prior unaffected evidence. No verdict. Fix underlying /jobs error before the single confirming run."
+  },
+  "host_lead_20261221_router": {
+    "ref": "MT-172.json#/host_lead_20261221_r37_router",
+    "head": "184e41cf8763808b3c532a5374f15720140b8ab3",
+    "receipt": "72a0f3deecb1e49a1fb5e623d324bbb4690ce7b3a023988cad068c123fc65914",
+    "result": "RED",
+    "decision": "Instrumented attempt spent on artifact capability snapshot. Preserve unaffected V5 evidence. Single post-fix confirmation held."
   }
 }
