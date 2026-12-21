@@ -33643,5 +33643,82 @@
       "Separate explicit opt-in for each newly created own workspace. Current verified issuer, identity, channel, policy, authority, original session, exact scope and finite expiration. Atomic typed audit and original operation recovery on uncertain outcome. Preserve the existing Operator denial and all invalid-session and missing-grant tests.",
       "Resolve exact API, source ownership, original grant, predecessor schema and checks in this MT before a write. No permission added by this record alone. No change to AC9."
     ]
+  },
+  "host_lead_20261221_diagnostics_six_items": {
+    "authority": "#/operator_diagnostics_opt_in_20261221",
+    "scope": "MT-172 row 6 only. Preserve the full #/implementation_record/diagnostics_persisted_admission_reconciliation and current denial matrix. WP-1 MT-017:812–863 conditions. No production authorization is created by a contract record.",
+    "source": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "path_root": "src/backend/handshake_core/src",
+    "read_guards_sha256": {
+      "api/authority.rs": "6f60a4276f3a2cba780aac768a8bab9543caed16988d29108ebe0cf8e8e04c5c",
+      "api/workspaces.rs": "057abd8c19a79e0f91bfe4f60f6fe35d438ea11f910551541589fb75b3818138",
+      "storage/surreal/local_accounts.rs": "66704b95656516a40c8d46bcbdf860545963633eedfe8ee8c01a1c5f1fbc7307",
+      "storage/surreal/workspaces.rs": "807a39a590255b65579670d82a525a49b5b2f1904423eaa5eda57669bd732620",
+      "capabilities.rs": "42d7805218418dec554fd780d6df04d05a0493e8d792dc9b836136dafc752d9c",
+      "storage/surreal.rs": "0668fe5d018ea2618941a352be62297136d11eb46a8a7e0b47809ecbb0d3e3dd",
+      "storage/surreal/event_ledger.rs": "4e8434e8ac4725f56d11cdb589861eab96637abebc640d1a12523c7d1cdcf4a0",
+      "kernel/mod.rs": "9c6e7155ca381bf965108a241fa1421917489f72f98014dde00f5682cc8d4fb2",
+      "storage/surreal/resource_authority.rs": "e7bf74ae181f057e4db7bc0d3e4500cd1cdf4b3e11190ecfbb13a1f660dc6f6d",
+      "storage/surreal/schema.surql": "3f60ebb80919410e78eea2f30b96b8d0fd2700a1e8a60e48a551e4cc540afc69",
+      "models/mod.rs": "c5ac0b6d45dc7a5475ec958677ca3e476798ff1001aaeae1e5b6b788e4f17adf"
+    },
+    "review": "Account producer specialist admission and independent Central Codecheck account_check agreed on all 11 live SHA256 guards and identified pre-source holds. Host lead reconciled the same bytes. Workspaces and resources use separate source owners. R09 changes schema, refresh affected guards before writing.",
+    "items": [
+      {
+        "id": 1,
+        "binding": "Existing NEW public first-owner setup and NEW own workspace creation only. In each original JSON request accept a strict optional diagnostics_read object with exactly enabled=true and request_id (stable non-nil UUID). Absent means unchanged ordinary path without a grant. Reject null, false, duplicate or unknown intent fields, conflicting replay and malformed input. No alternative header, new endpoint, default opt-in, user-selected profile, or capability array. Login, password verification, interrupted owner recovery, legacy installations, other accounts and existing workspaces never acquire the permission."
+      },
+      {
+        "id": 2,
+        "binding": "Keep Operator.allowed and profile_can unchanged. Server-verified explicit setup provenance gates the sole additional principal delegation and eligibility under the configured registry. On use require that exact persistent receipt and original finite grant, matching live delegated Principal and session, channel, resource and original scope, policy, identity, approval and epochs. Apply the same predicate to original broker and subsequent revalidation and SQL. Neither a role label, request, wildcard, ordinary delegated plus grant combination nor a client-supplied receipt suffices. No new profile, Member change or child grant."
+      },
+      {
+        "id": 3,
+        "binding": "request_id locates a server-owned operation, never authenticates it. Retain the immutable normalized intent and canonical locator before submission. Atomically claim and freeze original server setup or workspace UUID, resource, grant, timestamp and bounded expiry, account, Principal, Space, policy and verified binding. Keep first_workspace_operation_id equal to server workspace UUID. Exact retries consult retained owner then durable canonical original, verify current real credentials and return only the original result. Uncertain outcome must reconcile, no replacement IDs or extension. Different intent conflicts. Never log passwords, tokens or secrets."
+      },
+      {
+        "id": 4,
+        "binding": "Preserve typed LocalAccountSetup and add explicit opt-in provenance tied to original server setup ID. Bind a typed WorkspaceDiagnosticsReadDecision event in kernel/mod.rs, string WORKSPACE_DIAGNOSTICS_READ_DECISION and matching required-event registry. Server approval with issuance or separate denial, linked to exact original. Verify strict event subject and shape in record-user SQL. Setup and audit atomic. Workspace, existing rights, separate Read grant, approval/issuance audit and committed locator atomic. Failed attempts never issue or appear approved. Do not reuse the pre-profile authorization audit as issuance proof."
+      },
+      {
+        "id": 5,
+        "binding": "Leave historical schemas, existing first-owner first-workspace object and creator rights unchanged. Separate immutable setup and operation evidence, never generic grant creation. Require one exact finite Read diagnostics.read grant for the NEW own Workspace only with deadline at most the minimum of live session and all applicable current policy and shorter approval bounds. Deny missing finite bound or provenance, mismatched grant/version, ambiguity (check two), expired or revoked context and manipulated authority. No widening document access or legacy source kind. Team C retains revision 172 inverse/upgrade ownership. Preserve original 165-before-166 ordering and independent affected proof."
+      },
+      {
+        "id": 6,
+        "binding": "admission owns AccountA resource_authority.rs. A separate account producer owns local_accounts.rs, workspaces.rs and original API setup/create parsing. Team C alone owns SQL, inverse and pins. Bind current exact files and single writer for kernel event, eligibility, consumer and tests before release. No changes to shared manifest, owners outside this scope, approvals or historical proof."
+      }
+    ],
+    "state": "DECISIONS_RECORDED_PENDING_SOURCE_GUARDS",
+    "next": "Require independent check of actual closure, concrete scoped leases and current guard confirmation before product edits. No blind B-10 rerun."
+  },
+  "host_lead_20261221_diagnostics_producer": {
+    "basis": [
+      "#/operator_diagnostics_opt_in_20261221",
+      "#/host_lead_20261221_diagnostics_six_items",
+      "WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003"
+    ],
+    "decision": "Account and independent account_check reviewed the 11 exact source guards. Independent Codecheck accepted the six decisions for Rust producer commission only. All 11 reread by host and unchanged. No SQL or runtime approval.",
+    "root": "src/backend/handshake_core/src",
+    "base": "52cc81b97f40f03417cfb96b76910e22a4063ba5",
+    "owner": "account_producer",
+    "lease": "MT-172/r10/h only, detached source. No build, test, push, source acquisition outside the verified files or shared changes.",
+    "paths": [
+      "api/authority.rs",
+      "api/workspaces.rs",
+      "storage/surreal/local_accounts.rs",
+      "storage/surreal/workspaces.rs",
+      "kernel/mod.rs"
+    ],
+    "scope": "New setup and new own workspace only. Release kernel/mod.rs solely for WorkspaceDiagnosticsReadDecision type, string and required registry. api/authority.rs setup only, one writer at a time. Reuse typed setup, original ownership, event preparation and verified channel machinery. Bind persisted non-null session channel, current lineage and opt-in provenance in-transaction. Derive a finite future minimum from live session expiry and all applicable shorter bounds, freeze and recheck at commit and use. Unknown or ambiguous eligibility or bounds deny. No guessed TTL. Keep original exact first-workspace receipt. Never use a fresh server operation to resolve an uncertain outcome. Preserve ordinary login and recovery. Server policy and audit mandatory.",
+    "handover": "admission owns storage/surreal/resource_authority.rs and capabilities.rs for original protected authorization and configured eligibility only, including the exception bound to verified provenance. Release of capabilities.rs solely for this predicate. No global or default profile change. api/authority.rs broker checks transfer only after producer commit, explicit handover and fresh guard. Team C exclusive SQL, inverse and pins after r09, refresh affected guards. Consumer and proof edits held for exact admission.",
+    "out_of_scope_paths": [
+      "storage/surreal/local_accounts.rs",
+      "storage/surreal/workspaces.rs",
+      "storage/surreal/resource_authority.rs",
+      "capabilities.rs"
+    ],
+    "reason": "The existing producer creates no diagnostics grant or setup authority, and static role checks cannot distinguish the approved provenance from a hostile delegated grant. Only the addressed issuance and verification paths are included. Report actual extra files for waiver at closure.",
+    "proof": "No verdict or retry authorized. Preserve all earlier failures, negative matrix, historical revisions and holds. Reconcile this source with SQL, consumers, and independent proof before release."
   }
 }
