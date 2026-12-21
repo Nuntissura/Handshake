@@ -20,7 +20,6 @@
 #![allow(dead_code)]
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
 use std::error::Error as StdError;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
@@ -32,6 +31,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use handshake_native::backend_client::build_backend_client;
 use sha2::{Digest, Sha256};
+
+#[path = "../../../../backend/handshake_core/src/storage/owned_vault_test_support.rs"]
+mod owned_vault;
+use owned_vault::OwnedVaultInstallation;
 
 // This is a QUEUE wait, not a work budget. The managed backend fixture is a single global exclusive
 // resource: every proof that calls `require_reachable_backend`/`require_live_backend` holds this lock for
@@ -431,180 +434,73 @@ fn proof_request_timeout(maximum: Duration) -> Option<Duration> {
     (!remaining.is_zero()).then(|| maximum.min(remaining))
 }
 
-// The backend hashes (absolute store path, namespace, database) in authority::store_session_secret.
-// A UUID runtime root gives this proof a private installation namespace; a baseline prevents a
-// pre-existing credential from ever becoming a cleanup target.
+// The backend names its vault entries after a hash of (canonical store path, namespace, database).
+// A UUID runtime root gives this proof a private installation; a baseline taken before the backend
+// starts prevents a pre-existing credential from ever becoming a cleanup target.
 struct OwnedVaultScope {
     data_dir: PathBuf,
     runtime_root: PathBuf,
-    namespace: String,
-    baseline: HashSet<String>,
+    installation: OwnedVaultInstallation,
+    vault: owned_vault::FreshVault,
 }
 
 impl OwnedVaultScope {
-    fn capture(data_dir: &Path) -> Result<Self, String> {
+    /// Call before the backend is spawned: its startup already writes the enrollment recipient key.
+    fn before_spawn(data_dir: &Path) -> Result<Self, String> {
         let runtime_root = data_dir
             .parent()
             .ok_or("owned data directory has no parent")?;
-        let canonical_root = validate_owned_runtime_root(runtime_root)?;
-        let store = data_dir.join(EMBEDDED_STORE_DIRECTORY);
-        reject_reparse_chain(&store, runtime_root)?;
-        let canonical_store = std::fs::canonicalize(&store)
-            .map_err(|error| format!("canonicalize owned embedded store: {error}"))?;
-        if !canonical_store.starts_with(&canonical_root) {
-            return Err("owned embedded store escaped its validated runtime root".to_owned());
-        }
-        let identity = serde_json::to_vec(&(store.to_string_lossy(), "handshake", "primary"))
-            .map_err(|error| format!("serialize owned installation identity: {error}"))?;
-        let hash = Sha256::digest(identity)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        let namespace = format!("handshake-local-accounts-{hash}");
-        let baseline = owned_vault_targets(&namespace)?;
-        if !baseline.is_empty() {
-            return Err(
-                "new fixture installation namespace already contains vault credentials".to_owned(),
-            );
-        }
+        validate_owned_runtime_root(runtime_root)?;
+        let installation = OwnedVaultInstallation::of_data_dir(data_dir)?;
+        reject_reparse_chain(data_dir, runtime_root)?;
+        let vault = owned_vault::FreshVault::before_open(
+            &data_dir.join(EMBEDDED_STORE_DIRECTORY),
+            installation.clone(),
+        )?;
         Ok(Self {
             data_dir: data_dir.to_path_buf(),
             runtime_root: runtime_root.to_path_buf(),
-            namespace,
-            baseline,
+            installation,
+            vault,
         })
+    }
+
+    /// The store the backend opened is the owned one: inside the runtime root, through no reparse point.
+    fn verify_owned_store(&self) -> Result<(), String> {
+        let canonical_root = validate_owned_runtime_root(&self.runtime_root)?;
+        let store = self.data_dir.join(EMBEDDED_STORE_DIRECTORY);
+        reject_reparse_chain(&store, &self.runtime_root)?;
+        let canonical_store = std::fs::canonicalize(&store)
+            .map_err(|error| format!("canonicalize owned embedded store: {error}"))?;
+        if !canonical_store.starts_with(canonical_root) {
+            return Err("owned embedded store escaped its validated runtime root".to_owned());
+        }
+        self.vault.verify(
+            &store,
+            &OwnedVaultInstallation::of_data_dir(&self.data_dir)?,
+        )
+    }
+
+    /// The healthy backend has written its recipient key. If it is not under the computed installation,
+    /// the teardown would look at the wrong names and leave the real entries behind.
+    fn verify_identity_matches_backend(&self) -> Result<(), String> {
+        if self.installation.has_recipient_key()? {
+            Ok(())
+        } else {
+            Err(
+                "the running backend's vault entries are not under the computed installation"
+                    .into(),
+            )
+        }
     }
 
     fn cleanup_after_reap(&self) -> Result<(), String> {
         // Recheck the filesystem authority immediately before touching the OS vault.
-        let canonical_root = validate_owned_runtime_root(&self.runtime_root)?;
-        let store = self.data_dir.join(EMBEDDED_STORE_DIRECTORY);
-        reject_reparse_chain(&store, &self.runtime_root)?;
-        if !std::fs::canonicalize(&store)
-            .map_err(|error| format!("canonicalize owned store after reap: {error}"))?
-            .starts_with(canonical_root)
-        {
-            return Err("owned store escaped its runtime root after reap".to_owned());
-        }
-        let current = owned_vault_targets(&self.namespace)?;
-        for target in current.difference(&self.baseline) {
-            delete_owned_vault_target(target)?;
-        }
-        let remaining = owned_vault_targets(&self.namespace)?;
-        if !remaining.is_subset(&self.baseline) {
-            return Err(
-                "owned installation vault absence remains unverified after exact deletion"
-                    .to_owned(),
-            );
-        }
-        Ok(())
+        self.verify_owned_store()?;
+        self.vault.finish_after_close().map_err(|error| {
+            format!("owned installation vault absence remains unverified: {error}")
+        })
     }
-}
-
-#[cfg(windows)]
-#[repr(C)]
-struct CredentialPrefix {
-    flags: u32,
-    kind: u32,
-    target_name: *const u16,
-}
-
-#[cfg(windows)]
-#[link(name = "Advapi32")]
-unsafe extern "system" {
-    fn CredEnumerateW(
-        filter: *const u16,
-        flags: u32,
-        count: *mut u32,
-        credentials: *mut *mut *mut CredentialPrefix,
-    ) -> i32;
-    fn CredDeleteW(target: *const u16, kind: u32, flags: u32) -> i32;
-    fn CredFree(buffer: *mut std::ffi::c_void);
-}
-
-#[cfg(windows)]
-#[link(name = "Kernel32")]
-unsafe extern "system" {
-    fn lstrlenW(string: *const u16) -> i32;
-}
-
-#[cfg(windows)]
-fn owned_vault_targets(namespace: &str) -> Result<HashSet<String>, String> {
-    let mut count = 0;
-    let mut credentials = std::ptr::null_mut();
-    // A null filter is read-only enumeration. Only exact, validated targets in the private
-    // installation namespace can be passed to CredDeleteW below; credential blobs are never read.
-    if unsafe { CredEnumerateW(std::ptr::null(), 0, &mut count, &mut credentials) } == 0 {
-        let error = std::io::Error::last_os_error();
-        return if error.raw_os_error() == Some(1168) {
-            Ok(HashSet::new())
-        } else {
-            Err(format!("enumerate owned vault targets: {error}"))
-        };
-    }
-    let result = (|| {
-        let suffix = format!(".{namespace}");
-        let mut targets = HashSet::new();
-        for index in 0..count as usize {
-            let credential = unsafe { *credentials.add(index) };
-            if credential.is_null() || unsafe { (*credential).kind } != 1 {
-                continue;
-            }
-            let name = unsafe { (*credential).target_name };
-            if name.is_null() {
-                continue;
-            }
-            // The OS owns this null-terminated target; do not impose a fixture-specific bound
-            // on unrelated user credentials returned by enumeration.
-            let length = unsafe { lstrlenW(name) };
-            if length < 0 {
-                return Err("invalid vault target length".to_owned());
-            }
-            let length = length as usize;
-            let target = String::from_utf16(unsafe { std::slice::from_raw_parts(name, length) })
-                .map_err(|_| "vault target name is not UTF-16".to_owned())?;
-            // Credential Manager target identity is case-insensitive; retain the OS spelling
-            // for exact deletion while matching our ASCII namespace without case sensitivity.
-            let folded = target.to_ascii_lowercase();
-            if let Some(session) = folded.strip_suffix(&suffix) {
-                if uuid::Uuid::parse_str(session).is_err() {
-                    return Err(
-                        "owned installation contains unexpected credential target".to_owned()
-                    );
-                }
-                targets.insert(target);
-            }
-        }
-        Ok(targets)
-    })();
-    unsafe { CredFree(credentials.cast()) };
-    result
-}
-
-#[cfg(windows)]
-fn delete_owned_vault_target(target: &str) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
-    let wide = std::ffi::OsStr::new(target)
-        .encode_wide()
-        .chain(Some(0))
-        .collect::<Vec<_>>();
-    if unsafe { CredDeleteW(wide.as_ptr(), 1, 0) } == 0 {
-        let error = std::io::Error::last_os_error();
-        if error.raw_os_error() != Some(1168) {
-            return Err(format!("delete exact owned vault target: {error}"));
-        }
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn owned_vault_targets(_namespace: &str) -> Result<HashSet<String>, String> {
-    Err("owned OS-vault enumeration is not implemented on this platform".to_owned())
-}
-
-#[cfg(not(windows))]
-fn delete_owned_vault_target(_target: &str) -> Result<(), String> {
-    Err("owned OS-vault deletion is not implemented on this platform".to_owned())
 }
 
 struct PendingChild {
@@ -776,14 +672,20 @@ pub fn typed_test_double_account(
 }
 
 pub fn require_live_backend() -> LiveBackend {
-    start_product_backend(true)
+    start_product_backend(true, false)
 }
 
 pub fn require_reachable_backend() -> LiveBackend {
-    start_product_backend(false)
+    start_product_backend(false, false)
 }
 
-fn start_product_backend(create_workspace: bool) -> LiveBackend {
+/// A vault teardown proof cannot attach to or log into an operator-owned backend.
+#[cfg(windows)]
+pub fn require_owned_backend() -> LiveBackend {
+    start_product_backend(false, true)
+}
+
+fn start_product_backend(create_workspace: bool, require_owned: bool) -> LiveBackend {
     let lock_timeout = FIXTURE_LOCK_TIMEOUT.min(command_time_remaining(Instant::now()));
     assert!(
         !lock_timeout.is_zero(),
@@ -823,7 +725,8 @@ fn start_product_backend(create_workspace: bool) -> LiveBackend {
     };
     let configured_base =
         std::env::var("HSK_TEST_BASE").unwrap_or_else(|_| DEFAULT_BASE.to_owned());
-    let force_owned = std::env::var_os("HANDSHAKE_TEST_STAGE_BINDING_ROOT").is_some();
+    let force_owned =
+        require_owned || std::env::var_os("HANDSHAKE_TEST_STAGE_BINDING_ROOT").is_some();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()
@@ -848,17 +751,19 @@ fn start_product_backend(create_workspace: bool) -> LiveBackend {
             );
         }
         let binary = resolve_backend_binary();
-        let (child, report_path, data_dir) = spawn_backend(&binary, &binding_file);
+        let (child, report_path, data_dir, vault_scope) = spawn_backend(&binary, &binding_file);
         let mut pending = PendingChild::new(child);
+        pending.vault_scope = vault_scope;
         let startup_deadline = bounded_command_deadline(STARTUP_TIMEOUT);
         base = wait_for_listen_report(pending.child_mut(), &report_path, startup_deadline);
         wait_for_health(&rt, &client, &base, pending.child_mut(), startup_deadline);
-        #[cfg(windows)]
-        {
-            pending.vault_scope = Some(
-                OwnedVaultScope::capture(&data_dir)
-                    .expect("capture owned installation vault baseline before Owner setup"),
-            );
+        if let Some(scope) = pending.vault_scope.as_ref() {
+            scope
+                .verify_owned_store()
+                .expect("the backend must open the owned store before Owner setup");
+            scope
+                .verify_identity_matches_backend()
+                .expect("the fixture must know the vault names it has to remove");
         }
         owned_backend = Some(pending);
         owned_binary = Some(binary);
@@ -872,6 +777,14 @@ fn start_product_backend(create_workspace: bool) -> LiveBackend {
         owned_data_dir = Some(data_dir);
     }
 
+    if require_owned {
+        assert!(
+            owned_backend
+                .as_ref()
+                .is_some_and(|pending| pending.vault_scope.is_some()),
+            "vault proof requires a verified fresh fixture before login"
+        );
+    }
     let account_context = rt.block_on(async {
         let owned = owned_backend.is_some();
         let account_name = if owned {
@@ -1249,7 +1162,11 @@ mod backend_binary_guard_tests {
     }
 }
 
-fn spawn_backend(binary: &Path, binding_file: &Path) -> (Child, PathBuf, PathBuf) {
+/// Also returns the vault scope of the new installation, captured before the backend could write to it.
+fn spawn_backend(
+    binary: &Path,
+    binding_file: &Path,
+) -> (Child, PathBuf, PathBuf, Option<OwnedVaultScope>) {
     spawn_backend_at(binary, "127.0.0.1:0", None, binding_file)
 }
 
@@ -1258,7 +1175,7 @@ fn spawn_backend_at(
     listen_addr: &str,
     existing_data_dir: Option<&Path>,
     binding_file: &Path,
-) -> (Child, PathBuf, PathBuf) {
+) -> (Child, PathBuf, PathBuf, Option<OwnedVaultScope>) {
     let run_id = compact_runtime_component(
         "r",
         &safe_artifact_component(
@@ -1294,6 +1211,10 @@ fn spawn_backend_at(
             "restarted owned backend must reuse its existing data directory"
         );
     }
+    let vault_scope = (cfg!(windows) && existing_data_dir.is_none()).then(|| {
+        OwnedVaultScope::before_spawn(&data_dir)
+            .expect("capture owned installation vault baseline before the backend starts")
+    });
     let report_path = run_root.join("listen-report.json");
     let stdout =
         File::create(run_root.join("backend.stdout.log")).expect("create backend stdout log");
@@ -1326,7 +1247,7 @@ fn spawn_backend_at(
     let child = no_window(&mut command)
         .spawn()
         .unwrap_or_else(|error| panic!("start {}: {error}", binary.display()));
-    (child, report_path, data_dir)
+    (child, report_path, data_dir, vault_scope)
 }
 
 fn wait_for_listen_report(
@@ -1676,7 +1597,12 @@ impl LiveBackend {
             .owned_binding_file
             .clone()
             .expect("restart_owned requires the fixture's original native-MCP binding file");
-        let (replacement, report_path, replacement_data_dir) =
+        if let Some(scope) = &self.owned_vault_scope {
+            scope
+                .verify_owned_store()
+                .expect("verify installation before restart");
+        }
+        let (replacement, report_path, replacement_data_dir, _) =
             spawn_backend_at(&binary, listen_addr, Some(&data_dir), &binding_file);
         self.owned_runtime_roots.push(
             report_path
@@ -1693,6 +1619,12 @@ impl LiveBackend {
             pending.child_mut(),
             restart_deadline,
         );
+        if let Some(scope) = &self.owned_vault_scope {
+            scope.verify_owned_store().expect("verify restarted store");
+            scope
+                .verify_identity_matches_backend()
+                .expect("verify restarted installation");
+        }
         self.base = new_base.clone();
         *self.owned_backend.get_mut() = Some(pending.take());
         self.owned_backend_reaped_after_failure.set(false);
@@ -1703,6 +1635,13 @@ impl LiveBackend {
             "owned restart must reclaim the exact app-bound listener"
         );
         (old_base, new_base)
+    }
+
+    /// The vault identity of the owned backend's installation, for proofs about its teardown.
+    pub fn owned_vault_installation(&self) -> Option<OwnedVaultInstallation> {
+        self.owned_vault_scope
+            .as_ref()
+            .map(|scope| scope.installation.clone())
     }
 
     fn assert_healthy(&self) {
