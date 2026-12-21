@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use std::{fs, time::Instant};
 use uuid::Uuid;
 
+use super::authority::CreationObject;
 use crate::ace::validators::atelier_scope::{
     apply_selection_bounded_patchsets, sha256_hex, AtelierScopeError, DocPatchsetV1,
     SelectionRangeV1,
@@ -39,7 +40,10 @@ use crate::{
 
 pub fn routes(state: AppState) -> Router {
     Router::new()
-        .route("/workspaces", post(create_workspace).get(list_workspaces))
+        .route(
+            "/workspaces",
+            post(create_workspace::<CreationObject<WorkspaceCreationInput>>).get(list_workspaces),
+        )
         // MT-154 D-154-1 (Master Spec 02-system-architecture.md:2680-2705): the legacy
         // POST/GET /workspaces/:workspace_id/documents route is retired; RichDocument
         // (/knowledge/documents) is the canonical document surface.
@@ -637,15 +641,35 @@ fn protected_workspace_denial() -> (StatusCode, Json<ErrorResponse>) {
     )
 }
 
-async fn create_workspace(
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkspaceCreationInput {
+    name: String,
+    #[serde(
+        default,
+        deserialize_with = "super::authority::diagnostics_read_intent"
+    )]
+    diagnostics_read: Option<Uuid>,
+}
+
+impl From<CreateWorkspaceRequest> for CreationObject<WorkspaceCreationInput> {
+    fn from(request: CreateWorkspaceRequest) -> Self {
+        Self(WorkspaceCreationInput {
+            name: request.name,
+            diagnostics_read: None,
+        })
+    }
+}
+
+async fn create_workspace<T: Into<CreationObject<WorkspaceCreationInput>> + Send>(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(payload): Json<CreateWorkspaceRequest>,
+    Json(payload): Json<T>,
 ) -> Result<(StatusCode, Json<WorkspaceResponse>), (StatusCode, Json<ErrorResponse>)> {
     create_workspace_bootstrap(
         State(crate::AccountBootstrapState::from(&state)),
         headers,
-        Json(payload),
+        Json(payload.into()),
     )
     .await
 }
@@ -653,7 +677,7 @@ async fn create_workspace(
 async fn create_workspace_bootstrap(
     State(state): State<crate::AccountBootstrapState>,
     headers: HeaderMap,
-    Json(payload): Json<CreateWorkspaceRequest>,
+    Json(CreationObject(payload)): Json<CreationObject<WorkspaceCreationInput>>,
 ) -> Result<(StatusCode, Json<WorkspaceResponse>), (StatusCode, Json<ErrorResponse>)> {
     let started = Instant::now();
     tracing::info!(target: "handshake_core", route = "/workspaces", "workspace create request entered");
@@ -678,38 +702,53 @@ async fn create_workspace_bootstrap(
         elapsed_ms = started.elapsed().as_millis(),
         "workspace create session authentication completed"
     );
-    let scope = crate::storage::surreal::resource_authority::RecordUserScope {
-        workspace_id: Some(uuid::Uuid::now_v7().to_string()),
-        resource_id: uuid::Uuid::now_v7().to_string(),
-        session_id: credentials.context.session_id.clone(),
-        session_token: credentials.session_token,
-        channel_binding_hash: Some(credentials.channel_binding_hash),
-        capability_id: "fs.write".to_owned(),
-        action: crate::storage::surreal::resource_authority::ResourceAction::Create,
-        grant_id: None,
-    };
+    let workspace = if let Some(request_id) = payload.diagnostics_read {
+        state
+            .surreal
+            .create_diagnostics_workspace(
+                &credentials.context,
+                credentials.session_token,
+                credentials.channel_binding_hash,
+                NewWorkspace { name: payload.name },
+                request_id,
+                &state.capability_registry,
+            )
+            .await
+            .map_err(|_| protected_workspace_denial())?
+    } else {
+        let scope = crate::storage::surreal::resource_authority::RecordUserScope {
+            workspace_id: Some(uuid::Uuid::now_v7().to_string()),
+            resource_id: uuid::Uuid::now_v7().to_string(),
+            session_id: credentials.context.session_id.clone(),
+            session_token: credentials.session_token,
+            channel_binding_hash: Some(credentials.channel_binding_hash),
+            capability_id: "fs.write".to_owned(),
+            action: crate::storage::surreal::resource_authority::ResourceAction::Create,
+            grant_id: None,
+        };
 
-    let workspace = state
-        .surreal
-        .create_account_workspace(
-            &credentials.context,
-            &scope,
-            NewWorkspace { name: payload.name },
-        )
-        .await
-        .map_err(|error| {
-            tracing::warn!(
-                target: "handshake_core",
-                route = "/workspaces",
-                elapsed_ms = started.elapsed().as_millis(),
-                "workspace create atomic transaction failed"
-            );
-            #[cfg(test)]
-            eprintln!("workspace-create atomic-createfailed: {error}");
-            #[cfg(not(test))]
-            let _ = error;
-            protected_workspace_denial()
-        })?;
+        state
+            .surreal
+            .create_account_workspace(
+                &credentials.context,
+                &scope,
+                NewWorkspace { name: payload.name },
+            )
+            .await
+            .map_err(|error| {
+                tracing::warn!(
+                    target: "handshake_core",
+                    route = "/workspaces",
+                    elapsed_ms = started.elapsed().as_millis(),
+                    "workspace create atomic transaction failed"
+                );
+                #[cfg(test)]
+                eprintln!("workspace-create atomic-createfailed: {error}");
+                #[cfg(not(test))]
+                let _ = error;
+                protected_workspace_denial()
+            })?
+    };
     tracing::info!(
         target: "handshake_core",
         route = "/workspaces",

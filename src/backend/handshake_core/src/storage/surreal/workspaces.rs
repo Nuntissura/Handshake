@@ -812,7 +812,464 @@ struct FirstOwnerWorkspaceReceipt {
     first_workspace_receipt_nonce: i64,
     first_workspace_original: surrealdb::types::Object,
 }
+#[derive(Clone, PartialEq, Eq, SurrealValue)]
+struct DiagnosticsLookup {
+    request: RecordId,
+    approval: RecordId,
+    request_id: String,
+    account_session: RecordId,
+    account: RecordId,
+    principal: RecordId,
+    space: RecordId,
+    policy_version: i64,
+    capabilities: Vec<String>,
+    token_hash: String,
+    channel_hash: String,
+    name: String,
+}
+
+#[derive(SurrealValue)]
+struct DiagnosticsEligibility {
+    setup_operation_id: String,
+    account_epoch: i64,
+    principal_epoch: i64,
+    space_epoch: i64,
+    session_expires_at: Datetime,
+    bound: Option<Datetime>,
+    reserved: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, SurrealValue)]
+struct DiagnosticsReservation {
+    request_id: String,
+    setup_operation_id: String,
+    operation_id: String,
+    account: RecordId,
+    principal: RecordId,
+    space: RecordId,
+    account_session: RecordId,
+    channel_hash: String,
+    workspace: RecordId,
+    resource: RecordId,
+    grant: RecordId,
+    name: String,
+    policy_version: i64,
+    account_epoch: i64,
+    principal_epoch: i64,
+    space_epoch: i64,
+    created_at: Datetime,
+    expires_at: Datetime,
+    decision: RecordId,
+    payload_hash: String,
+}
+
+struct WorkspaceDiagnostics {
+    lookup: DiagnosticsLookup,
+    reservation: DiagnosticsReservation,
+    event: super::event_ledger::LedgerWrite,
+}
+
+#[derive(SurrealValue)]
+struct DiagnosticsResult {
+    operation_id: String,
+    name: String,
+    workspace_created_at: Datetime,
+    workspace_updated_at: Datetime,
+}
+
+const DIAGNOSTICS_LOOKUP: &str = r#"
+BEGIN TRANSACTION;
+SELECT first_owner_diagnostics:primary.setup_operation_id AS setup_operation_id,
+ account_revocation_epoch AS account_epoch, principal_revocation_epoch AS principal_epoch,
+ space_revocation_epoch AS space_epoch, expires_at AS session_expires_at,
+ fn::mt172_diagnostics_bound(id) AS bound, record::exists($request) AS reserved
+ FROM authenticated_sessions
+ WHERE id = $account_session AND account_id = $account AND principal_id = $principal
+ AND access_space_id = $space AND token_hash = $token_hash
+ AND channel_binding_hash != NONE AND channel_binding_hash = $channel_hash
+ AND authentication_strength = 'credential_exchange' AND parent_session_id = NONE
+ AND delegation_chain = [record::id($principal)] AND delegated_capabilities = $capabilities
+ AND principal_id.delegated_capabilities = $capabilities AND policy_version = $policy_version
+ AND account_id.policy_version = policy_version AND principal_id.policy_version = policy_version
+ AND access_space_id.policy_version = policy_version AND fn::mt109_session_lineage_live(id)
+ AND first_owner_diagnostics:primary.account = $account
+ AND first_owner_diagnostics:primary.operator_principal = $principal
+ AND first_owner_diagnostics:primary.space = $space
+ AND first_owner_diagnostics:primary.policy_version = $policy_version
+ AND fn::mt172_diagnostics_setup(first_owner_diagnostics:primary) LIMIT 2;
+SELECT request.operation_id AS operation_id, request.name AS name,
+ workspace_created_at, workspace_updated_at FROM $approval
+ WHERE request = $request AND request.request_id = $request_id
+ AND request.name = $name AND request.account = $account AND request.principal = $principal
+ AND request.space = $space AND request.account_session = $account_session
+ AND request.channel_hash = $channel_hash AND request.policy_version = $policy_version
+ AND grant = request.grant AND decision = request.decision
+ AND request.operation_id = record::id(request.workspace)
+ AND request.workspace.created_at = workspace_created_at
+ AND fn::mt172_diagnostics_receipt(request, grant, $account_session, $channel_hash);
+SELECT request_id, setup_operation_id, operation_id, account, principal, space, account_session,
+ channel_hash, workspace, resource, grant, name, policy_version, account_epoch, principal_epoch,
+ space_epoch, created_at, expires_at, decision, payload_hash FROM $request;
+COMMIT TRANSACTION;
+"#;
+
+const DIAGNOSTICS_RESERVE: &str = r#"
+BEGIN TRANSACTION;
+IF record::exists($original.workspace) OR record::exists($original.resource)
+ OR record::exists($original.grant) OR record::exists($original.decision)
+ OR record::exists($approval) OR $original.expires_at <= time::now()
+ OR $original.account_session.token_hash != $token_hash
+ OR $original.account_session.channel_binding_hash != $original.channel_hash
+ OR fn::mt172_diagnostics_setup(first_owner_diagnostics:primary) != true
+ OR fn::mt109_session_lineage_live($original.account_session) != true
+ OR fn::mt172_diagnostics_bound($original.account_session) != $original.expires_at
+ { THROW 'HSK-403-PROTECTED-RESOURCE'; };
+IF array::len((CREATE $request CONTENT $original RETURN VALUE id)) != 1
+ { THROW 'HSK-403-PROTECTED-RESOURCE'; };
+COMMIT TRANSACTION;
+"#;
+
+const DIAGNOSTICS_ISSUE: &str = r#"
+IF $auth.id != $original.account_session OR $auth.channel_binding_hash = NONE
+ OR $auth.channel_binding_hash != $original.channel_hash
+ OR $auth.delegated_capabilities != $capabilities
+ OR $auth.principal_id.delegated_capabilities != $capabilities
+ OR $auth.delegation_chain != [record::id($original.principal)]
+ OR fn::mt172_diagnostics_current($request) != true
+ OR $original.expires_at <= time::now()
+ { THROW 'HSK-403-PROTECTED-RESOURCE'; };
+INSERT INTO kernel_event_ledger $event;
+IF array::len((CREATE $approval SET request = $request, grant = $original.grant,
+ decision = $original.decision, workspace_created_at = $original.workspace.created_at,
+ workspace_updated_at = $original.workspace.updated_at RETURN VALUE id)) != 1
+ { THROW 'HSK-403-PROTECTED-RESOURCE'; };
+IF array::len((CREATE $original.grant SET account_id = $original.account,
+ principal_id = $original.principal, access_space_id = $original.space,
+ resource_id = $original.resource, actions = ['read'], capability_ids = ['diagnostics.read'],
+ delegation_chain = $auth.delegation_chain, status = 'active', grant_version = 1,
+ policy_version = $original.policy_version, expires_at = $original.expires_at, revoked_at = NONE,
+ created_at = $original.created_at, updated_at = $original.created_at RETURN VALUE id)) != 1
+ { THROW 'HSK-403-PROTECTED-RESOURCE'; };
+LET $issued = SELECT VALUE id FROM resource_grants
+ WHERE account_id = $original.account AND principal_id = $original.principal
+ AND access_space_id = $original.space AND resource_id = $original.resource
+ AND capability_ids CONTAINS 'diagnostics.read' AND actions CONTAINS 'read'
+ AND status = 'active' AND revoked_at = NONE LIMIT 2;
+IF $issued != [$original.grant] OR fn::mt172_diagnostics_approved($original.grant) != true
+ OR $original.expires_at <= time::now()
+ { THROW 'HSK-403-PROTECTED-RESOURCE'; };
+"#;
+
+impl SurrealStorage {
+    fn retained_diagnostics_workspace(
+        &self,
+        request: &RecordId,
+    ) -> Result<Option<Arc<FirstOwnerWorkspaceCreationOperation>>, ResourceAuthorityError> {
+        let retained = self
+            .inner
+            .transaction_settlements
+            .lock()
+            .map_err(|_| workspace_creation_denied())?;
+        Ok(retained.values().find_map(|entry| match entry {
+            Some(super::AuthenticatedTransactionRetention::FirstOwnerWorkspace(owner))
+                if owner
+                    .original
+                    .diagnostics
+                    .as_ref()
+                    .is_some_and(|intent| &intent.lookup.request == request) =>
+            {
+                Some(owner.clone())
+            }
+            _ => None,
+        }))
+    }
+
+    async fn lookup_diagnostics_workspace(
+        &self,
+        lookup: DiagnosticsLookup,
+        retained: Option<&WorkspaceDiagnostics>,
+    ) -> Result<(DiagnosticsEligibility, Option<Workspace>), ResourceAuthorityError> {
+        let namespace = self.config().namespace().to_owned();
+        let database = self.config().database().to_owned();
+        let (eligible, receipts, reservations): (
+            Vec<DiagnosticsEligibility>,
+            Vec<DiagnosticsResult>,
+            Vec<DiagnosticsReservation>,
+        ) = self
+            .with_lease(move |client| {
+                Box::pin(async move {
+                    let authority = client.clone();
+                    authority.use_ns(namespace).use_db(database).await?;
+                    let mut response = authority
+                        .query(DIAGNOSTICS_LOOKUP)
+                        .bind(lookup)
+                        .await?
+                        .check()?;
+                    Ok((response.take(0)?, response.take(1)?, response.take(2)?))
+                })
+            })
+            .await?;
+        let [eligible] = <[DiagnosticsEligibility; 1]>::try_from(eligible)
+            .map_err(|_| workspace_creation_denied())?;
+        let bound = eligible
+            .bound
+            .as_ref()
+            .ok_or_else(workspace_creation_denied)?;
+        if bound.clone().into_inner() > eligible.session_expires_at.clone().into_inner()
+            || bound.clone().into_inner() <= chrono::Utc::now()
+        {
+            return Err(workspace_creation_denied());
+        }
+        let workspace = match (receipts.as_slice(), reservations.as_slice()) {
+            ([], []) if !eligible.reserved && retained.is_none() => None,
+            ([row], [reservation]) if eligible.reserved => {
+                if retained.is_some_and(|original| &original.reservation != reservation)
+                    || reservation.operation_id != row.operation_id
+                    || reservation.setup_operation_id != eligible.setup_operation_id
+                    || reservation.account_epoch != eligible.account_epoch
+                    || reservation.principal_epoch != eligible.principal_epoch
+                    || reservation.space_epoch != eligible.space_epoch
+                    || reservation.expires_at.clone().into_inner() > bound.clone().into_inner()
+                    || reservation.expires_at.clone().into_inner() <= chrono::Utc::now()
+                {
+                    return Err(workspace_creation_denied());
+                }
+                Some(Workspace {
+                    id: row.operation_id.clone(),
+                    name: row.name.clone(),
+                    created_at: row.workspace_created_at.clone().into_inner(),
+                    updated_at: row.workspace_updated_at.clone().into_inner(),
+                })
+            }
+            _ => return Err(workspace_creation_denied()),
+        };
+        Ok((eligible, workspace))
+    }
+
+    async fn reserve_diagnostics_workspace(
+        &self,
+        intent: &WorkspaceDiagnostics,
+    ) -> Result<(), ResourceAuthorityError> {
+        let namespace = self.config().namespace().to_owned();
+        let database = self.config().database().to_owned();
+        let original = intent.reservation.clone();
+        let lookup = intent.lookup.clone();
+        self.with_lease(move |client| {
+            Box::pin(async move {
+                let authority = client.clone();
+                authority.use_ns(namespace).use_db(database).await?;
+                authority
+                    .query(DIAGNOSTICS_RESERVE)
+                    .bind(("original", original))
+                    .bind(("request", lookup.request))
+                    .bind(("approval", lookup.approval))
+                    .bind(("token_hash", lookup.token_hash))
+                    .await?
+                    .check()?;
+                Ok(())
+            })
+        })
+        .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn create_diagnostics_workspace(
+        &self,
+        context: &super::local_accounts::LocalSessionContext,
+        session_token: String,
+        channel_hash: String,
+        workspace: NewWorkspace,
+        request_id: Uuid,
+        registry: &crate::capabilities::CapabilityRegistry,
+    ) -> Result<Workspace, ResourceAuthorityError> {
+        use sha2::{Digest, Sha256};
+
+        if request_id.is_nil() {
+            return Err(workspace_creation_denied());
+        }
+        let request_id = request_id.to_string();
+        let request = RecordId::new("workspace_diagnostics_requests", request_id.clone());
+        let retained = self.retained_diagnostics_workspace(&request)?;
+        let mut capabilities = registry
+            .profile_by_id("Operator")
+            .map_err(|_| workspace_creation_denied())?
+            .allowed
+            .clone();
+        capabilities.push("diagnostics.read".to_owned());
+        if !registry.first_owner_diagnostics_configured()
+            || context.delegated_capabilities != capabilities
+            || context.principal_kind != "human_account"
+            || context.actor_kind != "operator"
+            || context.actor_id != context.identity.principal_id
+            || context.delegation_chain.as_slice() != std::slice::from_ref(&context.actor_id)
+            || channel_hash.len() != 64
+            || workspace.name.trim().is_empty()
+        {
+            return self.deny_diagnostics_workspace(context, &request_id).await;
+        }
+        let lookup = DiagnosticsLookup {
+            request,
+            approval: RecordId::new("workspace_diagnostics_approvals", request_id.clone()),
+            request_id: request_id.clone(),
+            account_session: RecordId::new("authenticated_sessions", context.session_id.clone()),
+            account: RecordId::new("local_accounts", context.identity.account_id.clone()),
+            principal: RecordId::new("principals", context.identity.principal_id.clone()),
+            space: RecordId::new("access_spaces", context.identity.access_space_id.clone()),
+            policy_version: context.policy_version,
+            capabilities,
+            token_hash: hex::encode(Sha256::digest(session_token.as_bytes())),
+            channel_hash: channel_hash.clone(),
+            name: workspace.name.clone(),
+        };
+        let original = if let Some(owner) = &retained {
+            let original = owner
+                .original
+                .diagnostics
+                .as_ref()
+                .ok_or_else(workspace_creation_denied)?;
+            if original.lookup != lookup {
+                return self.deny_diagnostics_workspace(context, &request_id).await;
+            }
+            // Even a positive observation needs a live, credential-bound canonical read.
+            let _ = owner.wait().await;
+            Some(original)
+        } else {
+            None
+        };
+        let (eligible, prior) = match self
+            .lookup_diagnostics_workspace(lookup.clone(), original)
+            .await
+        {
+            Ok(result) => result,
+            Err(ResourceAuthorityError::InvalidInput(_)) => {
+                return self.deny_diagnostics_workspace(context, &request_id).await;
+            }
+            Err(error) => return Err(error),
+        };
+        if let Some(prior) = prior {
+            return Ok(prior);
+        }
+        let operation_id = Uuid::now_v7().to_string();
+        let resource_id = Uuid::now_v7().to_string();
+        let grant_id = Uuid::now_v7().to_string();
+        let scope = RecordUserScope {
+            workspace_id: Some(operation_id.clone()),
+            resource_id: resource_id.clone(),
+            session_id: context.session_id.clone(),
+            session_token,
+            channel_binding_hash: Some(channel_hash.clone()),
+            capability_id: "fs.write".to_owned(),
+            action: ResourceAction::Create,
+            grant_id: None,
+        };
+        let expires_at = eligible.bound.ok_or_else(workspace_creation_denied)?;
+        let key = format!("workspace-diagnostics:{operation_id}");
+        let decision = crate::kernel::NewKernelEvent::builder(
+            &key,
+            &context.session_id,
+            crate::kernel::KernelEventType::WorkspaceDiagnosticsReadDecision,
+            crate::kernel::KernelActor::Operator(context.actor_id.clone()),
+        )
+        .aggregate("workspace", &operation_id)
+        .idempotency_key(key)
+        .correlation_id(&operation_id)
+        .causation_id(&eligible.setup_operation_id)
+        .source_component("local_account_authority")
+        .payload(serde_json::json!({
+            "schema_version": "hsk.workspace_diagnostics_read_decision@1",
+            "request_id": request_id,
+            "setup_operation_id": eligible.setup_operation_id,
+            "operation_id": operation_id,
+            "account_id": context.identity.account_id,
+            "principal_id": context.identity.principal_id,
+            "access_space_id": context.identity.access_space_id,
+            "session_id": context.session_id,
+            "resource_id": resource_id,
+            "grant_id": grant_id,
+            "policy_version": context.policy_version,
+            "expires_at": expires_at.clone().into_inner().to_rfc3339(),
+            "action": "diagnostics.read",
+            "result": "allow"
+        }))
+        .build()
+        .map_err(|_| workspace_creation_denied())?;
+        let (_, event) = self
+            .with_record_user_scope(scope.clone(), async move {
+                super::event_ledger::prepare_event(decision)
+            })
+            .await
+            .map_err(|_| workspace_creation_denied())?;
+        let reservation = DiagnosticsReservation {
+            request_id,
+            setup_operation_id: eligible.setup_operation_id,
+            workspace: RecordId::new("workspaces", operation_id.clone()),
+            operation_id,
+            resource: RecordId::new("protected_resources", resource_id),
+            grant: RecordId::new("resource_grants", grant_id),
+            account: lookup.account.clone(),
+            principal: lookup.principal.clone(),
+            space: lookup.space.clone(),
+            account_session: lookup.account_session.clone(),
+            channel_hash,
+            name: workspace.name.clone(),
+            policy_version: context.policy_version,
+            account_epoch: eligible.account_epoch,
+            principal_epoch: eligible.principal_epoch,
+            space_epoch: eligible.space_epoch,
+            created_at: event.created_at.clone(),
+            expires_at,
+            decision: event.record.clone(),
+            payload_hash: event.payload_hash.clone(),
+        };
+        let diagnostics = WorkspaceDiagnostics {
+            lookup,
+            reservation,
+            event,
+        };
+        self.begin_workspace_original(context, &scope, workspace, Some(diagnostics))
+            .await?
+            .workspace()
+            .await
+    }
+
+    async fn deny_diagnostics_workspace(
+        &self,
+        context: &super::local_accounts::LocalSessionContext,
+        request_id: &str,
+    ) -> Result<Workspace, ResourceAuthorityError> {
+        let attempt = Uuid::now_v7().to_string();
+        let event = crate::kernel::NewKernelEvent::builder(
+            format!("workspace-diagnostics-denied:{attempt}"),
+            &context.session_id,
+            crate::kernel::KernelEventType::WorkspaceDiagnosticsReadDecision,
+            crate::kernel::KernelActor::System("local_account_authority".to_owned()),
+        )
+        .aggregate("local_account", &context.identity.account_id)
+        .correlation_id(&attempt)
+        .source_component("local_account_authority")
+        .payload(serde_json::json!({
+            "schema_version": "hsk.workspace_diagnostics_read_decision@1",
+            "request_id": request_id,
+            "attempt_id": attempt,
+            "account_id": context.identity.account_id,
+            "principal_id": context.identity.principal_id,
+            "access_space_id": context.identity.access_space_id,
+            "session_id": context.session_id,
+            "policy_version": context.policy_version,
+            "action": "diagnostics.read",
+            "result": "deny"
+        }))
+        .build()
+        .map_err(|_| workspace_creation_denied())?;
+        super::event_ledger::append(self, event)
+            .await
+            .map_err(|_| workspace_creation_denied())?;
+        Err(workspace_creation_denied())
+    }
+}
+
 struct FirstOwnerWorkspaceOriginal {
+    diagnostics: Option<WorkspaceDiagnostics>,
     storage: SurrealStorage,
     scope: RecordUserScope,
     context: super::local_accounts::LocalSessionContext,
@@ -1243,6 +1700,17 @@ impl SurrealStorage {
         &self, context: &super::local_accounts::LocalSessionContext,
         scope: &RecordUserScope, workspace: NewWorkspace,
     ) -> Result<Arc<FirstOwnerWorkspaceCreationOperation>, ResourceAuthorityError> {
+        self.begin_workspace_original(context, scope, workspace, None)
+            .await
+    }
+
+    async fn begin_workspace_original(
+        &self,
+        context: &super::local_accounts::LocalSessionContext,
+        scope: &RecordUserScope,
+        workspace: NewWorkspace,
+        diagnostics: Option<WorkspaceDiagnostics>,
+    ) -> Result<Arc<FirstOwnerWorkspaceCreationOperation>, ResourceAuthorityError> {
         let id = scope.workspace_id.clone().ok_or_else(workspace_creation_denied)?;
         let operation_id = Uuid::parse_str(&id).map_err(|_| workspace_creation_denied())?;
         if scope.action != ResourceAction::Create || scope.capability_id != "fs.write"
@@ -1253,7 +1721,9 @@ impl SurrealStorage {
             if let Some(entry) = retained.get(&operation_id) {
                 return match entry {
                     Some(super::AuthenticatedTransactionRetention::FirstOwnerWorkspace(owner))
-                        if owner.original.scope.session_token == scope.session_token
+                        if diagnostics.is_none()
+                            && owner.original.diagnostics.is_none()
+                        && owner.original.scope.session_token == scope.session_token
                         && owner.original.scope.channel_binding_hash == scope.channel_binding_hash
                         && owner.original.scope.resource_id == scope.resource_id
                         && owner.original.scope.session_id == scope.session_id
@@ -1294,6 +1764,7 @@ impl SurrealStorage {
         };
         validate_workspace_original_shape(&bindings)?;
         let original = Arc::new(FirstOwnerWorkspaceOriginal {
+            diagnostics,
             storage: self.clone(), scope: scope.clone(), context: context.clone(), operation_id,
             bindings, deadline, cancellation: super::ContextOperationCancellation::new(),
             expected: std::sync::OnceLock::new(),
@@ -1306,6 +1777,14 @@ impl SurrealStorage {
         {
             let admission = self.inner.member_login_admission.lock().map_err(|_| workspace_creation_denied())?;
             if !*admission { return Err(SurrealStorageError::Closed.into()); }
+            if let Some(intent) = &original.diagnostics {
+                if self
+                    .retained_diagnostics_workspace(&intent.lookup.request)?
+                    .is_some()
+                {
+                    return Err(workspace_creation_denied());
+                }
+            }
             self.reserve_transaction_settlement(operation_id, Some(
                 super::AuthenticatedTransactionRetention::FirstOwnerWorkspace(operation.clone()),
             ))?;
@@ -1321,6 +1800,11 @@ impl SurrealStorage {
     async fn run_first_owner_workspace_creation(
         &self, original: Arc<FirstOwnerWorkspaceOriginal>,
     ) -> Result<WorkspaceCreationSuccess, FirstOwnerWorkspaceFailure> {
+        if let Some(intent) = &original.diagnostics {
+            self.reserve_diagnostics_workspace(intent)
+                .await
+                .map_err(FirstOwnerWorkspaceFailure::at("diagnostics_reservation"))?;
+        }
         let write = original.bindings.clone();
         let captured = original.clone();
         self.transaction_worker::<(), FirstOwnerWorkspaceFailure, _>(
@@ -1454,6 +1938,22 @@ impl SurrealStorage {
                     }
                     Some(receipt.clone())
                 } else { None };
+                if let Some(intent) = &captured.diagnostics {
+                    let fail = |error| FirstOwnerWorkspaceFailure::at("diagnostics_issuance")(
+                        SurrealStorageError::from(error),
+                    );
+                    tx.transaction
+                        .query(DIAGNOSTICS_ISSUE)
+                        .bind(("request", intent.lookup.request.clone()))
+                        .bind(("approval", intent.lookup.approval.clone()))
+                        .bind(("original", intent.reservation.clone()))
+                        .bind(("capabilities", intent.lookup.capabilities.clone()))
+                        .bind(("event", super::event_ledger::LedgerBulkInsert::from(intent.event.clone())))
+                        .await
+                        .map_err(fail)?
+                        .check()
+                        .map_err(fail)?;
+                }
                 captured.expected.set(expected).map_err(|_| {
                     #[cfg(test)]
                     eprintln!("HSK_FIRST_OWNER_WORKSPACE_RECEIPT_CHECK branch=transaction check=expected_slot reason=already_set");
@@ -1519,6 +2019,23 @@ impl SurrealStorage {
         } else {
             return Err(FirstOwnerWorkspaceFailure::invalid_input(canonical_receipt));
         };
+        if let Some(intent) = &original.diagnostics {
+            let (_, result) = self
+                .lookup_diagnostics_workspace(intent.lookup.clone(), Some(intent))
+                .await
+                .map_err(FirstOwnerWorkspaceFailure::at("diagnostics_receipt"))?;
+            let result = result
+                .ok_or_else(|| FirstOwnerWorkspaceFailure::invalid_input("diagnostics_receipt"))?;
+            if result.id != workspace.id
+                || result.name != workspace.name
+                || result.created_at != workspace.created_at
+                || result.updated_at != workspace.updated_at
+            {
+                return Err(FirstOwnerWorkspaceFailure::invalid_input(
+                    "diagnostics_receipt",
+                ));
+            }
+        }
         Ok(WorkspaceCreationSuccess { workspace, witness })
     }
     pub(super) async fn first_owner_workspace_creation_witness(
