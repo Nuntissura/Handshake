@@ -2126,6 +2126,7 @@ mod cross_account_append {
             let readiness_deadline = tokio::time::Instant::now() + Duration::from_secs(900);
             let readiness_client = reqwest::Client::new();
             let readiness_base = format!("http://{address}");
+            eprintln!("MT172_ROW3 readiness");
             let readiness = std::panic::AssertUnwindSafe(tokio::time::timeout_at(readiness_deadline, async {
                 loop {
                     let response = readiness_client.get(format!("{readiness_base}/authority/setup"))
@@ -2158,17 +2159,23 @@ mod cross_account_append {
                 let name = "MT004 canonical cross-account owner";
                 let password = "isolated actual cross-account operator password";
                 let credentials = json!({"account_name":name,"password":password});
+                eprintln!("MT172_ROW3 owner_setup");
                 http.request(Method::POST, "/authority/setup", None, credentials.clone()).await?;
+                eprintln!("MT172_ROW3 owner_login");
                 let credential = http.request(Method::POST, "/authority/login", None, credentials.clone()).await?;
+                eprintln!("MT172_ROW3 owner_exchange");
                 let (owner_token, owner_identity) = http.exchange(credential, &mut tokens).await?;
+                eprintln!("MT172_ROW3 owner_workspace");
                 let workspace = http.request(Method::POST, "/workspaces", Some(&owner_token), json!({"name":"Actual cross-account Owner workspace"})).await?;
                 let workspace_id = field(&workspace, "id")?.to_owned();
                 Uuid::parse_str(&workspace_id).map_err(|e| e.to_string())?;
+                eprintln!("MT172_ROW3 administrator_confirmation");
                 http.request(Method::POST, "/authority/member-enrollment-administrator/confirmation", Some(&owner_token), json!({
                     "operation_id":confirmation,"first_workspace_operation_id":workspace_id,
                     "parent_workspace_external_id":workspace_id,"lifetime":{"mode":"no_expiry"},"password":password
                 })).await?;
                 // Publish only this genuinely authenticated owning workspace to activate the existing runtime.
+                eprintln!("MT172_ROW3 owner_activation");
                 let activation = http.request(Method::POST, "/authority/session", Some(&owner_token),
                     json!({"workspace_id":workspace_id,"operation_id":Uuid::now_v7()})).await?;
                 for (key, expected) in [("owner_account_id","account_id"),("actor_principal_id","principal_id"),
@@ -2176,37 +2183,54 @@ mod cross_account_append {
                     require(field(&activation,key)? == field(&owner_identity,expected)?, "runtime activation differs from original Owner session")?;
                 }
                 require(field(&activation,"workspace_id")? == workspace_id, "runtime activated a different workspace")?;
+                eprintln!("MT172_ROW3 administrator_selector");
                 owner_tx.send(Session { token: owner_token, identity: owner_identity, workspace: workspace_id.clone() })
                     .map_err(|_| "activated runtime Owner consumer unavailable".to_owned())?;
                 let administration_resource = selector_rx.await.map_err(|e| e.to_string())??;
+                eprintln!("MT172_ROW3 administrator_login");
                 let admin_credential = http.request(Method::POST, "/authority/login", None,
                     json!({"account_name":name,"password":password,"target":"member_enrollment_administrator"})).await?;
+                eprintln!("MT172_ROW3 administrator_exchange");
                 let (admin_token, _) = http.exchange(admin_credential, &mut tokens).await?;
                 let member_name = "MT004 enrolled distinct Member";
+                eprintln!("MT172_ROW3 member_issue");
                 let issued = http.request(Method::POST, "/authority/member-enrollments", Some(&admin_token), json!({
                     "request_id":Uuid::now_v7(),"account_name":member_name,"workspace_id":workspace_id,
                     "administrator_resource":administration_resource,"current_password":password
                 })).await?;
                 let operation = field(&issued,"operation_id")?;
                 let member_password = "isolated actual enrolled Member password";
+                eprintln!("MT172_ROW3 member_redeem");
                 http.request(Method::POST, &format!("/authority/member-enrollments/{operation}/redeem"), None,
                     json!({"invitation_secret":field(&issued,"invitation_secret")?,"password":member_password})).await?;
+                eprintln!("MT172_ROW3 member_login");
                 let credential = http.request(Method::POST, "/authority/login", None,
                     json!({"account_name":member_name,"password":member_password})).await?;
+                eprintln!("MT172_ROW3 member_exchange");
                 let (member_token, member_identity) = http.exchange(credential, &mut tokens).await?;
+                eprintln!("MT172_ROW3 member_workspace");
                 let workspace = http.request(Method::POST, "/workspaces", Some(&member_token),
                     json!({"name":"Actual distinct Member private workspace"})).await?;
+                eprintln!("MT172_ROW3 member_append");
                 member_tx.send(Session { token: member_token, identity: member_identity,
                     workspace: field(&workspace,"id")?.into() }).map_err(|_| "activated Member consumer unavailable".to_owned())?;
                 result_rx.await.map_err(|e| e.to_string())?
             })).catch_unwind().await,
             };
+            match &case {
+                Err(_) => eprintln!("MT172_ROW3 case_panic"),
+                Ok(Err(_)) => eprintln!("MT172_ROW3 deadline_elapsed"),
+                Ok(Ok(Err(_))) => eprintln!("MT172_ROW3 case_error"),
+                Ok(Ok(Ok(()))) => eprintln!("MT172_ROW3 case_ok"),
+            }
             // Session/vault cleanup runs before the production owner is asked to retire.
             let mut cleanup = Vec::new();
             for token in tokens.iter().rev() {
+                eprintln!("MT172_ROW3 logout");
                 if let Err(error) = http.request(reqwest::Method::POST, "/authority/logout", Some(token), Value::Null).await {
                     cleanup.push(error);
                 } else {
+                    eprintln!("MT172_ROW3 verify_logout");
                     match http.client.get(format!("{}/authority/session", http.base))
                         .header("x-hsk-channel-binding-token", http.channel)
                         .header("x-hsk-session-token", token)
@@ -2217,11 +2241,23 @@ mod cross_account_append {
                     }
                 }
             }
+            if cleanup.is_empty() {
+                eprintln!("MT172_ROW3 logout_complete");
+            } else {
+                eprintln!("MT172_ROW3 logout_error");
+            }
+            eprintln!("MT172_ROW3 shutdown");
             let shutdown = runtime.shutdown_at(deadline).await;
+            match &shutdown {
+                Ok(()) => eprintln!("MT172_ROW3 shutdown_ok"),
+                Err(_) => eprintln!("MT172_ROW3 shutdown_error"),
+            }
             if shutdown.is_err() || !runtime.retirement_settled() {
                 // Keep this exact owner and LocalSet alive; timeout/error never proves retirement.
+                eprintln!("MT172_ROW3 join_retained_owner");
                 if let Err(error) = runtime.join_retained_owner().await { cleanup.push(error); }
             }
+            eprintln!("MT172_ROW3 owner_wait_returned");
             if let Err(error) = shutdown { cleanup.push(error); }
             if !runtime.retirement_settled() {
                 eprintln!("cross-account proof retirement remains UNKNOWN; retaining the exact runtime, LocalSet and owned store");
