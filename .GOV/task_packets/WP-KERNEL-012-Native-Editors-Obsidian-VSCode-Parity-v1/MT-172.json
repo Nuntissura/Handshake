@@ -33591,5 +33591,45 @@
     },
     "result": "Transfer verified. Cargo retained 887 of 904 dependency stamps including RocksDB. libduckdb-sys emitted an absolute OUT_DIR/duckdb/manifest.json input. Cargo invalidated this and dependents after placement changed. Team A, B and N have no matching compiled unit. Keep this SSD target stable. No fingerprint edits.",
     "retry": "Same proof union, serial -j 1, logs/retry-build.log. Build only. No test verdict."
+  },
+  "operator_waiver_20261221_replay_inverse": {
+    "recorded_at_utc": "2026-12-21T02:41:50.536982+00:00",
+    "rule": "GLOBAL-SCOPE-005",
+    "operator_verbatim": "Approve this inverse declaration only",
+    "scope_ref": "#/host_lead_decision_20261221_replay_inverse",
+    "path": "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs",
+    "checkpoint": "88e44e0b21d5d936eb983823acb94c1dd375d792",
+    "change": "Restore the revision-171 operation matrix exactly when rolling back the revision-172 lease and status purposes. Only that inverse declaration. Historical schema proof remains required."
+  },
+  "operator_ac9_probe_20261221": {
+    "recorded_at_utc": "2026-12-21T02:42:14.908397+00:00",
+    "operator_verbatim": "Approve the targeted AC9 probe and confirmation",
+    "owner": "Team C. Independent WP_VALIDATOR on pushed candidate.",
+    "supersedes": "#/r172_remediation_batch10_and_b1_b2_b4_20261214/b2 exhausted AC9 hold only for this probe and confirmation",
+    "paths": [
+      "src/backend/handshake_core/src/test_harness/ac9_role_authority.rs",
+      "src/backend/handshake_core/tests/model_lane_promotion_surreal_tests.rs"
+    ],
+    "assertion": "model_lane_promotion_surreal_tests.rs:1086 actual registered Validator review and authenticated Operator approval",
+    "selector": "model_lane_promotion_rejects_stale_base_schema_mismatch_and_direct_mutation",
+    "history": [
+      "Initial single-threaded AC9 blocked the durable worker. Multi-threaded sibling run restored Flight Recorder ACK but left retained association, then reverted.",
+      "MT-172/r07/batch-14/rG/C-2 and C-3 exit 101 in 277 and 285 seconds. Both stderr.log:3 show ValidatorAssociationRetained before runtime cleanup reports SWARM_EVENT_SINK_FAILED and a 120s drain. No retry on unchanged inputs."
+    ],
+    "diagnosis": "The genuine designation at ac9_role_authority.rs:350 maps the retained failure through prerequisite, losing the inner typed fault. events.rs:562,618-625,695-711 relies on an asynchronous worker while waiting synchronously. Separate the primary failure from the teardown fence.",
+    "probe": "Use existing with_fault at validator_sessions.rs:708-718 to expose only a static non-sensitive category in the test harness. Multi-threaded test runtime only for the selected probe. Check configured canonical MT-172 store path for fixture and NativeChannel instead of legacy WP1 MT004. No actual user session, payload, secrets, identifiers, changed profile, authority, grant, ledger, shutdown, identity or assertion. No other selector retries.",
+    "decision": "One instrumented attempt only. Identify the specific broken step and repair only that step preserving actual origins and checks. Return diagnosis to host before implementation. One confirmation only after demonstrated correction. No permission changes or blanket reruns. Preserve B2 and CX-EXEC-003A accounting."
+  },
+  "host_lead_20261221_diagnostics_scope": {
+    "applies": "#/r172_batch14_20261216/rows/6",
+    "red": "MT-172/r07/batch-14/rG/B-10 stderr.log:2-4 and result.txt. diagnostics_require_complete_hbr_posture_and_project_canonical_receipts at model_lane_diagnostics_surreal_tests.rs:220. Flight-only failed without the expected missing-tier reason. No unmodified retry.",
+    "inspected": "Team C and host lead against private r09 and the unchanged diagnostics test on 52cc81b9",
+    "separate_surfaces": [
+      "Store test: the genuine Operator fixture invokes workspace_read fs.read. SourceRead cannot load diagnostic_tier, lease or mt_runtime_status (model_lane_schema.surql fn::wp012_model_lane_source_kind). run_source_read_with_configured_registry alone does not grant those records. The fs.read branch of routing_diagnostics_for_projection concerns routing execution rows only.",
+      "API: api/diagnostics.rs binds diagnostics.read Workspace/Read, outside WP012-P2-AUTH-R2-001. replay_run installs SourceRead before the later routing diagnostics binding. In addition to exact by-ID scope, latest requires scoped event ordering and validated discovery without a wildcard or returning all records.",
+      "CRDT dependency: fn::wp012_routing_source_access requires independent fs.read document access. MemberEnrollment is exactly navigation, fs.write and diagnostics.read (MT-187 fixed_profile and resource_authority.rs:11970), Analyst lacks writes, Operator lacks diagnostics.read. A second identity violates the existing five-field proof."
+    ],
+    "controls": "No profile/grant/delegation change, privilege borrowing, forged fixture, substitution of navigation for diagnostics, reduced tier check or bypass of document access. Keep the existing denials in #/implementation_record/diagnostics_persisted_admission_reconciliation. Resolve missing positive admission separately before any dependent probe.",
+    "verdict": "OPEN"
   }
 }
