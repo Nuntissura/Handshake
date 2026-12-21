@@ -35738,5 +35738,31 @@
       "revoke": "Sync never. After R15 addition, live completion, idempotency and history crossed. Post-completion test_commit_cloud_consent_revocation returned Surreal / Database at cloud_model_lane_policy_surreal_tests.rs:265 before cancelled.is_empty(). No deeper cause observed. Consent and chat held."
     },
     "holds": "Preserve all historical counts. Three operator confirmations unspent. No dependent reruns or task verdict. Investigate both failures independently before any further attempt."
+  },
+  "host_lead_20261221_r24_diagnosis": {
+    "ref": "#/host_lead_20261221_r19_closed",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "head": "6691995bb58f71cbee7e792c868572009e888a35",
+    "limits": "Preparation only. Retained R19 executable identities and selectors, no rebuild. Require independent input/release checks, no overlap with compilation, same pushed WTC, separate owner, new GP131 and queue. Classifications must be static allowlisted codes without raw text, IDs, secrets or payloads. Keep every prior assertion and no automatic retry.",
+    "revoke": {
+      "refs": [
+        "#/host_lead_20261221_cloud_cases",
+        "#/r172_union03_1ce60ce9_20261207"
+      ],
+      "selector": "cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_eventledger_evidence",
+      "history": "Union 01/02 failures at projection setup resolved before Union 03 u79 PASS. New R15 assertion at cloud_model_lane_policy_surreal_tests.rs:265, first failure R19 after R14 completion and retry succeeded. Existing validation reduces Debug to Surreal / Database. No change to prior scope.",
+      "hypothesis": "swarm_orchestration/model_lane.rs:5400-13 fence then finalize, :9897 via storage/surreal/cloud_model_lane.rs:497 lists consent lanes. model_lane_schema.surql:767-787 adds a completed-head-only provenance check through :720,539,593. Distinguish the explicit provenance rejection at :785 from engine statement, type, depth, allocation or transaction failure.",
+      "intent": "Only repair proven cause in completed-lane revocation. Keep guarantees for immutable source, consent, attribution and no double cancellation. Do not change access. One targeted diagnostic on this new failure before any fix, one confirmation after demonstrated correction. Consent and chat held until prerequisites."
+    },
+    "race": {
+      "ref": "#/host_lead_20261221_r19_producer/race",
+      "selector": "recovery_serializes_public_append_and_two_recoveries_with_current_orphans_and_later_boot",
+      "history": "Batch14 r2 :1356 in-bound event fixed then rG :1381 canonical lease fixed via R09 and R17. R19 sole targeted run reached :1670 and :1679 with two inner errors. The R19 validator at validate.py:703 discards the suffix except CX-MM-007.",
+      "hypothesis": "Distinguish same-run acquisition conflict and TransactionSettlementPending masked by storage/surreal/model_lane.rs:6246-55 (acquire at :2226) from scoped checkpoint membership at :9944-66, schema.surql:10658-81 or subsequent exact envelope check. No cause established by log size or successful single-caller proof.",
+      "intent": "Preserve all barrier, timing, settlement, authorization, lease, orphan, replay and restart assertions. Repair only confirmed variant. Never retry unobserved settlement. No race launch without separate operator decision."
+    }
   }
 }

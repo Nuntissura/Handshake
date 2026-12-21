@@ -5354,5 +5354,43 @@
     "eligibility": "Published MT153 at 6691995b READY_FOR_VALIDATION. WTC clean. MT153 predecessor 7/7 verified. Separate private recovery, not an R19 mutation or schema dispatch.",
     "decision": "Recover only four approved R06 route files, exact verified old blobs except seed.rs overlay permissions page only and preserve R18 navigation. Keep caller scope. Then scoped producer and test for ClaimScope::Workspace only via existing live Create fs.write, authenticate server-bound acting identity on session, same workspace. Atomic claim and paired event verified by returned matching rows. No global sweeps, no arbitrary UPDATE or DELETE, no synthetic Held, no foreign holder disclosure. Fail closed even under races and missing rows. Same five-field current Read fr.read, same origin and linked event only. Legacy and four remaining tables remain hidden. Keep original assertion strength and add only required denials. Use requested scope exactly. No new grants.",
     "gates": "Return the exact schema and projection contract to host before consumer changes. Team C alone owns schema, revision171 inverse, pins and version coordination after prior proof. Keep historical values. No additional paths, builds, tests, push or runtime here. Stop at concrete blocker."
+  },
+  "host_lead_20261221_native_compile_and_dashboard": {
+    "native": {
+      "ref": "#/host_lead_20261221_native_bundle",
+      "head": "b7385ca67c9cde45f2a7f6345290ebd7982003ff",
+      "log": "Handshake_Artifacts/WP-KERNEL-012/MT-154/r08/logs/compiled.json",
+      "sha256": "e7e570ecbecb55f82ef39e1f0c78ec67cdb62a2f9bb9e43e4fc4ec8332dca1c3",
+      "release": "cecac5ebd015b2a04f476b92340d95ad41816ba60cc50b6cae9a9bfe7d786777",
+      "exit": 0,
+      "tests_run": 0,
+      "fresh": 433,
+      "rebuilt": 35,
+      "seconds_cargo": 136,
+      "unique_ssd_bytes": [
+        174080036825,
+        175666059454
+      ],
+      "review": "Reviewed every owner. No approved unused SSD output. Team N retained for these tests. Verified all three binary hashes, selected features, matching Git inventories, retirement and C slot release. Retain the build path. Pending publication, matching production backend and validator execution."
+    },
+    "dashboard": {
+      "ref": "#/host_lead_20261221_r09_dashboard",
+      "report": "Handshake_Artifacts/WP-KERNEL-012/MT-154/r09/report.json",
+      "sha256": "74e7a112d1a37c823a1da811b367d0d3bf7323987d175bd87a58c53c77772842",
+      "base": "6691995bb58f71cbee7e792c868572009e888a35",
+      "recovery": "00fd616c075e575d49901780c6df22c41eb1e633",
+      "head": "d3515b971270e7be152750a7ba8125f2172438fe",
+      "paths": [
+        "src/backend/handshake_core/src/api/kernel.rs",
+        "src/backend/handshake_core/src/user_manual/seed.rs",
+        "src/backend/handshake_core/tests/kernel_end_to_end_tests.rs",
+        "src/backend/handshake_core/tests/mt154_non_loom_route_authority_tests.rs",
+        "src/backend/handshake_core/src/swarm_orchestration/state_recovery.rs",
+        "src/backend/handshake_core/tests/parallel_swarm_state_recovery_tests.rs"
+      ],
+      "result": "PRIVATE_SOURCE_ONLY",
+      "review": "Six preimages, route overlay, postimages, report log hashes and clean detached state checked. Workspace-only Create fs.write for authenticated Operator, record-user claim and matching event with transaction guards. Read fr.read limited to same account, principal, session, access space and workspace. No scoped global sweep, no grant change. Prior rustfmt drift. Runtime and schema not yet proved.",
+      "holds": "Team C still required for schema, previous declaration and current catalog measurements, manual version after 2.0.41, compile and independent proof. Require exact opposite record on reads and stored receipt on claim create. Pending event alone cannot establish pairing outside the product transaction. No visibility for unpaired, legacy or four other tables. Keep R23 isolated."
+    }
   }
 }
