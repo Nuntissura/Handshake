@@ -36191,5 +36191,118 @@
     },
     "watcher": "3d673449525b083c5cabb472fa8e74147abb37b64c59454999fd9fe43c753f4e",
     "holds": "No tests or retries by build release. Require actual exit, exact 19 binary identities, clearance and fresh inventory. GP131 for live use, <=79 at preflight to reserve 6 temporary vault slots within 85. Preserve red results, approval limits, profile holds and separate authority for each live case."
+  },
+  "host_lead_20261221_r25_schema": {
+    "ref": [
+      "#/host_lead_20261221_r25_build",
+      "#/host_lead_20261221_r26_measurement"
+    ],
+    "actor": "/root/binding independent WP_VALIDATOR",
+    "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "tree": "3922bf6e0e7dc6a70d1f00859f2d0c1a65a9fa87",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172",
+      "MT-107",
+      "MT-153",
+      "MT-154"
+    ],
+    "logs": "MT-172/r25/val/logs",
+    "build": {
+      "receipt": "3479b19439c2bb40c2f2e08fdd9cba5c303c4c027ed8d7b2bd2894921821d530",
+      "log": "1281639055db7dcc04df707503c0b754d13363eeb88e5ca79f5f2d01c0f3ab67",
+      "exit": 0,
+      "artifacts": 858,
+      "fresh": 794,
+      "executables": 19,
+      "profile": "All opt0, all 8 DB dependencies reused. Leader verified 19 of 19 on disk and exact build, logs and exit.",
+      "elapsed": 3376.2302085000556,
+      "ssd_peak_sample": 212442688978,
+      "ssd_post": 210548089607,
+      "post_sha256": "c1daf7beb1926b41ced658b9daa28e1e18537a22d95758dea2ac5b8462e026bc",
+      "cleanup": "No stale standalone deletion. Exact stable alias hardlinks. No tmp. Only team-b grew."
+    },
+    "queue": "Initial detached PowerShell PID 82680 exited zero without log. Replacement CREATE_NO_WINDOW PID 61600 FT134423273210166856 only. Six zeros over >=300s before each live case.",
+    "cases": {
+      "route": {
+        "selector": "storage::surreal::schema::routing_catalog_header_tests::routing_successor_preserves_exact_revision166_shared_source",
+        "binary_sha256": "798e5716f2a86c4643da63f3d6e882d9ad9e20e4a4ea08d2054faf84520d0a79",
+        "log_sha256": "cf3ca44d036e1ccbeb7e438b515649bf31c4b89c2966c6fb3cf3fcc89f5815b8",
+        "exit": 0,
+        "evidence_state": "PASS",
+        "duration_seconds": 0.3946008998900652,
+        "surreal_sync": "default",
+        "receipt_sha256": "59f1819c17891dc85259f678fcba29c43423b21cdb9cc969be5bc46a0d70b042"
+      },
+      "rev166": {
+        "selector": "storage::surreal::schema::tests::revision166_upgrade::exact_first_pin_tuple_and_complete_declaration_delta_are_preserved",
+        "binary_sha256": "798e5716f2a86c4643da63f3d6e882d9ad9e20e4a4ea08d2054faf84520d0a79",
+        "log_sha256": "2b98acd13a9f6a9b6c6255ecb09c471098f5b99d6862f8a5c954fb6e0af67e40",
+        "exit": 0,
+        "evidence_state": "PASS",
+        "duration_seconds": 2.3220028998330235,
+        "surreal_sync": "default",
+        "receipt_sha256": "e60de4a8a04bb650ff4dd1586b4cb1ff51c0e59b0ddc85d322baa16b8ee8ba65"
+      },
+      "delta": {
+        "selector": "storage::surreal::schema::tests::schema_delta_upgrade_statements_re_emit_every_mt154_delta",
+        "binary_sha256": "798e5716f2a86c4643da63f3d6e882d9ad9e20e4a4ea08d2054faf84520d0a79",
+        "log_sha256": "2178cc11a6dd871d4b88dc50c9aefcaae1afac2ab9617a7ce131ae60b4c74f93",
+        "exit": 0,
+        "evidence_state": "PASS",
+        "duration_seconds": 6.166330800158903,
+        "surreal_sync": "default",
+        "receipt_sha256": "ccaa4e35a91df820dcb13d92fdbb44d1796074b36655d91319d7bb38931b46d6"
+      },
+      "pin153": {
+        "selector": [
+          "storage::surreal::schema::tests::declarative_schema_catalog_is_complete_and_content_sensitive",
+          "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+          "storage::surreal::schema::tests::mt109_loom_catalog_dependencies_are_complete_and_deterministic",
+          "storage::surreal::schema::tests::mt138_canonical_atelier_catalog_fingerprint_matches_compiled_pin",
+          "storage::surreal::schema::tests::mt138_full_schema_atelier_noop_matches_bounded_projection",
+          "storage::surreal::schema::tests::mt109_authority_catalog_pins_are_deterministic",
+          "storage::surreal::schema::tests::mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current"
+        ],
+        "binary_sha256": "798e5716f2a86c4643da63f3d6e882d9ad9e20e4a4ea08d2054faf84520d0a79",
+        "log_sha256": "2ca762b4066385cf088a1568b64e89c8a166e9e6e5dab08f456a8bcbde96cfe5",
+        "exit": 0,
+        "evidence_state": "PASS",
+        "duration_seconds": 100.35623009991832,
+        "vault_before": 50,
+        "vault_after": 50,
+        "vault_restored": true,
+        "surreal_sync": "default",
+        "receipt_sha256": "c11a07829641dfdbf3696ab6847430e8872928758ccfec621b129db708a80413"
+      },
+      "rev171": {
+        "selector": "storage::surreal::schema::tests::revision_171_upgrade_and_reopen_preserves_base_and_final",
+        "binary_sha256": "798e5716f2a86c4643da63f3d6e882d9ad9e20e4a4ea08d2054faf84520d0a79",
+        "log_sha256": "c8146f6c682631bc291a5a26fd80e15d4290bb0ff2e9a7300ac5d8043a270a4c",
+        "exit": 0,
+        "evidence_state": "PASS",
+        "duration_seconds": 65.01319830003195,
+        "vault_before": 50,
+        "vault_after": 50,
+        "vault_restored": true,
+        "surreal_sync": "default",
+        "receipt_sha256": "a500241d1fc94aabadbcbcaa696e95f9c5e10db03ca64e6fc08ac83697ec34a1"
+      },
+      "gp131": {
+        "selector": "os_keychain_vault_round_trips_against_windows_credential_manager",
+        "binary_sha256": "2b43c2d259b003eec27e1a57c628fab1d0276be057693536d0181b740b34bcac",
+        "log_sha256": "eb9ddbf718f463a7599e8a10901c17f4f8929c9d40ea169f20971702afd588a4",
+        "exit": 0,
+        "evidence_state": "PASS",
+        "duration_seconds": 0.23822370008565485,
+        "vault_before": 50,
+        "vault_after": 50,
+        "vault_restored": true,
+        "surreal_sync": "default",
+        "receipt_sha256": "6a019526a85cb9b227b74c24e168d73dbc29810fa5a0cbb4e9437aa7e522f11b"
+      }
+    },
+    "outcome": "12 exact cases passed at published head. No bootstrap, reference tuple, historical upgrade or GP131 failure. R26 prepin mismatch expected and preserved. No other profile credit. Not an MT verdict. Eight R07 custody controls required before Cloud.",
+    "verdict": null
   }
 }

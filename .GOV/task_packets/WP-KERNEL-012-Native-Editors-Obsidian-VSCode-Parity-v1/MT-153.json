@@ -9442,5 +9442,42 @@
       "MT-172.json#/host_lead_20261221_r24_preflight"
     ],
     "status": "R19 7/7 observed only. R17 prepin and R19 profile under review. No acceptance or predecessor credit for affected checks pending eligible profile. Hold dependent dashboard publication. Preserve old proofs and attempts."
+  },
+  "host_lead_20261221_r25_catalog": {
+    "ref": [
+      "#/host_lead_20261221_r19_profile",
+      "MT-172.json#/host_lead_20261221_r25_schema"
+    ],
+    "head": "4d46facb56d879bac7ac87175ab272b7e3c6a867",
+    "tree": "3922bf6e0e7dc6a70d1f00859f2d0c1a65a9fa87",
+    "owner": "MT-172",
+    "source": "MT-172/r25/val/logs",
+    "build": "3479b19439c2bb40c2f2e08fdd9cba5c303c4c027ed8d7b2bd2894921821d530",
+    "checks": {
+      "MT-153-BUILD-LIB": "Plain dev x64 --locked -j1 19-target combined, Finished, exit 0. No wildcard.",
+      "MT-153-PIN-CONFIRM": {
+        "selector": [
+          "storage::surreal::schema::tests::declarative_schema_catalog_is_complete_and_content_sensitive",
+          "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+          "storage::surreal::schema::tests::mt109_loom_catalog_dependencies_are_complete_and_deterministic",
+          "storage::surreal::schema::tests::mt138_canonical_atelier_catalog_fingerprint_matches_compiled_pin",
+          "storage::surreal::schema::tests::mt138_full_schema_atelier_noop_matches_bounded_projection",
+          "storage::surreal::schema::tests::mt109_authority_catalog_pins_are_deterministic",
+          "storage::surreal::schema::tests::mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current"
+        ],
+        "binary_sha256": "798e5716f2a86c4643da63f3d6e882d9ad9e20e4a4ea08d2054faf84520d0a79",
+        "log_sha256": "2ca762b4066385cf088a1568b64e89c8a166e9e6e5dab08f456a8bcbde96cfe5",
+        "exit": 0,
+        "evidence_state": "PASS",
+        "duration_seconds": 100.35623009991832,
+        "vault_before": 50,
+        "vault_after": 50,
+        "vault_restored": true,
+        "surreal_sync": "default",
+        "receipt_sha256": "c11a07829641dfdbf3696ab6847430e8872928758ccfec621b129db708a80413"
+      }
+    },
+    "outcome": "Exact original seven filters in order, serial, production sync. Literal 7 passed, 0 failed, 0 ignored. Replaces held R19 catalog credit for this head. Original V16 data-preserving predecessor case included. No dashboard release, remaining core and native proof open.",
+    "verdict": null
   }
 }
