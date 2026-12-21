@@ -37131,5 +37131,31 @@
       "basis": "Current set minus only the hash-proven recipient. Original pre-run identity list was in memory only. This is a forward guard."
     },
     "status": "Authorization only. Require precise preflight and independent fresh post-cleanup GP131. No additional launch yet."
+  },
+  "host_lead_20261221_r39_r40": {
+    "candidate": "259dfc0fd56164af81ed5b4768b4c8fc5de7d19d",
+    "base": "56596ae18652658a9be1bc2c02d45ab49a872db8",
+    "report": "MT-172/r39/report.json",
+    "sha256": "f8a0f6ed9cc83fb19192bd4538bc6179178b224312b26e3775fd44f7c5cf28f5",
+    "owner": "router_storage",
+    "scope": [
+      "src/backend/handshake_core/src/storage/surreal/model_lane.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+      "src/backend/handshake_core/tests/model_lane_context_bundle_surreal_tests.rs"
+    ],
+    "decision": "GLOBAL-SCOPE-005 delegated. Reconcile replay and downstream read under existing Consume transaction against authorized event IDs, order and hash. Establish stored alteration before replay, restore on unwind. No schema or permission change. One targeted confirmation after prerequisites. Private candidate, no runtime claim.",
+    "limitations": [
+      "If both projection and receipt are unauthorized there is no independent visible witness. Empty replay is required for foreign or absent bundles. A separately forged inner receipt principal could suppress both. Do not treat this patch as proof for that different case.",
+      "No runtime, compilation, push, schema, vault or governance changes. Validator must coordinate with vault hold and active retry rules."
+    ],
+    "maintenance": {
+      "ref": "#/host_lead_20261221_r40_request",
+      "report": "MT-172/r40/val/vault-result.json",
+      "sha256": "f2b7bdd622a4d57396d0af3a3fccdc99ec8e5a102f88443c3a7da13968b2b834",
+      "before": 51,
+      "after": 50,
+      "exact_complement": true,
+      "decision": "One authorized test recipient only. No store removal. Preserve NO_RESULT and original VAULT-STOP. Require fresh GP131 on unchanged proof input before separate follow-on cases."
+    }
   }
 }

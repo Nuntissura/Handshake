@@ -307,12 +307,12 @@
     "microtask_projection": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-223.md"
   },
   "lifecycle": {
-    "status": "READY",
+    "status": "READY_FOR_VALIDATION",
     "depends_on": [],
     "blocks": [],
     "active": false,
     "validator_verdict": "PENDING",
-    "next_actor": "Host lead dispatch Team C on reserved MT-223 source and same-commit manual scope after private base and slot checks."
+    "next_actor": "Independent validator under WP-012's declared topology after reviewed source-only submission. On PASS hand pinned source and compatibility evidence to MT-215 adoption only."
   },
   "scope": {
     "summary": "Grant the existing handshake-diag-ring module its narrow source owner for code 14 and optional evidence with default compatibility. Host adoption is a separate pinned slice on MT-215.",
@@ -608,5 +608,15 @@
       "For incompatible phase or severity, the infallible generic API maps to Other retaining supplied fields. Named transitions checked by ordinary admission. Raw writer remains envelope-only. No host adoption."
     ],
     "preparation": "DR223-R2-DEFAULT requires pre-existing Handshake_Artifacts and exclusive WP-KERNEL-012/MT-223/r02-wpv as absolute HANDSHAKE_ARTIFACTS_ROOT and HANDSHAKE_TEST_ARTIFACTS_ROOT respectively. Verify one new canonical JSON and hash. Locked checks, both modes, dependency, origin and manual proof pending."
+  },
+  "host_lead_20261221_submit": {
+    "head": "5f1fb4fb830780e764efccf3dc96b62af6a44ac8",
+    "tree": "577b787341343768785c732e93a74982babf0b59",
+    "base": "184e41cf8763808b3c532a5374f15720140b8ab3",
+    "report": "MT-223/r02/compile/logs/result.json",
+    "sha256": "daba208974b4dff6369e4fbcb0434bf5f56c83e95fbb46c243eea28f5c40e57a",
+    "check": "cargo +1.97.1-x86_64-pc-windows-msvc check --locked --offline --manifest-path src/frontend/handshake_native/diag_ring/Cargo.toml -j 1 --tests",
+    "verdict": "Compile exit 0 only. 28 Git inputs match after CRLF normalization. WTC differs only by CRLF in five working files including lock, toolchain, two configs and three_tier_evidence.rs. Origin feat/WP-KERNEL-012 and tracking verified.",
+    "next": "DR223-R1, DR223-R2-DEFAULT, DR223-R2-NODEFAULT and DR223-ORIGIN including manual. No MT-215 adoption."
   }
 }

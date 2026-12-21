@@ -2463,5 +2463,13 @@
     "ref": "MT-158.json#/host_lead_20261221_router_schema",
     "head": "62d9e786fb0921791efdbc6e2aa40eb79900d036",
     "decision": "Preserve unaffected V5 checks. One shared confirmation with MT-158."
+  },
+  "host_lead_20261221_owner_readback": {
+    "head": "61ebaecd985726e77850fc9baba9f6fb6ef352a7",
+    "base": "259dfc0fd56164af81ed5b4768b4c8fc5de7d19d",
+    "path": "src/backend/handshake_core/tests/micro_task_executor_tests.rs",
+    "sha256": "efea702715fcad9c10af3fefc21c1a20947e38709f4024f2aa450b39611f4b32",
+    "owner": "router_caller",
+    "decision": "Private test-only correction. Preserve fixture-wide duplicate assertion and verify all three jobs through the authenticated route with the original workspace. One shared confirmation held until compile and schema proof."
   }
 }

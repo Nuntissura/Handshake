@@ -2573,5 +2573,13 @@
       "production_generated_sha256": "0af54e70531f554efead578d973ad9696cae2b6e0056fee0c02ccea9d82bb263"
     },
     "decision": "Private candidate only. R37 publication failed during artifact registration. Native error order unverified. Keep single post-fix SpecRouter confirmation until current pin, historical, compilation and caller readback gates are complete."
+  },
+  "host_lead_20261221_owner_readback": {
+    "head": "61ebaecd985726e77850fc9baba9f6fb6ef352a7",
+    "base": "259dfc0fd56164af81ed5b4768b4c8fc5de7d19d",
+    "path": "src/backend/handshake_core/tests/micro_task_executor_tests.rs",
+    "sha256": "efea702715fcad9c10af3fefc21c1a20947e38709f4024f2aa450b39611f4b32",
+    "owner": "router_caller",
+    "decision": "Private test-only correction. Preserve fixture-wide duplicate assertion and verify all three jobs through the authenticated route with the original workspace. One shared confirmation held until compile and schema proof."
   }
 }
