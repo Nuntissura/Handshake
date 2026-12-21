@@ -12,7 +12,8 @@
 //! - AC-007 (`no_buffer_mutation_in_decoration_source`): a source scan proves the three new MT-054 files
 //!   contain NO `TextBuffer::insert` / `::delete` call site (render/decoration only).
 
-use std::path::{Path, PathBuf};
+#[path = "support/text_mechanics.rs"]
+mod text_mechanics;
 
 use handshake_native::code_editor::{
     bracket_pair_colors, bracket_pair_colors_in_segments, depth_color_index, find_matching_bracket,
@@ -242,21 +243,14 @@ fn bracket_pair_colors_in_segments_skips_hidden_bytes_and_carries_depth() {
 
 // ── AC-007: render/decoration only — no buffer mutation in the MT-054 source files ──────────────────
 
-fn crate_src(file: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("handshake_text_mechanics")
-        .join("src")
-        .join(file)
-}
-
 #[test]
 fn no_buffer_mutation_in_decoration_source() {
     // AC-007: the three render-layer features are decoration-only. A grep of the two NEW pure modules
     // proves no TextBuffer::insert/delete call site was added (the panel paint paths are covered by the
     // wider grep gate the reviewer runs; here we pin the new pure modules).
+    let source = text_mechanics::source_dir();
     for file in ["render_decorations.rs", "word_wrap.rs"] {
-        let src = std::fs::read_to_string(crate_src(file)).expect("read MT-054 source");
+        let src = std::fs::read_to_string(source.join(file)).expect("read pinned MT-054 source");
         // Flag a CODE call site (ignore doc comments that mention the API by name).
         for (i, line) in src.lines().enumerate() {
             let t = line.trim_start();

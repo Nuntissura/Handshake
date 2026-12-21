@@ -20,6 +20,8 @@ use std::sync::Arc;
 
 #[path = "native_gui_support/screenshot_harness.rs"]
 mod screenshot_harness;
+#[path = "support/text_mechanics.rs"]
+mod text_mechanics;
 use screenshot_harness::ScreenshotHarness as Harness;
 
 use handshake_native::code_editor::keymap::CodeEditorAction;
@@ -268,11 +270,8 @@ fn no_unimplemented_markers_on_handler_paths() {
     // Scan the two source files that carry the eight action handlers: the dispatch site (panel.rs) and the
     // transform library (line_ops.rs). Neither may contain a `todo!`/`unimplemented!` macro invocation —
     // the handlers are REAL (AC-010 / PT-004). The crate root is the CWD for cargo test.
-    let line_ops = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../handshake_text_mechanics/src/line_ops.rs"),
-    )
-    .expect("read extracted line_ops.rs");
+    let line_ops = std::fs::read_to_string(text_mechanics::source_dir().join("line_ops.rs"))
+        .expect("read pinned line_ops.rs");
     // line_ops.rs is the transform library: it must contain ZERO of these markers anywhere.
     for marker in ["todo!", "unimplemented!"] {
         assert!(
