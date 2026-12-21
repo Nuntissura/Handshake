@@ -646,5 +646,16 @@
     "state": "PROOF_REQUIRED r3 g6. Both clean, verified parent and six immutable blobs per rebound.",
     "admission": "Primary authorizes /root/csce_proof as independent WP validator for MT210-P1 only on verified clean canonical Handforge candidate in original Portal session root, after explicit live resource release. Override compiler hold solely for this exact locked test. One attempt. No edits to candidate. No automatic retries. Keep original P2 B2/B3 recheck budget separate. No stage, release or adoption.",
     "command": "cargo +1.97.1 test --locked --manifest-path assets/hskernel/compiled_schema_catalog_entries/Cargo.toml -j 1"
+  },
+  "host_lead_20261221_p1_result": {
+    "actor": "/root/csce_proof",
+    "candidate": "103a87945db08d7deab41258f7032eba6d336214",
+    "path": "MT-210/r05/val",
+    "script": "a7096acb611a86be245fb49ebd8b2622b889ffa9d381aa63bb7df1d7f4a9db91",
+    "receipt": "8e8483c8fb14152a04f99139ee4794dce9105079c82bb13c63ac53fe59783437",
+    "identity": "723dc6c006cd2eb330fa36f8093eb113f3c87925ae411ce0d2d6e4e9d42c57e7",
+    "log": "f75b454915daddb8c5f2fb7e6e8b612d6e5d4eeaf6dcbb3ae5f0d6ff5f1eeccb",
+    "outcome": "PASS 37/37, no skips, identical source before and after. First launcher used mixed-case environment keys and stopped before slot or Cargo. Uppercase keys only corrected, one actual run.",
+    "next": "Independent exact named B2 and B3 comparison and lowercase control. Prepare only under MT210/r06/val. No additional fuzz, release or adoption."
   }
 }

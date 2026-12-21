@@ -9706,5 +9706,25 @@
       "predecessor": "8803fbcc07ae64c671d6ecdc206f5a48efdf4d536444ff011d0db66d023672ca"
     },
     "decision": "Measurement only. Update six current literals including both Loom occurrences. Preserve predecessor, generated and historical values. Confirm on published revision."
+  },
+  "host_lead_20261221_r05_published": {
+    "actor": "/root/runtime",
+    "head": "44510a11981bb38c76e98de2730de4d0ce843f4e",
+    "tree": "a1d3944df21b9f81d1266b83eb60f144986d059f",
+    "previous": "5f1fb4fb830780e764efccf3dc96b62af6a44ac8",
+    "publication": "Eight commits fast-forwarded on feat/WP-KERNEL-012. Pushed, remote and fetched tracking equal. No main integration.",
+    "scope": [
+      "MT-153",
+      "MT-158",
+      "MT-159",
+      "MT-172"
+    ],
+    "compile": "Interim only. 76/76 unchanged, exit zero with warnings. No B7 or runtime verdict.",
+    "report": "ea7d044ff86f911481570d91ba7d0949eac4d5e306fe1944f719ccf4cbbaddb1",
+    "observer": "0f181f2822ecb702ad335c61db63aa5538239764ed00aa83a3f96fb588b72ac8",
+    "result": "87ad8e0df7ea2a47ae44da2231794dff244d10109f477ce42f150275a34e9c29",
+    "log": "7f155b581873abc9d2e9d98f70895d85e39da9f629e919b2fe033fc38bf156d4",
+    "transfer": "0483574cad6192cdcfd6733ab7804a4abbf276b417ed9d07186b9bbb55a9be78",
+    "next": "MT153/r06/val shared MT157 PIN-CONFIRM, then delta, route166, rev166, rev171 and failed route only. Keep other valid proof. Allow one 6GB C growth reservation with 4GB alert after inventory. MT210 aggregate 1.5GB reserve."
   }
 }
