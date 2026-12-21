@@ -122,12 +122,16 @@
       "assets/hskernel/compiled_schema_catalog_entries/Cargo.toml",
       "assets/hskernel/compiled_schema_catalog_entries/src/lib.rs",
       "assets/hskernel/compiled_schema_catalog_entries/tests/declaration_inventory.rs",
-      "assets/hskernel/compiled_schema_catalog_entries/README.md"
+      "assets/hskernel/compiled_schema_catalog_entries/README.md",
+      "assets/hskernel/compiled_schema_catalog_entries/Cargo.lock",
+      "assets/hskernel/compiled_schema_catalog_entries/asset-contract.yaml"
     ],
     "conditional_paths": {
       "owning_cargo_lock": {
-        "paths": [],
-        "state": "PRIMARY_MUST_RESOLVE_ACTUAL_OWNING_LOCK_IF_REQUIRED_BEFORE_WRITES",
+        "paths": [
+          "assets/hskernel/compiled_schema_catalog_entries/Cargo.lock"
+        ],
+        "state": "RESOLVED_STANDALONE_WORKSPACE_VERSION_ONLY",
         "no_guessed_path": true
       }
     },
@@ -175,7 +179,9 @@
       "assets/hskernel/compiled_schema_catalog_entries/Cargo.toml",
       "assets/hskernel/compiled_schema_catalog_entries/src/lib.rs",
       "assets/hskernel/compiled_schema_catalog_entries/tests/declaration_inventory.rs",
-      "assets/hskernel/compiled_schema_catalog_entries/README.md"
+      "assets/hskernel/compiled_schema_catalog_entries/README.md",
+      "assets/hskernel/compiled_schema_catalog_entries/Cargo.lock",
+      "assets/hskernel/compiled_schema_catalog_entries/asset-contract.yaml"
     ],
     "forbidden_write_paths": [
       "Handshake Product source before MT211 adoption",
@@ -183,20 +189,20 @@
       "Model files, Candle and GGUF work"
     ],
     "product_worktree": "Operator-configured canonical Nuntissura/assets checkout; verify actual root before admission.",
-    "source_repository": "https://github.com/Nuntissura/assets.git",
+    "source_repository": "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git",
     "declared_existing_branch": "codex/handpick",
     "module_maintenance": {
       "module_id": "compiled_schema_catalog_entries",
       "asset_id": "HANDSHAKE-COMPILED-SCHEMA-CATALOG-ENTRIES-ASSET-001",
-      "canonical_repository": "https://github.com/Nuntissura/assets.git",
+      "canonical_repository": "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git",
       "canonical_path": "assets/hskernel/compiled_schema_catalog_entries",
       "asset_contract": {
-        "repository": "https://github.com/Nuntissura/assets.git",
+        "repository": "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git",
         "branch": "codex/handpick",
         "path": "assets/hskernel/compiled_schema_catalog_entries/asset-contract.yaml",
         "contract_id": "CSCE-SOURCE-CONTRACT-v1",
         "asset_id": "HANDSHAKE-COMPILED-SCHEMA-CATALOG-ENTRIES-ASSET-001",
-        "binding_state": "MAINTENANCE_REFS_API_AND_AUTHOR_ACK_BOUND_EXECUTION_HELD",
+        "binding_state": "PREIMAGE_BOUND_PENDING_OWNER_REFRESH",
         "digest": "8b2564aecfcf53741d153c362122f0c0f8de1de91cc86d3fb69c8f1f9b89a4f7",
         "digest_policy": "SHA256 of the actual owner-updated maintenance contract, independently reread after exact APIs, MT references and author ACK were bound; this is not source publication or execution admission."
       },
@@ -544,5 +550,24 @@
       "status": "Developer logs 37/37 contract tests plus named cases. No immutable R04 binding. Preserve uncommitted changes. Lowercase define EVENT in 46-fuzz-second.log reclassified in probe, so 50-fuzz does not establish general correctness. Preserve prior failures."
     },
     "next": "Reconcile owner, identity, exact maintenance contract and preimages under active Portal controls before any source writes. Preserve separate nonauthor and Codecheck review with original three lenses. One independent recheck only. Verify named B2 and B3, original API and supported case semantics without rerunning broad fuzz. MT211 held. Discovery only, no action admission."
+  },
+  "host_lead_20261221_draft": {
+    "authority": "515d1874",
+    "historical_repository": "https://github.com/Nuntissura/assets.git",
+    "preserve": "Previous execution.ownership, ACKs, upstream digest and lineage are historical. See host_lead_20261221_recovery for the exact six recovered inputs.",
+    "current_interval": "CSCE-007 draft and session registration only through first verified workspace or conflict. No source, staging, release, branch, compiler or test admission.",
+    "codeleader": "/root",
+    "primary_custody": "/root",
+    "originator": "/root/surfaces",
+    "recovery_author": "/root/schema_asset",
+    "author_ack": "Available, nonoverlapping. Three original APIs and validated base plus ordered sources[1..] confirmed. Require joined contribution session before implementation.",
+    "nonauthor": "/root/mt210_handoff",
+    "nonauthor_ack": "Available, nonoverlapping. Verified six inputs and caller fit. Draft only.",
+    "codecheck": "Separate unassigned independent reviewer required for all three retained lenses. Release review separate.",
+    "draft": "MT-210/st01/start-proposed.json",
+    "sha256": "03a6e141241c3cf342d8433341fbba65fc6ab32b0a36f7d7fec029ffd8ea7daf",
+    "scope_review_sha256": "f5e90e7203f09c8a4df572c3de9afb06e556776318781b29e9ec0365d284cd99",
+    "session_request": "7934c29b-b7df-409b-a656-2bc6a0be0d64",
+    "conditions": "Only r2/g0 and the existing Handshake identity under host_lead_20261221_recovery.discovery, fresh nonoverlap. Rebind actual revised maintenance digest independently before technical handoff. MT211 held."
   }
 }
