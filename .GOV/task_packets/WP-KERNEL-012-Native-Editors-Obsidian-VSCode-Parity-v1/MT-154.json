@@ -5176,5 +5176,50 @@
       "src/backend/handshake_core/tests/mt154_non_loom_route_authority_tests.rs"
     ],
     "route_reason": "Preserve authenticated four-handler checkpoint with tests (including caller kernel_end_to_end_tests.rs) and page_permissions_and_safety. Preserve R08 seed receipt changes. No other edits. No privileged dashboard read or relaxed assertions. Unresolved owner provenance and receipt visibility per host_lead_decision_20261217_swarm_dashboard_read. No schema, proof, runtime or integration authorization."
+  },
+  "host_lead_decision_20261221_vault_hold": {
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-154/r06/report.json",
+    "sha256": "c6dec1fdbba348cd0be2c4637acb4c391648fe1e91697d7d921cd44e961ce3c6",
+    "head": "70715536a817dec5c596ca19da3903ed9675219a",
+    "scratch_for_operator_deletion": [],
+    "ref": "#/host_lead_20261221_recovery",
+    "decision": "HOLD private vault d8825e5a and route 70715536. No usage until ownership and shutdown review closes. No runtime approval. Independent reviewer /root/vault_review.",
+    "authority": "WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003",
+    "paths": [
+      "src/backend/handshake_core/src/storage/owned_vault_test_support.rs",
+      "src/backend/handshake_core/src/storage/tests.rs",
+      "src/backend/handshake_core/src/test_harness/surreal_test_store_support.rs",
+      "src/frontend/handshake_native/tests/backend_proof_support/mod.rs",
+      "src/frontend/handshake_native/tests/test_owned_backend_vault_cleanup.rs"
+    ],
+    "owner": "teamd_recover in private MT-154/r06/h, one additional detached commit for these five paths only",
+    "findings": [
+      "storage/tests.rs:424-448 removes credentials before checking shutdown result and logs cleanup failure as success. :142-146 retry returns false success. Fail closed preserving store and evidence.",
+      "Core and native proof guards can delete on unwinding while store remains live. Remove destructive proof guards. Require fixture ownership before login, successful shutdown and closed handles before removal. Preserve preexisting, foreign, malformed and ambiguous targets. No general public cleanup capability.",
+      "Require identity, ownership marker and containment before cleanup in surreal_test_store_support.rs:369-411. Verify fresh exact installation before startup and track cleanup completion. Handle failure and cancellation safely. Use canonical opened config. Limit destructive support to intended test scope with correct Windows/keychain gates and canonical UUID format.",
+      "Shared helper unit cases belong only to core. Retain all assertions and record named fail-closed regression coverage for ownership, shutdown failure, retry and ambiguous names. Correct line 373 formatting in affected hunk only."
+    ],
+    "limits": "No credential access, runtime calls, compilation, tests or cleanup by coder. No deletion of any existing entries. The old 46-entry approval was spent. Preserve checkpoints and route changes. Mandatory independent review before use."
+  },
+  "operator_waivers_20261221_recovery": {
+    "ref": "#/host_lead_decision_20261221_vault_hold",
+    "rule": "GLOBAL-SCOPE-005",
+    "vault": {
+      "operator_verbatim": "Approve these five test files only",
+      "paths": [
+        "src/backend/handshake_core/src/storage/owned_vault_test_support.rs",
+        "src/backend/handshake_core/src/storage/tests.rs",
+        "src/backend/handshake_core/src/test_harness/surreal_test_store_support.rs",
+        "src/frontend/handshake_native/tests/backend_proof_support/mod.rs",
+        "src/frontend/handshake_native/tests/test_owned_backend_vault_cleanup.rs"
+      ],
+      "limits": "Only fresh fixture-owned entries after verified shutdown. Existing credentials stay untouched. Review hold remains."
+    },
+    "caller": {
+      "operator_verbatim": "Approve this test change only",
+      "path": "src/backend/handshake_core/tests/kernel_end_to_end_tests.rs",
+      "at": "70715536a817dec5c596ca19da3903ed9675219a",
+      "limits": "Anonymous DCC denial and signed-in caller for the original assertions."
+    }
   }
 }

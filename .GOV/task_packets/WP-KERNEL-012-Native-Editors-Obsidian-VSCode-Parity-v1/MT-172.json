@@ -34124,5 +34124,112 @@
     "root": "MT-172/r10",
     "cause": "Prior build failure only, no engine attempt. Direct 272-character hash-object now matches after clone-local setting. Guard retained for actual checkout. Operator diagnostics.read now restricted to routing_diagnostics_read. Account_check approved exact SQL measurement. Test blob b585c4ab8df40c0664fc033e1b3d6c879261bcd1 equals detached b001fcbc. No runtime verdict.",
     "lease": "pin, after native release. Same isolated MT139 measurement only, MT-172/r10/val2, team-b exclusive, guard local Git support and changed SQL, retain original failure. Renew inventory, slot and monitor, -j 2 approved. No other target or rerun."
+  },
+  "host_lead_20261221_r10_measurement_result": {
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r10/val2/report.json",
+    "sha256": "ea69a95d62db211466b2eb584aec68c305452548443a3138a627641e06c98ccd",
+    "head": "8c1f066eee4d6422e7ce2661daa41370d7bf857b",
+    "scratch_for_operator_deletion": [],
+    "build_exit": 0,
+    "diag_exit": 101,
+    "engine_observations": [
+      {
+        "base_generated_sha256": "e752205f51bfa593d9c56b8814528160b38aeea1a43383c594dc53d812345e28",
+        "fields": 4049,
+        "indexes": 863,
+        "info_sha256": "30d16d80b6571e7fbf178ecb0c75dcde5bd9b720185568afe7ada9c5f5394999",
+        "production_catalog_sha256": "31e7b4c8f17663dd174a545e8ebaf6c9aecd9e803c3ae622b8e8d4036e502ea7",
+        "production_source_sha256": "1242f88b25cd49c0d84bd58fe5f32d11336f53fd303805dff46bdd695cbd9f40",
+        "qualification": "unqualified_engine_observation",
+        "schema": "handshake.schema_info_measurement@1",
+        "schema_revision": 172,
+        "schema_version": "wp-kernel-012-surreal-v1",
+        "stage": "BASE",
+        "tables": 316
+      },
+      {
+        "base_generated_sha256": "e752205f51bfa593d9c56b8814528160b38aeea1a43383c594dc53d812345e28",
+        "fields": 4632,
+        "indexes": 940,
+        "info_sha256": "6b03f4cb8ed4adadadd5349b9b30c997ee91a78bf9b7c28946af5af730ee8291",
+        "production_catalog_sha256": "31e7b4c8f17663dd174a545e8ebaf6c9aecd9e803c3ae622b8e8d4036e502ea7",
+        "production_source_sha256": "1242f88b25cd49c0d84bd58fe5f32d11336f53fd303805dff46bdd695cbd9f40",
+        "qualification": "unqualified_engine_observation",
+        "schema": "handshake.schema_info_measurement@1",
+        "schema_revision": 172,
+        "schema_version": "wp-kernel-012-surreal-v1",
+        "stage": "FINAL",
+        "tables": 344
+      }
+    ],
+    "raw_records": {
+      "BASE_database": 1,
+      "BASE_table": 316,
+      "FINAL_database": 1,
+      "FINAL_table": 344
+    },
+    "atelier_observed": "197962ca93c6b6753c79cc1315d6745a537862f29bb4607048a87033a28b2362",
+    "atelier_expected": "35ee235319444e75212c4284f56a671053e6264c89d3f068d4f534789ff6dd98",
+    "outcome": "Both measured before schema.rs:12838:13 production Atelier mismatch. No successor assertions reached. Independent Atelier review required.",
+    "ref": "#/host_lead_20261221_r10_retry",
+    "decision": "Hold pin updates. Inspect exact production Atelier projection and bounded authority dependencies before edits, preserve historical checks. No runtime verdict or retry.",
+    "raw_sha256": "aed164e81572af7dd9f105e929b3af1ad11ecfef620074e62dac35e3fe97071d"
+  },
+  "host_lead_decision_20261221_bounded_catalog_probe": {
+    "ref": "#/host_lead_20261221_r10_measurement_result",
+    "head": "8c1f066eee4d6422e7ce2661daa41370d7bf857b",
+    "reason": "Production Atelier mismatch at schema.rs:12838. Independent R09/R10 INFO comparison identifies resource_grants and kernel_event_ledger CREATE and three mt109 grants. Both existing bounded selectors load these declarations but omit the new diagnostics helpers. Loom bootstrap literal :6056 and test literal :12650 differ already. Confirm actual fresh bounded execution and exact scope before choosing correction.",
+    "hypothesis": "Either bounded DDL fails to resolve dependencies or its fingerprint differs from the original on the five changed declarations. Preserve fail-closed authority, all negative controls, projection integrity and historical pins.",
+    "owner": "pin independent measurement only",
+    "selectors": [
+      "storage::surreal::schema::tests::mt138_canonical_atelier_catalog_fingerprint_matches_compiled_pin",
+      "storage::surreal::schema::tests::mt109_loom_catalog_dependencies_are_complete_and_deterministic"
+    ],
+    "limits": "One pre-pin measurement each on existing hashed R10 val2 lib, memory only, sequential. No Cargo rebuild, other selectors, new product assertions, shared writes, source edits, qualification or repeat MT139. Separate output. No automatic repin."
+  },
+  "host_lead_decision_20261221_r10_pins": {
+    "ref": [
+      "#/host_lead_20261221_r10_measurement_result",
+      "#/host_lead_decision_20261221_bounded_catalog_probe"
+    ],
+    "owner": "runtime Team C exclusively MT-172/r10/combined",
+    "head": "8c1f066eee4d6422e7ce2661daa41370d7bf857b",
+    "path": "src/backend/handshake_core/src/storage/surreal/schema.rs",
+    "observed": {
+      "mt109": {
+        "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r10/val2/bounded/mt109/measure.err",
+        "sha256": "f829fdeac076b54862e2659cc1427d668920af3afd6026177f76a3f7c74aa842",
+        "observed": "577d8f8a79039a05afa73aa10c8d79b81c6736db0781b58a84d40ab971d5794d",
+        "exit": 101
+      },
+      "mt138": {
+        "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r10/val2/bounded/mt138/measure.err",
+        "sha256": "cba34efe957bfb9262fd3ced379841456cd549edd99148f325875eb65f247622",
+        "observed": "027a8180ebfbde8c2d299b6229d737b78099c9fd41cddb6963cb2193425bff89",
+        "exit": 101
+      }
+    },
+    "reason": "All 18 val2 hashes matched. BASE 316/4049/863 and FINAL 344/4632/940. Production and bounded Atelier projections changed on exactly two CREATE rules (resource_grants, kernel_event_ledger) and three mt109 functions (has_grant, has_workspace_access, ledger_access). Both bounded tests reached old constants after repeat equality and original negative controls. Previous Loom helper literal :6057 older than independent assertion :12651. No new bounded provisioning supported.",
+    "action": "Replace only revision 172 BASE and FINAL INFO and FINAL counts from independent measurements, both Atelier pins, and identical new Loom bounded measurement in helper and test. Preserve independent literals, negative checks and expected historical fingerprints. Include exactly 57 new diagnostics identities at REVISION_172_SHARED_CATALOG_ADDITIONS, omitted from subtraction by schema_revision166.rs:56 and schema.rs:7847. Require exact restored prior catalog and source. No SQL or permission edits. No tests until pinned and compiled. Stop if review finds a new unresolved dependency in a supported path.",
+    "proof": "Independent post-pin MT139, MT138 canonical, MT109 bounded, routing_successor_preserves_exact_revision166_shared_source, exact_first_pin_tuple_and_complete_declaration_delta_are_preserved, revision_171_upgrade_and_reopen_preserves_base_and_final. Preserve outstanding historical and product proof. No blanket rerun."
+  },
+  "host_lead_20261221_r10_pin_addendum": {
+    "ref": "#/host_lead_decision_20261221_r10_pins",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r10/val2/bounded/report.json",
+    "sha256": "8477f47a138f8118e2e2d6ccd11684457275c1a9b96391f493528360b6ef334e",
+    "head": "8c1f066eee4d6422e7ce2661daa41370d7bf857b",
+    "scratch_for_operator_deletion": [],
+    "decision": "Approved same schema.rs scope. Verified schema.surql lines 9009-9365 contain 91 DEFINE statements, of which 57 are new at 9101-9365. Change marked.len() exact literal 34 to 91 at schema.rs:15367, retain one-copy and exact definition checks. Include schema_delta_upgrade_statements_re_emit_every_mt154_delta in affected post-pin proof. No SQL changes. Preserve bounded scope. Existing positive creator short circuit, ledger event and three Operator diagnostics guards do not provision diagnostics in bounded projections."
+  },
+  "host_lead_20261221_r12_compile": {
+    "ref": "#/host_lead_20261221_r10_pin_addendum",
+    "owner": "Team C runtime only, MT-172/r12/h",
+    "base": "4de93e520b3b6bd8e6e87d6e57a80db9421c7ee0",
+    "head": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "tree": "c1e49f123df08b446581b8f9082749a09b5a1f4e",
+    "source": "a1fde6946a01813e937a86da86792bd34d1480db",
+    "guards": "Host verified 11 commits, equality of all 20 paths, blobs and modes on current base and clean diff. All 57 identities match exact new SQL. Six observed values including both Loom literals checked against 18+8 report hashes. R11 excluded.",
+    "check": "WP012-P1-MT-172-COMPILE",
+    "lease": "Exclusive D check-only r07/t as before. R12 logs and tmp, no SSD build. Exact proof command with +1.97.1 and -j 1 per MT, prior 1455. GP 18/29 before_dispatch, remaining unrelated to this compile-only action (cleanup, interruption, backlinks, recurring tasks, command encodings, installer, passive stage). Recheck resource use, paths and identity before launch. No testing or product verdict. Independent B7 still required."
   }
 }
