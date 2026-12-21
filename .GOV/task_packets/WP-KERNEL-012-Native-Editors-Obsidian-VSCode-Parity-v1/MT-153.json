@@ -9311,5 +9311,23 @@
     "scratch_for_operator_deletion": [],
     "ref": "#/operator_decision_20261221_view_event_scope",
     "status": "Private only. Four scoped files. Static diff passes, formatter preserves 55 unrelated differences. No runtime attempt."
+  },
+  "host_lead_20261221_r17_union": {
+    "ref": "#/host_lead_20261221_view_private",
+    "owner": "MT-172",
+    "covered": [
+      "MT-172",
+      "MT-153"
+    ],
+    "base": "0de1b28b7f9e3cfbfd3d39bd6fdfb32085a50b4a",
+    "source": "93f656d147f671ea1a2095b3d7dc5d487af7a1f7",
+    "paths": [
+      "src/backend/handshake_core/src/api/loom.rs",
+      "src/backend/handshake_core/src/flight_recorder/mod.rs",
+      "src/backend/handshake_core/src/storage/block_view_outbox.rs",
+      "src/backend/handshake_core/src/storage/surreal/block_view_store.rs"
+    ],
+    "review": "Independent account_check and host confirmed 4 matching parent blobs at R17. Original saved view regression uses server actor and exact scoped payload through outbox and canonical receipt. Existing inputs and native case unchanged. Source GO only.",
+    "limits": "Team C runtime only, reuse private MT-172/r17/h. Apply exact approved Loom postimages in one additional commit. No further edits. Preserve R17 report. Hold for any necessary R12 repair. No runtime, verdict, build or candidate push until separately authorized. Bundle MT-153-CHECK-TESTS with WP012-P1-MT-172-COMPILE. MT-153 original native case remains mandatory before acceptance."
   }
 }

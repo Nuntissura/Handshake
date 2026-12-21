@@ -34409,5 +34409,87 @@
     "head": "0de1b28b7f9e3cfbfd3d39bd6fdfb32085a50b4a",
     "tree": "bb16c6378c6706c56b91d7e8cd797fd817b72830",
     "inspection": "Verified four source heads, all seven modes, blobs and working bytes, no extra paths. Only generated LF SHA literal changed in schema.rs against bbc24f66. No runtime, upgrade, measurement or integration verdict. Existing rustfmt differences remain."
+  },
+  "host_lead_20261221_r17_union": {
+    "ref": [
+      "#/host_lead_20261221_r17_join_result",
+      "MT-153.json#/host_lead_20261221_r17_union"
+    ],
+    "owner": "MT-172",
+    "covered": [
+      "MT-172",
+      "MT-153"
+    ],
+    "base": "0de1b28b7f9e3cfbfd3d39bd6fdfb32085a50b4a",
+    "source": "93f656d147f671ea1a2095b3d7dc5d487af7a1f7",
+    "limits": "Team C runtime only, reuse private MT-172/r17/h. Apply exact approved Loom postimages in one additional commit. No further edits. Preserve R17 report. Hold for any necessary R12 repair. No runtime, verdict, build or candidate push until separately authorized. Bundle MT-153-CHECK-TESTS with WP012-P1-MT-172-COMPILE. MT-153 original native case remains mandatory before acceptance."
+  },
+  "host_lead_20261221_r12_build_result": {
+    "ref": [
+      "#/host_lead_20261221_r12_delivery",
+      "#/host_lead_20261221_r17_union"
+    ],
+    "owner": "MT-172",
+    "covered": [
+      "MT-172"
+    ],
+    "actor": "/root/binding",
+    "head": "bbc24f666e573bce25dad6e6a62de926d40f204c",
+    "command": [
+      "cargo",
+      "+1.97.1",
+      "test",
+      "--no-run",
+      "--locked",
+      "-j",
+      "1",
+      "--manifest-path",
+      "src/backend/handshake_core/Cargo.toml",
+      "--features",
+      "app-runtime,surreal-test-support,test-utils",
+      "--config",
+      "profile.dev.package.\"*\".opt-level=2",
+      "--lib",
+      "--message-format=json-render-diagnostics",
+      "--test",
+      "model_lane_recovery_surreal_tests",
+      "--test",
+      "model_lane_navigation_api_tests",
+      "--test",
+      "model_lane_diagnostics_surreal_tests",
+      "--test",
+      "model_lane_promotion_surreal_tests",
+      "--test",
+      "cloud_os_keychain_vault_tests"
+    ],
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r12/val/logs",
+    "sha256": {
+      "build.json": "ec8ec24e2a1bdc250eb92b99ae69d28218410920c7914b53360360e1d2bfc935",
+      "build.log": "6d9c09ae12241b2cee7d9fe0c143ba762126dc68610c580ee940d8f22d3a363a",
+      "build.start.json": "813efaf2befccd6cdd984acfff6893322389f6a45692ed6a113e50c1bc817214",
+      "observe.jsonl": "8026791469146e9f90b74c104686d2c17d91966a78742928b406d314ec4e57de"
+    },
+    "binaries": {
+      "model_lane_recovery_surreal_tests": "219d670e3d22dc34e30871e49278e042cc9e99a9a9c1515e6e13f5568831ac5a",
+      "model_lane_promotion_surreal_tests": "1f5f34cbaf6e10dfb1ad6c5e71bc3025747cb30cebc228ab838750d045c6f160",
+      "model_lane_navigation_api_tests": "b88385201fbc5a0c3c0656335b9f60b3fe1e6456f89df22bda48f595060c55fd",
+      "handshake_core": "529d0a3adc65fda202febd5212fcf6f61797e5563c7c8c61305019aa56f2f850",
+      "cloud_os_keychain_vault_tests": "c102e5577447507889eac2f58c9c79bd40f964d148b4c3f1dffbe34e09fe19b3",
+      "model_lane_diagnostics_surreal_tests": "d9df388d57bfeff16629507fa38b1f831c7e63706d43bd3a96723a1fc9981485"
+    },
+    "result": "Exit 0. Cargo 36m59s. 794/845 fresh, 6 test binaries and 19 implicit non-test bins. 52 observer records. C released. No runtime verdict. D spike 4 at 05:48:45Z, wait full five minutes below threshold before physical cases.",
+    "ssd_post": {
+      "at": "2026-12-21T06:51:51+01:00",
+      "unique_bytes": 159121207285,
+      "free_bytes": 427414986752,
+      "decision": "WP012-SSD-20261221. Empty tmp, retain R08 warm target for tests, all other owners retained. GP331 and GP348 explicitly distinguish SSD grant and earlier limits. No deletion."
+    },
+    "separate_private_join": {
+      "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r17/report-union.json",
+      "sha256": "44052a56686ae8c01edc3ae40d7c26b917a5de9a908e87629536eafda056a91c",
+      "head": "ea2b493e5417a04b2ac4a945abd365bbe114e746",
+      "tree": "782b4135e0531159a439b3d767fd0e86d6ea6dfc",
+      "verified": "Exact four MT-153 parent/postimage modes, blobs and working bytes, diff --check clean. No runtime. Hold for R12 outcomes."
+    }
   }
 }
