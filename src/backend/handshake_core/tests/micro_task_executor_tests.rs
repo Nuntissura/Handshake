@@ -1012,6 +1012,42 @@ async fn micro_task_executor_spec_router_creates_locus_work_packet_when_routing_
         })
     }
 
+    async fn get_owner_job(
+        router: &Router,
+        channel: &str,
+        session: &str,
+        workspace_id: &str,
+        id: &str,
+    ) -> Result<handshake_core::storage::AiJob, String> {
+        let request = Request::get(format!("/jobs/{id}"))
+            .header("x-hsk-channel-binding-token", channel)
+            .header("x-hsk-session-token", session)
+            .body(Body::empty())
+            .map_err(|_| "invalid owner job request")?;
+        let response = router
+            .clone()
+            .oneshot(request)
+            .await
+            .map_err(|_| "owner job request failed")?;
+        if !response.status().is_success() {
+            return Err(format!("owner job read returned {}", response.status()));
+        }
+        let bytes = to_bytes(response.into_body(), 1024 * 1024)
+            .await
+            .map_err(|_| "owner job body read failed")?;
+        let job: handshake_core::storage::AiJob =
+            serde_json::from_slice(&bytes).map_err(|_| "invalid owner job")?;
+        assert!(job.job_id.to_string() == id, "wrong job returned to owner");
+        let mut workspaces = job
+            .entity_refs
+            .iter()
+            .filter(|entity| entity.entity_kind == "workspace")
+            .map(|entity| entity.entity_id.as_str());
+        assert_eq!(workspaces.next(), Some(workspace_id));
+        assert!(workspaces.next().is_none(), "unexpected second workspace");
+        Ok(job)
+    }
+
     let binding_token = format!("{}{}", Uuid::now_v7().simple(), Uuid::now_v7().simple());
     let binding_path = workspace_root.join("native-session-binding.json");
     std::fs::write(&binding_path, serde_json::to_vec(
@@ -1093,11 +1129,10 @@ async fn micro_task_executor_spec_router_creates_locus_work_packet_when_routing_
         let job_id = run.get("job_id").and_then(Value::as_str)
             .ok_or("workflow response returned no job id")?.to_owned();
 
-        let updated_job = state
-            .storage
-            .get_ai_job(&job_id)
-            .await
-            .map_err(|_| "SpecRouter job read failed")?;
+        let updated_job = get_owner_job(
+            &task_router, &task_binding, &task_token, &workspace_id, &job_id,
+        ).await?;
+        assert!(matches!(updated_job.job_kind, JobKind::SpecRouter));
         assert!(
             matches!(updated_job.state, JobState::Completed),
             "spec router job must complete; state={:?}",
@@ -1130,28 +1165,11 @@ async fn micro_task_executor_spec_router_creates_locus_work_packet_when_routing_
             .get("job_id")
             .and_then(Value::as_str)
             .ok_or("Locus status run returned no job id")?;
-        let request = Request::get(format!("/jobs/{status_id}"))
-            .header("x-hsk-channel-binding-token", task_binding.as_str())
-            .header("x-hsk-session-token", task_token.as_str())
-            .body(Body::empty())
-            .map_err(|_| "invalid Locus status request")?;
-        let response = task_router
-            .clone()
-            .oneshot(request)
-            .await
-            .map_err(|_| "Locus status request failed")?;
-        if !response.status().is_success() {
-            return Err(format!("Locus status read returned {}", response.status()));
-        }
-        let bytes = to_bytes(response.into_body(), 1024 * 1024)
-            .await
-            .map_err(|_| "Locus status body read failed")?;
-        let status_job: handshake_core::storage::AiJob =
-            serde_json::from_slice(&bytes).map_err(|_| "invalid Locus status job")?;
-        assert!(
-            status_job.job_id.to_string() == status_id,
-            "wrong Locus status job"
-        );
+        let status_job = get_owner_job(
+            &task_router, &task_binding, &task_token, &workspace_id, status_id,
+        ).await?;
+        assert!(matches!(status_job.job_kind, JobKind::LocusOperation));
+        assert_eq!(status_job.protocol_id, "locus_get_wp_status_v1");
         assert!(
             matches!(
                 status_job.state,
@@ -1170,28 +1188,33 @@ async fn micro_task_executor_spec_router_creates_locus_work_packet_when_routing_
             Some("STUB")
         );
 
+        // Count across the fixture so a child invisible to the owner cannot hide a duplicate.
         let child_jobs = state
             .storage
             .list_ai_jobs(AiJobListFilter::default())
             .await
             .map_err(|_| "SpecRouter child job listing failed")?;
+        let is_routed_child = |job: &handshake_core::storage::AiJob| {
+            matches!(job.job_kind, JobKind::LocusOperation)
+                && job.protocol_id == "locus_create_wp_v1"
+                && job
+                    .job_inputs
+                    .as_ref()
+                    .and_then(|inputs| inputs.get("wp_id"))
+                    .and_then(Value::as_str)
+                    == Some(routed_wp_id.as_str())
+        };
+        let routed_children: Vec<_> = child_jobs.iter().filter(|job| is_routed_child(job)).collect();
         assert_eq!(
-            child_jobs
-                .iter()
-                .filter(|child_job| {
-                    matches!(child_job.job_kind, JobKind::LocusOperation)
-                        && child_job.protocol_id == "locus_create_wp_v1"
-                        && child_job
-                            .job_inputs
-                            .as_ref()
-                            .and_then(|inputs| inputs.get("wp_id"))
-                            .and_then(Value::as_str)
-                            == Some(routed_wp_id.as_str())
-                })
-                .count(),
+            routed_children.len(),
             1,
             "spec router should dispatch exactly one locus_create_wp_v1 child job for the routed WP"
         );
+        let child_id = routed_children[0].job_id.to_string();
+        let child = get_owner_job(
+            &task_router, &task_binding, &task_token, &workspace_id, &child_id,
+        ).await?;
+        assert!(is_routed_child(&child), "owner read back a different Locus operation");
 
         Ok::<(), String>(())
     }).await;
