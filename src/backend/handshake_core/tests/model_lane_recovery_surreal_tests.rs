@@ -181,6 +181,17 @@ async fn recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_aft
         .record_mt_runtime_status(status_input.clone()))
         .await
         .expect("record MT status");
+    let visible = harness
+        .recover(harness.store.test_recovery_receipt_visible(
+            &stored_status.event_ledger_event_id,
+            &posture.run_id,
+            &posture.run_id,
+            true,
+        ))
+        .await
+        .map_err(|_| "query-failed")
+        .expect("held MT status receipt query");
+    assert_eq!(visible, 0, "a bare MT status event ID must stay hidden");
 
     let mut checkpoint = checkpoint(&posture, &message, "checkpoint-replay");
     checkpoint.last_event_ledger_seq = harness.head(&posture.run_id).await;
@@ -295,18 +306,77 @@ async fn recovery_lease_expiry_is_deterministic_and_does_not_widen_scope() {
         .record_recovery_checkpoint(checkpoint(&posture, &message, "checkpoint-expiry")))
         .await
         .expect("record checkpoint");
-    harness.create_record(harness
-        .store
-        .record_lane_lease(lease(&posture, "lease-expired", "2026-09-02T00:00:00Z")))
+    let stored_lease = harness
+        .create_record(harness.store.record_lane_lease(lease(
+            &posture,
+            "lease-expired",
+            "2026-09-02T00:00:00Z",
+        )))
         .await
         .expect("record lease");
+    let visible = harness
+        .recover(harness.store.test_recovery_receipt_visible(
+            &stored_lease.event_ledger_event_id,
+            &posture.run_id,
+            &posture.run_id,
+            true,
+        ))
+        .await
+        .map_err(|_| "query-failed")
+        .expect("held lease receipt query");
+    assert_eq!(visible, 0, "a bare lease event ID must stay hidden");
     let now = DateTime::parse_from_rfc3339("2026-09-02T01:00:00Z")
         .expect("timestamp")
         .with_timezone(&Utc);
-    let recovered = harness.recover(harness
-        .store
-        .test_recover_run_after_restart_at(&posture.run_id, now))
+    let recovered = harness
+        .recover(
+            harness
+                .store
+                .test_recover_run_after_restart_at(&posture.run_id, now),
+        )
         .await
+        .map_err(|error| {
+            use handshake_core::storage::surreal::SurrealStorageError as Embedded;
+            use handshake_core::swarm_orchestration::model_lane::ModelLaneError;
+            match error {
+                ModelLaneError::Surreal(Embedded::InvalidModelLaneRecord { reason }) => {
+                    match reason {
+                        "model-lane authority row lacks one exact-scope EventLedger envelope" => {
+                            ("event-link", "cardinality")
+                        }
+                        "model-lane authority/EventLedger envelope mismatch" => {
+                            ("event-link", "mismatch")
+                        }
+                        _ => ("recovery", "invalid-record"),
+                    }
+                }
+                ModelLaneError::Surreal(Embedded::Database(error)) => {
+                    let detail = error.to_string();
+                    if detail.contains("model-lane orphan requires its lease receipt") {
+                        ("orphan", "source")
+                    } else if detail.contains("model-lane recovery event authority changed") {
+                        ("orphan", "authority")
+                    } else if detail.contains("membership") {
+                        ("membership", "database")
+                    } else if detail.contains("model-lane recovery head") {
+                        ("head", "database")
+                    } else {
+                        ("recovery", "database")
+                    }
+                }
+                ModelLaneError::Surreal(Embedded::TransactionAuthorityRequired) => {
+                    ("transaction", "authority")
+                }
+                ModelLaneError::AuthorityDenied(_) | ModelLaneError::ScopeDenied(_) => {
+                    ("recovery", "denied")
+                }
+                ModelLaneError::NotFound(_) => ("recovery", "absent"),
+                ModelLaneError::IntegrityViolation(_) => ("recovery", "integrity"),
+                ModelLaneError::Json(_) => ("recovery", "decode"),
+                ModelLaneError::Surreal(_) => ("recovery", "embedded"),
+                _ => ("recovery", "other"),
+            }
+        })
         .expect("recover expired lease");
     assert!(recovered.active_leases.is_empty());
     assert_eq!(recovered.reclaimable_lease_ids, vec!["lease-expired"]);

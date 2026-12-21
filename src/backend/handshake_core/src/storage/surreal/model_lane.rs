@@ -674,7 +674,17 @@ IF array::len($existing) = 1 {
         IF array::len($existing) != 0 { THROW 'model-lane recovery event identity is ambiguous'; };
         LET $run = (SELECT VALUE id FROM type::record('model_lane_authority', $run_record_id) WHERE record_kind = 'run' AND aggregate_id = $run_id AND run_id = $run_id AND encoding::json::decode(record_json).event_ledger_stream_id = $event_ledger_stream_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id LIMIT 2);
         LET $lane = IF $has_lane { LET $hsk_rows = (SELECT VALUE id FROM type::record('model_lane_authority', $lane_record_id) WHERE record_kind = 'lane' AND aggregate_id = $lane_id AND run_id = $run_id AND encoding::json::decode(record_json).event_ledger_stream_id = $event_ledger_stream_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id LIMIT 2); $hsk_rows } ELSE { [true] };
-        LET $source = IF $has_source_event { LET $hsk_rows = (SELECT VALUE id FROM kernel_event_ledger WHERE source_component = 'model_lane' AND kernel_task_run_id = $run_id AND session_run_id = $event_ledger_stream_id AND event_sequence = $source_event_seq AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id LIMIT 2); $hsk_rows } ELSE { [true] };
+        LET $orphan = encoding::json::decode($record_json).event_kind = 'orphan_detected';
+        IF $orphan AND !$has_source_event { THROW 'model-lane orphan requires its lease receipt'; };
+        LET $source = IF $has_source_event {
+            LET $wp012_recovery_head_only = $orphan;
+            LET $hsk_rows = (SELECT id, aggregate_type FROM kernel_event_ledger WHERE source_component = 'model_lane' AND kernel_task_run_id = $run_id AND session_run_id = $event_ledger_stream_id AND event_sequence = $source_event_seq AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id LIMIT 2);
+            LET $wp012_recovery_head_only = false;
+            IF $orphan AND (array::len($hsk_rows) != 1 OR $hsk_rows[0].aggregate_type != 'lease') {
+                THROW 'model-lane orphan requires its lease receipt';
+            };
+            $hsk_rows
+        } ELSE { [true] };
         LET $order = (SELECT next_value FROM type::record('model_lane_recovery_order', $order_record_id) WHERE run_id = $run_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id);
         LET $current_order = IF array::len($order) = 0 { 0 } ELSE { $order[0].next_value };
         IF array::len($run) != 1 OR array::len($lane) != 1 OR array::len($source) != 1 { THROW 'model-lane recovery event authority changed'; };
