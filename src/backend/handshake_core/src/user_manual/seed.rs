@@ -570,7 +570,9 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
                 "The identity header contract",
                 "Backend navigation is attributable (spec 2.3.13.11): knowledge surfaces REQUIRE \
                  these headers. A request without an authenticated account session is refused first \
-                 with the constant 403 `HSK-403-PROTECTED-RESOURCE`, whatever its headers are; an \
+                 with the constant 403 `HSK-403-PROTECTED-RESOURCE`, whatever its identity headers are \
+                 (only a query or body that cannot be parsed may be answered earlier, see \
+                 [[failure-modes-and-recovery]]); an \
                  authenticated request without the headers answers 400 `bad_request`. The session \
                  travels in `x-hsk-session-token` together with the live native channel's \
                  `x-hsk-channel-binding-token`; both are secrets, never log or store them:\n\n\
@@ -1889,19 +1891,34 @@ fn page_failure_modes_and_recovery() -> NewUserManualPage {
             section_with_json(
                 "failure_modes",
                 "Typed error envelope vocabulary",
-                "Errors are JSON. Every surface below answers `{\"error\": \"<code>\", ...}`, except \
+                "Handler errors are JSON. Every surface below answers `{\"error\": \"<code>\", ...}`, except \
                  that CRDT failures carry the code in `code`.\n\n\
                  `HSK-403-PROTECTED-RESOURCE` (403) is the constant denial of every protected \
                  surface: no authenticated account session, no grant, or a resource the caller may \
-                 not see. It is decided before the identity headers and the route's own validation, so \
-                 it also answers a request that is malformed as well as unauthorized.\n\n\
+                 not see. It is decided before the identity headers and the request fields are validated, so an \
+                 unauthorized request with missing headers or bad field values gets this 403 and not a 400.\n\n\
+                 One step can come first. Documents, code-nav reads and memory authorize in route \
+                 middleware, ahead of any query or body parsing (a documents request whose workspace \
+                 or document cannot be read out of it is answered with the same 403). Ingestion, \
+                 retrieval, CRDT, the code-nav index run and most Notes/Loom routes parse the query \
+                 or JSON body before their handler runs: a request whose query or body cannot be \
+                 parsed may get a plain-text 400, 415 or 422 there, before the 403 and without the \
+                 JSON envelope. Such an answer says nothing about access.\n\n\
                  | surface | codes |\n\
                  |---|---|\n\
                  | documents | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `forbidden`, `not_found`, `conflict` (409), `receipt_build_failed`, `internal_error` |\n\
                  | ingestion | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `conflict`, `policy_denied`, `io_error`, `not_found`, `internal_error` |\n\
                  | code-nav | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `policy_denied`, `io_error`, `not_found`, `serialize_failed`, `receipt_build_failed`, `quiet_receipt_failed`, `internal_error` |\n\
                  | retrieval / memory | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `not_found`, `receipt_build_failed`, `internal_error` |\n\
-                 | Notes/Loom | `HSK-403-PROTECTED-RESOURCE`, `HSK-400-LOOM-VALIDATION`, `workspace_not_found`/`not_found`, `HSK-403-SILENT-EDIT`, `HSK-500-LOOM` |\n\
+                 | Notes/Loom | `HSK-403-PROTECTED-RESOURCE`, `HSK-400-LOOM-VALIDATION`, `workspace_not_found`/`not_found`, `HSK-403-SILENT-EDIT`, \
+                 `HSK-500-LOOM`; request-specific 400: `HSK-400-LOOM-AI-ACTOR`, `HSK-400-LOOM-AI-NO-BLOCKS`, \
+                 `HSK-400-LOOM-EDGE-TYPE`, `HSK-400-LOOM-INVALID-BASE64`, `HSK-400-LOOM-INVALID-SOURCE-ANCHOR`, \
+                 `HSK-400-LOOM-JOURNAL-DATE`, `HSK-400-LOOM-QUERY-REQUIRED`, `HSK-400-LOOM-SOURCE-KIND`, \
+                 `HSK-400-LOOM-START-BLOCK-REQUIRED`, `HSK-400-LOOM-TAG-TARGET-MUST-BE-TAG_HUB`, \
+                 `HSK-400-LOOM-TARGET-TITLE-REQUIRED`, `HSK-400-LOOM-VIEW-TYPE`, `HSK-400-WIKI-PAGE-CAP`; AI \
+                 suggestions: `HSK-403-LOOM-AI-PROMOTION-DENIED` (403), `HSK-409-LOOM-AI-NO-MODEL`, \
+                 `HSK-409-LOOM-AI-NOT-PENDING` (409); a storage conflict answers 409 with the storage code in \
+                 `error` |\n\
                  | crdt | `HSK-403-PROTECTED-RESOURCE`; in `code`: `knowledge_crdt_navigation_ids_required` (400), `knowledge_crdt_push_failed`, `knowledge_crdt_pull_failed`, `knowledge_crdt_head_failed`, `knowledge_crdt_receipts_failed` (500); a denied push answers 409 with the typed result |\n\
                  | usermanual | `bad_request`, `not_found`, `forbidden`, `internal_error` |",
                 json!({
@@ -1910,7 +1927,7 @@ fn page_failure_modes_and_recovery() -> NewUserManualPage {
                     "code_nav": ["HSK-403-PROTECTED-RESOURCE", "bad_request", "policy_denied", "io_error", "not_found", "serialize_failed", "receipt_build_failed", "quiet_receipt_failed", "internal_error"],
                     "retrieval": ["HSK-403-PROTECTED-RESOURCE", "bad_request", "not_found", "receipt_build_failed", "internal_error"],
                     "memory": ["HSK-403-PROTECTED-RESOURCE", "bad_request", "not_found", "receipt_build_failed", "internal_error"],
-                    "loom": ["HSK-403-PROTECTED-RESOURCE", "HSK-400-LOOM-VALIDATION", "workspace_not_found", "not_found", "HSK-403-SILENT-EDIT", "HSK-500-LOOM"],
+                    "loom": ["HSK-403-PROTECTED-RESOURCE", "HSK-400-LOOM-VALIDATION", "workspace_not_found", "not_found", "HSK-403-SILENT-EDIT", "HSK-500-LOOM", "HSK-400-LOOM-AI-ACTOR", "HSK-400-LOOM-AI-NO-BLOCKS", "HSK-400-LOOM-EDGE-TYPE", "HSK-400-LOOM-INVALID-BASE64", "HSK-400-LOOM-INVALID-SOURCE-ANCHOR", "HSK-400-LOOM-JOURNAL-DATE", "HSK-400-LOOM-QUERY-REQUIRED", "HSK-400-LOOM-SOURCE-KIND", "HSK-400-LOOM-START-BLOCK-REQUIRED", "HSK-400-LOOM-TAG-TARGET-MUST-BE-TAG_HUB", "HSK-400-LOOM-TARGET-TITLE-REQUIRED", "HSK-400-LOOM-VIEW-TYPE", "HSK-400-WIKI-PAGE-CAP", "HSK-403-LOOM-AI-PROMOTION-DENIED", "HSK-409-LOOM-AI-NO-MODEL", "HSK-409-LOOM-AI-NOT-PENDING"],
                     "crdt": ["HSK-403-PROTECTED-RESOURCE", "knowledge_crdt_navigation_ids_required", "knowledge_crdt_push_failed", "knowledge_crdt_pull_failed", "knowledge_crdt_head_failed", "knowledge_crdt_receipts_failed"],
                     "usermanual": ["bad_request", "not_found", "forbidden", "internal_error"]
                 }),
@@ -2230,13 +2247,13 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
          What shapes contention now: the per-`SurrealDatabase` `KeyedLockRegistry` \
          (`handshake_storage_support/src/keyed_lock.rs`, re-exported by `storage/surreal/keyed_lock.rs`; \
          one registry per wrapper, `SurrealDatabase::new` uses \
-         `KeyedLockRegistry::keyed()`, `database.rs:53-54`) on the NARROWEST stable key: `LockKey::Record` for a \
+         `KeyedLockRegistry::keyed()`, `database.rs`) on the NARROWEST stable key: `LockKey::Record` for a \
          single-record mutation, `LockKey::NaturalKey` for a uniqueness or upsert race decided before the record id \
          exists, and `LockKey::Workspace` only for an invariant that genuinely spans a workspace - in the migrated \
-         stores that is the Loom metrics recompute sweep alone (`database.rs:985-992`). Every migrated store \
-         goes through `SurrealDatabase::guarded_mutation` (`database.rs:118`) or its lease-bound twin \
+         stores that is the Loom metrics recompute sweep alone (`database.rs`). Every migrated store \
+         goes through `SurrealDatabase::guarded_mutation` (`database.rs`) or its lease-bound twin \
          `guarded_storage_mutation`: keys are sorted and deduplicated before acquisition so opposite-order \
-         callers cannot deadlock (`handshake_storage_support/src/keyed_lock.rs:39`, `:365-366`), one \
+         callers cannot deadlock (`handshake_storage_support/src/keyed_lock.rs`), one \
          wall-clock budget covers the lock wait, \
          every retry attempt and the sleeps between them (`RetryPolicy::CONTRACT`; the deadline is the store's \
          `statement_timeout`), the lock wait observes the store's shutdown cancellation, and the closure runs \
@@ -2247,18 +2264,18 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
          1. Correctness never depends on the registry. It only shapes contention; the database guards own the \
          invariants, which is what the `KeyedLockRegistry::disabled()` proofs demonstrate. Where MT-151 found an \
          invariant that a mutex alone used to hold, it gained a database-side guard: the computed \
-         `loom_blocks.journal_key` with `uq_loom_blocks_journal_key` UNIQUE (`schema.surql:446-458`), and the \
+         `loom_blocks.journal_key` with `uq_loom_blocks_journal_key` UNIQUE (`schema.surql`), and the \
          `storage_graph_anchors` version CAS for the Loom folder tree (`THROW 'HSK-LOOM-FOLDER-TREE-STALE'`, \
          `loom_store.rs`) and for work-packet dependencies (`THROW 'HSK-LOCUS-DEPENDENCY-GRAPH-STALE'`, \
          `locus_store.rs`). MT-152 added two more: `fems_workspace_write_anchors` (one UPSERTed write anchor per \
          workspace, so the D-146-1 workspace-delete ordering that `FEMS_MUTATION_LOCK` alone used to hold is \
-         decided at commit, `schema.surql:5015-5027`) and `loom_folders.sibling_key` with \
+         decided at commit, `schema.surql`) and `loom_folders.sibling_key` with \
          `uq_loom_folders_sibling_key` UNIQUE (sibling-name uniqueness including ROOT folders, \
-         `schema.surql:4211-4227`). `STAGE_INSERT_LOCK` was covered already by \
+         `schema.surql`). `STAGE_INSERT_LOCK` was covered already by \
          `uq_stage_capture_artifacts_idempotency`.\n\
          2. The registry shapes in-process callers only. HTTP handlers build a fresh \
-         `SurrealDatabase::new(state.surreal.clone())` per request (`api/knowledge_documents.rs:290-291`, \
-         `api/knowledge_code_nav.rs:115-116`, `api/code_nav_index.rs:261`, `api/knowledge_ingestion.rs:114`), \
+         `SurrealDatabase::new(state.surreal.clone())` per request (`api/knowledge_documents.rs`, \
+         `api/knowledge_code_nav.rs`, `api/code_nav_index.rs`, `api/knowledge_ingestion.rs`), \
          each with its own registry, so two HTTP requests on the same record are shaped by the engine's \
          commit-time conflict detection and the bounded retry, not by a shared process-local lock. Moving the \
          API layer to one wrapper per app state is a recorded follow-on, not a correctness requirement.\n\n\
@@ -2423,60 +2440,58 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
     let engine_query_s = DEFAULT_ENGINE_QUERY_TIMEOUT.as_secs();
     let engine_transaction_s = DEFAULT_ENGINE_TRANSACTION_TIMEOUT.as_secs();
     let shutdown_md = format!(
-        "`SurrealStorage::shutdown` (`surreal.rs:1254-1302`) is idempotent across repeated and concurrent \
-         callers and is rejected with `ReentrantShutdown` from inside an operation (`:1255-1257`). The whole \
-         close is bounded end to end by `shutdown_wait` (`perform_shutdown`, `:1353-1404`):\n\
-         1. Admission stops: the lifecycle flips to CLOSING (`:1272-1274`) and every new `with_lease` call \
-         returns `SurrealStorageError::Closed` (`:1178-1192`, `embedded database is closed`), never a hang.\n\
+        "`SurrealStorage::shutdown` (`surreal.rs`) is idempotent across repeated and concurrent \
+         callers and is rejected with `ReentrantShutdown` from inside an operation. The whole \
+         close is bounded end to end by `shutdown_wait` (`perform_shutdown`):\n\
+         1. Admission stops: the lifecycle flips to CLOSING and every new `with_lease` call \
+         returns `SurrealStorageError::Closed` (`embedded database is closed`), never a hang.\n\
          2. Drain: the close waits up to `SurrealStorageConfig::drain_grace` (`DEFAULT_DRAIN_GRACE` \
-         {drain_grace_s} s, `:148-150`; `with_drain_grace`, zero cancels immediately, `:341-344`) for every \
-         in-flight lease to finish (`:1370-1373`).\n\
-         3. Cancel: if the grace expires, the store-wide `CancellationToken` fires (`cancel_operations`, \
-         `:1374-1383`). Cooperative work observes it through a child token from \
-         `SurrealStorage::cancellation_token()` (`:1223-1228`): a retry loop parked in a backoff sleep \
-         (`RetryContext::with_cancel`, `knowledge.rs:190`) and a keyed-lock wait (raced against the token in \
-         a `biased` `tokio::select!`, `knowledge.rs:178-189`) both return the typed closed-store error. Work \
+         {drain_grace_s} s; `with_drain_grace`, zero cancels immediately) for every \
+         in-flight lease to finish.\n\
+         3. Cancel: if the grace expires, the store-wide `CancellationToken` fires (`cancel_operations`). Cooperative work observes it through a child token from \
+         `SurrealStorage::cancellation_token()`: a retry loop parked in a backoff sleep \
+         (`RetryContext::with_cancel`, `knowledge.rs`) and a keyed-lock wait (raced against the token in \
+         a `biased` `tokio::select!`, `knowledge.rs`) both return the typed closed-store error. Work \
          already inside the engine is not interruptible; the close then waits for those leases only until \
          the `shutdown_wait` budget is spent and otherwise returns the typed \
-         `ShutdownStillInProgress {{ waited_ms }}` (`DrainTimedOut`, `:1384-1396`), leaving admission stopped \
-         and the coordinator open for a later retry (`:1326-1331`). Every data operation is itself bounded by \
+         `ShutdownStillInProgress {{ waited_ms }}` (`DrainTimedOut`), leaving admission stopped \
+         and the coordinator open for a later retry. Every data operation is itself bounded by \
          `statement_timeout`, so such a lease cannot outlive that bound.\n\
          4. Close: `close_client` runs a `RETURN true;` barrier under the client write lease, takes and \
-         drops the sole engine handle (`:1406-1429`), then on Windows proves RocksDB `LOCK` release by an \
+         drops the sole engine handle, then on Windows proves RocksDB `LOCK` release by an \
          exclusive-open probe with 5 ms to 250 ms doubling backoff, bounded by the remaining budget and \
-         otherwise returning `EngineReleaseUnproven {{ waited_ms }}` (`:1399-1400`, `:1432-1489`); \
-         non-Windows builds yield without that stronger proof (`:1491-1501`). Each caller waits at most \
-         `shutdown_wait` (`DEFAULT_SHUTDOWN_WAIT` {shutdown_wait_s} s, `:147`; `with_shutdown_wait_timeout`, \
-         zero rejected, `:326-339`) and otherwise gets `ShutdownStillInProgress` while the close continues \
-         (`:1296-1301`). A retryable barrier failure reinstalls a fresh cancellation token and reopens the \
+         otherwise returning `EngineReleaseUnproven {{ waited_ms }}`; \
+         non-Windows builds yield without that stronger proof. Each caller waits at most \
+         `shutdown_wait` (`DEFAULT_SHUTDOWN_WAIT` {shutdown_wait_s} s; `with_shutdown_wait_timeout`, \
+         zero rejected) and otherwise gets `ShutdownStillInProgress` while the close continues. A retryable barrier failure reinstalls a fresh cancellation token and reopens the \
          wrapper for another attempt; a terminal failure after the handle was dropped leaves it CLOSED and \
-         reports `Shutdown(error)` on every later call (`:1304-1351`).\n\
+         reports `Shutdown(error)` on every later call.\n\
          5. Statement bounds: engine timeouts are OFF by default (`engine_query_timeout: None`, \
-         `engine_transaction_timeout: None`, `:318-320`), so no engine-side deadline caps a statement \
+         `engine_transaction_timeout: None`), so no engine-side deadline caps a statement \
          unless a caller opts in with `SurrealStorageConfig::with_engine_timeouts(Some(query), \
          Some(transaction))` (`:361-385`; `None` disables one, zero is rejected). The recommended opt-in \
          values are `DEFAULT_ENGINE_QUERY_TIMEOUT` {engine_query_s} s and \
-         `DEFAULT_ENGINE_TRANSACTION_TIMEOUT` {engine_transaction_s} s (`:169-185`); they are not applied by \
+         `DEFAULT_ENGINE_TRANSACTION_TIMEOUT` {engine_transaction_s} s; they are not applied by \
          default because an engine deadline is per engine open and would also cancel the fresh \
          ~4,500-statement schema bootstrap transaction, which exceeds 60 s on a loaded HDD and then fails \
          startup closed (observed: run `mt142-LIB-20260910T111428Z`). When opted in they reach the embedded \
          datastore at open through the SDK `Config::query_timeout`/`transaction_timeout` (`:969-973`; \
          surrealdb-3.2.0 `engine/local/native.rs:131-133`, `opt/config.rs:16-17,53-61`; surrealdb-core-3.2.0 \
          `dbs/executor.rs:1034-1049`, `kvs/ds.rs:3951-3953`). The bound that IS applied by default is the \
-         caller-side `statement_timeout` (`DEFAULT_STATEMENT_TIMEOUT` {statement_timeout_s} s, `:151-168`; \
-         `with_statement_timeout`, zero rejected, `:346-359`), enforced by \
-         `SurrealStorage::with_data_operation` on EVERY data operation of EVERY store (`:1019-1050`); \
+         caller-side `statement_timeout` (`DEFAULT_STATEMENT_TIMEOUT` {statement_timeout_s} s; \
+         `with_statement_timeout`, zero rejected), enforced by \
+         `SurrealStorage::with_data_operation` on EVERY data operation of EVERY store; \
          `with_admin_operation` (schema bootstrap, test inspector/mutator) and `with_transaction` stay \
          unbounded by design. D-142-4 keeps {statement_timeout_s} s with a written reason \
-         (`surreal.rs:151-168`): under a 4-way parallel HDD test batch a single save statement exceeded 30 s \
+         (`surreal.rs`): under a 4-way parallel HDD test batch a single save statement exceeded 30 s \
          and the fresh bootstrap exceeded 60 s, so a tighter default turns disk load into terminal, \
          outcome-unknown `StatementTimeout`s. Production consequence to plan for: a hung statement blocks its \
          request for up to {statement_timeout_s} s, beyond typical 30-60 s HTTP client timeouts whose \
          retries multiply engine work; deployments and fixtures that want a tighter bound lower it per store \
          with `with_statement_timeout`.\n\n\
          Reading a `ShutdownReport {{ drained, cancelled, elapsed }}` (`:842-852`; returned by \
-         `SurrealStorage::shutdown_with_report()`, `:1236-1243`, or read later with \
-         `last_shutdown_report()`, `:1231-1233`): `drained: bool` = every in-flight lease finished within \
+         `SurrealStorage::shutdown_with_report()`, or read later with \
+         `last_shutdown_report()`): `drained: bool` = every in-flight lease finished within \
          the grace; `cancelled: bool` = the grace expired and the cancellation token fired before the \
          remaining engine-bound leases were awaited; `elapsed: Duration` = wall time from the close \
          attempt to engine release (the load report copies it to `shutdown_elapsed_ms`). \
@@ -2502,16 +2517,15 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                 "Embedded single-owner topology",
                 "One `SurrealStorage` owns one embedded SurrealDB engine over one RocksDB store path: \
                  `SurrealStorage::open` calls `Surreal::new::<RocksDb>((path, engine_config))` exactly once and \
-                 keeps that sole `Surreal<Db>` handle inside the wrapper (`storage/surreal.rs:969-973`, `:187`). \
+                 keeps that sole `Surreal<Db>` handle inside the wrapper (`storage/surreal.rs`). \
                  The store path is `HANDSHAKE_DATA_DIR` (or the platform-local data dir) joined with \
-                 `handshake-surreal` (`surreal.rs:143-146`, `:293`).\n\n\
+                 `handshake-surreal` (`surreal.rs`).\n\n\
                  Parallelism unit: clone the wrapper, never the engine. `SurrealStorage` and `SurrealDatabase` \
-                 are cheap `Clone` values over one shared `Arc` (`surreal.rs:420`, \
-                 `storage/surreal/database.rs:30-34`); every clone in every tokio task runs its operation under \
-                 a shared lifecycle lease (`with_data_operation`/`with_lease`, `surreal.rs:1033-1050`, \
-                 `:1178-1192`) against the same engine, and the store counts held leases so engine-window \
-                 concurrency is measurable (`leases_in_flight()`, `lease_high_water()`, `:1195-1213`). The \
-                 wrapper hands out no cloned SDK handle (`surreal.rs:1248`). At the SDK level a cloned `Surreal<Db>` is a separate session over the \
+                 are cheap `Clone` values over one shared `Arc` (`surreal.rs`, \
+                 `storage/surreal/database.rs`); every clone in every tokio task runs its operation under \
+                 a shared lifecycle lease (`with_data_operation`/`with_lease`, `surreal.rs`) against the same engine, and the store counts held leases so engine-window \
+                 concurrency is measurable (`leases_in_flight()`, `lease_high_water()`). The \
+                 wrapper hands out no cloned SDK handle (`surreal.rs`). At the SDK level a cloned `Surreal<Db>` is a separate session over the \
                  same `Datastore` (surrealdb 3.2.0 `src/lib.rs:336-347`, `engine/local/native.rs:240`), which is \
                  why in-process sharing of cloned handles is the supported topology.\n\n\
                  A second process on the same store path is NOT supported, and a second embedded engine on \
@@ -2559,7 +2573,7 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                  `BEGIN TRANSACTION ... COMMIT TRANSACTION` query string with bound parameters and `THROW` \
                  guards, so a document save writes the document, its Loom projection, its search projection, \
                  its version row, its draft delete and (optionally) its idempotency claim atomically \
-                 (`storage/surreal/knowledge.rs:2416-2426`):\n\
+                 (`storage/surreal/knowledge.rs`):\n\
                  - Point reads and range/search queries: never wait on any lock; they read the transaction \
                  snapshot.\n\
                  - Creates on distinct records, deletes, and multi-record projection/ledger transactions on \
@@ -2570,57 +2584,55 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                  writes.\n\
                  - Same-record optimistic versioned update (expected-version race): the guarded \
                  `UPDATE ... WHERE doc_version = $expected_version` runs inside the transaction and otherwise \
-                 executes `THROW 'HSK-KRD-SAVE-STALE'` (`knowledge.rs:2417`). Exactly one caller wins; every \
+                 executes `THROW 'HSK-KRD-SAVE-STALE'` (`knowledge.rs`). Exactly one caller wins; every \
                  other caller gets the typed stale outcome `StorageError::Conflict(\"knowledge rich document \
-                 version conflict: expected_version is stale\")` (`knowledge.rs:2398-2402`, `:2482-2505`), \
+                 version conflict: expected_version is stale\")` (`knowledge.rs`), \
                  surfaced over HTTP as `409 {\"error\":\"conflict\",\"detail\":...}` \
-                 (`api/knowledge_documents.rs:388-401`). There is no last-writer-wins. If two writers both pass \
+                 (`api/knowledge_documents.rs`). There is no last-writer-wins. If two writers both pass \
                  the guard before either commits, the engine aborts one at commit with a retryable conflict; \
                  the CAS save is re-run only because the expected_version makes the re-run safe: the live read, \
                  the stale pre-check and the compare-and-set all repeat, so the re-run succeeds once or reports \
-                 stale (`knowledge.rs:2366-2372`). A stale outcome is terminal and is never retried.\n\
+                 stale (`knowledge.rs`). A stale outcome is terminal and is never retried.\n\
                  - Identical idempotency-key replays: the claim statement creates the \
                  `knowledge_idempotency_keys` record in the same transaction or executes \
-                 `THROW 'HSK-KIDEM-RACE'` (`knowledge.rs:2334`); the losing transaction aborts having written \
-                 nothing and the caller re-reads the winner's committed result (`knowledge.rs:2366-2369`, \
-                 `:2479-2481`). A replay with the same request hash returns the stored result reference; a \
-                 different payload under the same key is a typed conflict (`knowledge.rs:2515-2516`). One key \
+                 `THROW 'HSK-KIDEM-RACE'` (`knowledge.rs`); the losing transaction aborts having written \
+                 nothing and the caller re-reads the winner's committed result (`knowledge.rs`). A replay with the same request hash returns the stored result reference; a \
+                 different payload under the same key is a typed conflict (`knowledge.rs`). One key \
                  converges to exactly one durable effect.\n\
                  - `create_knowledge_rich_document_if_title_absent`: the transaction UPSERTs one \
                  `knowledge_rich_document_title_anchors` row per (workspace, normalized title) with a fresh \
-                 claim nonce (`knowledge.rs:204-230`), so two concurrent creators write the same key and RocksDB \
+                 claim nonce (`knowledge.rs`), so two concurrent creators write the same key and RocksDB \
                  admits exactly one commit; the loser's retry re-reads and returns the winner as the existing \
                  document. The anchor is a serialization device, not a uniqueness rule: duplicate titles created \
                  through the plain path stay legal.\n\
                  - Natural-key upserts (`upsert_knowledge_*`): IF-exists-UPDATE-ELSE-CREATE inside one \
-                 transaction under `guarded_mutation` (`knowledge.rs:159-202`); a unique-index violation on the \
+                 transaction under `guarded_mutation` (`knowledge.rs`); a unique-index violation on the \
                  statement's OWN natural-key index is classified `RetryableSnapshotChange` and the re-run takes \
                  the UPDATE branch, while a violation on any other index is terminal \
-                 (`classify_knowledge_error`, `knowledge.rs:111-128`).\n\n\
+                 (`classify_knowledge_error`, `knowledge.rs`).\n\n\
                  Keyed locks are optional contention shaping, never correctness. `KeyedLockRegistry` \
                  (`handshake_storage_support/src/keyed_lock.rs`, re-exported by \
                  `storage/surreal/keyed_lock.rs`) serializes only callers that hold the same `LockKey` \
                  (`Record { table, id }`, `NaturalKey { workspace_id, kind, key }`, `Workspace { workspace_id }`, \
-                 `handshake_storage_support/src/keyed_lock.rs:77-90`); `LockMode::Disabled` hands out no-op \
-                 guards (`:120-125`, `:351-355`). One \
-                 registry lives per `SurrealDatabase` value (`storage/surreal/database.rs:21-57`): \
+                 `handshake_storage_support/src/keyed_lock.rs`); `LockMode::Disabled` hands out no-op \
+                 guards. One \
+                 registry lives per `SurrealDatabase` value (`storage/surreal/database.rs`): \
                  `SurrealDatabase::new` creates a fresh `KeyedLockRegistry::keyed()`, \
                  `SurrealDatabase::with_lock_registry(storage, registry)` attaches an explicit one (pass \
                  `KeyedLockRegistry::disabled()` for the no-lock proof), `SurrealDatabase::lock_registry()` \
                  exposes it for measurement, and `Clone` shares it (clones are one logical wrapper). Knowledge \
-                 writers take their keys through `guarded_mutation` (`knowledge.rs:159-202`), which races \
+                 writers take their keys through `guarded_mutation` (`knowledge.rs`), which races \
                  `acquire_many_with_deadline` (deadline = the statement timeout) against the store's shutdown \
-                 cancellation token in a `biased` `tokio::select!` (`:178-189`): a lock wait that outlives the \
+                 cancellation token in a `biased` `tokio::select!`: a lock wait that outlives the \
                  deadline returns \
                  `StorageError::ConflictDetails { code: \"HSK-STORAGE-LOCK-WAIT-TIMEOUT\" }` \
-                 (`LOCK_WAIT_TIMEOUT_CONFLICT_CODE`, `knowledge.rs:96-98`, `:152-157`), and a wait interrupted \
+                 (`LOCK_WAIT_TIMEOUT_CONFLICT_CODE`, `knowledge.rs`), and a wait interrupted \
                  by shutdown returns the closed-store error instead of holding out for that deadline. \
                  Multi-key acquisition sorts and \
-                 dedups keys so opposite-order callers cannot deadlock (`:241-262`, `:281-285`); \
-                 `acquire_with_deadline` returns a typed `LockWaitTimeout` instead of hanging (`:104-110`, \
-                 `:209-239`); the registry reclaims every entry when its last guard drops, so its idle bound is \
-                 0 entries (`:181-194`, `:287-305`); read paths never take a key (`:36-39`); the guard's \
-                 `lock_wait()` feeds the report's `lock_wait_ms_p50_p95_p99` (`:329-333`). The \
+                 dedups keys so opposite-order callers cannot deadlock; \
+                 `acquire_with_deadline` returns a typed `LockWaitTimeout` instead of hanging; the registry reclaims every entry when its last guard drops, so its idle bound is \
+                 0 entries; read paths never take a key; the guard's \
+                 `lock_wait()` feeds the report's `lock_wait_ms_p50_p95_p99`. The \
                  independent-client proof runs two wrappers over one engine that share no registry (one in \
                  `LockMode::Disabled`) and every same-record, uniqueness, idempotency and ledger invariant \
                  holds identically, proving that the transactions own correctness (AC-142-8).\n\n\
@@ -2639,7 +2651,7 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                  receipt or tombstone derived from an unconflictable read is authority, not derived data, and \
                  is not covered.\n\n\
                  Scope of the shaping today: every HTTP route builds its own wrapper per request \
-                 (`db_for` -> `SurrealDatabase::new(state.surreal.clone())`, `api/knowledge_documents.rs:290-292`; \
+                 (`db_for` -> `SurrealDatabase::new(state.surreal.clone())`, `api/knowledge_documents.rs`; \
                  53 `db_for` call sites across the knowledge-document, memory, retrieval, code-nav and \
                  UserManual routes, plus direct `SurrealDatabase::new` constructions in the loom, memory, \
                  ingestion and code-index routes), so each request holds a fresh registry and keyed-lock \
@@ -2656,8 +2668,9 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                  safe, divergent payloads under one key are rejected.\n\
                  3. Never start a second backend, test, or engine on the same `HANDSHAKE_DATA_DIR`; share the \
                  running backend's HTTP API instead.\n\
-                 4. Treat `HSK-STORAGE-RETRY-EXHAUSTED` (next section) as contention to back off from, not as \
-                 data loss.",
+                 4. Treat `HSK-STORAGE-RETRY-EXHAUSTED` and `HSK-STORAGE-NO-RETRY-WINDOW` (next section) as \
+                 a write that was not applied, not as data loss: back off for the first, lower the load \
+                 or raise the statement budget for the second.",
                 json!({
                     "concurrent_safe": {
                         "point_read": "no lock; snapshot read",
@@ -2701,80 +2714,87 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
             section_with_json(
                 "failure_modes",
                 "Contention, retry, and retry exhaustion",
-                "Retry lives in `storage/surreal/retry.rs` and wraps only replay-safe operations.\n\n\
-                 Policy `RetryPolicy::CONTRACT` (`retry.rs:97-103`): 5 ms base delay, 250 ms cap, 8 attempts \
-                 (the first attempt included), 2000 ms maximum elapsed, full jitter \
-                 `sleep = random(0, min(cap, base * 2^n))` (`retry.rs:28-29`, `:524-525`). The 7 sleep upper \
-                 bounds are 5, 10, 20, 40, 80, 160, 250 ms (worst case 565 ms of sleep, `retry.rs:1146-1150`). \
-                 Read `maximum_elapsed` precisely: it bounds the SLEEP SCHEDULE, not the operation. \
-                 `retry` never races an attempt already in flight against a deadline or the cancellation token, \
-                 because dropping it after the engine acknowledged a commit would report a durable write as a \
-                 failure (`retry.rs:31-38`); the deadline is consulted before an attempt and to decide whether \
-                 the next sleep still fits (`sleep_fits`, `:568-575`). The operation's own wall clock is bounded \
-                 separately, see \"What bounds one logical mutation\" below. \
-                 The effective deadline is the earlier of start + 2000 ms and the caller deadline (`:556-562`); \
-                 no sleep starts that would end after it (`:568-575`); cancellation is observed before every \
-                 attempt and during every sleep (`:489-495`, `:543-552`); an attempt already in flight is never \
-                 abandoned, because dropping an acknowledged commit would misreport a durable write \
-                 (`:31-38`).\n\n\
-                 Retried (only under `Replay::Idempotent { key }`, `retry.rs:295-327`):\n\
-                 - `RetryClass::RetryableTransient`: an engine commit conflict (KvsError::TransactionConflict) \
-                 in any SDK-visible shape: typed `QueryError::TransactionConflict`, or a `NotExecuted`/`Internal` \
+                "Retry lives in `handshake_storage_support/src/retry.rs` (`retry`, `RetryPolicy`) with the \
+                 SurrealDB classifier and error mapping in `storage/surreal/retry.rs`, and wraps only replay-safe \
+                 operations.\n\n\
+                 Policy `RetryPolicy::CONTRACT`: 5 ms base delay, 250 ms cap, 8 attempts (the first attempt \
+                 included), 2000 ms maximum elapsed, full jitter `sleep = random(0, min(cap, base * 2^n))`. The 7 \
+                 sleep upper bounds are 5, 10, 20, 40, 80, 160, 250 ms (worst case 565 ms of sleep).\n\n\
+                 Two independent bounds stop the loop, besides the attempt count:\n\
+                 - The wall clock. If the caller gives a deadline, that deadline is the wall-clock bound. Only a \
+                 caller without a deadline is bounded by start + 2000 ms. The two are not combined: a caller \
+                 deadline later than 2000 ms is honoured in full.\n\
+                 - The accumulated backoff. The sleeps together may not exceed `maximum_elapsed`. With a caller \
+                 deadline this is all `maximum_elapsed` does: it bounds the SLEEP SCHEDULE, not the \
+                 operation.\n\n\
+                 No sleep starts that would end after the wall-clock bound, and no new attempt starts once that \
+                 bound has passed. Cancellation is observed before every attempt and during every sleep. An \
+                 attempt already in flight is never raced against the deadline or the cancellation token, because \
+                 dropping it after the engine acknowledged a commit would report a durable write as a \
+                 failure.\n\n\
+                 Retried (only under `Replay::Idempotent { key }`):\n\
+                 - `RetryClass::RetryableTransient`: an engine commit conflict (KvsError::TransactionConflict) in \
+                 any SDK-visible shape: typed `QueryError::TransactionConflict`, or a `NotExecuted`/`Internal` \
                  error whose message carries both `Transaction conflict:` and `This transaction can be retried`, \
-                 or an unwrapped raw `Resource busy` / `Operation failed. Try again.` status (`retry.rs:608-673`).\n\
+                 or an unwrapped raw `Resource busy` / `Operation failed. Try again.` status \
+                 (`classify_surreal_error`).\n\
                  - `RetryClass::RetryableSnapshotChange`: a unique-index or IF-EXISTS race on an idempotent \
-                 upsert; the integrating store decides it, `is_unique_index_violation` alone never does \
-                 (`:336-339`, `:701-716`).\n\n\
+                 upsert; the integrating store decides it, `is_unique_index_violation` alone never does.\n\n\
                  Never retried: any operation declared `Replay::NotIdempotent` (its first error is returned \
-                 as-is, `:321-326`, `:1070-1092`); every `RetryClass::Terminal` error: thrown guard codes such as \
-                 `HSK-KRD-SAVE-STALE` and `HSK-KIDEM-RACE`, `AlreadyExists`, `TimedOut`, `Cancelled`, \
-                 `NotExecuted` without the conflict markers, `Internal` without them (IO, corruption, `LOCK`, \
-                 router closed), `Validation`, `NotAllowed`, `NotFound` (`:624-626`, `:1421-1444`). An \
-                 expected-version mismatch is never a retry. A data operation that outlives the caller-side \
-                 statement timeout (`SurrealStorageConfig::statement_timeout`; the default is \
-                 `DEFAULT_STATEMENT_TIMEOUT`, stated with its value in the shutdown section) returns the \
-                 terminal `SurrealStorageError::StatementTimeout { waited_ms }` and is never retried: the \
+                 as-is); every `RetryClass::Terminal` error: thrown guard codes such as `HSK-KRD-SAVE-STALE` and \
+                 `HSK-KIDEM-RACE`, `AlreadyExists`, `TimedOut`, `Cancelled`, `NotExecuted` without the conflict \
+                 markers, `Internal` without them (IO, corruption, `LOCK`, router closed), `Validation`, \
+                 `NotAllowed`, `NotFound`. An expected-version mismatch is never a retry. A data operation that \
+                 outlives the caller-side statement timeout (`SurrealStorageConfig::statement_timeout`; the \
+                 default is `DEFAULT_STATEMENT_TIMEOUT`, stated with its value in the shutdown section) returns \
+                 the terminal `SurrealStorageError::StatementTimeout { waited_ms }` and is never retried: the \
                  operation future is dropped and the lease released, but the engine may still apply the \
-                 statement, so the outcome is unknown (`with_data_operation`, `surreal.rs:1019-1050`).\n\n\
+                 statement, so the outcome is unknown (`with_data_operation`).\n\n\
                  Knowledge writes run under `RetryPolicy::CONTRACT` with `TokioClock`, one process-wide \
-                 `SystemJitter` and the store's shutdown cancellation token \
-                 (`RetryContext::unbounded().with_cancel(cancel)`, `knowledge.rs:101`, `:190-201`).\n\n\
-                 Exhaustion and its code: when every attempt failed retryably and a bound is hit, `retry` returns \
-                 `RetryError::Exhausted { attempts, elapsed, last, bound }` with `bound` = `max_attempts` or \
-                 `max_elapsed` (`retry.rs:355-390`) and emits exactly one `warn` diagnostic \
-                 `surreal retry exhausted` carrying `attempts`, `elapsed_ms`, `bound`, `replay_key` and \
-                 `last_error` (`:584-606`). Store callers see \
-                 `StorageError::ConflictDetails { code: \"HSK-STORAGE-RETRY-EXHAUSTED\", detail: \"attempts=.. \
-                 elapsed_ms=.. bound=.. last=..\" }` (`RETRY_EXHAUSTED_CONFLICT_CODE`; \
-                 `storage/surreal/retry.rs::retry_error_to_storage`), which the knowledge API maps to `409` with the code as \
-                 `detail` (`api/knowledge_documents.rs:399-401`). Nothing was written by the exhausted attempts. \
-                 Cancellation before an attempt or during a sleep returns \
+                 `SystemJitter`, the store's shutdown cancellation token \
+                 (`RetryContext::unbounded().with_cancel(cancel)`) and the caller deadline that \
+                 `guarded_mutation` sets on that context.\n\n\
+                 Exhaustion and its codes: when an attempt failed retryably and a bound is hit, `retry` returns \
+                 `RetryError::Exhausted { attempts, elapsed, last, bound }` and emits exactly one `warn` \
+                 diagnostic `surreal retry exhausted` carrying `attempts`, `elapsed_ms`, `bound`, `replay_key` \
+                 and `last_error`. The bound says what happened:\n\
+                 - `max_attempts`: all 8 attempts ran and conflicted.\n\
+                 - `max_elapsed`: at least one replay ran, then the wall clock or the backoff budget ended.\n\
+                 - `no_retry_window`: the budget ended before any replay could run, so `attempts=1`. The budget \
+                 was too small for the latency of that one attempt; it does not mean that replays failed to \
+                 converge.\n\n\
+                 Store callers see `StorageError::ConflictDetails { code, detail: \"attempts=.. elapsed_ms=.. \
+                 bound=.. last=..\" }` (`retry_error_to_storage`). The code is `HSK-STORAGE-NO-RETRY-WINDOW` \
+                 (`NO_RETRY_WINDOW_CONFLICT_CODE`) for `no_retry_window` and `HSK-STORAGE-RETRY-EXHAUSTED` \
+                 (`RETRY_EXHAUSTED_CONFLICT_CODE`) for the other two. The documents and ingestion routes answer \
+                 `409` with the code as `detail`; Notes/Loom answers `409` with the code in `error`. Nothing was \
+                 written by the exhausted attempts. Cancellation before an attempt or during a sleep returns \
                  `RetryError::Cancelled { attempts, elapsed }` and reaches callers as the closed-store error \
-                 (`SurrealStorageError::Closed`, `embedded database is closed`; `knowledge.rs:107-109`, \
-                 `:146-148`; `surreal.rs:214`). In the load report these appear as `conflict_count`, \
-                 `retry_count`, `retry_exhaustion_count` and `failed_by_operation_and_class[..][retry_exhausted]`.\n\n\
-                 What bounds one logical mutation (the number to size timeouts against): ONE \
-                 `statement_timeout` budget covers the whole thing - the keyed-lock wait, all 8 attempts and \
-                 the sleeps between them. `guarded_mutation` takes `deadline = now + statement_timeout` once, \
-                 hands it to the lock acquire and to the `RetryContext`, and wraps the entire retry future in \
+                 (`SurrealStorageError::Closed`, `embedded database is closed`). In the load report these appear \
+                 as `conflict_count`, `retry_count`, `retry_exhaustion_count` and \
+                 `failed_by_operation_and_class[..][retry_exhausted]`; both codes share that class, and \
+                 `diagnostics.no_retry_window` counts the second one separately.\n\n\
+                 What bounds one logical mutation (the number to size timeouts against): ONE `statement_timeout` \
+                 budget covers the whole thing - the keyed-lock wait, all 8 attempts and the sleeps between them. \
+                 `guarded_mutation` takes `deadline = now + statement_timeout` once, hands it to the lock acquire \
+                 and to the `RetryContext`, and wraps the entire retry future in \
                  `SurrealStorage::with_operation_deadline`; every data operation underneath clamps its own \
                  statement bound to the REMAINING budget (`OPERATION_DEADLINE` task-local, \
-                 `surreal.rs:431-438`, `:1030-1035`), so the last attempt cannot overshoot and the attempts \
-                 cannot multiply the bound. Worst case for one contended mutation is therefore one \
-                 `statement_timeout` (default 300 s; 30 s if the caller set \
-                 `with_statement_timeout(Duration::from_secs(30))`), NOT 8 x that \
-                 (`knowledge.rs:177-214`).\n\n\
-                 The trade-off this creates, worth knowing before you size anything: the retry loop's effective \
-                 deadline is the EARLIER of the caller budget and `maximum_elapsed`, and 2000 ms is earlier \
-                 than a 300 s budget in every ordinary configuration. Under heavy disk saturation a single slow \
-                 attempt can consume the whole 2000 ms by itself, and a legitimately retryable conflict then \
-                 gets ZERO retries: the caller receives \
-                 `HSK-STORAGE-RETRY-EXHAUSTED; attempts=1 elapsed_ms=2523 bound=max_elapsed` (measured on an \
-                 idempotent backlink rebuild during a saturated run). The outcome is bounded, typed and \
-                 correct - nothing was written - but it is a typed conflict handed back to the caller, not a \
-                 transparent recovery. Expect retries to thin out or disappear exactly when the disk is \
-                 slowest, and treat a burst of `attempts=1 ... bound=max_elapsed` as a saturation signal rather \
-                 than a contention signal.",
+                 `effective_statement_timeout`), so the last attempt cannot overshoot and the attempts cannot \
+                 multiply the bound. Worst case for one contended mutation is therefore one `statement_timeout` \
+                 (default 300 s; 30 s if the caller set `with_statement_timeout(Duration::from_secs(30))`), NOT 8 \
+                 x that.\n\n\
+                 What a slow disk does to retries: because the caller deadline replaces the 2000 ms wall clock, a \
+                 guarded mutation whose first attempt takes several seconds still gets its replays while the 300 \
+                 s budget lasts. `HSK-STORAGE-NO-RETRY-WINDOW` appears there only when the lock wait and the \
+                 first attempt together used up nearly the whole `statement_timeout`; an attempt that runs past \
+                 it is a `StatementTimeout` instead. Mutations at `SurrealStorage` level without a keyed lock \
+                 (`retry_transaction_conflicts`: block, document and workspace deletes, process-ledger and \
+                 state-recovery writes, among others) set no caller deadline, so one slow attempt can spend the \
+                 whole 2000 ms and leave no replay. They return the last engine conflict unchanged, without \
+                 either code; look for `bound` in the `surreal retry exhausted` warning. A \
+                 conflict outcome is bounded and wrote nothing; only a `StatementTimeout` leaves the outcome \
+                 unknown.",
                 json!({
                     "retry_policy": {
                         "base_delay_ms": 5,
@@ -2792,19 +2812,25 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                         "budget": "one statement_timeout shared by the keyed-lock wait, all attempts and their sleeps",
                         "mechanism": ["guarded_mutation deadline", "RetryContext::deadline", "SurrealStorage::with_operation_deadline", "OPERATION_DEADLINE task-local clamps each attempt to the remaining budget"],
                         "worst_case": "one statement_timeout (not maximum_attempts x statement_timeout)",
-                        "maximum_elapsed_bounds": "the sleep schedule, not the operation"
+                        "maximum_elapsed_bounds": "the accumulated backoff sleep when the caller sets a deadline; the wall clock only when it does not"
                     },
                     "saturation_trade_off": {
-                        "effective_deadline": "earlier of the caller budget and maximum_elapsed (2000 ms)",
-                        "consequence": "one slow attempt can consume the whole 2000 ms, leaving zero retries",
-                        "observed": "HSK-STORAGE-RETRY-EXHAUSTED; attempts=1 elapsed_ms=2523 bound=max_elapsed",
-                        "outcome": "bounded and typed; a typed conflict to the caller, never a silent write or a transparent recovery"
+                        "effective_deadline": "the caller deadline when one is set, else start + maximum_elapsed (2000 ms); never the earlier of the two",
+                        "with_caller_deadline": "guarded_mutation: a slow first attempt still gets replays while statement_timeout lasts",
+                        "without_caller_deadline": "retry_transaction_conflicts: one slow attempt can spend the whole 2000 ms and leave no replay; the last engine conflict is returned without a retry code",
+                        "no_replay_signal": "HSK-STORAGE-NO-RETRY-WINDOW; attempts=1 bound=no_retry_window",
+                        "outcome": "bounded and typed; a conflict to the caller, never a silent write or a transparent recovery"
                     },
                     "exhaustion": {
                         "error": "RetryError::Exhausted { attempts, elapsed, last, bound }",
-                        "bounds": ["max_attempts", "max_elapsed"],
+                        "bounds": ["max_attempts", "max_elapsed", "no_retry_window"],
                         "diagnostic": "warn `surreal retry exhausted` once per exhaustion",
-                        "storage_error": "StorageError::ConflictDetails { code: HSK-STORAGE-RETRY-EXHAUSTED, detail: attempts=.. elapsed_ms=.. bound=.. last=.. }",
+                        "storage_error": "StorageError::ConflictDetails { code, detail: attempts=.. elapsed_ms=.. bound=.. last=.. }",
+                        "code_by_bound": {
+                            "max_attempts": "HSK-STORAGE-RETRY-EXHAUSTED",
+                            "max_elapsed": "HSK-STORAGE-RETRY-EXHAUSTED",
+                            "no_retry_window": "HSK-STORAGE-NO-RETRY-WINDOW"
+                        },
                         "http_status": 409
                     },
                     "cancellation": {
@@ -2958,7 +2984,7 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                  nearest-rank (`:383-403`).\n\
                  - `maximum_concurrent_operations`: the ENGINE-WINDOW high-water mark - \
                  `SurrealStorage::lease_high_water()`, incremented inside `with_lease` around the engine call \
-                 (`surreal.rs:1195-1213`), which a store serialized by a hidden global mutex cannot push above \
+                 (`surreal.rs`), which a store serialized by a hidden global mutex cannot push above \
                  1. The weaker measure taken where the harness calls the store is retained only as a labelled \
                  diagnostic: `diagnostics.concurrency_measures` carries `engine_window_lease_high_water` \
                  alongside `call_boundary_high_water`, which equals the worker count even under total \
@@ -3150,7 +3176,7 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
             section(
                 "recovery",
                 "Recovery",
-                "1. `409` with `detail` `HSK-STORAGE-RETRY-EXHAUSTED`: the write was not applied; read the \
+                "1. `409` with `HSK-STORAGE-RETRY-EXHAUSTED`: the write was not applied; read the \
                  record, back off, and retry from the caller with the same idempotency key or a fresh \
                  `expected_version`.\n\
                  2. `409` with `detail` `HSK-STORAGE-LOCK-WAIT-TIMEOUT`: a keyed-lock wait outlived the \
@@ -3166,9 +3192,10 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                  process instead of deleting the store or the `LOCK` file.\n\
                  8. A first start that seems to hang for minutes: see the cold-start section - a fresh schema \
                  apply is ~361 s on a 7200-rpm disk. Do not kill and retry in a loop.\n\
-                 9. `HSK-STORAGE-RETRY-EXHAUSTED` with `attempts=1` and `bound=max_elapsed`: the disk is \
-                 saturated, not the record contended; one attempt spent the whole 2000 ms sleep budget. Reduce \
-                 load or move the store off a spinning disk; retrying harder makes it worse.\n\
+                 9. `409` with `HSK-STORAGE-NO-RETRY-WINDOW` (`attempts=1`, `bound=no_retry_window`): the first \
+                 attempt hit a retryable conflict when the caller's budget had no room left for a replay. Nothing \
+                 was written. This is a load signal, not a contention signal: reduce load, move the store off a \
+                 spinning disk or raise `statement_timeout`, then resend.\n\
                  10. `integrity_verdict` other than `pass`: preserve the run's store and report, record \
                  `run_id`, `workload_seed`, `source_commit`, and reproduce with the same `HANDSHAKE_SWARM_SEED` \
                  before changing code.",
@@ -3619,24 +3646,34 @@ fn page_cloud_model_access() -> NewUserManualPage {
                  is a source audit over the whole backend tree that fails the build if a \
                  console-creating process creation flag reappears at any spawn site.\n\n\
                  Exact detached-Settings-window proof targets (native, same-shell AccessKit): \
-                 `test_settings_dialog::settings_popout_control_detaches_into_its_own_argus_window_and_hides_the_modal`; \
-                 `test_settings_dialog::re_docking_the_detached_settings_window_restores_the_modal`; \
-                 `test_settings_dialog::closing_the_detached_settings_window_restores_modal_availability`; \
-                 `test_settings_dialog::open_settings_while_detached_keeps_exactly_one_settings_host` \
+                 `test_cloud_models_detached_settings_argus::detached_settings_window_renders_all_cloud_access_controls_with_stable_author_ids`; \
+                 `test_cloud_models_detached_settings_argus::detached_settings_renders_cli_auth_status_state_for_all_three_states`; \
+                 `test_cloud_models_detached_settings_argus::detached_settings_renders_byok_configured_and_unavailable_states`; \
+                 `test_cloud_models_detached_settings_argus::byok_key_never_appears_as_author_id_or_label_in_the_detached_tree`; \
+                 `test_cloud_models_detached_settings_argus::detached_settings_cli_login_is_operable_via_accesskit_without_stealing_focus`; \
+                 `test_cloud_models_detached_settings_argus::screenshot_capture_target_resolves_the_detached_settings_window_by_stable_id` \
                  (exact command: `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target \
-                 --manifest-path src/frontend/handshake_native/Cargo.toml --test test_settings_dialog \
-                 settings_popout_control_detaches_into_its_own_argus_window_and_hides_the_modal -- --exact`). \
-                 They prove `settings.popout` is addressable, that detaching publishes the \
-                 `popout-window-settings` (`Role::Window`, title `Handshake – Settings`) root and \
-                 registers the `popout-settings` Argus window while the modal's `settings.dialog` root \
-                 stops rendering, that every settings section (including `settings.cloud.*`) stays \
-                 addressable in the detached window, and that re-dock / close / a repeated \
-                 `OpenSettings` always leave exactly one settings host with no stale Argus \
-                 registration. Honest headless scope: kittest embeds immediate viewports \
-                 (`embed_viewports() == true`), so these prove the content, the window-root node, the \
-                 mutual exclusion, and the registry lifecycle in-process; a real second top-level OS \
-                 window and a native title-bar close still require the live wgpu/winit backend and are \
-                 not simulated.",
+                 --manifest-path src/frontend/handshake_native/Cargo.toml --test \
+                 test_cloud_models_detached_settings_argus \
+                 detached_settings_window_renders_all_cloud_access_controls_with_stable_author_ids -- --exact`). \
+                 They detach Settings in-process and prove that the detached tree has the \
+                 `popout-window-settings` root (`Role::Window`, title `Handshake – Settings`) while the modal's \
+                 `settings.dialog` root does not render, that `popout-settings` is registered as an Argus window \
+                 beside `main`, that every `settings.cloud.*` control stays addressable there, that the three CLI \
+                 login states and the configured and unconfigured BYOK states render, that a typed key never \
+                 appears in an ID or label, that the login click opens the confirmation before anything is \
+                 launched, and that a stale window handle falls back to title matching for screenshots. They do \
+                 not click `settings.popout`, and they do not cover re-dock, closing the detached window or a \
+                 repeated `OpenSettings`.\n\n\
+                 Honest headless scope: kittest embeds immediate viewports (`embed_viewports() == true`), so no \
+                 second top-level OS window exists in those tests.\n\n\
+                 The live proof of detach and re-dock is \
+                 `test_argus_production_socket_live_surfaces::mt021_production_settings_consent_concurrency_and_console_main_detached`: \
+                 through the production Argus socket it clicks `settings.popout`, waits for `popout-settings`, \
+                 reads and captures the detached window, clicks `settings.redock` and waits until that window is \
+                 gone. It is ignored by default because it opens native windows and needs the backend, Palmistry, \
+                 `HANDSHAKE_ARGUS_LIVE_BACKEND_READY=1` and a shared `HANDSHAKE_DIAGNOSTICS_DIR`. No test covers \
+                 a native title-bar close.",
             ),
         ],
         anchors: vec![
@@ -6144,7 +6181,7 @@ fn page_model_lane_recovery() -> NewUserManualPage {
                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_stale_crdt_admission_and_in_bound_recovery_event -- --exact`; \
                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_checkpoint_rejects_stale_true_head_and_event_idempotency_conflict_without_mutation -- --exact`; \
                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_children_and_ledger_receipts_preserve_all_five_scope_fields_and_navigation -- --exact`; \
-                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_scope_api_surreal_tests composed_http_recovery_uses_authenticated_launch_and_preserves_get_state -- --exact`; \
+                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support --test model_lane_recovery_scope_api_surreal_tests composed_http_recovery_uses_authenticated_launch_and_preserves_get_state -- --exact`; \
                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_scope_api_surreal_tests recovery_denies_each_scope_mismatch_stale_revoked_and_incomplete_context -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`.",
             ),
@@ -6761,6 +6798,27 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests external_compat_engine_import_lane_is_documented_and_toc_reachable -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests swarm_budget_rejection_and_recovery_is_documented_and_toc_reachable -- --exact`; \
+                 Routing-policy, gate-evidence and promotion-authority proof commands (AC9). A canonical gate \
+                 decision, its review receipt, artifact and validation are read back unchanged after the store is \
+                 closed and reopened: \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --lib swarm_orchestration::tests::ac9_lifecycle_surreal_tests::ac9_canonical_gate_evidence_survives_actual_store_reopen -- --exact`; \
+                 an unknown gate event ID and one from another run do not resolve: \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --lib swarm_orchestration::tests::ac9_lifecycle_surreal_tests::ac9_canonical_gate_resolver_rejects_unresolved_and_cross_run_event_ids -- --exact`; \
+                 a promotion with an unresolved receipt is recorded as `denied` and creates no approval: \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --lib swarm_orchestration::tests::ac9_lifecycle_surreal_tests::ac9_production_promotion_rejects_unresolved_receipt_without_authority_mutation -- --exact`; \
+                 with that unresolved receipt, an unknown gate, a gate or operator review from another run, and a \
+                 missing operator reference are also refused (combined denials, so not proof that the gate alone \
+                 causes them): \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --lib swarm_orchestration::tests::ac9_policy_surreal_tests::ac9_production_rejects_unresolved_receipt_with_forged_or_cross_run_authority -- --exact`; \
+                 the memory capsule record and the initial input are re-read from the store, a wrong capability \
+                 snapshot is refused, and an in-process participant without an OS PID gets matching START and \
+                 STOP rows (no model is dispatched): \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --lib swarm_orchestration::tests::ac9_policy_surreal_tests::ac9_local_input_producers_reread_memory_and_stop_the_pidless_lifecycle -- --exact`; \
+                 all six policy graphs refuse reordered, relabelled, duplicated, missing or ungated stages \
+                 (in-memory validation): \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --lib swarm_orchestration::tests::ac9_policy_surreal_tests::ac9_six_policy_graphs_reject_reordering_relabelling_and_removed_gates -- --exact`; \
+                 the public API refuses reversed stages for every policy: \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test mixed_model_lane_integration_pg_tests ac9_rejects_policy_labelled_arbitrary_dags_and_exposes_only_production_wrapper -- --exact`; \
                  Proposal-anchored CRDT admission (MT-018) proof commands: \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests mt018_ -- --test-threads=1`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test knowledge_crdt_proposal_surreal_tests -- --test-threads=1`; \
@@ -7273,7 +7331,8 @@ fn quickstart_pages() -> Vec<NewUserManualPage> {
 fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
     match group {
         SurfaceGroup::KnowledgeIngestion => vec![
-            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before request validation)".into(),
+            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before identity-header and field validation)".into(),
+            "400 / 415 / 422 plain text (query or body cannot be parsed; may be answered before the 403)".into(),
             "400 bad_request (missing identity headers / malformed params)".into(),
             "404 not_found (unknown root/source/repair id)".into(),
             "409 conflict / policy_denied (allowlist or secret policy refused)".into(),
@@ -7281,7 +7340,8 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "500 internal_error (embedded SurrealDB unavailable; fail-closed)".into(),
         ],
         SurfaceGroup::CodeNavigation => vec![
-            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before request validation)".into(),
+            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before identity-header and field validation)".into(),
+            "400 / 415 / 422 plain text (index run only: JSON body cannot be parsed; may be answered before the 403)".into(),
             "400 bad_request (missing identity headers)".into(),
             "404 not_found (unknown symbol/file)".into(),
             "policy_denied / io_error (index run refused or source unreadable)".into(),
@@ -7289,7 +7349,7 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "500 internal_error (fail-closed storage path)".into(),
         ],
         SurfaceGroup::RichDocuments => vec![
-            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before request validation)".into(),
+            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided in route middleware, before headers, query and body)".into(),
             "400 bad_request (missing headers, unknown actor-kind token, embed-target violation)".into(),
             "403 forbidden (cloud_model_write_denied / validator_write_denied / unauthenticated_write_denied)".into(),
             "404 not_found (unknown document/revision/embed)".into(),
@@ -7297,29 +7357,36 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "500 internal_error / receipt_build_failed (fail-closed)".into(),
         ],
         SurfaceGroup::Retrieval => vec![
-            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before request validation)".into(),
+            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before identity-header and field validation)".into(),
+            "400 / 415 / 422 plain text (query or body cannot be parsed; may be answered before the 403)".into(),
             "400 bad_request (missing identity headers)".into(),
             "404 not_found (unknown bundle)".into(),
             "stale bundle verdicts (source_stale / missing evidence) — check /staleness".into(),
             "500 internal_error (fail-closed)".into(),
         ],
         SurfaceGroup::MemoryClaims => vec![
-            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before request validation)".into(),
+            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided in route middleware, before headers, query and body)".into(),
             "400 bad_request (missing identity headers)".into(),
             "404 not_found (unknown claim/fact/entity)".into(),
             "500 internal_error (fail-closed)".into(),
         ],
         SurfaceGroup::CrdtCollaboration => vec![
-            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before request validation)".into(),
+            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before identity-header and field validation)".into(),
+            "400 / 415 / 422 plain text (query or body cannot be parsed; may be answered before the 403)".into(),
             "400 malformed update payload".into(),
             "409 conflicting head / stale state vector".into(),
             "lease write denied (expired/foreign lease)".into(),
         ],
         SurfaceGroup::NotesLoom => vec![
-            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before request validation)".into(),
+            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before identity-header and field validation)".into(),
+            "400 / 415 / 422 plain text (query or body cannot be parsed; may be answered before the 403)".into(),
             "400 HSK-400-LOOM-VALIDATION (malformed payload)".into(),
             "404 workspace_not_found / not_found".into(),
+            "400 HSK-400-LOOM-* / HSK-400-WIKI-PAGE-CAP (request-specific; full list on the failure-modes-and-recovery page)".into(),
             "403 HSK-403-SILENT-EDIT (unattributed write refused)".into(),
+            "403 HSK-403-LOOM-AI-PROMOTION-DENIED (this actor may not decide an AI suggestion)".into(),
+            "409 HSK-409-LOOM-AI-NO-MODEL / HSK-409-LOOM-AI-NOT-PENDING (no model configured or it declined; suggestion already decided)".into(),
+            "409 with the storage conflict code in `error`".into(),
             "500 HSK-500-LOOM".into(),
         ],
         SurfaceGroup::UserManual => vec![
@@ -7791,7 +7858,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "settings.cloud.cli.claude_code.login".into(),
             "settings.cloud.cli.codex.login".into(),
             // Detached Settings window (MT-015): the same surface hosted in its own OS window. These are
-            // the targeting handles a driver needs; the exact proofs live in test_settings_dialog (see
+            // the targeting handles a driver needs; the exact proofs live in test_cloud_models_detached_settings_argus (see
             // the cloud-model-access page's navigation + behavior-matrix sections).
             "settings.popout".into(),
             "settings.redock".into(),
@@ -8489,7 +8556,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_stale_crdt_admission_and_in_bound_recovery_event -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_checkpoint_rejects_stale_true_head_and_event_idempotency_conflict_without_mutation -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_children_and_ledger_receipts_preserve_all_five_scope_fields_and_navigation -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_scope_api_surreal_tests composed_http_recovery_uses_authenticated_launch_and_preserves_get_state -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support --test model_lane_recovery_scope_api_surreal_tests composed_http_recovery_uses_authenticated_launch_and_preserves_get_state -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_scope_api_surreal_tests recovery_denies_each_scope_mismatch_stale_revoked_and_incomplete_context -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact"
             ],
@@ -8999,7 +9066,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "id": "operator_chat_capture_tests",
             "name": "Operator chat/launch: spawn_session launch + CLI-capture -> ModelLaneMessage proof",
             "status": "wired",
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test operator_chat_capture_tests",
+            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_capture_tests",
             "manual_version": USER_MANUAL_VERSION,
         }))
         .expect("operator chat capture tool serializes"),
@@ -9012,7 +9079,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
         ipc_channel: None,
         tauri_command: None,
         cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test operator_chat_capture_tests".into(),
+            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_capture_tests".into(),
         ),
         http_route: Some("/operator-chat/launch".into()),
         http_method: "POST".into(),
@@ -10402,7 +10469,9 @@ mod tests {
             "`replace_knowledge_document_backlinks`",
             "bounds the SLEEP SCHEDULE, not the operation",
             "`SurrealStorage::with_operation_deadline`",
-            "attempts=1 elapsed_ms=2523 bound=max_elapsed",
+            "HSK-STORAGE-NO-RETRY-WINDOW",
+            "`no_retry_window`: the budget ended before any replay could run, so `attempts=1`",
+            "a caller deadline later than 2000 ms is honoured in full",
             "`RUST_TEST_THREADS=1`",
             "`SWARM_TEMPLATE_BOOTSTRAP_MS`",
             "4,467 DDL statements",
@@ -10535,6 +10604,7 @@ mod tests {
         }
         for code in [
             "HSK-STORAGE-RETRY-EXHAUSTED",
+            "HSK-STORAGE-NO-RETRY-WINDOW",
             "HSK-STORAGE-LOCK-WAIT-TIMEOUT",
         ] {
             assert!(
