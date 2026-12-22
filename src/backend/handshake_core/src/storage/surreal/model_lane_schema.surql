@@ -1032,7 +1032,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_sources($scope
         AND authenticated_session_id = $scope.authenticated_session_id AND access_space_id = $scope.access_space_id
         AND workspace_id = $scope.workspace_id AND run_id = $scope.run_id
         AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-    RETURN array::filter($handoffs, |$handoff| {
+    -- array::map and array::filter read as the signed-in user, without the operation parameters. A closure
+    -- that reads tables or links is therefore called from a SELECT.
+    LET $keep = |$handoff| {
         LET $context = encoding::json::decode($handoff.record_json);
         LET $messages = SELECT * FROM model_lane_authority WHERE record_kind = 'message'
             AND aggregate_id = $context.source_message_id AND run_id = $handoff.run_id
@@ -1076,7 +1078,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_sources($scope
             RETURN $body.artifact_ref = $context.artifact_ref AND $body.artifact_sha256 = $context.artifact_sha256
                 AND $body.content_hash = $context.content_hash;
         })) = 1;
-    });
+    };
+    RETURN SELECT * FROM $handoffs WHERE $keep($this);
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_artifact_alias($row: object, $context: object, $value: string, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     LET $artifacts = SELECT * FROM model_lane_authority WHERE record_kind = 'context_artifact'
@@ -1101,7 +1104,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_child_match($row: obje
             AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
             AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id
             AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-        RETURN array::len(array::filter($messages, |$message| {
+        LET $keep = |$message| {
             LET $source = encoding::json::decode($message.record_json);
             LET $binding = $source.crdt_authority_binding;
             RETURN $binding != NONE AND $binding != NULL AND $binding.workspace_id = $row.workspace_id
@@ -1109,10 +1112,11 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_child_match($row: obje
                 AND fn::wp012_model_lane_navigation_document_read($row, $binding.document_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
                 AND ($row.record_kind != 'message' OR $row.id = $message.id)
                 AND ($row.record_kind != 'lane' OR $row.aggregate_id = $source.inner.from_lane_id);
-        })) > 0;
+        };
+        RETURN array::len((SELECT * FROM $messages WHERE $keep($this))) > 0;
     };
     LET $contexts = fn::wp012_model_lane_navigation_context_sources($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-    RETURN array::len(array::filter($contexts, |$context_row| {
+    LET $keep = |$context_row| {
         LET $context = encoding::json::decode($context_row.record_json);
         LET $body = encoding::json::decode($row.record_json);
         IF ($row.record_kind = 'context_handoff' AND $row.id != $context_row.id)
@@ -1125,7 +1129,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_child_match($row: obje
         IF $selection.lookup_kind = 'context_bundle_id' { RETURN $context.context_bundle_id = $selection.lookup_ref; };
         IF $selection.lookup_kind = 'artifact_ref' { RETURN fn::wp012_model_lane_navigation_artifact_alias($row, $context, $selection.lookup_ref, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id); };
         RETURN $selection.lookup_kind = 'document_id' AND $context.crdt_payload.document_id = $selection.lookup_ref;
-    })) > 0;
+    };
+    RETURN array::len((SELECT * FROM $contexts WHERE $keep($this))) > 0;
 };
 -- A selector is an owner scalar or a canonical typed child. Opaque references
 -- have no authority mapping and therefore select no row.
@@ -1333,9 +1338,12 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_source_input($row: obj
     IF $row.record_kind = 'recovery_event' {
         LET $body = encoding::json::decode($row.record_json);
         -- MT-172 batch-14: a recovery event without an error code serializes it as JSON null;
-        -- navigation_source_input.error_code is option<string>, so absence is NONE, never NULL.
-        RETURN { source_kind: 'recovery_event', run_id: $row.run_id,
-            kind: $row.record_kind, error_code: IF $body.error_code = NULL { NONE } ELSE { $body.error_code } };
+        -- navigation_source_input.error_code is option<string>, so an absent code is left out. A stored object
+        -- drops a key that holds NONE and is then no longer equal to the derived one.
+        IF $body.error_code = NONE OR $body.error_code = NULL {
+            RETURN { source_kind: 'recovery_event', run_id: $row.run_id, kind: $row.record_kind };
+        };
+        RETURN { source_kind: 'recovery_event', run_id: $row.run_id, kind: $row.record_kind, error_code: $body.error_code };
     };
     IF $row.record_kind NOT IN ['context_handoff', 'context_artifact'] { RETURN NONE; };
     LET $contexts = fn::wp012_model_lane_navigation_context_candidates($row);
@@ -1363,13 +1371,14 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_source_input_access($r
     IF $row.record_kind IN ['context_handoff', 'context_artifact'] {
         LET $candidates = fn::wp012_model_lane_navigation_context_candidates($row);
         LET $authorized = fn::wp012_model_lane_navigation_context_sources($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-        RETURN array::len($candidates) > 0 AND array::len(array::filter($candidates, |$context| {
+        LET $keep = |$context| {
             LET $message = fn::wp012_model_lane_navigation_context_message($row, $context);
             IF $message = NONE OR !fn::wp012_model_lane_navigation_identity($message, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
             LET $sender = fn::wp012_model_lane_navigation_sender_lane($message);
             RETURN array::len(array::filter($authorized, |$item| { $item.id = $context.id; })) = 1
                 AND $sender != NONE AND fn::wp012_model_lane_navigation_identity($sender, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-        })) = array::len($candidates);
+        };
+        RETURN array::len($candidates) > 0 AND array::len((SELECT * FROM $candidates WHERE $keep($this))) = array::len($candidates);
     };
     LET $record = encoding::json::decode($row.record_json);
     LET $body = $record.inner;
@@ -1490,16 +1499,20 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_dependency_sources($sc
         AND authenticated_session_id = $scope.authenticated_session_id AND access_space_id = $scope.access_space_id
         AND workspace_id = $scope.workspace_id AND fn::wp012_model_lane_navigation_selector($this, $navigation_selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
         ORDER BY event_id ASC;
-    RETURN array::flatten(array::map($selected, |$row| {
+    LET $make = |$row| {
         IF $row.record_kind = 'message' { RETURN [$row]; };
         LET $contexts = fn::wp012_model_lane_navigation_context_sources($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
         LET $candidates = fn::wp012_model_lane_navigation_context_candidates($row);
-        RETURN array::filter(array::map($candidates, |$context| {
+        LET $source = |$context| {
             IF array::len(array::filter($contexts, |$authorized| { $authorized.id = $context.id; })) != 1 { RETURN NONE; };
             LET $message = fn::wp012_model_lane_navigation_context_message($row, $context);
             RETURN IF $message != NONE AND fn::wp012_model_lane_navigation_identity($message, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { $message } ELSE { NONE };
-        }), |$message| { $message != NONE; });
-    }));
+        };
+        LET $messages = SELECT VALUE $source($this) FROM $candidates;
+        RETURN array::filter($messages, |$message| { $message != NONE AND $message != NULL; });
+    };
+    LET $sources = SELECT VALUE $make($this) FROM $selected;
+    RETURN array::flatten($sources);
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_document_read($scope: object, $document: string, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any) {
     LET $canonical = type::record('knowledge_rich_documents', $document);
@@ -1546,13 +1559,17 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_metadata_access
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_metadata($scope: object, $selection: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     LET $wp012_navigation_memory_metadata_only = true;
     LET $runs = fn::wp012_model_lane_navigation_memory_runs($scope, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+    -- Rows are read outside the closures; inside array::map the operation parameters are absent.
+    LET $keys = array::distinct(array::map($runs, |$run| { type::record('fems_memory_packs', $run.memory_pack_ref) }));
+    LET $rows = SELECT id, pack_id, workspace_id, navigation_memory_pack_id,
+        navigation_memory_pack_hash, navigation_memory_source_membership FROM $keys;
     LET $metadata = array::map($runs, |$run| {
-        LET $packs = SELECT id, pack_id, workspace_id, navigation_memory_pack_id,
-            navigation_memory_pack_hash, navigation_memory_source_membership FROM fems_memory_packs
-            WHERE id = type::record('fems_memory_packs', $run.memory_pack_ref)
-            AND pack_id = $run.memory_pack_ref AND navigation_memory_pack_id = $run.memory_pack_ref
-            AND navigation_memory_pack_hash = $run.memory_pack_hash
-            AND workspace_id = type::record('workspaces', $scope.workspace_id) LIMIT 2;
+        LET $packs = array::filter($rows, |$pack| {
+            $pack.id = type::record('fems_memory_packs', $run.memory_pack_ref)
+                AND $pack.pack_id = $run.memory_pack_ref AND $pack.navigation_memory_pack_id = $run.memory_pack_ref
+                AND $pack.navigation_memory_pack_hash = $run.memory_pack_hash
+                AND $pack.workspace_id = type::record('workspaces', $scope.workspace_id);
+        });
         IF array::len($packs) = 0 { RETURN NONE; };
         IF array::len($packs) = 1 AND ($packs[0].navigation_memory_source_membership = NONE
             OR $packs[0].navigation_memory_source_membership = NULL) { RETURN NONE; };
@@ -1603,16 +1620,21 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_document_links(
     LET $packs = fn::wp012_model_lane_navigation_memory_metadata($scope, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     LET $sources = array::flatten(array::map($packs, |$pack| { $pack.source_membership; }));
     LET $doc_sources = array::filter($sources, |$source| { $source.kind = 'doc_block' AND type::is_string($source.id) AND string::trim($source.id) != ''; });
+    -- Rows are read outside the closures; inside array::map the operation parameters are absent.
+    LET $block_keys = array::distinct(array::map($doc_sources, |$source| { type::record('blocks', $source.id) }));
+    LET $block_rows = SELECT id, document_id, created_at, updated_at FROM $block_keys
+        WHERE type::is_string(record::id(id)) AND type::is_string(record::id(document_id))
+        AND document_id = type::record('documents', record::id(document_id));
+    LET $document_keys = array::distinct(array::map($block_rows, |$block| { $block.document_id }));
+    LET $document_rows = SELECT id, workspace_id FROM $document_keys
+        WHERE type::is_string(record::id(id)) AND id = type::record('documents', record::id(id))
+        AND workspace_id = type::record('workspaces', $scope.workspace_id)
+        AND fn::mt120_document_access(record::id(id), $scope.workspace_id, 'read', 'fs.read');
     LET $resolved = array::filter(array::map($doc_sources, |$source| {
-        LET $blocks = SELECT id, document_id, created_at, updated_at FROM blocks
-            WHERE id = type::record('blocks', $source.id) AND type::is_string(record::id(id))
-            AND record::id(id) = $source.id AND type::is_string(record::id(document_id))
-            AND document_id = type::record('documents', record::id(document_id)) LIMIT 2;
+        LET $blocks = array::filter($block_rows, |$block| { record::id($block.id) = $source.id });
         IF array::len($blocks) != 1 OR $blocks[0].created_at = NONE OR $blocks[0].updated_at = NONE { RETURN NONE; };
-        LET $documents = SELECT id, workspace_id FROM documents WHERE id = $blocks[0].document_id
-            AND type::is_string(record::id(id)) AND id = type::record('documents', record::id(id))
-            AND workspace_id = type::record('workspaces', $scope.workspace_id) LIMIT 2;
-        IF array::len($documents) != 1 OR !fn::mt120_document_access(record::id($documents[0].id), $scope.workspace_id, 'read', 'fs.read') { RETURN NONE; };
+        LET $documents = array::filter($document_rows, |$document| { $document.id = $blocks[0].document_id });
+        IF array::len($documents) != 1 { RETURN NONE; };
         RETURN { source_id: $source.id, block_key: record::id($blocks[0].id), document_key: record::id($documents[0].id),
             created_at: $blocks[0].created_at, updated_at: $blocks[0].updated_at };
     }), |$link| { $link != NONE AND $link != NULL; });
@@ -1643,11 +1665,14 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_artifact_metada
     LET $packs = fn::wp012_model_lane_navigation_memory_metadata($scope, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     LET $sources = array::flatten(array::map($packs, |$pack| { $pack.source_membership; }));
     LET $artifacts = array::filter($sources, |$source| { $source.kind = 'artifact' AND type::is_string($source.id) AND type::is_string($source.hash); });
+    -- Rows are read outside the closures; inside array::map the operation parameters are absent.
+    LET $keys = array::distinct(array::map($artifacts, |$source| { type::record('artifact_publication', $source.id) }));
+    LET $found = SELECT artifact_id, artifact_resource_id, workspace_external_id, workspace_resource_id,
+        manifest_sha256, producer_operation_id, registration_version FROM $keys
+        WHERE id = type::record('artifact_publication', artifact_id)
+        AND workspace_external_id = $scope.workspace_id AND registration_version = 1;
     LET $rows = array::filter(array::map($artifacts, |$source| {
-        LET $publications = SELECT artifact_id, artifact_resource_id, workspace_external_id, workspace_resource_id,
-            manifest_sha256, producer_operation_id, registration_version FROM artifact_publication
-            WHERE id = type::record('artifact_publication', $source.id) AND artifact_id = $source.id
-            AND workspace_external_id = $scope.workspace_id AND registration_version = 1 LIMIT 2;
+        LET $publications = array::filter($found, |$row| { $row.artifact_id = $source.id });
         IF array::len($publications) != 1 { RETURN NONE; };
         RETURN $publications[0];
     }), |$row| { $row != NONE AND $row != NULL; });
@@ -1659,14 +1684,20 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_artifact_metada
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_artifact_publications($scope: object, $selection: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     LET $wp012_navigation_memory_metadata_only = true;
     LET $metadata = fn::wp012_model_lane_navigation_memory_artifact_metadata($scope, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+    -- Rows are read outside the closures; inside array::map the operation parameters are absent.
+    LET $packs = fn::wp012_model_lane_navigation_memory_metadata($scope, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+    LET $sources = array::flatten(array::map($packs, |$pack| { $pack.source_membership; }));
+    LET $keys = array::map($metadata, |$row| { type::record('artifact_publication', $row.artifact_id) });
+    LET $found = SELECT artifact_id, artifact_resource_id, workspace_external_id, workspace_resource_id,
+        manifest_json, manifest_sha256, producer_operation_id, registration_version FROM $keys
+        WHERE workspace_external_id = $scope.workspace_id AND registration_version = 1
+        AND fn::wp012_artifact_publication_full_read($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     LET $rows = array::filter(array::map($metadata, |$row| {
-        LET $publications = SELECT artifact_id, artifact_resource_id, workspace_external_id, workspace_resource_id,
-            manifest_json, manifest_sha256, producer_operation_id, registration_version FROM artifact_publication
-            WHERE id = type::record('artifact_publication', $row.artifact_id)
-            AND artifact_resource_id = $row.artifact_resource_id AND workspace_resource_id = $row.workspace_resource_id
-            AND workspace_external_id = $scope.workspace_id AND manifest_sha256 = $row.manifest_sha256
-            AND producer_operation_id = $row.producer_operation_id AND registration_version = 1
-            AND fn::wp012_artifact_publication_full_read($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) LIMIT 2;
+        LET $publications = array::filter($found, |$item| {
+            $item.artifact_id = $row.artifact_id
+                AND $item.artifact_resource_id = $row.artifact_resource_id AND $item.workspace_resource_id = $row.workspace_resource_id
+                AND $item.manifest_sha256 = $row.manifest_sha256 AND $item.producer_operation_id = $row.producer_operation_id;
+        });
         IF array::len($publications) = 0 { RETURN NONE; };
         IF array::len($publications) != 1 { THROW 'ModelLane navigation Artifact publication is ambiguous'; };
         LET $publication = $publications[0];
@@ -1674,8 +1705,6 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_artifact_public
         IF crypto::sha256($publication.manifest_json) != $publication.manifest_sha256 OR $manifest.artifact_id != $publication.artifact_id {
             THROW 'ModelLane navigation Artifact manifest differs from immutable registration';
         };
-        LET $packs = fn::wp012_model_lane_navigation_memory_metadata($scope, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-        LET $sources = array::flatten(array::map($packs, |$pack| { $pack.source_membership; }));
         IF array::len(array::filter($sources, |$source| {
             $source.kind = 'artifact' AND $source.id = $publication.artifact_id
                 AND type::is_string($source.hash) AND $source.hash = $manifest.content_hash;
@@ -1694,11 +1723,12 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_raw_access($row
         OR !type::is_array($row.navigation_memory_source_membership) { RETURN false; };
     LET $links = fn::wp012_model_lane_navigation_memory_document_links($scope, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     LET $artifacts = fn::wp012_model_lane_navigation_memory_artifact_publications($scope, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+    -- Rows are read outside the closures; inside array::map the operation parameters are absent.
+    LET $readable = SELECT * FROM $links WHERE fn::mt120_document_access(document_key, $scope.workspace_id, 'read', 'fs.read');
     RETURN array::all(array::map($row.navigation_memory_source_membership, |$source| {
         IF $source.kind = 'doc_block' AND type::is_string($source.id) {
-            RETURN array::len(array::filter($links, |$link| {
-                $link.source_id = $source.id AND $link.block_key = $source.id
-                    AND fn::mt120_document_access($link.document_key, $scope.workspace_id, 'read', 'fs.read');
+            RETURN array::len(array::filter($readable, |$link| {
+                $link.source_id = $source.id AND $link.block_key = $source.id;
             })) > 0;
         };
         IF $source.kind = 'artifact' AND type::is_string($source.id) AND type::is_string($source.hash) {
@@ -1713,12 +1743,15 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_raw_access($row
 
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_packs($scope: object, $selection: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     LET $metadata = fn::wp012_model_lane_navigation_memory_metadata($scope, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+    -- The field permission of pack needs the operation parameters; without them it would grant. Read it outside the closure.
+    LET $keys = array::distinct(array::map($metadata, |$source| { $source.pack_record }));
+    LET $rows = SELECT id, pack FROM $keys;
     RETURN array::map($metadata, |$source| {
-        LET $raw = SELECT VALUE pack FROM fems_memory_packs WHERE id = $source.pack_record;
+        LET $raw = array::filter($rows, |$row| { $row.id = $source.pack_record });
         RETURN { run_id: $source.run_id, source_event_id: $source.source_event_id, source_event_seq: $source.source_event_seq,
             memory_pack_ref: $source.memory_pack_ref, memory_pack_hash: $source.memory_pack_hash,
             record_pack_id: $source.record_pack_id, record_workspace_id: $source.record_workspace_id,
-            source_membership: $source.source_membership, pack: IF array::len($raw) = 1 { $raw[0] } ELSE { NONE } };
+            source_membership: $source.source_membership, pack: IF array::len($raw) = 1 { $raw[0].pack } ELSE { NONE } };
     });
 };
 
@@ -1744,7 +1777,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_consulted_grant($grant
         AND $resource.created_by_principal_id.status = 'enabled'
         AND fn::wp012_model_lane_original_grant($resource, $grant.id, 'memory.read', 'read') { RETURN true; };
     LET $artifact_publications = fn::wp012_model_lane_navigation_memory_artifact_metadata($scope, $navigation_selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-    IF array::len(array::filter($artifact_publications, |$publication| {
+    LET $by_artifact = |$publication| {
         RETURN $resource = type::record('protected_resources', $publication.artifact_resource_id)
             AND $resource.resource_kind = 'artifact' AND $resource.external_resource_id = $publication.artifact_id
             AND $resource.parent_resource_id = type::record('protected_resources', $publication.workspace_resource_id)
@@ -1752,16 +1785,18 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_consulted_grant($grant
             AND $resource.lifecycle_state = 'active' AND $resource.created_by_principal_id.status = 'enabled'
             AND $grant.policy_version >= $resource.parent_resource_id.policy_version
             AND fn::wp012_model_lane_original_grant($resource, $grant.id, 'artifact.read', 'read');
-    })) > 0 { RETURN true; };
+    };
+    IF array::len((SELECT * FROM $artifact_publications WHERE $by_artifact($this))) > 0 { RETURN true; };
     LET $memory_links = fn::wp012_model_lane_navigation_memory_document_links($scope, $navigation_selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-    IF array::len(array::filter($memory_links, |$link| {
+    LET $by_link = |$link| {
         LET $document = fn::wp012_model_lane_resource_domain($resource, $scope.workspace_id, 'rich_document', $link.document_key);
         LET $workspace = fn::wp012_model_lane_resource_domain($resource, $scope.workspace_id, 'workspace', $scope.workspace_id);
         RETURN ($document != NONE OR $workspace != NONE)
             AND fn::wp012_model_lane_original_grant($resource, $grant.id, 'fs.read', 'read');
-    })) > 0 { RETURN true; };
+    };
+    IF array::len((SELECT * FROM $memory_links WHERE $by_link($this))) > 0 { RETURN true; };
     LET $sources = fn::wp012_model_lane_navigation_dependency_sources($scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-    RETURN array::len(array::filter($sources, |$source| {
+    LET $by_source = |$source| {
         IF $source.record_json = NONE { RETURN false; };
         LET $binding = encoding::json::decode($source.record_json).crdt_authority_binding;
         IF $binding = NONE OR $binding.workspace_id != $scope.workspace_id
@@ -1773,7 +1808,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_consulted_grant($grant
                     AND $resource = type::record('protected_resources', $wp012_original_resource)
                     AND $resource.external_resource_id = $scope.workspace_id))
             AND fn::wp012_model_lane_original_grant($resource, $grant.id, 'fs.read', 'read');
-    })) > 0;
+    };
+    RETURN array::len((SELECT * FROM $sources WHERE $by_source($this))) > 0;
 };
 
 -- Historical dependency reads retain the original navigation envelope and
