@@ -39359,5 +39359,26 @@
       "The resource, action and content clauses of the full receipt check have no negative of their own here.",
       "After a reschedule no test checks that the earlier attempt is unchanged."
     ]
+  },
+  "host_lead_20261222_restart_generation_candidate": {
+    "recorded_at_utc": "2026-12-22T16:52:37.348956+00:00",
+    "refines": "host_lead_20261222_lane_restart_defect",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "head": "4233db44294e24a527080762accd54e11f895e01",
+      "tree": "d902951fdadb343aa277dbc31f0acca5725a3f2e",
+      "parent": "8feb0128f44e87204c8fe6d9fff4600ed159ba59"
+    },
+    "state": "In independent review. Not compiled, not run, not pushed.",
+    "effect": "The restart generation follows the stored lane. A cloud lane or a completed lane is refused before the spawn; a lane that has not ended leaves the stage unsettled.",
+    "second_schema_obstacle": {
+      "finding": "Under routing_transition a lane above stream version 1 is hidden, so a restarted stage could not store its output after generating.",
+      "state": "Source reading of the coordinator coder. The schema coder confirms or refutes it, and traces whether a join of an already ended stage is hidden in the same way.",
+      "freeze": "Lifted for this read path too."
+    },
+    "limits": [
+      "A lane that never ends keeps its stage unsettled until the third expired attempt is stored as Failed.",
+      "An ended lane written under another grant is not visible to the reader."
+    ]
   }
 }
