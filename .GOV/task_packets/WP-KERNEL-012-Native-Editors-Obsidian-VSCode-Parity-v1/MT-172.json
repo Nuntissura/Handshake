@@ -41691,5 +41691,17 @@
       "plain loom_blocks read inside the navigation transaction"
     ],
     "state": "In security review. No code before the host's go-ahead."
+  },
+  "host_lead_20261222_crdt_push_not_atomic": {
+    "recorded_at_utc": "2026-12-22T21:17:33.878840+00:00",
+    "refines": "host_lead_20261222_removed_tests_coverage_part_b",
+    "finding": "push_yjs_update stores the ledger event and the CRDT update row in two separate calls. If the second fails, the event stays without its row. Read by the test author and the host; not reproduced.",
+    "coverage": "No existing test proves that both are written or neither.",
+    "state": "Consequences, origin and owner are being investigated independently. Not classified yet.",
+    "reading_check": {
+      "swarm_outbox_surreal_tests": "11 tests, pass expected by reading; own stage",
+      "model_lane_recovery_surreal_tests": "6 unplanned tests, pass expected by reading; go into the plan",
+      "model_registry_reads_are_exact_five_scoped_for_every_field": "pass expected by reading; moves with patch 18"
+    }
   }
 }
