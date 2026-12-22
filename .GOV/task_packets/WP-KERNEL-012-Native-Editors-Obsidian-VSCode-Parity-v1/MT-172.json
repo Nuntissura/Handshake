@@ -39380,5 +39380,30 @@
       "A lane that never ends keeps its stage unsettled until the third expired attempt is stored as Failed.",
       "An ended lane written under another grant is not visible to the reader."
     ]
+  },
+  "host_lead_20261222_restart_generation_review": {
+    "recorded_at_utc": "2026-12-22T16:55:05.130840+00:00",
+    "refines": "host_lead_20261222_restart_generation_candidate",
+    "verdict": "ACCEPT WITH CONDITIONS, source only, reviewer other than the author",
+    "conditions": [
+      "D1: a lane ending stored between the two reads must not count as a definite failure.",
+      "D2: confirm on the merged tree that the cleanup of a delayed cloud session finishes, because the cloud set accepts Failed and Cancelled endings, so that a recover is not blocked.",
+      "D3: manual text on grants."
+    ],
+    "decisions": [
+      "An ended lane stays bound to its Create grant. A new grant after a revocation does not inherit it, so such a stage cannot be started again.",
+      "The coder of the schema repair may change the search terms check of event wp012_run_attachment_update for a restart: exactly the five terms of the new record. Further places on the restart and join path may be repaired under the same limits and are listed in the report."
+    ],
+    "third_schema_obstacle": "Event wp012_run_attachment_update (232bc32e) refuses changed search terms, which contain the session ids of a new launch.",
+    "recorded_with_owner": [
+      {
+        "finding": "After a hard stop of Handshake nothing ends the stored lane of an interrupted local stage. A recover uses up its attempts without launching, stores Failed and can start the fallback. reconcile_durable_cleanup_receipts_after_boot has no caller. The older code refused such a restart too.",
+        "owner": "WP-KERNEL-012 level",
+        "for_the_final_validator": "Not caused by MT-172 and no stored state is lost, therefore no MT-172 blocker under the scope boundary. The validator may overrule."
+      }
+    ],
+    "runtime_proof_required": [
+      "Recovery of a delayed cloud stage in the same process ends with the clear refusal"
+    ]
   }
 }
