@@ -41134,5 +41134,21 @@
       "Small in-memory model, no proof of a product repair."
     ],
     "build_rule": "The scripts compare head, tree and cleanliness of the clone before and after a build, but would not notice a file changed and restored in between. Therefore nobody writes in a clone from its freeze until its builds have ended."
+  },
+  "host_lead_20261222_navigation_lost_functions": {
+    "recorded_at_utc": "2026-12-22T20:37:13.080128+00:00",
+    "refines": "host_lead_20261222_navigation_tests_trace",
+    "reviewer": "Independent acceptance reviewer, reading only",
+    "finding": "The original contract (WP-1 MT-010, bound to MT-172 by picotask_plan/original_contract_coverage/7) requires these functions. Commits fe4eb4a4 and ba895ab1 of 2026-10-12 removed them; no record names the removal as a decision.",
+    "points": {
+      "flight_recorder_refs": "Covered literally by operator_decision_20261222_mt172_pass_scope. Stays open for the whole WP, owner UNASSIGNED. Not refilled from payload text.",
+      "recovery_routes": "NOT covered. MT-172 restores recover_run_after_restart and replay_run; names only, no permission.",
+      "lookup_ref": "NOT covered. MT-172 restores the original order in the response only. The returned kind of the trace route becomes trace_span again; this changes the mapping in host_lead_20261221_navigation_kinds.",
+      "memory_pack_lookup": "NOT covered. MT-172 restores it for the run's own pack, counted only with a verified, readable pack. The original also searched other rows; that is not restored.",
+      "locus_lookup": "NOT covered. MT-172 restores it on the stored locus_binding_ref. Free text from payloads is not matched, so the test's old value changes with a recorded mapping.",
+      "loom_and_fems_lookup": "NOT covered. No stored, checked source behind loom_ref and fems_ref; loom_block_id is checked only for its form. Operator question asked: may they stay unavailable as an open condition of the whole WP, with the UserManual saying so? Until answered: blocking."
+    },
+    "manual": "The UserManual promises lookups that always answer 404. It is corrected together with the repair.",
+    "order": "Recovery routes and lookup_ref first; the lookups in the same schema batch as the navigation repairs, before the single pin projection."
   }
 }
