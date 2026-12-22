@@ -10356,6 +10356,34 @@ COMMIT TRANSACTION;
         self.validated_event_payload(kind, record, scope).await.map(|_| ())
     }
 
+    /// The Create grant that the stored event of this lane row is bound to. The caller validates the event
+    /// link first.
+    pub(crate) async fn lane_event_grant(
+        &self,
+        lane: &SurrealModelLaneRecord,
+    ) -> Result<String, SurrealStorageError> {
+        let bindings =
+            serde_json::json!({ "event_id": lane.event_id, "lane_id": lane.aggregate_id });
+        let mut grants = self
+            .storage
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .query_values::<String, _>(
+                            "SELECT VALUE record::id(authority_grant_id) FROM type::record('kernel_event_ledger', $event_id) WHERE source_component = 'model_lane' AND aggregate_type = 'lane' AND aggregate_id = $lane_id AND type::is_record(authority_grant_id);",
+                            bindings,
+                        )
+                        .await
+                })
+            })
+            .await?;
+        grants
+            .pop()
+            .ok_or(SurrealStorageError::InvalidModelLaneRecord {
+                reason: "the lane event names no Create grant",
+            })
+    }
+
     pub(crate) async fn validated_event_payload(
         &self,
         kind: ModelLaneRecordKind,

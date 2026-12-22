@@ -412,6 +412,9 @@ enum RoutingRunFailure {
     Definite(String),
     /// Delayed or unknown: the stage must be stored neither as `Failed` nor as `Cancelled`.
     Unsettled(String),
+    /// The authority of this lane is gone for good. Not a `Failed` stage: that would start the cloud
+    /// stage of a local-first execution.
+    Refused(String),
 }
 
 /// Reads a stored record that a launch needs. A delayed read is tried again while the lease leaves room.
@@ -2268,7 +2271,7 @@ impl SwarmCoordinator {
         if original.is_some() && request.dexterity_launch.is_none() {
             return Err(SwarmError::LedgerFailed("original launch contract unavailable".into()));
         }
-        self.spawn_session_with_run(request, existing_run, original)
+        self.spawn_session_with_run(request, existing_run, original, None)
             .await.map(|(instance, _)| instance)
     }
 
@@ -3486,18 +3489,20 @@ impl SwarmCoordinator {
         &self,
         request: SpawnRequest,
     ) -> SwarmResult<(ModelInstanceId, u64)> {
-        self.spawn_session_with_run(request, None, None).await
+        self.spawn_session_with_run(request, None, None, None).await
     }
 
     pub(crate) async fn spawn_session_for_existing_run(
         &self, request: SpawnRequest, run: ModelLaneRunRecord,
     ) -> SwarmResult<ModelInstanceId> {
-        self.spawn_session_with_run(request, Some(run), None).await.map(|(instance, _)| instance)
+        self.spawn_session_with_run(request, Some(run), None, None).await.map(|(instance, _)| instance)
     }
 
+    /// `restart_grant` is the grant of the first launch of a lane that this launch restarts.
     async fn spawn_session_with_run(
         &self, mut request: SpawnRequest, mut existing_run: Option<ModelLaneRunRecord>,
         original: Option<Arc<super::operator_chat::CapturedOperatorChatLaunch>>,
+        restart_grant: Option<String>,
     ) -> SwarmResult<(ModelInstanceId, u64)> {
         let inner = Arc::clone(&self.inner);
         let instance_id = request.instance_id;
@@ -4098,6 +4103,9 @@ impl SwarmCoordinator {
                             };
                             let launch_grant =
                                 self.launch_grant_of(instance_id, checkout_generation);
+                            if let Some(restart_grant) = restart_grant {
+                                let _ = launch_grant.set(restart_grant);
+                            }
                             let persisted = self
                                 .save_launch_lane(
                                     store,
@@ -4279,6 +4287,7 @@ impl SwarmCoordinator {
                 // that record. The database refuses it for the restart of a lane that had started: that
                 // lane keeps its previous ending.
                 let mut unrecorded = None;
+                let restart_grant = restart_grant.map(OnceLock::from);
                 if request.dexterity_launch.is_some() {
                     if let Some(store) = inner.model_lane_store.as_ref() {
                         let persisted = match build_failed_launch_records(&request, &err) {
@@ -4286,10 +4295,10 @@ impl SwarmCoordinator {
                                 if is_profile_launch {
                                     crate::storage::surreal::with_model_lane_operation(
                                         crate::storage::surreal::ContextCoordinationPurpose::ProfileAdmissionTransition,
-                                        store.record_existing_run_launch(run, records, None),
+                                        store.record_existing_run_launch(run, records, restart_grant.as_ref()),
                                     ).await
                                 } else {
-                                    store.record_existing_run_launch(run, records, None).await
+                                    store.record_existing_run_launch(run, records, restart_grant.as_ref()).await
                                 }
                             } else {
                                 store.record_prepared_launch(records).await
@@ -6658,20 +6667,38 @@ impl SwarmCoordinator {
                     routing_lane_store.routing_stage_lane(run_id, lane_id)
                 })
                 .await?;
-                let generation = routing_launch_generation(lane.as_ref().map(|(lane, cloud)| {
-                    (&lane.status, *cloud, lane.restart_generation)
+                let generation = routing_launch_generation(lane.as_ref().map(|stored| {
+                    (&stored.lane.status, stored.cloud, stored.lane.restart_generation)
                 }))?;
-                Ok::<_, RoutingRunFailure>((run, generation))
+                // A restart is saved under the grant of the first launch, so check it before the load.
+                let restart_grant = lane.map(|stored| stored.launch_grant);
+                if let Some(grant_id) = restart_grant.as_deref() {
+                    read_before_routing_launch("lane grant", launch_lease_ends, move || {
+                        routing_lane_store.require_lane_launch_grant(lane_id, grant_id)
+                    })
+                    .await
+                    .map_err(|failure| match failure {
+                        RoutingRunFailure::Definite(detail) => RoutingRunFailure::Refused(detail),
+                        other => other,
+                    })?;
+                }
+                Ok::<_, RoutingRunFailure>((run, generation, restart_grant))
             }
             .await;
-            let launch_run = match launch_records {
-                Ok((run, generation)) => {
+            let (launch_run, restart_grant) = match launch_records {
+                Ok((run, generation, restart_grant)) => {
                     request
                         .dexterity_launch
                         .as_mut()
                         .expect("routing launch contract validated above")
                         .restart_generation = generation;
-                    run
+                    (run, restart_grant)
+                }
+                Err(RoutingRunFailure::Refused(detail)) => {
+                    return Err(SwarmError::LedgerFailed(format!(
+                        "routing stage {} was not launched: {detail}",
+                        claim.stage_id
+                    )));
                 }
                 Err(RoutingRunFailure::Unsettled(detail)) => {
                     return leave_routing_stage_unsettled(
@@ -6751,10 +6778,18 @@ impl SwarmCoordinator {
                 .await;
             }
             let (instance_id, spawn_generation) = match self
-                .spawn_session_with_run(request, Some(launch_run), None)
+                .spawn_session_with_run(request, Some(launch_run), None, restart_grant)
                 .await
             {
                 Ok(spawned) => spawned,
+                // The grant went away during the load. Nothing was generated, and it is refused as above.
+                Err(err)
+                    if err
+                        .to_string()
+                        .contains(super::model_lane::LANE_LAUNCH_GRANT_REFUSED) =>
+                {
+                    return Err(err);
+                }
                 Err(err) if routing_spawn_admission.is_unsettled() => {
                     return leave_routing_stage_unsettled(
                         unsettled_stages,
@@ -8715,7 +8750,7 @@ impl SwarmCoordinator {
             };
             // The lookup gives any one Create of this login. The lane accepts only the one of its
             // launch, for the same workspace, capability and login session. The database checks on
-            // every use that this grant is still live and belongs to the login.
+            // every use that this grant is live and valid for this principal and login session.
             let mut scope = sources.create_scope()?;
             if let Some(launch) = launch_grant.get() {
                 scope.grant_id = Some(launch.clone());
@@ -10857,7 +10892,7 @@ mod routing_spawn_admission_tests {
             let admission = coordinator
                 .begin_routing_spawn_admission(identity.clone(), instance_id)
                 .expect("admit the stage");
-            let spawn = Box::pin(coordinator.spawn_session_with_run(request, None, None));
+            let spawn = Box::pin(coordinator.spawn_session_with_run(request, None, None, None));
             let note = async {
                 factory.entered.notified().await;
                 assert!(coordinator

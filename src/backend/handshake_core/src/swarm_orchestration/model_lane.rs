@@ -3735,8 +3735,8 @@ impl ModelLaneStore {
     /// an outer one would block. Nothing is checked after the write, because a failure there would report a
     /// stored lane as failed. A restarted cloud stage stays refused by `replace_lane_generation`.
     ///
-    /// Under an Update the lane is saved with the login's own Create, whose grant goes to
-    /// `launch_grant` before anything is written.
+    /// A `launch_grant` that is already set is the grant of the lane's first launch: the restart is saved
+    /// under it or refused. Otherwise the captured grant goes there before anything is written.
     pub(crate) async fn record_existing_run_launch(
         &self, expected: &ModelLaneRunRecord, records: (NewModelLaneRun, NewModelLane),
         launch_grant: Option<&std::sync::OnceLock<String>>,
@@ -3747,10 +3747,17 @@ impl ModelLaneStore {
         if original.action == ResourceAction::Create {
             return self.record_existing_run_launch_source(expected, records).await;
         }
+        let first_grant = launch_grant.and_then(std::sync::OnceLock::get).cloned();
+        if let Some(first_grant) = &first_grant {
+            self.require_lane_launch_grant(&records.1.lane_id, first_grant).await?;
+        }
         let sources = self.storage.capture_routing_original_sources(self, ResourceAction::Update,
             "fs.write", expected.run_id.clone(), String::new(), None, None, true).await?;
         sources.revalidate().await?;
-        let create = sources.create_scope()?;
+        let mut create = sources.create_scope()?;
+        if first_grant.is_some() {
+            create.grant_id = first_grant;
+        }
         if let (Some(launch_grant), Some(grant_id)) = (launch_grant, create.grant_id.clone()) {
             let _ = launch_grant.set(grant_id);
         }
@@ -6944,22 +6951,37 @@ impl ModelLaneStore {
         )))
     }
 
-    /// The stored lane of a routing stage that is about to launch. It is read under the authority that
-    /// also saves the lane: a routing write does not see a lane once it has ended. The flag says whether
-    /// it is a cloud lane.
+    /// The stored lane of a routing stage that is about to launch, whichever Create grant it is bound to.
+    ///
+    /// It is read under the caller's Update: a Create sees a lane that has ended or restarted only when it
+    /// is the one of its first launch, and the lookup can return another. `None` means that the lane was
+    /// never stored. A row that only the login's Create sees is an error and never `None`.
     pub(crate) async fn routing_stage_lane(
         &self,
         run_id: &str,
         lane_id: &str,
-    ) -> ModelLaneResult<Option<(ModelLaneRecord, bool)>> {
+    ) -> ModelLaneResult<Option<RoutingStageLane>> {
         use crate::storage::surreal::{
-            current_record_user_scope,
             resource_authority::{with_routing_original_sources, ResourceAction},
-            with_model_lane_operation, ContextCoordinationPurpose, SurrealStorageError,
+            with_model_lane_operation, ContextCoordinationPurpose,
         };
-        let original =
-            current_record_user_scope().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
-        let read = with_model_lane_operation(ContextCoordinationPurpose::LaneCreate, async {
+        let capture = |source_create| {
+            self.storage.capture_routing_original_sources(
+                self,
+                ResourceAction::Update,
+                "fs.write",
+                run_id.to_owned(),
+                String::new(),
+                None,
+                None,
+                source_create,
+            )
+        };
+        let sources = capture(false).await?;
+        let worker = sources.clone();
+        let purpose = ContextCoordinationPurpose::RoutingTransition;
+        let read = with_model_lane_operation(purpose, async move {
+            worker.revalidate().await?;
             let scope = self.surreal_read_scope("routing stage lane")?;
             let provider = self.provider().await?;
             let Some(row) = provider
@@ -6986,39 +7008,86 @@ impl ModelLaneStore {
                     "lane_id {lane_id} belongs to another run"
                 )));
             }
+            let launch_grant = provider.lane_event_grant(&row).await?;
             let lane = surreal_lane_record(row)?;
             let cloud = is_cloud_lane_record(&lane);
-            Ok::<_, ModelLaneError>(Some((lane, cloud)))
+            worker.revalidate().await?;
+            Ok::<_, ModelLaneError>(Some(RoutingStageLane {
+                lane,
+                cloud,
+                launch_grant,
+            }))
         });
-        if original.action == ResourceAction::Create {
-            return read.await;
+        if let Some(stored) = with_routing_original_sources(sources, read).await? {
+            return Ok(Some(stored));
         }
-        let sources = self
-            .storage
-            .capture_routing_original_sources(
-                self,
-                ResourceAction::Update,
-                "fs.write",
-                run_id.to_owned(),
-                String::new(),
-                None,
-                None,
-                true,
-            )
-            .await?;
+        let sources = capture(true).await?;
         let create = sources.create_scope()?;
         let worker = sources.clone();
+        let read = with_model_lane_operation(ContextCoordinationPurpose::LaneCreate, async move {
+            worker.revalidate().await?;
+            let scope = self.surreal_read_scope("routing stage lane")?;
+            let row = self
+                .provider()
+                .await?
+                .get(SurrealRecordKind::Lane, lane_id, &scope)
+                .await?;
+            worker.revalidate().await?;
+            match row {
+                None => Ok(None),
+                Some(row) if row.run_id != run_id => Err(ModelLaneError::IdempotencyConflict(
+                    format!("lane_id {lane_id} belongs to another run"),
+                )),
+                Some(_) => Err(Self::routing_stage_lane_changed(lane_id)),
+            }
+        });
         self.storage
-            .with_record_user_scope(
-                create,
-                with_routing_original_sources(sources, async move {
-                    worker.revalidate().await?;
-                    let lane = read.await?;
-                    worker.revalidate().await?;
-                    Ok::<_, ModelLaneError>(lane)
-                }),
-            )
+            .with_record_user_scope(create, with_routing_original_sources(sources, read))
             .await
+    }
+
+    /// Refuses the restart of an ended lane unless `grant_id`, the grant of its first launch, is still live
+    /// for this principal and login session: the database shows such a lane only to a Create under exactly
+    /// that grant. No other grant is tried.
+    pub(crate) async fn require_lane_launch_grant(
+        &self,
+        lane_id: &str,
+        grant_id: &str,
+    ) -> ModelLaneResult<()> {
+        use crate::storage::surreal::{
+            current_record_user_scope,
+            resource_authority::{
+                with_captured_routing_original_sources, RecordUserScope, ResourceAction,
+            },
+            with_model_lane_operation, ContextCoordinationPurpose, SurrealStorageError,
+        };
+        let original =
+            current_record_user_scope().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+        let create = RecordUserScope {
+            grant_id: Some(grant_id.to_owned()),
+            action: ResourceAction::Create,
+            ..original
+        };
+        let read = with_model_lane_operation(ContextCoordinationPurpose::LaneCreate, async {
+            let scope = self.surreal_read_scope("routing stage lane grant")?;
+            let row = self
+                .provider()
+                .await?
+                .get(SurrealRecordKind::Lane, lane_id, &scope)
+                .await?;
+            Ok::<_, ModelLaneError>(row.is_some())
+        });
+        let visible = self
+            .storage
+            .with_record_user_scope(create, with_captured_routing_original_sources(None, read))
+            .await?;
+        if visible {
+            Ok(())
+        } else {
+            Err(ModelLaneError::AuthorityDenied(
+                LANE_LAUNCH_GRANT_REFUSED.to_owned(),
+            ))
+        }
     }
 
     pub(crate) async fn routing_source_replay(&self, run_id: &str) -> ModelLaneResult<ModelLaneReplay> {
@@ -17724,6 +17793,18 @@ fn is_cloud_lane(input: &NewModelLane) -> bool {
             input.provider_kind,
             ModelLaneProviderKind::OpenAi | ModelLaneProviderKind::Anthropic
         )
+}
+
+/// Marks the refusal of a lane restart. The dispatcher finds it in the text of a failed launch.
+pub(crate) const LANE_LAUNCH_GRANT_REFUSED: &str =
+    "the grant of the first launch of this lane is withdrawn, expired or not of this login, and no other grant can launch the lane again";
+
+/// The stored lane of a routing stage, see [`ModelLaneStore::routing_stage_lane`].
+pub(crate) struct RoutingStageLane {
+    pub(crate) lane: ModelLaneRecord,
+    pub(crate) cloud: bool,
+    /// The Create grant of its first launch, which every later generation needs.
+    pub(crate) launch_grant: String,
 }
 
 fn is_cloud_lane_record(record: &ModelLaneRecord) -> bool {
