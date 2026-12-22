@@ -4291,7 +4291,9 @@ impl ModelLaneStore {
         {
             let expected_version = existing.event_stream_version;
             let original: SurrealStoredModelLane = serde_json::from_str(&existing.record_json)?;
-            if original.inner.model_id != input.model_id
+            let restarts = input.restart_generation != original.inner.restart_generation;
+            if (original.inner.model_id != input.model_id
+                && !(restarts && lane_restart_keeps_model(&original.inner, &input)))
                 || original
                     .model_stable_anchor
                     .as_ref()
@@ -10480,6 +10482,31 @@ fn cloud_launch_check_from_lane(lane: &NewModelLane) -> CloudLaunchAuthorityChec
     }
 }
 
+/// The `model_id` of a local lane without an engine profile names one load of the model, so a restart brings a
+/// new one. The planned model is then the one inside the session id. Every other lane keeps its `model_id`.
+fn lane_restart_keeps_model(existing: &NewModelLane, restart: &NewModelLane) -> bool {
+    fn planned_model(session_id: &str) -> Option<Uuid> {
+        let (model_id, instance) = session_id.strip_prefix("swarm-session:")?.rsplit_once('#')?;
+        instance.parse::<u32>().ok()?;
+        Uuid::parse_str(model_id).ok()
+    }
+    let names_a_load = |lane: &NewModelLane| {
+        lane.kind == ModelLaneKind::LocalModel
+            && lane.runtime_binding == RuntimeBinding::Local
+            && lane.launch_authority == LaunchAuthority::ModelRuntime
+            && lane.provider_kind == ModelLaneProviderKind::LocalRuntime
+            && lane.engine_profile.is_none()
+    };
+    if !names_a_load(existing) || !names_a_load(restart) {
+        return existing.model_id == restart.model_id;
+    }
+    let planned = planned_model(&restart.session_id);
+    planned.is_some()
+        && planned == planned_model(&existing.session_id)
+        && restart.model_session_id == restart.session_id
+        && restart.model_id.as_deref().is_some_and(|id| Uuid::parse_str(id).is_ok())
+}
+
 fn validate_lane_restart(
     existing: &ModelLaneRecord,
     restart: &NewModelLane,
@@ -10515,7 +10542,7 @@ fn validate_lane_restart(
         && existing.kind == restart.kind
         && existing.role == restart.role
         && existing.backend == restart.backend
-        && existing.model_id == restart.model_id
+        && lane_restart_keeps_model(&existing.inner, restart)
         && existing.adapter_id == restart.adapter_id
         && existing.runtime_binding == restart.runtime_binding
         && existing.launch_authority == restart.launch_authority

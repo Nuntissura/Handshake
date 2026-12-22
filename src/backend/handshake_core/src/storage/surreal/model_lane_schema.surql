@@ -575,10 +575,14 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
         LET $previous = $old.record;
         LET $next = $payload.record;
         LET $lane = $row.aggregate_id;
+        -- The model id of a local lane without an engine profile names one load, so its restart has a new one.
+        LET $load = $payload.schema_id = 'hsk.model_lane@1' AND $previous.kind = 'local_model'
+            AND $previous.runtime_binding = 'local' AND $previous.launch_authority = 'model_runtime'
+            AND $previous.provider_kind = 'local_runtime' AND ($previous.engine_profile = NONE OR $previous.engine_profile = NULL);
         IF $previous.lane_id != $lane OR $previous.run_id != $row.kernel_task_run_id
             OR $previous.event_ledger_stream_id != $row.session_run_id
             OR ($operation.purpose = 'cloud_consent_revocation' AND $previous.runtime_binding != 'cloud')
-            OR $next.model_id != $previous.model_id OR $next.model_stable_anchor != $previous.model_stable_anchor
+            OR (!$load AND $next.model_id != $previous.model_id) OR $next.model_stable_anchor != $previous.model_stable_anchor
             OR $next.lane_id != $lane OR $next.run_id != $previous.run_id
             OR $next.event_ledger_stream_id != $previous.event_ledger_stream_id { RETURN false; };
         LET $common = { dexterity_kernel: 'Dexterity', owner_account_id: $row.owner_account_id,
@@ -699,6 +703,10 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
                 OR $old != object::extend($common, { schema_id: 'hsk.model_lane@1', record: $previous })
                 OR $previous.status != 'failed' OR $previous.recovery_state != 'reclaimable'
                 OR !type::is_string($code) OR string::trim($code) = ''
+                OR !type::is_string($previous.session_id)
+                OR $previous.model_session_id != 'failed-model-session:' + string::slice($previous.session_id, 14)
+                OR $previous.locus_binding.session_id != $previous.session_id
+                OR $previous.locus_binding.model_session_id != $previous.model_session_id
                 OR $previous.process_ownership_ref != NULL
                 OR $previous.no_os_process_reason_ref != 'no-os-process://factory-create-failed/' + $lane
                 OR $previous.reclaim_policy_ref != 'reclaim-policy://failed-startup'
@@ -717,7 +725,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
             AND $launch.authority_grant_id = $row.authority_grant_id AND $launch.wsids = $row.wsids
             AND crypto::sha256($launch.payload.event_payload_json) = $launch.payload_hash
             AND $start.schema_id = 'hsk.model_lane@1' AND $start.record.restart_generation = $previous.restart_generation) { RETURN false; };
-        -- The process, its session and its lease times are new. Every other field equals the launch before.
+        -- The process, its load, its session and its lease times are new. Every other field equals the launch before.
         LET $base = $start.record;
         LET $process = $next.process_ownership_ref;
         LET $instance = $next.session_id;
@@ -727,6 +735,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
         IF !type::is_string($process) OR !string::starts_with($process, 'process-ledger://')
             OR !string::matches(string::slice($process, 17), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
             OR $process = $base.process_ownership_ref
+            OR ($load AND (!type::is_string($next.model_id)
+                OR !string::matches($next.model_id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)))
             OR !type::is_string($instance) OR !string::matches($instance, $worker)
             OR !type::is_string($base.session_id) OR !string::matches($base.session_id, $worker)
             OR string::slice($instance, 0, 51) != string::slice($base.session_id, 0, 51)
@@ -739,6 +749,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
             AND type::datetime($next.lease_expires_at_utc) = $heartbeat + 5m
             AND type::datetime($next.reclaim_after_utc) = $heartbeat + 6m
             AND $next = object::extend($base, {
+                model_id: IF $load { $next.model_id } ELSE { $base.model_id },
                 reclaim_policy_ref: IF $unstarted { 'reclaim-policy://swarm-coordinator-lease' } ELSE { $base.reclaim_policy_ref },
                 restart_generation: $previous.restart_generation + 1, status: 'ready', recovery_state: 'restartable',
                 heartbeat_at_utc: $next.heartbeat_at_utc, lease_expires_at_utc: $next.lease_expires_at_utc,
