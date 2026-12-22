@@ -9114,11 +9114,9 @@ impl ModelLaneStore {
         let cloud_consent_denials = self.validate_checkpoint_cloud_membership(
             &checkpoint, cloud_membership.as_ref(), &scope,
         ).await?;
-        let mut replay = self.replay_run(run_id).await?;
-        for message in &replay.messages {
-            self.validate_surreal_stored_crdt_binding(message, &scope)
-                .await?;
-        }
+        // Replay validates the stored CRDT binding of every message it returns, on this transaction.
+        // Calling the source directly keeps those reads under this operation's recovery purpose.
+        let mut replay = self.replay_run_source(run_id).await?;
         let high_watermark = provider
             .run_event_high_watermark(run_id, &canonical_run.event_ledger_stream_id, &scope)
             .await?
