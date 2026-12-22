@@ -792,9 +792,266 @@ impl ModelRuntime for DexterityLaunchProofRuntime {
     }
 }
 
+const CRDT_SCOPE_FIELDS: [&str; 5] = [
+    "owner_account_id",
+    "actor_principal_id",
+    "authenticated_session_id",
+    "access_space_id",
+    "workspace_id",
+];
+
+/// The text from the only occurrence of `start` up to the first `end` after it.
+fn only_section<'a>(source: &'a str, start: &str, end: &str) -> &'a str {
+    assert_eq!(
+        source.matches(start).count(),
+        1,
+        "expected exactly one section starting with {start}"
+    );
+    let from = source.find(start).expect("counted above");
+    let length = source[from..]
+        .find(end)
+        .unwrap_or_else(|| panic!("section {start} has no end marker"));
+    &source[from..from + length]
+}
+
+/// Whether `query` binds every scope field of the row it selects through `binding`.
+/// The leading space keeps a predicate on a linked receipt from standing in for the row's own.
+fn binds_scope_through(query: &str, binding: &str) -> bool {
+    CRDT_SCOPE_FIELDS
+        .iter()
+        .all(|field| query.contains(&format!(" {field} = ${binding}.{field}")))
+}
+
+/// Proves that each CRDT query that binds its scope through `$row` or `$gate` binds the
+/// authenticated scope, and returns those query lines. Any other query must use the
+/// `field = $field` form.
+fn crdt_queries_bound_through_a_proven_record(provider: &str) -> Vec<String> {
+    let schema = include_str!("../src/storage/surreal/model_lane_schema.surql");
+    let mut proven = Vec::new();
+
+    // `$row`: the only caller of each statement rejects a row that differs from the scope in any
+    // field before it binds the row. The scope is the same one the `$field` form binds.
+    for (statement, caller, validation, reads) in [
+        (
+            "APPEND_CRDT_UPDATE_QUERY",
+            "append_crdt_update_atomic",
+            "validate_crdt_update_write(&row, &event, scope)?;",
+            &["kernel_crdt_updates", "kernel_crdt_updates"][..],
+        ),
+        (
+            "APPEND_CRDT_SNAPSHOT_QUERY",
+            "append_crdt_snapshot_atomic",
+            "validate_crdt_snapshot_write(&row, &event, scope)?;",
+            &["kernel_crdt_snapshots", "kernel_crdt_updates"][..],
+        ),
+        (
+            "CLAIM_CRDT_LEASE_QUERY",
+            "claim_crdt_lease_atomic_fenced",
+            "validate_crdt_lease_write(&row, ttl_seconds, &event, scope)?;",
+            &[
+                "knowledge_crdt_agent_lane_leases",
+                "knowledge_crdt_agent_lane_leases",
+            ][..],
+        ),
+        (
+            "RECORD_CRDT_PROPOSAL_QUERY",
+            "record_crdt_proposal_atomic_fenced",
+            "validate_crdt_proposal_write(&row, &event, scope)?;",
+            &[
+                "knowledge_crdt_ai_edit_proposals",
+                "knowledge_crdt_agent_lane_leases",
+                "knowledge_crdt_agent_lane_leases",
+            ][..],
+        ),
+    ] {
+        assert_eq!(
+            provider.matches(statement).count(),
+            2,
+            "{statement} must have its definition and one validated use"
+        );
+        let caller_body = only_section(provider, &format!("async fn {caller}("), "\n    }\n");
+        let validated_at = caller_body
+            .find(validation)
+            .unwrap_or_else(|| panic!("{caller} must run {validation}"));
+        let used_at = caller_body
+            .find(statement)
+            .unwrap_or_else(|| panic!("{caller} must be the caller of {statement}"));
+        assert!(
+            validated_at < used_at,
+            "{caller} must validate the row before it runs {statement}"
+        );
+
+        let validator = validation.split('(').next().expect("validator name");
+        let validator_body = only_section(provider, &format!("\nfn {validator}("), "\n}\n");
+        let comparison = CRDT_SCOPE_FIELDS
+            .map(|field| format!("row.{field} != scope.{field}"))
+            .join("\n        || ");
+        let after_comparison = validator_body
+            .split_once(&format!("    if {comparison}\n"))
+            .unwrap_or_else(|| panic!("{validator} must compare all five fields with the scope"))
+            .1;
+        assert!(
+            after_comparison
+                .split_once("    {\n")
+                .is_some_and(|(_, refusal)| refusal.starts_with("        return Err(")),
+            "{validator} must refuse a row outside the scope"
+        );
+
+        let text = only_section(provider, &format!("const {statement}: "), "\"#;");
+        assert!(
+            !text.contains("LET $row"),
+            "{statement} must not replace the validated row"
+        );
+        let queries: Vec<&str> = text
+            .lines()
+            .filter(|line| {
+                reads
+                    .iter()
+                    .any(|table| line.contains(&format!("FROM {table} WHERE")))
+            })
+            .collect();
+        assert_eq!(
+            queries.len(),
+            reads.len(),
+            "{statement} gained or lost a CRDT read"
+        );
+        for (query, table) in queries.into_iter().zip(reads) {
+            assert!(
+                query.contains(&format!("FROM {table} WHERE")) && binds_scope_through(query, "row"),
+                "{statement} must bind the validated scope for {table}: {query}"
+            );
+            proven.push(query.to_owned());
+        }
+    }
+
+    // `$gate`: the coordination record is read by key in the same request, and its table only
+    // returns a record that matches the live session.
+    let stamp = only_section(provider, "async fn stamp_crdt_admission(", "\n    }\n");
+    let gate = "\"LET $gate = (SELECT * FROM ONLY type::record('model_lane_context_coordination', $domain_key)); \\\n";
+    let gated_query = stamp
+        .split_once(gate)
+        .expect("the admission stamp must read its coordination record")
+        .1
+        .lines()
+        .next()
+        .expect("the covering lease read follows the coordination record");
+    assert_eq!(
+        stamp.matches("LET $gate").count(),
+        1,
+        "the admission stamp must not replace its coordination record"
+    );
+    assert!(
+        gated_query.contains("FROM knowledge_crdt_agent_lane_leases WHERE")
+            && binds_scope_through(gated_query, "gate"),
+        "the covering lease read must bind the coordination scope: {gated_query}"
+    );
+    proven.push(gated_query.to_owned());
+
+    // Every table these statements read compares the row with the live session itself.
+    let session_fields = [
+        ("owner_account_id", "$auth.account_id"),
+        ("actor_principal_id", "$auth.principal_id"),
+        ("authenticated_session_id", "$auth.id"),
+        ("access_space_id", "$auth.access_space_id"),
+    ];
+    for (function, workspace) in [
+        (
+            "wp012_model_lane_crdt_document_operation",
+            "$operation.workspace_id != $row.workspace_id",
+        ),
+        (
+            "wp012_model_lane_original_operation",
+            "$wp012_original_workspace != $row.workspace_id",
+        ),
+        (
+            "wp012_context_coordination_domain",
+            "$resource.external_resource_id != $row.workspace_id",
+        ),
+    ] {
+        let body = only_section(
+            schema,
+            &format!("DEFINE FUNCTION OVERWRITE fn::{function}("),
+            "\n};\n",
+        );
+        for (field, session) in session_fields {
+            assert!(
+                body.contains(&format!("$row.{field} != record::id({session})")),
+                "{function} must compare {field} with the live session"
+            );
+        }
+        assert!(
+            body.contains(workspace),
+            "{function} must compare the workspace"
+        );
+    }
+    for (function, delegate) in [
+        (
+            "wp012_model_lane_crdt_document_projection",
+            "OR !fn::wp012_model_lane_crdt_document_operation($row, $operation)",
+        ),
+        (
+            "wp012_model_lane_crdt_lease_access",
+            "IF !fn::wp012_model_lane_original_operation($row, ",
+        ),
+        (
+            "wp012_model_lane_proposal_access",
+            "IF !fn::wp012_model_lane_original_operation($row, ",
+        ),
+        (
+            "wp012_context_coordination_envelope",
+            "RETURN fn::wp012_context_coordination_domain($row)\n",
+        ),
+        (
+            "wp012_context_coordination_candidate",
+            "    RETURN fn::wp012_context_coordination_envelope($row, ",
+        ),
+    ] {
+        let body = only_section(
+            schema,
+            &format!("DEFINE FUNCTION OVERWRITE fn::{function}("),
+            "\n};\n",
+        );
+        assert!(
+            body.contains(delegate),
+            "{function} must keep its session check: {delegate}"
+        );
+    }
+    for (table, gate) in [
+        (
+            "kernel_crdt_updates",
+            "PERMISSIONS FOR select WHERE IF $wp012_original_purpose IN ['crdt_update', 'crdt_snapshot'] {\n        fn::wp012_model_lane_crdt_document_projection($this, false, false, ",
+        ),
+        (
+            "kernel_crdt_snapshots",
+            "PERMISSIONS FOR select WHERE IF $wp012_original_purpose IN ['crdt_update', 'crdt_snapshot'] {\n        fn::wp012_model_lane_crdt_document_projection($this, false, true, ",
+        ),
+        (
+            "knowledge_crdt_agent_lane_leases",
+            "PERMISSIONS FOR select WHERE fn::wp012_model_lane_crdt_lease_access($this, false, ",
+        ),
+        (
+            "knowledge_crdt_ai_edit_proposals",
+            "PERMISSIONS FOR select WHERE fn::wp012_model_lane_proposal_access($this, false, ",
+        ),
+        (
+            "model_lane_context_coordination",
+            "PERMISSIONS FOR select WHERE fn::wp012_context_coordination_candidate($this, ",
+        ),
+    ] {
+        assert!(
+            schema.contains(&format!(
+                "DEFINE TABLE OVERWRITE {table} SCHEMAFULL\n    {gate}"
+            )),
+            "{table} must only return rows of the live session"
+        );
+    }
+    proven
+}
+
 #[test]
 fn model_lane_crdt_surreal_queries_scope_the_selected_row_on_all_five_fields() {
-    let provider = include_str!("../src/storage/surreal/model_lane.rs");
+    let provider = include_str!("../src/storage/surreal/model_lane.rs").replace("\r\n", "\n");
+    let proven_record_queries = crdt_queries_bound_through_a_proven_record(&provider);
     let scope_predicates = [
         "owner_account_id = $owner_account_id",
         "actor_principal_id = $actor_principal_id",
@@ -809,8 +1066,13 @@ fn model_lane_crdt_surreal_queries_scope_the_selected_row_on_all_five_fields() {
             || line.contains("FROM knowledge_crdt_ai_edit_proposals WHERE")
     });
     let mut query_count = 0;
+    let mut proven_record_count = 0;
     for query in crdt_query_lines {
         query_count += 1;
+        if proven_record_queries.iter().any(|proven| proven == query) {
+            proven_record_count += 1;
+            continue;
+        }
         for predicate in scope_predicates {
             assert!(
                 query.contains(predicate),
@@ -821,6 +1083,11 @@ fn model_lane_crdt_surreal_queries_scope_the_selected_row_on_all_five_fields() {
     assert!(
         query_count >= 11,
         "expected every CRDT read and guarded subquery"
+    );
+    assert_eq!(
+        proven_record_count,
+        proven_record_queries.len(),
+        "each query that binds through a record must be one of the proven ones"
     );
     assert!(
         !provider.contains("array::len((SELECT VALUE id FROM model_lane_authority"),
