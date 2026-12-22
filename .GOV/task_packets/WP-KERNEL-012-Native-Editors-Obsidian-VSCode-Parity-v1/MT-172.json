@@ -39005,5 +39005,32 @@
       "With a fresh receipt an outbox status can be rewritten at the current head, within the login's own scope, because the execution record does not hold it. Owner: WP-KERNEL-012 level.",
       "The equality of an unchanged row is confirmed by source only."
     ]
+  },
+  "host_lead_20261222_generation_lock_candidate": {
+    "recorded_at_utc": "2026-12-22T16:25:08.379003+00:00",
+    "refines": "host_lead_20261222_generation_lock_release",
+    "coordinator": {
+      "head": "a9da6afe3972ce39786d462e37ac5442631fac60",
+      "tree": "c941680e5735158a660f8e91f1c6af7e13d06893",
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "range_base": "3daac6a26e66960c1fc913a49639e2ebfdcb7ebd"
+    },
+    "chat_and_routing": {
+      "commits": [
+        "73f48230",
+        "b4d887b0",
+        "e3de9868",
+        "3187d576"
+      ],
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h"
+    },
+    "state": "In review by a reviewer other than the designer. The two clones compile only together. Not compiled or run.",
+    "decisions": [
+      "A delayed run read before a launch may not store Failed, because in LocalFirst that would start a cloud stage. A definite mismatch still stores Failed.",
+      "tests/swarm_lane_diagnostics_surreal_tests.rs is not edited: outside allowed_paths, and its executable does not fit in the room left on C:."
+    ],
+    "limits": [
+      "No current policy has a stage after an authority stage, so the lock release after an acknowledgement has no model run to test it."
+    ]
   }
 }
