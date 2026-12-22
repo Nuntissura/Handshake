@@ -6929,6 +6929,73 @@ impl ModelLaneStore {
         }
     }
 
+    /// The stored lane of a routing stage that is about to launch. It is read under the authority that
+    /// also saves the lane: a routing write does not see a lane once it has ended. The flag says whether
+    /// it is a cloud lane.
+    pub(crate) async fn routing_stage_lane(
+        &self,
+        run_id: &str,
+        lane_id: &str,
+    ) -> ModelLaneResult<Option<(ModelLaneRecord, bool)>> {
+        use crate::storage::surreal::{
+            current_record_user_scope,
+            resource_authority::{with_routing_original_sources, ResourceAction},
+            with_model_lane_operation, ContextCoordinationPurpose, SurrealStorageError,
+        };
+        let original =
+            current_record_user_scope().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+        let read = with_model_lane_operation(ContextCoordinationPurpose::LaneCreate, async {
+            let scope = self.surreal_read_scope("routing stage lane")?;
+            let provider = self.provider().await?;
+            let Some(row) = provider
+                .get(SurrealRecordKind::Lane, lane_id, &scope)
+                .await?
+            else {
+                return Ok(None);
+            };
+            provider
+                .validate_event_link(SurrealRecordKind::Lane, &row, &scope)
+                .await?;
+            if row.run_id != run_id {
+                return Err(ModelLaneError::IdempotencyConflict(format!(
+                    "lane_id {lane_id} belongs to another run"
+                )));
+            }
+            let lane = surreal_lane_record(row)?;
+            let cloud = is_cloud_lane_record(&lane);
+            Ok::<_, ModelLaneError>(Some((lane, cloud)))
+        });
+        if original.action == ResourceAction::Create {
+            return read.await;
+        }
+        let sources = self
+            .storage
+            .capture_routing_original_sources(
+                self,
+                ResourceAction::Update,
+                "fs.write",
+                run_id.to_owned(),
+                String::new(),
+                None,
+                None,
+                true,
+            )
+            .await?;
+        let create = sources.create_scope()?;
+        let worker = sources.clone();
+        self.storage
+            .with_record_user_scope(
+                create,
+                with_routing_original_sources(sources, async move {
+                    worker.revalidate().await?;
+                    let lane = read.await?;
+                    worker.revalidate().await?;
+                    Ok::<_, ModelLaneError>(lane)
+                }),
+            )
+            .await
+    }
+
     pub(crate) async fn routing_source_replay(&self, run_id: &str) -> ModelLaneResult<ModelLaneReplay> {
         require_token("run_id", run_id)?;
         self.require_routing_source_read(&run_id)?;

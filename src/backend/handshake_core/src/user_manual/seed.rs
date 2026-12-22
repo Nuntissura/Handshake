@@ -5230,12 +5230,18 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  error instead: the stage is not stored as Failed or Cancelled by itself, no cloud \
                  stage starts for it, and after its lease ends a recover from the same login session \
                  schedules it again. If another stage of the same wave fails, the remaining stages are \
-                 cancelled. Recovering a stage whose ending was delayed generates again; for a cloud \
-                 stage that can mean a second paid call, within the attempt limit and its consent. A \
+                 cancelled. Recovering a local or Official CLI stage whose ending was delayed generates \
+                 again, within the attempt limit. A cloud lane is launched only once, because one \
+                 consent covers one launch: a recovered cloud stage whose lane was already stored is \
+                 stored as Failed before anything is generated. A \
                  third expired attempt is still stored as Failed, which can start the cloud stage. \
                  Routing recovery preserves the canonical lane_id: \
-                 `dispatch_ready_routing_stages` maps `claim.attempt` N to \
-                 `DexterityLaunchContract::restart_generation` N-1. Generation zero keeps the \
+                 `dispatch_ready_routing_stages` sets \
+                 `DexterityLaunchContract::restart_generation` to the generation of the stored lane \
+                 plus one, or to zero when no lane is stored; an attempt that stored no lane uses up \
+                 no generation. While the stored lane has not ended, the stage is not launched and \
+                 stays in flight until its lease ends. A Completed lane is never launched again: the \
+                 stage is stored as Failed. Generation zero keeps the \
                  legacy EventLedger idempotency key; later generations use generation-scoped \
                  launch and terminal keys. A stable lane may advance only one generation from \
                  Failed or Cancelled, and a skipped generation or changed stable lane authority \
@@ -6846,8 +6852,8 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                  lease or is interrupted, recovery marks the stage Failed; it never \
                  creates attempt four, and an AfterFailure fallback receives the canonical initial \
                  input plus typed failed-predecessor state and causal message-span linkage. A \
-                 recovered routing attempt keeps the canonical lane_id while mapping attempt N \
-                 to `restart_generation` N-1. The ModelLane projection advances only from a \
+                 recovered routing attempt keeps the canonical lane_id and takes the \
+                 `restart_generation` of its stored lane plus one, or zero without a stored lane. The ModelLane projection advances only from a \
                  durable Failed or Cancelled prior generation, and EventLedger launch/terminal \
                  idempotency keys are generation-scoped after generation zero. Never \
                  repair an advisory routing output by inventing a `crdt-*://` URI; either keep all \
@@ -6923,8 +6929,8 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                  and compare backend lane/message counts to native diagnostics rows. Then \
                  inspect `ModelLaneStore::recover_run_after_restart` for checkpoint high-water \
                  mark, recovery events, active/reclaimable leases, cloud consent denials, and \
-                  MT runtime status. For a routing-stage crash, compare `claim.attempt` with the \
-                  durable lane `restart_generation`, verify the prior generation is terminal, \
+                  MT runtime status. For a routing-stage crash, check the \
+                  durable lane `restart_generation`, which can be lower than `claim.attempt` minus one, verify the prior generation is terminal, \
                   and inspect generation-scoped `model-lane:<run>:<lane>:restart:<generation>` \
                   and `model-lane-terminal:<lane>:restart:<generation>` EventLedger keys. For \
                   CRDT failures, lock and replay the cited append-only \
@@ -9016,7 +9022,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests mixed_model_lane_behaviors_have_manual_coverage -- --exact".into(),
             "Replay ModelLaneStore::replay_run(run_id) before trusting UI row counts.".into(),
             "Use ModelLaneStore::recover_run_after_restart(run_id) to reconstruct checkpoint, recovery events, leases, cloud denial, and MT runtime status from embedded SurrealDB/EventLedger.".into(),
-            "For routing retry conflicts, compare claim.attempt N to durable restart_generation N-1 and inspect the generation-scoped model_lane/model_lane_terminal EventLedger keys before changing code or assertions.".into(),
+            "For routing retry conflicts, compare the restart_generation of the launch with the durable one of the stored lane plus one (zero without a stored lane), not with claim.attempt, and inspect the generation-scoped model_lane/model_lane_terminal EventLedger keys before changing code or assertions.".into(),
             "Repair missing payloads by recording model_lane_context_bundle_artifacts rows that bind payload_ref to bounded artifact refs and EventLedger evidence.".into(),
             "Reject stale CRDT bases until state_vector and base_snapshot_ref match the current replay posture.".into(),
             "Repair UserManual gaps by adding canonical UserManual page/tool entries and hsk.user_manual_behavior_coverage@1 Rust contract entries; do not use markdown-only docs as proof.".into(),

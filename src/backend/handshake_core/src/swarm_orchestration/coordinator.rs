@@ -406,11 +406,80 @@ fn routing_origin_claim(
     }
 }
 
-/// Why a stage did not get its run.
+/// Why a stage did not get the stored records that its launch needs.
+#[derive(Debug, PartialEq, Eq)]
 enum RoutingRunFailure {
     Definite(String),
     /// Delayed or unknown: the stage must be stored neither as `Failed` nor as `Cancelled`.
     Unsettled(String),
+}
+
+/// Reads a stored record that a launch needs. A delayed read is tried again while the lease leaves room.
+async fn read_before_routing_launch<T, F, Fut>(
+    record: &str,
+    lease_ends_at_unix_ms: Option<u64>,
+    mut read: F,
+) -> Result<T, RoutingRunFailure>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, super::model_lane::ModelLaneError>>,
+{
+    loop {
+        let limit = routing_run_read_limit(lease_ends_at_unix_ms, Utc::now().timestamp_millis());
+        let error = match tokio::time::timeout(limit, Box::pin(read())).await {
+            Ok(Ok(value)) => return Ok(value),
+            Ok(Err(error)) => error,
+            Err(_) => {
+                return Err(RoutingRunFailure::Unsettled(format!(
+                    "routing launch {record} read did not end within the stage lease"
+                )));
+            }
+        };
+        let detail = format!("routing launch {record} read failed: {error}");
+        if classify_routing_store_failure(&error) == RoutingStoreFailure::Definite {
+            return Err(RoutingRunFailure::Definite(detail));
+        }
+        if !routing_lease_allows_retry(lease_ends_at_unix_ms, Utc::now().timestamp_millis()) {
+            return Err(RoutingRunFailure::Unsettled(detail));
+        }
+        tokio::time::sleep(ROUTING_HEARTBEAT_RETRY).await;
+    }
+}
+
+/// The restart generation for the launch of a stage, from its stored lane: status, whether it is a
+/// cloud lane, and generation. The attempt does not give it: an attempt can end before its lane is stored.
+fn routing_launch_generation(
+    stored: Option<(&ModelLaneStatus, bool, i64)>,
+) -> Result<i64, RoutingRunFailure> {
+    let Some((status, cloud, generation)) = stored else {
+        return Ok(0);
+    };
+    if cloud {
+        return Err(RoutingRunFailure::Definite(format!(
+            "routing stage cannot launch its cloud lane again: one consent covers one launch, and generation {generation} is stored as {}",
+            status.as_str()
+        )));
+    }
+    match status {
+        ModelLaneStatus::Failed | ModelLaneStatus::Cancelled => {
+            generation.checked_add(1).ok_or_else(|| {
+                RoutingRunFailure::Definite("routing stage lane generation overflowed".to_owned())
+            })
+        }
+        // The output of a stage is stored together with its success and before its lane completes, so
+        // this lane was completed by something else and there is no output left to record.
+        ModelLaneStatus::Completed => Err(RoutingRunFailure::Definite(format!(
+            "routing stage cannot launch its lane again: generation {generation} is already completed"
+        ))),
+        ModelLaneStatus::Planned
+        | ModelLaneStatus::Ready
+        | ModelLaneStatus::Running
+        | ModelLaneStatus::Waiting
+        | ModelLaneStatus::Reclaimable => Err(RoutingRunFailure::Unsettled(format!(
+            "generation {generation} of the stage lane has not ended yet: it is stored as {}",
+            status.as_str()
+        ))),
+    }
 }
 
 /// Reads the caller's own Update for one step of a stage. The returned sources hold the authority
@@ -6452,11 +6521,6 @@ impl SwarmCoordinator {
             }
             let lane_id = Some(contract.lane_id.clone());
             let contract_run_id = contract.run_id.clone();
-            request
-                .dexterity_launch
-                .as_mut()
-                .expect("routing launch contract validated above")
-                .restart_generation = i64::from(claim.attempt.saturating_sub(1));
             request.routing_attempt = Some(RoutingAttemptIdentity {
                 execution_id: claim.execution_id.clone(),
                 stage_id: claim.stage_id.clone(),
@@ -6522,17 +6586,36 @@ impl SwarmCoordinator {
             let expected_instance_id = request.instance_id.to_string();
             let routing_parent_session_id = request.parent_session_id.clone();
             // The run exists already, so the stage attaches its lane to it instead of creating one.
-            let launch_run = match self
-                .canonical_routing_run(
-                    execution_id,
-                    &execution_run_id,
-                    &selecting_decision_id,
-                    initial_input_ref.as_deref(),
-                    launch_lease_ends,
-                )
-                .await
-            {
-                Ok(run) => run,
+            let launch_records = async {
+                let run = self
+                    .canonical_routing_run(
+                        execution_id,
+                        &execution_run_id,
+                        &selecting_decision_id,
+                        initial_input_ref.as_deref(),
+                        launch_lease_ends,
+                    )
+                    .await?;
+                let (run_id, lane_id) = (&claim.expected_run_id, &claim.expected_lane_id);
+                let lane = read_before_routing_launch("lane", launch_lease_ends, move || {
+                    routing_lane_store.routing_stage_lane(run_id, lane_id)
+                })
+                .await?;
+                let generation = routing_launch_generation(lane.as_ref().map(|(lane, cloud)| {
+                    (&lane.status, *cloud, lane.restart_generation)
+                }))?;
+                Ok::<_, RoutingRunFailure>((run, generation))
+            }
+            .await;
+            let launch_run = match launch_records {
+                Ok((run, generation)) => {
+                    request
+                        .dexterity_launch
+                        .as_mut()
+                        .expect("routing launch contract validated above")
+                        .restart_generation = generation;
+                    run
+                }
                 Err(RoutingRunFailure::Unsettled(detail)) => {
                     return leave_routing_stage_unsettled(
                         unsettled_stages,
@@ -7119,29 +7202,11 @@ impl SwarmCoordinator {
             .ok_or_else(|| definite("routing launch requires ModelLaneStore"))?;
         let input_ref = initial_input_ref
             .ok_or_else(|| definite("routing launch execution has no canonical initial input"))?;
-        loop {
-            let limit =
-                routing_run_read_limit(lease_ends_at_unix_ms, Utc::now().timestamp_millis());
-            let read =
-                store.routing_launch_run(run_id, execution_id, selecting_decision_id, input_ref);
-            let error = match tokio::time::timeout(limit, Box::pin(read)).await {
-                Ok(Ok((run, _launch_plan))) => return Ok(run),
-                Ok(Err(error)) => error,
-                Err(_) => {
-                    return Err(RoutingRunFailure::Unsettled(
-                        "routing launch run read did not end within the stage lease".to_owned(),
-                    ));
-                }
-            };
-            let detail = format!("routing launch run read failed: {error}");
-            if classify_routing_store_failure(&error) == RoutingStoreFailure::Definite {
-                return Err(RoutingRunFailure::Definite(detail));
-            }
-            if !routing_lease_allows_retry(lease_ends_at_unix_ms, Utc::now().timestamp_millis()) {
-                return Err(RoutingRunFailure::Unsettled(detail));
-            }
-            tokio::time::sleep(ROUTING_HEARTBEAT_RETRY).await;
-        }
+        read_before_routing_launch("run", lease_ends_at_unix_ms, move || {
+            store.routing_launch_run(run_id, execution_id, selecting_decision_id, input_ref)
+        })
+        .await
+        .map(|(run, _launch_plan)| run)
     }
 
     /// Stores a stage as `Failed` that never got a session. A cancellation that was stored first wins.
@@ -10535,6 +10600,41 @@ mod routing_heartbeat_tests {
         assert_eq!(origin(2, fence, Some("other"), Some(4_999)), Gone);
         // A stage that has ended holds no claim.
         assert_eq!(origin(2, None, None, None), Gone);
+    }
+
+    #[test]
+    fn a_launch_follows_the_stored_lane_and_not_the_attempt() {
+        use RoutingRunFailure::{Definite, Unsettled};
+
+        assert_eq!(routing_launch_generation(None), Ok(0));
+        let after =
+            |status, generation| routing_launch_generation(Some((&status, false, generation)));
+        assert_eq!(after(ModelLaneStatus::Failed, 0), Ok(1));
+        assert_eq!(after(ModelLaneStatus::Cancelled, 1), Ok(2));
+        for (status, generation) in [
+            (ModelLaneStatus::Cancelled, i64::MAX),
+            (ModelLaneStatus::Completed, 0),
+        ] {
+            assert!(matches!(after(status, generation), Err(Definite(_))));
+        }
+        for status in [
+            ModelLaneStatus::Planned,
+            ModelLaneStatus::Ready,
+            ModelLaneStatus::Running,
+            ModelLaneStatus::Waiting,
+            ModelLaneStatus::Reclaimable,
+        ] {
+            assert!(matches!(after(status, 0), Err(Unsettled(_))));
+        }
+        for status in [
+            ModelLaneStatus::Ready,
+            ModelLaneStatus::Failed,
+            ModelLaneStatus::Cancelled,
+            ModelLaneStatus::Completed,
+        ] {
+            let refused = routing_launch_generation(Some((&status, true, 0)));
+            assert!(matches!(refused, Err(Definite(_))));
+        }
     }
 
     #[test]
