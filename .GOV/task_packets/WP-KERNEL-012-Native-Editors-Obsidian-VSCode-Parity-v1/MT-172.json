@@ -39597,5 +39597,22 @@
     },
     "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 1 --keep-going",
     "release": "One attempt under slot-disk-d after six queue samples. New input: the boxed futures of b9884e41. Trial only: never B7 proof, never pushed or published."
+  },
+  "host_lead_20261222_launch_create_review": {
+    "recorded_at_utc": "2026-12-22T17:10:57.225488+00:00",
+    "refines": "host_lead_20261222_launch_create_rule",
+    "range": "07bd75e54c7e81f14e0544842c874fe193cbb432..195d6852f2d84e483fe428b05f2dc66aa443a13f",
+    "method": "Source only, reviewer other than the author. Nothing built or run.",
+    "verdicts": {
+      "cb6b4554": "ACCEPT",
+      "b9884e41": "ACCEPT; only the build can show that it cures the compile error",
+      "195d6852": "ACCEPT WITH CONDITIONS"
+    },
+    "conditions": [
+      "The manual must name the revocation of a cloud consent as a separate route that ends covered cloud sessions.",
+      "195d6852 is not released without the repair that retains only the Create grant of the launch, for a direct Create caller and for an Update caller."
+    ],
+    "open": "Whether the consent route also works after the launch grant was withdrawn is being checked in source.",
+    "trial_note": "The third trial compile contains 195d6852 for compiling only."
   }
 }
