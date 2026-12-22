@@ -1410,6 +1410,17 @@ fn routing_continuation_error(committed_event_id: &str, error: &dyn std::fmt::Di
         "routing initial execution committed at {committed_event_id}; continuation failed: {error}")))
 }
 
+#[cfg(feature = "runtime-full")]
+fn authority_completion_error(error: super::coordinator::RoutingAuthorityCompletionError) -> OperatorChatError {
+    use super::coordinator::RoutingAuthorityCompletionError;
+    match error {
+        RoutingAuthorityCompletionError::AcknowledgementCommitted { event_id, operation_id, error } =>
+            OperatorChatError::AcknowledgementCommitted { event_id, operation_id, error },
+        RoutingAuthorityCompletionError::ModelLane(error) => OperatorChatError::ModelLane(error),
+        RoutingAuthorityCompletionError::Swarm(error) => OperatorChatError::Swarm(error),
+    }
+}
+
 fn cloud_input_artifact_ref(run_id: &str) -> String {
     format!("artifact-store://operator-chat/{run_id}/cloud-input.json")
 }
@@ -2853,52 +2864,40 @@ impl OperatorChatLaunchService {
             }
         };
         continuation.revalidate().await.map_err(ModelLaneError::from)?;
-        // The resumed execution works on the workspace of the captured authority and on its canonical run, so a
-        // session ending uses these sources and captures no others beside them. No stage follows an authority
-        // stage in any routing policy, so no model generates while they hold the publication lock.
-        let continuation = continuation.with_selected_run(prepared.run().run_id.clone()).map_err(ModelLaneError::from)?;
+        let update = continuation.original_scope();
+        let registry = continuation.registry();
+        // The resumed execution works on the workspace of the captured authority.
         let subject = crate::storage::surreal::ModelLaneOperationSubject {
             kind: crate::storage::surreal::resource_authority::ResourceKind::Workspace,
-            external_id: continuation.original_scope().workspace_id.ok_or_else(|| ModelLaneError::AuthorityDenied(
+            external_id: update.workspace_id.clone().ok_or_else(|| ModelLaneError::AuthorityDenied(
                 "authority continuation has no workspace".into()))?,
         };
-        let completed = storage.with_record_user_scope(continuation.original_scope(),
-            crate::storage::surreal::with_configured_capability_registry(continuation.registry(),
+        // The continuation sources end with the acknowledgement, see `execute_routing_lifecycle`.
+        let acknowledged = storage.with_record_user_scope(update.clone(),
+            crate::storage::surreal::with_configured_capability_registry(registry.clone(),
+                crate::storage::surreal::resource_authority::with_routing_original_sources(continuation,
+                    Box::pin(self.coordinator.acknowledge_routing_authority(
+                        prepared.into_permit(),
+                        &request.execution_id,
+                        &request.stage_id,
+                        &request.message_id,
+                    ))))).await
+            .map_err(authority_completion_error)?;
+        let completed = storage.with_record_user_scope(update,
+            crate::storage::surreal::with_configured_capability_registry(registry,
                 crate::storage::surreal::with_model_lane_subject(subject,
-                crate::storage::surreal::resource_authority::with_routing_original_sources(continuation.clone(),
-                    Box::pin(self.coordinator.complete_authority_and_resume_routing_lifecycle(
-                prepared.into_permit(),
-                &request.execution_id,
-                &request.stage_id,
-                &request.message_id,
-                launches,
-            )))))).await
-            .map_err(|error| match error {
-                super::coordinator::RoutingAuthorityCompletionError::AcknowledgementCommitted { event_id, operation_id, error } =>
-                    OperatorChatError::AcknowledgementCommitted { event_id, operation_id, error },
-                super::coordinator::RoutingAuthorityCompletionError::ModelLane(error) =>
-                    OperatorChatError::ModelLane(error),
-                super::coordinator::RoutingAuthorityCompletionError::Swarm(error) =>
-                    OperatorChatError::Swarm(error),
-            })?;
-        // Revalidate the genuine continuation after resume, retaining the ACK
-        // identities from its observed transaction rather than reading revoked
-        // sources or substituting a later execution receipt.
-        let validation = continuation.revalidate().await
-            .map_err(|error| SwarmError::LedgerFailed(ModelLaneError::from(error).to_string()));
+                    Box::pin(self.coordinator.resume_routing_lifecycle_after_acknowledgement(
+                        acknowledged, launches))))).await
+            .map_err(authority_completion_error)?;
         #[cfg(any(test, feature = "test-utils"))]
-        let validation = validation.and_then(|()| {
-            if self.coordinator.take_routing_ack_service_validation_failure_for_test(
-                &request.execution_id, &request.stage_id, &request.message_id) {
-                return Err(SwarmError::LedgerFailed("injected final service validation failure".into()));
-            }
-            Ok(())
-        });
-        validation.map_err(|error| OperatorChatError::AcknowledgementCommitted {
-            event_id: completed.committed_execution_event_id,
-            operation_id: completed.operation_id,
-            error,
-        })?;
+        if self.coordinator.take_routing_ack_service_validation_failure_for_test(
+            &request.execution_id, &request.stage_id, &request.message_id) {
+            return Err(OperatorChatError::AcknowledgementCommitted {
+                event_id: completed.committed_execution_event_id,
+                operation_id: completed.operation_id,
+                error: SwarmError::LedgerFailed("injected final service validation failure".into()),
+            });
+        }
         Ok(completed.batch)
     }
 
