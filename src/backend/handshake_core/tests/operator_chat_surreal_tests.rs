@@ -885,6 +885,7 @@ async fn lane_status(
         .find(|lane| lane.lane_id == lane_id)
         .expect("lane is replayed")
         .status
+        .clone()
 }
 
 /// The status, restart generation and process that one lane records.
@@ -903,7 +904,7 @@ async fn lane_process(
         .find(|lane| lane.lane_id == lane_id)
         .expect("lane is replayed");
     (
-        lane.status,
+        lane.status.clone(),
         lane.restart_generation,
         lane.process_ownership_ref.clone(),
     )
@@ -3615,8 +3616,12 @@ async fn operator_chat_surreal_revocation_is_bounded_when_a_teardown_hangs() {
         .await
         .expect("the completion reaches its commit");
 
-    let revoking = revoke_consent(&fixture, &coordinator, &held.consent_receipt_id);
-    tokio::pin!(revoking);
+    // Boxed, so that the bounded wait below consumes it and ends its borrows.
+    let mut revoking = Box::pin(revoke_consent(
+        &fixture,
+        &coordinator,
+        &held.consent_receipt_id,
+    ));
     tokio::time::timeout(Duration::from_secs(30), async {
         tokio::select! {
             result = &mut revoking => panic!("the revocation cannot finish yet: {result:?}"),
