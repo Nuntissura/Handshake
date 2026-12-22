@@ -39218,5 +39218,18 @@
       "A generation whose ending was delayed is generated again on recover, for a cloud stage possibly as a second paid call within the attempt limit and its consent.",
       "Only the first unsettled error of a wave is returned; the stage states are stored."
     ]
+  },
+  "host_lead_20261222_expired_lease_candidate": {
+    "recorded_at_utc": "2026-12-22T16:41:37.272517+00:00",
+    "refines": "host_lead_20261222_routing_delay_review",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "head": "7f93c59832684575c507a7674d4a1e89234b8c34",
+      "tree": "3dddb0907e79a1da05b86fd43ee16e403b6ef85b",
+      "parent": "ad62bfb2ad9a56f361bde56700a6590b2eed6429"
+    },
+    "state": "In independent review. Not compiled, not run, not pushed.",
+    "effect": "The lease is renewed directly before a launch. A stage whose own lease has expired stays in flight and does not cancel its siblings; the stored snapshot decides.",
+    "side_effect": "Every launch stores one more execution revision."
   }
 }
