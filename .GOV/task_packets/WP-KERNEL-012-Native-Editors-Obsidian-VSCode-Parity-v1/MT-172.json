@@ -38596,5 +38596,23 @@
       "origin": "Both sides come from 34fb6f34 of 2026-10-11.",
       "provisional": "Separate fail-closed limit with a WP-level owner, unless a reviewer finds that it breaks an AC1 protection or a required test."
     }
+  },
+  "host_lead_20261222_lane_corrections_candidate": {
+    "recorded_at_utc": "2026-12-22T15:48:49.569128+00:00",
+    "refines": "host_lead_20261222_unsaved_lane_review",
+    "candidate": {
+      "head": "2cd5ec7a2464d82f3a12339a6054bfb8326f7b42",
+      "tree": "28d5681463bdeceee52b5db6eb365b9474f67f73",
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "reviewed_base": "74c5672f6181dd242205521ac385934ffc160ddc"
+    },
+    "state": "The four required corrections and the promotion test setup are committed. Independent check requested. Not compiled or run.",
+    "known_consequence": "A crash while a lane save is undecided leaves no durable cleanup receipt, only the process START and STOP.",
+    "new_finding": {
+      "subject": "By source, closing a profile session replays the run under the launch's Create without a read purpose and gets no rows, so even a successful profile launch would be reported as failed.",
+      "location": "src/swarm_orchestration/operator_chat.rs:3763 and :3861-3880",
+      "code_origin": "3fca9514, a shared Phase 2 checkpoint of 2026-10-25",
+      "undecided": "Whether a later MT-172 permission change caused the empty read. If so, it blocks MT-172 under #/host_lead_20261222_r52_scope_boundary."
+    }
   }
 }
