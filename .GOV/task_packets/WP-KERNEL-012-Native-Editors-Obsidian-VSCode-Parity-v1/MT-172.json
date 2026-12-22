@@ -38442,5 +38442,17 @@
     ],
     "decision": "No SQL edit until an independent design review confirms that no access is widened. All SQL changes of this candidate are then projected once.",
     "pins": "By the author's reading only the FINAL value changes. Not projected or measured yet."
+  },
+  "host_lead_20261222_ac9_library_pair_open": {
+    "recorded_at_utc": "2026-12-22T15:35:14.093589+00:00",
+    "refines": "host_lead_20261222_category_a_decisions",
+    "tests": [
+      "ac9_production_promotion_rejects_unresolved_receipt_without_authority_mutation",
+      "ac9_production_rejects_unresolved_receipt_with_forged_or_cross_run_authority"
+    ],
+    "decision": "Open gap, not run in this candidate. Their harness needs a multi-thread runtime and role production and shutdown inside an authenticated Create operation. Both files are outside scope.allowed_paths, and r172_operator_scope_waiver_20261213 covers only commits 7078822e..b5b03d61.",
+    "covering_proof": "The planned ac9 step covers stale base, schema mismatch and direct mutation. The unresolved and cross-run receipt gate has no other planned test.",
+    "obligation": "State this gap to the final validator, who decides whether it blocks the MT-172 verdict.",
+    "navigation_repair": "Written in Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/nav at 96fa2feeae3b59fdf1edebe5f3ce064b34d4404e, Rust only, no SQL, mask or pin change. In independent review; not compiled or run."
   }
 }
