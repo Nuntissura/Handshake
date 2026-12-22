@@ -40025,5 +40025,24 @@
     ],
     "accepted_rest": "A damaged chain or a lane of another run still counts as generation 0; the save should then collide on the record id.",
     "open": "H2, reviewed as a delta when it is ready. Source only."
+  },
+  "host_lead_20261222_projection_review_2": {
+    "recorded_at_utc": "2026-12-22T17:43:30.664056+00:00",
+    "refines": "host_lead_20261222_schema_pins_update",
+    "verdict": "ACCEPT for source and tools, reviewer other than the authors: project_pins_r2.py, changes-f21cc2c6.json, projection-f21cc2c6.json, compare_projection.py, apply_pins.py and r52/cloud 71a088a6.",
+    "files": {
+      "project_pins_r2.py": "4a1b8328b010eb0e8a345e10a56e3cecffbfdfe239385c7e6cf3a27897f2124a",
+      "changes-f21cc2c6.json": "b2d8cad3afb6f801410e20fb98a861f1d38304e8315e9331acaa3e26fe66aa17",
+      "projection-f21cc2c6.json": "aacc55bcd2c34b4d380487d0ae77ea23385a810fbcf52ddd7e98fcf8a80cbac5",
+      "compare_projection.py": "9347241297356cac94ad7e6d3253c407fb9667e9c8b90ce220a8594a52899693",
+      "apply_pins.py": "4cc5be0021a7ff431e7a083b0101e7a7b8f88b55c44f803bb55300cedcd69c9a"
+    },
+    "basis": "BASE and FINAL were recomputed with a separate script. The three Atelier and Loom values were confirmed only by rerunning the author's tool.",
+    "conditions": [
+      "List and project again on the real combined head and require EQUAL before the pins are applied",
+      "That head contains both frozen blobs and 71a088a6",
+      "pin-base-final measures BASE and FINAL, and the generated schema pin test passes"
+    ],
+    "state": "Projected, not measured."
   }
 }
