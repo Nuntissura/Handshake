@@ -42394,5 +42394,16 @@
     "content": "Test only, one new function a_handoff_of_another_account_on_the_same_block_does_not_change_a_loom_lookup in model_lane_navigation_surreal_tests. A second account stores two handoffs on the caller's block, one naming the caller's workspace and one its own; the caller's three answers must stay identical.",
     "limit": "By the author's reading the foreign row is excluded in three places (navigation_selector, navigation_match, the Rust row query). The test goes red only if they fail together and does not show which layer holds. Accepted: it proves the public result, no separate schema probe ordered.",
     "state": "In test review, not committed, not compiled, not run."
+  },
+  "host_lead_20261222_patch_24_accepted": {
+    "recorded_at_utc": "2026-12-22T22:49:51.438576+00:00",
+    "refines": "host_lead_20261222_patch_24_received",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": "GO, no must-fix. Covers the case of the removed loom_lookup_excludes_foreign_handoff_collisions_before_ambiguity and compares the whole answer.",
+    "limits": [
+      "only the foreign handoff that names its own workspace can cause ambiguity; the other is no second independent proof",
+      "the original went over HTTP, the new test calls the store"
+    ],
+    "state": "Released for commit on f5b860ca; compiled for the first time in the check of the final head."
   }
 }
