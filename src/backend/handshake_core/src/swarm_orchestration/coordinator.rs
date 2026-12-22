@@ -2200,7 +2200,7 @@ impl SwarmCoordinator {
     /// writes the ledger stop row, evicts it, and emits the events.
     ///
     /// When the cloud consent ran out first, the session is closed as failed instead and its slot is
-    /// free. That is an error whose text starts with `cloud_consent_expired_before_completion`.
+    /// free. That is an error whose text contains `cloud_consent_expired_before_completion`.
     pub async fn complete_session(&self, instance_id: ModelInstanceId) -> SwarmResult<()> {
         let end = self
             .terminate_with_contention(

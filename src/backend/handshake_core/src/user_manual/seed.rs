@@ -5207,7 +5207,9 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  cannot abandon teardown. Once a routing stage or execution is stored as Succeeded, \
                  Failed or Cancelled, a session cleanup that fails does not change that outcome: the \
                  failure is logged, a returned stage names `session cleanup pending` in its detail, \
-                 and the session stays `Cancelling`. Before a routing execution starts or recovers, \
+                 and the session stays `Cancelling`. A routing cancel that answers `Cancelled` therefore \
+                 does not prove that the session has ended: repeat the cancel or check the session. \
+                 Before a routing execution starts or recovers, \
                  only an unfinished cleanup of the same execution, or of an instance it is about to \
                  reuse, holds it up. A routing stage attaches its lane to the run that its execution \
                  names; when that run cannot be read or differs, the stage is stored as Failed. \
@@ -5976,7 +5978,7 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  with the same actor and reason. A cloud session that completes after its consent \
                  ran out ends as `Failed` with the reason \
                  `cloud_consent_expired_before_completion` in its terminal event and cleanup \
-                 receipt. The completing call then returns an error that starts with that reason; the \
+                 receipt. The completing call then returns an error that contains that reason; the \
                  session is closed, its slot is free and captured output is kept. The process STOP \
                  keeps `completed` with exit code 0, because the process ended normally. A routing \
                  stage whose output is already stored stays `Succeeded`, and the log names the \
