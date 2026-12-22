@@ -616,10 +616,13 @@ async fn navigation_fixture() -> NavigationFixture {
 
 async fn seed_navigation_ambiguous_run(fixture: &NavigationFixture) {
     let canonical = &fixture.canonical;
-    let posture = canonical.posture("mt010-ambiguous").await;
+    let mut posture = canonical.posture("mt010-ambiguous").await;
+    // Both runs hand off the same payload: the second message names the first run's payload.
+    posture.message.payload_ref = fixture.source.payload_ref.clone();
+    posture.message.payload_sha256 = fixture.source.payload_sha256.clone();
     let run_id = posture.run_id.as_str();
     let lane_id = posture.lane_id.as_str();
-    canonical
+    let source = canonical
         .create
         .run(canonical.store.record_message(posture.message.clone()))
         .await
@@ -656,6 +659,9 @@ async fn seed_navigation_ambiguous_run(fixture: &NavigationFixture) {
         )
         .await
         .expect("record actual duplicate content binding");
+    canonical
+        .handoff("mt010-ambiguous", &posture, &source)
+        .await;
     canonical
         .recover
         .run(canonical.store.record_recovery_event(sample_recovery_event(
@@ -1040,6 +1046,15 @@ impl CanonicalNavigationFixture {
             .run(self.store.record_context_bundle_artifact_binding(artifact))
             .await
             .expect("canonical artifact producer");
+        self.handoff(label, posture, source).await;
+    }
+    /// The handoff of `source`, whose payload artifact is already recorded for its run.
+    async fn handoff(
+        &self,
+        label: &str,
+        posture: &SurrealAdmissibleCrdtPosture,
+        source: &lane::ModelLaneMessageRecord,
+    ) {
         let binding = source
             .crdt_authority_binding
             .as_ref()
