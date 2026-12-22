@@ -2646,6 +2646,8 @@ mod stage_launch {
     use tower::ServiceExt;
 
     const OUTPUT: &str = "local routing stage output";
+    /// Of an official CLI stage. A debate selects the text with the lowest SHA-256 of its JSON, which is [`OUTPUT`].
+    const CLI_OUTPUT: &str = "in-process CLI stage output";
     const FAILURE: &str = "the local model failed";
     const DEBATE_LOCAL: &str = "debate-local";
     const DEBATE_CLOUD: &str = "debate-cloud";
@@ -2702,7 +2704,7 @@ mod stage_launch {
     enum End {
         AtOnce,
         OnCancel,
-        /// With [`OUTPUT`] when the test releases it.
+        /// With its output when the test releases it.
         WhenReleased(Arc<Notify>),
         /// With [`FAILURE`].
         Fail,
@@ -2757,13 +2759,15 @@ mod stage_launch {
             });
             // As in the real adapters, every load has an id of its own.
             let loaded = ModelId::new_v7();
-            Ok(LiveSession::new(Arc::new(LocalRuntime::new(loaded, self.end.clone(), self.probe.clone())),
-                loaded, CancellationToken::new(), teardown, process, os_pid))
+            let mut runtime = LocalRuntime::new(loaded, self.end.clone(), self.probe.clone());
+            if request.provider == Some(ProviderKind::OfficialCli) { runtime.output = CLI_OUTPUT; }
+            Ok(LiveSession::new(Arc::new(runtime), loaded, CancellationToken::new(), teardown, process, os_pid))
         }
     }
 
     struct LocalRuntime {
         loaded: ModelId,
+        output: &'static str,
         end: End,
         probe: Arc<Probe>,
         capabilities: ModelCapabilities,
@@ -2776,6 +2780,7 @@ mod stage_launch {
         fn new(loaded: ModelId, end: End, probe: Arc<Probe>) -> Self {
             Self {
                 loaded,
+                output: OUTPUT,
                 end,
                 probe,
                 capabilities: ModelCapabilities::default(),
@@ -2796,7 +2801,7 @@ mod stage_launch {
                 return Box::pin(stream::once(async move { Err(refused) }));
             }
             self.probe.generating.notify_one();
-            let end = self.end.clone();
+            let (end, output) = (self.end.clone(), self.output);
             Box::pin(stream::once(async move {
                 match end {
                     End::AtOnce => {}
@@ -2811,7 +2816,7 @@ mod stage_launch {
                     End::Fail => return Err(ModelRuntimeError::GenerateError(FAILURE.into())),
                     End::Together(barrier) => { barrier.wait().await; }
                 }
-                Ok(GeneratedToken { token_id: 1, text: OUTPUT.to_owned(), logprob: None, finish_reason: None })
+                Ok(GeneratedToken { token_id: 1, text: output.to_owned(), logprob: None, finish_reason: None })
             }))
         }
         async fn score(&self, _id: ModelId, _sequence: Vec<u32>) -> Result<Score, ModelRuntimeError> {
@@ -3263,7 +3268,9 @@ mod stage_launch {
             let join = &stages[DEBATE_JOIN];
             assert!(join.output_ref.is_some() && join.output_message_ref.is_none(), "{join:?}");
             let output = &join.output_payload.as_ref().expect("join output")["typed_output"];
-            assert_eq!((&output["decision"], &output["selected_output"]), (&json!("consensus"), &json!(OUTPUT)));
+            assert_eq!(stages[DEBATE_CLOUD].output_payload.as_ref().expect("CLI output")["typed_output"]["proposal"], CLI_OUTPUT);
+            assert_eq!((&output["decision"], &output["selected_output"]), (&json!("selected_canonical_candidate"), &json!(OUTPUT)));
+            assert_eq!(output["selected_output_ref"].as_str(), stages[DEBATE_LOCAL].output_ref.as_deref());
             let mut sources = [DEBATE_CLOUD, DEBATE_LOCAL].map(|stage| stages[stage].output_ref.clone().expect("stage output reference"));
             let mut joined: Vec<String> = serde_json::from_value(output["predecessor_refs"].clone()).expect("joined references");
             sources.sort();
@@ -3905,20 +3912,53 @@ mod stage_launch {
     /// The BYOK lane is stored directly, with genuine consent records, and has ended. This proves that such a
     /// stage is refused before a generation. It does not prove the delayed launch that would leave such a lane
     /// behind: the coordinator cannot launch a BYOK stage today.
+    ///
+    /// A stage that fails cancels its running sibling, so the first stage is held before it reads its lane. The
+    /// cloud stage waits there for the end of the local one. When the local stage comes first, it is cancelled
+    /// there and starts nothing.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_seeded_ended_cloud_lane_is_refused_before_a_generation() {
         let launch = StageLaunch::open("stage-cloud-refused", ModelLaneRoutingPolicy::ParallelDebate,
             ProviderKind::ByokCloud, End::AtOnce, false).await;
         let stored = launch.store_ended_cloud_lane().await;
-        let batch = launch.dispatch("lifecycle").await;
+        let first = Hold::default();
+        launch.coordinator.set_routing_after_launch_intent_pause_for_test(first.arrived.clone(), first.release.clone());
+        let order = async {
+            first.reached("launch intent").await;
+            timeout(Duration::from_secs(60), async {
+                loop {
+                    let stages = launch.seeded.snapshot().await.expect("the stored execution").stages;
+                    let (local, cloud) = (&stages[DEBATE_LOCAL], &stages[DEBATE_CLOUD]);
+                    match (local.state, cloud.state) {
+                        (ModelLaneRoutingStageStateKind::Succeeded, ModelLaneRoutingStageStateKind::InFlight)
+                            if launch.coordinator.live_session_count() == 0 => {
+                            assert!(now_ms() < cloud.lease_expires_at_unix_ms.expect("the lease of the held stage"),
+                                "the test needs the local stage to end within the 30 s lease of the held one: this machine was too slow");
+                            break;
+                        }
+                        (ModelLaneRoutingStageStateKind::Cancelled, ModelLaneRoutingStageStateKind::Failed) => break,
+                        _ => sleep(Duration::from_millis(100)).await,
+                    }
+                }
+            }).await.expect("the stage that is not held ends");
+            first.release.notify_one();
+        };
+        let (batch, ()) = tokio::join!(launch.dispatch("lifecycle"), order);
         let (local, cloud) = (&batch.execution.stages[DEBATE_LOCAL], &batch.execution.stages[DEBATE_CLOUD]);
-        assert_eq!((local.state, cloud.state),
-            (ModelLaneRoutingStageStateKind::Succeeded, ModelLaneRoutingStageStateKind::Failed), "{:?}", local.detail);
+        assert_eq!(cloud.state, ModelLaneRoutingStageStateKind::Failed, "{:?}", cloud.detail);
         let detail = cloud.detail.as_deref().expect("refusal detail");
         assert!(detail.contains("cannot launch its cloud lane again"), "{detail}");
         assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::Failed);
-        // The only session is that of the local stage.
-        launch.assert_lanes(1, &[(launch.plan.lane_of(DEBATE_LOCAL), ModelLaneStatus::Completed, 0)]).await;
+        // The cloud stage starts no session in either order.
+        match local.state {
+            ModelLaneRoutingStageStateKind::Succeeded =>
+                launch.assert_lanes(1, &[(launch.plan.lane_of(DEBATE_LOCAL), ModelLaneStatus::Completed, 0)]).await,
+            ModelLaneRoutingStageStateKind::Cancelled => {
+                launch.assert_lanes(0, &[]).await;
+                assert!(launch.stored_lane_statuses().await.is_empty(), "the local stage has no lane");
+            }
+            state => panic!("{state:?}: {:?}", local.detail),
+        }
         assert!(launch.plan.replay(&launch.seeded.authority).await.lanes.contains(&stored), "the cloud lane is unchanged");
         launch.finish().await;
     }
@@ -3977,7 +4017,8 @@ mod stage_launch {
             launch.coordinator.set_lane_save_fault_for_test(LaneSaveFaultForTest::NotApplied);
             start.notify_one();
             launch.wait_for_one_end().await;
-            assert!(now_ms() < launch.stored_lease_of(DEBATE_LOCAL).await, "the lease still runs");
+            assert!(now_ms() < launch.stored_lease_of(DEBATE_LOCAL).await,
+                "the test needs the failed save to end within the 30 s lease of its stage: this machine was too slow");
             launch.assert_runs_on(DEBATE_CLOUD).await;
             release.notify_one();
         };
