@@ -40122,5 +40122,25 @@
       "No test sends a restart under the other grant directly to the database; the refusal comes from the check before the write",
       "Ending under another live Create is shown in this set only for a restarted lane"
     ]
+  },
+  "host_lead_20261222_refused_restart_end_review": {
+    "recorded_at_utc": "2026-12-22T17:49:55.724567+00:00",
+    "refines": "host_lead_20261222_refused_restart_end",
+    "verdict": "b5a948a6 REJECT as it stands; the design is right. Source only, reviewer other than the author.",
+    "must_change": {
+      "M1": "A launch grant that dies between the last check and the run read hides the run; the resulting NotFound counts as definite, the stage becomes Failed and a LocalFirst execution starts its cloud stage.",
+      "M2": "The outbox status defect, repaired in 281095ec, not yet reviewed.",
+      "M3": "The fallback after a failed cancel must not store the refused stage as Cancelled."
+    },
+    "corrected_statement": "The reviewer withdraws the statement that such a withdrawal always counts as unknown.",
+    "added_rule": "A sibling whose session is ended by a dispatch error cleanup must stay in flight; today its own worker stores Failed. This refines host_lead_20261222_dispatch_error_decision.",
+    "store_tests_required": [
+      "Withdrawal between check and run read, and between run read and lane read",
+      "Refusal, definite failure and hard dispatch error, each with a generating sibling",
+      "A cancel that fails to store once",
+      "A cancel after the last stage was Cancelled, Failed and Succeeded"
+    ],
+    "residual_risk": "When the end of a refused execution cannot be stored on the third attempt, the next recover stores Failed and may start the cloud stage.",
+    "state": "With the authors of r52/setup and r52/h. Nothing compiled or run."
   }
 }
