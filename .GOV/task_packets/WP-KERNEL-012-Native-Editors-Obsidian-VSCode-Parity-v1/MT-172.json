@@ -38333,5 +38333,30 @@
     "decision": "Repair all three in the same candidate: same cause, same allowed file. A refused write must be an error and roll back. Repeated release or expire keeps its present empty result.",
     "suspected_not_repaired": "put_immutable and replace may leave an orphan ledger row after a refused write that is reported as an error. The author confirms or refutes this without changing it.",
     "limits": "Source reading only. Nothing reproduced at runtime."
+  },
+  "host_lead_20261222_session_cleanup_defects": {
+    "recorded_at_utc": "2026-12-22T15:17:09.487436+00:00",
+    "reviewed_range": "ec118fb33258cb31e44659615b338c10c17c583c..1bec3e6a4e9b5cf3c0c9ae4be7cf5a73d522b0b5 in Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/chat",
+    "independent_review": "ACCEPT WITH CONDITIONS. The terminal retry authority and denial reason repairs are sound: no path grants access, commits twice or releases a slot twice. The review confirmed the gaps below.",
+    "repair_before_pass": [
+      {
+        "id": "cloud_terminal",
+        "finding": "record_lane_terminal_status_authorized accepts only ordinary completion for a cloud lane. A failed, cancelled or dropped cloud session keeps its slot until the process ends, and a later consent revocation fails.",
+        "origin": "123dd088 of this MT"
+      },
+      {
+        "id": "unsaved_lane",
+        "finding": "When saving the lane fails after the session was created, cleanup returns before STOP is recorded and the slot is not released. Cancel and teardown do run, so the process normally stops.",
+        "origin": "34fb6f34, extended in e46d017c"
+      },
+      {
+        "id": "ended_without_operation",
+        "finding": "A session first ended by the lease reaper has no captured operation, so its terminal status cannot be committed and a later authorised cancel is not adopted.",
+        "reach": "The app starts the reaper in app/src-tauri/src/commands/swarm_runtime.rs:621 and swarm_schedule.rs:1164."
+      }
+    ],
+    "separate": "After a login is revoked or expires, its pending session holds the slot until the process ends. It fails closed and is documented; releasing it needs a decision on who may end another login's session.",
+    "plan_review": "Staged build and runner review: ACCEPT WITH CONDITIONS, no path to a false PASS. Corrections released, including a signed-in profile launch test, the scope recovery denial test and the routing link count test.",
+    "limits": "Source reading only, nothing reproduced at runtime. No SQL, permission or pin change is released for these repairs."
   }
 }
