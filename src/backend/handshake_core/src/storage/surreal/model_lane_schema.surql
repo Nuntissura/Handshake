@@ -1128,6 +1128,10 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_child_match($row: obje
             OR ($selection.context_bundle_id != NONE AND $context.context_bundle_id != $selection.context_bundle_id) { RETURN false; };
         IF $selection.lookup_kind = 'context_bundle_id' { RETURN $context.context_bundle_id = $selection.lookup_ref; };
         IF $selection.lookup_kind = 'artifact_ref' { RETURN fn::wp012_model_lane_navigation_artifact_alias($row, $context, $selection.lookup_ref, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id); };
+        IF $selection.lookup_kind IN ['loom_block_id', 'loom_ref'] {
+            LET $block = $selection.loom_block_id;
+            RETURN array::len(($context.loom_refs ?? [])[WHERE block_id = $block AND workspace_id = $row.workspace_id]) > 0;
+        };
         RETURN $selection.lookup_kind = 'document_id' AND $context.crdt_payload.document_id = $selection.lookup_ref;
     };
     RETURN array::len((SELECT * FROM $contexts WHERE $keep($this))) > 0;
@@ -1165,15 +1169,22 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_match($row: object, $s
     IF $kind IN ['context_bundle_id', 'artifact_ref', 'document_id'] {
         RETURN fn::wp012_model_lane_navigation_child_match($row, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     };
+    -- Only a stored handoff names a Loom block. This comparison does not decide who may read the block: the
+    -- reader (navigation_selected_source) reads the block itself before it counts such a run.
+    IF $kind IN ['loom_block_id', 'loom_ref'] {
+        IF $row.record_kind != 'context_handoff' OR !type::is_string($selection.loom_block_id)
+            OR $selection.loom_block_id = '' { RETURN false; };
+        RETURN fn::wp012_model_lane_navigation_child_match($row, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+    };
     -- Only the run row names its pack. This comparison does not decide who may read the pack: the reader
     -- (navigation_selected_source) counts such a run only after its own memory pack was verified.
-    IF $kind = 'memory_pack_ref' { RETURN $row.record_kind = 'run' AND $body.memory_pack_ref = $value; };
+    -- A FEMS reference is this stored pack reference and nothing else.
+    IF $kind IN ['memory_pack_ref', 'fems_ref'] { RETURN $row.record_kind = 'run' AND $body.memory_pack_ref = $value; };
     IF $kind = 'memory_pack_hash' { RETURN $row.record_kind = 'run' AND $body.memory_pack_hash = $value; };
     -- Only the stored binding of a run or lane; free text in a payload is never compared.
     IF $kind IN ['locus_ref', 'locus_binding_ref'] {
         RETURN $row.record_kind IN ['run', 'lane'] AND $body.locus_binding.locus_binding_ref = $value;
     };
-    -- Loom version/provenance and opaque FEMS references remain unresolved.
     RETURN false;
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_selector($row: object, $selection: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
@@ -1194,7 +1205,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_selector($row: object,
         AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
         AND workspace_id = $row.workspace_id AND fn::wp012_model_lane_navigation_match($this, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     IF $row.run_id NOT IN $runs { RETURN false; };
-    IF $selection.lookup_kind IN ['artifact_ref', 'context_bundle_id', 'document_id']
+    IF $selection.lookup_kind IN ['artifact_ref', 'context_bundle_id', 'document_id', 'loom_block_id', 'loom_ref']
         AND !fn::wp012_model_lane_navigation_child_match($row, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
     LET $record = encoding::json::decode($row.record_json);
     LET $body = IF $row.record_kind = 'message' { $record.inner } ELSE { $record };

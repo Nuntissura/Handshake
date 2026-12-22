@@ -8598,14 +8598,23 @@ impl ModelLaneStore {
         // The database selects a run by the pack name or hash that the run stores, whether or not the
         // caller may read that pack. Only a run with a verified pack stays, before its messages and context
         // are read and before several runs are ambiguous: neither may confirm a pack the caller cannot read.
-        let memory_pack_lookup = matches!(selector.lookup_kind.as_str(), "memory_pack_ref" | "memory_pack_hash");
+        let memory_pack_lookup = matches!(selector.lookup_kind.as_str(), "memory_pack_ref" | "memory_pack_hash" | "fems_ref");
         if memory_pack_lookup {
             authorized_run_memory_packs.retain(|_, memory_pack| {
-                let stored = if selector.lookup_kind == "memory_pack_ref" { &memory_pack.reference } else { &memory_pack.hash };
+                let stored = if selector.lookup_kind == "memory_pack_hash" { &memory_pack.hash } else { &memory_pack.reference };
                 *stored == selector.lookup_ref
             });
             let runs: BTreeSet<_> = authorized_run_memory_packs.keys().map(|(run_id, _, _)| run_id.as_str()).collect();
             rows.retain(|row| runs.contains(row.run_id.as_str()));
+        }
+        // The database selects a run by the block id that a handoff stores, whether or not the caller may read
+        // that block. So the block is read as the caller once an own handoff names it, before messages and
+        // context are read and before several runs are ambiguous. Without such a handoff nothing is read:
+        // a request alone does not show, by its answer or its duration, that a block exists.
+        let loom_lookup = selector.loom_block_id.is_some();
+        if loom_lookup && rows.iter().any(|row| row.record_kind == "context_handoff")
+            && !provider.navigation_loom_block_visible(scope).await? {
+            return Err(ModelLaneError::NotFound("navigation target".into()));
         }
         let mut document_witnesses = BTreeSet::new();
         let mut omitted_messages = BTreeSet::new();
@@ -8714,6 +8723,9 @@ impl ModelLaneStore {
                     &(row.run_id.clone(), receipt.event_id.clone(), receipt.event_seq))
             } else if selector.lookup_kind == "document_id" {
                 document_witnesses.contains(&(row.record_kind.clone(), row.aggregate_id.clone()))
+            } else if loom_lookup {
+                // An artifact stays in the answer, but only a handoff names the block.
+                row.record_kind == "context_handoff"
             } else if exact_child {
                 matches!(row.record_kind.as_str(), "context_handoff" | "context_artifact")
             } else { true }
@@ -15536,7 +15548,13 @@ pub use handshake_model_lane_navigation::{
 
 fn navigation_selector(kind: &str, value: &str) -> crate::storage::surreal::NavigationReadSelector {
     crate::storage::surreal::NavigationReadSelector { lookup_kind: kind.into(), lookup_ref: value.into(),
-        run_id: None, span_id: None, behavior_id: None, tier: None, micro_task_id: None, artifact_ref: None, context_bundle_id: None }
+        run_id: None, span_id: None, behavior_id: None, tier: None, micro_task_id: None, artifact_ref: None, context_bundle_id: None,
+        loom_block_id: match kind {
+            "loom_block_id" => Some(value.into()),
+            // The written form of a Loom reference is `loom://<block id>`; the bare id is accepted too.
+            "loom_ref" => Some(value.strip_prefix("loom://").unwrap_or(value).into()),
+            _ => None,
+        } }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

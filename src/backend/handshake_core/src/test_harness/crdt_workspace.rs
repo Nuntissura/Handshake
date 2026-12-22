@@ -154,6 +154,28 @@ impl AuthenticatedModelLaneTestOperation {
             crate::storage::surreal::with_model_lane_subject(subject, Box::pin(operation))).await
     }
 
+    /// A Loom note without a document, made by the product's `create_loom_block` as the signed-in user of this
+    /// Workspace Create operation, under the session receipt that the Loom route binds. Returns the block id.
+    pub async fn create_loom_note(&self, title: &str) -> crate::swarm_orchestration::model_lane::ModelLaneResult<String> {
+        use crate::storage::{Database, LoomBlockContentType, LoomBlockDerived, NewLoomBlock, WriteContext};
+        use crate::swarm_orchestration::model_lane::ModelLaneError;
+        let session = self.storage.authenticate_local_session(
+            &self.request.session_token, self.request.channel_binding_hash.as_deref().unwrap_or_default()).await?;
+        let workspace_id = self.exact.workspace_id.as_str().to_owned();
+        let database = crate::storage::surreal::SurrealDatabase::new(self.storage.clone());
+        let context = WriteContext::human(Some(session.actor_id.clone()));
+        let note = NewLoomBlock {
+            block_id: None, workspace_id: workspace_id.clone(), content_type: LoomBlockContentType::Note,
+            document_id: None, asset_id: None, title: Some(title.to_owned()), original_filename: None,
+            content_hash: None, pinned: false, journal_date: None, imported_at: None, derived: LoomBlockDerived::default(),
+        };
+        let block = self.run(crate::storage::surreal::event_ledger::with_loom_session_receipt(
+            crate::kernel::KernelActor::Operator(session.actor_id), workspace_id,
+            async { database.create_loom_block(&context, note).await.map_err(ModelLaneError::from) },
+        )).await?;
+        Ok(block.block_id)
+    }
+
     /// Selects, changes and deletes one CRDT update, or one snapshot, as the signed-in user of this Document Update
     /// operation. Returns how many rows each of the three statements returned.
     pub async fn try_crdt_row_writes(&self, snapshot: bool, id: &str) -> crate::swarm_orchestration::model_lane::ModelLaneResult<[usize; 3]> {

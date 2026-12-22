@@ -37,7 +37,6 @@ const MESSAGE_ID: &str = "message-mt018-mt010-navigation";
 const TRACE_ID: &str = "trace-mt018-mt010-navigation";
 const SPAN_ID: &str = "message-span-mt018-mt010-navigation";
 const LOCUS_REF: &str = "locus://wp1/mt018/mt010-navigation";
-const LOOM_BLOCK_ID: &str = "loom-block-mt010-navigation-handoff";
 
 async fn navigation_projection(response: reqwest::Response) -> ModelLaneNavigationProjection {
     let wire: Value = response.json().await.expect("navigation projection JSON");
@@ -315,7 +314,40 @@ async fn model_lane_navigation_routes_return_every_settled_observation() {
     let missing_body: Value = missing.json().await.expect("missing lookup json");
     assert_eq!(missing_body["error"], "not_found");
 
+    // The handoff of the run names this block, and the run stores this pack.
+    let loom_block_id = fx.canonical.loom_block_id.clone();
+    let loom_ref = format!("loom://{loom_block_id}");
+    let stored_references = [
+        ("loom_block_id", loom_block_id.as_str()),
+        ("loom_ref", loom_block_id.as_str()),
+        ("loom_ref", loom_ref.as_str()),
+        ("fems_ref", memory_pack_ref.as_str()),
+    ];
+    for (key, value) in stored_references {
+        let lookup = fx.get_lookup_projection(key, value).await;
+        assert_projection_header(&lookup, "model_lane.navigation.lookup", key, value);
+        assert_eq!(lookup.run.as_ref().expect("lookup run").run_id, RUN_ID);
+    }
+    for (key, value) in [
+        ("loom_block_id", loom_ref.as_str()),
+        ("loom_ref", "loom://"),
+        ("loom_ref", "loom://mt010/unknown"),
+        ("fems_ref", "fems://mt010/unknown"),
+    ] {
+        fx.expect_lookup_error(key, value, reqwest::StatusCode::NOT_FOUND, "not_found")
+            .await;
+    }
+
     seed_navigation_ambiguous_run(&fx).await;
+    for (key, value) in stored_references {
+        fx.expect_lookup_error(
+            key,
+            value,
+            reqwest::StatusCode::CONFLICT,
+            "ambiguous_lookup",
+        )
+        .await;
+    }
     fx.expect_error(
         &format!("/swarm/model-lanes/navigation/artifacts?content_hash={artifact_content_hash}"),
         reqwest::StatusCode::CONFLICT,
@@ -377,6 +409,7 @@ async fn model_lane_navigation_routes_return_every_settled_observation() {
     for (key, value) in [
         ("memory_pack_ref", memory_pack_ref.as_str()),
         ("memory_pack_hash", memory_pack_hash.as_str()),
+        ("fems_ref", memory_pack_ref.as_str()),
     ] {
         fx.expect_lookup_error(key, value, reqwest::StatusCode::NOT_FOUND, "not_found")
             .await;
@@ -407,18 +440,15 @@ async fn collect_failure(
     }
 }
 
-/// The open part of the pinned selector: Flight Recorder, Loom and FEMS references. Everything else
-/// is in `model_lane_navigation_routes_return_every_settled_observation`.
+/// The open part of the pinned selector: the four Flight Recorder references that the recorded
+/// Operator decision covers. Everything else is in
+/// `model_lane_navigation_routes_return_every_settled_observation`.
 ///
-/// A product repair alone cannot make six of the seven points pass: the fixture stores nothing for
-/// `loom://mt010`, `fems://mt010` and `LOOM_BLOCK_ID`, and it stores another locus value
-/// (`LOCUS_REF`). Only `palmistry://wp1/model-lane/mt010` is stored. Whoever owns the open condition
-/// must supply real stored sources and record a mapping for the locus value; invented references do
-/// not belong in the fixture.
-///
-/// The recorded Operator decision covers only the four Flight Recorder references. The lookups
-/// `loom_ref`, `loom_block_id` and `fems_ref` are a separate open question, so judge a red result
-/// line by line.
+/// A product repair alone cannot make three of the four points pass: the fixture stores nothing for
+/// `loom://mt010` and `fems://mt010`, and it stores another locus value (`LOCUS_REF`). Only
+/// `palmistry://wp1/model-lane/mt010` is stored. Whoever owns the open condition must supply real
+/// stored sources and record a mapping for the locus value; invented references do not belong in
+/// the fixture.
 #[tokio::test]
 async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and_recovery() {
     let fx = navigation_fixture().await;
@@ -444,35 +474,9 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
         })
         .await;
     }
-    for (key, value, expected_kind) in [
-        (
-            "loom_ref",
-            format!("loom://mt010/{RUN_ID}/{MESSAGE_ID}"),
-            "loom_ref",
-        ),
-        ("loom_block_id", LOOM_BLOCK_ID.to_string(), "loom_block_id"),
-        (
-            "fems_ref",
-            format!("fems://mt010/{RUN_ID}/{MESSAGE_ID}"),
-            "fems_ref",
-        ),
-    ] {
-        let point = format!("lookup {key}");
-        collect_failure(&mut failures, &point, async {
-            let lookup = fx.get_lookup_projection(key, &value).await;
-            assert_projection_header(
-                &lookup,
-                "model_lane.navigation.lookup",
-                expected_kind,
-                &value,
-            );
-            assert_eq!(lookup.run.as_ref().expect("lookup run").run_id, RUN_ID);
-        })
-        .await;
-    }
     assert!(
         failures.is_empty(),
-        "{} of 7 open observations failed:\n{}",
+        "{} of 4 open observations failed:\n{}",
         failures.len(),
         failures.join("\n")
     );
@@ -1129,6 +1133,8 @@ struct CanonicalNavigationFixture {
     document_update: AuthenticatedModelLaneTestOperation,
     document_id: String,
     memory_pack: AuthenticatedMemoryPack,
+    /// A Loom note of the caller; every handoff of this fixture names it.
+    loom_block_id: String,
     model_id: String,
     catalog: std::sync::Arc<handshake_core::model_runtime::ModelCatalog>,
 }
@@ -1204,6 +1210,10 @@ impl CanonicalNavigationFixture {
             handshake_core::model_runtime::ModelCatalog::from_registry(Arc::new(registry));
         let store = fixture.store().with_model_catalog(catalog.clone());
         let create = fixture.workspace_create().await.expect("authorize canonical workspace Create");
+        let loom_block_id = create
+            .create_loom_note(&format!("Navigation {label}"))
+            .await
+            .expect("canonical Loom note and creator grant");
         let read = fixture.workspace_read().await.expect("authorize canonical workspace Read");
         let nav = fixture
             .operation(ResourceKind::Workspace, &workspace_id, ResourceAction::Read, "model_lane.navigation.read")
@@ -1229,6 +1239,7 @@ impl CanonicalNavigationFixture {
             document_update,
             document_id,
             memory_pack,
+            loom_block_id,
             model_id,
             catalog,
         }
@@ -1317,6 +1328,17 @@ impl CanonicalNavigationFixture {
         input.content_hash = source.payload_sha256.clone();
         input.parent_span_id = Some(source.message_span_id.clone());
         input.linked_span_contexts = vec![source.trace_id.clone()];
+        input.loom_refs = vec![lane::ModelLaneLoomHandoffRef {
+            workspace_id: binding.workspace_id.clone(),
+            block_id: self.loom_block_id.clone(),
+            source_block_id: None,
+            target_block_id: None,
+            artifact_ref: None,
+            content_hash: "3".repeat(64),
+            version: "1".into(),
+            event_ledger_evidence_ref: format!("eventledger://navigation-loom/{label}"),
+            flight_recorder_evidence_ref: format!("flight-recorder://navigation-loom/{label}"),
+        }];
         input.crdt_payload = Some(lane::ModelLaneCrdtHandoffMetadata {
             schema_id: "hsk.model_lane_crdt_payload@1".into(),
             document_id: binding.document_id.clone(),

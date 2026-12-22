@@ -6620,9 +6620,18 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  of the pack: `fs.read` for a document, its own read grant for an artifact. \
                  Otherwise the answer is the same `not_found` as for an unknown value. Known \
                  limit: packs that the product writes with document sources are not recognised \
-                 yet and answer `not_found` even with all permissions. `loom_ref`, \
-                 `loom_block_id`, and `fems_ref` are accepted but currently always answer \
-                 `not_found`. `lookup_kind` names the kind of the requested value; \
+                 yet and answer `not_found` even with all permissions. `fems_ref` is another name \
+                 for `memory_pack_ref`: it finds only the pack stored on the run, not the \
+                 `memory_pack_refs` of a context handoff, and no other FEMS reference. \
+                 `loom_block_id` finds the run whose stored context handoff names that Loom \
+                 block in `loom_refs`; the block of a rich document has the id of the document. \
+                 `loom_ref` takes the same id with or without one leading `loom://`. The caller \
+                 needs read access to the block and `fs.read` for the workspace; otherwise, and \
+                 when the block was deleted, the answer is the same `not_found` as for an \
+                 unknown block. A hit means that a stored handoff names the block, not that its \
+                 content was used. Known limit: no normal product workflow stores context \
+                 handoffs yet, so a Loom lookup finds only handoffs that another caller of \
+                 `ModelLaneStore::record_context_bundle_handoff` stored. `lookup_kind` names the kind of the requested value; \
                  `lookup_ref` repeats that value and does not prove that a matching row exists. \
                  The trace route returns `lookup_kind` `trace_span` \
                  with the span id, or the trace id when no span was given. A missing run alone does \
@@ -6690,8 +6699,7 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  posture, `/recovery/:run_id` for checkpoint/event/lease recovery, and \
                  `/lookup` for `model_session_id`, `session_id`, `wp_id`, `mt_id`, \
                  `task_board_id`, `Locus`, `Loom`, `FEMS`, `MemoryPack`, EventLedger, \
-                 trace/span, or error-code selectors. Loom and FEMS selectors are accepted but \
-                 currently always answer `not_found`. Use \
+                 trace/span, or error-code selectors. Use \
                  returned EventLedger refs for correlation. Inspect Flight Recorder evidence \
                  separately through authorized diagnostics before trusting UI rows or provider traces.",
             ),
@@ -6702,7 +6710,8 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  artifact/context query omits both an artifact selector and \
                  `context_bundle_id`, multiple distinct artifact selector values are supplied, \
                  a shared artifact hash spans multiple runs without `run_id`, a MemoryPack \
-                 reference or hash is stored on several runs whose pack the caller may read, \
+                 reference or hash is stored on several runs whose pack the caller may read, a \
+                 readable Loom block is named by handoffs of several runs, \
                  embedded SurrealDB is unavailable, or diagnostics detects mutable \
                   projection drift against EventLedger authority. Treat empty `event_ledger_refs` \
                   as a producing-lane defect. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED through the authenticated watcher and survivor recovery importer. None of \
@@ -6741,8 +6750,7 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  designed to check the @2 response. Their lookup, error, and recovery assertions \
                  still require runtime proof. The test with the original name, \
                  `model_lane_navigation_routes_return_run_lane_message_artifact_trace_and_recovery`, \
-                 holds seven open points: four Flight Recorder refs, `loom_ref`, `loom_block_id`, \
-                 and `fems_ref`. It stays red while they are open. Manual checks cannot replace \
+                 holds four open points, all Flight Recorder refs. It stays red while they are open. Manual checks cannot replace \
                  those assertions. Current commands include \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_api_tests model_lane_navigation_user_manual_entries_are_current -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`.",

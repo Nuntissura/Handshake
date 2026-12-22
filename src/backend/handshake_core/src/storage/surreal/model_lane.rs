@@ -2926,6 +2926,9 @@ pub(crate) struct NavigationReadSelector {
     pub micro_task_id: Option<String>,
     pub artifact_ref: Option<String>,
     pub context_bundle_id: Option<String>,
+    /// The one block id of a `loom_block_id` or `loom_ref` lookup, without the `loom://` prefix. The stored
+    /// handoffs and the block itself are compared with this value only. An empty id finds nothing.
+    pub loom_block_id: Option<String>,
 }
 
 impl NavigationReadSelector {
@@ -2945,7 +2948,8 @@ impl NavigationReadSelector {
             || ((self.behavior_id.is_some() || self.tier.is_some() || self.micro_task_id.is_some())
                 && self.lookup_kind != "diagnostic_tier")
             || ((self.artifact_ref.is_some() || self.context_bundle_id.is_some())
-                && !matches!(self.lookup_kind.as_str(), "artifact_ref" | "context_bundle_id")) {
+                && !matches!(self.lookup_kind.as_str(), "artifact_ref" | "context_bundle_id"))
+            || self.loom_block_id.is_some() != matches!(self.lookup_kind.as_str(), "loom_block_id" | "loom_ref") {
             return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "invalid navigation selector shape" });
         }
         Ok(())
@@ -3052,6 +3056,8 @@ const NAVIGATION_RECEIPT_SNAPSHOT: &str = "SELECT event_id, event_sequence, even
 const NAVIGATION_INPUT_SNAPSHOT: &str = "SELECT navigation_source_input AS input, event_id FROM model_lane_authority WHERE navigation_source_input != NONE AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id ORDER BY event_id ASC;";
 const NAVIGATION_MEMORY_DOCUMENT_LINK_SNAPSHOT: &str = "RETURN fn::wp012_model_lane_navigation_memory_document_links({ owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id }, $navigation_selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);";
 const NAVIGATION_MEMORY_PACK_SNAPSHOT: &str = "RETURN fn::wp012_model_lane_navigation_memory_packs({ owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id }, $navigation_selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);";
+// The signed-in user's own read of the selected Loom block: the permissions of the table decide.
+const NAVIGATION_LOOM_BLOCK: &str = "SELECT VALUE block_id FROM type::record('loom_blocks', $navigation_selection.loom_block_id) WHERE workspace_id = type::record('workspaces', $workspace_id);";
 const NAVIGATION_SOURCE_SNAPSHOT: &str = "SELECT record_kind, aggregate_id, run_id, event_id, event_seq, ordering_seq FROM model_lane_authority WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id ORDER BY event_id ASC;";
 
 #[derive(PartialEq, Eq, SurrealValue)]
@@ -6349,6 +6355,12 @@ impl SurrealModelLaneStore {
                 let after_document_links = transaction.query_values_at::<NavigationMemoryPackDocumentLink, _>(
                     NAVIGATION_MEMORY_DOCUMENT_LINK_SNAPSHOT, bindings.clone(), 0,
                 ).await.map_err(E::from)?;
+                // The same absence as an unknown block: the caller may no longer read this one.
+                if bindings.navigation_selection.loom_block_id.is_some()
+                    && transaction.query_values_at::<String, _>(NAVIGATION_LOOM_BLOCK, bindings.clone(), 0)
+                        .await.map_err(E::from)?.is_empty() {
+                    return Err(E::from(SurrealStorageError::NavigationScopeAbsent));
+                }
                 if before != after || before_grants != after_grants
                     || before_sources != after_sources || before_receipts != after_receipts
                     || before_inputs != after_inputs || before_packs != after_packs
@@ -6379,6 +6391,24 @@ impl SurrealModelLaneStore {
                 Ok(value)
             })),
         ).await
+    }
+
+    /// Whether the signed-in user may read the Loom block of the current navigation selection.
+    pub(crate) async fn navigation_loom_block_visible(&self, scope: &ModelLaneScope) -> Result<bool, SurrealStorageError> {
+        validate_scope(scope)?;
+        let navigation_selection = NAVIGATION_READ_SELECTOR.try_with(Clone::clone)
+            .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
+        if navigation_selection.loom_block_id.as_deref().is_none_or(str::is_empty) { return Ok(false); }
+        let bindings = NavigationReadBindings {
+            navigation_selection,
+            owner_account_id: scope.owner_account_id.clone(), actor_principal_id: scope.actor_principal_id.clone(),
+            authenticated_session_id: scope.authenticated_session_id.clone(), access_space_id: scope.access_space_id.clone(),
+            workspace_id: scope.workspace_id.clone(),
+        };
+        let blocks = self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values::<String, _>(NAVIGATION_LOOM_BLOCK, bindings).await
+        })).await?;
+        Ok(!blocks.is_empty())
     }
 
     pub(crate) async fn navigation_scalar_rows(
@@ -6529,6 +6559,7 @@ impl SurrealModelLaneStore {
         let selector = NavigationReadSelector {
             lookup_kind: "run_id".to_owned(), lookup_ref: row.run_id.clone(), run_id: None, span_id: None,
             behavior_id: None, tier: None, micro_task_id: None, artifact_ref: None, context_bundle_id: None,
+            loom_block_id: None,
         };
         let inputs = NAVIGATION_READ_SELECTOR.scope(
             selector, Box::pin(self.navigation_context_messages(scope, row, &stored)),
@@ -13487,6 +13518,7 @@ mod order_by_projection_tests {
                 micro_task_id: None,
                 artifact_ref: None,
                 context_bundle_id: None,
+                loom_block_id: None,
             },
             owner_account_id: scope.owner_account_id.clone(),
             actor_principal_id: scope.actor_principal_id.clone(),

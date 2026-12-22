@@ -622,8 +622,8 @@ async fn crdt_admission_single_defects_are_denied_by_the_database_without_rows()
     drop(account);
 }
 
-/// A MemoryPack reference or hash resolves only runs whose own stored pack was verified for a caller with
-/// `memory.read`. Everything else, an ambiguity included, is the answer for an unknown value.
+/// A MemoryPack reference (also asked for as `fems_ref`) or hash resolves only runs whose own stored pack was
+/// verified for a caller with `memory.read`. Everything else, an ambiguity included, is the answer for an unknown value.
 #[tokio::test]
 async fn memory_pack_lookup_resolves_only_runs_with_a_pack_the_caller_may_read() {
     use handshake_core::storage::surreal::{TestFieldMutation, TestMutationValue};
@@ -651,8 +651,8 @@ async fn memory_pack_lookup_resolves_only_runs_with_a_pack_the_caller_may_read()
     // The second account names the same pack, which it cannot read.
     record_memory_run(&foreign, "foreign", reference, hash).await;
 
-    let both = [("memory_pack_ref", reference), ("memory_pack_hash", hash)];
-    for (kind, value) in both {
+    let pack_lookups = [("memory_pack_ref", reference), ("memory_pack_hash", hash), ("fems_ref", reference)];
+    for (kind, value) in pack_lookups {
         let found = memory_lookup(&owner, kind, value).await.expect("the one run with a readable pack");
         assert_eq!((found.lookup_kind.as_str(), found.lookup_ref.as_str()), (kind, value));
         let run = found.run.as_ref().expect("run of the pack");
@@ -664,6 +664,8 @@ async fn memory_pack_lookup_resolves_only_runs_with_a_pack_the_caller_may_read()
     for (kind, value) in [
         ("memory_pack_hash", other_hash.as_str()), ("memory_pack_ref", other_reference),
         ("memory_pack_hash", "not-a-hash"), ("memory_pack_ref", "memory-pack://memory-lookup/unknown"),
+        ("fems_ref", other_reference), ("fems_ref", "memory-pack://memory-lookup/unknown"),
+        ("fems_ref", hash), ("fems_ref", "fems://source/memory-lookup"),
     ] {
         assert_navigation_target_absent(memory_lookup(&owner, kind, value).await, "no verified pack");
     }
@@ -688,7 +690,7 @@ async fn memory_pack_lookup_resolves_only_runs_with_a_pack_the_caller_may_read()
     drop(store); drop(navigation);
 
     record_memory_run(&owner, "second-visible", reference, hash).await;
-    for (kind, value) in both {
+    for (kind, value) in pack_lookups {
         assert!(matches!(memory_lookup(&owner, kind, value).await,
             Err(lane::ModelLaneError::AmbiguousLookup(_))), "two runs with a readable pack: {kind}");
     }
@@ -703,7 +705,7 @@ async fn memory_pack_lookup_resolves_only_runs_with_a_pack_the_caller_may_read()
     let grant = storage.authorize_protected_resource(memory_read()).await.expect("the owner's memory.read grant");
     storage.revoke_grant(&grant.grant_id).await.expect("withdraw memory.read");
     assert!(storage.authorize_protected_resource(memory_read()).await.is_err(), "no other memory.read grant remains");
-    for (kind, value) in both {
+    for (kind, value) in pack_lookups {
         assert_navigation_target_absent(memory_lookup(&owner, kind, value).await, "withdrawn grant");
     }
     let run = memory_lookup(&owner, "run_id", "run-memory-lookup-visible").await.expect("the run stays readable");
@@ -715,12 +717,12 @@ async fn memory_pack_lookup_resolves_only_runs_with_a_pack_the_caller_may_read()
     };
     storage.grant_resource(&owner.identity.account_id, &owner.identity.access_space_id, regrant("memory.propose"))
         .await.expect("a pack grant without memory.read");
-    for (kind, value) in both {
+    for (kind, value) in pack_lookups {
         assert_navigation_target_absent(memory_lookup(&owner, kind, value).await, "grant without memory.read");
     }
     let memory_grant = storage.grant_resource(&owner.identity.account_id, &owner.identity.access_space_id, regrant("memory.read"))
         .await.expect("memory.read again");
-    for (kind, value) in both {
+    for (kind, value) in pack_lookups {
         assert!(matches!(memory_lookup(&owner, kind, value).await,
             Err(lane::ModelLaneError::AmbiguousLookup(_))), "the withdrawn grant alone hid the runs: {kind}");
     }
@@ -785,6 +787,131 @@ async fn memory_pack_lookup_resolves_only_runs_with_a_pack_the_caller_may_read()
 
     drop(owner); drop(foreign); drop(storage);
     isolated.cleanup().await.expect("cleanup memory pack scope");
+}
+
+/// A Loom lookup finds the run whose stored handoff names a block that the caller may read. Everything else,
+/// two runs that name an unreadable block included, is the answer for an unknown block. The handoffs come from the
+/// real writer, which does not check the named block; no product code calls that writer yet.
+#[tokio::test]
+async fn loom_lookups_find_only_runs_whose_handoff_names_a_block_the_caller_may_read() {
+    use handshake_core::storage::{surreal::SurrealDatabase, Database, WriteContext};
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate Loom lookup scope");
+    let storage = isolated.storage().clone();
+    let label = "loom-lookup";
+    let fixture = NavigationFixture::create(&storage, label, None).await;
+    let foreign = AuthenticatedModelLaneFixture::create(&storage, "loom-lookup-foreign", &["model_lane.navigation.read"])
+        .await.expect("second account fixture");
+    foreign.grant_workspace(ResourceAction::Read, "model_lane.navigation.read").await.expect("navigation grant");
+    let workspace_id = fixture.scope.workspace.as_ref().expect("workspace").as_str().to_owned();
+    let find = |kind: &'static str, value: String| {
+        let (nav, store) = (&fixture.nav, &fixture.store);
+        async move { nav.run(store.navigation_by_lookup(lookup(kind, &value))).await }
+    };
+    // Every way to ask for one block.
+    let forms = |block: &str| [("loom_block_id", block.to_owned()), ("loom_ref", block.to_owned()),
+        ("loom_ref", format!("loom://{block}"))];
+
+    let mut notes = Vec::new();
+    for title in ["read", "withdrawn", "deleted", "other workspace", "payload only", "never named"] {
+        notes.push(fixture.create.create_loom_note(&format!("Loom lookup {title}")).await.expect("a note of the caller"));
+    }
+    let [note, withdrawn, deleted, elsewhere, payload_only, unnamed] = <[String; 6]>::try_from(notes).expect("six notes");
+    let foreign_note = foreign.workspace_create().await.expect("the second account's Workspace Create")
+        .create_loom_note("Loom lookup foreign").await.expect("a note of the second account");
+    // The block of a rich document has the id of the document.
+    let (base, server) = document_server(navigation_app_state(&storage)).await;
+    let created = signed_document_request(&fixture.account, reqwest::Client::new().post(format!("{base}/knowledge/documents")), label)
+        .json(&json!({"workspace_id": workspace_id, "title": "Loom lookup deleted document",
+            "content_json": {"type": "doc", "content": []}})).send().await.expect("create a second document");
+    assert_eq!(created.status(), reqwest::StatusCode::OK);
+    let created: serde_json::Value = created.json().await.expect("document response");
+    let document = created["document"]["rich_document_id"].as_str().expect("document id").to_owned();
+
+    let posture = fixture.posture(label, None).await;
+    let message = fixture.create.run(fixture.store.record_message(posture.message.clone())).await.expect("record message");
+    fixture.context(label, &posture, &message).await;
+    let plain = NavigationFixture::handoff(label, &posture, &message);
+    for (name, workspace, block) in [
+        ("note", &workspace_id, note.as_str()), ("own-document", &workspace_id, fixture.document_id.as_str()),
+        ("withdrawn", &workspace_id, withdrawn.as_str()), ("deleted", &workspace_id, deleted.as_str()),
+        ("document", &workspace_id, document.as_str()), ("foreign", &workspace_id, foreign_note.as_str()),
+        ("unknown", &workspace_id, "loom-lookup-no-such-block"),
+        ("elsewhere", &foreign.identity.workspace_id, elsewhere.as_str()),
+    ] {
+        fixture.record_loom_handoff(&plain, name, workspace, block).await;
+    }
+    let mut payload = named_handoff(&plain, "payload");
+    payload.diagnostic_payload = json!({"loom_block_id": payload_only, "loom_ref": format!("loom://{payload_only}")});
+    fixture.create.run(fixture.store.record_context_bundle_handoff(payload)).await.expect("a handoff with ids in its payload");
+
+    for (name, block) in [("note", &note), ("own-document", &fixture.document_id), ("withdrawn", &withdrawn),
+        ("deleted", &deleted), ("document", &document)] {
+        for (kind, value) in forms(block) {
+            let found = find(kind, value.clone()).await.unwrap_or_else(|error| panic!("{name} by {kind}: {error}"));
+            assert_eq!((found.lookup_kind.as_str(), found.lookup_ref.as_str()), (kind, value.as_str()));
+            assert_eq!(found.run.as_ref().expect("run").run_id, posture.run_id);
+            assert_eq!(found.context_handoffs.iter().map(|row| row.aggregate_id.clone()).collect::<Vec<_>>(),
+                [named_handoff(&plain, name).handoff_id], "only the handoff that names the block: {name}");
+            assert_eq!((found.artifacts.len(), found.messages.len()), (1, 1));
+        }
+    }
+
+    // Each of these blocks was found above. Now the grant, the block or the document goes.
+    let block_read = || navigation_request(&fixture.account, ResourceKind::LoomBlock, &withdrawn, ResourceAction::Read, "fs.read");
+    let grant = storage.authorize_protected_resource(block_read()).await.expect("the creator's grant on the note");
+    storage.revoke_grant(&grant.grant_id).await.expect("withdraw the grant on the note");
+    assert!(storage.authorize_protected_resource(block_read()).await.is_err(), "no other grant on the note remains");
+    // The store owner deletes the block; the handoff that names it stays.
+    SurrealDatabase::new(storage.clone()).delete_loom_block(&WriteContext::human(None), &workspace_id, &deleted)
+        .await.expect("delete the note");
+    let removed = signed_document_request(&fixture.account,
+        reqwest::Client::new().delete(format!("{base}/knowledge/documents/{document}")), label).send().await.expect("delete the document");
+    assert_eq!(removed.status(), reqwest::StatusCode::OK, "the product deletes the document");
+    server.abort(); let _ = server.await;
+
+    for (case, block) in [
+        ("foreign block", foreign_note.as_str()), ("unknown block", "loom-lookup-no-such-block"),
+        ("withdrawn grant", withdrawn.as_str()), ("deleted block", deleted.as_str()), ("deleted document", document.as_str()),
+        ("entry of another workspace", elsewhere.as_str()), ("id only in the payload", payload_only.as_str()),
+        ("block that no handoff names", unnamed.as_str()),
+    ] {
+        for (kind, value) in forms(block) {
+            assert_navigation_target_absent(find(kind, value).await, case);
+        }
+    }
+    // One prefix is taken off a `loom_ref`, none off a `loom_block_id`.
+    for (kind, value) in [("loom_ref", format!("loom://loom://{note}")), ("loom_block_id", format!("loom://{note}")),
+        ("loom_ref", "loom://".to_owned())] {
+        assert_navigation_target_absent(find(kind, value).await, "another written form");
+    }
+    // The block and the handoff belong to the caller alone.
+    for (kind, value) in forms(&note) {
+        assert_navigation_target_absent(memory_lookup(&foreign, kind, &value).await, "handoff of another account");
+    }
+
+    // A second run of the caller names a readable and an unreadable block of the first.
+    let second_label = "loom-lookup-second";
+    let second = fixture.posture(second_label, None).await;
+    let message = fixture.create.run(fixture.store.record_message(second.message.clone())).await.expect("record the second message");
+    fixture.context(second_label, &second, &message).await;
+    let plain = NavigationFixture::handoff(second_label, &second, &message);
+    fixture.record_loom_handoff(&plain, "note", &workspace_id, &note).await;
+    fixture.record_loom_handoff(&plain, "foreign", &workspace_id, &foreign_note).await;
+    for (kind, value) in forms(&note) {
+        assert!(matches!(find(kind, value).await, Err(lane::ModelLaneError::AmbiguousLookup(_))), "two runs name the note: {kind}");
+    }
+    for (kind, value) in forms(&foreign_note) {
+        assert_navigation_target_absent(find(kind, value).await, "two runs name a block of another account");
+    }
+    // A lookup takes one selector, so the run id itself tells the two runs apart.
+    for run_id in [&posture.run_id, &second.run_id] {
+        let run = find("run_id", run_id.clone()).await.expect("one of the two runs");
+        assert_eq!(&run.run.as_ref().expect("run").run_id, run_id);
+        assert!(run.context_handoffs.iter().any(|row| row.aggregate_id.ends_with("-note")), "the handoff that names the note");
+    }
+
+    drop(fixture); drop(foreign); drop(storage);
+    isolated.cleanup().await.expect("cleanup Loom lookup scope");
 }
 
 /// The pack of a run is shown while every source document is readable and the stored run is intact. A run row
@@ -986,6 +1113,45 @@ use handshake_core::test_harness::crdt_workspace::{AuthenticatedModelLaneFixture
     build_surreal_admissible_crdt_posture_authenticated_with_context};
 use handshake_core::swarm_orchestration::model_lane as lane;
 
+fn navigation_app_state(storage: &SurrealStorage) -> handshake_core::AppState {
+    let recorder = std::sync::Arc::new(handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7).expect("bounded navigation fixture recorder"));
+    handshake_core::AppState {
+        storage: std::sync::Arc::new(handshake_core::storage::surreal::SurrealDatabase::new(storage.clone())),
+        surreal: storage.clone(), flight_recorder: recorder.clone(), diagnostics: recorder,
+        llm_client: std::sync::Arc::new(handshake_core::llm::DisabledLlmClient::new("navigation-component".into(), "no model invocation asserted".into())),
+        capability_registry: std::sync::Arc::new(handshake_core::capabilities::CapabilityRegistry::new()),
+        session_registry: std::sync::Arc::new(handshake_core::workflows::SessionRegistry::new_from_env()),
+    }
+}
+
+/// The document routes on a server of this test; the caller stops it.
+async fn document_server(state: handshake_core::AppState) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("owned document fixture listener");
+    let address = listener.local_addr().expect("document fixture address");
+    let app = handshake_core::api::knowledge_documents::routes(state);
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.expect("owned document fixture server"); });
+    (format!("http://{address}"), server)
+}
+
+/// `request` to the document routes as the signed-in owner of `account`.
+fn signed_document_request(account: &account_session_support::AccountFixture, request: reqwest::RequestBuilder, label: &str)
+    -> reqwest::RequestBuilder {
+    account.apply(request)
+        .header("x-hsk-actor-id", &account.actor_id).header("x-hsk-actor-kind", "operator")
+        .header("x-hsk-kernel-task-run-id", format!("navigation-fixture-{label}"))
+        .header("x-hsk-session-run-id", &account.session_id)
+}
+
+/// `plain` as another handoff of the same message, told apart by `name`.
+fn named_handoff(plain: &lane::NewModelLaneContextBundleHandoff, name: &str) -> lane::NewModelLaneContextBundleHandoff {
+    let mut handoff = plain.clone();
+    for field in [&mut handoff.handoff_id, &mut handoff.handoff_span_id, &mut handoff.idempotency_key, &mut handoff.replay_order_key] {
+        field.push('-');
+        field.push_str(name);
+    }
+    handoff
+}
+
 struct NavigationFixture {
     account: account_session_support::AccountFixture, scope: ResourceScope,
     lifecycle: ResourceAccessLifecycleRegistry, store: ModelLaneStore,
@@ -1003,23 +1169,10 @@ impl NavigationFixture {
         let mut account = account_session_support::AccountFixture::install(storage).await;
         account.owner = account_session_support::OwnerSession::provision_with_capabilities(storage,
             account.binding_token(), &["model_lane.navigation.read"]).await;
-        let recorder = std::sync::Arc::new(handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7).expect("bounded navigation fixture recorder"));
-        let state = handshake_core::AppState {
-            storage: std::sync::Arc::new(handshake_core::storage::surreal::SurrealDatabase::new(storage.clone())),
-            surreal: storage.clone(), flight_recorder: recorder.clone(), diagnostics: recorder,
-            llm_client: std::sync::Arc::new(handshake_core::llm::DisabledLlmClient::new("navigation-component".into(), "no model invocation asserted".into())),
-            capability_registry: std::sync::Arc::new(handshake_core::capabilities::CapabilityRegistry::new()),
-            session_registry: std::sync::Arc::new(handshake_core::workflows::SessionRegistry::new_from_env()),
-        };
+        let state = navigation_app_state(storage);
         let workspace_id = account.create_workspace(&state).await;
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("owned document fixture listener");
-        let address = listener.local_addr().expect("document fixture address");
-        let app = handshake_core::api::knowledge_documents::routes(state.clone());
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.expect("owned document fixture server"); });
-        let response = account.apply(reqwest::Client::new().post(format!("http://{address}/knowledge/documents")))
-            .header("x-hsk-actor-id", &account.actor_id).header("x-hsk-actor-kind", "operator")
-            .header("x-hsk-kernel-task-run-id", format!("navigation-fixture-{label}"))
-            .header("x-hsk-session-run-id", &account.session_id)
+        let (base, server) = document_server(state).await;
+        let response = signed_document_request(&account, reqwest::Client::new().post(format!("{base}/knowledge/documents")), label)
             .json(&json!({"workspace_id": workspace_id, "title": format!("Navigation {label}"),
                 "content_json": {"type": "doc", "content": []}})).send().await.expect("real authenticated document producer");
         let status = response.status(); let body: serde_json::Value = response.json().await.expect("canonical document response");
@@ -1100,6 +1253,18 @@ impl NavigationFixture {
     }
     async fn by_context(&self, artifact_ref: Option<&str>, context_bundle_id: Option<&str>) -> lane::ModelLaneResult<lane::ModelLaneNavigationProjection> {
         self.nav.run(self.store.navigation_by_artifact_or_context(artifact_ref, context_bundle_id, None)).await
+    }
+    /// Another handoff of the message of `plain` that names one Loom block.
+    async fn record_loom_handoff(&self, plain: &lane::NewModelLaneContextBundleHandoff, name: &str, workspace_id: &str, block_id: &str) {
+        let mut handoff = named_handoff(plain, name);
+        handoff.loom_refs = vec![lane::ModelLaneLoomHandoffRef {
+            workspace_id: workspace_id.to_owned(), block_id: block_id.to_owned(), source_block_id: None, target_block_id: None,
+            artifact_ref: None, content_hash: "3".repeat(64), version: "1".into(),
+            event_ledger_evidence_ref: format!("eventledger://loom-lookup/{name}"),
+            flight_recorder_evidence_ref: format!("flight-recorder://loom-lookup/{name}"),
+        }];
+        self.create.run(self.store.record_context_bundle_handoff(handoff)).await
+            .unwrap_or_else(|error| panic!("record the handoff {name}: {error}"));
     }
     async fn assert_context_hidden(&self, handoff: &lane::NewModelLaneContextBundleHandoff) {
         for (artifact_ref, context_bundle_id) in [(None, Some(handoff.context_bundle_id.as_str())), (Some(handoff.artifact_ref.as_str()), None)] {
