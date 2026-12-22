@@ -40217,5 +40217,26 @@
       "No dispatch error case has the sibling itself fail or be refused after the first error",
       "A machine that is very slow between a lease renewal and the cancel can make a test fail loudly"
     ]
+  },
+  "host_lead_20261222_setup_candidate_3": {
+    "recorded_at_utc": "2026-12-22T17:58:23.739337+00:00",
+    "refines": "host_lead_20261222_dispatch_error_decision_2",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "head": "f7ff0a3ae8bb17775e97567e163d71453b338c4a",
+      "tree": "51a41c4246b8a53b44f7d47137b09954e9bd8118",
+      "base": "b5a948a6597834fe8a6428f8dabce0824698f395"
+    },
+    "commits": {
+      "281095ec": "One mapping of stage state to outbox status",
+      "782f4307": "A grant withdrawn between the check and the write no longer counts as a definite failure; two pause points for tests",
+      "eb3ce8db": "Claim and recover stop for a Failed execution; the last expired attempt refreshes the execution status",
+      "f7ff0a3a": "Siblings run on after a dispatch error, the error is kept and logged; one sentence in the manual"
+    },
+    "open": [
+      "When the cancel of a refused stage on its third attempt cannot be stored, or a first launch keeps losing its grant, the next recover stores Failed and a LocalFirst execution starts its cloud stage",
+      "A cloud launch whose grant ends during the consent check may count as definite; the reviewer looks at it"
+    ],
+    "state": "In independent review. Not compiled, not run, not pushed."
   }
 }
