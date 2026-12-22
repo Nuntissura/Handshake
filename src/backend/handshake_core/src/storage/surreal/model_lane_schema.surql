@@ -1761,6 +1761,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_raw_access($row
 };
 
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_packs($scope: object, $selection: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
+    -- Only for direct reads by the signed-in user. Never call this from a permission: there the pack field
+    -- is not hidden, so this would return raw content the user may not read.
     LET $metadata = fn::wp012_model_lane_navigation_memory_metadata($scope, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     -- The field permission of pack needs the operation parameters; without them it would grant. Read it outside the closure.
     LET $keys = array::distinct(array::map($metadata, |$source| { $source.pack_record }));
@@ -1802,6 +1804,12 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_consulted_grant($grant
             AND $resource.parent_resource_id = type::record('protected_resources', $publication.workspace_resource_id)
             AND $resource.owner_account_id = $auth.account_id AND $resource.access_space_id = $auth.access_space_id
             AND $resource.lifecycle_state = 'active' AND $resource.created_by_principal_id.status = 'enabled'
+            AND $resource.parent_resource_id.resource_kind = 'workspace'
+            AND $resource.parent_resource_id.external_resource_id = $scope.workspace_id
+            AND $resource.parent_resource_id.lifecycle_state = 'active'
+            AND $resource.parent_resource_id.owner_account_id = $auth.account_id
+            AND $resource.parent_resource_id.access_space_id = $auth.access_space_id
+            AND $resource.parent_resource_id.created_by_principal_id.status = 'enabled'
             AND $grant.policy_version >= $resource.parent_resource_id.policy_version
             AND fn::wp012_model_lane_original_grant($resource, $grant.id, 'artifact.read', 'read');
     };
