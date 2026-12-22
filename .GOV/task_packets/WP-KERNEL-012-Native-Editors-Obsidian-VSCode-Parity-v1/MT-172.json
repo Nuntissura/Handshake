@@ -39790,5 +39790,17 @@
     "state": "In independent review. Not compiled, not run.",
     "dependency": "The library tests compile only together with 90f6cac6 of r52/setup.",
     "open_question": "Whether the unknown lane save test proves f78e06cc."
+  },
+  "host_lead_20261222_restart_database_tests_accepted": {
+    "recorded_at_utc": "2026-12-22T17:23:56.609168+00:00",
+    "refines": "host_lead_20261222_restart_database_tests",
+    "head": "40cb84bb5518e283a6248c65b00b44f4bfd85798",
+    "verdict": "ACCEPT for source, reviewer other than the author. Not a runtime verdict.",
+    "closes": "The condition that six refusals must also be proven below the Rust writer, once the tests have run.",
+    "follow_up": "Two comments that claim too much are corrected in one more commit; then r52/cloud is frozen.",
+    "limits": [
+      "The failed relaunch row proves only that the failed form as a whole is refused.",
+      "For the cloud lane the Rust writer refuses because of the consent, not because of a restart rule; the rule is proven at the database."
+    ]
   }
 }
