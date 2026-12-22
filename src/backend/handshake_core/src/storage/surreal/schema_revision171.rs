@@ -1653,6 +1653,75 @@ const MODEL_LANE_DECLARATIONS: &[(&str, Inverse)] = &[
 };"#),
     ),
     (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_resource_domain(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_resource_domain($resource: record<protected_resources>, $workspace: string, $kind: string, $subject: string) {
+    IF $resource.resource_kind != $kind OR $resource.external_resource_id != $subject
+        OR $resource.owner_account_id != $auth.account_id OR $resource.access_space_id != $auth.access_space_id
+        OR $resource.lifecycle_state != 'active' OR $resource.created_by_principal_id.status != 'enabled' { RETURN NONE; };
+    IF $kind = 'workspace' { RETURN IF $subject = $workspace { $resource } ELSE { NONE }; };
+    LET $parent = $resource.parent_resource_id;
+    RETURN IF $kind = 'rich_document' AND $parent != NONE AND $parent.resource_kind = 'workspace'
+        AND $parent.external_resource_id = $workspace AND $parent.owner_account_id = $auth.account_id
+        AND $parent.access_space_id = $auth.access_space_id AND $parent.lifecycle_state = 'active'
+        AND $parent.created_by_principal_id.status = 'enabled' { $parent } ELSE { NONE };
+};"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_original_grant(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_original_grant($resource: record<protected_resources>, $grant: record<resource_grants>, $capability: string, $action: string) {
+    RETURN fn::mt109_live_session() AND $grant.resource_id = $resource
+        AND $grant.account_id = $auth.account_id AND $grant.principal_id = $auth.principal_id
+        AND $grant.access_space_id = $auth.access_space_id AND $grant.status = 'active'
+        AND $grant.revoked_at = NONE AND ($grant.expires_at = NONE OR $grant.expires_at > time::now())
+        AND $grant.delegation_chain = $auth.delegation_chain AND $grant.actions CONTAINS $action
+        AND $grant.capability_ids CONTAINS $capability AND $resource.policy_version <= $grant.policy_version
+        AND $grant.policy_version <= $auth.policy_version
+        AND fn::mt109_ledger_access($resource, $auth.id, $capability, $action);
+};"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_domain(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_domain($row: object) {
+    IF !fn::mt109_live_session() OR $row.owner_account_id != record::id($auth.account_id)
+        OR $row.actor_principal_id != record::id($auth.principal_id)
+        OR $row.authenticated_session_id != record::id($auth.id)
+        OR $row.access_space_id != record::id($auth.access_space_id)
+        OR $row.authority_session_id != $auth.id
+        OR $row.domain_key != fn::wp012_context_coordination_key($row) { RETURN false; };
+    LET $resource = $row.canonical_workspace;
+    IF $resource.resource_kind != 'workspace' OR $resource.external_resource_id != $row.workspace_id
+        OR $resource.owner_account_id != $auth.account_id OR $resource.access_space_id != $auth.access_space_id
+        OR $resource.lifecycle_state != 'active' OR $resource.created_by_principal_id.status != 'enabled' { RETURN false; };
+    IF $row.domain_kind = 'workspace' {
+        RETURN $row.domain_id = $row.workspace_id AND $row.canonical_run = NONE AND $row.canonical_lane = NONE;
+    };
+    LET $run = $row.canonical_run;
+    IF $run = NONE OR $run.record_kind != 'run' OR $run.aggregate_id != $row.run_id
+        OR $run.owner_account_id != $row.owner_account_id OR $run.actor_principal_id != $row.actor_principal_id
+        OR $run.authenticated_session_id != $row.authenticated_session_id OR $run.access_space_id != $row.access_space_id
+        OR $run.workspace_id != $row.workspace_id OR $run.event_id != record::id($run.event_ledger_event_id)
+        OR $run.event_seq != $run.event_ledger_event_id.event_sequence
+        OR $run.event_ledger_event_id.owner_account_id != $row.owner_account_id
+        OR $run.event_ledger_event_id.actor_principal_id != $row.actor_principal_id
+        OR $run.event_ledger_event_id.authenticated_session_id != $row.authenticated_session_id
+        OR $run.event_ledger_event_id.access_space_id != $row.access_space_id
+        OR $run.event_ledger_event_id.workspace_id != $row.workspace_id { RETURN false; };
+    IF $row.domain_kind = 'run' { RETURN $row.domain_id = $row.run_id AND $row.canonical_lane = NONE; };
+    LET $lane = $row.canonical_lane;
+    RETURN $row.domain_kind = 'lane' AND $lane != NONE AND $lane.record_kind = 'lane'
+        AND $lane.aggregate_id = $row.domain_id AND $lane.run_id = $row.run_id
+        AND $lane.owner_account_id = $row.owner_account_id AND $lane.actor_principal_id = $row.actor_principal_id
+        AND $lane.authenticated_session_id = $row.authenticated_session_id AND $lane.access_space_id = $row.access_space_id
+        AND $lane.workspace_id = $row.workspace_id AND $lane.event_id = record::id($lane.event_ledger_event_id)
+        AND $lane.event_seq = $lane.event_ledger_event_id.event_sequence
+        AND $lane.event_ledger_event_id.owner_account_id = $row.owner_account_id
+        AND $lane.event_ledger_event_id.actor_principal_id = $row.actor_principal_id
+        AND $lane.event_ledger_event_id.authenticated_session_id = $row.authenticated_session_id
+        AND $lane.event_ledger_event_id.access_space_id = $row.access_space_id
+        AND $lane.event_ledger_event_id.workspace_id = $row.workspace_id;
+};"#),
+    ),
+    (
         "DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_candidate(",
         Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_candidate($row: object, $resource: record<protected_resources>, $grant: record<resource_grants>, $capability: string, $action: string, $purpose: string) {
     RETURN fn::wp012_context_coordination_envelope($row, $resource, $grant, $capability, $action, $purpose, $subject_kind, $subject_id);
