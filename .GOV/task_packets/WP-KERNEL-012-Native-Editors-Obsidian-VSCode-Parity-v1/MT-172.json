@@ -40249,6 +40249,7 @@
   "host_lead_20261222_r52_trial_compile_4": {
     "recorded_at_utc": "2026-12-22T18:01:00.187227+00:00",
     "refines": "host_lead_20261222_r52_trial_compile_3_result",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 1 --keep-going",
     "decision": "RELEASED: one trial compile check of rehearsal a9, under the rules and with the script of trial 3 (--keep-going, check only, disk D, existing target).",
     "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/rehearse/a9",
     "head": "289229f62860b0c3290434035df4f28b6e1b3f60",
