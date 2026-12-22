@@ -40110,5 +40110,17 @@
     ],
     "basis": "AC1 demands that error and durability protections are preserved.",
     "state": "A further commit is being written; both are reviewed together. Not compiled, not run."
+  },
+  "host_lead_20261222_restart_grant_tests_review": {
+    "recorded_at_utc": "2026-12-22T17:49:25.771508+00:00",
+    "refines": "host_lead_20261222_restart_grant_tests",
+    "range": "418128f7..1cae4f3b",
+    "verdict": "PASS on source review, no must-change, reviewer other than the author. Judged against r52/setup b5a948a6 and the frozen schema blobs. Not a runtime verdict.",
+    "proofs": "By reading, all four runtime proofs of host_lead_20261222_lane_grant_security_review are covered and would fail without the repair. They still have to run.",
+    "corrected_acceptance": "The reviewer withdraws the earlier PASS for one of the two orders of the seeded cloud refusal test: it holds only with the outbox status repair (r52/setup 281095ec).",
+    "limits": [
+      "No test sends a restart under the other grant directly to the database; the refusal comes from the check before the write",
+      "Ending under another live Create is shown in this set only for a restarted lane"
+    ]
   }
 }
