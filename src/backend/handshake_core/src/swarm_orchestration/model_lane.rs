@@ -6929,6 +6929,14 @@ impl ModelLaneStore {
         }
     }
 
+    /// A lane that changed between the read of its row and of its event: not definite, so the caller
+    /// reads again.
+    pub(crate) fn routing_stage_lane_changed(lane_id: &str) -> ModelLaneError {
+        ModelLaneError::Storage(StorageError::Database(format!(
+            "lane_id {lane_id} changed while it was read"
+        )))
+    }
+
     /// The stored lane of a routing stage that is about to launch. It is read under the authority that
     /// also saves the lane: a routing write does not see a lane once it has ended. The flag says whether
     /// it is a cloud lane.
@@ -6953,9 +6961,19 @@ impl ModelLaneStore {
             else {
                 return Ok(None);
             };
-            provider
+            if let Err(error) = provider
                 .validate_event_link(SurrealRecordKind::Lane, &row, &scope)
-                .await?;
+                .await
+            {
+                // The row and its event are two reads, and the lane can end in between.
+                let current = provider
+                    .get(SurrealRecordKind::Lane, lane_id, &scope)
+                    .await?;
+                if current.is_none_or(|current| current.event_id != row.event_id) {
+                    return Err(Self::routing_stage_lane_changed(lane_id));
+                }
+                return Err(error.into());
+            }
             if row.run_id != run_id {
                 return Err(ModelLaneError::IdempotencyConflict(format!(
                     "lane_id {lane_id} belongs to another run"

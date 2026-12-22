@@ -5216,8 +5216,11 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  output is refused. None of that output is stored and no cloud stage takes over. The \
                  stage stays in flight until its lease ends, 30 seconds after the last stored \
                  heartbeat. Routing records belong to the exact login session that started the \
-                 execution: only a recover from that same session, with its grant restored, then \
-                 schedules the stage again. After a logout or an expired session, a new login can \
+                 execution: only a recover from that same session, once it holds a grant for the \
+                 workspace again, then schedules the stage again. That works only for a stage whose lane \
+                 was not stored yet. A stored lane belongs to the grant under which it was stored, and a \
+                 new grant does not take its place, so after a withdrawn grant that stage cannot be \
+                 started again. After a logout or an expired session, a new login can \
                  neither read nor recover that execution. The model session of the stage can hold its \
                  slot until the Handshake process ends. When the store answers a heartbeat late or \
                  unclearly, the heartbeat is repeated while the lease leaves room, so the generation \
@@ -5231,7 +5234,8 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  stage starts for it, and after its lease ends a recover from the same login session \
                  schedules it again. If another stage of the same wave fails, the remaining stages are \
                  cancelled. Recovering a local or Official CLI stage whose ending was delayed generates \
-                 again, within the attempt limit. A cloud lane is launched only once, because one \
+                 again, within the attempt limit; a repeated Official CLI stage uses the subscription \
+                 again. A cloud lane is launched only once, because one \
                  consent covers one launch: a recovered cloud stage whose lane was already stored is \
                  stored as Failed before anything is generated. A \
                  third expired attempt is still stored as Failed, which can start the cloud stage. \
@@ -5240,7 +5244,9 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  `DexterityLaunchContract::restart_generation` to the generation of the stored lane \
                  plus one, or to zero when no lane is stored; an attempt that stored no lane uses up \
                  no generation. While the stored lane has not ended, the stage is not launched and \
-                 stays in flight until its lease ends. A Completed lane is never launched again: the \
+                 stays in flight until its lease ends. After a hard stop of Handshake nothing ends the \
+                 stored lane of an interrupted local or Official CLI stage, so that stage uses up its \
+                 attempts without launching and is then stored as Failed. A Completed lane is never launched again: the \
                  stage is stored as Failed. Generation zero keeps the \
                  legacy EventLedger idempotency key; later generations use generation-scoped \
                  launch and terminal keys. A stable lane may advance only one generation from \

@@ -10503,6 +10503,7 @@ mod routing_heartbeat_tests {
             decision_id: "decision".into(),
         };
         let cases: Vec<(ModelLaneError, RoutingStoreFailure)> = vec![
+            (ModelLaneStore::routing_stage_lane_changed("lane"), Unknown),
             (
                 SurrealStorageError::TransactionSettlementPending {
                     operation_id: Uuid::now_v7(),
