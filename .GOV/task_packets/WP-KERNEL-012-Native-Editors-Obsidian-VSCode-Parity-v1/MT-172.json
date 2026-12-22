@@ -40062,5 +40062,34 @@
     "open_question": "How the database's own refusal is classified when the grant is withdrawn between the last check and the write. The reviewer checks it.",
     "limit": "Other dispatch errors can still leave a Cancelled stage and a Running execution; an operator cancel now ends it.",
     "state": "In independent review. Not compiled, not run, not pushed. Store tests are being written in r52/h."
+  },
+  "host_lead_20261222_sibling_cancel_defect": {
+    "recorded_at_utc": "2026-12-22T17:46:43.169803+00:00",
+    "refines": "host_lead_20261222_sibling_cancel_limit",
+    "finding": "A stage cancelled through record_transition is written with outbox status acked, while the readback in the same transaction requires cancelled. The write is always rolled back, so a sibling is never stored as Cancelled this way.",
+    "evidence": "src/swarm_orchestration/routing_execution.rs obox and record_transition; src/swarm_orchestration/model_lane.rs routing_expected_outbox_status. Read in source by the author of the tests and by the host lead, not run.",
+    "origin": "34fb6f34, before MT-172",
+    "correction": "host_lead_20261222_sibling_cancel_limit described this as a rare race and said that the stored states are valid. That is too mild: an active sibling stays in flight every time.",
+    "decision": "Repaired in MT-172, because a required test and the refused-restart repair depend on it. The race between a success and the cancellation stays a recorded limit.",
+    "assigned": {
+      "repair": "r52/setup",
+      "test": "r52/h, deterministic sibling cancellation against the real store, required"
+    }
+  },
+  "host_lead_20261222_restart_grant_tests": {
+    "recorded_at_utc": "2026-12-22T17:46:43.169803+00:00",
+    "refines": "host_lead_20261222_lane_grant_security_review",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h",
+      "head": "1cae4f3be5581d70103d08b3d6efb63a504c81d5",
+      "tree": "eb2d023abbabd7883e4ffe98cbeafb61634dd667",
+      "parent": "418128f755e14b1876fc68cca3893ebfdfc74aae"
+    },
+    "covers": "The four runtime proofs of the security review, the restarted lane that still runs, the withdrawal during the load, and two cancellations against the real store.",
+    "not_covered": [
+      "Withdrawal during the load with an open breaker",
+      "A real factory failure whose failed-lane record is refused"
+    ],
+    "state": "In independent review. Not compiled, not run, not pushed."
   }
 }
