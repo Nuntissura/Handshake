@@ -42315,5 +42315,24 @@
       "the owner test changes the owner column of an own row and is not a row recorded by a second account"
     ],
     "state": "Drafts, not committed, not compiled. Final version after the compile check of f2cb32af; both reviewers then see the difference only."
+  },
+  "host_lead_20261222_precheck_f2cb32af_result": {
+    "recorded_at_utc": "2026-12-22T22:39:17.494746+00:00",
+    "refines": "host_lead_20261222_precheck_f2cb32af",
+    "result": "FAILED, exit 101 after 657 s by the validator's report. Seven errors E0308, one cause, all in tests/model_lane_navigation_surreal_tests.rs from patch 23: scalar_ids called with artifacts, the fault the test review had named (M1).",
+    "proves": "The library compiles with the test features on.",
+    "incomplete": "Cargo stopped at the first failing target; by the report 302 of 486 test files passed and the library's own unit tests were not reached."
+  },
+  "host_lead_20261222_patch_23b_final": {
+    "recorded_at_utc": "2026-12-22T22:39:17.494746+00:00",
+    "refines": "host_lead_20261222_patch_23b_draft_reviews",
+    "patch_23b": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/23b-naming-by-receipt.patch",
+      "sha256": "a175dacc7780cc8e6656525fa4661a16a581084085698b3d28b01610965a7d6f",
+      "base": "f2cb32afabdbc89fa53eea9f43dc4e4e353714dc",
+      "tree_on_base": "5b0d758174655360d6b5e1d001ee6be2111d6536"
+    },
+    "content": "Draft 2 unchanged under its final name; the compile check brought no error beyond M1, which it corrects.",
+    "state": "Committed on top while the test reviewer checks the difference to draft 1, so that the compile check can be repeated. Accepted only with that check."
   }
 }
