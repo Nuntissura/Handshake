@@ -39331,5 +39331,18 @@
       "A positive control for each statement of the seam"
     ],
     "not_covered": "Mismatches of attempt and outbox identity and of the lease columns; the seam derives both sides from the same values. Open limit for the final validator."
+  },
+  "host_lead_20261222_signed_in_routing_tests_repair": {
+    "recorded_at_utc": "2026-12-22T16:50:57.973445+00:00",
+    "refines": "host_lead_20261222_signed_in_routing_tests_review",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h",
+      "head": "861afc2b6b22802333032d76b44d3b97ea99839e",
+      "tree": "ae646b8b73cc5a632e9f74fc73c967f1af565c1b",
+      "parent": "717241285f685fa84d065433be46dcb72e0488c4"
+    },
+    "scope": "tests/routing_execution_surreal_tests.rs only",
+    "state": "The four required additions are written. In delta review, not compiled, not run.",
+    "not_in_trial_2": "The second trial compile runs on 71724128, so this commit is not part of it."
   }
 }
