@@ -38396,5 +38396,14 @@
       "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/retired-c/r08-debug"
     ],
     "supersedes": "The earlier decisions to preserve the R44 warm targets and R25 on C:, for these exact files only (#/host_lead_20261222_r48_copy, #/host_lead_20261222_r48_retire). Nothing else may be removed under this approval."
+  },
+  "host_lead_20261222_r52_scope_boundary": {
+    "recorded_at_utc": "2026-12-22T15:24:27.467128+00:00",
+    "refines": "host_lead_20261222_routing_nested_begin",
+    "sweep": "Independent source sweep of M/r52/h at 2a0b1c6a. One further user-reachable nested BEGIN: attaching a second lane to an existing run, used by operator chat single-run launch with two or more cloud models. Two dormant paths share the cause.",
+    "included": "The attachment repair and a signed-in attachment test join the routing repair, because cause, file and edit are the same.",
+    "open_question": "By source, a signed-in routing stage launch may be refused because it runs under Update while saving the launch needs Create. The author examines this without changing it. It is decided separately because a repair may touch authority.",
+    "boundary": "The acceptance criteria are source reconciliation with existing protections preserved, the compile, and recorded proof owners. No further open-ended defect sweep is started before the candidate is built. A new finding blocks MT-172 if MT-172's own commits caused it, if it breaks a protection named in AC1, or if a required test fails. Any other finding is recorded with an owner and stays visible to the final validator. The independent validator may overrule this boundary.",
+    "limits": "Source reading only. The reviewer found no recorded signed-in run of routing_execution_surreal_tests in MT-172 to MT-175."
   }
 }
