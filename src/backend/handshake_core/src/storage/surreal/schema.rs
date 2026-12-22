@@ -4994,8 +4994,9 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // MT-172 r09 immutable lease and MT status receipts, previous 3f60ebb80919410e78eea2f30b96b8d0fd2700a1e8a60e48a551e4cc540afc69.
 // MT-172 the kernel_event_ledger read permission tries the row receipt first for recovery_execute, ahead of
 // its unchanged alternatives; the receipt still checks the live session itself. Previous 67f2ab4c25163e884d349efc0a0febbe84e18c979a319e1aaf734ab9376bc0e0.
+// MT-172 a routing transition reads the receipt of an ended or restarted lane. Previous 4fd5c3a1677fb103ae6c7ccc516be32b5285123518dc16a430c64b77a40b20bc.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "4fd5c3a1677fb103ae6c7ccc516be32b5285123518dc16a430c64b77a40b20bc";
+    "79d58de470737dffc5054270e6aa5a2164951d46376f8111bad857fe77c5b3ee";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
