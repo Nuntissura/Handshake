@@ -5955,7 +5955,15 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  `SwarmCoordinator::revoke_cloud_consent_receipt` to revoke a receipt; it cancels \
                  covered non-terminal lanes as `ModelLaneStatus::Cancelled`, sets \
                  `failstate_code = CX-MM-007`, writes a `model_lane_terminal` EventLedger row, \
-                 and keeps the lane replayable.\n\n\
+                 and keeps the lane replayable. A lane that already ended keeps its end. If its \
+                 ordinary cleanup had begun but not ended the lane, the revocation ends it, that \
+                 cleanup still stops the runtime under its own reason, and \
+                 `provider_call_cancelled` stays false. When such a cleanup does not finish in time \
+                 the call returns an error: the consent is already revoked, so repeat the revocation \
+                 with the same actor and reason. A cloud session that completes after its consent \
+                 ran out ends as `Failed` with the reason \
+                 `cloud_consent_expired_before_completion` in its terminal event and cleanup \
+                 receipt.\n\n\
                  REVOCATION NOW READS AS REVOCATION. A revoked receipt is stored with \
                  `approved` set to false alongside its `Revoked` status, \
                  `revoked_at_utc`, `revocation_ref`, and a `revocation_input_hash`; it no longer \
