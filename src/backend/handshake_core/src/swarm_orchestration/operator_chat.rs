@@ -1404,6 +1404,12 @@ struct CloudProjectionArtifactBindingPlan {
     projected_payload: Value,
 }
 
+/// The initial execution is stored, so a later failure names its event.
+fn routing_continuation_error(committed_event_id: &str, error: &dyn std::fmt::Display) -> OperatorChatError {
+    OperatorChatError::Swarm(SwarmError::LedgerFailed(format!(
+        "routing initial execution committed at {committed_event_id}; continuation failed: {error}")))
+}
+
 fn cloud_input_artifact_ref(run_id: &str) -> String {
     format!("artifact-store://operator-chat/{run_id}/cloud-input.json")
 }
@@ -2766,20 +2772,23 @@ impl OperatorChatLaunchService {
             request.execution_id.clone(), request.selecting_decision_id.clone(), request.context.initial_input_ref.clone())).await
             .map_err(ModelLaneError::from)?;
         // Boxed: large debug state machines stay on the heap (MT-172 r07 diag-stack-01).
-        crate::storage::surreal::resource_authority::with_routing_original_sources(sources.clone(), Box::pin(async {
+        let begun = crate::storage::surreal::resource_authority::with_routing_original_sources(sources.clone(), Box::pin(async {
             sources.revalidate().await.map_err(ModelLaneError::from)?;
             let launches = Box::pin(self.routing_launches(&request)).await?;
             let initial = Box::pin(self.coordinator.begin_routing_lifecycle(&request.execution_id, &request.selecting_decision_id,
-                &request.authority, request.context)).await?;
-            let continuation_error = |error: String| OperatorChatError::Swarm(SwarmError::LedgerFailed(format!(
-                "routing initial execution committed at {}; continuation failed: {error}", initial.event_ledger_event_id)));
-            let transition = sources.transition_sources().await.map_err(|error| continuation_error(error.to_string()))?;
-            let result = storage.with_record_user_scope(transition.original_scope(),
-                crate::storage::surreal::resource_authority::with_routing_original_sources(transition.clone(),
-                    self.coordinator.recover_routing_execution(&request.execution_id, launches))).await;
-            transition.revalidate().await.map_err(|error| continuation_error(error.to_string()))?;
-            result.map_err(|error| continuation_error(error.to_string()))
-        })).await
+                &request.authority, request.context.clone())).await?;
+            let committed = initial.event_ledger_event_id;
+            let update = sources.transition_sources().await
+                .map_err(|error| routing_continuation_error(&committed, &error))?.original_scope();
+            Ok::<_, OperatorChatError>((committed, update, launches))
+        })).await;
+        // The sources hold the read side of the authority publication lock, which every grant and session change
+        // waits for. They end here, before a model generates; each step of the dispatch captures its own.
+        drop(sources);
+        let (committed, update, launches) = begun?;
+        storage.with_record_user_scope(update,
+            Box::pin(self.coordinator.recover_routing_execution(&request.execution_id, launches))).await
+            .map_err(|error| routing_continuation_error(&committed, &error))
     }
 
     pub async fn recover_routing_lifecycle(
@@ -2788,19 +2797,15 @@ impl OperatorChatLaunchService {
     ) -> Result<ModelLaneRoutingDispatchBatch, OperatorChatError> {
         let store = self.coordinator.model_lane_store().ok_or_else(||
             OperatorChatError::Invalid("routing recovery requires its scoped ModelLaneStore".into()))?;
-        // An authority stage reads its source lane and message only under ambient routing sources. The Create
-        // authority for its request message is captured when such a stage needs it, not for every recovery.
         let sources = Box::pin(store.surreal_storage().capture_routing_original_sources(&store,
             crate::storage::surreal::resource_authority::ResourceAction::Update, "fs.write",
             request.context.run_id.clone(), request.execution_id.clone(), Some(request.selecting_decision_id.clone()),
             Some(request.context.initial_input_ref.clone()), false)).await.map_err(ModelLaneError::from)?;
-        crate::storage::surreal::resource_authority::with_routing_original_sources(sources, Box::pin(async {
-            let launches = Box::pin(self.routing_launches(&request)).await?;
-            self.coordinator
-                .recover_routing_execution(&request.execution_id, launches)
-                .await
-                .map_err(OperatorChatError::from)
-        })).await
+        let launches = crate::storage::surreal::resource_authority::with_routing_original_sources(sources,
+            Box::pin(self.routing_launches(&request))).await?;
+        // The sources ended with the preflight, see `execute_routing_lifecycle`.
+        Box::pin(self.coordinator.recover_routing_execution(&request.execution_id, launches)).await
+            .map_err(OperatorChatError::from)
     }
 
     #[cfg(feature = "runtime-full")]
@@ -2848,8 +2853,9 @@ impl OperatorChatLaunchService {
             }
         };
         continuation.revalidate().await.map_err(ModelLaneError::from)?;
-        // The resumed stages work on the workspace of the captured authority and on its canonical run, so a
-        // stage launch or a session ending uses these sources and captures no others beside them.
+        // The resumed execution works on the workspace of the captured authority and on its canonical run, so a
+        // session ending uses these sources and captures no others beside them. No stage follows an authority
+        // stage in any routing policy, so no model generates while they hold the publication lock.
         let continuation = continuation.with_selected_run(prepared.run().run_id.clone()).map_err(ModelLaneError::from)?;
         let subject = crate::storage::surreal::ModelLaneOperationSubject {
             kind: crate::storage::surreal::resource_authority::ResourceKind::Workspace,
