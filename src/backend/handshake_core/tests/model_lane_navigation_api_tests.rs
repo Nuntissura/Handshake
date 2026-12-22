@@ -12,8 +12,8 @@ use handshake_core::api::account_scope::ProductLocalResourceScope;
 use handshake_core::storage::surreal::SurrealStorage;
 use handshake_core::swarm_orchestration::model_lane::*;
 use handshake_core::swarm_orchestration::resource_scope::{
-    AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId, ResourceScope,
-    WorkspaceScopeRef,
+    AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
+    OwnerAccountId, ResourceScope, WorkspaceScopeRef,
 };
 use handshake_core::test_harness::crdt_workspace::SurrealAdmissibleCrdtPosture;
 use handshake_core::user_manual::registry::{wp009_surface_registry, SurfaceGroup};
@@ -59,6 +59,9 @@ async fn navigation_projection(response: reqwest::Response) -> ModelLaneNavigati
 #[tokio::test]
 async fn model_lane_navigation_routes_return_every_settled_observation() {
     let fx = navigation_fixture().await;
+    // Scope refusals come first, so that no later observation can hide them.
+    fx.assert_foreign_owner_header_is_refused().await;
+    fx.assert_foreign_server_scope_looks_absent().await;
     let context_bundle_id = &fx.context_bundle_id;
 
     let run = fx
@@ -522,6 +525,119 @@ async fn model_lane_navigation_user_manual_registry_rows_match_runtime_routes() 
 }
 
 impl NavigationFixture {
+    /// The owner header only asserts the account of the server: another account is refused, although
+    /// the same request without the header succeeds.
+    async fn assert_foreign_owner_header_is_refused(&self) {
+        for path in [
+            format!("/swarm/model-lanes/navigation/runs/{RUN_ID}"),
+            format!("/swarm/model-lanes/navigation/lookup?run_id={RUN_ID}"),
+        ] {
+            self.get_projection(&path).await;
+            let response = self
+                .http
+                .get(format!("{}{path}", self.base))
+                .header(
+                    "x-handshake-owner-account",
+                    OwnerAccountId::mint().to_string(),
+                )
+                .send()
+                .await
+                .unwrap_or_else(|err| panic!("GET {path} with a foreign owner failed: {err}"));
+            assert_eq!(response.status(), reqwest::StatusCode::FORBIDDEN, "{path}");
+            let text = response.text().await.expect("scope refusal body");
+            let body: Value = serde_json::from_str(&text).expect("scope refusal JSON");
+            assert_eq!(body["error"], "RESOURCE_SCOPE_MISMATCH", "{path}");
+            assert!(body.get("run_id").is_none() && body.get("lane_id").is_none());
+            for hidden in [RUN_ID, LANE_ID] {
+                assert!(!text.contains(hidden), "{path} refusal names {hidden}");
+            }
+        }
+    }
+
+    /// A server whose scope differs from the signed-in owner in one field answers for the stored run
+    /// exactly as the owner's server answers for a run that does not exist.
+    async fn assert_foreign_server_scope_looks_absent(&self) {
+        let own = self.canonical.exact();
+        let foreign_scopes = [
+            (
+                "owner account",
+                ExactResourceScopeAttribution {
+                    owner_account_id: OwnerAccountId::mint(),
+                    ..own.clone()
+                },
+            ),
+            (
+                "Principal",
+                ExactResourceScopeAttribution {
+                    actor_principal_id: ActorPrincipalId::mint(),
+                    ..own.clone()
+                },
+            ),
+            (
+                "session",
+                ExactResourceScopeAttribution {
+                    authenticated_session_id: AuthenticatedSessionRef::mint(),
+                    ..own.clone()
+                },
+            ),
+            (
+                "AccessSpace",
+                ExactResourceScopeAttribution {
+                    access_space_id: AccessSpaceRef::mint(),
+                    ..own.clone()
+                },
+            ),
+            (
+                "workspace",
+                ExactResourceScopeAttribution {
+                    workspace_id: WorkspaceScopeRef::new(uuid::Uuid::now_v7().to_string())
+                        .expect("foreign workspace"),
+                    ..own.clone()
+                },
+            ),
+        ];
+        let mut absent = Vec::new();
+        for route in ["runs", "recovery"] {
+            let path = format!("/swarm/model-lanes/navigation/{route}/{RUN_ID}");
+            self.get_projection(&path).await;
+            let missing = format!("/swarm/model-lanes/navigation/{route}/run-mt010-missing");
+            let answer = self.status_and_body(&self.base, &missing).await;
+            assert_eq!(answer.0, reqwest::StatusCode::NOT_FOUND, "{missing}");
+            absent.push((path, answer));
+        }
+        for (field, exact) in foreign_scopes {
+            let scope = ProductLocalResourceScope::from_exact(exact).expect("foreign server scope");
+            // Active like the owner's own scope, so that an unknown context is not what refuses it.
+            AuthenticatedModelLaneFixture::register_active(
+                self._isolated.storage(),
+                &scope.resource_scope(),
+            )
+            .expect("register the foreign scope active");
+            let (base, server) =
+                navigation_server(self.state.clone(), scope, &self.canonical.lifecycle).await;
+            for (path, expected) in &absent {
+                assert_eq!(
+                    &self.status_and_body(&base, path).await,
+                    expected,
+                    "{path} on a server with a foreign {field}"
+                );
+            }
+            server.abort();
+        }
+    }
+
+    async fn status_and_body(&self, base: &str, path: &str) -> (reqwest::StatusCode, Vec<u8>) {
+        let response = self
+            .http
+            .get(format!("{base}{path}"))
+            .send()
+            .await
+            .unwrap_or_else(|err| panic!("GET {path} failed: {err}"));
+        let status = response.status();
+        let body = response.bytes().await.expect("response body").to_vec();
+        (status, body)
+    }
+
     async fn get_projection(&self, path: &str) -> ModelLaneNavigationProjection {
         let response = self
             .http
@@ -592,6 +708,7 @@ struct NavigationFixture {
     canonical: CanonicalNavigationFixture,
     source: ModelLaneMessageRecord,
     context_bundle_id: String,
+    state: handshake_core::AppState,
     _isolated: IsolatedSurrealTestStore,
 }
 
@@ -700,17 +817,10 @@ async fn navigation_fixture() -> NavigationFixture {
         )
         .await
         .expect("record original checkpoint");
-    let exact = handshake_core::swarm_orchestration::resource_scope::ExactResourceScopeAttribution::try_from_resource_scope(&canonical.scope)
-        .expect("actual authenticated exact tuple");
     let state = app_state_for(&database).await;
-    let (base, server) = start_server(
-        api::model_lane_navigation::routes(state)
-            .layer(Extension(
-                ProductLocalResourceScope::from_exact(exact).expect("actual native scope"),
-            ))
-            .layer(Extension(canonical.lifecycle.clone())),
-    )
-    .await;
+    let scope =
+        ProductLocalResourceScope::from_exact(canonical.exact()).expect("actual native scope");
+    let (base, server) = navigation_server(state.clone(), scope, &canonical.lifecycle).await;
     let http = canonical.account.client();
     NavigationFixture {
         base,
@@ -719,8 +829,23 @@ async fn navigation_fixture() -> NavigationFixture {
         canonical,
         source,
         context_bundle_id,
+        state,
         _isolated: isolated,
     }
+}
+
+/// The navigation routes on a server that owns `scope`.
+async fn navigation_server(
+    state: handshake_core::AppState,
+    scope: ProductLocalResourceScope,
+    lifecycle: &ResourceAccessLifecycleRegistry,
+) -> (String, tokio::task::JoinHandle<()>) {
+    start_server(
+        api::model_lane_navigation::routes(state)
+            .layer(Extension(scope))
+            .layer(Extension(lifecycle.clone())),
+    )
+    .await
 }
 
 async fn seed_navigation_ambiguous_run(fixture: &NavigationFixture) {
@@ -1107,6 +1232,10 @@ impl CanonicalNavigationFixture {
             model_id,
             catalog,
         }
+    }
+    fn exact(&self) -> ExactResourceScopeAttribution {
+        ExactResourceScopeAttribution::try_from_resource_scope(&self.scope)
+            .expect("actual authenticated exact tuple")
     }
     async fn posture(&self, label: &str) -> SurrealAdmissibleCrdtPosture {
         // Draft producer input: only its known canonical run/locus/session identity
