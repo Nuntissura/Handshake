@@ -5981,6 +5981,15 @@ impl SwarmCoordinator {
             })? {
                 return Ok(cancelled);
             }
+            // Ambient routing sources hold the read side of the authority publication lock, so a launch
+            // under them would block every grant and session change until its generation ends. An error
+            // and not a `Failed` stage: a failed local attempt would escalate to the cloud stage.
+            if crate::storage::surreal::resource_authority::current_routing_original_sources().is_some() {
+                return Err(SwarmError::LedgerFailed(format!(
+                    "routing stage {} was not launched: its caller still holds routing sources, which would block every grant and session change during generation; release them before driving the execution",
+                    claim.stage_id
+                )));
+            }
             let (instance_id, spawn_generation) = match self
                 .spawn_session_with_run(request, Some(launch_run), None)
                 .await
