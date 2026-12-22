@@ -40245,5 +40245,23 @@
     "verdict": "PASS: the tests of r52/h 81312670 hold against r52/setup f7ff0a3a, by reading. This meets the recheck condition. Not a runtime verdict and no review of the product code.",
     "open": "Both changes of record_lane_authorized, from r52/cloud and from setup 782f4307, must survive in the combined tree.",
     "limit": "When the lease of a stage left open by a dispatch error has ended and a sibling then fails definitely, the stage stays open in a Failed execution. A recover starts nothing there; an explicit cancel ends it."
+  },
+  "host_lead_20261222_r52_trial_compile_4": {
+    "recorded_at_utc": "2026-12-22T18:01:00.187227+00:00",
+    "refines": "host_lead_20261222_r52_trial_compile_3_result",
+    "decision": "RELEASED: one trial compile check of rehearsal a9, under the rules and with the script of trial 3 (--keep-going, check only, disk D, existing target).",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/rehearse/a9",
+    "head": "289229f62860b0c3290434035df4f28b6e1b3f60",
+    "tree": "f369214bd4bc191e8c84d29f1ce23a31373f0e23",
+    "contains": {
+      "h": "81312670fe49edce4446d7806f554d4502deb0ea",
+      "setup": "f7ff0a3ae8bb17775e97567e163d71453b338c4a",
+      "cloud": "71a088a6cc3bfe525ba2385c2239e5dc3701586b",
+      "nav": "93920488bd5554d330ad5fed70d25358a2e1f076",
+      "pclose": "cfee672b53689588a356142592eb589be5ebe342"
+    },
+    "reason": "The restart grant, cancel and dispatch error commits have never been compiled.",
+    "not_proof": "A rehearsal head with reviews still open. Not B7 and no proof for B7.",
+    "results": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/trial-check-4"
   }
 }
