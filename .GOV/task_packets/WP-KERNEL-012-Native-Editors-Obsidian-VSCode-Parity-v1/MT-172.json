@@ -39313,5 +39313,23 @@
     "recorded_at_utc": "2026-12-22T16:47:04.100774+00:00",
     "result": "76 commits of the five sets apply linearly on ec118fb3 without conflict and give tree 8c46629323ec9070630d96dba8b5998a3ddfd781, the same as the trial merge.",
     "scope": "Rehearsal in a scratch repository, not a candidate."
+  },
+  "host_lead_20261222_signed_in_routing_tests_review": {
+    "recorded_at_utc": "2026-12-22T16:47:18.961955+00:00",
+    "refines": "host_lead_20261222_signed_in_routing_tests",
+    "head": "717241285f685fa84d065433be46dcb72e0488c4",
+    "verdict": "CHANGES REQUIRED, source only, reviewer other than the author",
+    "accepted": [
+      "test seam, not reachable without surreal-test-support",
+      "first store case",
+      "moved shared fixture, no assertion lost"
+    ],
+    "required": [
+      "A refused write that only the revision binding stops",
+      "A refused write that only the context hash comparison stops",
+      "A refused write that only the full receipt check stops",
+      "A positive control for each statement of the seam"
+    ],
+    "not_covered": "Mismatches of attempt and outbox identity and of the lease columns; the seam derives both sides from the same values. Open limit for the final validator."
   }
 }
