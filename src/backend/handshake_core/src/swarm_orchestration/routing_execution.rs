@@ -528,6 +528,10 @@ impl ModelLaneRoutingExecutionStore {
             .ok_or("unknown routing execution")?;
         check_launches(&x, launches)?;
         let mut cs = Vec::new();
+        // A stage that failed before the cancel would still make its successor ready.
+        if x.status == ModelLaneRoutingExecutionStatus::Cancelled {
+            return Ok(cs);
+        }
         for v in stage_views(&x.canonical_graph)? {
             if !is_ready(&v, &x.stages) {
                 continue;
@@ -1354,6 +1358,9 @@ impl ModelLaneRoutingExecutionStore {
     async fn recover_expired_claims_source(&self, id: &str) -> Result<Vec<String>, String> {
         let mut x = self.snapshot(id).await?.ok_or("unknown execution")?;
         let mut done = vec![];
+        if x.status == ModelLaneRoutingExecutionStatus::Cancelled {
+            return Ok(done);
+        }
         for sid in x.stages.keys().cloned().collect::<Vec<_>>() {
             let old = x.stages[&sid].clone();
             let expired = matches!(
@@ -1452,40 +1459,69 @@ impl ModelLaneRoutingExecutionStore {
     ) -> Result<ModelLaneRoutingExecutionState, String> {
         let reason = reason.into();
         let mut x = self.snapshot(id).await?.ok_or("unknown execution")?;
-        if x.status == ModelLaneRoutingExecutionStatus::Cancelled
-            && x.stages.values().all(|stage| stage.state.is_terminal())
-        {
-            return Ok(x);
-        }
-        for sid in x
-            .stages
-            .values()
-            .filter(|v| !v.state.is_terminal())
-            .map(|v| v.stage_id.clone())
-            .collect::<Vec<_>>()
-        {
-            let rev = x.revision;
-            let mut a = x.stages[&sid].clone();
-            a.state = ModelLaneRoutingStageStateKind::Cancelled;
-            a.detail = Some(reason.clone());
-            a.lease_owner = None;
-            a.fencing_token = None;
-            a.lease_expires_at_unix_ms = None;
-            a.updated_at_unix_ms = now_ms();
-            x.stages.insert(sid, a.clone());
-            x.status = ModelLaneRoutingExecutionStatus::Cancelled;
-            x.cancel_reason = Some(reason.clone());
-            x.revision = rev + 1;
-            let e = events(&x, &a, "cancelled", "cancel")?;
+        while let Some((stage, outbox_status)) = next_cancel_step(&mut x, &reason) {
+            let expected_revision = x.revision - 1;
+            let e = events(&x, &stage, outbox_status, "cancel")?;
             x = self
                 .model_lane_store
-                .commit_routing_execution_atomic(rev, None, x, a, "cancelled", e)
+                .commit_routing_execution_atomic(
+                    expected_revision,
+                    None,
+                    x,
+                    stage,
+                    outbox_status,
+                    e,
+                )
                 .await
                 .map_err(|e| e.to_string())?
         }
         Ok(x)
     }
 }
+
+/// Changes `x` to the next state that a cancel stores, and returns the stage and the outbox status that
+/// are written with it. `None` once nothing is left to cancel.
+///
+/// Each step ends one stage. An execution whose stages have all ended can still be open, for example a
+/// local-first one whose local attempt was cancelled. It is ended by one step that writes its latest
+/// stage again without a change, because every stored revision names a stage.
+fn next_cancel_step(
+    x: &mut ModelLaneRoutingExecutionState,
+    reason: &str,
+) -> Option<(ModelLaneRoutingStageState, &'static str)> {
+    let open = x.stages.values_mut().find(|s| !s.state.is_terminal());
+    let stage = if let Some(stage) = open {
+        stage.state = ModelLaneRoutingStageStateKind::Cancelled;
+        stage.detail = Some(reason.to_owned());
+        stage.lease_owner = None;
+        stage.fencing_token = None;
+        stage.lease_expires_at_unix_ms = None;
+        stage.updated_at_unix_ms = now_ms();
+        stage.clone()
+    } else if matches!(
+        x.status,
+        ModelLaneRoutingExecutionStatus::Running
+            | ModelLaneRoutingExecutionStatus::AwaitingAuthority
+    ) {
+        x.stages
+            .values()
+            .max_by_key(|stage| stage.updated_at_unix_ms)?
+            .clone()
+    } else {
+        return None;
+    };
+    x.status = ModelLaneRoutingExecutionStatus::Cancelled;
+    x.cancel_reason = Some(reason.to_owned());
+    x.revision += 1;
+    // A snapshot is refused when the outbox status does not match the state of its stage.
+    let outbox_status = match stage.state {
+        ModelLaneRoutingStageStateKind::Cancelled => "cancelled",
+        ModelLaneRoutingStageStateKind::Compensated => "compensated",
+        state => obox(state),
+    };
+    Some((stage, outbox_status))
+}
+
 fn check_run(r: &ModelLaneRunRecord, c: &ModelLaneRoutingExecutionContext) -> Result<(), String> {
     if r.run_id != c.run_id
         || r.trace_id != c.trace_id
@@ -2192,5 +2228,129 @@ pub fn terminal_state_for_outcome(
     match outcome {
         ModelLaneRoutingStageOutcome::Succeeded => ModelLaneRoutingStageStateKind::Succeeded,
         ModelLaneRoutingStageOutcome::Failed => ModelLaneRoutingStageStateKind::Failed,
+    }
+}
+
+#[cfg(test)]
+mod cancel_step_tests {
+    use super::super::routing::ModelLaneRoutingPolicy;
+    use super::*;
+
+    /// An execution whose first stages, in graph order, have the given states.
+    fn execution(
+        policy: ModelLaneRoutingPolicy,
+        states: &[ModelLaneRoutingStageStateKind],
+    ) -> ModelLaneRoutingExecutionState {
+        let graph = ModelLaneRoutingGraph::for_policy(policy);
+        let plan = graph
+            .stages
+            .iter()
+            .map(|stage| ModelLaneRoutingStageLaunchPlan {
+                stage_id: stage.stage_id.clone(),
+                dispatch_target: stage.target,
+                lane_id: None,
+                model_id: None,
+                provider: None,
+            })
+            .collect();
+        let mut execution = initial_execution(
+            "execution",
+            serde_json::to_value(&graph).expect("graph"),
+            String::new(),
+            &ModelLaneRoutingAuthority {
+                cloud_consent_receipt_ref: Some("consent".into()),
+                ..Default::default()
+            },
+            ModelLaneRoutingExecutionContext {
+                run_id: "run".into(),
+                trace_id: "trace".into(),
+                run_span_id: "span".into(),
+                coordinator_session_id: "coordinator".into(),
+                locus_ref: "locus".into(),
+                work_packet_id: "packet".into(),
+                micro_task_id: None,
+                task_board_id: "board".into(),
+                owner_session: "owner".into(),
+                initial_input_ref: "input".into(),
+                initial_input_sha256: "hash".into(),
+            },
+            "decision",
+            "event",
+            1,
+            plan,
+            String::new(),
+        );
+        let views = stage_views(&execution.canonical_graph).expect("stages");
+        for (at, (view, state)) in views.iter().zip(states).enumerate() {
+            let mut stage = stage(&execution, view, 1).expect("stage");
+            stage.state = *state;
+            stage.detail = Some("own detail".into());
+            stage.updated_at_unix_ms = at as u64 + 1;
+            execution.stages.insert(view.stage_id.clone(), stage);
+            execution.revision += 1;
+        }
+        refresh_execution_status(&mut execution).expect("status");
+        execution
+    }
+
+    #[test]
+    fn a_cancel_ends_an_execution_whose_stages_have_all_ended() {
+        for (state, outbox) in [
+            (ModelLaneRoutingStageStateKind::Cancelled, "cancelled"),
+            (ModelLaneRoutingStageStateKind::Failed, "acked"),
+            (ModelLaneRoutingStageStateKind::Compensated, "compensated"),
+        ] {
+            let mut open = execution(ModelLaneRoutingPolicy::LocalFirst, &[state]);
+            assert_eq!(open.status, ModelLaneRoutingExecutionStatus::Running);
+            let before = open.clone();
+            let (stage, outbox_status) =
+                next_cancel_step(&mut open, "operator").expect("the execution is still open");
+            assert_eq!(stage, before.stages["local-attempt"]);
+            assert_eq!(outbox_status, outbox);
+            assert_eq!(open.stages, before.stages);
+            assert_eq!(open.status, ModelLaneRoutingExecutionStatus::Cancelled);
+            assert_eq!(open.cancel_reason.as_deref(), Some("operator"));
+            assert_eq!(open.revision, before.revision + 1);
+            assert!(next_cancel_step(&mut open, "again").is_none());
+            assert_eq!(open.cancel_reason.as_deref(), Some("operator"));
+        }
+    }
+
+    #[test]
+    fn a_cancel_ends_every_open_stage_with_its_reason() {
+        let mut open = execution(
+            ModelLaneRoutingPolicy::ParallelDebate,
+            &[
+                ModelLaneRoutingStageStateKind::InFlight,
+                ModelLaneRoutingStageStateKind::Claimed,
+            ],
+        );
+        let revision = open.revision;
+        let mut steps = 0;
+        while let Some((stage, outbox_status)) = next_cancel_step(&mut open, "refused") {
+            steps += 1;
+            assert_eq!(stage.state, ModelLaneRoutingStageStateKind::Cancelled);
+            assert_eq!(stage.detail.as_deref(), Some("refused"));
+            assert_eq!(outbox_status, "cancelled");
+            assert_eq!(open.revision, revision + steps);
+        }
+        assert_eq!(steps, 2);
+        assert_eq!(open.status, ModelLaneRoutingExecutionStatus::Cancelled);
+    }
+
+    #[test]
+    fn a_cancel_keeps_the_end_of_an_ended_execution() {
+        for state in [
+            ModelLaneRoutingStageStateKind::Succeeded,
+            ModelLaneRoutingStageStateKind::Failed,
+        ] {
+            let mut ended = execution(
+                ModelLaneRoutingPolicy::LocalFirst,
+                &[ModelLaneRoutingStageStateKind::Failed, state],
+            );
+            let before = ended.clone();
+            assert!(next_cancel_step(&mut ended, "operator").is_none());
+            assert_eq!(ended, before);
+        }
     }
 }

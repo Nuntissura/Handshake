@@ -6555,9 +6555,12 @@ impl SurrealModelLaneStore {
         Ok(ContextCoordinationTestHolder { storage: self.storage.clone(), guard: Some(guard) })
     }
 
-    /// Whether the signed-in login holds exactly this grant, live, as a `fs.write` Create on the resource.
-    /// The conditions are those of `fn::wp012_model_lane_original_grant`, which the database checks again
-    /// on every row that is read or written under the grant.
+    /// Whether exactly this grant is live and gives a `fs.write` Create on the resource to the principal and
+    /// delegation chain of the signed-in login. A grant belongs to that principal and chain, not to one
+    /// login. That the login session itself is live follows from the select permission of `resource_grants`
+    /// (`fn::mt109_live_session`): without it no grant is visible here. The other conditions are those of
+    /// `fn::wp012_model_lane_original_grant`, which the database checks again on every row that is read or
+    /// written under the grant.
     async fn login_holds_live_create(
         &self,
         resource_id: &str,

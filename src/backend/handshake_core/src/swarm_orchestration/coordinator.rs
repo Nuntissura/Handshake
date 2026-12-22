@@ -641,6 +641,20 @@ async fn reconcile_failed_routing_heartbeat(
     .map_err(RoutingHeartbeatError::Rejected)
 }
 
+/// Notes why the launch of a stage was refused for good and returns that as its error.
+fn refuse_routing_launch(
+    refused_launches: &Mutex<std::collections::HashMap<String, String>>,
+    stage_id: &str,
+    detail: &str,
+) -> SwarmError {
+    let reason = format!("routing stage {stage_id} was not launched: {detail}");
+    refused_launches
+        .lock()
+        .expect("refused routing launches poisoned")
+        .insert(stage_id.to_owned(), reason.clone());
+    SwarmError::LedgerFailed(reason)
+}
+
 fn mark_routing_stage_unsettled(
     unsettled_stages: &Mutex<std::collections::HashSet<String>>,
     stage_id: &str,
@@ -1754,12 +1768,14 @@ struct RoutingSpawnAdmission {
     cancelled: bool,
     /// The launch ended on a delayed or unknown store failure, so its stage must not become `Failed`.
     unsettled: bool,
+    /// The lane could not be saved because the grant of its first launch does not hold any more.
+    refused: Option<String>,
 }
 
 /// In-memory half of the durable routing-cancellation fence. A routing worker
 /// registers this owner before its final canonical cancellation read and keeps
 /// it for the rest of the stage. Its cancellation mark counts until `PendingSpawn`
-/// is atomically published, its `unsettled` mark after that. Cancellation marks any
+/// is atomically published, its `unsettled` and `refused` marks after that. Cancellation marks any
 /// registered owner before scanning pending/live maps, so it cannot return in
 /// the post-read/pre-publication window and let a runtime appear behind it.
 struct RoutingSpawnAdmissionGuard {
@@ -1775,6 +1791,16 @@ impl RoutingSpawnAdmissionGuard {
             .expect("routing spawn admissions poisoned")
             .get(&self.key)
             .is_some_and(|admission| admission.unsettled)
+    }
+
+    /// Why the grant check refused the lane of this launch.
+    fn refusal(&self) -> Option<String> {
+        self.inner
+            .routing_spawn_admissions
+            .lock()
+            .expect("routing spawn admissions poisoned")
+            .get(&self.key)
+            .and_then(|admission| admission.refused.clone())
     }
 }
 
@@ -3771,7 +3797,7 @@ impl SwarmCoordinator {
                 };
                 if let Err(err) = store.preflight_cloud_spawn_request(&request).await {
                     drop(permit);
-                    self.note_unsettled_routing_launch(
+                    self.note_routing_launch_error(
                         request.routing_attempt.as_ref(),
                         instance_id,
                         &err,
@@ -4123,7 +4149,7 @@ impl SwarmCoordinator {
                             let (_, lane) = match persisted {
                                 Ok(records) => records,
                                 Err(err) => {
-                                    self.note_unsettled_routing_launch(
+                                    self.note_routing_launch_error(
                                         request.routing_attempt.as_ref(),
                                         instance_id,
                                         &err,
@@ -5091,9 +5117,9 @@ impl SwarmCoordinator {
         }
     }
 
-    /// Notes on the admission of a routing launch that `error` does not settle its stage. The launch
-    /// itself reports only text.
-    fn note_unsettled_routing_launch(
+    /// Notes on the admission of a routing launch that `error` does not settle its stage, or that its lane
+    /// was refused. The launch itself reports only text, and an open breaker replaces even that.
+    fn note_routing_launch_error(
         &self,
         identity: Option<&RoutingAttemptIdentity>,
         instance_id: ModelInstanceId,
@@ -5102,7 +5128,8 @@ impl SwarmCoordinator {
         let Some(identity) = identity else {
             return;
         };
-        if classify_routing_store_failure(error) == RoutingStoreFailure::Definite {
+        let refused = error.is_launch_grant_refusal();
+        if !refused && classify_routing_store_failure(error) == RoutingStoreFailure::Definite {
             return;
         }
         if let Some(admission) = self
@@ -5112,7 +5139,11 @@ impl SwarmCoordinator {
             .expect("routing spawn admissions poisoned")
             .get_mut(&(identity.clone(), instance_id))
         {
-            admission.unsettled = true;
+            if refused {
+                admission.refused = Some(error.to_string());
+            } else {
+                admission.unsettled = true;
+            }
         }
     }
 
@@ -6049,6 +6080,9 @@ impl SwarmCoordinator {
         // ends, so that a recover can schedule them again.
         let unsettled_stages = Mutex::new(std::collections::HashSet::<String>::new());
         let unsettled_stages = &unsettled_stages;
+        // Why a launch was refused for good, by stage. Such a refusal ends the whole execution.
+        let refused_launches = Mutex::new(std::collections::HashMap::<String, String>::new());
+        let refused_launches = &refused_launches;
         let mut pending: futures::stream::FuturesUnordered<_> = jobs
             .into_iter()
             .map(|(claim, launch)| {
@@ -6695,10 +6729,7 @@ impl SwarmCoordinator {
                     (run, restart_grant)
                 }
                 Err(RoutingRunFailure::Refused(detail)) => {
-                    return Err(SwarmError::LedgerFailed(format!(
-                        "routing stage {} was not launched: {detail}",
-                        claim.stage_id
-                    )));
+                    return Err(refuse_routing_launch(refused_launches, &claim.stage_id, &detail));
                 }
                 Err(RoutingRunFailure::Unsettled(detail)) => {
                     return leave_routing_stage_unsettled(
@@ -6777,19 +6808,22 @@ impl SwarmCoordinator {
                 )
                 .await;
             }
-            let (instance_id, spawn_generation) = match self
+            let spawned = self
                 .spawn_session_with_run(request, Some(launch_run), None, restart_grant)
-                .await
-            {
+                .await;
+            // The grant went away during the load. Nothing was generated, and it is refused as above.
+            if let (Err(error), Some(detail)) = (&spawned, routing_spawn_admission.refusal()) {
+                tracing::warn!(
+                    target: "handshake_core::swarm_orchestration",
+                    execution_id = %claim.execution_id,
+                    stage_id = %claim.stage_id,
+                    %error,
+                    "the lane of a launched routing stage was refused"
+                );
+                return Err(refuse_routing_launch(refused_launches, &claim.stage_id, &detail));
+            }
+            let (instance_id, spawn_generation) = match spawned {
                 Ok(spawned) => spawned,
-                // The grant went away during the load. Nothing was generated, and it is refused as above.
-                Err(err)
-                    if err
-                        .to_string()
-                        .contains(super::model_lane::LANE_LAUNCH_GRANT_REFUSED) =>
-                {
-                    return Err(err);
-                }
                 Err(err) if routing_spawn_admission.is_unsettled() => {
                     return leave_routing_stage_unsettled(
                         unsettled_stages,
@@ -7139,15 +7173,20 @@ impl SwarmCoordinator {
                     None => break,
                 },
             };
+            let refused = refused_launches
+                .lock()
+                .expect("refused routing launches poisoned")
+                .remove(&origin_claim.stage_id);
             let dispatch = match result {
                 Ok(dispatch) => dispatch,
                 // Neither `Failed` nor `Cancelled` is stored. The other stages of this wave run on.
                 Err(err)
-                    if routing_error_text_is_inconclusive(&err.to_string())
-                        || unsettled_stages
-                            .lock()
-                            .expect("unsettled routing stages poisoned")
-                            .contains(&origin_claim.stage_id) =>
+                    if refused.is_none()
+                        && (routing_error_text_is_inconclusive(&err.to_string())
+                            || unsettled_stages
+                                .lock()
+                                .expect("unsettled routing stages poisoned")
+                                .contains(&origin_claim.stage_id)) =>
                 {
                     unsettled_error.get_or_insert(err);
                     continue;
@@ -7197,6 +7236,35 @@ impl SwarmCoordinator {
                                 Utc::now().timestamp_millis(),
                             )
                         });
+                    // No later attempt can launch this lane either, so the execution ends with that
+                    // reason. A lease that ran out during the load does not change it, and the cancel
+                    // needs no lease.
+                    if let Some(reason) = refused.filter(|_| origin != RoutingOriginClaim::Gone) {
+                        let ended = drive_routing_stages_during(
+                            &mut pending,
+                            &mut queued,
+                            Box::pin(self.cancel_routing_execution(execution_id, reason.clone())),
+                        )
+                        .await;
+                        if let Err(error) = ended {
+                            tracing::warn!(
+                                target: "handshake_core::swarm_orchestration",
+                                %execution_id,
+                                %error,
+                                "a refused routing launch could not end its execution"
+                            );
+                            // Its siblings must not run on unattended.
+                            self.cancel_siblings_while_driving(
+                                &mut pending,
+                                &mut queued,
+                                execution_id,
+                                None,
+                                &reason,
+                            )
+                            .await?;
+                        }
+                        return Err(err);
+                    }
                     // Its lease ran out, for example during a slow session start. The error text does
                     // not show that: a claim that was taken over is refused with the same one.
                     if origin == RoutingOriginClaim::Expired {
@@ -10861,12 +10929,22 @@ mod routing_spawn_admission_tests {
     /// published.
     #[tokio::test]
     async fn a_note_on_a_published_launch_reaches_its_stage() {
-        for (error, unsettled) in [
+        let refusal = ModelLaneError::launch_grant_refused();
+        let refused = refusal.to_string();
+        for (error, unsettled, refused) in [
             (
                 ModelLaneError::Surreal(SurrealStorageError::StatementTimeout { waited_ms: 1 }),
                 true,
+                None,
             ),
-            (ModelLaneError::InvalidInput("definite".to_owned()), false),
+            (
+                ModelLaneError::InvalidInput("definite".to_owned()),
+                false,
+                None,
+            ),
+            // The same text in another error, for example of a launch that failed for its own reason.
+            (ModelLaneError::InvalidInput(refused.clone()), false, None),
+            (refusal, false, Some(refused)),
         ] {
             let factory = Arc::new(HeldFactory::default());
             let (ledger, _drain) = LedgerBatcher::manual_for_tests(
@@ -10901,7 +10979,7 @@ mod routing_spawn_admission_tests {
                     .lock()
                     .expect("pending spawns poisoned")
                     .contains_key(&instance_id));
-                coordinator.note_unsettled_routing_launch(Some(&identity), instance_id, &error);
+                coordinator.note_routing_launch_error(Some(&identity), instance_id, &error);
                 factory.release.notify_one();
             };
             let (spawned, ()) =
@@ -10910,6 +10988,7 @@ mod routing_spawn_admission_tests {
                     .expect("the launch reaches its factory");
             spawned.expect_err("the factory fails");
             assert_eq!(admission.is_unsettled(), unsettled, "{error}");
+            assert_eq!(admission.refusal(), refused, "{error}");
             drop(admission);
             assert!(coordinator
                 .inner

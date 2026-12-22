@@ -117,6 +117,18 @@ pub enum ModelLaneError {
     Json(#[from] serde_json::Error),
 }
 
+impl ModelLaneError {
+    /// The refusal of a lane restart whose first launch grant does not hold any more.
+    pub(crate) fn launch_grant_refused() -> Self {
+        Self::AuthorityDenied(LANE_LAUNCH_GRANT_REFUSED.to_owned())
+    }
+
+    /// Whether a lane restart was refused because the grant of its first launch does not hold any more.
+    pub(crate) fn is_launch_grant_refusal(&self) -> bool {
+        matches!(self, Self::AuthorityDenied(reason) if reason == LANE_LAUNCH_GRANT_REFUSED)
+    }
+}
+
 #[cfg(feature = "test-utils")]
 use crate::storage::surreal::resource_authority::diagnostics_projection_probe;
 
@@ -7084,9 +7096,7 @@ impl ModelLaneStore {
         if visible {
             Ok(())
         } else {
-            Err(ModelLaneError::AuthorityDenied(
-                LANE_LAUNCH_GRANT_REFUSED.to_owned(),
-            ))
+            Err(ModelLaneError::launch_grant_refused())
         }
     }
 
@@ -17795,8 +17805,8 @@ fn is_cloud_lane(input: &NewModelLane) -> bool {
         )
 }
 
-/// Marks the refusal of a lane restart. The dispatcher finds it in the text of a failed launch.
-pub(crate) const LANE_LAUNCH_GRANT_REFUSED: &str =
+/// The reason of a refused lane restart, see [`ModelLaneError::is_launch_grant_refusal`].
+const LANE_LAUNCH_GRANT_REFUSED: &str =
     "the grant of the first launch of this lane is withdrawn, expired or not of this login, and no other grant can launch the lane again";
 
 /// The stored lane of a routing stage, see [`ModelLaneStore::routing_stage_lane`].
