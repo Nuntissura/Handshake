@@ -4295,7 +4295,11 @@ DEFINE EVENT OVERWRITE wp012_run_attachment_update ON TABLE model_lane_authority
                 OR $after.event_id != $event_id OR $after.record_json != $record_json
                 OR $after.event_ledger_event_id.causation_id != $before.event_id
                 OR $after.event_ledger_event_id.payload.event_payload_json != $event_payload_json
-                OR $after.search_terms != $before.search_terms
+                OR $after.search_terms != (IF encoding::json::decode($event_payload_json).schema_id = 'hsk.model_lane@1' {
+                    LET $launched = encoding::json::decode($record_json);
+                    ['lane_id=' + $launched.lane_id, 'run_id=' + $launched.run_id, 'trace_id=' + $launched.trace_id,
+                        'session_id=' + $launched.session_id, 'model_session_id=' + $launched.model_session_id]
+                } ELSE { $before.search_terms })
                 OR object::from_entries(array::filter(object::entries($before), |$entry| { $entry[0] NOT IN $mutable }))
                     != object::from_entries(array::filter(object::entries($after), |$entry| { $entry[0] NOT IN $mutable }))
                 OR !fn::wp012_model_lane_lane_create_projection($before, false, $operation)
