@@ -4486,7 +4486,7 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  proof through `EmbeddedSurrealTestScope`. Its bounded shutdown and cleanup receipt \
                  prove that the exact namespace/database and store were released. \
                  Exact Rust proof targets: \
-                 `cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test embedded_model_ledger_tests` \
+                 `cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test embedded_model_surreal_ledger_tests` \
                    (a valid embedded load emits a pid-less START keyed on the minted UUIDv7, while \
                     invalid/duplicate returned identities receive distinct quarantine START rows; the graceful- \
                    shutdown sequence flushes the STOP through the background writer; the hard-crash \
@@ -4574,7 +4574,7 @@ fn page_dedicated_embedding_model_routing() -> NewUserManualPage {
             section(
                 "run_commands",
                 "Proof commands",
-                "Exact Rust proof targets: `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_registry_tests mt016_model_capabilities_declare_embedding_dimension_and_validate_consistency -- --exact`; `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_catalog_tests mt016_catalog_selects_ready_embedding_capable_model_distinct_from_chat -- --exact`; `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test llm_default_boot_resolution_tests mt016_default_boot_registers_distinct_embedding_model_when_configured -- --exact`; `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test loom_search_v2_tests mt016_loom_search_routes_reindex_and_search_to_registry_embedding_model -- --exact`; `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test loom_search_v2_tests mt016_loom_search_no_embedding_model_degrades_without_chat_embedding_call -- --exact`; `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests dedicated_embedding_model_behaviors_have_manual_coverage -- --exact`.",
+                "Exact Rust proof targets: `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_registry_tests mt016_model_capabilities_declare_embedding_dimension_and_validate_consistency -- --exact`; `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_catalog_tests mt016_catalog_selects_ready_embedding_capable_model_distinct_from_chat -- --exact`; `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test llm_default_boot_resolution_tests mt016_default_boot_registers_distinct_embedding_model_when_configured -- --exact`; `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mt016_surreal_loom_search_tests mt016_surreal_registration_index_search_are_idempotent_and_restart_stable -- --exact`; `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mt016_surreal_loom_search_tests mt016_no_dedicated_embedding_selection_never_calls_chat_fallback -- --exact`; `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests dedicated_embedding_model_behaviors_have_manual_coverage -- --exact`.",
             ),
         ],
         anchors: vec![
@@ -5103,40 +5103,27 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                 "run_commands",
                 "Proof commands",
                 "Exact MT-003 proof commands: \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,llama-cpp-runtime-engine --test model_lane_launch_tests model_lane_launch_all_lane_kinds_through_rust_registry -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests model_lane_scoped_revoke_without_workspace_update_authority_is_denied_without_writes -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests operator_chat_scoped_selection_route_records_durable_audit -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests model_lane_launch_rejects_direct_endpoint_frontend_tauri_and_terminal_bypass -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests model_lane_launch_cancellation_reclaim_contracts_all_lane_kinds -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests model_lane_launch_records_factory_failure_through_swarm_coordinator -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests production_builder_wires_model_lane_store_for_failed_dexterity_launch -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests model_lane_launch_rejects_ready_transition_before_persistence_commit -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests model_lane_launch_cancel_session_records_terminal_model_lane_state -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests model_lane_launch_reaper_records_terminal_state_before_teardown -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests ac9_cancel_terminalizes_parallel_siblings_and_live_sessions -- --exact --nocapture --test-threads=1`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests ac9_crash_after_persisted_spawn_intent_recovers_with_new_fence_and_compensation -- --exact --nocapture --test-threads=1`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --lib model_runtime::cloud::official_cli_bridge::tests::explicit_failed_terminate_leaves_start_open_without_stop -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test cloud_official_cli_bridge_tests failed_termination_with_never_eof_pipe_returns_within_cleanup_deadline -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test cloud_official_cli_bridge_tests continuous_output_cannot_starve_live_timeout_polling -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test cloud_official_cli_bridge_tests continuous_output_cannot_starve_live_cancellation_polling -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests dexterity_launch_records_real_swarm_spawn_session_runtime_path -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_schema_surreal_tests dexterity_launch_records_real_swarm_spawn_session_runtime_path -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`. \
-                 These exercise real Rust backend registry normalization, SwarmCoordinator \
-                 preflight, coordinator-owned no-OS launch records, ModelRuntime load/unload, \
-                 embedded SurrealDB/EventLedger stream rows, production builder store wiring, factory \
-                 failure persistence, fail-closed bypass rejection, no Ready/runtime exposure \
-                 before ModelLane persistence, cancellation boundaries, durable cancellation \
-                 terminal state, retryable terminal intent before runtime teardown, cleanup-owner \
-                 adoption, stable-lane restart generations, per-lane terminal serialization, \
-                 reclaim policy, terminal status mapping, startup failure rows, manual parity, \
-                 and no-OS-process equivalents. The all-lane command is an explicit live \
-                 production proof, not a green-skipping fixture: it requires \
-                 `HANDSHAKE_TEST_GGUF_PATH` naming a real GGUF v2+ artifact, the opt-in \
-                 `llama-cpp-runtime-engine` feature, both \
-                 OpenAI and Anthropic BYOK entries in the production `OsKeychainSecretsVault`, \
-                 and a configured Claude Code or Codex executable on PATH. It performs a live \
-                 one-token generation through every process-backed production lane before \
-                 issuing human, subagent, and validator no-OS receipts from the same coordinator; \
-                 a missing prerequisite fails the proof explicitly. `docs/model-manual`, `app/MODEL_MANUAL.md`, \
+                 These exercise real Rust backend registry normalization and SwarmCoordinator \
+                 launch records with deterministic provider fakes: every lane kind carries its \
+                 owner and exact five-field scope and stays invisible to a foreign context, a \
+                 cloud launch without authority fails closed with no egress, an authorized \
+                 revocation terminates a live launch while a foreign context switch cannot, a \
+                 scoped revoke without Workspace Update authority writes nothing, and direct \
+                 endpoint, frontend, Tauri and terminal bypasses are rejected. No command in \
+                 this list performs a live provider generation. `docs/model-manual`, `app/MODEL_MANUAL.md`, \
                  and npm/JavaScript proof are reference-only and never launch authority.",
             ),
         ],
@@ -5332,10 +5319,10 @@ fn page_model_lane_promotion() -> NewUserManualPage {
                 "Proof commands",
                 "Exact MT-004 proof commands: \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_api_tests model_lane_promotion_user_manual_entry_is_current -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt004-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_promotion_appends_eventledger_and_replays_decision -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt004-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_promotion_rejects_stale_base_schema_mismatch_and_direct_mutation -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt004-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_promotion_reordered_inputs_keep_same_decision_hash -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt004-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_promotion_preserves_exact_scope_and_denies_foreign_or_mixed_sources -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt004-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests model_lane_promotion_appends_eventledger_and_replays_decision -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt004-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests model_lane_promotion_rejects_stale_base_schema_mismatch_and_direct_mutation -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt004-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests model_lane_promotion_reordered_inputs_keep_same_decision_hash -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt004-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests model_lane_promotion_preserves_exact_scope_and_denies_foreign_or_mixed_sources -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt004-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`. \
                  These exercise real embedded SurrealDB, EventLedger append/replay, schema registry \
                  rows, DB-derived CRDT base/state-vector guards, exact promotion decision and \
@@ -5627,10 +5614,10 @@ fn page_model_lane_context_bundle_handoff() -> NewUserManualPage {
                 "Proof commands",
                 "Exact MT-005 proof commands: \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_api_tests model_lane_context_bundle_user_manual_entry_is_current -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt005-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_context_bundle_persists_selection_state_and_replays -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt005-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_context_bundle_missing_artifact_ref_fails_closed -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt005-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_context_bundle_crdt_state_vector_and_loom_refs_are_replayable -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt005-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_context_bundle_consume_preserves_exact_scope_and_denies_foreign_or_mixed_sources -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt005-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests model_lane_context_bundle_persists_selection_state_and_replays -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt005-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests model_lane_context_bundle_missing_artifact_ref_fails_closed -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt005-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests model_lane_context_bundle_crdt_state_vector_and_loom_refs_are_replayable -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt005-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests model_lane_context_bundle_consume_preserves_exact_scope_and_denies_foreign_or_mixed_sources -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt005-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`. \
                  These exercise real embedded SurrealDB, EventLedger append/replay, schema registry rows, \
                  selected/rejected/unresolved/superseded replay, artifact binding authority, \
@@ -6021,7 +6008,7 @@ fn page_model_lane_recovery() -> NewUserManualPage {
                  `behavior_id`, tier, state, reason, `follow_up_ref`, and `evidence_ref`. \
                   Flight Recorder/EventLedger evidence alone must fail. `internal_diagnostics` is WIRED through the native producer and Problems projection. Palmistry is WIRED through the authenticated watcher and survivor recovery importer. Operator-facing recovery \
                  should inspect this page, \
-                 `worktree_model_lane_live_surreal_tests`, and the native diagnostic surface from MT-008.",
+                 `model_lane_recovery_surreal_tests`, and the native diagnostic surface from MT-008.",
             ),
             section(
                 "safety",
@@ -6082,16 +6069,17 @@ fn page_model_lane_recovery() -> NewUserManualPage {
                 "run_commands",
                 "Proof commands",
                 "Exact MT-007 proof commands: \
-                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_recovery_replays_from_surrealdb_eventledger_checkpoint -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_recovery_includes_current_leases_but_bounds_replay_adjunct_state -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_recovery_rejects_corrupt_checkpoint_and_event_seq_gap -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_recovery_restores_mt_runtime_status_refs_after_restart -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests diagnostic_tier_record_rejects_flight_recorder_only_evidence -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_recovery_rejects_missing_payload_stale_crdt_and_duplicate_idempotency -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_recovery_uses_eventledger_checkpoint_authority_over_mutable_row -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_recovery_rejects_post_checkpoint_payload_and_crdt_repairs -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_recovery_preserves_exact_scope_and_denies_foreign_stale_replay -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests recovery_route_is_exact_scoped_and_revoked_authority_is_absent_shaped -- --exact`; \
+                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_after_restart -- --exact`; \
+                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_bounds_returned_replay_but_reconciles_current_leases_and_forward_messages -- --exact`; \
+                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_cross_stream_checkpoint_and_event_sequence_gap_without_mutation -- --exact`; \
+                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_checkpoint_projection_and_receipt_corruption_at_boot_and_direct_read -- --exact`; \
+                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_reason_states -- --exact`; \
+                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_missing_open_payload_and_late_repair_at_the_original_checkpoint -- --exact`; \
+                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_stale_crdt_admission_and_in_bound_recovery_event -- --exact`; \
+                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_checkpoint_rejects_stale_true_head_and_event_idempotency_conflict_without_mutation -- --exact`; \
+                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_children_and_ledger_receipts_preserve_all_five_scope_fields_and_navigation -- --exact`; \
+                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_scope_api_surreal_tests composed_http_recovery_uses_authenticated_launch_and_preserves_get_state -- --exact`; \
+                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_scope_api_surreal_tests recovery_denies_each_scope_mismatch_stale_revoked_and_incomplete_context -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`.",
             ),
         ],
@@ -6345,11 +6333,8 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  and workspace-grant admission. These are commands to run, not recorded verdicts: \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_diagnostics_surreal_tests diagnostics_require_complete_hbr_posture_and_project_canonical_receipts -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_diagnostics_surreal_tests diagnostics_route_requires_persisted_session_capability_and_workspace_grant -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_lists_filters_and_drills_down -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_rejects_missing_author_id_and_count_mismatch -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native/Cargo.toml --test test_top_menu_bar run_menu_opens_swarm_lane_diagnostics -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native/Cargo.toml --test test_command_palette typing_diagnostics_filters_to_swarm_lane_diagnostics_and_runs -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native/Cargo.toml --test test_settings_dialog swarm_lane_diagnostics_setting_persists -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_lists_filters_and_drills_down -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_rejects_missing_author_id_and_count_mismatch -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`.",
             ),
         ],
@@ -6700,27 +6685,25 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                 "run_commands",
                 "Proof commands",
                 "Exact MT-009 proof commands: \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mixed_local_cloud_subagent_run_persists_restarts_replays_and_projects -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mixed_model_lane_negative_guards_fail_closed -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mixed_concurrent_model_and_operator_lanes_converge_on_shared_crdt_key -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mt009_midstream_cancellation_preserves_prefix_and_rejects_late_messages -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mt009_real_surrealdb_yjs_updates_compaction_receipts_and_lane_state_converge -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mt009_yjs_atomic_cross_connection_race_keeps_eventledger_and_crdt_receipts_in_lockstep -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests ac9_bounded_retry_exhaustion_fails_after_three_durable_attempts -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests ac9_cancel_terminalizes_parallel_siblings_and_live_sessions -- --exact --nocapture --test-threads=1`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests ac9_crash_after_persisted_spawn_intent_recovers_with_new_fence_and_compensation -- --exact --nocapture --test-threads=1`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests ac9_cancel_and_peer_failure_propagate_into_blocked_factory_create -- --exact --nocapture --test-threads=1`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test operator_chat_capture_tests operator_chat_launch_coordinator_cancellation_preserves_prefix_and_rejects_late_activity -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_mixed_cloud_local_run_persists_both_lanes_with_cloud_only_authority -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_local_only_run_persists_and_replays_without_cloud_authority -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_parallel_debate_disagreement_is_adjudicated_and_recorded -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests initial_creation_retry_extra_event_and_restart_share_one_event_authority -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests stale_cas_event_set_conflict_and_stale_fence_cannot_mutate_cancellation -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests external_compat_engine_import_lane_is_documented_and_toc_reachable -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests swarm_budget_rejection_and_recovery_is_documented_and_toc_reachable -- --exact`; \
                  Proposal-anchored CRDT admission (MT-018) proof commands: \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mt018_ -- --test-threads=1`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests mt018_ -- --test-threads=1`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test knowledge_crdt_proposal_surreal_tests -- --test-threads=1`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test knowledge_crdt_proposal_tests -- --test-threads=1`; \
-                 The backend mixed-run command and native Argus command must run in the same shell \
-                 with canonical `HANDSHAKE_ARTIFACTS_DIR` and one fresh \
-                 `HANDSHAKE_MT009_DIAGNOSTICS_PROOF_NONCE`; the backend produces the typed \
-                 projection/provenance artifact before native consumes it. Then run \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native/Cargo.toml --test test_swarm_lane_diagnostics_argus mixed_model_lane_run_is_inspectable_through_argus -- --exact`; \
+                 The native Argus command below consumes a backend-generated typed \
+                 projection/provenance artifact and requires the producer's \
+                 `HANDSHAKE_MT009_DIAGNOSTICS_PROOF_NONCE` in the same shell. No backend test in \
+                 the current tree writes that artifact, so the command fails at its missing input \
+                 until a producer exists; never hand-write the artifact: \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_swarm_lane_diagnostics_argus mixed_model_lane_run_is_inspectable_through_argus -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests mixed_model_lane_behaviors_have_manual_coverage -- --exact`.",
             ),
@@ -7825,17 +7808,15 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "id": "model_lane_launch_tests",
             "name": "Dexterity launch adapter runtime proof",
             "status": "wired",
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests",
+            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests --test model_lane_launch_tests",
             "exact_commands": [
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests model_lane_launch_all_lane_kinds_through_rust_registry -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests model_lane_scoped_revoke_without_workspace_update_authority_is_denied_without_writes -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests operator_chat_scoped_selection_route_records_durable_audit -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests model_lane_launch_rejects_direct_endpoint_frontend_tauri_and_terminal_bypass -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests model_lane_launch_cancellation_reclaim_contracts_all_lane_kinds -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests model_lane_launch_records_factory_failure_through_swarm_coordinator -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests production_builder_wires_model_lane_store_for_failed_dexterity_launch -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests model_lane_launch_rejects_ready_transition_before_persistence_commit -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests model_lane_launch_cancel_session_records_terminal_model_lane_state -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests model_lane_launch_reaper_records_terminal_state_before_teardown -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests dexterity_launch_records_real_swarm_spawn_session_runtime_path -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_schema_surreal_tests dexterity_launch_records_real_swarm_spawn_session_runtime_path -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact"
             ],
@@ -7851,7 +7832,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
         ipc_channel: None,
         tauri_command: None,
         cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests".into(),
+            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests --test model_lane_launch_tests".into(),
         ),
         http_route: None,
         http_method: String::new(),
@@ -7862,7 +7843,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "An EmbeddedSurrealTestScope rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled."
                 .into(),
         expected_output:
-            "Registry-normalized launches, SwarmCoordinator preflight, coordinator-owned no-OS lanes with live-authority caller receipts, ModelRuntime load/unload proof, no Ready/runtime exposure before ModelLane persistence, EventLedger stream-backed rows, production builder store wiring, missing-contract bypass rejection, factory failure records, terminal-failure refs for runtime failed state, durable cancellation terminal state, lease-reaper terminal persistence before teardown, retryable terminal intent before runtime teardown, per-lane terminal serialization, bypass rejection, cancellation/reclaim contracts, schema runtime proof, and manual parity."
+            "Registry-normalized launches for every lane kind with owner and exact five-field scope, foreign-context invisibility, cloud launch refused with no egress when authority is missing, live-launch revocation and context-switch behavior, scoped revoke denied without Workspace Update authority and without writes, durable audit of the scoped selection route, and direct endpoint/frontend/Tauri/terminal bypass rejection."
                 .into(),
         schema_fields: vec![
             "DexterityLaunchAdapterRegistry".into(),
@@ -7922,11 +7903,11 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "id": "worktree_model_lane_live_surreal_tests",
             "name": "Dexterity promotion decision runtime proof",
             "status": "wired",
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests",
+            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests",
             "exact_commands": [
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_promotion_appends_eventledger_and_replays_decision -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_promotion_rejects_stale_base_schema_mismatch_and_direct_mutation -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_promotion_reordered_inputs_keep_same_decision_hash -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests model_lane_promotion_appends_eventledger_and_replays_decision -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests model_lane_promotion_rejects_stale_base_schema_mismatch_and_direct_mutation -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests model_lane_promotion_reordered_inputs_keep_same_decision_hash -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact"
             ],
             "hardening": [
@@ -7948,7 +7929,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
         ipc_channel: None,
         tauri_command: None,
         cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests".into(),
+            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests".into(),
         ),
         http_route: None,
         http_method: String::new(),
@@ -8035,11 +8016,11 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "id": "worktree_model_lane_live_surreal_tests",
             "name": "Dexterity ContextBundle handoff runtime proof",
             "status": "wired",
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests",
+            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests",
             "exact_commands": [
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_context_bundle_persists_selection_state_and_replays -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_context_bundle_missing_artifact_ref_fails_closed -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_context_bundle_crdt_state_vector_and_loom_refs_are_replayable -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests model_lane_context_bundle_persists_selection_state_and_replays -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests model_lane_context_bundle_missing_artifact_ref_fails_closed -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests model_lane_context_bundle_crdt_state_vector_and_loom_refs_are_replayable -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact"
             ],
             "hardening": [
@@ -8074,7 +8055,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
         ipc_channel: None,
         tauri_command: None,
         cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests".into(),
+            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests".into(),
         ),
         http_route: None,
         http_method: String::new(),
@@ -8386,16 +8367,19 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "id": "worktree_model_lane_live_surreal_tests",
             "name": "Dexterity recovery and replay runtime proof",
             "status": "wired",
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests",
+            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests",
             "exact_commands": [
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_recovery_replays_from_surrealdb_eventledger_checkpoint -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_recovery_includes_current_leases_but_bounds_replay_adjunct_state -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_recovery_rejects_corrupt_checkpoint_and_event_seq_gap -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_recovery_restores_mt_runtime_status_refs_after_restart -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests diagnostic_tier_record_rejects_flight_recorder_only_evidence -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_recovery_rejects_missing_payload_stale_crdt_and_duplicate_idempotency -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_recovery_uses_eventledger_checkpoint_authority_over_mutable_row -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests model_lane_recovery_rejects_post_checkpoint_payload_and_crdt_repairs -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_after_restart -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_bounds_returned_replay_but_reconciles_current_leases_and_forward_messages -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_cross_stream_checkpoint_and_event_sequence_gap_without_mutation -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_checkpoint_projection_and_receipt_corruption_at_boot_and_direct_read -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_reason_states -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_missing_open_payload_and_late_repair_at_the_original_checkpoint -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_stale_crdt_admission_and_in_bound_recovery_event -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_checkpoint_rejects_stale_true_head_and_event_idempotency_conflict_without_mutation -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_children_and_ledger_receipts_preserve_all_five_scope_fields_and_navigation -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_scope_api_surreal_tests composed_http_recovery_uses_authenticated_launch_and_preserves_get_state -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_scope_api_surreal_tests recovery_denies_each_scope_mismatch_stale_revoked_and_incomplete_context -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact"
             ],
             "manual_version": USER_MANUAL_VERSION,
@@ -8410,7 +8394,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
         ipc_channel: None,
         tauri_command: None,
         cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests".into(),
+            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests".into(),
         ),
         http_route: None,
         http_method: String::new(),
@@ -8487,11 +8471,8 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "exact_commands": [
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_diagnostics_surreal_tests diagnostics_require_complete_hbr_posture_and_project_canonical_receipts -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_diagnostics_surreal_tests diagnostics_route_requires_persisted_session_capability_and_workspace_grant -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_lists_filters_and_drills_down -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_rejects_missing_author_id_and_count_mismatch -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native/Cargo.toml --test test_top_menu_bar run_menu_opens_swarm_lane_diagnostics -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native/Cargo.toml --test test_command_palette typing_diagnostics_filters_to_swarm_lane_diagnostics_and_runs -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native/Cargo.toml --test test_settings_dialog swarm_lane_diagnostics_setting_persists -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_lists_filters_and_drills_down -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_rejects_missing_author_id_and_count_mismatch -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact",
                 "$env:HANDSHAKE_ARGUS_LIVE_BACKEND_READY='1'; $env:HANDSHAKE_DIAGNOSTICS_DIR='<absolute-shared-diagnostics-dir>'; $env:HANDSHAKE_PROOF_ARTIFACT_DIR='<absolute-proof-root>'; $env:HANDSHAKE_MT008_ARGUS_PROOF_NONCE='<fresh-single-use-nonce>'; cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native/Cargo.toml --test test_argus_production_socket_live mt008_production_socket_diagnostics_scope_and_detached_capture -- --ignored --exact --test-threads=1"
             ],
@@ -8682,22 +8663,18 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "id": "worktree_model_lane_live_surreal_tests",
             "name": "Dexterity mixed-lane validation harness",
             "status": "wired",
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests",
+            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests",
             "exact_commands": [
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mixed_local_cloud_subagent_run_persists_restarts_replays_and_projects -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mixed_model_lane_negative_guards_fail_closed -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mixed_concurrent_model_and_operator_lanes_converge_on_shared_crdt_key -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mt009_midstream_cancellation_preserves_prefix_and_rejects_late_messages -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mt009_real_surrealdb_yjs_updates_compaction_receipts_and_lane_state_converge -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mt009_yjs_atomic_cross_connection_race_keeps_eventledger_and_crdt_receipts_in_lockstep -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests ac9_bounded_retry_exhaustion_fails_after_three_durable_attempts -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests ac9_cancel_terminalizes_parallel_siblings_and_live_sessions -- --exact --nocapture --test-threads=1",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests ac9_crash_after_persisted_spawn_intent_recovers_with_new_fence_and_compensation -- --exact --nocapture --test-threads=1",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests ac9_cancel_and_peer_failure_propagate_into_blocked_factory_create -- --exact --nocapture --test-threads=1",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test operator_chat_capture_tests operator_chat_launch_coordinator_cancellation_preserves_prefix_and_rejects_late_activity -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_mixed_cloud_local_run_persists_both_lanes_with_cloud_only_authority -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_local_only_run_persists_and_replays_without_cloud_authority -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_parallel_debate_disagreement_is_adjudicated_and_recorded -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests initial_creation_retry_extra_event_and_restart_share_one_event_authority -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests stale_cas_event_set_conflict_and_stale_fence_cannot_mutate_cancellation -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests external_compat_engine_import_lane_is_documented_and_toc_reachable -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests swarm_budget_rejection_and_recovery_is_documented_and_toc_reachable -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native/Cargo.toml --test test_swarm_lane_diagnostics_argus mixed_model_lane_run_is_inspectable_through_argus -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_swarm_lane_diagnostics_argus mixed_model_lane_run_is_inspectable_through_argus -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests mixed_model_lane_behaviors_have_manual_coverage -- --exact"
             ],
@@ -8713,7 +8690,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
         ipc_channel: None,
         tauri_command: None,
         cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests".into(),
+            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests".into(),
         ),
         http_route: None,
         http_method: "".into(),
@@ -8724,7 +8701,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "Real embedded SurrealDB/EventLedger test schema; deterministic local/cloud/subagent lane fixtures; ProjectionPlan/ConsentReceipt rows; bounded payload artifacts; CRDT base/state-vector refs; recovery checkpoints; diagnostic tier rows; native AccessKit Argus harness."
                 .into(),
         expected_output:
-            "A replayable mixed ModelLaneRun with backend lane/message counts matching native diagnostics rows; EventLedger IDs/sequences on all authority rows; stable-lane restart_generation advancement with generation-scoped launch/terminal authority; exactly-once teardown under concurrent cancellation; atomic embedded SurrealDB/EventLedger Yjs receipts under cross-connection races; coordinator cancellation preserving a captured prefix while rejecting late message/tool/artifact/Flight Recorder activity; recovery from checkpoint without FlightRecorder/provider history; explicit cloud consent denial and stale CRDT/missing payload/direct endpoint failures; hsk.user_manual_behavior_coverage@1 Rust coverage matrix/contract entries covering every model-lane behavior with FlightRecorder/internal_diagnostics/Palmistry posture."
+            "Replayable local-only and mixed cloud/local ModelLaneRuns in which only the cloud lane carries cloud authority; a recorded and adjudicated parallel-debate disagreement; proposal-anchored CRDT admission that denies stale, revoked, mixed, and incomplete rows without mutation; routing creation, retry, and restart under one event authority with stale CAS and stale fence refusal; operator-chat failure, cancellation, and retry with bounded cleanup receipts; hsk.user_manual_behavior_coverage@1 Rust coverage matrix/contract entries covering every model-lane behavior with FlightRecorder/internal_diagnostics/Palmistry posture."
                 .into(),
         schema_fields: vec![
             "hsk.user_manual_behavior_coverage@1".into(),
@@ -8758,20 +8735,16 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "orphaned_session_teardown".into(),
         ],
         recovery_steps: vec![
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mixed_local_cloud_subagent_run_persists_restarts_replays_and_projects -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mixed_model_lane_negative_guards_fail_closed -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mixed_concurrent_model_and_operator_lanes_converge_on_shared_crdt_key -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mt009_midstream_cancellation_preserves_prefix_and_rejects_late_messages -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mt009_real_surrealdb_yjs_updates_compaction_receipts_and_lane_state_converge -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests mt009_yjs_atomic_cross_connection_race_keeps_eventledger_and_crdt_receipts_in_lockstep -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests ac9_bounded_retry_exhaustion_fails_after_three_durable_attempts -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests ac9_cancel_terminalizes_parallel_siblings_and_live_sessions -- --exact --nocapture --test-threads=1".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests ac9_crash_after_persisted_spawn_intent_recovers_with_new_fence_and_compensation -- --exact --nocapture --test-threads=1".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test worktree_model_lane_live_surreal_tests ac9_cancel_and_peer_failure_propagate_into_blocked_factory_create -- --exact --nocapture --test-threads=1".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test operator_chat_capture_tests operator_chat_launch_coordinator_cancellation_preserves_prefix_and_rejects_late_activity -- --exact".into(),
+            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_mixed_cloud_local_run_persists_both_lanes_with_cloud_only_authority -- --exact".into(),
+            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_local_only_run_persists_and_replays_without_cloud_authority -- --exact".into(),
+            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_parallel_debate_disagreement_is_adjudicated_and_recorded -- --exact".into(),
+            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests initial_creation_retry_extra_event_and_restart_share_one_event_authority -- --exact".into(),
+            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests stale_cas_event_set_conflict_and_stale_fence_cannot_mutate_cancellation -- --exact".into(),
+            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery -- --exact".into(),
+            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end -- --exact".into(),
             "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests external_compat_engine_import_lane_is_documented_and_toc_reachable -- --exact".into(),
             "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests swarm_budget_rejection_and_recovery_is_documented_and_toc_reachable -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native/Cargo.toml --test test_swarm_lane_diagnostics_argus mixed_model_lane_run_is_inspectable_through_argus -- --exact".into(),
+            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_swarm_lane_diagnostics_argus mixed_model_lane_run_is_inspectable_through_argus -- --exact".into(),
             "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact".into(),
             "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests mixed_model_lane_behaviors_have_manual_coverage -- --exact".into(),
             "Replay ModelLaneStore::replay_run(run_id) before trusting UI row counts.".into(),
@@ -8793,7 +8766,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "id": "embedded_model_ledger_tests",
             "name": "Embedded model ProcessOwnershipLedger START/STOP + orphan-reconcile proof",
             "status": "wired",
-            "cli_flag": "cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test embedded_model_ledger_tests",
+            "cli_flag": "cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test embedded_model_surreal_ledger_tests",
             "manual_version": USER_MANUAL_VERSION,
         }))
         .expect("embedded model ledger tool serializes"),
@@ -8806,7 +8779,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
         ipc_channel: None,
         tauri_command: None,
         cli_flag: Some(
-            "cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test embedded_model_ledger_tests".into(),
+            "cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test embedded_model_surreal_ledger_tests".into(),
         ),
         http_route: None,
         http_method: String::new(),
@@ -9022,7 +8995,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "id": "dedicated_embedding_model_tests",
             "name": "Dedicated embedding model routing proof",
             "status": "wired",
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test loom_search_v2_tests mt016_loom_search_routes_reindex_and_search_to_registry_embedding_model -- --exact",
+            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mt016_surreal_loom_search_tests mt016_surreal_registration_index_search_are_idempotent_and_restart_stable -- --exact",
             "manual_version": USER_MANUAL_VERSION,
         }))
         .expect("dedicated embedding model tool serializes"),
@@ -9035,7 +9008,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
         ipc_channel: None,
         tauri_command: None,
         cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test loom_search_v2_tests mt016_loom_search_routes_reindex_and_search_to_registry_embedding_model -- --exact".into(),
+            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mt016_surreal_loom_search_tests mt016_surreal_registration_index_search_are_idempotent_and_restart_stable -- --exact".into(),
         ),
         http_route: None,
         http_method: String::new(),
@@ -9061,8 +9034,8 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "proof:model_registry_tests::mt016_model_capabilities_declare_embedding_dimension_and_validate_consistency".into(),
             "proof:model_catalog_tests::mt016_catalog_selects_ready_embedding_capable_model_distinct_from_chat".into(),
             "proof:llm_default_boot_resolution_tests::mt016_default_boot_registers_distinct_embedding_model_when_configured".into(),
-            "proof:loom_search_v2_tests::mt016_loom_search_routes_reindex_and_search_to_registry_embedding_model".into(),
-            "proof:loom_search_v2_tests::mt016_loom_search_no_embedding_model_degrades_without_chat_embedding_call".into(),
+            "proof:mt016_surreal_loom_search_tests::mt016_surreal_registration_index_search_are_idempotent_and_restart_stable".into(),
+            "proof:mt016_surreal_loom_search_tests::mt016_no_dedicated_embedding_selection_never_calls_chat_fallback".into(),
             "proof:user_manual_behavior_coverage_tests::dedicated_embedding_model_behaviors_have_manual_coverage".into(),
         ],
         common_errors: vec![
