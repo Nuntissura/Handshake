@@ -41164,5 +41164,51 @@
     "finding_artifact": "An artifact source needs an artifact.read grant on that artifact. No product code was found that creates one. A grant made with a variable capability is not excluded. Separate finding, owner UNASSIGNED; no automatic grant.",
     "decision": "The narrow repair for doc_block (reader accepts the rich document id with the same access check) is drafted as its own patch. It goes in only if the independent check shows that MT-172's own commits caused the mismatch and that it opens nothing.",
     "none_key": "One place was affected: the input of a recovery event without error code. Repaired in patch 1; no visible effect found today."
+  },
+  "host_lead_20261222_navigation_test_split": {
+    "recorded_at_utc": "2026-12-22T20:41:47.953957+00:00",
+    "refines": "host_lead_20261222_navigation_lost_functions",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/c2",
+    "head": "f775bd234f8469c59a3bc3cda8b94a8f62d7ad11",
+    "tree": "72bcd7ee93ef5c7ff325c2ffc9d23e9c4595ef2f",
+    "base": "f03de83b5ae420fafef326636503c93c7756e943",
+    "tests": {
+      "model_lane_navigation_routes_return_every_settled_observation": "New. Everything that must pass.",
+      "model_lane_navigation_routes_return_run_lane_message_artifact_trace_and_recovery": "Original name. The seven open points only: four Flight Recorder references, loom_ref, loom_block_id, fems_ref. Each reported by itself; no ignore, no expected-failure marker. Fails while they are open."
+    },
+    "changed_observations": [
+      {
+        "point": "event reference",
+        "old": "prefix eventledger://kernel/KE-",
+        "new": "the run's exact event id",
+        "kind": "stricter"
+      },
+      {
+        "point": "locus",
+        "old": "locus://wp1/mt010/{run}/{lane}/{message}",
+        "new": "locus://wp1/mt018/mt010-navigation, the stored locus_binding_ref",
+        "reason": "Text in a payload is no authority."
+      },
+      {
+        "point": "trace",
+        "old": "trace-{RUN_ID}",
+        "new": "trace-mt018-mt010-navigation",
+        "reason": "The stored name."
+      },
+      {
+        "point": "span",
+        "old": "span-{MESSAGE_ID}",
+        "new": "message-span-mt018-mt010-navigation",
+        "reason": "The stored name."
+      },
+      {
+        "point": "returned kind of the trace route",
+        "old": "trace_id since 2361f6f2",
+        "new": "trace_span, the original value"
+      }
+    ],
+    "added": "A real memory pack must be visible first; after one source is withdrawn the run stays visible without the pack.",
+    "setup_shortcut": "One documents row per pack source is written as store owner, because no product path writes matching keys. The test therefore does not prove that a real user gets a visible pack. Removed if the doc_block repair goes in.",
+    "state": "Not compiled, not run. Independent line-by-line review ordered."
   }
 }
