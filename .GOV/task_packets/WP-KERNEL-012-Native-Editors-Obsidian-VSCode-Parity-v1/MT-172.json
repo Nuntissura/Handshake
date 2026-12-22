@@ -39273,5 +39273,22 @@
       "effect": "The HTTP acknowledgement is an open limit for the final validator. A store-level acknowledgement test is requested instead.",
       "owner": "WP-KERNEL-012 level"
     }
+  },
+  "host_lead_20261222_projection_review": {
+    "recorded_at_utc": "2026-12-22T16:44:28.567203+00:00",
+    "refines": "host_lead_20261222_projection_candidate",
+    "verdict": {
+      "pin values": "ACCEPT, all five reproduced by a reviewer other than the author",
+      "make-stage.py and reviewed.json": "ACCEPT, gaps F1, F2, F4 to F7 closed",
+      "plan": "ACCEPT WITH CONDITIONS"
+    },
+    "certainty": "FINAL stays a prediction until pin-base-final measures it.",
+    "corrects": "The host lead had announced a combination by merge. rebind needs a linear chain from e801596a, so the final head is combined linearly (r52 plus one letter and digits as clone name).",
+    "conditions": [
+      "Rerun list and project on the linear final head and approve the new file hash. No new full review if the five values, both counts, the seven changes and the rendered section equal projection-b6f9c789.json.",
+      "Put the signed-in claim test into plan.json directly after the schema gate; every later store case depends on it.",
+      "Add the five routing tests and the four further tests before the plan is bound.",
+      "Compare the plan with the tests of the final head once more."
+    ]
   }
 }
