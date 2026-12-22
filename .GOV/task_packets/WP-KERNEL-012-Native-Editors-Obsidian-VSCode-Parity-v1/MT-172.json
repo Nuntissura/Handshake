@@ -42551,5 +42551,19 @@
       "growth of the promotion executable",
       "pin texts"
     ]
+  },
+  "host_lead_20261223_precheck_9fdfdb62": {
+    "recorded_at_utc": "2026-12-22T23:16:23.918999+00:00",
+    "refines": "host_lead_20261223_precheck_f5b860ca_result",
+    "head": "9fdfdb6206dcdf099338aaeb8de357f8ffc9a238",
+    "tree": "8bf95caf2b884df2a73cfea1f3b68d377ff861d3",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --test model_lane_promotion_surreal_tests --test knowledge_crdt_proposal_surreal_tests --test model_runtime_registry_api_tests --test model_lane_navigation_surreal_tests --test model_lane_launch_surreal_tests --features app-runtime,surreal-test-support,test-utils -j 1 --keep-going",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/check-f2cb32af (folder keeps its name, moved to this head)",
+    "target": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/t",
+    "run_folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/precheck-small",
+    "script": "precheck.py abb35706efac1fd8, compared by the host with 758fcc696318eb3f: docstring and target selection only. start.sh df1a20e7edc3ec6e, input.json 76ff572c528c848d.",
+    "changed_input": "Patches 24, 25, 25b, 26, 27 and 28, five test files; 26 corrects the one error of the last check.",
+    "decision": "RELEASED, one run",
+    "scope": "Preliminary check-only compile of the five changed test targets. It is not B7 and does not replace B7 or the production check on the final head."
   }
 }
