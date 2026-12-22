@@ -41880,5 +41880,17 @@
       "In both cases the statement index is still logged and nothing private is let through."
     ],
     "decision": "No further change to this patch."
+  },
+  "host_lead_20261222_patch_22_v2": {
+    "recorded_at_utc": "2026-12-22T21:28:46.538735+00:00",
+    "refines": "host_lead_20261222_patch_22_review",
+    "patch_22": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/22-crdt-push-manual-v2.patch",
+      "sha256": "2b665b63e537bbdc39da4ec7b81a8de294843b5c9ef2df050509a39ae8fd02aa",
+      "replaces": "2d7eb3f8c24279a231ce2c7b4822b037def97ed452b2d2e1dbc854f51d2fd8b6 (moved to patches/dropped)",
+      "files": "src/user_manual/seed.rs and two lines of src/user_manual/registry.rs, text only"
+    },
+    "fit": "01, 02, 03, 10, 11, 12, 13, 15, 16, 17, 18, 19, 19b, 20a v2, 22 v2 apply in this order on a41411f2 (checked in a scratch repository).",
+    "state": "Short confirmation by the acceptance reviewer pending. Not compiled, not run."
   }
 }
