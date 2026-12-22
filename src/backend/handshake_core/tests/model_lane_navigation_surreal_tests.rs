@@ -106,6 +106,75 @@ async fn all_eight_navigation_surfaces_replay_after_same_namespace_restart() {
     isolated.cleanup().await.expect("cleanup navigation scope");
 }
 
+/// A context row stores only its own content; the handoffs and messages it depends on are read through
+/// their own navigation inputs. So it is found as soon as it is recorded, without a refresh, and it is
+/// hidden while any row it depends on is hidden or was changed.
+#[tokio::test]
+async fn context_rows_are_found_when_recorded_and_hidden_with_the_rows_they_depend_on() {
+    use handshake_core::storage::surreal::{refresh_model_lane_derived_inputs_for_test, TestModelLaneField};
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate navigation scope");
+    let storage = isolated.storage().clone();
+    let label = "context-rows";
+    let fixture = NavigationFixture::create(&storage, label, None).await;
+    let posture = fixture.posture(label, None).await;
+    let message = fixture.create.run(fixture.store.record_message(posture.message.clone())).await.expect("record message");
+    fixture.context(label, &posture, &message).await;
+    let first = NavigationFixture::handoff(label, &posture, &message);
+
+    // Just recorded: found by the bundle and by the artifact, with no refresh in between.
+    let by_bundle = fixture.by_context(None, Some(&first.context_bundle_id)).await.expect("the recorded bundle is found");
+    assert_eq!((by_bundle.context_handoffs.len(), by_bundle.artifacts.len(), by_bundle.messages.len()), (1, 1, 1));
+    assert_eq!(by_bundle.context_handoffs[0].aggregate_id, first.handoff_id);
+    let by_artifact = fixture.by_context(Some(&first.artifact_ref), None).await.expect("the recorded artifact is found");
+    assert_eq!((by_artifact.context_handoffs.len(), by_artifact.artifacts.len()), (1, 1));
+
+    // A changed stored value hides the handoff and the artifact that depends on it; the bootstrap's refresh repairs it.
+    let wrong_hash = "0".repeat(64);
+    let hash = storage.test_swap_model_lane_field(TestModelLaneField::ContextArtifactHash, "context_handoff", &first.handoff_id, &wrong_hash)
+        .await.expect("change the stored handoff input");
+    assert_eq!(hash, first.artifact_sha256, "the handoff stores its own artifact hash");
+    fixture.assert_context_hidden(&first).await;
+    refresh_model_lane_derived_inputs_for_test(&storage).await.expect("refresh the derived inputs");
+    assert_eq!(fixture.by_context(None, Some(&first.context_bundle_id)).await.expect("repaired bundle"), by_bundle);
+
+    // A message the reader may not see hides both context rows; the run itself stays visible.
+    let other_session = uuid::Uuid::now_v7().to_string();
+    let session = storage.test_swap_model_lane_field(TestModelLaneField::SessionId, "message", &message.message_id, &other_session)
+        .await.expect("give the message to another session");
+    fixture.assert_context_hidden(&first).await;
+    let run = fixture.nav.run(fixture.store.navigation_by_run(&posture.run_id)).await.expect("the run stays visible");
+    assert_eq!(run.run.as_ref().expect("run").run_id, posture.run_id);
+    assert!(run.context_handoffs.is_empty() && run.artifacts.is_empty() && run.messages.is_empty());
+    storage.test_swap_model_lane_field(TestModelLaneField::SessionId, "message", &message.message_id, &session)
+        .await.expect("return the message");
+    assert_eq!(fixture.by_context(None, Some(&first.context_bundle_id)).await.expect("message visible again"), by_bundle);
+
+    // A second handoff of the same artifact is found at once, and the artifact now depends on both.
+    let mut second = first.clone();
+    second.handoff_id = format!("{}-second", first.handoff_id);
+    second.handoff_span_id = format!("{}-second", first.handoff_span_id);
+    second.idempotency_key = format!("{}-second", first.idempotency_key);
+    second.replay_order_key = format!("{}-second", first.replay_order_key);
+    fixture.create.run(fixture.store.record_context_bundle_handoff(second.clone())).await.expect("record the second handoff");
+    let both = fixture.by_context(Some(&first.artifact_ref), None).await.expect("both handoffs of the artifact");
+    let mut handoffs: Vec<_> = both.context_handoffs.iter().map(|row| row.aggregate_id.as_str()).collect();
+    handoffs.sort_unstable();
+    assert_eq!(handoffs, [first.handoff_id.as_str(), second.handoff_id.as_str()]);
+    assert_eq!(both.artifacts.len(), 1);
+    let hash = storage.test_swap_model_lane_field(TestModelLaneField::ContextArtifactHash, "context_handoff", &second.handoff_id, &wrong_hash)
+        .await.expect("change the second handoff only");
+    let partial = fixture.by_context(Some(&first.artifact_ref), None).await.expect("the first handoff stays visible");
+    assert_eq!(partial.context_handoffs.iter().map(|row| row.aggregate_id.as_str()).collect::<Vec<_>>(), [first.handoff_id.as_str()]);
+    assert!(partial.artifacts.is_empty(), "an artifact is not shown with only a part of its handoffs");
+    storage.test_swap_model_lane_field(TestModelLaneField::ContextArtifactHash, "context_handoff", &second.handoff_id, &hash)
+        .await.expect("restore the second handoff");
+    assert_eq!(fixture.by_context(Some(&first.artifact_ref), None).await.expect("both handoffs again"), both);
+
+    drop(fixture);
+    drop(storage);
+    isolated.cleanup().await.expect("cleanup navigation scope");
+}
+
 /// DX-172-CRDT-OWN-LEDGER-READ-01 (WP012-P2-AUTH-R2-007): a model_lane_crdt EventLedger row is readable
 /// under a CRDT/proposal read purpose only to the exact record user its own stored five-ID tuple names;
 /// a foreign account, the same account's other session, another access space and another purpose see
@@ -674,6 +743,15 @@ impl NavigationFixture {
         posture.message.payload_sha256 = hex::encode(Sha256::digest(handshake_storage_support::canonical_json::canonical_json_bytes(&payload)));
         posture
     }
+    async fn by_context(&self, artifact_ref: Option<&str>, context_bundle_id: Option<&str>) -> lane::ModelLaneResult<lane::ModelLaneNavigationProjection> {
+        self.nav.run(self.store.navigation_by_artifact_or_context(artifact_ref, context_bundle_id, None)).await
+    }
+    async fn assert_context_hidden(&self, handoff: &lane::NewModelLaneContextBundleHandoff) {
+        for (artifact_ref, context_bundle_id) in [(None, Some(handoff.context_bundle_id.as_str())), (Some(handoff.artifact_ref.as_str()), None)] {
+            let result = self.by_context(artifact_ref, context_bundle_id).await;
+            assert!(matches!(result, Err(lane::ModelLaneError::NotFound(_))), "a hidden context row must not be found");
+        }
+    }
     async fn context(&self, label: &str, posture: &SurrealAdmissibleCrdtPosture, source: &lane::ModelLaneMessageRecord) {
         let artifact = lane::NewModelLaneContextBundleArtifactBinding {
             artifact_binding_id: format!("navigation-artifact-{}", source.message_id), run_id: source.run_id.clone(), trace_id: source.trace_id.clone(),
@@ -685,6 +763,9 @@ impl NavigationFixture {
             idempotency_key: format!("navigation-artifact-{}", source.message_id), created_at_utc: "2026-09-02T00:03:00Z".into(), diagnostic_payload: json!({}),
         };
         self.create.run(self.store.record_context_bundle_artifact_binding(artifact)).await.expect("canonical artifact producer");
+        self.create.run(self.store.record_context_bundle_handoff(Self::handoff(label, posture, source))).await.expect("actual authorized canonical handoff producer");
+    }
+    fn handoff(label: &str, posture: &SurrealAdmissibleCrdtPosture, source: &lane::ModelLaneMessageRecord) -> lane::NewModelLaneContextBundleHandoff {
         let binding = source.crdt_authority_binding.as_ref().expect("canonical CRDT message binding");
         let mut input = navigation_handoff_draft(label);
         input.context_bundle_id = lane::model_lane_context_bundle_id_for_handoff(&input).expect("independent actual context identity");
@@ -701,7 +782,7 @@ impl NavigationFixture {
             promotion_gate_ref: format!("promotion-gate://model-lane-message/{}",source.message_id), promotion_receipt_ref: None,
             validation_runner_ref: format!("eventledger://{}",posture.update.event_ledger_event_id), authority_effect: "advisory_only".into(),
         });
-        self.create.run(self.store.record_context_bundle_handoff(input)).await.expect("actual authorized canonical handoff producer");
+        input
     }
 }
 

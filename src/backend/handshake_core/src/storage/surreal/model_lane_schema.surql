@@ -1346,21 +1346,20 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_source_input($row: obj
         RETURN { source_kind: 'recovery_event', run_id: $row.run_id, kind: $row.record_kind, error_code: $body.error_code };
     };
     IF $row.record_kind NOT IN ['context_handoff', 'context_artifact'] { RETURN NONE; };
-    LET $contexts = fn::wp012_model_lane_navigation_context_candidates($row);
     LET $body = encoding::json::decode($row.record_json);
-    LET $artifact = IF $row.record_kind = 'context_artifact' {
-        { source_kind: 'context_artifact', run_id: $body.run_id, artifact_binding_id: $body.artifact_binding_id,
+    -- A context row stores only what its own record says. The handoffs, messages and sender lanes it refers
+    -- to are read by the reader through their own navigation_source_input; the read check requires all of them.
+    IF $row.record_kind = 'context_handoff' {
+        RETURN { source_kind: 'context_sources', run_id: $row.run_id, kind: $row.record_kind,
+            context: { source_message_id: $body.source_message_id, artifact_ref: $body.artifact_ref,
+                artifact_sha256: $body.artifact_sha256, content_hash: $body.content_hash } };
+    };
+    RETURN { source_kind: 'context_sources', run_id: $row.run_id, kind: $row.record_kind,
+        artifact: { source_kind: 'context_artifact', run_id: $body.run_id, artifact_binding_id: $body.artifact_binding_id,
           source_event_id: $row.event_id, source_event_seq: $row.event_seq,
           artifact_ref: $body.artifact_ref, artifact_manifest_ref: $body.artifact_manifest_ref,
           artifact_payload_ref: $body.artifact_payload_ref, artifact_sha256: $body.artifact_sha256,
-          content_hash: $body.content_hash, payload_json: encoding::json::encode($body.payload_json) }
-    } ELSE { NONE };
-    RETURN { source_kind: 'context_sources', run_id: $row.run_id, kind: $row.record_kind, artifact: $artifact,
-        inputs: array::map($contexts, |$context| {
-            LET $message = fn::wp012_model_lane_navigation_context_message($row, $context);
-            RETURN { context_event_id: $context.event_id, context_event_seq: $context.event_seq,
-                input: IF $message = NONE { NONE } ELSE { fn::wp012_model_lane_navigation_without_sender(fn::wp012_model_lane_navigation_message_lane_input($message)) } };
-        }) };
+          content_hash: $body.content_hash, payload_json: encoding::json::encode($body.payload_json) } };
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_source_input_access($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_recovery_discovery_only: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     IF $row.navigation_source_input != fn::wp012_model_lane_navigation_source_input($row, $wp012_recovery_discovery_only)
@@ -1372,6 +1371,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_source_input_access($r
         LET $candidates = fn::wp012_model_lane_navigation_context_candidates($row);
         LET $authorized = fn::wp012_model_lane_navigation_context_sources($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
         LET $keep = |$context| {
+            -- A handoff whose stored input differs from its own record is hidden from the reader, so the row
+            -- that depends on it must not be shown either.
+            IF $context.navigation_source_input != fn::wp012_model_lane_navigation_source_input($context, $wp012_recovery_discovery_only) { RETURN false; };
             LET $message = fn::wp012_model_lane_navigation_context_message($row, $context);
             IF $message = NONE OR !fn::wp012_model_lane_navigation_identity($message, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
             LET $sender = fn::wp012_model_lane_navigation_sender_lane($message);
@@ -1452,6 +1454,8 @@ DEFINE FIELD OVERWRITE navigation_source_input.artifact.artifact_sha256 ON model
 DEFINE FIELD OVERWRITE navigation_source_input.artifact.content_hash ON model_lane_authority TYPE string PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true FOR create, update FULL;
 DEFINE FIELD OVERWRITE navigation_source_input.artifact.payload_json ON model_lane_authority TYPE string PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true FOR create, update FULL;
 DEFINE FIELD OVERWRITE navigation_source_input.artifact.source_event_seq ON model_lane_authority TYPE int PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true FOR create, update FULL;
+DEFINE FIELD OVERWRITE navigation_source_input.context ON model_lane_authority TYPE option<object> FLEXIBLE PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true FOR create, update FULL;
+
 DEFINE FIELD OVERWRITE navigation_source_input.inputs ON model_lane_authority TYPE option<array<object>> PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true FOR create, update FULL;
 DEFINE FIELD OVERWRITE navigation_source_input.inputs.*.context_event_id ON model_lane_authority TYPE string PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true FOR create, update FULL;
 DEFINE FIELD OVERWRITE navigation_source_input.inputs.*.context_event_seq ON model_lane_authority TYPE int PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true FOR create, update FULL;

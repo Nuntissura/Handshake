@@ -113,7 +113,7 @@ pub use model_lane::{ContextCompletionTestControl, ContextCoordinationBusy, Cont
 #[cfg(feature = "test-utils")]
 pub(crate) use model_lane::{install_message_admission_tamper, message_admission_tamper};
 #[cfg(feature = "surreal-test-support")]
-pub use model_lane::reconcile_model_lane_schema_registry_for_test;
+pub use model_lane::{reconcile_model_lane_schema_registry_for_test, refresh_model_lane_derived_inputs_for_test};
 #[cfg(all(feature = "surreal-test-support", feature = "runtime-full"))]
 pub(crate) use model_lane::SurrealRecoveryProjectionScopeObservationToken;
 pub(crate) use model_lane::{
@@ -1461,6 +1461,19 @@ impl SurrealStorage {
         Ok(())
     }
 
+    /// Stores another value in one field of one ModelLane row and returns the former value; nothing else
+    /// changes, and storing the returned value restores the row.
+    pub async fn test_swap_model_lane_field(&self, field: TestModelLaneField, record_kind: &str, aggregate_id: &str, value: &str) -> Result<String, SurrealStorageError> {
+        let row = serde_json::json!({ "record_kind": record_kind, "aggregate_id": aggregate_id });
+        let former = self.test_admin_value(field.read_statement(), row.clone()).await?;
+        self.test_admin_effect(field.write_statement(),
+            serde_json::json!({ "record_kind": record_kind, "aggregate_id": aggregate_id, "value": value })).await?;
+        if self.test_admin_value(field.read_statement(), row).await? != value {
+            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "test ModelLane field was not stored" });
+        }
+        Ok(former)
+    }
+
     /// Stores the expiry of one resource grant (`None`: it never expires). The grant's status, versions
     /// and epochs stay as they are, so expiry is the only difference.
     pub async fn test_set_grant_expiry(&self, grant_id: &str, expires_at: Option<chrono::DateTime<chrono::Utc>>) -> Result<(), SurrealStorageError> {
@@ -1603,6 +1616,33 @@ impl TestReceiptLink {
             Self::ProposalRecord => "OPTION IMPORT; UPDATE knowledge_crdt_ai_edit_proposals SET recorded_event_id = type::record('kernel_event_ledger', $event_id) WHERE proposal_id = $row_id;",
             Self::ProposalTransition => "OPTION IMPORT; UPDATE knowledge_crdt_ai_edit_proposals SET last_transition_event_id = type::record('kernel_event_ledger', $event_id) WHERE proposal_id = $row_id;",
             Self::RecoveryCheckpoint => "OPTION IMPORT; UPDATE model_lane_authority SET event_ledger_event_id = type::record('kernel_event_ledger', $event_id) WHERE record_kind = 'recovery_checkpoint' AND aggregate_id = $row_id;",
+        }
+    }
+}
+
+/// One stored field of a ModelLane row that navigation must not trust when it was changed.
+#[cfg(feature = "test-utils")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TestModelLaneField {
+    /// The authenticated session that owns the row.
+    SessionId,
+    /// The artifact hash in the derived navigation input of a context handoff.
+    ContextArtifactHash,
+}
+
+#[cfg(feature = "test-utils")]
+impl TestModelLaneField {
+    fn read_statement(self) -> &'static str {
+        match self {
+            Self::SessionId => "SELECT VALUE authenticated_session_id FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
+            Self::ContextArtifactHash => "SELECT VALUE navigation_source_input.context.artifact_sha256 FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
+        }
+    }
+
+    fn write_statement(self) -> &'static str {
+        match self {
+            Self::SessionId => "OPTION IMPORT; UPDATE model_lane_authority SET authenticated_session_id = $value WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
+            Self::ContextArtifactHash => "OPTION IMPORT; UPDATE model_lane_authority SET navigation_source_input.context.artifact_sha256 = $value WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
         }
     }
 }

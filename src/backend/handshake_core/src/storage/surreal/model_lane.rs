@@ -3284,6 +3284,12 @@ struct NavigationSourceInputRow {
     input: Value,
 }
 
+fn navigation_decode_source_input<R: serde::de::DeserializeOwned>(input: &Value) -> Result<R, SurrealStorageError> {
+    let bytes = serde_json::to_vec(input).map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "navigation source input encoding failed" })?;
+    if bytes.len() > 1024 * 1024 { return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "navigation source input exceeds bound" }); }
+    serde_json::from_slice(&bytes).map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "navigation source input has invalid canonical types" })
+}
+
 #[derive(SurrealValue)]
 struct NavigationSenderLaneRow {
     input: Value,
@@ -3517,8 +3523,34 @@ pub(crate) struct NavigationMessageInput {
     pub(crate) binding: Option<crate::swarm_orchestration::model_lane::ModelLaneCrdtAuthorityBinding>,
 }
 
+/// The stored input of a context row: its own record's content, nothing of another row.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+struct NavigationStoredContextInput {
+    source_kind: String,
+    run_id: String,
+    kind: String,
+    context: Option<NavigationHandoffContext>,
+    artifact: Option<NavigationArtifactInput>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NavigationHandoffContext {
+    source_message_id: String,
+    artifact_ref: String,
+    artifact_sha256: String,
+    content_hash: String,
+}
+
+#[derive(SurrealValue)]
+struct NavigationContextRow {
+    input: Value,
+    event_id: String,
+    event_seq: i64,
+}
+
+/// A context row with the messages of the handoffs it depends on, assembled by the reader.
 pub(crate) struct NavigationContextInputs {
     pub(crate) source_kind: String,
     pub(crate) run_id: String,
@@ -3542,8 +3574,6 @@ pub(crate) struct NavigationArtifactInput {
     pub(crate) payload_json: String,
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct NavigationContextSource {
     pub(crate) context_event_id: String,
     pub(crate) context_event_seq: i64,
@@ -4086,6 +4116,17 @@ async fn prepare_model_lane_schema_registry(
 pub async fn reconcile_model_lane_schema_registry_for_test(storage: &SurrealStorage) -> Result<(), SurrealStorageError> {
     storage
         .with_admin_operation(|database| Box::pin(async move { prepare_model_lane_schema_registry(&database).await }))
+        .await
+}
+
+/// Runs the bootstrap's own refresh of the derived navigation inputs, which an exact-current
+/// bootstrap does not reach, so a test can show that it repairs a stored value.
+#[cfg(feature = "surreal-test-support")]
+pub async fn refresh_model_lane_derived_inputs_for_test(storage: &SurrealStorage) -> Result<(), SurrealStorageError> {
+    storage
+        .with_admin_operation(|database| Box::pin(async move {
+            database.query(model_lane_derived_schema_refresh!()).await.map(|_| ())
+        }))
         .await
 }
 
@@ -6359,11 +6400,7 @@ impl SurrealModelLaneStore {
             ).await
         })).await?;
         if rows.len() > 1 { return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "navigation source input is ambiguous" }); }
-        rows.into_iter().next().map(|row| {
-            let bytes = serde_json::to_vec(&row.input).map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "navigation source input encoding failed" })?;
-            if bytes.len() > 1024 * 1024 { return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "navigation source input exceeds bound" }); }
-            serde_json::from_slice(&bytes).map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "navigation source input has invalid canonical types" })
-        }).transpose()
+        rows.into_iter().next().map(|row| navigation_decode_source_input(&row.input)).transpose()
     }
 
     pub(crate) async fn navigation_run_input(
@@ -6450,28 +6487,91 @@ impl SurrealModelLaneStore {
         if !matches!(row.record_kind.as_str(), "context_handoff" | "context_artifact") {
             return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "navigation context source kind differs" });
         }
-        let mut input: Option<NavigationContextInputs> = self.navigation_source_input(scope, row).await?;
-        if let Some(context) = input.as_mut() {
-            for source in &mut context.inputs {
-                if let Some(message) = source.input.as_mut() {
-                    self.navigation_attach_sender_lane(scope, message).await?;
+        let Some(stored): Option<NavigationStoredContextInput> = self.navigation_source_input(scope, row).await? else {
+            return Ok(None);
+        };
+        if stored.source_kind != "context_sources" || stored.run_id != row.run_id || stored.kind != row.record_kind {
+            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "navigation context input differs from canonical source identity" });
+        }
+        if (row.record_kind == "context_handoff") != stored.context.is_some()
+            || stored.context.is_some() == stored.artifact.is_some() {
+            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "navigation context input differs from its record kind" });
+        }
+        if stored.artifact.as_ref().is_some_and(|artifact| artifact.source_kind != "context_artifact"
+            || artifact.run_id != row.run_id || artifact.artifact_binding_id != row.aggregate_id
+            || artifact.source_event_id != row.event_id || artifact.source_event_seq != row.event_seq) {
+            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "navigation artifact input differs from canonical source identity" });
+        }
+        // The lookup names one row, but this row depends on others of its run. They are read with the
+        // run of the row itself as selection, each through its own navigation_source_input.
+        let selector = NavigationReadSelector {
+            lookup_kind: "run_id".to_owned(), lookup_ref: row.run_id.clone(), run_id: None, span_id: None,
+            behavior_id: None, tier: None, micro_task_id: None, artifact_ref: None, context_bundle_id: None,
+        };
+        let inputs = NAVIGATION_READ_SELECTOR.scope(
+            selector, Box::pin(self.navigation_context_messages(scope, row, &stored)),
+        ).await?;
+        Ok(inputs.map(|inputs| NavigationContextInputs {
+            source_kind: stored.source_kind, run_id: stored.run_id, kind: stored.kind, inputs, artifact: stored.artifact,
+        }))
+    }
+
+    // A handoff depends on its own message, an artifact on the message of every handoff that names it.
+    // `None`: a row this depends on is not visible to the reader, so nothing is shown.
+    async fn navigation_context_messages(
+        &self, scope: &ModelLaneScope, row: &SurrealModelLaneNavigationRow, stored: &NavigationStoredContextInput,
+    ) -> Result<Option<Vec<NavigationContextSource>>, SurrealStorageError> {
+        let mut sources = Vec::new();
+        if let Some(context) = stored.context.as_ref() {
+            sources.push((row.event_id.clone(), row.event_seq, context.source_message_id.clone()));
+        }
+        if let Some(artifact) = stored.artifact.as_ref() {
+            let handoffs = self.navigation_context_rows(scope, &row.run_id, "context_handoff", None).await?;
+            for handoff in handoffs {
+                let input: NavigationStoredContextInput = navigation_decode_source_input(&handoff.input)?;
+                let context = input.context.filter(|_| input.source_kind == "context_sources"
+                    && input.run_id == row.run_id && input.kind == "context_handoff" && input.artifact.is_none())
+                    .ok_or(SurrealStorageError::InvalidModelLaneRecord { reason: "navigation handoff input differs from canonical source identity" })?;
+                if context.artifact_ref == artifact.artifact_ref && context.artifact_sha256 == artifact.artifact_sha256
+                    && context.content_hash == artifact.content_hash {
+                    sources.push((handoff.event_id, handoff.event_seq, context.source_message_id));
                 }
             }
         }
-        if let Some(context) = input.as_ref() {
-            if context.source_kind != "context_sources" || context.run_id != row.run_id || context.kind != row.record_kind {
-                return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "navigation context input differs from canonical source identity" });
+        if sources.is_empty() { return Ok(None); }
+        let mut inputs = Vec::with_capacity(sources.len());
+        for (context_event_id, context_event_seq, message_id) in sources {
+            let mut messages = self.navigation_context_rows(scope, &row.run_id, "message", Some(&message_id)).await?;
+            let (Some(message), true) = (messages.pop(), messages.is_empty()) else { return Ok(None); };
+            let mut message: NavigationMessageInput = navigation_decode_source_input(&message.input)?;
+            if message.source_kind != "message" || message.message_id != message_id || message.run_id != row.run_id {
+                return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "navigation context message differs from canonical source identity" });
             }
-            if row.record_kind == "context_handoff" && context.artifact.is_some() {
-                return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "navigation handoff cannot supply an artifact row witness" });
-            }
-            if context.artifact.as_ref().is_some_and(|artifact| artifact.source_kind != "context_artifact"
-                || artifact.run_id != row.run_id || artifact.artifact_binding_id != row.aggregate_id
-                || artifact.source_event_id != row.event_id || artifact.source_event_seq != row.event_seq) {
-                return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "navigation artifact input differs from canonical source identity" });
-            }
+            self.navigation_attach_sender_lane(scope, &mut message).await?;
+            inputs.push(NavigationContextSource { context_event_id, context_event_seq, input: Some(message) });
         }
-        Ok(input)
+        Ok(Some(inputs))
+    }
+
+    // Rows of one kind and run whose own navigation_source_input the reader may see.
+    async fn navigation_context_rows(
+        &self, scope: &ModelLaneScope, run_id: &str, record_kind: &str, aggregate_id: Option<&str>,
+    ) -> Result<Vec<NavigationContextRow>, SurrealStorageError> {
+        validate_scope(scope)?;
+        let navigation_selection = NAVIGATION_READ_SELECTOR.try_with(Clone::clone)
+            .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
+        let bindings = NavigationReceiptBindings {
+            navigation_selection, event_id: String::new(), event_seq: 0,
+            record_kind: record_kind.to_owned(), aggregate_id: aggregate_id.unwrap_or_default().to_owned(), run_id: run_id.to_owned(),
+            owner_account_id: scope.owner_account_id.clone(), actor_principal_id: scope.actor_principal_id.clone(),
+            authenticated_session_id: scope.authenticated_session_id.clone(),
+            access_space_id: scope.access_space_id.clone(), workspace_id: scope.workspace_id.clone(),
+        };
+        self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values::<NavigationContextRow, _>(
+                "SELECT navigation_source_input AS input, event_id, event_seq FROM model_lane_authority WHERE navigation_source_input != NONE AND record_kind = $record_kind AND ($aggregate_id = '' OR aggregate_id = $aggregate_id) AND run_id = $run_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id ORDER BY event_id ASC;", bindings,
+            ).await
+        })).await
     }
 
     pub(crate) async fn navigation_lane_input(

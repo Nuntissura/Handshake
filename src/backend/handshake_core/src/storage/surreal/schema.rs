@@ -85,7 +85,7 @@ pub const SCHEMA_REVISION: i64 = 172;
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous eb59ac2223b862fb8a76d540cc439286e718b653cd0be77a43b684db6827645b.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
     "13be7fca0b43f26916e7718d46c9e2cf5c080c187e86a1e86ec55bfd89857030",
-    4632,
+    4633,
     940,
 ));
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 650260ea958d4a4f6758f1776636b48bf50c442d41923256486e44fbee7d7c7b.
@@ -7905,6 +7905,8 @@ const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
     // MT-172 batch-01: G02 D1 and DX-172-PAYLOAD-BINDING-PAIR-01 (SR2-01).
     "function:fn::wp012_model_lane_navigation_without_sender",
     "function:fn::wp012_model_lane_message_payload_pair",
+    // MT-172 round 52: the own content of a context handoff.
+    "field:model_lane_authority:navigation_source_input.context",
 ];
 
 fn revision_172_catalog_additions(production: bool) -> impl Iterator<Item = &'static str> {
@@ -15223,7 +15225,8 @@ mod tests {
         // MT-172 diagnostics: +57 shared declarations and four shared overrides (resource_grants and three access functions).
         // MT-172 round 52: +3 production declarations (context_coordination_domain, model_lane_original_grant,
         // model_lane_resource_domain) and +1 (model_lane_promotion_identity).
-        assert_eq!(changed.len(), if production { 358 } else { 161 });
+        // MT-172 round 52: +1 production declaration (navigation_source_input.context).
+        assert_eq!(changed.len(), if production { 359 } else { 161 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {
