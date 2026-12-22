@@ -5184,9 +5184,11 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  withdrawal of a grant or a session. If the login behind the operation was revoked or \
                  expired or its grant was withdrawn, the retry is refused: the session stays \
                  `Cancelling`, keeps its concurrency slot, and the `cleanup_pending` receipt names \
-                 the refused step. Signing in again does not release it. Unless a withdrawn grant is \
-                 restored, only ending the Handshake process then frees the slot, and the lane keeps \
-                 its last recorded status. A launch whose lane was never saved has no terminal status \
+                 the refused step. Signing in again does not release it, and neither does a new \
+                 grant: a withdrawn grant cannot be restored, and a new one does not take its place. \
+                 Only ending the Handshake process then frees the slot, and the lane keeps its last \
+                 recorded status. If the session belongs to a routing execution, a recover of that \
+                 execution returns an error until then; cancel the execution instead. A launch whose lane was never saved has no terminal status \
                  to write: its receipts name no lane and its slot is released, provided the store \
                  can still be asked. After a real logout the scope is inactive, so the lane cannot be \
                  ruled out and the session keeps its slot. While it is undecided whether the lane was \
@@ -5196,8 +5198,8 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  during the save waits for it for a bounded time, and a save that timed out but was \
                  applied is closed like any other lane, unless it was applied only after the final \
                  lookup; such a lane keeps its last recorded status. \
-                 A failed or cancelled cloud session cannot end yet: its terminal status is refused, \
-                 so it stays `Cancelling` and keeps its slot. \
+                 A cloud session can end as failed or cancelled as well, also after its consent has \
+                 expired. Only a completion needs a consent that is still valid. \
                  Terminal writes serialize \
                  per lane before any competing completed/failed/cancelled status can append. A \
                  concurrent terminal caller waits on the cleanup owner's observable progress; \
