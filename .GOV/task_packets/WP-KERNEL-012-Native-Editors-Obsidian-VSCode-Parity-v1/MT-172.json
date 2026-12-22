@@ -41086,5 +41086,28 @@
     "output": "scratchpad/engine-probe/out-4",
     "rule": "From now on a released source is run from a write-protected copy, and its hash is checked again after the run.",
     "conditions": "As in the earlier releases."
+  },
+  "host_lead_20261222_navigation_tests_trace": {
+    "recorded_at_utc": "2026-12-22T20:33:32.337907+00:00",
+    "refines": "host_lead_20261222_closure_review",
+    "head": "f03de83b5ae420fafef326636503c93c7756e943",
+    "by": "CODER, reading only; the head's last two test commits were accepted by the independent reviewer",
+    "all_eight": "No further failure found, provided the navigation repairs work. Undecided: running time of the nested permissions.",
+    "routes_test": "model_lane_navigation_routes_return_run_lane_message_artifact_trace_and_recovery fails even with these repairs.",
+    "faults_in_the_test": [
+      "expects an event id form that no writer creates",
+      "wrong trace and span names, also in the UserManual rows test",
+      "fixture has no real memory pack",
+      "second run without handoff, so no ambiguity"
+    ],
+    "product_points": [
+      "four Flight Recorder references empty",
+      "recover_run_after_restart missing in recovery_routes",
+      "lookup_ref names the trace or run instead of the span or behaviour",
+      "lookups by locus, loom, fems and memory pack resolve nothing, on purpose"
+    ],
+    "decision": "The faults in the test are repaired. The test is split: one part without the open product points, one part with exactly these points under the original name, each reported by itself. No assertion is removed and none is marked as an expected failure.",
+    "open": "An independent reviewer establishes per product point what the authority requires, whether operator_decision_20261222_mt172_pass_scope covers it literally, and whether MT-172 must repair it. Until then none of them counts as excused.",
+    "restored_field_definitions": "Two context bundle tests bootstrap after a restored field definition: PASS by source, unproven for their fields."
   }
 }
