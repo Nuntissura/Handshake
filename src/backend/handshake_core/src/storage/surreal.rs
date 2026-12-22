@@ -4316,6 +4316,24 @@ impl SurrealStorage {
             .unwrap_or_else(|poisoned| poisoned.into_inner()).contains_key(&operation_id)
     }
 
+    /// Drops the settlement entry of an attempt that the engine rejected with a definite write
+    /// conflict, so the same operation can try again. Every other outcome keeps its entry, and so does
+    /// an operation with its own retention.
+    pub(crate) fn forget_conflicted_transaction(
+        &self, operation_id: uuid::Uuid, error: &SurrealStorageError,
+    ) -> bool {
+        if !retry::is_definite_transaction_conflict(error) {
+            return false;
+        }
+        let mut settlements = self.inner.transaction_settlements.lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if matches!(settlements.get(&operation_id), Some(Some(_))) {
+            return false;
+        }
+        settlements.remove(&operation_id);
+        true
+    }
+
     async fn transaction_worker<T, E, F>(
         &self, invocation: TransactionInvocation, settlement_id: Option<uuid::Uuid>,
         owned_cancellation: Option<Arc<ContextOperationCancellation>>,

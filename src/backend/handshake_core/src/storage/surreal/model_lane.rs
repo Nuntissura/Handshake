@@ -6544,6 +6544,8 @@ impl SurrealModelLaneStore {
             }).await;
             let rows = match outcome {
                 Ok(rows) => rows,
+                // Another holder took the free fence first and this attempt wrote nothing: that is busy.
+                Err(error) if self.storage.forget_conflicted_transaction(operation_id, &error) => Vec::new(),
                 Err(error) if self.storage.transaction_settlement_pending(operation_id) => {
                     #[cfg(feature = "test-utils")]
                     if purpose == ContextCoordinationPurpose::RecoveryExecute {
