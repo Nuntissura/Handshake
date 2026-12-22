@@ -38260,5 +38260,16 @@
     "n8_conflict": "Not required for PASS: the exclusive authority write gate blocks ordinary revocation between retries, and each retry signs in again. Added now only if it stays inside allowed paths; otherwise recorded test debt.",
     "effect": "Test and test-utils changes on top of ec118fb3 give a new candidate. The frozen R51 head stays published and compiled but is not built for runtime. The B7 compile check must be repeated on the new final head.",
     "limits": "No product rule is changed by this record. A failing n6 is a product finding, not a reason to weaken the test."
+  },
+  "host_lead_20261222_security_placeholders_scope": {
+    "recorded_at_utc": "2026-12-22T14:54:32.885503+00:00",
+    "refines": "host_lead_20261222_security_placeholders",
+    "scope": "tests/mt172_security_negative_tests.rs and storage/surreal/workspaces.rs are outside allowed_paths and stay unchanged. The host lead first assigned an edit to that test file and withdrew it.",
+    "n6": "The required tests go into tests/knowledge_crdt_proposal_surreal_tests.rs, which is allowed, with test-utils hooks in allowed storage files.",
+    "remaining_debt": [
+      "The four panic-only placeholders stay ignored; their text points nowhere useful.",
+      "n8_conflict stays untested unless it fits in allowed files.",
+      "n7_proposal accepts any result except a returned proposal."
+    ]
   }
 }
