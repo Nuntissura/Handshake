@@ -40479,5 +40479,18 @@
     "effect": "From 123 steps and 337 tests to 127 steps and 364 tests; 27 tests added, none removed.",
     "decision": "The first launch case stays in stage d and runs there as the first case of its executable. The stages are not changed for it.",
     "state": "In independent review. Not applied, not bound, no test run."
+  },
+  "host_lead_20261222_final_combination_release": {
+    "recorded_at_utc": "2026-12-22T18:37:09.065102+00:00",
+    "refines": "host_lead_20261222_combine_r2_candidate",
+    "review": "ACCEPT, no must-change, by a reviewer other than the author; own fault runs for resolutions and an outdated head. Covers the script, not the resulting head.",
+    "decision": "RELEASED: one run of combine_r2.py 3b5d17fa06baaa60f602e5eb1e9b07b0543586a7c165f753d39c2c1431e3b7e3 with the five heads of host_lead_20261222_r52_inputs_frozen into r52/c1.",
+    "accepted_only_if": [
+      "Exit 0",
+      "script_sha256 in the report equals the reviewed one",
+      "124 picked commits, 150 since e801596a, no merge commit",
+      "Both frozen schema blobs"
+    ],
+    "next": "The accepted patch 5096f5ae as one commit on top, then the pins, then an independent review of the final head, then B7."
   }
 }
