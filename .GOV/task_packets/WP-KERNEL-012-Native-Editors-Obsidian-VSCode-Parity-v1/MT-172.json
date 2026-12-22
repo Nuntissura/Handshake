@@ -40344,5 +40344,20 @@
       "state": "Manual text and version 2.0.44, in independent review"
     },
     "open": "Up to three store tests asked for after host_lead_20261222_setup_candidate_3_review are still being written on top of a4174a6f."
+  },
+  "host_lead_20261222_setup_frozen_2": {
+    "recorded_at_utc": "2026-12-22T18:06:14.232754+00:00",
+    "refines": "host_lead_20261222_setup_candidate_3_review",
+    "supersedes_head_of": "host_lead_20261222_setup_frozen",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+    "head": "f15a8b7928b44dfb3e802487f3e67a711b59a445",
+    "tree": "a9ad935db33a2ef8efbe6b0773dc268e353a2a8d",
+    "verdict": "ACCEPTED at source level for bf0b86e5..f15a8b79 by a reviewer other than the author; frozen. Not a runtime verdict.",
+    "conditions_for_the_combination": [
+      "USER_MANUAL_VERSION 2.0.44 exactly once and no other bump",
+      "Both frozen schema blobs and 1af130e4 are contained",
+      "The combined text is reviewed on its own"
+    ],
+    "open": "The limits of host_lead_20261222_setup_candidate_3_review, host_lead_20261222_authority_stage_retry_limit and all runtime proof."
   }
 }
