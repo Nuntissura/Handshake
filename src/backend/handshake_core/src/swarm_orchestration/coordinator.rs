@@ -7749,7 +7749,9 @@ impl SwarmCoordinator {
             });
             let sources = match ambient {
                 Some(sources) => {
-                    sources.revalidate().await?;
+                    // Revalidates them, and adds the login's own Create when they were captured
+                    // without one, as routing recovery does.
+                    sources.authorize_source_creation().await?;
                     sources
                 }
                 None => {
