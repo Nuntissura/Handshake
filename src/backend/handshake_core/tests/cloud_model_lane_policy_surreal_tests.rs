@@ -20,6 +20,7 @@ use handshake_core::flight_recorder::{
 };
 use handshake_core::model_runtime::catalog::ModelCatalog;
 use handshake_core::process_ledger::{LedgerBatcher, LedgerBatcherConfig, NoopOverflowSink};
+use handshake_core::storage::surreal::SurrealStorageError;
 use handshake_core::swarm_orchestration::model_lane::{
     ModelLaneCloudConsentReceiptStatus, ModelLaneCloudConsentScope, ModelLaneError,
     ModelLaneRecord, ModelLaneStatus, ModelLaneStore,
@@ -684,9 +685,15 @@ async fn cloud_ending_rules_hold_in_the_database_without_the_rust_check() {
         )
         .await;
         let kinds = cloud_ledger_kinds(&harness, &ready.run_id).await;
-        raw(ready.lane_id.clone(), refused.0, refused.1)
+        let refusal = raw(ready.lane_id.clone(), refused.0, refused.1)
             .await
             .expect_err("the database refuses this ending");
+        // The database either writes no row or reports an error. A Rust check would be another variant.
+        assert!(
+            matches!(&refusal, ModelLaneError::IdempotencyConflict(text) if text == "the raw ending was not stored")
+                || matches!(&refusal, ModelLaneError::Surreal(SurrealStorageError::Database(_))),
+            "{name}: {refusal:?}"
+        );
         assert_lane_history(&harness, &read, &ready, None).await;
         assert_eq!(cloud_ledger_kinds(&harness, &ready.run_id).await, kinds);
 
@@ -705,6 +712,8 @@ async fn cloud_ending_rules_hold_in_the_database_without_the_rust_check() {
     harness.close().await;
 }
 
+/// Rust refuses the negative generation before the database sees it. The lower bound on
+/// restart_generation in the schema therefore has no direct test.
 #[tokio::test]
 async fn cloud_lane_first_recorded_at_generation_one_can_end_and_a_negative_one_is_refused() {
     let harness = Harness::create("generation").await;
@@ -785,6 +794,89 @@ async fn cloud_lane_ends_as_failed_or_cancelled_but_not_completed_after_its_cons
         assert_eq!(ended.status, status);
         assert_lane_history(&harness, &read, &ready, Some(&ended)).await;
     }
+    drop(read);
+    harness.close().await;
+}
+
+/// The completion is committed, but releasing its lane fence fails, so the caller gets an unsettled
+/// write instead of the record. The consent has expired by then. Naming it expired would make the caller
+/// record a failure for a completed lane.
+#[tokio::test]
+async fn cloud_completion_stored_without_an_answer_is_not_reported_as_an_expired_consent() {
+    use handshake_core::storage::surreal::RowFilter;
+    let harness = Harness::create("unanswered-completion").await;
+    let read = owner_read(&harness).await;
+    let expires = chrono::Utc::now() + chrono::Duration::seconds(40);
+    let ready = prepared_cloud_lane(
+        &harness,
+        "run-unanswered",
+        "lane-unanswered",
+        (valid_window().0, expires.to_rfc3339()),
+    )
+    .await;
+    let lane = &ready.lane_id;
+    let control = harness
+        .store
+        .context_completion_test_control()
+        .await
+        .expect("completion control");
+    let (committed, resume) = control.pause_next().expect("pause after the commit");
+    let interrupt = async {
+        tokio::time::timeout(std::time::Duration::from_secs(60), committed)
+            .await
+            .expect("the completion commits")
+            .expect("the commit is observed");
+        assert!(chrono::Utc::now() < expires, "consent expired before the commit");
+        // Without its row the lane fence cannot be released. The login and its grant stay valid.
+        let fences = harness
+            .storage
+            .test_inspector()
+            .table_selector("model_lane_context_coordination")
+            .await
+            .expect("inspect the fences");
+        let rows = harness
+            .storage
+            .test_inspector()
+            .project(
+                &fences,
+                &[fences.field("state").expect("state field")],
+                RowFilter::FieldEquals {
+                    field: fences.field("domain_id").expect("domain_id field"),
+                    value: lane.as_str().into(),
+                },
+            )
+            .await
+            .expect("read the lane fence");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].values["state"], "held");
+        harness
+            .storage
+            .test_mutator()
+            .delete_row(&fences, rows[0].record_id.key_string().expect("fence key"))
+            .await
+            .expect("remove the lane fence");
+        let wait = (expires - chrono::Utc::now()).to_std().unwrap_or_default();
+        tokio::time::sleep(wait + std::time::Duration::from_secs(1)).await;
+        assert!(chrono::Utc::now() > expires);
+        resume.send(()).expect("resume the completion");
+    };
+    let (answer, ()) = tokio::join!(
+        Box::pin(complete_cloud(&harness.ctx, lane, "completed")),
+        Box::pin(interrupt)
+    );
+    let error = answer.expect_err("an unsettled completion has no answer");
+    assert!(
+        matches!(
+            &error,
+            ModelLaneError::Surreal(SurrealStorageError::TransactionSettlementPending { .. })
+        ),
+        "{error:?}"
+    );
+    let stored = complete_cloud(&harness.ctx, lane, "completed")
+        .await
+        .expect("a retry returns the stored completion");
+    assert_eq!(stored.status, ModelLaneStatus::Completed);
+    assert_lane_history(&harness, &read, &ready, Some(&stored)).await;
     drop(read);
     harness.close().await;
 }
