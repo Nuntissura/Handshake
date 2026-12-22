@@ -1379,9 +1379,55 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
         supported_adapters(),
         "every declared lane kind must be launched and proven in order"
     );
+    coordinator
+        .drain_all()
+        .await
+        .expect("drain the all-lane-kind proof");
+    drop(foreign_contexts);
+    drop(read);
+    drop(auth);
+    harness.cleanup().await;
+}
 
-    // A run of each product launch path is found by the bundle id that only the run itself stores: neither path
-    // records a handoff. The prompt of an operator chat is found as the payload of its plain message.
+/// A run of each product launch path is found by the bundle id that only the run itself stores: neither path
+/// records a handoff. The prompt of an operator chat is found as the payload of its plain message.
+#[test]
+fn product_launched_runs_are_found_by_their_own_bundle_id_and_the_chat_prompt_by_its_artifact() {
+    large_stack_support::run_on_large_stack(
+        "product_launched_runs_are_found_by_their_own_bundle_id_and_the_chat_prompt_by_its_artifact",
+        large_stack_support::Flavor::CurrentThread,
+        product_launched_runs_are_found_by_their_own_bundle_id_and_the_chat_prompt_by_its_artifact_body,
+    );
+}
+
+async fn product_launched_runs_are_found_by_their_own_bundle_id_and_the_chat_prompt_by_its_artifact_body() {
+    let (harness, auth) = authenticated_launch_harness("bundle-id-lookups").await;
+    let read = auth.read_on(&harness.storage, &harness.exact).await;
+    let nav = auth.navigation_on(&harness.storage, &harness.exact).await;
+    let (ledger, drain) = LedgerBatcher::manual_for_tests(
+        LedgerBatcherConfig {
+            capacity: 256,
+            ..LedgerBatcherConfig::default()
+        },
+        Arc::new(NoopOverflowSink),
+    )
+    .expect("manual process ledger");
+    // The coordinator waits for durable process-ledger ACKs, which only the real drain path produces.
+    let _pumped_drain = handshake_core::process_ledger::PumpedProcessLedgerDrain::start(drain);
+    let coordinator = SwarmCoordinator::new_with_model_lane_store(
+        // As in the all-lane-kinds test: the default 5-minute lease can be shorter than debug-build launches.
+        SwarmConfig::new(RunBudget::defaulted(8)).with_lease_ttl(Duration::from_secs(3600)),
+        Arc::new(DexterityLaunchProofFactory {
+            ledger: ledger.clone(),
+            loads: Arc::new(AtomicUsize::new(0)),
+            unloads: Arc::new(AtomicUsize::new(0)),
+        }),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+        harness.store.clone(),
+    );
+    let exact_reader = harness.exact_reader();
+
     let dexterity_parent = "coordinator-session-mt172-dexterity-lookup";
     let spawn = DexterityLaunchContract::attach_to_spawn_request(
         SpawnRequest::new(
@@ -1481,12 +1527,13 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
     );
     assert_eq!((prompt.artifacts.len(), prompt.messages.len()), (1, 1));
     assert_eq!(prompt.messages[0].message_id, replay.messages[0].message_id);
+
     coordinator
         .drain_all()
         .await
-        .expect("drain the all-lane-kind proof");
-    drop(foreign_contexts);
+        .expect("drain the bundle id lookup proof");
     drop(read);
+    drop(nav);
     drop(auth);
     harness.cleanup().await;
 }
