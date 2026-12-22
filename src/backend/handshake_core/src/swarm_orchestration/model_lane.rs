@@ -3734,8 +3734,12 @@ impl ModelLaneStore {
     /// outer transaction or routing source covers it: the lane write opens its own run and lane domain, which
     /// an outer one would block. Nothing is checked after the write, because a failure there would report a
     /// stored lane as failed. A restarted cloud stage stays refused by `replace_lane_generation`.
+    ///
+    /// Under an Update the lane is saved with the login's own Create, whose grant goes to
+    /// `launch_grant` before anything is written.
     pub(crate) async fn record_existing_run_launch(
         &self, expected: &ModelLaneRunRecord, records: (NewModelLaneRun, NewModelLane),
+        launch_grant: Option<&std::sync::OnceLock<String>>,
     ) -> ModelLaneResult<(ModelLaneRunRecord, ModelLaneRecord)> {
         use crate::storage::surreal::resource_authority::{ResourceAction, with_captured_routing_original_sources};
         let original = crate::storage::surreal::current_record_user_scope()
@@ -3747,6 +3751,9 @@ impl ModelLaneStore {
             "fs.write", expected.run_id.clone(), String::new(), None, None, true).await?;
         sources.revalidate().await?;
         let create = sources.create_scope()?;
+        if let (Some(launch_grant), Some(grant_id)) = (launch_grant, create.grant_id.clone()) {
+            let _ = launch_grant.set(grant_id);
+        }
         drop(sources);
         self.storage.with_record_user_scope(create, with_captured_routing_original_sources(None,
             self.record_existing_run_launch_source(expected, records))).await

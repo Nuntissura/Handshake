@@ -5172,23 +5172,25 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  ProcessOwnershipLedger STOP; the durable receipt advances through \
                  `teardown_succeeded` to `completed`. A failed receipt or terminal write never \
                  holds back the runtime teardown or the STOP. The retry runs only under the workspace \
-                 Create of the caller that first ended the session, is checked against the database \
+                 Create that the ending retained, is checked against the database \
                  each time, and drops that operation once the terminal write commits. An Update, as \
                  routing recovery and cancel use, cannot write the terminal status itself; when the \
-                 same login also holds a workspace Create, the ending obtains and keeps that one, \
-                 within a bounded wait. The lease reaper ends an expired session without an \
-                 operation, and an Update can fail to obtain the Create; then the first later cancel \
+                 same login still holds the workspace Create of the session's launch, the ending \
+                 obtains and keeps that one, within a bounded wait. The lease reaper ends an \
+                 expired session without an operation, and an Update can fail to obtain the Create; then the first later cancel \
                  under the workspace Create of its launch supplies it, and the original reason stays. \
-                 Only the Create under which the session was launched can end it: the lane stays \
-                 bound to that grant, so any other Create of the same login is refused. Until such a cancel comes the session stays \
-                 `Cancelling` and keeps its concurrency slot. A pending cleanup never delays the \
+                 Until such a cancel comes the session stays `Cancelling` and keeps its concurrency \
+                 slot. Any other Create of the same login is refused, because the lane stays bound to \
+                 the grant of its launch. Revoking a cloud consent is separate: it runs under an \
+                 Update and ends the covered cloud sessions itself. A pending cleanup never delays the \
                  withdrawal of a grant or a session. If the login behind the operation was revoked or \
                  expired or its grant was withdrawn, the retry is refused: the session stays \
                  `Cancelling`, keeps its concurrency slot, and the `cleanup_pending` receipt names \
                  the refused step. Signing in again does not release it, and neither does a new \
                  grant: a withdrawn grant cannot be restored, and a new one does not take its place. \
-                 Only ending the Handshake process then frees the slot, and the lane keeps its last \
-                 recorded status. If the session belongs to a routing execution, a recover of that \
+                 Apart from the revocation of its cloud consent, only ending the Handshake process can \
+                 then free the slot, and the lane keeps its last recorded status. If the session \
+                 belongs to a routing execution, a recover of that \
                  execution returns an error until then; cancel the execution instead. A launch whose lane was never saved has no terminal status \
                  to write: its receipts name no lane and its slot is released, provided the store \
                  can still be asked. After a real logout the scope is inactive, so the lane cannot be \

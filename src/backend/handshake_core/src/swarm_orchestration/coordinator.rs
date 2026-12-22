@@ -10,7 +10,7 @@
 
 use std::collections::{hash_map::Entry, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -918,6 +918,9 @@ pub struct SessionHandle {
     dexterity_model_lane_persisted: bool,
     /// Outcome of this launch's lane save. Unlike the gate above, cloud revocation never clears it.
     dexterity_lane_save: watch::Sender<DexterityLaneSave>,
+    /// Grant of the workspace Create under which this launch saves its lane, set when that save is
+    /// started. The lane stays bound to it. Empty when no save was started for this handle.
+    dexterity_launch_grant: Arc<OnceLock<String>>,
     dexterity_run_id: Option<String>,
     dexterity_lane_id: Option<String>,
     dexterity_consent_receipt_id: Option<String>,
@@ -1815,10 +1818,13 @@ struct PendingSessionCleanup {
 }
 
 impl PendingSessionCleanup {
-    /// The terminal lane commit is still this cleanup's own and has no operation yet. An operation
-    /// that is already retained is never replaced.
-    fn lacks_terminal_authority(&self) -> bool {
-        self.terminal_authority.is_none()
+    /// The terminal lane commit is still this cleanup's own and has no usable operation yet. An
+    /// operation that is already retained is replaced only when it was captured before the launch
+    /// grant was known and turns out to be under another grant.
+    fn lacks_terminal_authority(&self, launch_grant: Option<&str>) -> bool {
+        self.terminal_authority
+            .as_ref()
+            .is_none_or(|retained| !retained.create.is_of_launch(launch_grant))
             && !self.terminal_lane_committed
             && !self.superseded_by_revocation
             && self.cloud_revocation.is_none()
@@ -1885,17 +1891,37 @@ pub enum LaneSaveFaultForTest {
     },
 }
 
-/// The captured workspace Create of the caller that chose the terminal intent or, when that caller had
-/// none, of the first caller with one that asked to finish it. A caller that holds an Update, as routing
-/// recovery and cancel do, supplies the Create of its own login. It is not standing authority: it is
-/// released only for the session incarnation, process, lane and terminal state it was captured for (a
-/// lane belongs to exactly one run), every use signs in to the database again, and it is dropped once
-/// the terminal lane commit succeeds or the session handle goes. It holds the caller's session token,
-/// so it must never implement `Debug`.
-struct RetainedTerminalAuthority {
+/// Added to the refusal of a terminal lane write that had no Create of the session's launch.
+const LAUNCH_CREATE_REQUIRED: &str =
+    "only a cancel under the workspace Create of this session's launch can end its lane";
+
+/// A captured workspace Create and its grant. It holds the caller's session token, so it must never
+/// implement `Debug`.
+#[derive(Clone)]
+struct CapturedWorkspaceCreate {
     /// Never carries routing sources: they hold the read side of the authority publication lock, so a
     /// cleanup that stays pending would block every grant and session change.
     operation: Box<CapturedModelLaneOperation>,
+    grant_id: String,
+}
+
+impl CapturedWorkspaceCreate {
+    /// Whether this Create can end a lane that was launched under `launch_grant`. While that grant is
+    /// not known, only the database can tell.
+    fn is_of_launch(&self, launch_grant: Option<&str>) -> bool {
+        launch_grant.is_none_or(|launch| launch == self.grant_id)
+    }
+}
+
+/// The captured workspace Create of the caller that chose the terminal intent or, when that caller had
+/// none of the session's launch, of the first caller with one that asked to finish it. A caller that
+/// holds an Update, as routing recovery and cancel do, supplies the Create of its own login. It is not
+/// standing authority: it is released only for the session incarnation, process, lane and terminal
+/// state it was captured for (a lane belongs to exactly one run), every use signs in to the database
+/// again, and it is dropped once the terminal lane commit succeeds or the session handle goes. It
+/// holds the caller's session token, so it must never implement `Debug`.
+struct RetainedTerminalAuthority {
+    create: CapturedWorkspaceCreate,
     spawn_generation: u64,
     process_uuid: Uuid,
     lane_id: String,
@@ -1918,22 +1944,30 @@ fn capture_operation_without_routing() -> Option<CapturedModelLaneOperation> {
 impl RetainedTerminalAuthority {
     /// Captures the current task's operation for `handle` when it can commit the terminal lane
     /// status: a workspace Create in the store's exact scope. Otherwise takes `update_create`, the
-    /// Create that an Update caller obtained for this ending. A session without a lane needs none.
+    /// Create that an Update caller obtained for this ending. Either must be the Create of the
+    /// launch, when that is known: the lane stays bound to it, so any other one of the same login
+    /// could only block the right one. A session without a lane needs none.
     /// The lease reaper has none to give, and an Update or Read could only block a later Create.
     fn capture(
         coordinator: &SwarmCoordinator,
         handle: &SessionHandle,
         terminal: ModelSessionState,
-        update_create: Option<&CapturedModelLaneOperation>,
+        update_create: Option<&CapturedWorkspaceCreate>,
     ) -> Option<Self> {
         let lane_id = handle.dexterity_lane_id.clone()?;
-        let operation = if coordinator.holds_workspace_create() {
-            capture_operation_without_routing()?
-        } else {
-            update_create?.clone()
-        };
+        let create = coordinator
+            .capture_workspace_create()
+            .or_else(|| update_create.cloned())?;
+        if !create.is_of_launch(handle.dexterity_launch_grant.get().map(String::as_str)) {
+            tracing::warn!(
+                target: "handshake_core::swarm_orchestration",
+                instance_id = %handle.instance_id,
+                "a workspace Create other than that of the launch was not retained for the ending"
+            );
+            return None;
+        }
         Some(Self {
-            operation: Box::new(operation),
+            create,
             spawn_generation: handle.spawn_generation,
             process_uuid: handle.process_record_id.as_uuid(),
             lane_id,
@@ -1953,7 +1987,7 @@ impl RetainedTerminalAuthority {
             && self.process_uuid == process_uuid
             && self.lane_id == lane_id
             && self.terminal == terminal)
-            .then(|| self.operation.clone())
+            .then(|| self.create.operation.clone())
     }
 }
 
@@ -3167,6 +3201,7 @@ impl SwarmCoordinator {
                 cleanup: None,
                 dexterity_model_lane_persisted: request.dexterity_launch.is_none(),
                 dexterity_lane_save: watch::channel(DexterityLaneSave::Unconfirmed).0,
+                dexterity_launch_grant: Arc::default(),
                 dexterity_run_id: request.dexterity_launch.as_ref().map(|l|l.run_id.clone()),
                 dexterity_lane_id: request.dexterity_launch.as_ref().map(|l|l.lane_id.clone()),
                 dexterity_consent_receipt_id: request.dexterity_launch.as_ref().and_then(|l|l.consent_receipt_ref.clone()),
@@ -4047,9 +4082,12 @@ impl SwarmCoordinator {
                                 instance_id,
                                 spawn_generation: checkout_generation,
                             };
+                            let launch_grant =
+                                self.launch_grant_of(instance_id, checkout_generation);
                             let persisted = self
                                 .save_launch_lane(
                                     store,
+                                    &launch_grant,
                                     existing_run.as_ref(),
                                     is_profile_launch,
                                     records,
@@ -4236,10 +4274,10 @@ impl SwarmCoordinator {
                             if is_profile_launch {
                                 crate::storage::surreal::with_model_lane_operation(
                                     crate::storage::surreal::ContextCoordinationPurpose::ProfileAdmissionTransition,
-                                    store.record_existing_run_launch(run, records),
+                                    store.record_existing_run_launch(run, records, None),
                                 ).await
                             } else {
-                                store.record_existing_run_launch(run, records).await
+                                store.record_existing_run_launch(run, records, None).await
                             }
                         } else {
                             store.record_prepared_launch(records).await
@@ -4408,15 +4446,16 @@ impl SwarmCoordinator {
         })
     }
 
-    /// Whether the current task holds an authorized workspace Create for this coordinator's own five
-    /// scope fields. Another login of the same user has another session id and does not match.
-    fn holds_workspace_create(&self) -> bool {
-        self.inner.model_lane_store.as_ref().is_some_and(|store| {
-            Self::current_workspace_operation(
-                store,
-                crate::storage::surreal::resource_authority::ResourceAction::Create,
-            )
-            .is_some()
+    /// The current task's operation, when it is an authorized workspace Create for this coordinator's
+    /// own five scope fields. Another login of the same user has another session id and does not match.
+    fn capture_workspace_create(&self) -> Option<CapturedWorkspaceCreate> {
+        let current = Self::current_workspace_operation(
+            self.inner.model_lane_store.as_ref()?,
+            crate::storage::surreal::resource_authority::ResourceAction::Create,
+        )?;
+        Some(CapturedWorkspaceCreate {
+            operation: Box::new(capture_operation_without_routing()?),
+            grant_id: current.grant_id,
         })
     }
 
@@ -7994,6 +8033,7 @@ impl SwarmCoordinator {
                 committed_memory_bytes,
                 dexterity_model_lane_persisted: request.dexterity_launch.is_none(),
                 dexterity_lane_save: watch::channel(DexterityLaneSave::Saving).0,
+                dexterity_launch_grant: Arc::default(),
                 dexterity_run_id: request
                     .dexterity_launch
                     .as_ref()
@@ -8260,10 +8300,27 @@ impl SwarmCoordinator {
         Ok(())
     }
 
-    /// Saves the lane of a created launch, attached to its admitted run when it has one.
+    /// Where the launch grant of one session incarnation is kept.
+    fn launch_grant_of(
+        &self,
+        instance_id: ModelInstanceId,
+        spawn_generation: u64,
+    ) -> Arc<OnceLock<String>> {
+        let registry = self.inner.registry.lock().expect("registry poisoned");
+        registry
+            .get(&instance_id)
+            .filter(|handle| handle.spawn_generation == spawn_generation)
+            .map(|handle| Arc::clone(&handle.dexterity_launch_grant))
+            .unwrap_or_default()
+    }
+
+    /// Saves the lane of a created launch, attached to its admitted run when it has one. The grant
+    /// that the save runs under goes to `launch_grant` before anything is written, so it is also known
+    /// for a save that times out or is dropped.
     async fn save_launch_lane(
         &self,
         store: &ModelLaneStore,
+        launch_grant: &OnceLock<String>,
         existing_run: Option<&ModelLaneRunRecord>,
         is_profile_launch: bool,
         records: (
@@ -8293,15 +8350,26 @@ impl SwarmCoordinator {
             }
             Some(LaneSaveFaultForTest::AppliedButTimedOut) | None => {}
         }
+        // Under an Update the save obtains the Create itself and reports its grant.
+        if let Some(create) = Self::current_workspace_operation(
+            store,
+            crate::storage::surreal::resource_authority::ResourceAction::Create,
+        ) {
+            let _ = launch_grant.set(create.grant_id);
+        }
         let saved = match existing_run {
             Some(run) if is_profile_launch => {
                 crate::storage::surreal::with_model_lane_operation(
                     crate::storage::surreal::ContextCoordinationPurpose::ProfileAdmissionTransition,
-                    store.record_existing_run_launch(run, records),
+                    store.record_existing_run_launch(run, records, Some(launch_grant)),
                 )
                 .await
             }
-            Some(run) => store.record_existing_run_launch(run, records).await,
+            Some(run) => {
+                store
+                    .record_existing_run_launch(run, records, Some(launch_grant))
+                    .await
+            }
             None => store.record_prepared_launch(records).await,
         };
         #[cfg(any(test, feature = "test-utils"))]
@@ -8558,14 +8626,15 @@ impl SwarmCoordinator {
     }
 
     /// The workspace Create of the current task's own login, when that task holds an Update in the
-    /// store's exact scope and the terminal lane write of `instance_id` has no operation yet. The wait
-    /// is bounded and a failure only means that there is none: the ending goes on without it. The
+    /// store's exact scope and the terminal lane write of `instance_id` has no operation yet. A login
+    /// can hold several; the one of the session's launch is taken when that is known. The wait is
+    /// bounded and a failure only means that there is none: the ending goes on without it. The
     /// routing sources behind it, and with them the authority publication lock, are released here.
     async fn create_of_update_caller(
         &self,
         instance_id: ModelInstanceId,
         expected_spawn_generation: Option<u64>,
-    ) -> Option<CapturedModelLaneOperation> {
+    ) -> Option<CapturedWorkspaceCreate> {
         use crate::storage::surreal::{
             resource_authority::{
                 current_routing_original_sources, ResourceAction, ResourceAuthorityError,
@@ -8575,11 +8644,12 @@ impl SwarmCoordinator {
 
         let store = self.inner.model_lane_store.as_ref()?;
         Self::current_workspace_operation(store, ResourceAction::Update)?;
-        let run_id = {
+        let (run_id, launch_grant) = {
             let registry = self.inner.registry.lock().expect("registry poisoned");
             registry
                 .get(&instance_id)
                 .filter(|handle| {
+                    let launch_grant = handle.dexterity_launch_grant.get().map(String::as_str);
                     expected_spawn_generation
                         .is_none_or(|expected| handle.spawn_generation == expected)
                         && !handle.state.is_terminal()
@@ -8587,9 +8657,12 @@ impl SwarmCoordinator {
                         && handle
                             .cleanup
                             .as_ref()
-                            .is_none_or(PendingSessionCleanup::lacks_terminal_authority)
+                            .is_none_or(|cleanup| cleanup.lacks_terminal_authority(launch_grant))
                 })
-                .and_then(|handle| handle.dexterity_run_id.clone())?
+                .and_then(|handle| {
+                    let run_id = handle.dexterity_run_id.clone()?;
+                    Some((run_id, Arc::clone(&handle.dexterity_launch_grant)))
+                })?
         };
         let storage = store.surreal_storage();
         let capture = async {
@@ -8618,13 +8691,16 @@ impl SwarmCoordinator {
                         .await?
                 }
             };
+            // The lookup gives any one Create of this login. The lane accepts only the one of its
+            // launch, for the same workspace, capability and login session. The database checks on
+            // every use that this grant is still live and belongs to the login.
+            let mut scope = sources.create_scope()?;
+            if let Some(launch) = launch_grant.get() {
+                scope.grant_id = Some(launch.clone());
+            }
             let captured = with_configured_capability_registry(
                 sources.registry(),
-                storage.with_record_user_scope(sources.create_scope()?, async {
-                    self.holds_workspace_create()
-                        .then(capture_operation_without_routing)
-                        .flatten()
-                }),
+                storage.with_record_user_scope(scope, async { self.capture_workspace_create() }),
             )
             .await;
             Ok::<_, ResourceAuthorityError>(captured)
@@ -8653,7 +8729,7 @@ impl SwarmCoordinator {
         exit_code: i32,
         expected_spawn_generation: Option<u64>,
         revocation: Option<(&CloudRevocationCleanupIdentity, &CloudRevocationCleanupAuthority)>,
-        update_create: Option<&CapturedModelLaneOperation>,
+        update_create: Option<&CapturedWorkspaceCreate>,
     ) -> SwarmResult<CleanupClaim> {
         let mut registry = self.inner.registry.lock().expect("registry poisoned");
         let Some(handle) = registry.get_mut(&instance_id) else {
@@ -8666,12 +8742,16 @@ impl SwarmCoordinator {
         let cleanup_spawn_generation = handle.spawn_generation;
         if handle.state == ModelSessionState::Cancelling {
             // A session first ended without a Create operation cannot commit its terminal lane
-            // status. The first later caller with one for this store's exact scope supplies it;
-            // an authority that was captured before is never replaced, and the intent stays.
+            // status. The first later caller with the one of its launch supplies it, and the
+            // intent stays.
             let supplied_authority = handle
                 .cleanup
                 .as_ref()
-                .filter(|pending| pending.lacks_terminal_authority())
+                .filter(|pending| {
+                    pending.lacks_terminal_authority(
+                        handle.dexterity_launch_grant.get().map(String::as_str),
+                    )
+                })
                 .map(|pending| pending.terminal)
                 .and_then(|terminal| {
                     RetainedTerminalAuthority::capture(self, handle, terminal, update_create)
@@ -9029,7 +9109,7 @@ impl SwarmCoordinator {
         use crate::storage::surreal::with_captured_model_lane_operation;
         use futures::future::Either;
 
-        let (lane_id, status, reason, terminal_authority) = {
+        let (lane_id, status, reason, terminal_authority, launch_known) = {
             let registry = self.inner.registry.lock().expect("registry poisoned");
             let Some((handle, cleanup)) = registry
                 .get(&instance_id)
@@ -9048,15 +9128,31 @@ impl SwarmCoordinator {
             let Some(status) = model_lane_terminal_status(cleanup.terminal) else {
                 return Ok(TerminalLaneCommit::Settled);
             };
-            let authority = cleanup.terminal_authority.as_ref().and_then(|retained| {
-                retained.for_intent(
-                    spawn_generation,
-                    handle.process_record_id.as_uuid(),
-                    &lane_id,
-                    cleanup.terminal,
-                )
-            });
-            (lane_id, status, cleanup.reason.clone(), authority)
+            let launch_grant = handle.dexterity_launch_grant.get().map(String::as_str);
+            let authority = cleanup
+                .terminal_authority
+                .as_ref()
+                .filter(|retained| retained.create.is_of_launch(launch_grant))
+                .and_then(|retained| {
+                    retained.for_intent(
+                        spawn_generation,
+                        handle.process_record_id.as_uuid(),
+                        &lane_id,
+                        cleanup.terminal,
+                    )
+                });
+            (
+                lane_id,
+                status,
+                cleanup.reason.clone(),
+                authority,
+                launch_grant.is_some(),
+            )
+        };
+        let hint = if launch_known && terminal_authority.is_none() {
+            format!("; {LAUNCH_CREATE_REQUIRED}")
+        } else {
+            String::new()
         };
         let write = store.record_lane_terminal_status(&lane_id, status, &reason);
         let write = match terminal_authority {
@@ -9096,7 +9192,7 @@ impl SwarmCoordinator {
                         if code == CLOUD_CONSENT_EXPIRED_CODE
                 );
                 let error = SwarmError::LedgerFailed(format!(
-                    "Dexterity terminal lane state record failed: {error}"
+                    "Dexterity terminal lane state record failed: {error}{hint}"
                 ));
                 if consent_expired {
                     TerminalLaneCommit::ConsentExpired(error)
@@ -10685,13 +10781,29 @@ mod retained_terminal_authority_tests {
 
     // The retained operation holds a session token.
     static_assertions::assert_not_impl_any!(RetainedTerminalAuthority: std::fmt::Debug);
+    static_assertions::assert_not_impl_any!(CapturedWorkspaceCreate: std::fmt::Debug);
     static_assertions::assert_not_impl_any!(CapturedModelLaneOperation: std::fmt::Debug);
+
+    #[test]
+    fn a_create_fits_only_the_grant_of_a_known_launch() {
+        let create = CapturedWorkspaceCreate {
+            operation: Box::new(crate::storage::surreal::capture_model_lane_operation()),
+            grant_id: "launch".to_owned(),
+        };
+        assert!(create.is_of_launch(Some("launch")));
+        assert!(!create.is_of_launch(Some("other")));
+        // Unknown: the database decides when the lane is written.
+        assert!(create.is_of_launch(None));
+    }
 
     #[test]
     fn retained_operation_serves_only_the_intent_it_was_captured_for() {
         let process_uuid = Uuid::now_v7();
         let retained = RetainedTerminalAuthority {
-            operation: Box::new(crate::storage::surreal::capture_model_lane_operation()),
+            create: CapturedWorkspaceCreate {
+                operation: Box::new(crate::storage::surreal::capture_model_lane_operation()),
+                grant_id: "launch".to_owned(),
+            },
             spawn_generation: 7,
             process_uuid,
             lane_id: "lane-a".to_owned(),

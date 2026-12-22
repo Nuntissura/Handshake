@@ -32,7 +32,7 @@ use handshake_core::process_ledger::{
     ProcessOwnershipRecordId, ProcessStart, ReclaimResourceScope,
 };
 use handshake_core::storage::surreal::resource_authority::{
-    AuthorizationRequest, ResourceAction, ResourceKind,
+    AuthorizationRequest, ResourceAction, ResourceAuthorityError, ResourceKind,
 };
 use handshake_core::storage::surreal::{RowFilter, ScalarValue, SurrealStorage, SurrealProcessLedgerStore};
 use handshake_core::storage::surreal::SurrealDatabase;
@@ -1691,6 +1691,289 @@ async fn operator_chat_surreal_update_ends_sessions_with_its_logins_own_create()
     cleanup_scope(isolated, storage).await;
 }
 
+/// The refusal of an ending that has no Create of the session's launch says what is needed.
+const LAUNCH_CREATE_HINT: &str =
+    "only a cancel under the workspace Create of this session's launch";
+
+/// The Create grant that an authorization of the fixture's login finds now.
+async fn found_create_grant(
+    fixture: &AuthenticatedModelLaneFixture,
+    storage: &SurrealStorage,
+) -> Result<String, ResourceAuthorityError> {
+    let identity = &fixture.identity;
+    storage
+        .authorize_protected_resource(AuthorizationRequest {
+            session_token: identity.session_token.clone(),
+            channel_binding_hash: Some(identity.channel_binding_hash.clone()),
+            capability_id: "fs.write".to_owned(),
+            resource_kind: ResourceKind::Workspace,
+            external_resource_id: identity.workspace_id.clone(),
+            action: ResourceAction::Create,
+        })
+        .await
+        .map(|decision| decision.grant_id)
+}
+
+/// Runs `work` under the login's other Create: `hidden` cannot be found while the operation is
+/// authorized, and is live again before `work` starts.
+async fn under_other_create<T>(
+    fixture: &AuthenticatedModelLaneFixture,
+    storage: &SurrealStorage,
+    create: &AuthenticatedModelLaneTestOperation,
+    hidden: &str,
+    work: impl std::future::Future<Output = T>,
+) -> T {
+    storage
+        .test_set_grant_expiry(hidden, Some(Utc::now() - chrono::Duration::hours(1)))
+        .await
+        .expect("hide one Create");
+    create
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            // In a task of its own, so it runs outside the operation's scope.
+            let (storage, hidden) = (storage.clone(), hidden.to_owned());
+            tokio::spawn(async move { storage.test_set_grant_expiry(&hidden, None).await })
+                .await
+                .expect("the restore joins")
+                .expect("show the Create again");
+            Ok(work.await)
+        })
+        .await
+        .expect("authenticate the other Create")
+}
+
+/// One login with two live Creates. Only the one of its launch ends a session: the other is refused
+/// and not retained, and an Update obtains the right one for each session.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_only_the_launch_create_ends_a_session() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("two-creates").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    let update = fixture
+        .operation(
+            ResourceKind::Workspace,
+            &fixture.identity.workspace_id,
+            ResourceAction::Update,
+            "fs.write",
+        )
+        .await
+        .expect("authorize canonical workspace Update");
+    // One launch is held during its lane save, so a slow disk must not use up the wait for it.
+    let mut harness = build_service_durable_configured(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_teardown_timeout(Duration::from_secs(60)),
+        store.clone(),
+        process_scope.clone(),
+        RuntimeMode::Complete,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    let coordinator = harness.coordinator.clone();
+    let launch_grant = found_create_grant(&fixture, &storage)
+        .await
+        .expect("the creator holds a Create");
+    let (session, run_id, lane_id) =
+        spawn_idle(&fixture, &create, &harness, "owner-launch-create").await;
+    let (by_first, first_run, first_lane) =
+        spawn_idle(&fixture, &create, &harness, "owner-first-create").await;
+
+    // While a lane is still being saved its launch grant is not known, so any Create is retained.
+    let (arrived, release) = (
+        Arc::new(tokio::sync::Notify::new()),
+        Arc::new(tokio::sync::Notify::new()),
+    );
+    coordinator.set_lane_save_fault_for_test(LaneSaveFaultForTest::Pause {
+        arrived: arrived.clone(),
+        release: release.clone(),
+    });
+    let launch_task = spawn_launch(&fixture, &create, &harness.service, "owner-save-other");
+    tokio::time::timeout(Duration::from_secs(30), arrived.notified())
+        .await
+        .expect("launch reaches the lane save");
+    let saving = harness.probe.instance_id().expect("loading instance id");
+    fixture
+        .grant_workspace(ResourceAction::Create, "fs.write")
+        .await
+        .expect("grant a second Create");
+    let cancelling = under_other_create(&fixture, &storage, &create, &launch_grant, async {
+        tokio::join!(
+            coordinator.cancel_session(saving, "other-create-during-save"),
+            async {
+                wait_for!(
+                    "the cancel claims the loading session",
+                    coordinator.session_state(saving)
+                        == Some(handshake_core::swarm_orchestration::ModelSessionState::Cancelling)
+                );
+                release.notify_one();
+            }
+        )
+        .0
+    })
+    .await;
+    launch_task
+        .await
+        .expect("launch task joins")
+        .expect_err("a cancelled launch cannot succeed");
+    // Once the lane is saved, the launch itself can supply its Create. When it came after the refusal
+    // of the other one, a cancel under that Create does it. The other one never blocks it.
+    if coordinator.live_session_count() > 2 {
+        let refused = cancelling
+            .expect_err("the other Create did not end the session")
+            .to_string();
+        assert!(refused.contains(LAUNCH_CREATE_HINT), "{refused}");
+        under_other_create(
+            &fixture,
+            &storage,
+            &create,
+            &other_create_grant(&fixture, &storage, &launch_grant).await,
+            coordinator.cancel_session(saving, "launch-create-after-save"),
+        )
+        .await
+        .expect("the Create of the launch ends the session");
+    }
+    assert_eq!(coordinator.live_session_count(), 2);
+    let receipt = cleanup_receipt(&store, saving).await;
+    assert_eq!(receipt.status, "completed");
+    assert_eq!(receipt.reason, "other-create-during-save");
+    let saved_run = harness.probe.run_id().expect("saved run id captured");
+    let saved_lane = harness.probe.lane_id().expect("saved lane id captured");
+    assert_eq!(
+        lane_status(&read, &store, &saved_run, &saved_lane).await,
+        ModelLaneStatus::Cancelled
+    );
+
+    // The wrong Create first. It is refused, and a retry shows that it was not retained.
+    let other_grant = other_create_grant(&fixture, &storage, &launch_grant).await;
+    let refused = under_other_create(
+        &fixture,
+        &storage,
+        &create,
+        &launch_grant,
+        coordinator.cancel_session(session, "other-create"),
+    )
+    .await
+    .expect_err("another Create of the same login cannot end the session")
+    .to_string();
+    let retried = coordinator
+        .retry_pending_session_cleanups()
+        .await
+        .expect_err("the retry has no Create of the launch")
+        .to_string();
+    let pending = cleanup_receipt(&store, session).await;
+    let stored = pending.last_error.clone().unwrap_or_default();
+    for refusal in [&refused, &retried, &stored] {
+        assert!(
+            refusal.contains("Dexterity terminal lane state record failed")
+                && refusal.contains(LAUNCH_CREATE_HINT),
+            "{refusal}"
+        );
+        assert!(!refusal.contains(&fixture.identity.session_token));
+        assert!(!refusal.contains(&launch_grant) && !refusal.contains(&other_grant));
+    }
+    assert_ne!(pending.status, "completed");
+    assert_eq!(coordinator.live_session_count(), 2);
+    assert_eq!(
+        lane_status(&read, &store, &run_id, &lane_id).await,
+        ModelLaneStatus::Ready
+    );
+    under_other_create(
+        &fixture,
+        &storage,
+        &create,
+        &other_grant,
+        coordinator.cancel_session(session, "launch-create"),
+    )
+    .await
+    .expect("the Create of the launch ends the session");
+    assert_eq!(coordinator.live_session_count(), 1);
+    assert_eq!(
+        lane_status(&read, &store, &run_id, &lane_id).await,
+        ModelLaneStatus::Cancelled
+    );
+    let receipt = cleanup_receipt(&store, session).await;
+    assert_eq!(receipt.status, "completed");
+    assert_eq!(receipt.reason, "other-create");
+    assert_stop_written(&process_store, &process_scope, &receipt).await;
+
+    // Whichever Create the lookup finds, it is the wrong one for one of these two sessions.
+    let (by_second, second_run, second_lane) = {
+        let request = harness
+            .service
+            .build_spawn_request(&selection(
+                OperatorChatLaneKind::Cli,
+                "gpt-5-codex",
+                "owner-second-create",
+            ))
+            .expect("build the launch request");
+        let contract = request
+            .dexterity_launch
+            .as_ref()
+            .expect("a launch has a Dexterity contract");
+        let (run_id, lane_id) = (contract.run_id.clone(), contract.lane_id.clone());
+        let instance_id = under_other_create(
+            &fixture,
+            &storage,
+            &create,
+            &launch_grant,
+            coordinator.spawn_session(request),
+        )
+        .await
+        .expect("spawn under the second Create");
+        (instance_id, run_id, lane_id)
+    };
+    for (instance_id, run_id, lane_id) in [
+        (by_first, &first_run, &first_lane),
+        (by_second, &second_run, &second_lane),
+    ] {
+        cancel_under(&fixture, &update, &coordinator, instance_id, "update-two")
+            .await
+            .expect("the Update obtains the Create of the launch");
+        assert_eq!(
+            lane_status(&read, &store, run_id, lane_id).await,
+            ModelLaneStatus::Cancelled
+        );
+    }
+    assert_eq!(coordinator.live_session_count(), 0);
+
+    flush_durable(&mut harness, "two-create process lifecycles").await;
+    drop(coordinator);
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(update);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// The login's Create grant besides `known`.
+async fn other_create_grant(
+    fixture: &AuthenticatedModelLaneFixture,
+    storage: &SurrealStorage,
+    known: &str,
+) -> String {
+    storage
+        .test_set_grant_expiry(known, Some(Utc::now() - chrono::Duration::hours(1)))
+        .await
+        .expect("hide the known Create");
+    let other = found_create_grant(fixture, storage)
+        .await
+        .expect("the login holds a second Create");
+    storage
+        .test_set_grant_expiry(known, None)
+        .await
+        .expect("show the known Create again");
+    assert_ne!(other, known);
+    other
+}
+
 /// An Update whose login holds no Create stops the process but cannot close the lane. A Create granted
 /// later cannot close it either, because the lane stays bound to the Create of its launch. A Create that
 /// a pending cleanup retains does not delay its own revocation, and the retry is refused afterwards.
@@ -1700,19 +1983,7 @@ async fn operator_chat_surreal_update_ending_respects_the_create_grant() {
         open_authenticated_scope("update-grants").await;
     let store = fixture.store();
     let identity = &fixture.identity;
-    let create_grant = || async {
-        storage
-            .authorize_protected_resource(AuthorizationRequest {
-                session_token: identity.session_token.clone(),
-                channel_binding_hash: Some(identity.channel_binding_hash.clone()),
-                capability_id: "fs.write".to_owned(),
-                resource_kind: ResourceKind::Workspace,
-                external_resource_id: identity.workspace_id.clone(),
-                action: ResourceAction::Create,
-            })
-            .await
-            .map(|decision| decision.grant_id)
-    };
+    let create_grant = || found_create_grant(&fixture, &storage);
     let create = fixture
         .workspace_create()
         .await
@@ -1730,6 +2001,22 @@ async fn operator_chat_surreal_update_ending_respects_the_create_grant() {
     let (revoked, revoked_run, revoked_lane) =
         spawn_idle(&fixture, &create, &harness, "owner-revoked-create").await;
 
+    // The ending under the Update obtains the Create of the launch and keeps it after the injected
+    // refusal. It is the only pending cleanup until its retry was refused.
+    let update = fixture
+        .operation(
+            ResourceKind::Workspace,
+            &identity.workspace_id,
+            ResourceAction::Update,
+            "fs.write",
+        )
+        .await
+        .expect("authorize canonical workspace Update");
+    store.test_terminal_commit_control().fail_next();
+    cancel_under(&fixture, &update, &coordinator, revoked, "update-retained")
+        .await
+        .expect_err("the injected refusal is reported");
+
     // The workspace creator's one grant covers every action, so split it before it is withdrawn.
     let creator_grant = create_grant().await.expect("the creator holds a Create");
     fixture
@@ -1740,9 +2027,9 @@ async fn operator_chat_surreal_update_ending_respects_the_create_grant() {
         .grant_workspace(ResourceAction::Update, "fs.write")
         .await
         .expect("grant an Update of its own");
-    storage
-        .revoke_grant(&creator_grant)
+    tokio::time::timeout(Duration::from_secs(5), storage.revoke_grant(&creator_grant))
         .await
+        .expect("a pending cleanup does not hold a revocation up")
         .expect("withdraw the creator's grant");
     create_grant()
         .await
@@ -1751,22 +2038,33 @@ async fn operator_chat_surreal_update_ending_respects_the_create_grant() {
         .workspace_read()
         .await
         .expect("authorize the remaining Read");
-    let update = fixture
-        .operation(
-            ResourceKind::Workspace,
-            &identity.workspace_id,
-            ResourceAction::Update,
-            "fs.write",
-        )
+    let refused = coordinator
+        .retry_pending_session_cleanups()
         .await
-        .expect("authorize the remaining Update");
+        .expect_err("a withdrawn Create is refused")
+        .to_string();
+    // Without a retained Create the refusal would ask for one.
+    assert!(
+        refused.contains("Dexterity terminal lane state record failed")
+            && !refused.contains(LAUNCH_CREATE_HINT),
+        "{refused}"
+    );
+    assert_eq!(coordinator.live_session_count(), 2);
+    assert_eq!(
+        lane_status(&read, &store, &revoked_run, &revoked_lane).await,
+        ModelLaneStatus::Ready
+    );
+    let pending = cleanup_receipt(&store, revoked).await;
+    assert_ne!(pending.status, "completed");
+    assert_stop_written(&process_store, &process_scope, &pending).await;
 
     let refused = cancel_under(&fixture, &update, &coordinator, without, "update-only")
         .await
         .expect_err("an Update without a Create cannot close the lane")
         .to_string();
     assert!(
-        refused.contains("Dexterity terminal lane state record failed"),
+        refused.contains("Dexterity terminal lane state record failed")
+            && refused.contains(LAUNCH_CREATE_HINT),
         "{refused}"
     );
     assert!(!refused.contains(&identity.session_token));
@@ -1796,7 +2094,8 @@ async fn operator_chat_surreal_update_ending_respects_the_create_grant() {
         .expect_err("only the Create of the launch can end the lane")
         .to_string();
     assert!(
-        refused.contains("Dexterity terminal lane state record failed"),
+        refused.contains("Dexterity terminal lane state record failed")
+            && refused.contains(LAUNCH_CREATE_HINT),
         "{refused}"
     );
     assert!(!refused.contains(&identity.session_token));
@@ -1819,34 +2118,6 @@ async fn operator_chat_surreal_update_ending_respects_the_create_grant() {
             .is_some_and(|error| error.contains("Dexterity terminal lane state record failed")),
         "{pending:?}"
     );
-
-    // The ending under the Update obtains the new Create and keeps it after the injected refusal.
-    store.test_terminal_commit_control().fail_next();
-    cancel_under(&fixture, &update, &coordinator, revoked, "update-retained")
-        .await
-        .expect_err("the injected refusal is reported");
-    let retained = create_grant().await.expect("the Create is still granted");
-    tokio::time::timeout(Duration::from_secs(5), storage.revoke_grant(&retained))
-        .await
-        .expect("a pending cleanup does not hold a revocation up")
-        .expect("withdraw the Create");
-    let refused = coordinator
-        .retry_pending_session_cleanups()
-        .await
-        .expect_err("a withdrawn Create is refused")
-        .to_string();
-    assert!(
-        refused.contains("Dexterity terminal lane state record failed"),
-        "{refused}"
-    );
-    assert_eq!(coordinator.live_session_count(), 2);
-    assert_eq!(
-        lane_status(&read, &store, &revoked_run, &revoked_lane).await,
-        ModelLaneStatus::Ready
-    );
-    let pending = cleanup_receipt(&store, revoked).await;
-    assert_ne!(pending.status, "completed");
-    assert_stop_written(&process_store, &process_scope, &pending).await;
 
     flush_durable(&mut harness, "update-grant process lifecycles").await;
     drop(coordinator);
