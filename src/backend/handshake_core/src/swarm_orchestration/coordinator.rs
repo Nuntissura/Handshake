@@ -1031,6 +1031,10 @@ impl Drop for ManagedGenerationFinalizer {
                 return;
             };
             handle.state = ModelSessionState::Cancelling;
+            // This drop chooses the terminal intent, so it is the first claimant. Tokio drops a
+            // scoped future inside its task-local scope, so the caller's operation is still current.
+            let terminal_authority =
+                RetainedTerminalAuthority::capture(handle, ModelSessionState::Cancelled);
             handle.cleanup = Some(PendingSessionCleanup {
                 authoritative_start: None, retained_stop: None, lifecycle_attempted: false,
                 terminal: ModelSessionState::Cancelled,
@@ -1044,6 +1048,8 @@ impl Drop for ManagedGenerationFinalizer {
                 terminal_event_id: Uuid::now_v7(),
                 resource_evicted_event_id: Uuid::now_v7(),
                 cloud_revocation: None,
+                terminal_authority,
+                terminal_lane_committed: false,
             });
             (handle.cancel.clone(), Arc::clone(&handle.runtime))
         };
@@ -1220,6 +1226,52 @@ struct PendingSessionCleanup {
     terminal_event_id: Uuid,
     resource_evicted_event_id: Uuid,
     cloud_revocation: Option<CloudRevocationCleanupIntent>,
+    /// The first claimant's operation, kept until the terminal lane commit succeeds.
+    terminal_authority: Option<RetainedTerminalAuthority>,
+    /// The terminal lane commit succeeded, so later retries skip it and need no authority for it.
+    terminal_lane_committed: bool,
+}
+
+/// The captured operation of the caller that chose the terminal intent. It is not standing
+/// authority: it is released only for the session incarnation, process, lane and terminal state it
+/// was captured for (a lane belongs to exactly one run), every use signs in to the database again,
+/// and it is dropped once the terminal lane commit succeeds or the session handle goes. It holds
+/// the caller's session token, so it must never implement `Debug`.
+struct RetainedTerminalAuthority {
+    operation: Box<CapturedModelLaneOperation>,
+    spawn_generation: u64,
+    process_uuid: Uuid,
+    lane_id: String,
+    terminal: ModelSessionState,
+}
+
+impl RetainedTerminalAuthority {
+    /// Captures the current task's operation for `handle`; a session without a lane needs none.
+    fn capture(handle: &SessionHandle, terminal: ModelSessionState) -> Option<Self> {
+        let lane_id = handle.dexterity_lane_id.clone()?;
+        Some(Self {
+            operation: Box::new(crate::storage::surreal::capture_model_lane_operation()),
+            spawn_generation: handle.spawn_generation,
+            process_uuid: handle.process_record_id.as_uuid(),
+            lane_id,
+            terminal,
+        })
+    }
+
+    /// One use of the retained operation, for exactly the intent it was captured for.
+    fn for_intent(
+        &self,
+        spawn_generation: u64,
+        process_uuid: Uuid,
+        lane_id: &str,
+        terminal: ModelSessionState,
+    ) -> Option<Box<CapturedModelLaneOperation>> {
+        (self.spawn_generation == spawn_generation
+            && self.process_uuid == process_uuid
+            && self.lane_id == lane_id
+            && self.terminal == terminal)
+            .then(|| self.operation.clone())
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -3683,6 +3735,7 @@ impl SwarmCoordinator {
                         owner_outcome_tx: watch::channel(CleanupOwnerOutcome::Idle).0,
                         terminal_event_id: Uuid::now_v7(), resource_evicted_event_id: Uuid::now_v7(),
                         cloud_revocation: Some(CloudRevocationCleanupIntent { identity: identity.clone(), authority: authority.clone(), stop: None }),
+                        terminal_authority: None, terminal_lane_committed: false,
                     });
                 }
                 // The scoped finalizer owns the immutable cloud termination.
@@ -7086,21 +7139,32 @@ impl SwarmCoordinator {
             let (outcome_tx, _outcome_rx) = watch::channel(CleanupOwnerOutcome::InProgress);
             pending.owner_outcome_tx = outcome_tx.clone();
             let generation = pending.owner_generation;
-            let terminal_record = if handle.dexterity_model_lane_persisted {
-                self.inner
-                    .model_lane_store
-                    .as_ref()
-                    .cloned()
-                    .zip(handle.dexterity_lane_id.clone())
-            } else {
-                None
-            };
+            let terminal_record =
+                if handle.dexterity_model_lane_persisted && !pending.terminal_lane_committed {
+                    self.inner
+                        .model_lane_store
+                        .as_ref()
+                        .cloned()
+                        .zip(handle.dexterity_lane_id.clone())
+                } else {
+                    None
+                };
+            // A retry runs under the operation of the caller that chose this terminal intent, never
+            // under the adopting caller's own.
+            let terminal_authority = terminal_record.as_ref().and_then(|(_, lane_id)| {
+                pending.terminal_authority.as_ref()?.for_intent(
+                    cleanup_spawn_generation,
+                    handle.process_record_id.as_uuid(),
+                    lane_id,
+                    pending.terminal,
+                )
+            });
             return Ok(CleanupClaim::Owner(CleanupOwnerClaim {
                 terminal: pending.terminal,
                 reason: pending.reason.clone(),
                 exit_code: pending.exit_code,
                 terminal_record,
-                terminal_authority: None,
+                terminal_authority,
                 spawn_generation: cleanup_spawn_generation,
                 generation,
                 outcome_tx,
@@ -7129,6 +7193,26 @@ impl SwarmCoordinator {
         }
         handle.state = ModelSessionState::Cancelling;
         let (outcome_tx, _outcome_rx) = watch::channel(CleanupOwnerOutcome::InProgress);
+        let terminal_record = if handle.dexterity_model_lane_persisted {
+            self.inner
+                .model_lane_store
+                .as_ref()
+                .cloned()
+                .zip(handle.dexterity_lane_id.clone())
+        } else {
+            None
+        };
+        // The first claimant's operation crosses the detach and stays with the pending cleanup, so a
+        // retry after a transient failure still has it.
+        let retained_authority = RetainedTerminalAuthority::capture(handle, terminal);
+        let terminal_authority = terminal_record.as_ref().and_then(|(_, lane_id)| {
+            retained_authority.as_ref()?.for_intent(
+                cleanup_spawn_generation,
+                handle.process_record_id.as_uuid(),
+                lane_id,
+                terminal,
+            )
+        });
         handle.cleanup = Some(PendingSessionCleanup {
             authoritative_start: None, retained_stop: None, lifecycle_attempted: false,
             terminal,
@@ -7142,29 +7226,33 @@ impl SwarmCoordinator {
             terminal_event_id: Uuid::now_v7(),
             resource_evicted_event_id: Uuid::now_v7(),
             cloud_revocation: None,
+            terminal_authority: retained_authority,
+            terminal_lane_committed: false,
         });
-        let terminal_record = if handle.dexterity_model_lane_persisted {
-            self.inner
-                .model_lane_store
-                .as_ref()
-                .cloned()
-                .zip(handle.dexterity_lane_id.clone())
-        } else {
-            None
-        };
         Ok(CleanupClaim::Owner(CleanupOwnerClaim {
             terminal,
             reason: reason.to_string(),
             exit_code,
-            // Only the original owner may carry its caller's scope across the detach.
-            terminal_authority: terminal_record
-                .as_ref()
-                .map(|_| Box::new(crate::storage::surreal::capture_model_lane_operation())),
             terminal_record,
+            terminal_authority,
             spawn_generation: cleanup_spawn_generation,
             generation: 1,
             outcome_tx,
         }))
+    }
+
+    /// The terminal lane commit succeeded: release the retained operation and skip the commit in any
+    /// later retry of the remaining cleanup steps.
+    fn settle_terminal_lane_commit(&self, instance_id: ModelInstanceId, spawn_generation: u64) {
+        let mut registry = self.inner.registry.lock().expect("registry poisoned");
+        if let Some(cleanup) = registry
+            .get_mut(&instance_id)
+            .filter(|handle| handle.spawn_generation == spawn_generation)
+            .and_then(|handle| handle.cleanup.as_mut())
+        {
+            cleanup.terminal_lane_committed = true;
+            cleanup.terminal_authority = None;
+        }
     }
 
     async fn terminate_claimed(
@@ -7279,7 +7367,10 @@ impl SwarmCoordinator {
                 let terminal_write =
                     tokio::time::timeout(self.inner.config.teardown_timeout, write).await;
                 let terminal_write_error = match terminal_write {
-                    Ok(Ok(_record)) => None,
+                    Ok(Ok(_record)) => {
+                        self.settle_terminal_lane_commit(instance_id, spawn_generation);
+                        None
+                    }
                     Ok(Err(error)) => Some(format!(
                         "Dexterity terminal lane state record failed: {error}"
                     )),
@@ -8301,4 +8392,49 @@ async fn reap_expired(inner: &Arc<Inner>) {
 pub(crate) enum ValidatorProducerRegistrationFailure {
     Runtime(SwarmError),
     Authority(crate::storage::surreal::resource_authority::ResourceAuthorityError),
+}
+
+#[cfg(test)]
+mod retained_terminal_authority_tests {
+    use super::*;
+
+    // The retained operation holds a session token.
+    static_assertions::assert_not_impl_any!(RetainedTerminalAuthority: std::fmt::Debug);
+    static_assertions::assert_not_impl_any!(CapturedModelLaneOperation: std::fmt::Debug);
+
+    #[test]
+    fn retained_operation_serves_only_the_intent_it_was_captured_for() {
+        let process_uuid = Uuid::now_v7();
+        let retained = RetainedTerminalAuthority {
+            operation: Box::new(crate::storage::surreal::capture_model_lane_operation()),
+            spawn_generation: 7,
+            process_uuid,
+            lane_id: "lane-a".to_owned(),
+            terminal: ModelSessionState::Failed,
+        };
+        let serves = |generation, process, lane, terminal| {
+            retained
+                .for_intent(generation, process, lane, terminal)
+                .is_some()
+        };
+        let failed = ModelSessionState::Failed;
+        // Repeatable until the commit settles, because the first use may fail.
+        assert!(serves(7, process_uuid, "lane-a", failed));
+        assert!(serves(7, process_uuid, "lane-a", failed));
+        assert!(!serves(8, process_uuid, "lane-a", failed));
+        assert!(!serves(7, Uuid::now_v7(), "lane-a", failed));
+        assert!(!serves(7, process_uuid, "lane-b", failed));
+        assert!(!serves(
+            7,
+            process_uuid,
+            "lane-a",
+            ModelSessionState::Cancelled
+        ));
+        assert!(!serves(
+            7,
+            process_uuid,
+            "lane-a",
+            ModelSessionState::Completed
+        ));
+    }
 }
