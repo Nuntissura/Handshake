@@ -2619,9 +2619,10 @@ mod stage_launch {
     };
     use handshake_core::process_ledger::{
         drain_and_join_ledger_writer, LedgerBatcher, LedgerBatcherConfig, LedgerDrainJoinOutcome, NoopOverflowSink,
-        ProcessLedgerError, ProcessOwnershipRecordId, ProcessStart, ReclaimResourceScope,
+        ProcessEngineKind, ProcessLedgerError, ProcessOwnershipRecordId, ProcessStart, ReclaimResourceScope,
     };
     use handshake_core::storage::surreal::SurrealProcessLedgerStore;
+    use handshake_core::swarm_orchestration::coordinator::LaneSaveFaultForTest;
     use handshake_core::swarm_orchestration::operator_chat::{
         OperatorChatLaneKind, OperatorChatLaunchService, OperatorChatRoutingAuthorityRequest,
         OperatorChatRoutingLifecycleRequest,
@@ -2646,6 +2647,9 @@ mod stage_launch {
 
     const OUTPUT: &str = "local routing stage output";
     const FAILURE: &str = "the local model failed";
+    const DEBATE_LOCAL: &str = "debate-local";
+    const DEBATE_CLOUD: &str = "debate-cloud";
+    const DEBATE_JOIN: &str = "debate-join";
     /// The longest wait of a grant or session change while a stage generates or waits for its authority.
     /// Shorter than the lease and longer than any storage step.
     const PUBLICATION: Duration = Duration::from_secs(15);
@@ -2718,8 +2722,11 @@ mod stage_launch {
         async fn create(&self, request: &SpawnRequest) -> Result<LiveSession, SwarmError> {
             let process = ProcessOwnershipRecordId::new_v7();
             let os_pid = 62_000 + request.instance_id.instance;
-            let start = ProcessStart::new(request.runtime_binding.process_engine_kind(), request.owner_role.clone(),
-                request.owner_wp.clone())
+            let engine = match request.provider {
+                Some(ProviderKind::OfficialCli) => ProcessEngineKind::OfficialCliBridge,
+                _ => request.runtime_binding.process_engine_kind(),
+            };
+            let start = ProcessStart::new(engine, request.owner_role.clone(), request.owner_wp.clone())
                 .with_process_uuid(process.as_uuid())
                 .with_os_pid(os_pid)
                 .with_parent_session_id(request.parent_session_id.clone())
@@ -2748,13 +2755,15 @@ mod stage_launch {
                     Ok(())
                 })
             });
-            // As in the real local adapters, every load has an id of its own.
-            Ok(LiveSession::new(Arc::new(LocalRuntime::new(self.end.clone(), self.probe.clone())),
-                ModelId::new_v7(), CancellationToken::new(), teardown, process, os_pid))
+            // As in the real adapters, every load has an id of its own.
+            let loaded = ModelId::new_v7();
+            Ok(LiveSession::new(Arc::new(LocalRuntime::new(loaded, self.end.clone(), self.probe.clone())),
+                loaded, CancellationToken::new(), teardown, process, os_pid))
         }
     }
 
     struct LocalRuntime {
+        loaded: ModelId,
         end: End,
         probe: Arc<Probe>,
         capabilities: ModelCapabilities,
@@ -2764,8 +2773,9 @@ mod stage_launch {
     }
 
     impl LocalRuntime {
-        fn new(end: End, probe: Arc<Probe>) -> Self {
+        fn new(loaded: ModelId, end: End, probe: Arc<Probe>) -> Self {
             Self {
+                loaded,
                 end,
                 probe,
                 capabilities: ModelCapabilities::default(),
@@ -2781,6 +2791,10 @@ mod stage_launch {
         async fn load(&mut self, _spec: LoadSpec) -> Result<ModelId, ModelRuntimeError> { Ok(ModelId::new_v7()) }
         async fn unload(&mut self, _id: ModelId) -> Result<(), ModelRuntimeError> { Ok(()) }
         fn generate(&self, request: GenerateRequest) -> TokenStream {
+            if request.id != self.loaded {
+                let refused = ModelRuntimeError::GenerateError(format!("model {} is not loaded", request.id));
+                return Box::pin(stream::once(async move { Err(refused) }));
+            }
             self.probe.generating.notify_one();
             let end = self.end.clone();
             Box::pin(stream::once(async move {
@@ -2870,9 +2884,16 @@ mod stage_launch {
     }
 
     impl StagePlan {
-        /// With `approver`, the operator authority of the decision is a genuine approval receipt.
+        /// The planned lane of a model stage.
+        fn lane_of(&self, stage_id: &str) -> &str {
+            self.selection.inner.routing_launch_plan.iter().find(|stage| stage.stage_id == stage_id)
+                .and_then(|stage| stage.lane_id.as_deref()).expect("the planned lane of the stage")
+        }
+        /// With `approver`, the operator authority of the decision is a genuine approval receipt. `cloud` is the
+        /// provider of the cloud stage of a debate. The in-process factory serves an official CLI, which needs no
+        /// consent record. A BYOK stage never starts here: see [`StageLaunch::store_ended_cloud_lane`].
         async fn create(authority: &AuthenticatedModelLaneFixture, label: &str, policy: ModelLaneRoutingPolicy,
-            model: ModelId, checkout: &std::path::Path, approver: Option<&AccountBootstrapState>) -> Self {
+            cloud: ProviderKind, model: ModelId, checkout: &std::path::Path, approver: Option<&AccountBootstrapState>) -> Self {
             let store = authority.store();
             let model_id = model.to_string();
             let mut input = sample_run(label);
@@ -2880,6 +2901,11 @@ mod stage_launch {
             let successor_id = format!("successor-{}", input.lane_ids[0]);
             input.routing_policy = policy.as_str().into();
             input.lane_ids.extend([lane_id.clone(), successor_id.clone()]);
+            let byok = cloud == ProviderKind::ByokCloud;
+            if byok { input.projection_plan_ref = Some(format!("cloud-projection-plan://{successor_id}")); }
+            let debate = policy == ModelLaneRoutingPolicy::ParallelDebate;
+            let cloud_checkout = checkout.join("cloud");
+            if debate { std::fs::create_dir(&cloud_checkout).expect("own checkout of the cloud stage"); }
             let graph = ModelLaneRoutingGraph::for_policy(policy);
             let has_operator = graph.stages.iter().any(|stage| stage.target == ModelLaneRoutingDispatchTarget::Operator);
 
@@ -2902,18 +2928,22 @@ mod stage_launch {
             candidate.routing_policy = policy;
             candidate.routing_launch_plan = graph.stages.iter().map(|stage| {
                 let (lane_id, model_id, provider) = match stage.target {
-                    ModelLaneRoutingDispatchTarget::LocalModel => (&lane_id, Some(model_id.clone()), None),
-                    // Never dispatched: every test stops after the wave of the local stage.
-                    ModelLaneRoutingDispatchTarget::CloudModel =>
-                        (&successor_id, Some("never-launched-model".into()), Some(ProviderKind::OfficialCli)),
-                    ModelLaneRoutingDispatchTarget::Operator => (&successor_id, None, None),
+                    ModelLaneRoutingDispatchTarget::LocalModel => (Some(&lane_id), Some(model_id.clone()), None),
+                    ModelLaneRoutingDispatchTarget::CloudModel => {
+                        // Outside a debate never dispatched: every test stops after the wave of the local stage.
+                        let model = if debate { ModelId::new_v7().to_string() } else { "never-launched-model".into() };
+                        (Some(&successor_id), Some(model), Some(cloud))
+                    }
+                    ModelLaneRoutingDispatchTarget::CoordinatorJoin => (None, None, None),
+                    ModelLaneRoutingDispatchTarget::Operator => (Some(&successor_id), None, None),
                     target => panic!("unplanned routing target {target:?}"),
                 };
                 ModelLaneRoutingStageLaunchPlan { stage_id: stage.stage_id.clone(), dispatch_target: stage.target,
-                    lane_id: Some(lane_id.clone()), model_id, provider }
+                    lane_id: lane_id.cloned(), model_id, provider }
             }).collect();
-            let consent = (policy == ModelLaneRoutingPolicy::LocalFirst)
-                .then(|| format!("cloud-consent-receipt://never-used/{}", run.run_id));
+            // Only the consent of a BYOK stage is ever stored.
+            let consent = (debate || policy == ModelLaneRoutingPolicy::LocalFirst)
+                .then(|| format!("cloud-consent-receipt://{}/{}", if byok { "stage" } else { "never-used" }, run.run_id));
             if let Some(consent) = &consent {
                 candidate.diagnostic_payload["cloud_consent_receipt_ref"] = consent.as_str().into();
             }
@@ -2929,6 +2959,21 @@ mod stage_launch {
             };
             let selection = authority.seed_selecting_decision(candidate).await;
 
+            let selection_of = |lane_kind, model_id: &str, checkout: &std::path::Path| OperatorChatSelection {
+                engine_profile: None,
+                engine_profile_session: None,
+                lane_kind,
+                model_id: model_id.to_owned(),
+                cloud_provider: None,
+                cli_provider: None,
+                working_dir: checkout.to_str().expect("UTF-8 checkout path").to_owned(),
+                worktree_id: None,
+                prompt: "Execute the routing stage.".into(),
+                owner_session: run.owner_session.clone(),
+                parent_session_id: run.coordinator_session_id.clone(),
+                work_packet_id: Some(WP_ID.into()),
+                micro_task_id: Some(MT_ID.into()),
+            };
             let request = OperatorChatRoutingLifecycleRequest {
                 execution_id: format!("routing-{label}"),
                 selecting_decision_id: selection.decision_id.clone(),
@@ -2950,20 +2995,18 @@ mod stage_launch {
                     ModelLaneRoutingDispatchTarget::LocalModel => Some(OperatorChatRoutingStageRequest {
                         stage_id: stage.stage_id.clone(),
                         lane_id: Some(lane_id.clone()),
-                        selection: Some(OperatorChatSelection {
-                            engine_profile: None,
-                            engine_profile_session: None,
-                            lane_kind: OperatorChatLaneKind::Local,
-                            model_id: model_id.clone(),
-                            cloud_provider: None,
-                            cli_provider: None,
-                            working_dir: checkout.to_str().expect("UTF-8 checkout path").to_owned(),
-                            worktree_id: None,
-                            prompt: "Execute the routing stage.".into(),
-                            owner_session: run.owner_session.clone(),
-                            parent_session_id: run.coordinator_session_id.clone(),
-                            work_packet_id: Some(WP_ID.into()),
-                            micro_task_id: Some(MT_ID.into()),
+                        selection: Some(selection_of(OperatorChatLaneKind::Local, &model_id, checkout)),
+                        authority_lane_id: None,
+                    }),
+                    ModelLaneRoutingDispatchTarget::CloudModel if debate => Some(OperatorChatRoutingStageRequest {
+                        stage_id: stage.stage_id.clone(),
+                        lane_id: Some(successor_id.clone()),
+                        selection: Some(if byok {
+                            OperatorChatSelection { cloud_provider: Some("openai".into()),
+                                ..selection_of(OperatorChatLaneKind::Cloud, "never-called-model", &cloud_checkout) }
+                        } else {
+                            OperatorChatSelection { cli_provider: Some("codex".into()),
+                                ..selection_of(OperatorChatLaneKind::Cli, "in-process-model", &cloud_checkout) }
                         }),
                         authority_lane_id: None,
                     }),
@@ -3004,12 +3047,12 @@ mod stage_launch {
     }
 
     impl StageLaunch {
-        /// `policy` is LocalFirst or OperatorLane.
+        /// `policy` is LocalFirst, OperatorLane or ParallelDebate.
         async fn create(label: &str, policy: ModelLaneRoutingPolicy, end: End) -> Self {
-            Self::open(label, policy, end, false).await
+            Self::open(label, policy, ProviderKind::OfficialCli, end, false).await
         }
-        /// `approved`: see [`StagePlan::create`].
-        async fn open(label: &str, policy: ModelLaneRoutingPolicy, end: End, approved: bool) -> Self {
+        /// `cloud` and `approved`: see [`StagePlan::create`].
+        async fn open(label: &str, policy: ModelLaneRoutingPolicy, cloud: ProviderKind, end: End, approved: bool) -> Self {
             let isolated = IsolatedSurrealTestStore::create().await.expect("isolated stage launch database");
             let root = isolated.scope_path().parent().expect("owned test store root").to_owned();
             let channel = NativeChannel::create(&root);
@@ -3021,7 +3064,7 @@ mod stage_launch {
             let (model, second_model) = (ModelId::new_v7(), ModelId::new_v7());
             let database: Arc<dyn Database> = Arc::new(SurrealDatabase::new(authority.storage.clone()));
             let bootstrap = AccountBootstrapState::new(database, authority.storage.clone(), authority.capabilities.clone());
-            let plan = StagePlan::create(&authority, label, policy, model, checkout.path(),
+            let plan = StagePlan::create(&authority, label, policy, cloud, model, checkout.path(),
                 approved.then_some(&bootstrap)).await;
 
             let exact = &authority.identity.exact;
@@ -3100,19 +3143,136 @@ mod stage_launch {
                 .unwrap_or_else(|error| panic!("store routing revision {revision}: {error}"));
         }
 
-        /// The stage lane of the first attempt, built by the code of its launch and ended by the stopped worker.
-        async fn store_cancelled_first_generation(&self) -> ModelLaneRecord {
+        /// The lane that a launch of the stage stores, built by the code of that launch. No process belongs to it.
+        fn launched_lane(&self, stage_id: &str) -> NewModelLane {
             let teardown: SessionTeardown = Arc::new(|| Box::pin(async { Ok(()) }));
-            let stopped = LiveSession::new(Arc::new(LocalRuntime::new(End::AtOnce, Arc::default())), ModelId::new_v7(),
+            let loaded = ModelId::new_v7();
+            let stopped = LiveSession::new(Arc::new(LocalRuntime::new(loaded, End::AtOnce, Arc::default())), loaded,
                 CancellationToken::new(), teardown, ProcessOwnershipRecordId::new_v7(), 61_999);
-            let lane = self.service.routing_stage_lane_for_test(&self.plan.request, &self.plan.run,
-                &self.plan.selection.inner.routing_launch_plan, STAGE_ID, &stopped).expect("the lane of a local launch");
+            self.service.routing_stage_lane_for_test(&self.plan.request, &self.plan.run,
+                &self.plan.selection.inner.routing_launch_plan, stage_id, &stopped).expect("the lane of a launch")
+        }
+        async fn store_cancelled(&self, lane: NewModelLane) -> ModelLaneRecord {
+            let lane_id = lane.lane_id.clone();
             let ended = signed_in(&self.seeded.authority, ResourceAction::Create, async {
                 self.seeded.store.record_lane(lane).await?;
-                self.seeded.store.record_lane_terminal_status(&self.plan.lane_id, ModelLaneStatus::Cancelled, "worker stopped").await
+                self.seeded.store.record_lane_terminal_status(&lane_id, ModelLaneStatus::Cancelled, "worker stopped").await
             }).await.expect("store the ended first generation");
             assert_eq!((ended.status.clone(), ended.restart_generation), (ModelLaneStatus::Cancelled, 0));
             ended
+        }
+        /// The stage lane of the first attempt, ended by the stopped worker.
+        async fn store_cancelled_first_generation(&self) -> ModelLaneRecord {
+            self.store_cancelled(self.launched_lane(STAGE_ID)).await
+        }
+        /// The same for the BYOK stage of a debate, after its projection plan and consent.
+        async fn store_ended_cloud_lane(&self) -> ModelLaneRecord {
+            let lane = self.launched_lane(DEBATE_CLOUD);
+            self.seeded.authority.record_consent_for(&lane).await.expect("store the consent for the cloud lane");
+            self.store_cancelled(lane).await
+        }
+
+        fn payload(&self) -> Value { serde_json::to_value(&self.plan.request).expect("routing request JSON") }
+        async fn stored_stage(&self, stage_id: &str) -> ModelLaneRoutingStageState {
+            self.seeded.snapshot().await.expect("the stored execution").stages[stage_id].clone()
+        }
+        async fn stored_lease_of(&self, stage_id: &str) -> u64 {
+            self.stored_stage(stage_id).await.lease_expires_at_unix_ms.expect("the lease of an active stage")
+        }
+        /// Returns after the stored lease of the stage has ended.
+        async fn pass_lease_of(&self, stage_id: &str) {
+            let started = Instant::now();
+            while now_ms() <= self.stored_lease_of(stage_id).await {
+                assert!(started.elapsed() < Duration::from_secs(90), "nothing renews the lease of {stage_id}");
+                sleep(Duration::from_millis(500)).await;
+            }
+        }
+        /// Holds the start of the session of `stage_id`, one of the two root stages of a debate, after the renewal
+        /// of its lease. Armed at once; the future ends when that stage is held, and gives its release. The other
+        /// stage goes on.
+        fn hold_spawn_of<'a>(&'a self, stage_id: &'a str) -> impl Future<Output = Arc<Notify>> + 'a {
+            let at_spawn = move || {
+                let hold = Hold::default();
+                self.coordinator.set_routing_before_pending_registration_pause_for_test(hold.arrived.clone(), hold.release.clone());
+                hold
+            };
+            // The first stage takes the hold at the intent, so the other one takes that at the spawn.
+            let (intent, spawn) = (Hold::default(), at_spawn());
+            self.coordinator.set_routing_after_launch_intent_pause_for_test(intent.arrived.clone(), intent.release.clone());
+            async move {
+                intent.reached("launch intent").await;
+                spawn.reached("session start").await;
+                let renewed = |stage: &ModelLaneRoutingStageState| stage.detail.as_deref() == Some("lease heartbeat");
+                let execution = self.seeded.snapshot().await.expect("the stored execution");
+                assert_eq!(execution.stages.values().filter(|&stage| renewed(stage)).count(), 1, "only one stage is at its start");
+                if renewed(&execution.stages[stage_id]) {
+                    intent.release.notify_one();
+                    return spawn.release;
+                }
+                let wanted = at_spawn();
+                intent.release.notify_one();
+                wanted.reached("session start").await;
+                spawn.release.notify_one();
+                wanted.release
+            }
+        }
+        async fn wait_for_generation(&self) {
+            timeout(Duration::from_secs(60), self.probe.generating.notified()).await.expect("the model generates");
+        }
+        /// Waits until one of two sessions has ended.
+        async fn wait_for_one_end(&self) {
+            timeout(Duration::from_secs(60), async {
+                while self.probe.unloads.load(Ordering::SeqCst) != 1 || self.coordinator.live_session_count() != 1 {
+                    sleep(Duration::from_millis(100)).await;
+                }
+            }).await.expect("one session ends and the other one stays");
+        }
+        /// The stage still renews its lease some time after the call.
+        async fn assert_runs_on(&self, stage_id: &str) {
+            sleep(Duration::from_secs(2)).await;
+            let (started, lease) = (Instant::now(), self.stored_lease_of(stage_id).await);
+            while self.stored_lease_of(stage_id).await <= lease {
+                assert!(started.elapsed() < Duration::from_secs(25), "{stage_id} renews its lease");
+                sleep(Duration::from_millis(500)).await;
+            }
+        }
+        /// `started` sessions were started and are over, and each of `lanes` names a process of its own.
+        async fn assert_lanes(&self, started: usize, lanes: &[(&str, ModelLaneStatus, i64)]) {
+            assert_eq!((self.coordinator.live_session_count(), self.probe.unloads.load(Ordering::SeqCst)), (0, started));
+            let mut processes: Vec<_> = self.probe.processes.lock().expect("process probe").iter()
+                .map(|process| Some(format!("process-ledger://{process}"))).collect();
+            assert_eq!(processes.len(), started);
+            let replay = self.plan.replay(&self.seeded.authority).await;
+            for (lane_id, status, generation) in lanes {
+                let lane = replay.lanes.iter().find(|lane| lane.lane_id == *lane_id).expect("the replay shows the stage lane");
+                assert_eq!((&lane.status, lane.restart_generation), (status, *generation), "{lane_id}");
+                let own = processes.iter().position(|process| process == &lane.process_ownership_ref)
+                    .expect("the lane names a started process of its own");
+                processes.remove(own);
+            }
+        }
+        /// The next recovery runs the join of a debate whose two model stages have succeeded and whose lanes have
+        /// ended. It writes an artifact and no message.
+        async fn assert_join_completes(&self) {
+            let batch = self.dispatch("recover").await;
+            assert_eq!(batch.dispatched.iter().map(|stage| (stage.stage_id.as_str(), stage.state)).collect::<Vec<_>>(),
+                [(DEBATE_JOIN, ModelLaneRoutingStageStateKind::Joined)], "{:?}", batch.dispatched);
+            assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::Succeeded);
+            assert_eq!(self.seeded.snapshot().await.expect("the stored execution"), batch.execution);
+            let stages = &batch.execution.stages;
+            let join = &stages[DEBATE_JOIN];
+            assert!(join.output_ref.is_some() && join.output_message_ref.is_none(), "{join:?}");
+            let output = &join.output_payload.as_ref().expect("join output")["typed_output"];
+            assert_eq!((&output["decision"], &output["selected_output"]), (&json!("consensus"), &json!(OUTPUT)));
+            let mut sources = [DEBATE_CLOUD, DEBATE_LOCAL].map(|stage| stages[stage].output_ref.clone().expect("stage output reference"));
+            let mut joined: Vec<String> = serde_json::from_value(output["predecessor_refs"].clone()).expect("joined references");
+            sources.sort();
+            joined.sort();
+            assert_eq!(joined, sources);
+            // The join takes the lane of the first stage, by id, whose output it reads as its source.
+            let source = stages.values().find(|stage| stage.lane_id.is_some()
+                && stage.output_ref.as_ref().is_some_and(|output| join.input_refs.contains(output))).expect("the source stage");
+            assert_eq!(source.lane_id.as_deref(), Some(self.plan.lane_of(DEBATE_CLOUD)));
         }
 
         async fn stage_lane(&self) -> ModelLaneRecord {
@@ -3237,6 +3397,10 @@ mod stage_launch {
             seeded.cleanup().await;
             drop(checkout); drop(channel);
         }
+    }
+
+    fn failed_closed() -> (StatusCode, Value) {
+        (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "launch_failed_closed" }))
     }
 
     fn dispatched((status, body): (StatusCode, Value)) -> ModelLaneRoutingDispatchBatch {
@@ -3420,7 +3584,7 @@ mod stage_launch {
         let checkout = launch.checkout.path().join("second");
         std::fs::create_dir(&checkout).expect("own checkout of the second stage");
         let second = StagePlan::create(&launch.seeded.authority, "stage-pair-b", ModelLaneRoutingPolicy::LocalFirst,
-            launch.second_model, &checkout, None).await;
+            ProviderKind::OfficialCli, launch.second_model, &checkout, None).await;
         // Each checks its own outcome, so that a stage which fails early does not leave the other one waiting.
         let launch_ref = &launch;
         let complete = |plan| async move {
@@ -3617,7 +3781,8 @@ mod stage_launch {
         assert!(!launch.stored_stage_is("failed").await && !launch.stored_stage_is("cancelled").await,
             "the decision stage stays recoverable");
 
-        grant_action(authority, &creator, ResourceAction::Create).await;
+        let renewed = grant_action(authority, &creator, ResourceAction::Create).await;
+        assert_ne!(renewed, creator.grant_id);
         assert_eq!(launch.post("recover", payload).await, refused);
         launch.assert_held().await;
 
@@ -3637,7 +3802,8 @@ mod stage_launch {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn an_operator_acknowledgement_completes_the_execution_and_holds_no_publication_lock() {
         const DECISION: &str = "operator-decision";
-        let launch = StageLaunch::open("stage-acknowledged", ModelLaneRoutingPolicy::OperatorLane, End::AtOnce, true).await;
+        let launch = StageLaunch::open("stage-acknowledged", ModelLaneRoutingPolicy::OperatorLane,
+            ProviderKind::OfficialCli, End::AtOnce, true).await;
         launch.dispatch("lifecycle").await;
         launch.probe.refuse_next_unload.store(true, Ordering::SeqCst);
         let batch = launch.dispatch("recover").await;
@@ -3698,6 +3864,184 @@ mod stage_launch {
             (seeded.execution_id.as_str(), DECISION, launch.plan.selection.operator_authority_ref.as_deref()));
         drop(other);
         launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
+        launch.finish().await;
+    }
+
+    /// The cloud stage is an official CLI, whose lane is not a cloud lane for the store. The join over an ended
+    /// cloud lane is in `swarm_orchestration::tests::stage_enrollment`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_debate_joins_the_outputs_of_two_ended_lanes_and_completes() {
+        let launch = StageLaunch::create("stage-debate", ModelLaneRoutingPolicy::ParallelDebate, End::AtOnce).await;
+        let batch = launch.dispatch("lifecycle").await;
+        assert_eq!((batch.dispatched.len(), batch.execution.status), (2, ModelLaneRoutingExecutionStatus::Running));
+        for stage in [DEBATE_LOCAL, DEBATE_CLOUD] {
+            let stage = &batch.execution.stages[stage];
+            assert_eq!(stage.state, ModelLaneRoutingStageStateKind::Succeeded, "{}: {:?}", stage.stage_id, stage.detail);
+        }
+        launch.assert_lanes(2, &[(launch.plan.lane_of(DEBATE_LOCAL), ModelLaneStatus::Completed, 0),
+            (launch.plan.lane_of(DEBATE_CLOUD), ModelLaneStatus::Completed, 0)]).await;
+        launch.assert_join_completes().await;
+        launch.finish().await;
+    }
+
+    /// The BYOK lane is stored directly, with genuine consent records, and has ended. This proves that such a
+    /// stage is refused before a generation. It does not prove the delayed launch that would leave such a lane
+    /// behind: the coordinator cannot launch a BYOK stage today.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_seeded_ended_cloud_lane_is_refused_before_a_generation() {
+        let launch = StageLaunch::open("stage-cloud-refused", ModelLaneRoutingPolicy::ParallelDebate,
+            ProviderKind::ByokCloud, End::AtOnce, false).await;
+        let stored = launch.store_ended_cloud_lane().await;
+        let batch = launch.dispatch("lifecycle").await;
+        let (local, cloud) = (&batch.execution.stages[DEBATE_LOCAL], &batch.execution.stages[DEBATE_CLOUD]);
+        assert_eq!((local.state, cloud.state),
+            (ModelLaneRoutingStageStateKind::Succeeded, ModelLaneRoutingStageStateKind::Failed), "{:?}", local.detail);
+        let detail = cloud.detail.as_deref().expect("refusal detail");
+        assert!(detail.contains("cannot launch its cloud lane again"), "{detail}");
+        assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::Failed);
+        // The only session is that of the local stage.
+        launch.assert_lanes(1, &[(launch.plan.lane_of(DEBATE_LOCAL), ModelLaneStatus::Completed, 0)]).await;
+        assert!(launch.plan.replay(&launch.seeded.authority).await.lanes.contains(&stored), "the cloud lane is unchanged");
+        launch.finish().await;
+    }
+
+    /// The local stage did not settle: it is still in flight with its first attempt. The cloud stage succeeded.
+    async fn assert_only_the_local_stage_is_unsettled(launch: &StageLaunch) {
+        let execution = launch.seeded.snapshot().await.expect("the stored execution");
+        assert_eq!(execution.status, ModelLaneRoutingExecutionStatus::Running);
+        assert_eq!([DEBATE_LOCAL, DEBATE_CLOUD].map(|stage| (execution.stages[stage].state, execution.stages[stage].attempt)),
+            [(ModelLaneRoutingStageStateKind::InFlight, 1), (ModelLaneRoutingStageStateKind::Succeeded, 1)]);
+    }
+
+    /// The start of the local session takes longer than the lease of its stage, while the other stage generates.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stage_that_starts_after_its_lease_ends_alone_and_a_recovery_restarts_it() {
+        let release = Arc::new(Notify::new());
+        let launch = StageLaunch::create("stage-late-start", ModelLaneRoutingPolicy::ParallelDebate,
+            End::WhenReleased(release.clone())).await;
+        let held = launch.hold_spawn_of(DEBATE_LOCAL);
+        let delay = async {
+            let start = held.await;
+            launch.wait_for_generation().await;
+            launch.pass_lease_of(DEBATE_LOCAL).await;
+            start.notify_one();
+            launch.wait_for_one_end().await;
+            launch.assert_runs_on(DEBATE_CLOUD).await;
+            release.notify_one();
+        };
+        let (response, ()) = tokio::join!(launch.post("lifecycle", launch.payload()), delay);
+        assert_eq!(response, failed_closed());
+        assert_only_the_local_stage_is_unsettled(&launch).await;
+        let (local, cloud) = (launch.plan.lane_of(DEBATE_LOCAL), launch.plan.lane_of(DEBATE_CLOUD));
+        launch.assert_lanes(2, &[(local, ModelLaneStatus::Cancelled, 0), (cloud, ModelLaneStatus::Completed, 0)]).await;
+
+        let first = launch.stage_lane().await;
+        release.notify_one();
+        let batch = launch.dispatch("recover").await;
+        assert_eq!(batch.execution.stages[DEBATE_LOCAL].attempt, 2);
+        launch.assert_output(&launch.plan, &batch, DEBATE_LOCAL).await;
+        launch.assert_restart_of(&first).await;
+        launch.assert_lanes(3, &[(local, ModelLaneStatus::Completed, 1), (cloud, ModelLaneStatus::Completed, 0)]).await;
+        launch.finish().await;
+    }
+
+    /// The lane save of the local stage ends without an answer while its lease still runs.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stage_with_an_unknown_lane_save_stays_in_flight_and_its_sibling_completes() {
+        let release = Arc::new(Notify::new());
+        let launch = StageLaunch::create("stage-unknown-save", ModelLaneRoutingPolicy::ParallelDebate,
+            End::WhenReleased(release.clone())).await;
+        let held = launch.hold_spawn_of(DEBATE_LOCAL);
+        let delay = async {
+            let start = held.await;
+            // The lane of the other stage is stored by then, so the fault is left for this one.
+            launch.wait_for_generation().await;
+            launch.coordinator.set_lane_save_fault_for_test(LaneSaveFaultForTest::NotApplied);
+            start.notify_one();
+            launch.wait_for_one_end().await;
+            assert!(now_ms() < launch.stored_lease_of(DEBATE_LOCAL).await, "the lease still runs");
+            launch.assert_runs_on(DEBATE_CLOUD).await;
+            release.notify_one();
+        };
+        let (response, ()) = tokio::join!(launch.post("lifecycle", launch.payload()), delay);
+        assert_eq!(response, failed_closed());
+        assert_only_the_local_stage_is_unsettled(&launch).await;
+        launch.assert_lanes(2, &[(launch.plan.lane_of(DEBATE_CLOUD), ModelLaneStatus::Completed, 0)]).await;
+        assert!(launch.stored_lane_statuses().await.is_empty(), "the local stage has no lane");
+        launch.finish().await;
+    }
+
+    /// The generation follows the stored lane, not the attempt: the second attempt ends before its lane is stored.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_third_attempt_restarts_the_lane_of_the_first_one_as_generation_one() {
+        let launch = StageLaunch::create("stage-three-attempts", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+        let save = Hold::default();
+        launch.coordinator.set_lane_save_fault_for_test(LaneSaveFaultForTest::Pause {
+            arrived: save.arrived.clone(), release: save.release.clone() });
+        let delay = async {
+            save.reached("lane save").await;
+            launch.pass_lease_of(STAGE_ID).await;
+            save.release.notify_one();
+        };
+        let (response, ()) = tokio::join!(launch.post("lifecycle", launch.payload()), delay);
+        assert_eq!(response, failed_closed());
+        let first = launch.stage_lane().await;
+        assert_eq!((&first.status, first.restart_generation), (&ModelLaneStatus::Cancelled, 0));
+
+        launch.coordinator.set_lane_save_fault_for_test(LaneSaveFaultForTest::NotApplied);
+        assert_eq!(launch.post("recover", launch.payload()).await, failed_closed());
+        assert_eq!(launch.stage_lane().await, first, "the second attempt stores no lane");
+        let stage = launch.stored_stage(STAGE_ID).await;
+        assert_eq!((stage.state, stage.attempt), (ModelLaneRoutingStageStateKind::InFlight, 2));
+
+        launch.pass_lease_of(STAGE_ID).await;
+        let batch = launch.dispatch("recover").await;
+        assert_eq!(batch.execution.stages[STAGE_ID].attempt, 3);
+        launch.assert_output(&launch.plan, &batch, STAGE_ID).await;
+        launch.assert_restart_of(&first).await;
+        launch.assert_lanes(3, &[(launch.plan.lane_id.as_str(), ModelLaneStatus::Completed, 1)]).await;
+        launch.finish().await;
+    }
+
+    /// Withdraws the only grant of the login and gives it the same actions again, under new grants.
+    async fn renew_grants(launch: &StageLaunch) {
+        let authority = &launch.seeded.authority;
+        let creator = workspace_decision(authority, ResourceAction::Create).await;
+        for action in [ResourceAction::Read, ResourceAction::Update] { grant_action(authority, &creator, action).await; }
+        authority.storage.revoke_grant(&creator.grant_id).await.expect("withdraw the creator's grant");
+        let renewed = grant_action(authority, &creator, ResourceAction::Create).await;
+        assert_ne!(renewed, creator.grant_id);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stage_without_a_lane_launches_under_a_new_create_grant() {
+        let launch = StageLaunch::create("stage-new-grant", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+        launch.store_revision(1).await;
+        renew_grants(&launch).await;
+        let batch = launch.dispatch("recover").await;
+        launch.assert_output(&launch.plan, &batch, STAGE_ID).await;
+        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
+        launch.finish().await;
+    }
+
+    /// The lane stays bound to the withdrawn grant. How the recovery reports that is not part of this test.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stage_with_an_ended_lane_does_not_run_again_under_a_new_create_grant() {
+        let launch = StageLaunch::create("stage-old-grant", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+        launch.store_revision(1).await;
+        launch.store_revision(2).await;
+        launch.store_cancelled_first_generation().await;
+        renew_grants(&launch).await;
+        let (status, body) = launch.post("recover", launch.payload()).await;
+        assert!(launch.probe.generating.notified().now_or_never().is_none(), "nothing was generated: {status} {body}");
+        assert_eq!(launch.stored_lane_statuses().await, [ModelLaneStatus::Cancelled], "{status} {body}");
+        assert_eq!(launch.coordinator.live_session_count(), 0, "{status} {body}");
+        assert_ne!(launch.stored_stage(STAGE_ID).await.state, ModelLaneRoutingStageStateKind::Succeeded);
+
+        let (status, cancelled) = launch.post("cancel",
+            json!({ "execution_id": launch.plan.request.execution_id, "reason": "operator stop" })).await;
+        assert_eq!(status, StatusCode::OK, "{cancelled}");
+        assert_eq!(launch.seeded.snapshot().await.expect("the stored execution").status, ModelLaneRoutingExecutionStatus::Cancelled);
         launch.finish().await;
     }
 }
