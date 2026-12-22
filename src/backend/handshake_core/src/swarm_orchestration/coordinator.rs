@@ -543,10 +543,8 @@ async fn routing_stage_input(
     claim: &super::routing_execution::ModelLaneRoutingStageClaim,
 ) -> Result<String, String> {
     loop {
-        match execution_store
-            .stage_input_envelope(&claim.execution_id, &claim.stage_id)
-            .await
-        {
+        let read = execution_store.stage_input_envelope(&claim.execution_id, &claim.stage_id);
+        match Box::pin(read).await {
             Err(error)
                 if routing_error_text_is_inconclusive(&error)
                     && routing_lease_allows_retry(
@@ -674,18 +672,16 @@ async fn leave_routing_stage_unsettled(
 }
 
 /// Awaits `work` while the running stages keep being polled, so that their streams and heartbeats go on.
-/// Stages that end meanwhile are queued.
-async fn drive_routing_stages_during<S, W>(
+/// Stages that end meanwhile are queued. `work` is boxed, so that its nesting does not add to this one.
+async fn drive_routing_stages_during<S, T>(
     pending: &mut S,
     queued: &mut std::collections::VecDeque<S::Item>,
-    work: W,
-) -> W::Output
+    mut work: futures::future::BoxFuture<'_, T>,
+) -> T
 where
     S: futures::Stream + Unpin,
-    W: std::future::Future,
 {
     use futures::StreamExt as _;
-    futures::pin_mut!(work);
     loop {
         tokio::select! {
             // Biased so that finished work wins instead of waiting on another stage poll.
@@ -7078,7 +7074,7 @@ impl SwarmCoordinator {
                     let snapshot = match drive_routing_stages_during(
                         &mut pending,
                         &mut queued,
-                        execution_store.transition_snapshot(execution_id),
+                        Box::pin(execution_store.transition_snapshot(execution_id)),
                     )
                     .await
                     {
@@ -7220,15 +7216,13 @@ impl SwarmCoordinator {
         use super::routing_execution::{
             ModelLaneRoutingStageDispatch, ModelLaneRoutingStageStateKind,
         };
-        let failed_transition = execution_store
-            .record_transition(
-                &claim,
-                ModelLaneRoutingStageStateKind::Failed,
-                None,
-                Some(detail.clone()),
-            )
-            .await;
-        if let Err(persist_err) = failed_transition {
+        let failed_transition = execution_store.record_transition(
+            &claim,
+            ModelLaneRoutingStageStateKind::Failed,
+            None,
+            Some(detail.clone()),
+        );
+        if let Err(persist_err) = Box::pin(failed_transition).await {
             let cancelled = canonical_cancelled_routing_dispatch(
                 execution_store,
                 &claim,
@@ -7276,7 +7270,7 @@ impl SwarmCoordinator {
             > + Unpin,
     {
         let cancel = self.cancel_active_routing_siblings(execution_id, except_stage_id, reason);
-        drive_routing_stages_during(pending, queued, cancel).await
+        drive_routing_stages_during(pending, queued, Box::pin(cancel)).await
     }
 
     async fn cancel_active_routing_siblings(
@@ -7505,9 +7499,9 @@ impl SwarmCoordinator {
             .await?;
         let mut dispatched = Vec::new();
         loop {
-            let batch = self
-                .dispatch_ready_routing_stages(execution_id, launches.clone())
-                .await?;
+            let batch =
+                Box::pin(self.dispatch_ready_routing_stages(execution_id, launches.clone()))
+                    .await?;
             let made_progress = !batch.dispatched.is_empty();
             dispatched.extend(batch.dispatched);
             if matches!(
@@ -7572,9 +7566,9 @@ impl SwarmCoordinator {
         message_id: &str,
     ) -> Result<RoutingAuthorityAcknowledgement, RoutingAuthorityCompletionError> {
         let operation_id = permit.operation_id();
-        let execution = self
-            .complete_authority_routing_stage(permit, execution_id, stage_id, message_id)
-            .await?;
+        let completion =
+            self.complete_authority_routing_stage(permit, execution_id, stage_id, message_id);
+        let execution = Box::pin(completion).await?;
         Ok(RoutingAuthorityAcknowledgement {
             execution_id: execution_id.to_owned(),
             stage_id: stage_id.to_owned(),
@@ -10678,7 +10672,7 @@ mod routing_heartbeat_tests {
             "stage"
         });
         let mut queued = std::collections::VecDeque::new();
-        let read = drive_routing_stages_during(&mut pending, &mut queued, receiver);
+        let read = drive_routing_stages_during(&mut pending, &mut queued, Box::pin(receiver));
         let read = tokio::time::timeout(Duration::from_secs(10), read).await;
         assert_eq!(read.expect("the stage was driven"), Ok(7));
         assert_eq!(queued, ["stage"]);
