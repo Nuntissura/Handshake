@@ -3350,6 +3350,24 @@ mod stage_launch {
                     serde_json::from_value(record["status"].clone()).expect("lane status")
                 }).collect()
         }
+        /// Read as root: the local stage has the attempts 1 to `attempts`, and no other stage of the execution has
+        /// an attempt or a lane.
+        async fn assert_only_local_attempts(&self, attempts: u64) {
+            let inspector = self.seeded.authority.storage.test_inspector();
+            let table = inspector.table_selector("model_lane_routing_stage_attempt").await.expect("select the stage attempts");
+            let field = |name: &str| table.field(name).expect("cataloged field");
+            let mut stored: Vec<_> = inspector.project(&table, &[field("stage_id"), field("attempt")], RowFilter::All).await
+                .expect("read the attempts as root").into_iter()
+                .map(|row| (row.values["stage_id"].as_str().expect("stage id").to_owned(),
+                    row.values["attempt"].as_u64().expect("attempt number"))).collect();
+            stored.sort();
+            assert_eq!(stored, (1..=attempts).map(|attempt| (STAGE_ID.to_owned(), attempt)).collect::<Vec<_>>());
+            for planned in &self.plan.selection.inner.routing_launch_plan {
+                let Some(lane_id) = planned.lane_id.as_ref().filter(|_| planned.stage_id != STAGE_ID) else { continue };
+                assert!(!field_value_exists(&inspector, "model_lane_authority", "aggregate_id", lane_id).await,
+                    "{} has no lane", planned.stage_id);
+            }
+        }
         async fn stored_stage_is(&self, state: &str) -> bool {
             field_value_exists(&self.seeded.authority.storage.test_inspector(), "model_lane_routing_stage_attempt",
                 "state", state).await
@@ -3968,6 +3986,39 @@ mod stage_launch {
         assert_only_the_local_stage_is_unsettled(&launch).await;
         launch.assert_lanes(2, &[(launch.plan.lane_of(DEBATE_CLOUD), ModelLaneStatus::Completed, 0)]).await;
         assert!(launch.stored_lane_statuses().await.is_empty(), "the local stage has no lane");
+
+        launch.pass_lease_of(DEBATE_LOCAL).await;
+        release.notify_one();
+        let batch = launch.dispatch("recover").await;
+        assert_eq!(batch.execution.stages[DEBATE_LOCAL].attempt, 2);
+        launch.assert_output(&launch.plan, &batch, DEBATE_LOCAL).await;
+        // The first attempt stored no lane, so this one is not a restart.
+        launch.assert_lanes(3, &[(launch.plan.lane_of(DEBATE_LOCAL), ModelLaneStatus::Completed, 0),
+            (launch.plan.lane_of(DEBATE_CLOUD), ModelLaneStatus::Completed, 0)]).await;
+        launch.finish().await;
+    }
+
+    /// The lane of the first attempt is stored, but its launch sees a timeout. That does not fail the stage, which
+    /// would start the cloud stage.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stored_lane_whose_save_timed_out_is_ended_and_restarted_without_the_cloud_stage() {
+        let launch = StageLaunch::create("stage-save-timeout", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+        launch.coordinator.set_lane_save_fault_for_test(LaneSaveFaultForTest::AppliedButTimedOut);
+        assert_eq!(launch.post("lifecycle", launch.payload()).await, failed_closed());
+        let stage = launch.stored_stage(STAGE_ID).await;
+        assert_eq!((stage.state, stage.attempt), (ModelLaneRoutingStageStateKind::InFlight, 1));
+        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Cancelled, 0).await;
+        launch.assert_only_local_attempts(1).await;
+
+        let first = launch.stage_lane().await;
+        launch.pass_lease_of(STAGE_ID).await;
+        let batch = launch.dispatch("recover").await;
+        assert_eq!((batch.execution.status, batch.execution.stages[STAGE_ID].attempt),
+            (ModelLaneRoutingExecutionStatus::Succeeded, 2));
+        launch.assert_output(&launch.plan, &batch, STAGE_ID).await;
+        launch.assert_restart_of(&first).await;
+        launch.assert_lanes(2, &[(launch.plan.lane_id.as_str(), ModelLaneStatus::Completed, 1)]).await;
+        launch.assert_only_local_attempts(2).await;
         launch.finish().await;
     }
 
