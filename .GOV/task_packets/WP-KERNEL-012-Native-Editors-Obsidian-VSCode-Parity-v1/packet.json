@@ -17985,5 +17985,43 @@
       "profiles": "Keep R25 plain dev. Permit independent assessment of earlier non-performance observations with wildcard optimization only for demonstrated unchanged inputs and original assertions, never deadlines or performance claims. No retrospective claim that launch was compliant. Production backend plain app-runtime only. No blanket rebuild or new wildcard launch.",
       "proof": "MT-153, MT-172 and MT-198 decisions in corresponding MT records under delegated_resolution_20261221. All prior failures counted."
     }
+  },
+  "operator_decision_20261222_mt172_pass_scope": {
+    "decision_id": "WP012-OPERATOR-MT172-PASS-SCOPE-20261222",
+    "status": "APPROVED_ACTIVE",
+    "recorded_at_utc": "2026-12-22T13:12:24.976951+00:00",
+    "source": "DIRECT_OPERATOR_CHAT_MESSAGE",
+    "questions": [
+      "May MT-172 pass on its own work, with the registry publication and navigation Flight Recorder proof left as open conditions for the whole work packet?",
+      "May the HSKernelSDK rule be settled once at the work-packet level?"
+    ],
+    "operator_verbatim": "Yes on both",
+    "effect": [
+      "MT-172 may receive PASS on its own work while the open conditions below remain open.",
+      "HBR-SDK-BASE-001 and the open HSKernelSDK binding (#/operator_adoption_20261221/open_bindings/4) are settled once for this WP, not inside MT-172."
+    ],
+    "whole_wp_open_conditions": [
+      {
+        "id": "registry_publication",
+        "requirement": "Actual governed publication of the 39-entry capability registry with authentic Flight Recorder evidence; 37 published now",
+        "owner": "MT-185, parent MT-174",
+        "ref": "#/auth_mapping_r2_adoption_20261011/registry_publication_proof",
+        "state": "OPEN"
+      },
+      {
+        "id": "navigation_flight_recorder",
+        "requirement": "Four authentic navigation Flight Recorder references of MT-172 PT025 and the registry-dependent navigation and recovery route acceptance",
+        "owner": "UNASSIGNED, required before whole-WP acceptance",
+        "state": "OPEN"
+      },
+      {
+        "id": "hskernelsdk_binding",
+        "requirement": "Exact HSKernelSDK source, revision and compatibility, or a recorded Operator disposition",
+        "owner": "UNASSIGNED, WP level",
+        "ref": "#/operator_adoption_20261221/open_bindings/4",
+        "state": "OPEN"
+      }
+    ],
+    "limits": "Only these items move. Every other MT-172 criterion, finding B1 to B7, applicable build rule, runtime case and the independent verdict still apply. MT-172 PASS claims no registry, navigation Flight Recorder or SDK acceptance. No fabricated reference. Whole-WP acceptance stays blocked while any condition is OPEN."
   }
 }
