@@ -144,14 +144,18 @@ LET $result = IF array::len($current) > 1 OR array::len($attempt_existing) > 1 O
     };
     LET $stored_execution = IF array::len($current) = 0 { CREATE type::record('model_lane_routing_execution', $execution_record_id) CONTENT { execution_id: $execution.execution_id, run_id: $execution.run_id, revision: $execution.revision, context_hash: $execution.context_hash, record_json: $execution.record_json, event_ledger_event_id: type::record('kernel_event_ledger', $execution_event.event_id), event_ledger_seq: $execution_ledger[0].event_sequence, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } } ELSE { UPDATE type::record('model_lane_routing_execution', $execution_record_id) CONTENT { execution_id: $execution.execution_id, run_id: $execution.run_id, revision: $execution.revision, context_hash: $execution.context_hash, record_json: $execution.record_json, event_ledger_event_id: type::record('kernel_event_ledger', $execution_event.event_id), event_ledger_seq: $execution_ledger[0].event_sequence, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } };
     LET $stored_attempt = IF array::len($current) = 0 { CREATE type::record('model_lane_routing_stage_attempt', $attempt_record_id) CONTENT { attempt_id: $attempt.attempt_id, execution_id: $attempt.execution_id, run_id: $attempt.run_id, stage_id: $attempt.stage_id, attempt: $attempt.attempt, state: $attempt.state, lease_owner: $attempt.lease_owner, fencing_token: $attempt.fencing_token, lease_expires_at_unix_ms: $attempt.lease_expires_at_unix_ms, record_json: $attempt.record_json, event_ledger_event_id: type::record('kernel_event_ledger', $attempt_event.event_id), event_ledger_seq: $attempt_ledger[0].event_sequence, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } } ELSE { UPSERT type::record('model_lane_routing_stage_attempt', $attempt_record_id) CONTENT { attempt_id: $attempt.attempt_id, execution_id: $attempt.execution_id, run_id: $attempt.run_id, stage_id: $attempt.stage_id, attempt: $attempt.attempt, state: $attempt.state, lease_owner: $attempt.lease_owner, fencing_token: $attempt.fencing_token, lease_expires_at_unix_ms: $attempt.lease_expires_at_unix_ms, record_json: $attempt.record_json, event_ledger_event_id: type::record('kernel_event_ledger', $attempt_event.event_id), event_ledger_seq: $attempt_ledger[0].event_sequence, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } };
+    IF array::len($stored_attempt) != 1 { THROW 'atomic routing commit returned no row for the stage attempt'; };
     LET $stored_outbox = IF array::len($current) = 0 { CREATE type::record('model_lane_routing_outbox', $outbox_record_id) CONTENT { command_id: $outbox.command_id, execution_id: $outbox.execution_id, run_id: $outbox.run_id, stage_id: $outbox.stage_id, attempt: $outbox.attempt, status: $outbox.status, lease_owner: $outbox.lease_owner, fencing_token: $outbox.fencing_token, lease_expires_at_unix_ms: $outbox.lease_expires_at_unix_ms, event_ledger_event_id: type::record('kernel_event_ledger', $outbox_event.event_id), event_ledger_seq: $outbox_ledger[0].event_sequence, created_at_unix_ms: $outbox.created_at_unix_ms, updated_at_unix_ms: $outbox.updated_at_unix_ms, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } } ELSE { UPSERT type::record('model_lane_routing_outbox', $outbox_record_id) CONTENT { command_id: $outbox.command_id, execution_id: $outbox.execution_id, run_id: $outbox.run_id, stage_id: $outbox.stage_id, attempt: $outbox.attempt, status: $outbox.status, lease_owner: $outbox.lease_owner, fencing_token: $outbox.fencing_token, lease_expires_at_unix_ms: $outbox.lease_expires_at_unix_ms, event_ledger_event_id: type::record('kernel_event_ledger', $outbox_event.event_id), event_ledger_seq: $outbox_ledger[0].event_sequence, created_at_unix_ms: IF array::len($outbox_existing) = 1 { $outbox_existing[0].created_at_unix_ms } ELSE { $outbox.created_at_unix_ms }, updated_at_unix_ms: $outbox.updated_at_unix_ms, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } };
+    IF array::len($stored_outbox) != 1 { THROW 'atomic routing commit returned no row for the outbox'; };
     IF $has_message {
         LET $message_ledger = CREATE type::record('kernel_event_ledger', $message.event_id) CONTENT { event_id: $message.event_id, event_version: 'kernel_event_v1', kernel_task_run_id: $message.run_id, session_run_id: $message.event_ledger_stream_id, aggregate_type: 'message', aggregate_id: $message.aggregate_id, idempotency_key: $message.event_id, event_type: 'MODEL_LANE_MESSAGE_RECORDED', actor_kind: 'principal', actor_id: $actor_principal_id, causation_id: NONE, correlation_id: NONE, payload_hash: $message.event_payload_hash, source_component: 'model_lane', payload: { record_kind: 'message', run_id: $message.run_id, event_stream_version: 1, event_payload_json: $message.event_payload_json }, authority_resource_id: type::record('protected_resources', $routing_source_resource), authority_grant_id: type::record('resource_grants', $routing_source_grant), authority_session_id: $auth.id, authority_capability_id: $routing_source_capability, authority_action: $routing_source_action, wsids: [$workspace_id], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
         LET $stored_message = CREATE type::record('model_lane_authority', $message.record_id) CONTENT { record_kind: 'message', aggregate_id: $message.aggregate_id, run_id: $message.run_id, idempotency_key: $message.idempotency_key, record_json: $message.record_json, search_terms: $message.search_terms, event_id: $message.event_id, event_ledger_event_id: type::record('kernel_event_ledger', $message.event_id), event_seq: $message_ledger[0].event_sequence, event_stream_version: 1, transaction_seq: $message_ledger[0].event_sequence, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
+        IF array::len($stored_message) != 1 { THROW 'atomic routing commit returned no row for the message'; };
     };
     IF $has_binding {
         LET $binding_ledger = CREATE type::record('kernel_event_ledger', $binding.event_id) CONTENT { event_id: $binding.event_id, event_version: 'kernel_event_v1', kernel_task_run_id: $binding.run_id, session_run_id: $binding.event_ledger_stream_id, aggregate_type: $binding.record_kind, aggregate_id: $binding.aggregate_id, idempotency_key: $binding.event_id, event_type: 'MODEL_LANE_AUTHORITY_RECORDED', actor_kind: 'principal', actor_id: $actor_principal_id, causation_id: NONE, correlation_id: NONE, payload_hash: $binding.event_payload_hash, source_component: 'model_lane', payload: { record_kind: $binding.record_kind, run_id: $binding.run_id, event_stream_version: 1, event_payload_json: $binding.event_payload_json }, authority_resource_id: type::record('protected_resources', $routing_source_resource), authority_grant_id: type::record('resource_grants', $routing_source_grant), authority_session_id: $auth.id, authority_capability_id: $routing_source_capability, authority_action: $routing_source_action, wsids: [$workspace_id], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
         LET $stored_binding = CREATE type::record('model_lane_authority', $binding.record_id) CONTENT { record_kind: $binding.record_kind, aggregate_id: $binding.aggregate_id, run_id: $binding.run_id, idempotency_key: $binding.idempotency_key, record_json: $binding.record_json, search_terms: $binding.search_terms, event_id: $binding.event_id, event_ledger_event_id: type::record('kernel_event_ledger', $binding.event_id), event_seq: $binding_ledger[0].event_sequence, event_stream_version: 1, transaction_seq: $binding_ledger[0].event_sequence, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
+        IF array::len($stored_binding) != 1 { THROW 'atomic routing commit returned no row for the payload binding'; };
     };
     SELECT execution_id, run_id, revision, context_hash, record_json, record::id(event_ledger_event_id) AS event_ledger_event_id, event_ledger_seq FROM type::record('model_lane_routing_execution', $execution_record_id) WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND event_ledger_event_id.owner_account_id = $owner_account_id AND event_ledger_event_id.actor_principal_id = $actor_principal_id AND event_ledger_event_id.authenticated_session_id = $authenticated_session_id AND event_ledger_event_id.access_space_id = $access_space_id AND event_ledger_event_id.workspace_id = $workspace_id AND event_ledger_event_id.aggregate_type = 'model_lane_routing_execution' AND event_ledger_event_id.aggregate_id = $execution.execution_id AND event_ledger_seq = event_ledger_event_id.event_sequence
 };
@@ -2446,7 +2450,7 @@ struct RunAttachmentBindings {
     access_space_id: String, workspace_id: String,
 }
 
-#[derive(Debug, SurrealValue)]
+#[derive(Clone, Debug, SurrealValue)]
 struct RoutingCommitBindings {
     routing_source_resource: String,
     routing_source_grant: String,
@@ -7633,8 +7637,7 @@ impl SurrealModelLaneStore {
             authenticated_session_id: scope.authenticated_session_id.clone(), access_space_id: scope.access_space_id.clone(),
             workspace_id: scope.workspace_id.clone(),
         };
-        let rows = self.storage.with_data_operation(|database| Box::pin(async move {
-            database.query_values_at::<StoredRow, _>(r#"
+        let rows = ModelLaneQuery::Storage(&self.storage).query_values_at::<StoredRow, _>(r#"
 BEGIN TRANSACTION;
 LET $target = type::record('model_lane_authority', $record_id);
 LET $current = (SELECT * FROM ONLY $target WHERE record_kind = 'run' AND aggregate_id = $run_attachment.run_id AND run_id = $run_attachment.run_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id);
@@ -7660,8 +7663,7 @@ IF $current = NONE OR $current.record_json != $run_attachment.expected_record_js
         WHERE record_json = $run_attachment.expected_record_json AND event_stream_version = $run_attachment.expected_event_stream_version;
 };
 COMMIT TRANSACTION;
-"#, bindings, 3).await
-        })).await?;
+"#, bindings, 3).await?;
         if rows.len() > 1 { return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "run attachment CAS is ambiguous" }); }
         Ok(rows.into_iter().next().map(Into::into))
     }
@@ -10647,27 +10649,36 @@ impl ModelLaneQuery<'_, '_> {
     where R: SurrealValue + Send + 'static, B: SurrealValue + Send + 'static,
     {
         match self {
+            // Inside a covering protected transaction this handle is that same open transaction.
             Self::Storage(storage) => storage.with_data_operation(|database| Box::pin(async move {
+                let (statement, statement_index) = if database.transaction.is_some() {
+                    without_own_transaction(statement, statement_index)?
+                } else { (statement, statement_index) };
                 database.query_values_at(statement, bindings, statement_index).await
             })).await,
             Self::Transaction(transaction) => {
-                let (statement, statement_index) = if let Some(body) = statement.trim().strip_prefix("BEGIN TRANSACTION;") {
-                    let body = body.strip_suffix("COMMIT TRANSACTION;").ok_or(
-                        SurrealStorageError::InvalidModelLaneRecord {
-                            reason: "provided transaction query has an unmatched legacy wrapper",
-                        },
-                    )?;
-                    let index = statement_index.checked_sub(1).ok_or(
-                        SurrealStorageError::InvalidModelLaneRecord {
-                            reason: "provided transaction query has an invalid legacy result index",
-                        },
-                    )?;
-                    (body, index)
-                } else { (statement, statement_index) };
+                let (statement, statement_index) = without_own_transaction(statement, statement_index)?;
                 transaction.query_values_at(statement, bindings, statement_index).await
             }
         }
     }
+}
+
+/// The body and result index of a statement that joins an already open transaction. The engine refuses
+/// a nested BEGIN, and only the owner of the transaction may commit it. Statement indexes count BEGIN.
+fn without_own_transaction(
+    statement: &'static str, statement_index: usize,
+) -> Result<(&'static str, usize), SurrealStorageError> {
+    let Some(body) = statement.trim().strip_prefix("BEGIN TRANSACTION;") else {
+        return Ok((statement, statement_index));
+    };
+    let body = body.strip_suffix("COMMIT TRANSACTION;").ok_or(SurrealStorageError::InvalidModelLaneRecord {
+        reason: "provided transaction query has an unmatched legacy wrapper",
+    })?;
+    let statement_index = statement_index.checked_sub(1).ok_or(SurrealStorageError::InvalidModelLaneRecord {
+        reason: "provided transaction query has an invalid legacy result index",
+    })?;
+    Ok((body, statement_index))
 }
 
 fn stage_ack_command_matches(
@@ -12294,6 +12305,18 @@ mod routing_provider_contract_tests {
     }
 
     #[test]
+    fn a_statement_joining_an_open_transaction_loses_only_its_own_wrapper() {
+        let (body, index) = without_own_transaction(ROUTING_COMMIT_QUERY, 11).expect("wrapped routing commit");
+        assert_eq!(index, 10);
+        assert!(!body.contains("BEGIN TRANSACTION") && !body.contains("COMMIT TRANSACTION"));
+        assert_eq!(format!("BEGIN TRANSACTION;{body}COMMIT TRANSACTION;"), ROUTING_COMMIT_QUERY.trim());
+        assert_eq!(without_own_transaction(body, index).expect("already stripped"), (body, index));
+        assert!(without_own_transaction("BEGIN TRANSACTION; RETURN 1;", 1).is_err(), "unmatched wrapper");
+        assert!(without_own_transaction("BEGIN TRANSACTION; RETURN 1; COMMIT TRANSACTION;", 0).is_err(),
+            "the result of BEGIN itself cannot be selected");
+    }
+
+    #[test]
     fn routing_query_fences_claim_receipts_and_readbacks() {
         assert!(ROUTING_COMMIT_QUERY
             .contains("event_ledger_event_id.aggregate_type = 'model_lane_routing_stage_attempt'"));
@@ -13830,6 +13853,37 @@ mod receipt_writer_schema_tests {
         bindings.has_binding = true;
         bindings.binding = routing_authority_write_bindings(binding_write(), &scope).expect("binding bindings");
         bindings.message_guard = routing_message_guard_bindings(message_guard(), &scope);
+
+        // A write that a table permission refuses raises no error, which an omitted write imitates.
+        const ROWS: &str = "RETURN array::len(SELECT VALUE id FROM kernel_event_ledger) \
+            + array::len(SELECT VALUE id FROM model_lane_authority) \
+            + array::len(SELECT VALUE id FROM model_lane_routing_execution) \
+            + array::len(SELECT VALUE id FROM model_lane_routing_stage_attempt) \
+            + array::len(SELECT VALUE id FROM model_lane_routing_outbox);";
+        let before = rows_in(&storage, ROWS).await;
+        for (write, omitted, name) in [
+            ("    LET $stored_attempt = ", "    LET $stored_attempt = [];", "the stage attempt"),
+            ("    LET $stored_outbox = ", "    LET $stored_outbox = [];", "the outbox"),
+            ("        LET $stored_message = ", "        LET $stored_message = [];", "the message"),
+            ("        LET $stored_binding = ", "        LET $stored_binding = [];", "the payload binding"),
+        ] {
+            let statement = statement_without_write(ROUTING_COMMIT_QUERY, write, omitted);
+            let bindings = bindings.clone();
+            let refused = storage
+                .with_data_operation(|database| Box::pin(async move {
+                    database.query_values_at::<SurrealModelLaneRoutingExecutionRow, _>(statement, bindings, 11).await
+                }))
+                .await
+                .err()
+                .expect("a commit that does not store every row is refused");
+            assert!(
+                matches!(&refused, SurrealStorageError::Database(error)
+                    if error.message().contains(&format!("atomic routing commit returned no row for {name}"))),
+                "{name}: {refused}"
+            );
+            assert_eq!(rows_in(&storage, ROWS).await, before, "{name}: everything was rolled back");
+        }
+
         let message_event = bindings.message.event_id.clone();
         let binding_event = bindings.binding.event_id.clone();
         let rows = storage
