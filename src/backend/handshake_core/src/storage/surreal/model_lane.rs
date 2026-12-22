@@ -533,7 +533,7 @@ const RECOVERY_RUN_PROOF_QUERY: &str = r####"IF true {
 };
 "####;
 
-#[derive(SurrealValue)]
+#[derive(Debug, SurrealValue)]
 struct RecoveryCheckpointReceiptMembership {
     physical_id: String,
     event_id: String,
@@ -544,14 +544,62 @@ struct RecoveryCheckpointReceiptMembership {
 /// One authorized read of a run's EventLedger stream inside the recovery transaction. It describes
 /// the stream before this operation writes: drop it before the first write and read the head afresh
 /// (`run_event_high_watermark`) if one is needed afterwards. It carries no authority: every later read and the
-/// final fences still evaluate their own.
-#[derive(SurrealValue)]
+/// final fences still evaluate their own. It is bound to the run, stream and scope it was read for.
+#[derive(Debug)]
 pub(crate) struct RecoveryRunProof {
+    run_id: String,
+    event_ledger_stream_id: String,
+    scope: ModelLaneScope,
+    checkpoints: Vec<RecoveryCheckpointReceiptMembership>,
+    event_sequences: Vec<i64>,
+}
+
+/// The value `RECOVERY_RUN_PROOF_QUERY` returns.
+#[derive(Debug, SurrealValue)]
+struct RecoveryRunProofRows {
     checkpoints: Vec<RecoveryCheckpointReceiptMembership>,
     event_sequences: Vec<i64>,
 }
 
 impl RecoveryRunProof {
+    /// Binds the statement's result to the run it was read for. No result is a denial, never an
+    /// empty stream.
+    fn bind(
+        rows: Option<RecoveryRunProofRows>,
+        run_id: &str,
+        event_ledger_stream_id: &str,
+        scope: &ModelLaneScope,
+    ) -> Result<Self, SurrealStorageError> {
+        let rows = rows.ok_or(SurrealStorageError::InvalidModelLaneRecord {
+            reason: "model-lane recovery required message membership denied",
+        })?;
+        Ok(Self {
+            run_id: run_id.to_owned(),
+            event_ledger_stream_id: event_ledger_stream_id.to_owned(),
+            scope: scope.clone(),
+            checkpoints: rows.checkpoints,
+            event_sequences: rows.event_sequences,
+        })
+    }
+
+    /// Fails closed when this proof was read for another run, stream or scope.
+    fn require_bound_to(
+        &self,
+        run_id: &str,
+        event_ledger_stream_id: &str,
+        scope: &ModelLaneScope,
+    ) -> Result<(), SurrealStorageError> {
+        if self.run_id != run_id
+            || self.event_ledger_stream_id != event_ledger_stream_id
+            || &self.scope != scope
+        {
+            return Err(SurrealStorageError::InvalidModelLaneRecord {
+                reason: "model-lane recovery checkpoint membership denied",
+            });
+        }
+        Ok(())
+    }
+
     /// Exactly one admitted row of the run stream carries this sequence.
     pub(crate) fn contains_event_sequence(&self, event_seq: i64) -> bool {
         self.event_sequences.iter().filter(|sequence| **sequence == event_seq).count() == 1
@@ -9908,7 +9956,7 @@ COMMIT TRANSACTION;
         #[cfg(feature = "test-utils")]
         let bindings = tamper_membership_bindings(bindings);
         let query = self.storage.with_data_operation(|database| Box::pin(async move {
-            database.query_first::<RecoveryRunProof, _>(RECOVERY_RUN_PROOF_QUERY, bindings).await
+            database.query_first::<RecoveryRunProofRows, _>(RECOVERY_RUN_PROOF_QUERY, bindings).await
         }));
         #[cfg(feature = "test-utils")]
         let proof = match membership_read_tamper(run_id) {
@@ -9917,7 +9965,7 @@ COMMIT TRANSACTION;
         };
         #[cfg(not(feature = "test-utils"))]
         let proof = query.await?;
-        proof.ok_or(SurrealStorageError::InvalidModelLaneRecord { reason: "model-lane recovery required message membership denied" })
+        RecoveryRunProof::bind(proof, run_id, event_ledger_stream_id, scope)
     }
 
     pub(crate) async fn recovery_checkpoints_from_ledger(
@@ -9943,6 +9991,7 @@ COMMIT TRANSACTION;
             for guard in guards.iter() { guard.require_original_envelope()?; }
             Ok(())
         }).map_err(|_| SurrealStorageError::TransactionAuthorityRequired)??;
+        proof.require_bound_to(run_id, event_ledger_stream_id, scope)?;
         let bindings = scoped_bindings(ModelLaneRecordKind::RecoveryCheckpoint, "", run_id, "", scope);
         let envelopes = self.storage.with_data_operation(|database| Box::pin(async move {
             database.query_values::<RecoveryCheckpointEnvelope, _>("SELECT physical_id, record_kind, aggregate_id, run_id, idempotency_key, event_id, receipt_pointer_table, receipt_pointer_id, e.event_id AS receipt_event_id, e.event_sequence AS receipt_event_seq, e.payload.event_stream_version AS receipt_event_stream_version, e.aggregate_id AS receipt_aggregate_id, e.payload.run_id AS receipt_run_id, e.session_run_id AS receipt_session_run_id, e.kernel_task_run_id AS receipt_kernel_task_run_id, e.payload_hash AS receipt_payload_hash, e.payload.event_payload_json AS receipt_event_payload_json, e.event_version AS receipt_event_version, e.event_type AS receipt_event_type, e.source_component AS receipt_source_component, e.payload.record_kind AS receipt_record_kind, e.aggregate_type AS receipt_aggregate_type, e.idempotency_key AS receipt_idempotency_key, e.actor_kind AS receipt_actor_kind, e.actor_id AS receipt_actor_id, e.owner_account_id AS receipt_owner_account_id, e.actor_principal_id AS receipt_actor_principal_id, e.authenticated_session_id AS receipt_authenticated_session_id, e.access_space_id AS receipt_access_space_id, e.workspace_id AS receipt_workspace_id, record::id(e.authority_session_id) AS receipt_authority_session_id, array::len(e.wsids) AS receipt_workspace_count, e.wsids[0] AS receipt_workspace FROM (SELECT record::id(id) AS physical_id, record_kind, aggregate_id, run_id, idempotency_key, event_id, record::tb(event_ledger_event_id) AS receipt_pointer_table, record::id(event_ledger_event_id) AS receipt_pointer_id, event_ledger_event_id.* AS e FROM model_lane_authority WHERE record_kind = $record_kind AND run_id = $run_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id);", bindings).await
@@ -12922,6 +12971,89 @@ mod order_by_projection_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn crdt_seen_update_ids_order_by_projected_update_seq() {
         on_production_schema(crdt_seen_update_ids_body).await;
+    }
+}
+
+#[cfg(test)]
+mod recovery_run_proof_tests {
+    use super::*;
+    use surrealdb::types::Value;
+
+    const RUN: &str = "proof-run";
+    const STREAM: &str = "proof-stream";
+    const DENIED: &str = "model-lane recovery required message membership denied";
+    const MISBOUND: &str = "model-lane recovery checkpoint membership denied";
+
+    fn scope(workspace: &str) -> ModelLaneScope {
+        ModelLaneScope {
+            owner_account_id: "proof-owner".into(),
+            actor_principal_id: "proof-principal".into(),
+            authenticated_session_id: "proof-session".into(),
+            access_space_id: "proof-space".into(),
+            workspace_id: workspace.into(),
+        }
+    }
+
+    /// The decode and bind path `recovery_run_proof` applies to the statement's result.
+    fn proof(value: Value) -> Result<RecoveryRunProof, SurrealStorageError> {
+        let rows = super::super::decode_first_value::<RecoveryRunProofRows>(vec![value])?;
+        RecoveryRunProof::bind(rows, RUN, STREAM, &scope("proof-workspace"))
+    }
+
+    fn assert_reason(result: Result<(), SurrealStorageError>, expected: &str) {
+        match result {
+            Err(SurrealStorageError::InvalidModelLaneRecord { reason }) => assert_eq!(reason, expected),
+            other => panic!("expected the denial {expected:?}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn none_is_denied_and_never_an_empty_proof() {
+        assert_reason(proof(Value::None).map(|_| ()), DENIED);
+    }
+
+    #[test]
+    fn an_empty_checkpoint_list_is_a_valid_proof() {
+        let proof = proof(serde_json::json!({ "checkpoints": [], "event_sequences": [3, 1, 2] }).into_value())
+            .expect("a run without a checkpoint still has a stream proof");
+        assert!(proof.checkpoints.is_empty());
+        assert!(proof.contains_event_sequence(2));
+        assert!(!proof.contains_event_sequence(4));
+        assert_eq!(proof.high_watermark(), Some(3));
+    }
+
+    #[test]
+    fn a_missing_event_sequence_is_a_decode_error() {
+        for value in [
+            serde_json::json!({ "checkpoints": [] }),
+            serde_json::json!({ "checkpoints": [], "event_sequences": [1, null] }),
+            serde_json::json!({
+                "checkpoints": [{ "physical_id": "e", "event_id": "e", "aggregate_id": "c" }],
+                "event_sequences": [1],
+            }),
+        ] {
+            let error = proof(value.clone().into_value()).expect_err("an incomplete proof must not decode");
+            assert!(matches!(error, SurrealStorageError::Database(_)), "{value}: {error:?}");
+        }
+    }
+
+    #[test]
+    fn a_duplicate_sequence_is_not_containment() {
+        let proof = proof(serde_json::json!({ "checkpoints": [], "event_sequences": [1, 2, 2] }).into_value())
+            .expect("decode");
+        assert!(proof.contains_event_sequence(1));
+        assert!(!proof.contains_event_sequence(2), "two rows with one sequence prove neither");
+    }
+
+    #[test]
+    fn a_proof_is_bound_to_its_run_stream_and_scope() {
+        let proof = proof(serde_json::json!({ "checkpoints": [], "event_sequences": [1] }).into_value())
+            .expect("decode");
+        let own = scope("proof-workspace");
+        proof.require_bound_to(RUN, STREAM, &own).expect("its own binding");
+        assert_reason(proof.require_bound_to("other-run", STREAM, &own), MISBOUND);
+        assert_reason(proof.require_bound_to(RUN, "other-stream", &own), MISBOUND);
+        assert_reason(proof.require_bound_to(RUN, STREAM, &scope("other-workspace")), MISBOUND);
     }
 }
 
