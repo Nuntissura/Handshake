@@ -41989,5 +41989,39 @@
     "d_reason_code": "Selects the run only; it is not shown as an error code. The count requires a surviving lane, recovery event or handoff that carries the code.",
     "e_own_field_match": "Returns the whole run as in the original, every row under its own check.",
     "stored_input": "The author reports that reason_code needs an addition to the stored handoff context, against the reviewer's statement that the stored input stays unchanged. The security review settles it."
+  },
+  "host_lead_20261222_patch_21_test_review": {
+    "recorded_at_utc": "2026-12-22T21:34:06.729760+00:00",
+    "refines": "host_lead_20261222_patch_21_received",
+    "reviewer": "Independent acceptance reviewer, reading only; nothing compiled or run",
+    "patch": "790b93143c21189eef5f8b12b3eb43a3763807b956e01260f341d6377e3296c1",
+    "verdict": "GO by reading after one manual sentence; no fault found in code or tests. Security verdict pending.",
+    "must_fix": "The manual does not say which handoffs count (CRDT binding of the source message, readable document, same workspace). Patch 23 changes that rule, so 23 writes the sentence. The final head must not be built without it.",
+    "value_mapping": [
+      {
+        "lookup": "loom_ref",
+        "old": "loom://mt010/{run}/{message}, free text in a message payload",
+        "new": "id of a real note, bare and as loom://{id}, stored in loom_refs of a handoff",
+        "reason": "typed stored reference; the block must be readable"
+      },
+      {
+        "lookup": "loom_block_id",
+        "old": "loom-block-mt010-navigation-handoff, an invented constant",
+        "new": "id of the same real note",
+        "reason": "as above"
+      },
+      {
+        "lookup": "fems_ref",
+        "old": "fems://mt010/{run}/{message}, free text in a message payload",
+        "new": "the run's stored memory_pack_ref",
+        "reason": "the reference is the verified stored pack"
+      }
+    ],
+    "loss": "A run is no longer found by a Loom or FEMS reference that only a message payload claims.",
+    "original_test": "By the review exactly four references stay open, all in the Flight Recorder check, with loop and assertion unchanged.",
+    "known_limits": [
+      "A handoff stored without a loom_refs list, the second block read and the read order are checked by reading only.",
+      "The new test makes over 50 lookups on a run with many handoffs; its duration is unmeasured. A timeout is first a cost finding."
+    ]
   }
 }
