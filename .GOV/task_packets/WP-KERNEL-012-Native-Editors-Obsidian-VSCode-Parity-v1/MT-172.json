@@ -42069,5 +42069,89 @@
       "No script checks at the end that every step was run; the host does.",
       "Size of the swarm_outbox executable is an estimate; stage h has 0.414 GB of room."
     ]
+  },
+  "host_lead_20261222_patch_19c_accepted": {
+    "recorded_at_utc": "2026-12-22T21:39:21.867086+00:00",
+    "refines": "host_lead_20261222_patch_19c_test_review",
+    "reviewer": "Independent security reviewer, reading only; nothing compiled or run",
+    "patch": "2577ab3f6e0e55e1586c0b4e12c8d6784fbc04c1e035d4eb05b708087d9660a9",
+    "verdict": "ACCEPT on source, no must-fix",
+    "known_limit": "The comparison of an expired or outdated grant has unit proof only; the store test proves that no visible grant means refused."
+  },
+  "host_lead_20261222_patch_23_go": {
+    "recorded_at_utc": "2026-12-22T21:39:21.867086+00:00",
+    "refines": "host_lead_20261222_lookup_comparison_decision",
+    "supersedes": "host_lead_20261222_patch_23_answers",
+    "reviewer": "Independent security reviewer, rules checked by reading; nothing compiled or run",
+    "decision": "GO for the code of patch 23 under these binding rules.",
+    "common": [
+      "Only the permission path decides about obstacles, because only there rows of other sessions are visible. Rust never concludes from its own search that no handoff or no message exists; it accepts empty inputs only for a context_artifact whose own navigation_source_input was shown.",
+      "One shared helper, written as a SELECT, not inside array::filter or array::map. It filters on record_kind, run_id, owner_account_id and workspace_id, never on principal, session, access space or navigation_identity.",
+      "The owner filter stays: another account must not be able to hide an artifact.",
+      "The helper does not call the selector.",
+      "A row that cannot be decoded is an obstacle and never an error of the whole answer."
+    ],
+    "context_bundle_id": [
+      "The run's own field matches only if no handoff of that run, readable, damaged or moved, carries the id. Decided in navigation_match with the helper.",
+      "The whole run is returned, every row under its own check; child_match is skipped only in this case.",
+      "Together with artifact_ref the run row is never the witness; the artifact or handoff must survive. The bundle clause in child_match gets the own-field alternative.",
+      "Rust counts the run row only if no handoff or artifact row of that run was selected before omission. Limit: an unrelated handoff omitted later can make a genuine hit a 404."
+    ],
+    "artifact_without_handoff": [
+      "Proof: a message names it by payload_ref AND payload_sha256, has a valid identity, a stored input equal to the derived one, and neither a CRDT field nor a binding.",
+      "Obstacle: the reference alone, in any message or handoff. An equal hash alone neither proves nor hides; the message_id branch needs reference and hash for such artifacts.",
+      "A denied or damaged handoff hides it, no fallback.",
+      "No naming message: visible only if the unfiltered search finds none AND no message of that run with the caller's own five ids fails identity or stored-input equality. Otherwise hidden.",
+      "validate_context_artifact_content stays."
+    ],
+    "plain_handoff": [
+      "Plain means: all five CRDT fields absent, binding absent AND crdt_payload absent. Every mixed case stays hidden; navigation_context_sources decides that.",
+      "sender_lane stays unchanged. Separate branch: the lane exists, has the caller's identity and equals source_lane_id and from_lane_id.",
+      "It counts only if no CRDT message and no denied or damaged message or handoff names the same reference. Otherwise a new handoff would make a refused artifact findable.",
+      "Rust relaxes the missing binding only when all five fields are absent."
+    ],
+    "reason_code": [
+      "A handoff matches only with an equal reason_code and when it is in context_sources.",
+      "If no lane or recovery event of the run carries the code, only handoffs with that code are selected; otherwise the answer stays as today.",
+      "Rust reads navigation_error_input before counting. If a selected lane or recovery row carries the code, only such surviving rows count; otherwise only a surviving handoff. Run, message and artifact rows never count.",
+      "It only selects the run and is not shown as an error code. Accepted cost: in a run found only by reason_code its other handoffs are not shown."
+    ],
+    "negatives_404": [
+      "bundle id with a denied, a damaged and a moved handoff of the same id",
+      "run of another account",
+      "artifact_ref plus own bundle with a denied artifact",
+      "naming message moved, damaged, or its payload_ref altered",
+      "naming CRDT message, readable or denied, without a handoff",
+      "same reference with another hash",
+      "artifact with a denied handoff",
+      "CRDT message with a handoff lacking crdt_payload",
+      "crdt_payload on a plain message",
+      "only one of the five fields set",
+      "foreign or missing lane",
+      "new plain message and handoff for a denied artifact",
+      "artifact with one plain and one denied CRDT handoff",
+      "plain handoff naming an unreadable Loom block",
+      "reason_code only on a denied handoff, and only on one omitted in Rust"
+    ],
+    "positives": [
+      "bundle id with an unrelated denied handoff: run found, handoff not shown",
+      "an artifact kind that no message names",
+      "an ordinary message payload",
+      "equal hash with another reference changes nothing",
+      "lane with the code: answer unchanged",
+      "one real operator chat run and one real dexterity run through their product writers"
+    ],
+    "ambiguity": [
+      "two own runs with one bundle id: ambiguity answer",
+      "two runs, one with a dropped handoff: the other run, not the ambiguity answer"
+    ],
+    "schema": "Changed: navigation_context_sources, navigation_child_match, navigation_match, navigation_selector, navigation_source_input_access. New: one helper, with an Added entry in schema_revision171.rs, which this record allows as the third entry. navigation_source_input stays unchanged, so no stored rows change. The nesting depth is proven by a store test through the field permission.",
+    "manual": [
+      "which handoffs the Loom lookup counts under these rules",
+      "needs the right to read the block, instead of fs.read for the workspace",
+      "the two remarks left from patch 22"
+    ],
+    "scope_exception": "Only the NotFound branch of assert_canonical_context_handoff in src/test_harness/swarm_lane_diagnostics.rs and in tests/swarm_lane_diagnostics_surreal_tests.rs.",
+    "after": "Security review and test review of the code."
   }
 }
