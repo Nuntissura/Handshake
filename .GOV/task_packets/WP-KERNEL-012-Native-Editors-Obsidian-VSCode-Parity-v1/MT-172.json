@@ -41053,5 +41053,21 @@
       "A second small engine probe for the two points above, released separately.",
       "The rest of both navigation tests is traced by a second coder."
     ]
+  },
+  "host_lead_20261222_engine_probe_release_3": {
+    "recorded_at_utc": "2026-12-22T20:28:19.806157+00:00",
+    "refines": "host_lead_20261222_context_input_decision",
+    "decision": "RELEASE, one compile and one run",
+    "source": "scratchpad/engine-probe/main-2.rs",
+    "source_sha256": "f223963a4cde2c0e7bf19c4f8fb3f433ff53faf294b9977f62eed874a0903905",
+    "script_sha256": "2441211f4d886d36bb9eba023749e6669ad214fa0fc45328bdc139c4aa7df169",
+    "output": "scratchpad/engine-probe/out-3",
+    "asks": [
+      "Are field permissions applied before WHERE in a direct statement, and on a list of records? Basis of the memory_runs repair.",
+      "Do the final forms for memory packs show the content to an allowed reader and hide it from a reader without access to one document?",
+      "Is the new context field stored completely on create by a signed-in user, and does a changed value stay hidden?"
+    ],
+    "conditions": "As in the first two releases. Source read by the host: in memory, made-up data, no file, network, environment or process access.",
+    "limits": "Small model of the product functions, no proof of a product repair."
   }
 }
