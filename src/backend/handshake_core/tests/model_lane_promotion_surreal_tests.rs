@@ -30,7 +30,7 @@ use handshake_core::storage::surreal::resource_authority::{AuthorizationRequest,
 use handshake_core::test_harness::{ac9_role_authority::Ac9RoleAuthorityFixture,
     crdt_workspace::AuthenticatedModelLaneTestOperation};
 use handshake_core::swarm_orchestration::model_lane::{
-    FinalPromotionAuthoritySelectors, ModelLaneResult, ModelLanePromotionDecisionRecord,
+    FinalPromotionAuthoritySelectors, ModelLaneError, ModelLaneResult, ModelLanePromotionDecisionRecord,
     ModelLaneMessageRecord, ModelLaneReplay, ModelLaneNavigationProjection,
 };
 use tokio::sync::Mutex;
@@ -112,12 +112,29 @@ impl AuthenticatedPromotionStore {
     /// Navigation admits only its own capability: under `fs.read` it refuses every run, tampered or not.
     async fn navigate(&self, navigation: impl std::future::Future<Output = ModelLaneResult<ModelLaneNavigationProjection>>)
         -> ModelLaneResult<ModelLaneNavigationProjection> {
+        self.run_as(ResourceAction::Read, "model_lane.navigation.read", navigation).await
+    }
+    async fn run_as<T>(&self, action: ResourceAction, capability: &str,
+        operation: impl std::future::Future<Output = ModelLaneResult<T>>) -> ModelLaneResult<T> {
         let mut request = self.authorization.clone();
-        request.action = ResourceAction::Read;
-        request.capability_id = "model_lane.navigation.read".into();
+        request.action = action;
+        request.capability_id = capability.into();
         AuthenticatedModelLaneTestOperation::authorize(self.bootstrap.surreal.clone(), request,
             self.store.access().exact_read_scope().expect("complete configured test scope").clone()).await?
-            .run_with_configured_registry(self.bootstrap.capability_registry.clone(), navigation).await
+            .run_with_configured_registry(self.bootstrap.capability_registry.clone(), operation).await
+    }
+    /// The decisions of a run that the table permission returns to a signed-in `source_read`.
+    async fn decisions_readable_as_source(&self, run: &str) -> ModelLaneResult<Vec<String>> {
+        let storage = self.bootstrap.surreal.clone();
+        let bindings = DecisionRunBinding { run_id: run.into() };
+        self.operation(ResourceAction::Read).await?.run_source_read_with_configured_registry(
+            self.bootstrap.capability_registry.clone(), async move {
+                Ok(storage.with_data_operation(move |database| Box::pin(async move {
+                    database.query_values::<String, _>(
+                        "SELECT VALUE aggregate_id FROM model_lane_authority
+                         WHERE record_kind = 'promotion_decision' AND run_id = $run_id;", bindings).await
+                })).await?)
+            }).await
     }
     async fn navigation_by_run(&self, run: &str) -> ModelLaneResult<ModelLaneNavigationProjection> {
         self.navigate(self.store.navigation_by_run(run)).await
@@ -147,6 +164,9 @@ impl AuthenticatedPromotionStore {
     }
 }
 
+#[derive(surrealdb::types::SurrealValue)]
+struct DecisionRunBinding { run_id: String }
+
 struct OpenHandle<T>(Option<T>);
 impl<T> std::ops::Deref for OpenHandle<T> {
     type Target = T;
@@ -170,6 +190,13 @@ impl Harness {
     async fn create(_label: &str) -> Self {
         Self::from_fixture(authenticated_promotion_fixture::PublicPromotionFixture::create().await)
             .await
+    }
+
+    /// The owner and the workspace also hold `diagnostics.read`.
+    async fn create_with_diagnostics() -> Self {
+        let mut fixture = authenticated_promotion_fixture::PublicPromotionFixture::create().await;
+        fixture.diagnostics_read = true;
+        Self::from_fixture(fixture).await
     }
 
     async fn from_fixture(
@@ -865,7 +892,10 @@ async fn promotion_projection_and_event_receipt_tamper_fail_every_consumer_close
                 let replayed = store.replay_promotion_decisions(&run_id).await;
                 assert!(!replayed.as_ref().is_ok_and(|records| records.iter().any(|record| record.inner.decision_id == decision_id)),
                     "{corruption:?}: replay returned the tampered decision");
-                assert!(replayed.is_err(), "{corruption:?}: replay left the tampered decision out without saying so");
+                assert!(
+                    matches!(&replayed, Err(ModelLaneError::IntegrityViolation(reason)) if reason.contains("recorded promotion decision")),
+                    "{corruption:?}: replay left the tampered decision out without saying so"
+                );
             }).catch_unwind().await;
             finish_cleanup(result, async {
                 store.drain_roles().await.expect("role runtimes drain under Create");
@@ -1108,19 +1138,23 @@ async fn promotion_denies_tampered_advisory_input_on_projection_and_receipt_auth
                     .await
                     .expect("tamper the advisory input this decision will name");
 
-                // A signed-in reader never receives the tampered message: its scope or its receipt no longer
-                // matches, so the table permission drops the row. The other messages stay readable.
-                let replay = store.replay_run(&run_id).await.unwrap_or_else(|error| {
-                    panic!("{corruption:?}: a dropped message must not break replay: {error}")
-                });
-                assert!(
-                    !holds_proposal(&replay),
-                    "{corruption:?}: replay returned the tampered message"
-                );
-                assert!(
-                    replay.messages.iter().any(|message| message.message_id == critique_id),
-                    "{corruption:?}: the untouched message must stay readable"
-                );
+                // A signed-in reader never receives the tampered message, because the table permission drops the
+                // row. A receipt that kept its scope and identity still shows the gap, so replay refuses. A receipt
+                // that lost its scope is dropped too and leaves no record of the message that this reader can see.
+                let replay = store.replay_run(&run_id).await;
+                if corruption == ModelLaneAuthorityTestCorruption::ReceiptScope {
+                    let replay = replay.unwrap_or_else(|error| panic!("{corruption:?}: {error}"));
+                    assert!(!holds_proposal(&replay), "{corruption:?}: replay returned the tampered message");
+                    assert!(
+                        replay.messages.iter().any(|message| message.message_id == critique_id),
+                        "{corruption:?}: the untouched message must stay readable"
+                    );
+                } else {
+                    assert!(
+                        matches!(&replay, Err(ModelLaneError::IntegrityViolation(reason)) if reason.contains("recorded message")),
+                        "{corruption:?}: replay left the tampered message out without saying so"
+                    );
+                }
                 // A corruption that breaks the projection/receipt link leaves the row in scope, so the link
                 // check MUST fail replay closed for a reader that sees the row.
                 if !matches!(
@@ -1235,13 +1269,16 @@ async fn promoted_message_projection_and_receipt_tamper_deny_replay_and_retry() 
 
                 // Same split as the advisory matrix: a signed-in reader never receives the tampered message, and
                 // the link check must fail replay closed for a reader that still sees the row.
-                let replay = store.replay_run(&run_id).await.unwrap_or_else(|error| {
-                    panic!("{corruption:?}: a dropped promoted message broke replay: {error}")
-                });
-                assert!(
-                    !holds_promoted(&replay),
-                    "{corruption:?}: replay returned a tampered promoted message"
-                );
+                let replay = store.replay_run(&run_id).await;
+                if corruption == ModelLaneAuthorityTestCorruption::ReceiptScope {
+                    let replay = replay.unwrap_or_else(|error| panic!("{corruption:?}: {error}"));
+                    assert!(!holds_promoted(&replay), "{corruption:?}: replay returned a tampered promoted message");
+                } else {
+                    assert!(
+                        matches!(&replay, Err(ModelLaneError::IntegrityViolation(reason)) if reason.contains("recorded message")),
+                        "{corruption:?}: replay left the tampered promoted message out without saying so"
+                    );
+                }
                 if corruption != ModelLaneAuthorityTestCorruption::ProjectionScope {
                     assert!(
                         store.replay_run_as_store_owner(&run_id).await.is_err(),
@@ -1266,6 +1303,210 @@ async fn promoted_message_projection_and_receipt_tamper_deny_replay_and_retry() 
             primary: result.err(), cleanup: cleanup.err(),
         }));
     }
+}
+
+/// Every read of a promoted message checks its decision again, so each reading operation must reach that decision.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn promoted_message_is_read_by_handoff_consume_recovery_and_diagnostics() {
+    use handshake_core::swarm_orchestration::model_lane::{
+        model_lane_context_bundle_id_for_handoff, ModelLaneDiagnosticTier, ModelLaneDiagnosticTierState,
+        ModelLaneHandoffSelectionState, ModelLaneHandoffSourceKind, ModelLaneRecoveryStatus,
+        NewModelLaneContextBundleHandoff, NewModelLaneDiagnosticTierStatus, NewModelLaneRecoveryCheckpoint,
+    };
+    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
+
+    let label = "promoted-readers";
+    let run_id = format!("run-mt004-{label}");
+    let lane_id = format!("lane-mt004-{label}");
+    let work_packet_id = "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1";
+    let mut harness = Harness::create_with_diagnostics().await;
+    let result = std::panic::AssertUnwindSafe(async {
+        let store = &*harness.store;
+        let seeded = AC9_DESIGNATION_PROBE.scope((), seed_authority(store, label, true)).await;
+        let create = store.operation(ResourceAction::Create).await.expect("current Create authority");
+        for kind in ["proposal", "critique"] {
+            create.run(store.store.record_context_bundle_artifact_binding(sample_message_binding(label, kind)))
+                .await.expect("store the advisory payload");
+        }
+        store.record_promotion_decision(sample_decision(label, "decision-readers", "idem-readers", seeded.proposal_version))
+            .await.expect("approve the promotion");
+        let promoted = store.record_message(sample_promoted_message(label, "decision-readers", 0))
+            .await.expect("record the promoted message");
+
+        let head = create.run(store.store.test_recovery_run_high_watermark(&run_id)).await.expect("read the run stream head");
+        assert!(head >= promoted.event_ledger_seq, "the checkpoint covers the promoted message");
+        create.run(store.store.record_recovery_checkpoint(NewModelLaneRecoveryCheckpoint {
+            checkpoint_id: format!("checkpoint-mt004-{label}"),
+            run_id: run_id.clone(),
+            lane_id: Some(lane_id.clone()),
+            session_id: format!("session-mt004-{label}"),
+            model_session_id: format!("model-session-mt004-{label}"),
+            lane_status: ModelLaneStatus::Ready,
+            checkpoint_status: ModelLaneRecoveryStatus::Checkpointed,
+            last_event_ledger_seq: head,
+            last_message_id: Some(promoted.message_id.clone()),
+            open_payload_refs: vec![promoted.payload_ref.clone()],
+            lease_id: None,
+            idempotency_scope: format!("recovery:{run_id}"),
+            recovery_state: ModelLaneRecoveryState::Restartable,
+            recovery_event_ref: None,
+            event_ledger_stream_id: promoted.event_ledger_stream_id.clone(),
+            work_packet_id: work_packet_id.into(),
+            micro_task_id: "MT-004".into(),
+            task_board_id: "task-board://wp-1".into(),
+            owner_session: promoted.owner_session.clone(),
+            idempotency_key: format!("checkpoint-mt004-{label}"),
+            created_at_utc: "2026-09-02T00:03:00Z".into(),
+            recovery_hint_ref: Some("usermanual://model-lane/recovery".into()),
+            diagnostic_payload: json!({"flight_recorder": "kernel_event_ledger"}),
+        })).await.expect("record the checkpoint");
+
+        let mut handoff = NewModelLaneContextBundleHandoff {
+            handoff_id: format!("handoff-mt004-{label}"),
+            context_bundle_id: "pending-derived-id".into(),
+            run_id: run_id.clone(),
+            trace_id: promoted.trace_id.clone(),
+            handoff_span_id: format!("span-handoff-mt004-{label}"),
+            parent_span_id: Some(promoted.message_span_id.clone()),
+            linked_span_contexts: vec![promoted.trace_id.clone()],
+            downstream_lane_id: lane_id.clone(),
+            source_lane_id: lane_id.clone(),
+            source_message_id: promoted.message_id.clone(),
+            artifact_ref: promoted.payload_ref.clone(),
+            artifact_sha256: promoted.payload_sha256.clone(),
+            content_hash: promoted.payload_sha256.clone(),
+            source_kind: ModelLaneHandoffSourceKind::PromotionRequest,
+            authority_state: ModelLaneAuthority::Promoted,
+            selection_state: ModelLaneHandoffSelectionState::Selected,
+            reason_code: "mt004_promoted".into(),
+            decision_ref: Some("decision://decision-readers".into()),
+            reviewer_ref: Some(format!("reviewer://mt004/{label}")),
+            replay_hint: "load the promoted artifact".into(),
+            crdt_payload: None,
+            loom_refs: Vec::new(),
+            memory_pack_refs: Vec::new(),
+            event_ledger_stream_id: promoted.event_ledger_stream_id.clone(),
+            work_packet_id: work_packet_id.into(),
+            micro_task_id: "MT-004".into(),
+            task_board_id: "task-board://wp-1".into(),
+            owner_session: promoted.owner_session.clone(),
+            idempotency_key: format!("handoff-mt004-{label}"),
+            replay_order_key: "0030-handoff".into(),
+            created_at_utc: "2026-09-02T00:04:00Z".into(),
+            diagnostic_payload: json!({"flight_recorder": "kernel_event_ledger"}),
+        };
+        handoff.context_bundle_id = model_lane_context_bundle_id_for_handoff(&handoff).expect("derive the bundle id");
+        let bundle_id = handoff.context_bundle_id.clone();
+        let handed_off = create.run(store.store.record_context_bundle_handoff(handoff))
+            .await.expect("hand off the promoted message");
+        let consumed = store.run_as(ResourceAction::Read, "fs.read",
+            store.store.replay_context_bundle_handoffs(&run_id, &bundle_id)).await.expect("consume the handoff");
+        assert_eq!(consumed, vec![handed_off]);
+
+        let recovered = store.run_as(ResourceAction::Update, "model_lane.recovery.execute",
+            store.store.recover_run_after_restart(&run_id)).await.expect("recover the run");
+        assert!(recovered.replay.messages.iter().any(|message| message.message_id == promoted.message_id));
+
+        for tier in [ModelLaneDiagnosticTier::FlightRecorder, ModelLaneDiagnosticTier::InternalDiagnostics,
+            ModelLaneDiagnosticTier::Palmistry] {
+            let name = tier.as_str();
+            create.run(store.store.record_diagnostic_tier_status(NewModelLaneDiagnosticTierStatus {
+                diagnostic_status_id: format!("diagnostic-mt004-{label}-{name}"),
+                behavior_id: "HBR-INT-009".into(),
+                run_id: run_id.clone(),
+                tier,
+                state: ModelLaneDiagnosticTierState::Wired,
+                reason: format!("{name} is wired"),
+                evidence_ref: format!("eventledger://diagnostics/{run_id}/{name}"),
+                follow_up_ref: None,
+                event_ledger_stream_id: promoted.event_ledger_stream_id.clone(),
+                work_packet_id: work_packet_id.into(),
+                micro_task_id: "MT-004".into(),
+                task_board_id: "task-board://wp-1".into(),
+                owner_session: promoted.owner_session.clone(),
+                idempotency_key: format!("diagnostic-mt004-{label}-{name}"),
+                diagnostic_payload: json!({"tier": name}),
+            })).await.expect("record the diagnostic tier");
+        }
+        let diagnostics = store.run_as(ResourceAction::Read, "diagnostics.read",
+            store.store.diagnostics_projection(&run_id)).await.expect("project the run diagnostics");
+        assert!(diagnostics.messages.iter().any(|message| message.message_id == promoted.message_id));
+    }).catch_unwind().await;
+    let drained = std::panic::AssertUnwindSafe(async {
+        harness.store.drain_roles().await.expect("role runtimes drain under Create");
+    }).catch_unwind().await;
+    let cleanup = std::panic::AssertUnwindSafe(harness.cleanup()).catch_unwind().await;
+    if result.is_err() || drained.is_err() || cleanup.is_err() {
+        std::panic::resume_unwind(Box::new(PromotionFixtureFailure {
+            primary: result.err(), cleanup: drained.err().or(cleanup.err()),
+        }));
+    }
+}
+
+/// `source_read` returns a decision only when it is approved, in the reader's scope and named by a promoted message.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn source_read_hides_unnamed_denied_and_foreign_promotion_decisions() {
+    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
+
+    let label = "decision-source";
+    let run_id = format!("run-mt004-{label}");
+    let mut harness = Harness::create(label).await;
+    let result = std::panic::AssertUnwindSafe(async {
+        let store = &*harness.store;
+        let seeded = AC9_DESIGNATION_PROBE.scope((), seed_authority(store, label, true)).await;
+        let mut denied = sample_decision(label, "decision-denied", "idem-denied", seeded.proposal_version);
+        denied.schema_id = "hsk.model_lane_message@999".into();
+        let denied = store.record_promotion_decision(denied).await.expect("store the denial");
+        assert_eq!(denied.outcome, ModelLanePromotionOutcome::Denied);
+        let approved = store.record_promotion_decision(
+            sample_decision(label, "decision-approved", "idem-approved", seeded.proposal_version))
+            .await.expect("store the approval");
+        assert_eq!(approved.outcome, ModelLanePromotionOutcome::Approved);
+        assert!(store.decisions_readable_as_source(&run_id).await.expect("read as source").is_empty(),
+            "no message names a decision yet");
+
+        // The product never stores a promoted message for a denied decision, so the store owner writes the name.
+        // The approved decision proves first that such a name opens the read.
+        name_decision_in_critique(&harness.storage, label, "decision-approved").await;
+        assert_eq!(store.decisions_readable_as_source(&run_id).await.expect("read as source"), ["decision-approved"]);
+        let foreign = harness.iteration("decision-source-foreign").await;
+        assert!(foreign.decisions_readable_as_source(&run_id).await.expect("read from another workspace").is_empty(),
+            "another workspace of the same user reads no decision");
+
+        name_decision_in_critique(&harness.storage, label, "decision-denied").await;
+        assert!(store.decisions_readable_as_source(&run_id).await.expect("read as source").is_empty(),
+            "a denied decision stays hidden although a message names it");
+    }).catch_unwind().await;
+    let drained = std::panic::AssertUnwindSafe(async {
+        harness.store.drain_roles().await.expect("role runtimes drain under Create");
+    }).catch_unwind().await;
+    let cleanup = std::panic::AssertUnwindSafe(harness.cleanup()).catch_unwind().await;
+    if result.is_err() || drained.is_err() || cleanup.is_err() {
+        std::panic::resume_unwind(Box::new(PromotionFixtureFailure {
+            primary: result.err(), cleanup: drained.err().or(cleanup.err()),
+        }));
+    }
+}
+
+/// Rewrites the stored critique, as the store owner, into a promoted message that names `decision_id`.
+async fn name_decision_in_critique(storage: &SurrealStorage, label: &str, decision_id: &str) {
+    use handshake_core::storage::surreal::{TestFieldMutation, TestMutationValue};
+    let inspector = storage.test_inspector();
+    let table = inspector.table_selector("model_lane_authority").await.expect("authority table");
+    let field = table.field("record_json").expect("record_json field");
+    let rows = inspector.project(&table, &[field.clone()], RowFilter::FieldEquals {
+        field: table.field("aggregate_id").expect("aggregate_id field"),
+        value: ScalarValue::String(format!("message-mt004-{label}-critique")),
+    }).await.expect("read the stored critique");
+    assert_eq!(rows.len(), 1);
+    let mut record: serde_json::Value = serde_json::from_str(rows[0].values["record_json"].as_str().expect("record text"))
+        .expect("stored message record");
+    assert!(record["inner"].is_object(), "a message record keeps its input under inner");
+    record["inner"]["authority"] = json!("promoted");
+    record["inner"]["promotion_decision_id"] = json!(decision_id);
+    let key = rows[0].record_id.key_string().expect("string record key").to_owned();
+    storage.test_mutator().corrupt_row_field(&table, key,
+        &TestFieldMutation::new(field, TestMutationValue::string(record.to_string()))).await.expect("rewrite the critique");
 }
 
 /// Ports the substantive invariant of the fenced pg forged-projection arm of
@@ -1622,6 +1863,28 @@ fn sample_lane(label: &str) -> NewModelLane {
     }
 }
 
+fn sample_message_payload(label: &str, kind: &str) -> (serde_json::Value, String) {
+    let payload = json!({"body": format!("{kind} advisory {label}")});
+    let hash = hex::encode(Sha256::digest(serde_json::to_vec(&payload).expect("serialize message payload")));
+    (payload, hash)
+}
+
+/// Stores the payload that `sample_message` names. Recovery refuses an advisory message without it.
+fn sample_message_binding(label: &str, kind: &str) -> NewModelLaneContextBundleArtifactBinding {
+    let message = sample_message(label, kind);
+    let mut binding = sample_artifact_binding(label);
+    binding.artifact_binding_id = format!("artifact-binding-{}", message.message_id);
+    binding.idempotency_key = binding.artifact_binding_id.clone();
+    binding.artifact_kind = "model_lane_message_payload".into();
+    binding.artifact_manifest_ref = format!("artifact-manifest://mt004/{label}/{kind}");
+    binding.artifact_ref = message.payload_ref.clone();
+    binding.artifact_payload_ref = message.payload_ref;
+    binding.artifact_sha256 = message.payload_sha256.clone();
+    binding.content_hash = message.payload_sha256;
+    binding.payload_json = sample_message_payload(label, kind).0;
+    binding
+}
+
 fn sample_message(label: &str, kind: &str) -> NewModelLaneMessage {
     let message_id = format!("message-mt004-{label}-{kind}");
     NewModelLaneMessage {
@@ -1642,11 +1905,7 @@ fn sample_message(label: &str, kind: &str) -> NewModelLaneMessage {
         }),
         kind: ModelLaneMessageKind::Proposal,
         payload_ref: format!("artifact://mt004/{label}/{kind}"),
-        payload_sha256: if kind == "proposal" {
-            "b".repeat(64)
-        } else {
-            "c".repeat(64)
-        },
+        payload_sha256: sample_message_payload(label, kind).1,
         event_ledger_stream_id: format!("model-lane://mt004/{label}"),
         summary: format!("{kind} advisory"),
         authority: ModelLaneAuthority::Advisory,
@@ -1815,6 +2074,7 @@ mod authenticated_promotion_fixture {
         channel: NativeChannel,
         session: Option<OwnedSession>,
         session_revoked_for_retry: bool,
+        pub(super) diagnostics_read: bool,
         pub(super) scope: Option<ResourceScope>,
     }
 
@@ -1843,13 +2103,22 @@ mod authenticated_promotion_fixture {
             registry.profile_by_id("Operator").expect("actual loaded Operator profile");
             let database: Arc<dyn Database> = Arc::new(SurrealDatabase::new(isolated.storage().clone()));
             let bootstrap = AccountBootstrapState::new(database, isolated.storage().clone(), registry);
-            Self { isolated, bootstrap: Some(bootstrap), channel, session: None, session_revoked_for_retry: false, scope: None }
+            Self { isolated, bootstrap: Some(bootstrap), channel, session: None, session_revoked_for_retry: false,
+                diagnostics_read: false, scope: None }
         }
 
         fn router(&self) -> Router {
             let state = self.bootstrap.as_ref().expect("owned bootstrap").clone();
             let (activation, _receiver) = tokio::sync::mpsc::channel(1);
             authority::bootstrap_routes(state.clone(), activation).merge(workspaces::bootstrap_routes(state))
+        }
+
+        /// A setup or workspace request, with the diagnostics intent when this fixture asks for it.
+        fn creation(&self, mut request: Value) -> Value {
+            if self.diagnostics_read {
+                request["diagnostics_read"] = json!({"enabled": true, "request_id": Uuid::now_v7().to_string()});
+            }
+            request
         }
 
         pub(super) async fn authenticate_workspace(&mut self) {
@@ -1860,7 +2129,8 @@ mod authenticated_promotion_fixture {
             let credentials = json!({"account_name": "Synthetic isolated promotion operator",
                 "password": "synthetic isolated promotion fixture password without egress"});
             if setup["setup_required"].as_bool().expect("typed setup state") {
-                let (status, _) = dispatch(&router, "POST", "/authority/setup", &self.channel.token, None, credentials.clone()).await;
+                let (status, _) = dispatch(&router, "POST", "/authority/setup", &self.channel.token, None,
+                    self.creation(credentials.clone())).await;
                 assert_eq!(status, StatusCode::OK, "actual one-time account setup");
             }
             let (status, credential) = dispatch(&router, "POST", "/authority/login", &self.channel.token, None, credentials).await;
@@ -1876,7 +2146,7 @@ mod authenticated_promotion_fixture {
                 assert_eq!(field(&credential, key), field(&session.identity, key));
             }
             let (status, workspace) = dispatch(&router, "POST", "/workspaces", &self.channel.token, Some(&token),
-                json!({"name": "Authenticated MT-004 promotion fixture"})).await;
+                self.creation(json!({"name": "Authenticated MT-004 promotion fixture"}))).await;
             assert_eq!(status, StatusCode::CREATED, "real workspace/resource/Create grant producer");
             self.scope = Some(ResourceScope::new(
                 OwnerAccountId::from_uuid(id(&session.identity, "account_id")),
@@ -1890,7 +2160,7 @@ mod authenticated_promotion_fixture {
         pub(super) async fn additional_workspace(&self, label: &str) -> ResourceScope {
             let session = self.session.as_ref().expect("original authenticated session");
             let (status, workspace) = dispatch(&self.router(), "POST", "/workspaces", &self.channel.token,
-                Some(&session.token), json!({"name":format!("Authenticated MT-004 {label}")})).await;
+                Some(&session.token), self.creation(json!({"name":format!("Authenticated MT-004 {label}")}))).await;
             assert_eq!(status, StatusCode::CREATED, "canonical additional workspace and owning grant");
             let mut scope = self.scope.as_ref().expect("original canonical account/session tuple").clone();
             scope.workspace = Some(WorkspaceScopeRef::new(field(&workspace, "id")).expect("real returned workspace"));
