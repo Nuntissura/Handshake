@@ -39768,5 +39768,27 @@
       "For the cloud lane no accepted restart exists as a control."
     ],
     "combination": "test_harness/crdt_workspace.rs conflicts with r52/h only because h adds one helper there. Keep the text of h."
+  },
+  "host_lead_20261222_delay_and_join_tests_candidate": {
+    "recorded_at_utc": "2026-12-22T17:23:09.925591+00:00",
+    "refines": "host_lead_20261222_lock_tests_accepted",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h",
+      "head": "512cc3e337baa1c4d5360aa2ab6137f613251324",
+      "parent_accepted": "1c3bd2bd970800151097fa6b0e26b95d3683694c"
+    },
+    "scope": "Tests and one shared fixture helper, record_consent_for in test_harness/crdt_workspace.rs, an allowed path.",
+    "tests": [
+      "join over an ended local and an ended cloud lane, at the store, required for PASS",
+      "join through the coordinator with an Official CLI stage",
+      "start after its lease with an active sibling",
+      "unknown lane save stays in flight",
+      "third attempt restarts as generation one",
+      "ended cloud lane refused before a generation",
+      "new Create grant with and without a stored lane"
+    ],
+    "state": "In independent review. Not compiled, not run.",
+    "dependency": "The library tests compile only together with 90f6cac6 of r52/setup.",
+    "open_question": "Whether the unknown lane save test proves f78e06cc."
   }
 }
