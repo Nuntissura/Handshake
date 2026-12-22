@@ -38271,5 +38271,13 @@
       "n8_conflict stays untested unless it fits in allowed files.",
       "n7_proposal accepts any result except a returned proposal."
     ]
+  },
+  "host_lead_20261222_chat_fixture": {
+    "recorded_at_utc": "2026-12-22T14:56:02.001467+00:00",
+    "base": "ec118fb33258cb31e44659615b338c10c17c583c",
+    "finding": "Three operator_chat_surreal_* tests (launch_capture_scope_restart_and_eventledger, cancellation_failure_retry_and_cleanup_recovery, five_field_stale_revoked_denials_are_non_mutating) still use a fixture without login, module schemas or an authenticated Workspace Create. By source they fail at setup, before testing anything. Not run.",
+    "decision": "Move them to the existing canonical authenticated fixture in the next candidate, under CX-VERIFY-004. Assertions keep their strength; a changed expectation needs a contract reason.",
+    "scope": "tests/operator_chat_surreal_tests.rs is in allowed_paths. Listed in /proof/consumed_source_checks/91 to 93; MT-174 and MT-175 list the same commands and keep their own obligations.",
+    "runner_delta_review": "ACCEPT WITH CONDITIONS, no path to a false PASS. Corrections are made once, before the first test, because a later runner edit voids earlier receipts."
   }
 }
