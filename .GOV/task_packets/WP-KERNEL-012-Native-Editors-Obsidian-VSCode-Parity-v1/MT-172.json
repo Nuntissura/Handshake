@@ -39723,5 +39723,32 @@
     "effect": "A BYOK stage in routing is stored Failed before its factory, without a provider call.",
     "proof_limit": "The join over an ended BYOK lane can be proven only at the store; through the coordinator only with an Official CLI stage.",
     "packet_ref": "packet.json#/host_lead_20261222_whole_wp_condition_routing_byok"
+  },
+  "host_lead_20261222_setup_reopened_candidate": {
+    "recorded_at_utc": "2026-12-22T17:21:58.011237+00:00",
+    "refines": "host_lead_20261222_launch_create_review",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "head": "d37117f485f2d06d615cec91ffe9d7326b520f90",
+      "tree": "31990da3b2b5162ebc93d49184eca0ccb997ca09",
+      "parent_reviewed": "195d6852f2d84e483fe428b05f2dc66aa443a13f"
+    },
+    "commits": {
+      "90f6cac6": "Only the Create grant of the launch ends a session.",
+      "f78e06cc": "The routing admission is kept until its stage has ended.",
+      "b9959c5c": "A failed launch counts in the breaker even if its lane cannot be stored.",
+      "d37117f4": "The consent reference of local stages is compared before the claim."
+    },
+    "state": "In independent review. Nothing compiled or run, not pushed.",
+    "defect_f78e06cc": "The note that a launch is unsettled never had an effect, because its entry was removed first. By reading, a delayed store write at launch was stored as Failed and could start the cloud stage of a local-first run. The earlier source reviews did not see this.",
+    "missing": [
+      "A test for f78e06cc",
+      "The grant of the first launch at a restart, if it is a small change"
+    ],
+    "limits": [
+      "A withdrawn launch grant leaves the lane open, except through the revocation of its cloud consent.",
+      "When a failure opens the breaker, its two causes are only in the log."
+    ],
+    "combination": "record_existing_run_launch conflicts with r52/h. The resolution must be reviewed with the final head."
   }
 }
