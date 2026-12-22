@@ -5695,7 +5695,14 @@ impl SwarmCoordinator {
                     completion,
                 );
                 let heartbeat_storage = model_lane_store.surreal_storage().clone();
-                let heartbeat_authority = crate::storage::surreal::capture_model_lane_operation();
+                // Without the routing sources: they hold the read side of the authority publication
+                // lock, which would block every grant and session change for as long as the stage
+                // waits. Each heartbeat captures its own and releases them when it ends.
+                let heartbeat_authority = capture_operation_without_routing().ok_or_else(|| {
+                    SwarmError::LedgerFailed(
+                        "routing authority heartbeat could not capture its operation".into(),
+                    )
+                })?;
                 let heartbeat_store = (*execution_store).clone();
                 let heartbeat_claim = claim.clone();
                 let heartbeat_lane_id = authority_lane_id.clone();
