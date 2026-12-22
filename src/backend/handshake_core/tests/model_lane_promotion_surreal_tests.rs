@@ -272,11 +272,15 @@ struct Seeded {
     proposal_version: i64,
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn model_lane_promotion_appends_eventledger_and_replays_decision() {
+    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
+
     let mut harness = Harness::create("promotion-positive").await;
     let result = std::panic::AssertUnwindSafe(async {
-        let seeded = seed_authority(&harness.store, "promotion-positive", true).await;
+        // The probe scope lets seed_authority produce the roles inside its Create operation.
+        let seeded = AC9_DESIGNATION_PROBE
+            .scope((), seed_authority(&harness.store, "promotion-positive", true)).await;
         let decision = sample_decision(
             "promotion-positive",
             "decision-approved",
@@ -320,11 +324,15 @@ async fn model_lane_promotion_appends_eventledger_and_replays_decision() {
             vec![stored.clone()]
         );
 
+        harness.store.drain_roles().await.expect("role runtimes drain under Create before the reopen");
         harness.reopen().await;
         assert_eq!(harness.store.replay_promotion_decisions("run-mt004-promotion-positive").await
             .expect("decision survives restart with original authenticated session"), vec![stored]);
     }).catch_unwind().await;
-    let cleanup = std::panic::AssertUnwindSafe(harness.cleanup()).catch_unwind().await;
+    let roles = std::panic::AssertUnwindSafe(async {
+        harness.store.drain_roles().await.expect("role runtimes drain under Create");
+    }).catch_unwind().await;
+    let cleanup = std::panic::AssertUnwindSafe(finish_cleanup(roles, harness.cleanup())).catch_unwind().await;
     if result.is_err() || cleanup.is_err() {
         std::panic::resume_unwind(Box::new(PromotionFixtureFailure {
             primary: result.err(), cleanup: cleanup.err(),
@@ -484,11 +492,15 @@ async fn model_lane_promotion_rejects_stale_base_schema_mismatch_and_direct_muta
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn model_lane_promotion_reordered_inputs_keep_same_decision_hash() {
+    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
+
     let mut harness = Harness::create("promotion-order").await;
     let result = std::panic::AssertUnwindSafe(async {
-        let seeded = seed_authority(&harness.store, "promotion-order", true).await;
+        // The probe scope lets seed_authority produce the roles inside its Create operation.
+        let seeded = AC9_DESIGNATION_PROBE
+            .scope((), seed_authority(&harness.store, "promotion-order", true)).await;
         let first = harness
             .store
             .record_promotion_decision(sample_decision(
@@ -518,7 +530,10 @@ async fn model_lane_promotion_reordered_inputs_keep_same_decision_hash() {
             second.canonical_decision_hash
         );
     }).catch_unwind().await;
-    let cleanup = std::panic::AssertUnwindSafe(harness.cleanup()).catch_unwind().await;
+    let roles = std::panic::AssertUnwindSafe(async {
+        harness.store.drain_roles().await.expect("role runtimes drain under Create");
+    }).catch_unwind().await;
+    let cleanup = std::panic::AssertUnwindSafe(finish_cleanup(roles, harness.cleanup())).catch_unwind().await;
     if result.is_err() || cleanup.is_err() {
         std::panic::resume_unwind(Box::new(PromotionFixtureFailure {
             primary: result.err(), cleanup: cleanup.err(),
@@ -829,8 +844,8 @@ async fn promotion_projection_and_event_receipt_tamper_fail_every_consumer_close
                 // Each consumer reads the untouched decision or its run, so a later denial is due to the corruption.
                 assert_eq!(store.record_promotion_decision(decision.clone()).await.expect("identical retry"), stored);
                 assert_eq!(store.replay_promotion_decisions(&run_id).await.expect("replay decision"), vec![stored.clone()]);
-                store.replay_run(&run_id).await.expect("replay the untouched run");
-                store.navigation_by_run(&run_id).await.expect("navigate the untouched run");
+                let intact_run = store.replay_run(&run_id).await.expect("replay the untouched run");
+                let intact_navigation = store.navigation_by_run(&run_id).await.expect("navigate the untouched run");
                 store
                     .test_corrupt_scoped_authority("promotion_decision", &decision_id, corruption)
                     .await
@@ -841,12 +856,16 @@ async fn promotion_projection_and_event_receipt_tamper_fail_every_consumer_close
                     .record_message(sample_promoted_message(&label, &decision_id, index))
                     .await
                     .is_err());
+                // Run replay reads no decision unless a promoted message names it. Navigation does query the
+                // decisions of the run, but the table permission never returns one to it. Both therefore return
+                // the same intact run as before, without the tampered decision.
+                assert_eq!(store.replay_run(&run_id).await.expect("the run itself is intact"), intact_run);
+                assert_eq!(store.navigation_by_run(&run_id).await.expect("the run itself is intact"), intact_navigation);
+                // By id: a returned row carries its own, possibly tampered, event sequence.
                 let replayed = store.replay_promotion_decisions(&run_id).await;
-                assert!(!replayed.as_ref().is_ok_and(|records| records.contains(&stored)),
+                assert!(!replayed.as_ref().is_ok_and(|records| records.iter().any(|record| record.inner.decision_id == decision_id)),
                     "{corruption:?}: replay returned the tampered decision");
-                assert!(replayed.is_err());
-                assert!(store.replay_run(&run_id).await.is_err());
-                assert!(store.navigation_by_run(&run_id).await.is_err());
+                assert!(replayed.is_err(), "{corruption:?}: replay left the tampered decision out without saying so");
             }).catch_unwind().await;
             finish_cleanup(result, async {
                 store.drain_roles().await.expect("role runtimes drain under Create");
@@ -952,11 +971,15 @@ async fn navigation_rejects_tampered_run_lane_and_message_origins_before_redirec
 /// promotion decision) plus the two negative-proof classes the acceptance rows name that no other
 /// case covers: mismatched expected aggregate version, and a duplicate idempotency key that
 /// carries a different canonical decision.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn promotion_covers_every_routing_policy_and_denies_version_and_idempotency_conflicts() {
+    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
+
     let mut harness = Harness::create("policy-matrix").await;
     let result = std::panic::AssertUnwindSafe(async {
-        let seeded = seed_authority(&harness.store, "policy-matrix", true).await;
+        // The probe scope lets seed_authority produce the roles inside its Create operation.
+        let seeded = AC9_DESIGNATION_PROBE
+            .scope((), seed_authority(&harness.store, "policy-matrix", true)).await;
 
         for (index, policy) in ModelLaneRoutingPolicy::all().iter().copied().enumerate() {
             let mut decision = sample_decision(
@@ -1036,7 +1059,10 @@ async fn promotion_covers_every_routing_policy_and_denies_version_and_idempotenc
             "a reused idempotency key carrying a different canonical decision must conflict"
         );
     }).catch_unwind().await;
-    let cleanup = std::panic::AssertUnwindSafe(harness.cleanup()).catch_unwind().await;
+    let roles = std::panic::AssertUnwindSafe(async {
+        harness.store.drain_roles().await.expect("role runtimes drain under Create");
+    }).catch_unwind().await;
+    let cleanup = std::panic::AssertUnwindSafe(finish_cleanup(roles, harness.cleanup())).catch_unwind().await;
     if result.is_err() || cleanup.is_err() {
         std::panic::resume_unwind(Box::new(PromotionFixtureFailure {
             primary: result.err(), cleanup: cleanup.err(),
@@ -1118,6 +1144,7 @@ async fn promotion_denies_tampered_advisory_input_on_projection_and_receipt_auth
                     .await;
                 match decision {
                     Ok(record) => {
+                        println!("advisory tamper {corruption:?}: stored as a decision");
                         assert_eq!(
                             record.outcome,
                             ModelLanePromotionOutcome::Denied,
@@ -1130,15 +1157,17 @@ async fn promotion_denies_tampered_advisory_input_on_projection_and_receipt_auth
                         );
                     }
                     Err(_) => {
+                        println!("advisory tamper {corruption:?}: refused with an error");
                         // A fail-closed error is also an acceptable denial of authority, provided no
-                        // approved decision became durable.
-                        assert!(store
+                        // approved decision became durable. Only a replay that succeeds can show that.
+                        let records = store
                             .replay_promotion_decisions(&run_id)
                             .await
-                            .map(|records| records
-                                .iter()
-                                .all(|record| record.outcome != ModelLanePromotionOutcome::Approved))
-                            .unwrap_or(true));
+                            .unwrap_or_else(|error| panic!("{corruption:?}: decisions must stay readable: {error}"));
+                        assert!(
+                            records.iter().all(|record| record.outcome != ModelLanePromotionOutcome::Approved),
+                            "{corruption:?}: tampered advisory input left an approved promotion"
+                        );
                     }
                 }
             }).catch_unwind().await;
