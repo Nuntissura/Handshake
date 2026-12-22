@@ -1,5 +1,6 @@
 //! MT-012 embedded-Surreal operator-chat launch, denial, and recovery proof.
 
+mod account_session_support;
 mod surreal_test_store_support;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -19,17 +20,18 @@ use handshake_core::flight_recorder::{
 use handshake_core::model_runtime::catalog::ModelCatalog;
 use handshake_core::model_runtime::registry::RuntimeBinding as RuntimeAdapterBinding;
 use handshake_core::model_runtime::{
-    BaseModelTag, CancellationToken, Embedding, FinishReason, GenerateRequest, GeneratedToken,
-    KvCacheHandle, LoraStackHandle, ModelCapabilities, ModelId, ModelRegistration, ModelRegistry,
-    ModelRuntime, ModelRuntimeError, OperatorId, ProviderKind, Score, SteeringHookHandle,
-    TokenStream,
+    BaseModelTag, CancellationToken, Embedding, EngineProfileMutationRequestV1,
+    EngineProfileMutationV1, EngineProfileSnapshotV1, FinishReason, GenerateRequest,
+    GeneratedToken, KvCacheHandle, LoraStackHandle, ModelCapabilities, ModelId, ModelRegistration,
+    ModelRegistry, ModelRuntime, ModelRuntimeError, OperatorId, ProviderKind, Score,
+    SteeringHookHandle, TokenStream,
 };
 use handshake_core::process_ledger::{
     LedgerBatcher, LedgerBatcherConfig, NoopOverflowSink, ProcessEngineKind,
     ProcessOwnershipRecordId, ProcessStart, ReclaimResourceScope,
 };
 use handshake_core::storage::surreal::{RowFilter, ScalarValue, SurrealStorage, SurrealProcessLedgerStore};
-use handshake_core::storage::{ModelSession, ModelSessionState};
+use handshake_core::storage::{EngineProfileSessionDeclarationV1, ModelSession, ModelSessionState};
 use handshake_core::swarm_orchestration::model_lane::{
     LaunchAuthority, ModelLaneCleanupReceiptInspection, ModelLaneError, ModelLaneKind,
     ModelLaneProviderKind, ModelLaneReplay, ModelLaneRunRecord, ModelLaneStatus, ModelLaneStore,
@@ -56,6 +58,7 @@ use surreal_test_store_support::IsolatedSurrealTestStore;
 
 const WP_ID: &str = "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1";
 const MT_ID: &str = "MT-012";
+const LOCAL_ARTIFACT_SHA256: [u8; 32] = [42; 32];
 
 #[derive(Default)]
 struct CapturingRecorder {
@@ -432,14 +435,20 @@ fn selection_audit_for_run(
 }
 
 fn registered_local_catalog() -> (Arc<ModelCatalog>, String) {
+    registered_local_catalog_for(RuntimeAdapterBinding::Candle)
+}
+
+fn registered_local_catalog_for(
+    runtime_binding: RuntimeAdapterBinding,
+) -> (Arc<ModelCatalog>, String) {
     let model_id = ModelId::new_v7();
     let mut registry = ModelRegistry::default();
     registry
         .register(ModelRegistration {
             model_id,
             artifact_path: "operator-chat-surreal-proof.gguf".into(),
-            sha256: [42; 32],
-            runtime_binding: RuntimeAdapterBinding::Candle,
+            sha256: LOCAL_ARTIFACT_SHA256,
+            runtime_binding,
             declared_capabilities: ModelCapabilities::default(),
             base_model_tag: BaseModelTag::new("Operator Chat Surreal Proof"),
             registered_at_utc: Utc::now(),
@@ -544,14 +553,30 @@ async fn open_authenticated_scope(
     Arc<SurrealProcessLedgerStore>,
     handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture,
 ) {
+    open_authenticated_scope_bound(label, None).await
+}
+
+/// As [`open_authenticated_scope`], with the session bound to the SHA-256 of a live native channel
+/// token, so that the same login also passes the mounted HTTP routes.
+async fn open_authenticated_scope_bound(
+    label: &str,
+    channel_binding_hash: Option<&str>,
+) -> (
+    IsolatedSurrealTestStore,
+    SurrealStorage,
+    ReclaimResourceScope,
+    Arc<SurrealProcessLedgerStore>,
+    handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture,
+) {
     let isolated = IsolatedSurrealTestStore::create()
         .await
         .expect("allocate isolated embedded Surreal scope");
     let storage = isolated.storage().clone();
-    let fixture = handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture::create(
+    let fixture = AuthenticatedModelLaneFixture::create_with_channel_binding(
         &storage,
         &format!("operator-chat-{label}"),
         &[],
+        channel_binding_hash,
     )
     .await
     .expect("canonical authenticated ModelLane fixture");
@@ -1727,6 +1752,299 @@ async fn operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end() {
             .expect("route ProcessLedger row exists");
         assert!(ownership.stopped_at.is_some());
     }
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// Minimal valid engine profile for the local proof artifact. No artifact is loaded.
+fn proof_engine_profile() -> EngineProfileSnapshotV1 {
+    EngineProfileSnapshotV1::new(handshake_dexterity::EngineProfile {
+        id: "operator-chat-profile".into(),
+        revision: 1,
+        model: handshake_dexterity::Model {
+            id: "operator-chat-profile-model".into(),
+            format: handshake_dexterity::ModelFormat::GgufQ4_0,
+            content_sha256: hex::encode(LOCAL_ARTIFACT_SHA256),
+            compiled_context: None,
+        },
+        engine: handshake_dexterity::Engine::GenieXLlamaCpp,
+        device: handshake_dexterity::Device::Cpu,
+        preset: handshake_dexterity::Preset {
+            name: "operator-chat-profile-preset".into(),
+            context_limit: 2048,
+            max_tokens: 128,
+            sampling: handshake_dexterity::Sampling::LlamaCpp {
+                temperature: 0.7,
+                top_k: 40,
+                top_p: 0.95,
+                min_p: 0.05,
+            },
+        },
+    })
+    .expect("valid engine profile")
+}
+
+/// Saves `snapshot` as the current profile through the mounted route: the admission may be consumed
+/// only while the profile is the current one of this workspace.
+async fn register_engine_profile(
+    storage: &SurrealStorage,
+    fixture: &AuthenticatedModelLaneFixture,
+    channel: &str,
+    snapshot: &EngineProfileSnapshotV1,
+) {
+    use handshake_core::test_harness::crdt_workspace::diagnostics_owner::owner_request;
+    let recorder = Arc::new(
+        handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+            .expect("in-memory recorder"),
+    );
+    let router = handshake_core::api::model_runtime_registry::engine_profile_routes(
+        handshake_core::AppState {
+            storage: Arc::new(handshake_core::storage::surreal::SurrealDatabase::new(
+                storage.clone(),
+            )),
+            surreal: storage.clone(),
+            flight_recorder: recorder.clone(),
+            diagnostics: recorder,
+            llm_client: Arc::new(handshake_core::llm::InMemoryLlmClient::new(
+                "operator-chat-profile-route".into(),
+            )),
+            capability_registry: fixture.capabilities.clone(),
+            session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
+        },
+    );
+    let request = EngineProfileMutationRequestV1 {
+        request_id: Uuid::now_v7(),
+        reason: "operator-chat profile launch proof".into(),
+        expected_registry_generation: 0,
+        expected_active_generation: 0,
+        mutation: EngineProfileMutationV1::Create {
+            snapshot: snapshot.clone(),
+        },
+    };
+    let registry = owner_request(
+        &router,
+        &format!(
+            "/workspaces/{}/engine-profiles",
+            fixture.identity.workspace_id
+        ),
+        channel,
+        Some(&fixture.identity.session_token),
+        Some(serde_json::to_value(&request).expect("encode profile mutation")),
+        reqwest::StatusCode::OK,
+    )
+    .await;
+    assert_eq!(registry["registry_generation"], json!(1));
+}
+
+/// Rows of `record_kind` in the ModelLane authority table, read by the test administrator.
+async fn authority_rows(
+    storage: &SurrealStorage,
+    record_kind: &str,
+) -> Vec<handshake_core::storage::surreal::ProjectedRow> {
+    let inspector = storage.test_inspector();
+    let table = inspector
+        .table_selector("model_lane_authority")
+        .await
+        .expect("select ModelLane authority");
+    let fields = ["aggregate_id", "run_id", "event_id", "record_json"]
+        .map(|field| table.field(field).expect("ModelLane authority field"));
+    inspector
+        .project(
+            &table,
+            &fields,
+            RowFilter::FieldEquals {
+                field: table.field("record_kind").expect("record_kind field"),
+                value: ScalarValue::from(record_kind),
+            },
+        )
+        .await
+        .unwrap_or_else(|error| panic!("project {record_kind}: {error}"))
+}
+
+fn text<'a>(row: &'a handshake_core::storage::surreal::ProjectedRow, field: &str) -> &'a str {
+    row.values[field]
+        .as_str()
+        .unwrap_or_else(|| panic!("{field} is text"))
+}
+
+fn stored_record(row: &handshake_core::storage::surreal::ProjectedRow) -> Value {
+    serde_json::from_str(text(row, "record_json")).expect("stored record JSON")
+}
+
+/// A signed-in user's launch with an engine profile stages its admission, consumes it and attaches the
+/// saved lane. Every transition reads the state row that staging created, so a state CREATE refused by
+/// the database, or a wrong readback of it, stops the launch before the factory runs.
+///
+/// The turn itself ends after that point: the test has no parent model session row and no owned native
+/// worker, both of which the profile turn requires.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_profile_launch_admits_and_attaches_saved_lane() {
+    let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
+        .lock()
+        .await;
+    let binding = account_session_support::NativeBindingEnv::install();
+    let channel_binding_hash = {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(binding.token().as_bytes()))
+    };
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope_bound("profile-launch", Some(&channel_binding_hash)).await;
+    let snapshot = proof_engine_profile();
+    register_engine_profile(&storage, &fixture, binding.token(), &snapshot).await;
+
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    let (catalog, _) = registered_local_catalog_for(RuntimeAdapterBinding::GenieX);
+    let mut harness = build_service_durable(
+        store.clone(),
+        process_scope,
+        RuntimeMode::Complete,
+        catalog,
+        process_store.clone(),
+    );
+    let profile_selection = OperatorChatSelection {
+        engine_profile: Some(snapshot.clone()),
+        engine_profile_session: Some(EngineProfileSessionDeclarationV1 {
+            spawn_depth: 0,
+            parameter_class: "PUnknown".into(),
+            execution_mode: "SINGLE_MODEL_MULTI_ROLE".into(),
+            memory_policy: "EPHEMERAL".into(),
+        }),
+        ..selection(
+            OperatorChatLaneKind::Local,
+            snapshot.profile.model.id.clone(),
+            "owner-profile",
+        )
+    };
+    let ended = create
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(harness
+                .service
+                .launch_scoped(&profile_selection, &fixture.identity.exact)
+                .await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect_err("the profile turn has no parent model session and no native worker here");
+
+    // The factory runs only after the staged admission was consumed.
+    assert_eq!(
+        harness.probe.factory_calls.load(Ordering::SeqCst),
+        1,
+        "the launch stopped before the factory: {ended}"
+    );
+    let run_id = harness.probe.run_id().expect("launched run id");
+    let lane_id = harness.probe.lane_id().expect("launched lane id");
+
+    let origins = authority_rows(&storage, "launch_admission").await;
+    let [origin] = origins.as_slice() else {
+        panic!(
+            "one admission origin expected, found {}: {ended}",
+            origins.len()
+        );
+    };
+    assert_eq!(text(origin, "aggregate_id"), run_id);
+    let origin_record = stored_record(origin);
+    assert_eq!(origin_record["planned_lane_id"], json!(lane_id));
+    assert_eq!(
+        origin_record["engine_profile"],
+        serde_json::to_value(&snapshot).expect("encode profile")
+    );
+    assert!(event_exists(&storage, text(origin, "event_id")).await);
+    let audits = authority_rows(&storage, "selection_audit").await;
+    assert_eq!(audits.len(), 1, "one selection audit: {ended}");
+    assert_eq!(text(&audits[0], "run_id"), run_id);
+    assert!(event_exists(&storage, text(&audits[0], "event_id")).await);
+
+    // What the product returned from staging (generation 1, "staged") is the preimage of the next
+    // transition, which the database accepted against the stored state row.
+    let mut transitions = authority_rows(&storage, "launch_admission_transition").await;
+    transitions.sort_by_key(|row| text(row, "aggregate_id").to_owned());
+    let recorded = transitions
+        .iter()
+        .map(|row| {
+            let record = stored_record(row);
+            (
+                text(row, "aggregate_id").to_owned(),
+                record["before"].clone(),
+                record["after"].clone(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        recorded,
+        vec![
+            (
+                format!("{run_id}:2"),
+                json!({"generation": 1, "status": "staged"}),
+                json!({"generation": 2, "status": "consumed"}),
+            ),
+            (
+                format!("{run_id}:3"),
+                json!({"generation": 2, "status": "consumed"}),
+                json!({"generation": 3, "status": "runtime_attached"}),
+            ),
+        ],
+        "admission transitions: {ended}"
+    );
+    for transition in &transitions {
+        assert!(event_exists(&storage, text(transition, "event_id")).await);
+    }
+    let attached_event = stored_record(&transitions[1])["attached_lane_event_id"]
+        .as_str()
+        .expect("attached lane event id")
+        .to_owned();
+    assert!(event_exists(&storage, &attached_event).await);
+
+    let inspector = storage.test_inspector();
+    let state_table = inspector
+        .table_selector("model_lane_profile_admission_state")
+        .await
+        .expect("select admission state");
+    let state_fields = ["origin_id", "generation", "status", "receipt_id"]
+        .map(|field| state_table.field(field).expect("admission state field"));
+    let states = inspector
+        .project(&state_table, &state_fields, RowFilter::All)
+        .await
+        .expect("project admission state");
+    let [state] = states.as_slice() else {
+        panic!("one admission state row expected, found {}", states.len());
+    };
+    let origin_key = origin.record_id.key_string().expect("origin record key");
+    assert_eq!(state.record_id.key_string(), Some(origin_key));
+    assert!(text(state, "origin_id").contains(origin_key));
+    assert_eq!(state.values["generation"], json!(3));
+    assert_eq!(state.values["status"], json!("runtime_attached"));
+    assert!(text(state, "receipt_id").contains(text(&transitions[1], "event_id")));
+
+    // The lane is saved under the same run and profile, and its session has ended.
+    let replay = read
+        .run(store.replay_run(&run_id))
+        .await
+        .expect("replay the profile run");
+    assert_eq!(replay.run.engine_profile.as_ref(), Some(&snapshot));
+    let lane = replay
+        .lanes
+        .iter()
+        .find(|lane| lane.lane_id == lane_id)
+        .expect("the profile lane is saved");
+    assert_eq!(lane.engine_profile.as_ref(), Some(&snapshot));
+    assert!(lane.process_ownership_ref.is_some());
+    assert_eq!(harness.coordinator.live_session_count(), 0, "{ended}");
+
+    flush_durable(&mut harness, "profile-launch process lifecycle").await;
     drop(harness);
     drop(store);
     drop(process_store);
