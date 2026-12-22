@@ -9361,6 +9361,32 @@ COMMIT TRANSACTION;
         ).await
     }
 
+    /// EventLedger receipts of one record kind in a run. The table permission hides a row that differs
+    /// from its receipt. The receipt stays readable unless it lost its own scope or identity, so a caller can
+    /// notice the missing row.
+    pub(crate) async fn list_run_receipts(
+        &self,
+        kind: ModelLaneRecordKind,
+        run_id: &str,
+        scope: &ModelLaneScope,
+    ) -> Result<Vec<ModelLaneRunReceipt>, SurrealStorageError> {
+        validate_scope(scope)?;
+        let bindings = scoped_bindings(kind, "", run_id, "", scope);
+        self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values::<ModelLaneRunReceipt, _>(
+                "SELECT event_id, payload.event_payload_json AS event_payload_json
+                 FROM kernel_event_ledger
+                 WHERE source_component = 'model_lane'
+                   AND event_type IN ['MODEL_LANE_AUTHORITY_RECORDED', 'MODEL_LANE_MESSAGE_RECORDED']
+                   AND aggregate_type = $record_kind AND kernel_task_run_id = $run_id
+                   AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id
+                   AND authenticated_session_id = $authenticated_session_id
+                   AND access_space_id = $access_space_id AND workspace_id = $workspace_id;",
+                bindings,
+            ).await
+        })).await
+    }
+
     pub(crate) async fn validate_context_handoff_membership(
         &self,
         run_id: &str,
@@ -11009,6 +11035,12 @@ fn validate_stored_event_link(
         }
     }
     Ok(())
+}
+
+#[derive(SurrealValue)]
+pub(crate) struct ModelLaneRunReceipt {
+    pub(crate) event_id: String,
+    pub(crate) event_payload_json: String,
 }
 
 fn scoped_bindings(

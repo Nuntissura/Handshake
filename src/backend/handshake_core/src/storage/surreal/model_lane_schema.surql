@@ -4740,14 +4740,22 @@ DEFINE FUNCTION OVERWRITE fn::wp012_promotion_durable_decision($row: object, $pa
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_promotion_public_record($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     IF !fn::wp012_promotion_selected_read($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_routing_original, $wp012_routing_prior) { RETURN false; };
-    IF $row.record_kind = 'role_evidence_consumption' { RETURN fn::wp012_promotion_durable_body($row); };
+    IF $row.record_kind = 'role_evidence_consumption' {
+        -- A run also holds plain role consumptions. They have no input_json, and decoding NONE would fail the whole read.
+        IF encoding::json::decode($row.record_json).schema_id != 'handshake.role-promotion-consumption@1' { RETURN false; };
+        RETURN fn::wp012_promotion_durable_body($row);
+    };
     IF $row.record_kind != 'promotion_decision' { RETURN false; };
     LET $event = SELECT * FROM ONLY $row.event_ledger_event_id;
     RETURN fn::wp012_promotion_durable_decision($row, encoding::json::decode($event.payload.event_payload_json), $event, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_promotion_public_receipt($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
-    IF !fn::wp012_promotion_ledger_identity($row) { RETURN false; };
+    IF $row.aggregate_type NOT IN ['role_evidence_consumption', 'promotion_decision']
+        OR !fn::wp012_promotion_ledger_identity($row) { RETURN false; };
     LET $payload = encoding::json::decode($row.payload.event_payload_json);
+    -- Same reason as in fn::wp012_promotion_public_record.
+    IF $row.aggregate_type = 'role_evidence_consumption'
+        AND $payload.schema_id != 'handshake.role-promotion-consumption@1' { RETURN false; };
     LET $body = IF $row.aggregate_type = 'role_evidence_consumption' { $payload } ELSE { $payload.record };
     LET $candidate = object::extend($row, { record_kind: $row.aggregate_type, run_id: $row.kernel_task_run_id,
         record_json: encoding::json::encode($body), idempotency_key: IF $row.aggregate_type = 'role_evidence_consumption' {

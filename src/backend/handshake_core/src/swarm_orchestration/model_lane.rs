@@ -6237,6 +6237,16 @@ impl ModelLaneStore {
                     if record.run_id != selected_run { return Err(ModelLaneError::IntegrityViolation("selected promotion run differs".into())); }
                     records.push(record);
                 }
+                // The table permission hides a changed decision. Its consumption is written first, in the same
+                // transaction, so it still shows that a decision was recorded.
+                for receipt in provider.list_run_receipts(SurrealRecordKind::RoleEvidenceConsumption, &selected_run, &scope).await? {
+                    let (decision_id, idempotency_key) = promotion_consumption_decision(&receipt.event_payload_json)?;
+                    // A retry under another decision_id or key returns the first decision, so one match is enough.
+                    if !records.iter().any(|record| record.decision_id == decision_id || record.idempotency_key == idempotency_key) {
+                        return Err(ModelLaneError::IntegrityViolation(
+                            "a recorded promotion decision of this run is missing or differs from its receipt".into()));
+                    }
+                }
                 Ok(records)
             }).await
     }
@@ -11600,6 +11610,17 @@ fn surreal_diagnostic_tier_record(
     record.event_stream_version = stored.event_stream_version;
     record.transaction_seq = stored.transaction_seq;
     Ok(record)
+}
+
+/// The decision_id and idempotency_key that a promotion consumption was recorded for.
+fn promotion_consumption_decision(body_json: &str) -> ModelLaneResult<(String, String)> {
+    #[derive(Deserialize)]
+    struct Consumption { decision_id: String, input_json: String }
+    #[derive(Deserialize)]
+    struct Input { idempotency_key: String }
+    let body: Consumption = serde_json::from_str(body_json)?;
+    let input: Input = serde_json::from_str(&body.input_json)?;
+    Ok((body.decision_id, input.idempotency_key))
 }
 
 fn surreal_mt_runtime_status_record(
