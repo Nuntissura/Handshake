@@ -40453,5 +40453,31 @@
     "receipt_sha256": "fff8c0ede9b44afb74baaf3746a0b3fc27b2460f1ee0ccb6f026b9bb4a332577",
     "not_proof": "Not B7. Does not contain h after 81312670, setup after f7ff0a3a or the correction of the two combined tests. No test was run.",
     "decision": "No fifth trial compile. After the pins and the review of the final head, B7 runs directly on it; its command differs only by --keep-going."
+  },
+  "host_lead_20261222_combine_r2_candidate": {
+    "recorded_at_utc": "2026-12-22T18:36:37.749969+00:00",
+    "refines": "host_lead_20261222_combination_review",
+    "script": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/combine/combine_r2.py",
+    "sha256": "3b5d17fa06baaa60f602e5eb1e9b07b0543586a7c165f753d39c2c1431e3b7e3",
+    "adds": [
+      "Frozen heads compared with the given heads and the side clones",
+      "The reviewed set of changed commits",
+      "SHA-256 of 35 resolution files",
+      "Manual version 2.0.44 exactly once"
+    ],
+    "fault_runs": "Seven deliberate faults by the author, each stopped with exit 3.",
+    "state": "In independent review. The final combination has not run."
+  },
+  "host_lead_20261222_plan_edit_27": {
+    "recorded_at_utc": "2026-12-22T18:36:37.749969+00:00",
+    "refines": "host_lead_20261222_r52_inputs_frozen",
+    "candidate": {
+      "plan": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/plan-edit-27/plan.json",
+      "plan_sha256": "4f8e9da3168acb72d5f1a841834889369d10c76d7bc3de6329ed31c2b3e72bac",
+      "extras_sha256": "999b0be33be5957f826fce94b8f61f5c67f3d0472fd49380cbc4aee78d1d0e30"
+    },
+    "effect": "From 123 steps and 337 tests to 127 steps and 364 tests; 27 tests added, none removed.",
+    "decision": "The first launch case stays in stage d and runs there as the first case of its executable. The stages are not changed for it.",
+    "state": "In independent review. Not applied, not bound, no test run."
   }
 }
