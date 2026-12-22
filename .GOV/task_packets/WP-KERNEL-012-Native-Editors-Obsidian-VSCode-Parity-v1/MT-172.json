@@ -38652,5 +38652,40 @@
       "unverified": "Whether creating that runtime contacts a provider.",
       "owner": "WP-KERNEL-012 host lead, to be placed at WP level"
     }
+  },
+  "host_lead_20261222_routing_under_update_release": {
+    "recorded_at_utc": "2026-12-22T15:53:45.184271+00:00",
+    "refines": [
+      "host_lead_20261222_routing_under_update",
+      "host_lead_20261222_lane_corrections_candidate"
+    ],
+    "design_review": "APPROVE WITH CORRECTED TEXT, independent, source only. Authority is not widened: the same login must hold its own live Create grant, and a failed capture has no fallback.",
+    "released": [
+      "Dispatch reads the canonical run and launches into it.",
+      "The Update branch of record_existing_run_launch saves under the captured Create without an outer transaction.",
+      "The coordinator captures a Create before cleanup when the caller holds Update, and retains only that scope, never the routing sources.",
+      "A cleanup failure no longer changes a stored stage outcome, and a stuck session does not block another execution.",
+      "HTTP recover makes its Update sources ambient, as execute does."
+    ],
+    "sql": "No SQL change. The final SQL commit is 7f9e69965a1a45e8917427f98577f17447b9e370 unless a later finding forces a change.",
+    "lane_corrections_review": "74c5672f..2cd5ec7a ACCEPT WITH CONDITIONS. The missing receipt after a crash with an undecided save is accepted and goes into the manual.",
+    "profile_close": {
+      "decision": "Older than the MT-172 permission changes, so not a blocker under #/host_lead_20261222_r52_scope_boundary. Repaired now because it is small and in an allowed file.",
+      "causes": [
+        "Replay without a read purpose.",
+        "The close runs after the lane received a new event id."
+      ],
+      "unverified": "Whether a signed-in user can read a real parent session row."
+    },
+    "separate_limits": {
+      "owner": "WP-KERNEL-012 host lead, to be placed at WP level",
+      "items": [
+        "SingleRun consent mismatch, 34fb6f34.",
+        "write_cloud_run_record requires identical input although lane ids differ, 34fb6f34.",
+        "Nested settlement id and held workspace domain, f96d076e with 9044e6fc. Repair this before SingleRun is opened."
+      ],
+      "reachability": "The reviewer found no product path that reaches the third item today."
+    },
+    "limits": "Design and source only. Not compiled or run."
   }
 }
