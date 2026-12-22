@@ -3,6 +3,8 @@
 mod surreal_test_store_support;
 #[path = "routing_execution_surreal_tests.rs"]
 mod routing_execution;
+#[path = "model_runtime_registry_api_tests.rs"]
+mod model_runtime_registry_api;
 
 use handshake_core::storage::surreal::{
     RowFilter, ScalarValue, SurrealStorage, SurrealTestInspector,
