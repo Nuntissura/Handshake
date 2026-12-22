@@ -41297,5 +41297,31 @@
       "state": "In acceptance review"
     },
     "fit": "01, 02, 03 and 10 apply in this order on f775bd23 (checked in a scratch repository)."
+  },
+  "host_lead_20261222_navigation_patches_11_and_12": {
+    "recorded_at_utc": "2026-12-22T20:49:22.485631+00:00",
+    "refines": "host_lead_20261222_navigation_patches_3_and_10",
+    "test_head": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/c2",
+      "head": "835d00b7882a92235dee31407a7801966ea1c567",
+      "tree": "958d9c482e0eab6b20f14d95fcaa175e2a263659",
+      "note": "Both conditions of the split review are written in; confirmation by the reviewer pending."
+    },
+    "patch_10": "ACCEPT by the independent acceptance reviewer, no must-fix (reading only).",
+    "patch_11": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/11-memory-pack-locus-and-manual.patch",
+      "sha256": "13451eceb9e2874dd68b1b3937403600ab264eca11699d699dca0a2bacc96c9a",
+      "content": "Lookups by memory pack reference and hash and by the stored locus binding; UserManual text; tests.",
+      "state": "In acceptance and security review"
+    },
+    "patch_12": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/12-user-manual-version.patch",
+      "sha256": "3c3d77e01f959acf5d8dc2c63534b35f539c76a3bb1a7124b48b200a32a807ed",
+      "content": "UserManual version 2.0.45 to 2.0.46, as the comment in that file requires after a content change.",
+      "state": "In acceptance review"
+    },
+    "fit": "01, 02, 03, 10, 11, 12 apply in this order on 835d00b7 (checked in a scratch repository).",
+    "unknown_span_decision": "An unknown span on a run that also has artifacts, checkpoints, leases, tiers or MT status answers 200 without a run, as the original did. Behaviour kept; limit recorded; acceptance reviewer asked whether the contract demands otherwise.",
+    "state": "Nothing compiled or run. The memory pack cases need the repair of the grant check that is still being measured."
   }
 }
