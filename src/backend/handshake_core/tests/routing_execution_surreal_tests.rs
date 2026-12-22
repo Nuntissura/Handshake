@@ -37,7 +37,9 @@ use std::{sync::Arc, future::Future, pin::Pin};
 use futures::FutureExt;
 use handshake_core::AccountBootstrapState;
 use handshake_core::storage::{Database, surreal::SurrealDatabase};
-use handshake_core::storage::surreal::resource_authority::{AuthorizationRequest, ResourceAction, ResourceKind};
+use handshake_core::storage::surreal::resource_authority::{
+    AuthorizationDecision, AuthorizationRequest, ResourceAction, ResourceGrantSpec, ResourceKind,
+};
 use handshake_core::test_harness::{ac9_role_authority::Ac9RoleAuthorityFixture,
     crdt_workspace::{AuthenticatedModelLaneFixture, AuthenticatedModelLaneTestOperation}};
 use handshake_core::swarm_orchestration::model_lane::{
@@ -46,7 +48,7 @@ use handshake_core::swarm_orchestration::model_lane::{
     NewModelLane, NewModelLaneMessage, NewModelLanePromotionDecision,
     NewModelLaneContextBundleArtifactBinding, LaunchAuthority, ModelLaneAuthority, ModelLaneKind,
     ModelLaneMessageKind, ModelLaneProviderKind, ModelLaneRoutingMetadata, ModelLaneRoutingPolicy,
-    ModelLaneStatus, ModelLaneTarget, RuntimeBinding,
+    ModelLaneRoutingTestStep, ModelLaneRoutingTestWrite, ModelLaneStatus, ModelLaneTarget, RuntimeBinding,
 };
 use handshake_core::swarm_orchestration::routing::{ModelLaneRoutingGraph};
 use handshake_core::swarm_orchestration::routing_execution::ModelLaneRoutingExecutionDiagnostics;
@@ -926,9 +928,7 @@ impl SeededRouting {
         let authority = AuthenticatedModelLaneFixture::create(isolated.storage(), label, &[]).await
             .expect("canonical authenticated ModelLane fixture");
         let store = authority.store();
-        let (run, lane, proposal) = signed_in(&authority, ResourceAction::Create,
-            record_routing_inputs(&store, sample_run(label), label)).await.expect("persist the routing inputs signed in");
-        let selection = authority.seed_selecting_decision(selecting_candidate(&run, &lane, &proposal, label)).await;
+        let (run, selection) = seed_selected_run(&authority, label).await;
         Self { isolated, authority, store, run, selection, execution_id: format!("routing-{label}") }
     }
     fn projection(&self, revision: u64, kind: ModelLaneRoutingStageStateKind, lease: Option<(&str, &str, u64)>)
@@ -953,6 +953,53 @@ impl SeededRouting {
         signed_in(&self.authority, ResourceAction::Read, self.store.routing_execution_snapshot(&self.execution_id)).await
             .expect("signed-in routing snapshot")
     }
+    /// Runs `steps` through the routing test seam, in a routing transition of this execution.
+    async fn write(&self, write: ModelLaneRoutingTestWrite, steps: &[ModelLaneRoutingTestStep]) -> ModelLaneResult<Vec<usize>> {
+        signed_in(&self.authority, ResourceAction::Update,
+            self.store.test_routing_write(&self.execution_id, &self.store, write, steps)).await
+    }
+    /// The claimed stage at `revision`, with receipts of its own `action`.
+    fn claimed(&self, revision: u64, action: &str) -> RoutingCommit {
+        claimed_commit(&self.run, &self.selection, &self.execution_id, revision, action)
+    }
+    /// Every column that a routing step can change, in all rows of the three tables.
+    async fn stored(&self) -> Vec<Value> {
+        let inspector = self.authority.storage.test_inspector();
+        let mut stored = Vec::new();
+        for (table, fields) in [
+            ("model_lane_routing_execution", &["execution_id", "run_id", "revision", "context_hash", "record_json",
+                "event_ledger_event_id", "event_ledger_seq", "workspace_id"][..]),
+            ("model_lane_routing_stage_attempt", &["attempt_id", "attempt", "state", "lease_owner", "fencing_token",
+                "lease_expires_at_unix_ms", "record_json", "event_ledger_event_id", "event_ledger_seq", "workspace_id"][..]),
+            ("model_lane_routing_outbox", &["command_id", "attempt", "status", "lease_owner", "fencing_token",
+                "lease_expires_at_unix_ms", "updated_at_unix_ms", "event_ledger_event_id", "event_ledger_seq", "workspace_id"][..]),
+        ] {
+            let table = inspector.table_selector(table).await.expect("select a routing table");
+            let fields = fields.iter().map(|field| table.field(field).expect("cataloged field")).collect::<Vec<_>>();
+            let rows = inspector.project(&table, &fields, RowFilter::All).await.expect("read a routing table as root");
+            assert!(!rows.is_empty(), "{} holds rows to compare", table.name());
+            stored.push(serde_json::to_value(rows).expect("comparable rows"));
+        }
+        stored
+    }
+    /// One execution row at `revision`, `attempts` attempt and outbox rows, and one receipt of each kind for
+    /// every revision so far.
+    async fn assert_revision(&self, revision: u64, attempts: u64) {
+        self.assert_rows(&[("model_lane_routing_execution", 1), ("model_lane_routing_stage_attempt", attempts),
+            ("model_lane_routing_outbox", attempts)]).await;
+        let inspector = self.authority.storage.test_inspector();
+        let executions = inspector.table_selector("model_lane_routing_execution").await.expect("select the executions");
+        let rows = inspector.project(&executions, &[executions.field("revision").expect("cataloged field")], RowFilter::All)
+            .await.expect("read the execution");
+        assert_eq!(rows[0].values["revision"].as_u64(), Some(revision));
+        let ledger = inspector.table_selector("kernel_event_ledger").await.expect("select the EventLedger");
+        for kind in ["model_lane_routing_execution", "model_lane_routing_stage_attempt", "model_lane_routing_outbox"] {
+            let receipts = inspector.row_count(&ledger, RowFilter::FieldEquals {
+                field: ledger.field("aggregate_type").expect("cataloged field"), value: kind.into(),
+            }).await.expect("count the receipts");
+            assert_eq!(receipts, revision, "{kind} receipts at revision {revision}");
+        }
+    }
     async fn rows(&self, table: &str) -> u64 { table_count(&self.authority.storage.test_inspector(), table).await }
     async fn assert_rows(&self, counts: &[(&str, u64)]) {
         for (table, count) in counts { assert_eq!(self.rows(table).await, *count, "{table}"); }
@@ -970,6 +1017,64 @@ async fn signed_in<T>(authority: &AuthenticatedModelLaneFixture, action: Resourc
     let capability = if action == ResourceAction::Read { "fs.read" } else { "fs.write" };
     authority.operation(ResourceKind::Workspace, &authority.identity.workspace_id, action, capability).await?
         .run_with_configured_registry(authority.capabilities.clone(), operation).await
+}
+
+/// A run of the login, its inputs, and the selecting decision seeded for it.
+async fn seed_selected_run(authority: &AuthenticatedModelLaneFixture, label: &str)
+    -> (ModelLaneRunRecord, ModelLanePromotionDecisionRecord) {
+    let store = authority.store();
+    let (run, lane, proposal) = signed_in(authority, ResourceAction::Create,
+        record_routing_inputs(&store, sample_run(label), label)).await.expect("persist the routing inputs signed in");
+    let selection = authority.seed_selecting_decision(selecting_candidate(&run, &lane, &proposal, label)).await;
+    (run, selection)
+}
+
+fn claimed_commit(run: &ModelLaneRunRecord, selection: &ModelLanePromotionDecisionRecord, execution_id: &str,
+    revision: u64, action: &str) -> RoutingCommit {
+    let (next, attempt) = projection(run, selection, execution_id, revision, ModelLaneRoutingStageStateKind::Claimed,
+        Some("worker-a"), Some("fence-a"), Some(now_ms() + 600_000), ModelLaneRoutingExecutionStatus::Running, None);
+    let events = required_events(&next, &attempt, action, "claimed");
+    (next, attempt, events)
+}
+
+/// What a genuine writer binds for `commit`.
+fn genuine((execution, attempt, events): RoutingCommit, outbox_status: &str) -> ModelLaneRoutingTestWrite {
+    ModelLaneRoutingTestWrite {
+        expected_revision: Some(execution.revision - 1),
+        claimed_revision: execution.revision,
+        execution,
+        attempt,
+        outbox_status: outbox_status.into(),
+        events,
+        context_hash: None,
+    }
+}
+
+/// The steps of a genuine transition, and the rows they store.
+const TRANSITION: [ModelLaneRoutingTestStep; 4] = [ModelLaneRoutingTestStep::Receipts,
+    ModelLaneRoutingTestStep::Execution, ModelLaneRoutingTestStep::Attempt, ModelLaneRoutingTestStep::Outbox];
+const TRANSITION_ROWS: [usize; 4] = [3, 1, 1, 1];
+
+/// The live grant of the login for `action` on its workspace.
+async fn workspace_decision(authority: &AuthenticatedModelLaneFixture, action: ResourceAction) -> AuthorizationDecision {
+    authority.storage.authorize_protected_resource(AuthorizationRequest {
+        session_token: authority.identity.session_token.clone(),
+        channel_binding_hash: Some(authority.identity.channel_binding_hash.clone()),
+        capability_id: if action == ResourceAction::Read { "fs.read" } else { "fs.write" }.into(),
+        resource_kind: ResourceKind::Workspace,
+        external_resource_id: authority.identity.workspace_id.clone(),
+        action,
+    }).await.expect("the login holds a live grant")
+}
+
+/// Grants the login `action` alone, on the resource and under the delegation of `owning`.
+async fn grant_action(authority: &AuthenticatedModelLaneFixture, owning: &AuthorizationDecision, action: ResourceAction) -> String {
+    let capability = if action == ResourceAction::Read { "fs.read" } else { "fs.write" };
+    authority.storage.grant_resource(&authority.identity.account_id, &authority.identity.access_space_id, ResourceGrantSpec {
+        principal_id: authority.identity.principal_id.clone(), resource_id: owning.resource_id.clone(),
+        actions: vec![action], capability_ids: vec![capability.into()], expires_at: None,
+        delegation_chain: owning.delegation_chain.clone(),
+    }).await.expect("grant one action").grant_id
 }
 
 /// Seeded decision, see [`SeededRouting`]: this does not prove promotion authority.
@@ -1053,6 +1158,274 @@ async fn signed_in_claim_and_authority_request_commit_or_leave_nothing() {
     assert_eq!(request(events).await.expect("an identical retry changes nothing"), (waiting, stored));
     routing.assert_rows(&after).await;
     routing.cleanup().await;
+}
+
+/// The update permission takes its row for the stored one when it equals `SELECT * FROM ONLY $row.id`. An
+/// update that changes nothing passes on that equality alone, because its receipt is not newer than the
+/// stored one. The receipts prove the scope and the fence.
+#[tokio::test]
+async fn an_update_permission_sees_the_stored_row_in_all_three_routing_tables() {
+    use ModelLaneRoutingTestStep::{Receipts, SameAttempt, SameExecution, SameOutbox};
+    let routing = SeededRouting::create("same-row").await;
+    let mut head = routing.initial();
+    routing.commit(0, "pending", head.clone()).await.expect("signed-in routing creation");
+    head.2.truncate(3);
+    let before = routing.stored().await;
+    // The execution is compared while the next revision is bound, its children while their own is.
+    assert_eq!(routing.write(genuine(routing.claimed(2, "same-row"), "claimed"), &[Receipts, SameExecution]).await
+        .expect("a valid transition"), [3, 1], "model_lane_routing_execution");
+    let rows = routing.write(genuine(head, "pending"), &[SameAttempt, SameOutbox]).await.expect("a valid transition");
+    assert_eq!(rows[0], 1, "model_lane_routing_stage_attempt");
+    assert_eq!(rows[1], 1, "model_lane_routing_outbox");
+    assert_eq!(routing.stored().await, before);
+    routing.cleanup().await;
+}
+
+/// The output of a stage is covered by `stage_launch::an_execution_launches_and_completes_its_local_stage`.
+#[tokio::test]
+async fn every_signed_in_routing_transition_stores_one_revision_with_three_receipts() {
+    use ModelLaneRoutingStageStateKind as State;
+    let label = "every-transition";
+    let routing = SeededRouting::create(label).await;
+    routing.commit(0, "pending", routing.initial()).await.expect("create");
+    routing.assert_revision(1, 1).await;
+
+    let expiry = now_ms() + 600_000;
+    let lease = Some(("worker-a", "fence-a", expiry));
+    let renewed = Some(("worker-a", "fence-a", expiry + 30_000));
+    let transition = |revision: u64, state: State, lease: Option<(&str, &str, u64)>, number: u32, action: &str, outbox: &str|
+        -> RoutingCommit {
+        let (mut next, mut attempt) = routing.projection(revision, state, lease);
+        attempt.attempt = number;
+        next.stages.insert(STAGE_ID.into(), attempt.clone());
+        let events = required_events(&next, &attempt, action, outbox);
+        (next, attempt, events)
+    };
+    let claimed = transition(2, State::Claimed, lease, 1, "claim", "claimed");
+    let claim = stage_claim(&routing.execution_id, &claimed.1, "worker-a", "fence-a", expiry);
+    routing.commit(1, "claimed", claimed).await.expect("claim");
+    routing.assert_revision(2, 1).await;
+
+    for (revision, lease, action) in [(3, lease, "transition"), (4, renewed, "heartbeat")] {
+        let (next, attempt, events) = transition(revision, State::InFlight, lease, 1, action, "claimed");
+        signed_in(&routing.authority, ResourceAction::Update, routing.store.commit_routing_execution_atomic(
+            revision - 1, Some(&claim), next, attempt, "claimed", events)).await
+            .unwrap_or_else(|error| panic!("{action}: {error}"));
+        routing.assert_revision(revision, 1).await;
+    }
+
+    let message = run_message(&routing.run, label, "authority-request");
+    let (mut next, mut attempt, _) = transition(5, State::AwaitingAuthority, renewed, 1, "authority", "claimed");
+    attempt.authority_request_message_ref = Some(message.message_id.clone());
+    next.stages.insert(STAGE_ID.into(), attempt.clone());
+    let events = required_events(&next, &attempt, "authority", "claimed");
+    signed_in(&routing.authority, ResourceAction::Update, routing.store.commit_routing_authority_request_atomic(
+        4, &claim, next, attempt, "claimed", message, events)).await.expect("authority request");
+    routing.assert_revision(5, 1).await;
+
+    routing.commit(5, "compensated", transition(6, State::Compensated, None, 1, "compensate", "compensated")).await
+        .expect("compensate the first attempt");
+    routing.assert_revision(6, 1).await;
+    routing.commit(6, "pending", transition(7, State::Scheduled, None, 2, "recover", "pending")).await
+        .expect("schedule a new attempt");
+    routing.assert_revision(7, 2).await;
+
+    let (mut next, attempt, _) = transition(8, State::Cancelled, None, 2, "cancel", "cancelled");
+    next.status = ModelLaneRoutingExecutionStatus::Cancelled;
+    next.cancel_reason = Some("operator stop".into());
+    let events = required_events(&next, &attempt, "cancel", "cancelled");
+    routing.commit(7, "cancelled", (next, attempt, events)).await.expect("cancel");
+    routing.assert_revision(8, 2).await;
+    routing.cleanup().await;
+}
+
+/// One write that breaks a rule of the routing tables, inside a valid transition of the execution.
+struct RoutingAttack {
+    name: &'static str,
+    write: ModelLaneRoutingTestWrite,
+    /// Each step with the rows it stores. Receipts of the transition are always admitted.
+    steps: &'static [(ModelLaneRoutingTestStep, usize)],
+    /// Stores the receipts in an earlier transaction, so that `steps` meet old ones.
+    old_receipts: bool,
+}
+
+/// The writes that must change nothing. `head` is the stored commit and `initial` that of revision 1.
+fn routing_attacks(routing: &SeededRouting, initial: &RoutingCommit, head: &RoutingCommit) -> Vec<RoutingAttack> {
+    use ModelLaneRoutingTestStep::{Attempt, Execution, ExecutionContextHash, Outbox, OutboxLease, Receipts};
+    const REFUSED_EXECUTION: &[(ModelLaneRoutingTestStep, usize)] = &[(Receipts, 3), (Execution, 0)];
+    let revision = head.0.revision;
+    let next = |action: &str| genuine(routing.claimed(revision + 1, action), "claimed");
+    // `commit`, bound as the revision after the stored one.
+    let as_next = |commit: RoutingCommit, status: &str| ModelLaneRoutingTestWrite {
+        expected_revision: Some(revision), claimed_revision: revision + 1, ..genuine(commit, status) };
+    let steal = |mut write: ModelLaneRoutingTestWrite| {
+        write.attempt.lease_owner = Some("thief".into());
+        write.attempt.fencing_token = Some("stolen-fence".into());
+        write.attempt.lease_expires_at_unix_ms = Some(now_ms() + 900_000);
+        write
+    };
+    let same_revision = |action: &str| {
+        let (mut next, mut attempt, _) = routing.claimed(revision, action);
+        attempt.detail = Some("changed at the same revision".into());
+        next.stages.insert(STAGE_ID.into(), attempt.clone());
+        let events = required_events(&next, &attempt, action, "claimed");
+        (next, attempt, events)
+    };
+    let mut beside = head.1.clone();
+    beside.detail = Some("rewritten beside its execution".into());
+    let beside_events = required_events(&head.0, &beside, "attempt-beside", "claimed");
+    let replayed_events = vec![head.2[0].clone(), head.2[1].clone(), initial.2[2].clone()];
+
+    let new = |name, write, steps| RoutingAttack { name, write, steps, old_receipts: false };
+    let old = |name, write, steps| RoutingAttack { name, write, steps, old_receipts: true };
+    vec![
+        new("outbox lease at the stored revision, without a new receipt",
+            steal(genuine(head.clone(), "claimed")), &[(OutboxLease, 0)]),
+        new("outbox lease under the next revision, without a new receipt", steal(next("outbox-lease")), &[(OutboxLease, 0)]),
+        new("context hash of the execution alone",
+            ModelLaneRoutingTestWrite { context_hash: Some(HASH_A.into()), ..next("context-hash") }, &[(ExecutionContextHash, 0)]),
+        new("attempt before its execution", next("attempt-first"), &[(Receipts, 3), (Attempt, 0)]),
+        new("outbox before its execution", next("outbox-first"), &[(Receipts, 3), (Outbox, 0)]),
+        new("back to the receipt and content of revision 1", as_next(initial.clone(), "pending"), &[(Execution, 0)]),
+        new("lowered revision under a new receipt", as_next(routing.claimed(1, "lowered"), "claimed"), REFUSED_EXECUTION),
+        old("lowered revision under an old receipt", as_next(routing.claimed(1, "old-lowered"), "claimed"), &[(Execution, 0)]),
+        new("skipped revision under a new receipt",
+            as_next(routing.claimed(revision + 3, "skipped"), "claimed"), REFUSED_EXECUTION),
+        old("skipped revision under an old receipt",
+            as_next(routing.claimed(revision + 3, "old-skipped"), "claimed"), &[(Execution, 0)]),
+        new("changed record at the stored revision", genuine(same_revision("same-revision"), "claimed"), REFUSED_EXECUTION),
+        new("changed record at the stored revision, bound as the next one",
+            as_next(same_revision("same-revision-next"), "claimed"), REFUSED_EXECUTION),
+        new("stale expected revision",
+            ModelLaneRoutingTestWrite { expected_revision: Some(revision - 1), ..next("expected-stale") }, REFUSED_EXECUTION),
+        new("unset expected revision",
+            ModelLaneRoutingTestWrite { expected_revision: None, ..next("expected-unset") }, REFUSED_EXECUTION),
+        new("expected revision one too high",
+            ModelLaneRoutingTestWrite { expected_revision: Some(revision + 1), ..next("expected-high") }, REFUSED_EXECUTION),
+        new("expected and next revision one too high",
+            genuine(routing.claimed(revision + 2, "both-high"), "claimed"), REFUSED_EXECUTION),
+        new("attempt under a new receipt while the execution stands still",
+            genuine((head.0.clone(), beside, beside_events), "claimed"), &[(Receipts, 3), (Attempt, 0)]),
+        new("replayed outbox receipt while the execution stands still",
+            genuine((head.0.clone(), head.1.clone(), replayed_events), "pending"), &[(Outbox, 0)]),
+    ]
+}
+
+/// The refusals are the permission's own: no production check runs before these statements. After each one
+/// the next revision passes through the same seam.
+#[tokio::test]
+async fn a_routing_update_outside_its_own_revision_changes_no_row() {
+    let routing = SeededRouting::create("attacks").await;
+    let mut initial = routing.initial();
+    routing.commit(0, "pending", initial.clone()).await.expect("signed-in routing creation");
+    initial.2.truncate(3);
+    let mut head = routing.claimed(2, "control");
+    assert_eq!(routing.write(genuine(head.clone(), "claimed"), &TRANSITION).await.expect("a genuine transition"),
+        TRANSITION_ROWS);
+    for index in 0..routing_attacks(&routing, &initial, &head).len() {
+        // Bound to the head that the last control stored.
+        let RoutingAttack { name, write, steps, old_receipts } = routing_attacks(&routing, &initial, &head).swap_remove(index);
+        let before = routing.stored().await;
+        if old_receipts {
+            assert_eq!(routing.write(write.clone(), &[ModelLaneRoutingTestStep::Receipts]).await
+                .expect("a valid transition"), [3], "{name}");
+        }
+        let (steps, stored): (Vec<_>, Vec<_>) = steps.iter().copied().unzip();
+        let rows = routing.write(write, &steps).await.unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(rows, stored, "{name}");
+        assert_eq!(routing.stored().await, before, "{name}");
+
+        let next = routing.claimed(head.0.revision + 1, "control");
+        assert_eq!(routing.write(genuine(next.clone(), "claimed"), &TRANSITION).await.expect("a genuine transition"),
+            TRANSITION_ROWS, "after: {name}");
+        assert_eq!(routing.snapshot().await.expect("the execution").revision, next.0.revision, "after: {name}");
+        head = next;
+    }
+    routing.cleanup().await;
+}
+
+/// The execution of another run of the same login, and one of another account in its own workspace.
+#[tokio::test]
+async fn a_routing_transition_reaches_no_foreign_execution_or_workspace() {
+    use ModelLaneRoutingTestStep::{ExecutionContextHash, OutboxLease, Receipts, SameAttempt, SameExecution, SameOutbox};
+    let routing = SeededRouting::create("own-execution").await;
+    routing.commit(0, "pending", routing.initial()).await.expect("signed-in routing creation");
+    let other = AuthenticatedModelLaneFixture::create(routing.isolated.storage(), "other-workspace", &[]).await
+        .expect("a second login with its own workspace");
+    for (name, owner) in [("foreign-execution", &routing.authority), ("foreign-workspace", &other)] {
+        let (run, selection) = seed_selected_run(owner, name).await;
+        let (store, execution_id) = (owner.store(), format!("routing-{name}"));
+        let (next, attempt) = projection(&run, &selection, &execution_id, 1, ModelLaneRoutingStageStateKind::Scheduled,
+            None, None, None, ModelLaneRoutingExecutionStatus::Running, None);
+        let events = required_events(&next, &attempt, "initial", "pending");
+        signed_in(owner, ResourceAction::Create, store.commit_routing_execution_atomic(0, None, next, attempt, "pending", events))
+            .await.unwrap_or_else(|error| panic!("create the {name}: {error}"));
+
+        let before = routing.stored().await;
+        let ledger = routing.rows("kernel_event_ledger").await;
+        let mut write = genuine(claimed_commit(&run, &selection, &execution_id, 2, "foreign"), "claimed");
+        write.context_hash = Some(HASH_A.into());
+        let rows = signed_in(&routing.authority, ResourceAction::Update, routing.store.test_routing_write(
+            &routing.execution_id, &store, write,
+            &[Receipts, ExecutionContextHash, OutboxLease, SameExecution, SameAttempt, SameOutbox])).await
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(rows, [0; 6], "{name}");
+        assert_eq!(routing.stored().await, before, "{name}");
+        routing.assert_rows(&[("kernel_event_ledger", ledger)]).await;
+
+        let write = genuine(claimed_commit(&run, &selection, &execution_id, 2, "owner"), "claimed");
+        let rows = signed_in(owner, ResourceAction::Update,
+            store.test_routing_write(&execution_id, &store, write, &TRANSITION)).await
+            .unwrap_or_else(|error| panic!("the owner of the {name}: {error}"));
+        assert_eq!(rows, TRANSITION_ROWS, "the owner of the {name}");
+    }
+    drop(other);
+    routing.cleanup().await;
+}
+
+/// Without a live Update grant no routing transition opens, whatever else the login holds.
+#[tokio::test]
+async fn a_routing_write_needs_a_live_update_grant() {
+    for (label, action) in [("create-only", ResourceAction::Create), ("read-only", ResourceAction::Read)] {
+        let routing = SeededRouting::create(label).await;
+        routing.commit(0, "pending", routing.initial()).await.expect("signed-in routing creation");
+        // The one grant of the workspace creator covers every action.
+        let creator = workspace_decision(&routing.authority, ResourceAction::Create).await;
+        grant_action(&routing.authority, &creator, action).await;
+        routing.authority.storage.revoke_grant(&creator.grant_id).await.expect("withdraw the creator's grant");
+        let before = routing.stored().await;
+
+        let write = genuine(routing.claimed(2, "no-update"), "claimed");
+        let refused = routing.write(write.clone(), &TRANSITION).await.expect_err("the login holds no Update");
+        assert!(matches!(&refused, ModelLaneError::AuthorityDenied(reason) if reason == "authorization denied"), "{refused}");
+        let refused = signed_in(&routing.authority, action, routing.store.test_routing_write(
+            &routing.execution_id, &routing.store, write, &TRANSITION)).await
+            .expect_err("the grant that is left opens no transition");
+        assert!(matches!(&refused, ModelLaneError::InvalidInput(reason) if reason == "routing original operation differs"),
+            "{refused}");
+        assert_eq!(routing.stored().await, before);
+
+        let update = grant_action(&routing.authority, &creator, ResourceAction::Update).await;
+        assert_eq!(routing.write(genuine(routing.claimed(2, "control"), "claimed"), &TRANSITION).await
+            .expect("the same write with an Update"), TRANSITION_ROWS);
+
+        // Revoked after the operation was authorized and before its transition opens.
+        let before = routing.stored().await;
+        let write = genuine(routing.claimed(3, "revoked"), "claimed");
+        let storage = routing.authority.storage.clone();
+        let refused = signed_in(&routing.authority, ResourceAction::Update, async {
+            // On its own task, which does not inherit the authority of the operation.
+            tokio::spawn(async move { storage.revoke_grant(&update).await }).await
+                .expect("the revocation task").expect("revoke the Update");
+            routing.store.test_routing_write(&routing.execution_id, &routing.store, write, &TRANSITION).await
+        }).await.expect_err("the Update is revoked");
+        assert!(matches!(&refused, ModelLaneError::AuthorityDenied(reason) if reason == "resource authority denied"), "{refused}");
+        assert_eq!(routing.stored().await, before);
+        grant_action(&routing.authority, &creator, ResourceAction::Update).await;
+        assert_eq!(routing.write(genuine(routing.claimed(3, "control"), "claimed"), &TRANSITION).await
+            .expect("the same write with a new Update"), TRANSITION_ROWS);
+        routing.cleanup().await;
+    }
 }
 
 fn sample_run(label: &str) -> NewModelLaneRun {
@@ -2602,6 +2975,7 @@ mod stage_launch {
         assert_eq!(batch.dispatched.len(), 1);
         assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::Succeeded);
         launch.assert_output(&launch.plan, &batch, STAGE_ID).await;
+        launch.seeded.assert_revision(batch.execution.revision, 1).await;
         launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
         launch.finish().await;
     }
