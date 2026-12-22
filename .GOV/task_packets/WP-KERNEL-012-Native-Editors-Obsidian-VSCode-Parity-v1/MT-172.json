@@ -38372,5 +38372,29 @@
     "why_missed": "The library routing tests run as root without a covering transaction, and routing_execution_surreal_tests was in no planned stage.",
     "decision": "Repair before PASS in the same candidate and require a signed-in routing test. The author and the reviewer each search separately for the same mistake elsewhere.",
     "limits": "Host lead and reviewer both read the source; nothing was reproduced at runtime."
+  },
+  "host_lead_20261222_retired_c_removed": {
+    "recorded_at_utc": "2026-12-22T15:23:56.242131+00:00",
+    "operator_approval": {
+      "quote": "Approved removing  the old build files",
+      "answers": "Do you approve removing all 21 old build files, including the second names of seven of them, from C:/.temp/WP-KERNEL-012?",
+      "date": "2026-12-22"
+    },
+    "proposal": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/retired-c/proposal.json",
+    "proposal_sha256": "eca31fce2a8bf4b850d9f1037d5143add6218944430d16b4b0954282a292c09b",
+    "receipt": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/retired-c/removal.json",
+    "receipt_sha256": "479349f4789cd7afbb28d931165b21181b0c0d765459a403736f7c016e89a5a8",
+    "result": "DONE. 21 files under 28 names removed, 22440616514 bytes. Each source and its D: copy were hashed first; each source was hashed again directly before removal. No build process was running.",
+    "read_back": {
+      "c_unique_bytes_before": 213970199184,
+      "c_unique_bytes_after": 191529582670,
+      "room_after_portal_reserve": 26970417330
+    },
+    "copies_kept": [
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r48/val/r44-preserved",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/retired-c/team-b-deps",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/retired-c/r08-debug"
+    ],
+    "supersedes": "The earlier decisions to preserve the R44 warm targets and R25 on C:, for these exact files only (#/host_lead_20261222_r48_copy, #/host_lead_20261222_r48_retire). Nothing else may be removed under this approval."
   }
 }
