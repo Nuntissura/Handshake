@@ -38831,5 +38831,22 @@
       "The selecting decision is seeded as root, so these tests do not prove promotion authority.",
       "A foreign run is covered at the store, not over HTTP."
     ]
+  },
+  "host_lead_20261222_routing_coordinator_review": {
+    "recorded_at_utc": "2026-12-22T16:11:39.661565+00:00",
+    "refines": "host_lead_20261222_routing_coordinator_candidate",
+    "range": "a957dc099cc5b46c9fc53b6759f8c6278173d4b6..0afe0439a5da81b1855bdb30cea017b875e29670",
+    "verdict": "ACCEPT WITH CONDITIONS, source only",
+    "must_change": [
+      "The heartbeat of a stage awaiting authority may not hold routing sources between ticks. Origin f96d076e; made reachable over HTTP by 65383e2f. It blocks revocation, logout and account changes for as long as the decision is open.",
+      "An ending inside HTTP recover must authorize the login's own Create on the ambient sources; otherwise a failed generation leaves lane and slot occupied.",
+      "record_existing_run_launch must use ambient sources instead of capturing again, to avoid waiting on itself."
+    ],
+    "limits": [
+      "A run changed between read and save, or a transient read fault, stores the stage as Failed without retry.",
+      "The heartbeat stops at its first error; the lease then expires and the stage needs a recover.",
+      "The takeover race repair has no deterministic test."
+    ],
+    "undecided": "HTTP execute and recover hold the same lock while a model generates (f96d076e). Design requested; a blocker unless intent is proven."
   }
 }
