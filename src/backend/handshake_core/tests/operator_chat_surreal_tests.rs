@@ -31,8 +31,9 @@ use handshake_core::process_ledger::{
 use handshake_core::storage::surreal::{RowFilter, ScalarValue, SurrealStorage, SurrealProcessLedgerStore};
 use handshake_core::storage::{ModelSession, ModelSessionState};
 use handshake_core::swarm_orchestration::model_lane::{
-    LaunchAuthority, ModelLaneError, ModelLaneKind, ModelLaneProviderKind, ModelLaneRunRecord,
-    ModelLaneStatus, ModelLaneStore, NewModelLaneSelectionAudit, RuntimeBinding,
+    LaunchAuthority, ModelLaneCleanupReceiptInspection, ModelLaneError, ModelLaneKind,
+    ModelLaneProviderKind, ModelLaneReplay, ModelLaneRunRecord, ModelLaneStatus, ModelLaneStore,
+    NewModelLaneSelectionAudit, RuntimeBinding,
 };
 use handshake_core::swarm_orchestration::operator_chat::{
     OperatorChatError, OperatorChatLaneKind, OperatorChatLaunchService, OperatorChatLaunched,
@@ -467,6 +468,33 @@ async fn table_count(storage: &SurrealStorage, table_name: &str) -> u64 {
         .unwrap_or_else(|error| panic!("count {table_name}: {error}"))
 }
 
+/// Durable run, lane, message and selection-audit rows. Cleanup receipts and process lifecycle events
+/// are left out: a refused launch may still record the teardown of its own process.
+async fn launch_authority_counts(storage: &SurrealStorage) -> [u64; 4] {
+    let inspector = storage.test_inspector();
+    let table = inspector
+        .table_selector("model_lane_authority")
+        .await
+        .expect("select ModelLane authority");
+    let mut counts = [0; 4];
+    for (count, kind) in counts
+        .iter_mut()
+        .zip(["run", "lane", "message", "selection_audit"])
+    {
+        *count = inspector
+            .row_count(
+                &table,
+                RowFilter::FieldEquals {
+                    field: table.field("record_kind").expect("record_kind field"),
+                    value: ScalarValue::from(kind),
+                },
+            )
+            .await
+            .unwrap_or_else(|error| panic!("count {kind}: {error}"));
+    }
+    counts
+}
+
 async fn event_exists(storage: &SurrealStorage, event_id: &str) -> bool {
     let inspector = storage.test_inspector();
     let table = inspector
@@ -684,10 +712,49 @@ async fn operator_chat_surreal_launch_capture_scope_restart_and_eventledger() {
     cleanup_scope(isolated, restarted_storage).await;
 }
 
+/// Start a chat launch in its own task under its own authenticated Workspace Create operation.
+fn spawn_launch(
+    fixture: &AuthenticatedModelLaneFixture,
+    create: &AuthenticatedModelLaneTestOperation,
+    service: &Arc<OperatorChatLaunchService>,
+    owner: &str,
+) -> tokio::task::JoinHandle<Result<OperatorChatLaunched, OperatorChatError>> {
+    let service = service.clone();
+    let create = create.clone();
+    let capabilities = fixture.capabilities.clone();
+    let selection = selection(OperatorChatLaneKind::Cli, "gpt-5-codex", owner);
+    tokio::spawn(async move {
+        create
+            .run_with_configured_registry(capabilities, async {
+                Ok(service.launch(&selection).await)
+            })
+            .await
+            .expect("authenticate Workspace Create")
+    })
+}
+
+/// The one cleanup receipt of `instance_id`.
+async fn cleanup_receipt(
+    store: &ModelLaneStore,
+    instance_id: ModelInstanceId,
+) -> ModelLaneCleanupReceiptInspection {
+    let mut receipts = store
+        .test_cleanup_receipts_bounded(64)
+        .await
+        .expect("bounded cleanup receipts")
+        .into_iter()
+        .filter(|receipt| receipt.instance_id == instance_id.to_string())
+        .collect::<Vec<_>>();
+    assert_eq!(receipts.len(), 1, "one cleanup receipt per session");
+    receipts.remove(0)
+}
+
+/// A transient fault in the terminal lane commit must heal through the coordinator's own retry, which
+/// runs in a detached task and therefore needs the first claimant's retained operation.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery() {
+async fn operator_chat_surreal_terminal_commit_failure_retry_releases_session() {
     let (isolated, storage, process_scope, process_store, fixture) =
-        open_authenticated_scope("terminal").await;
+        open_authenticated_scope("terminal-failure").await;
     let store = fixture.store();
     let create = fixture
         .workspace_create()
@@ -697,16 +764,14 @@ async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery()
         .workspace_read()
         .await
         .expect("authorize canonical workspace Read");
-
     let mut failing = build_service_durable(
         store.clone(),
-        process_scope.clone(),
+        process_scope,
         RuntimeMode::FailAfterPrefix,
         ModelCatalog::empty(),
         process_store.clone(),
     );
-    let terminal_control = store.test_terminal_commit_control();
-    terminal_control.fail_next();
+    store.test_terminal_commit_control().fail_next();
     let failed = launch_authenticated(
         &fixture,
         &create,
@@ -724,28 +789,321 @@ async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery()
     assert_eq!(failing.coordinator.live_session_count(), 0);
     let failed_run_id = failing.probe.run_id().expect("failed run id captured");
     let failed_lane_id = failing.probe.lane_id().expect("failed lane id captured");
+    let failed_replay = read
+        .run(store.replay_run(&failed_run_id))
+        .await
+        .expect("failed run remains replayable");
+    assert_eq!(failed_replay.messages.len(), 2);
+    let failed_lane = failed_replay
+        .lanes
+        .iter()
+        .find(|lane| lane.lane_id == failed_lane_id)
+        .expect("failed lane is replayed");
+    assert_eq!(failed_lane.status, ModelLaneStatus::Failed);
+    let receipt = cleanup_receipt(
+        &store,
+        failing.probe.instance_id().expect("failed instance id"),
+    )
+    .await;
+    assert_eq!(receipt.status, "completed");
+    assert_eq!(receipt.terminal_state, "Failed");
     // The first terminal intent wins (coordinator.rs claim_cleanup), and a provider stream error is
-    // Failed (finish_failure), so Failed is the only terminal status this lane can hold; the same
-    // status is accepted again whether or not that retry already committed it.
-    create
+    // Failed (finish_failure). The same status is accepted again without a second terminal commit.
+    let repeated = create
         .run(store.record_lane_terminal_status(
             &failed_lane_id,
             ModelLaneStatus::Failed,
             "retry after injected fail-once",
         ))
         .await
-        .expect("fail-once leaves the terminal commit retryable");
-    let failed_replay = read
-        .run(store.replay_run(&failed_run_id))
-        .await
-        .expect("failed run remains replayable");
-    assert_eq!(failed_replay.messages.len(), 2);
-    assert!(failed_replay
-        .lanes
-        .iter()
-        .any(|lane| lane.lane_id == failed_lane_id && lane.status == ModelLaneStatus::Failed));
+        .expect("the terminal commit stays idempotently retryable");
+    assert_eq!(
+        repeated.event_ledger_event_id, failed_lane.event_ledger_event_id,
+        "exactly one terminal commit"
+    );
     flush_durable(&mut failing, "failed-launch process lifecycle").await;
+    drop(failing);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
 
+/// The retained operation is not standing authority: when the login is revoked before a retry, the
+/// live database check refuses it, nothing terminal is written and the cleanup stays pending with its
+/// reason. The lifecycle registry entry stays active throughout, so only the database refuses.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_terminal_retry_after_login_revocation_is_refused() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("terminal-revoked").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    let session_id = fixture.identity.session_id.clone();
+    let session_expiry = storage
+        .test_session_expiry(&session_id)
+        .await
+        .expect("stored session expiry");
+    let mut failing = build_service_durable(
+        store.clone(),
+        process_scope,
+        RuntimeMode::FailAfterPrefix,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    // The first terminal commit fails; the coordinator's automatic retry then stops just before its
+    // own commit, which holds the session pending while the login is revoked.
+    let terminal_control = store.test_terminal_commit_control();
+    terminal_control.fail_next();
+    terminal_control.pause_next();
+    let launch_task = spawn_launch(&fixture, &create, &failing.service, "owner-revoked-retry");
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        terminal_control.wait_until_paused(),
+    )
+    .await
+    .expect("automatic retry reaches the terminal commit");
+    storage
+        .test_set_session_liveness(&session_id, &session_expiry, true)
+        .await
+        .expect("revoke the login");
+    terminal_control.release_paused();
+    launch_task
+        .await
+        .expect("failed launch task joins")
+        .expect_err("a launch whose cleanup is refused cannot succeed");
+    assert!(store.access().require_lifecycle_active().is_ok());
+
+    // An explicit retry, started after the revocation, is refused as well. The retry skips a session
+    // that another cleanup owner still holds, so wait for its own verdict.
+    let refused = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let Err(error) = failing.coordinator.retry_pending_session_cleanups().await {
+                break error.to_string();
+            }
+            assert_eq!(failing.coordinator.live_session_count(), 1);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("retry reports its refusal");
+    assert!(
+        refused.contains("Dexterity terminal lane state record failed"),
+        "{refused}"
+    );
+    assert!(!refused.contains(&fixture.identity.session_token));
+    let instance_id = failing.probe.instance_id().expect("failed instance id");
+    assert_eq!(failing.coordinator.live_session_count(), 1);
+    assert_eq!(
+        failing.coordinator.session_state(instance_id),
+        Some(handshake_core::swarm_orchestration::ModelSessionState::Cancelling)
+    );
+    let pending = cleanup_receipt(&store, instance_id).await;
+    assert_ne!(pending.status, "completed");
+    assert_eq!(pending.terminal_state, "Failed");
+    assert!(
+        pending
+            .last_error
+            .as_deref()
+            .is_some_and(|error| error.contains("Dexterity terminal lane state record failed")),
+        "{pending:?}"
+    );
+
+    // Reading the lane needs a live login again. No terminal status was written while it was revoked.
+    storage
+        .test_set_session_liveness(&session_id, &session_expiry, false)
+        .await
+        .expect("restore the login");
+    let run_id = failing.probe.run_id().expect("failed run id captured");
+    let lane_id = failing.probe.lane_id().expect("failed lane id captured");
+    let lane_status = |replay: &ModelLaneReplay| {
+        replay
+            .lanes
+            .iter()
+            .find(|lane| lane.lane_id == lane_id)
+            .expect("lane is replayed")
+            .status
+            .clone()
+    };
+    let before = read
+        .run(store.replay_run(&run_id))
+        .await
+        .expect("replay the pending run");
+    assert_eq!(lane_status(&before), ModelLaneStatus::Ready);
+    // This task holds no authority of its own: the retained operation alone finishes the original
+    // intent once the database accepts its login again.
+    failing
+        .coordinator
+        .retry_pending_session_cleanups()
+        .await
+        .expect("retry succeeds once the login is live again");
+    assert_eq!(failing.coordinator.live_session_count(), 0);
+    let after = read
+        .run(store.replay_run(&run_id))
+        .await
+        .expect("replay the finished run");
+    assert_eq!(lane_status(&after), ModelLaneStatus::Failed);
+    assert_eq!(
+        cleanup_receipt(&store, instance_id).await.status,
+        "completed"
+    );
+    flush_durable(&mut failing, "revoked-retry process lifecycle").await;
+    drop(failing);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// A login revoked in the database while an authorized operation is already running: replay, selection
+/// audit and launch are refused by the database although the in-memory lifecycle entry stays active.
+/// Revoking before the operation starts would only prove that the fixture's own wrapper refuses.
+#[tokio::test]
+async fn operator_chat_surreal_revoked_login_denies_replay_audit_and_launch() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("revoked-login").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    let session_id = fixture.identity.session_id.clone();
+    let session_expiry = storage
+        .test_session_expiry(&session_id)
+        .await
+        .expect("stored session expiry");
+    let set_revoked = |revoked: bool| {
+        let (storage, session_id, session_expiry) =
+            (storage.clone(), session_id.clone(), session_expiry.clone());
+        async move {
+            storage
+                .test_set_session_liveness(&session_id, &session_expiry, revoked)
+                .await
+                .expect("store the login liveness");
+        }
+    };
+    let mut harness = build_service_durable(
+        store.clone(),
+        process_scope,
+        RuntimeMode::Complete,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    let launched = launch_authenticated(
+        &fixture,
+        &create,
+        &harness.service,
+        &selection(OperatorChatLaneKind::Cli, "gpt-5-codex", "owner-login-seed"),
+    )
+    .await
+    .expect("seed operator-chat run");
+    let seeded = read
+        .run(store.replay_run(&launched.run_id))
+        .await
+        .expect("seed run is readable while the login is live");
+    let authority_before = launch_authority_counts(&storage).await;
+
+    let replay = read
+        .run(async {
+            set_revoked(true).await;
+            Ok(store.replay_run(&launched.run_id).await)
+        })
+        .await
+        .expect("the operation was authorized before the revocation")
+        .expect_err("a revoked login must not replay");
+    assert!(matches!(replay, ModelLaneError::Surreal(_)), "{replay}");
+    assert!(store.access().require_lifecycle_active().is_ok());
+    set_revoked(false).await;
+
+    let audit = create
+        .run(async {
+            set_revoked(true).await;
+            Ok(store
+                .record_selection_audit_atomic(selection_audit_for_run(
+                    &seeded.run,
+                    "gpt-5-codex",
+                    "revoked-login",
+                ))
+                .await)
+        })
+        .await
+        .expect("the operation was authorized before the revocation")
+        .expect_err("a revoked login must not record a selection audit");
+    assert!(matches!(audit, ModelLaneError::Surreal(_)), "{audit}");
+    set_revoked(false).await;
+
+    let denied_launch = create
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            set_revoked(true).await;
+            Ok(harness
+                .service
+                .launch(&selection(
+                    OperatorChatLaneKind::Cli,
+                    "gpt-5-codex",
+                    "owner-login-revoked",
+                ))
+                .await)
+        })
+        .await
+        .expect("the operation was authorized before the revocation")
+        .expect_err("a revoked login must not launch");
+    assert!(store.access().require_lifecycle_active().is_ok());
+    for detail in [
+        replay.to_string(),
+        audit.to_string(),
+        denied_launch.to_string(),
+    ] {
+        assert!(!detail.contains(&fixture.identity.session_token));
+    }
+    // The factory runs before the lane is persisted, so the refusal is proven by the durable state.
+    assert_eq!(launch_authority_counts(&storage).await, authority_before);
+    set_revoked(false).await;
+    assert_eq!(
+        read.run(store.replay_run(&launched.run_id))
+            .await
+            .expect("the seed run is unchanged")
+            .messages,
+        seeded.messages
+    );
+    flush_durable(&mut harness, "revoked-login process lifecycle").await;
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("terminal").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+
+    let terminal_control = store.test_terminal_commit_control();
     let mut cancelling = build_service_durable(
         store.clone(),
         process_scope.clone(),
@@ -913,7 +1271,6 @@ async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery()
         .expect("terminal retry retains scoped canonical authority receipts");
     assert!(!scoped_receipts.is_empty());
     assert!(scoped_receipts.len() <= 64);
-    drop(failing);
     drop(cancelling);
     drop(retry);
     drop(store);
@@ -928,7 +1285,8 @@ async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery()
 /// `ResourceAccessLifecycleRegistry` entry of the exact five-field tuple. The database session stays
 /// valid throughout: every denied call still runs inside a genuinely authorized Workspace operation,
 /// so what refuses it is the scope or lifecycle check of the store or of the launch factory. A
-/// revoked database session is not covered here.
+/// revoked database session is covered by
+/// `operator_chat_surreal_revoked_login_denies_replay_audit_and_launch`.
 #[tokio::test]
 async fn operator_chat_surreal_five_field_stale_revoked_denials_are_non_mutating() {
     let (isolated, storage, process_resource_scope, process_store, fixture) =

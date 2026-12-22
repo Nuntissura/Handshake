@@ -4985,9 +4985,13 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  proves launch drives the loopback CLI runtime, persists the HUMAN_OPERATOR prompt, \
                  binds every non-status payload to artifact records, and re-homes REAL stdout into \
                  one ModelLaneMessage per completed activity block; \
+                 `operator_chat_surreal_terminal_commit_failure_retry_releases_session` \
+                 proves that output captured before a runtime stream failure is replayable and that the \
+                 failed session is reclaimed after a failed terminal write; \
+                 `operator_chat_surreal_terminal_retry_after_login_revocation_is_refused` proves that a \
+                 revoked login cannot finish that retry; \
                  `operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery` \
-                 proves that output captured before a runtime stream failure is replayable, that the \
-                 failed session is reclaimed, and that a fresh retry succeeds; \
+                 proves that a cancelled session is reclaimed and that a fresh retry succeeds; \
                  `operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end` proves SUBAGENT \
                  selection persists a no-OS SubagentManager lane and does not call the runtime factory; \
                  `operator_chat_route_tests` proves the launch/models/selection routes; \
@@ -5166,7 +5170,14 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  `SwarmCoordinator::retry_pending_session_cleanups` retries the original terminal \
                  intent after the persistence fault clears, without double teardown or duplicate \
                  ProcessOwnershipLedger STOP; the durable receipt advances through \
-                 `teardown_succeeded` to `completed`. Terminal writes serialize \
+                 `teardown_succeeded` to `completed`. The retry runs only under the operation of the \
+                 caller that first ended the session, is checked against the database each time, and \
+                 drops that operation once the terminal write commits. If that login was revoked or \
+                 expired or its grant was withdrawn, the retry is refused: the session stays \
+                 `Cancelling`, keeps its concurrency slot, and the `cleanup_pending` receipt names \
+                 the refused step. Signing in again does not release it. Unless a withdrawn grant is \
+                 restored, only ending the process frees the slot, and the lane then keeps its last \
+                 recorded status. Terminal writes serialize \
                  per lane before any competing completed/failed/cancelled status can append. A \
                  concurrent terminal caller waits on the cleanup owner's observable progress; \
                  if that owner finishes, the waiter observes completion, and if it drops, the \
@@ -6803,6 +6814,8 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests initial_creation_retry_extra_event_and_restart_share_one_event_authority -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests stale_cas_event_set_conflict_and_stale_fence_cannot_mutate_cancellation -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_terminal_commit_failure_retry_releases_session -- --exact`; \
+                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_terminal_retry_after_login_revocation_is_refused -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests external_compat_engine_import_lane_is_documented_and_toc_reachable -- --exact`; \
                  `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests swarm_budget_rejection_and_recovery_is_documented_and_toc_reachable -- --exact`; \
@@ -8858,6 +8871,8 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests initial_creation_retry_extra_event_and_restart_share_one_event_authority -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests stale_cas_event_set_conflict_and_stale_fence_cannot_mutate_cancellation -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_terminal_commit_failure_retry_releases_session -- --exact",
+                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_terminal_retry_after_login_revocation_is_refused -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests external_compat_engine_import_lane_is_documented_and_toc_reachable -- --exact",
                 "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests swarm_budget_rejection_and_recovery_is_documented_and_toc_reachable -- --exact",
@@ -8928,6 +8943,8 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests initial_creation_retry_extra_event_and_restart_share_one_event_authority -- --exact".into(),
             "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests stale_cas_event_set_conflict_and_stale_fence_cannot_mutate_cancellation -- --exact".into(),
             "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery -- --exact".into(),
+            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_terminal_commit_failure_retry_releases_session -- --exact".into(),
+            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_terminal_retry_after_login_revocation_is_refused -- --exact".into(),
             "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end -- --exact".into(),
             "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests external_compat_engine_import_lane_is_documented_and_toc_reachable -- --exact".into(),
             "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests swarm_budget_rejection_and_recovery_is_documented_and_toc_reachable -- --exact".into(),
