@@ -5712,3 +5712,112 @@ async fn n1_production_constructor_refuses_launch_without_dexterity_contract() {
     assert_eq!(factory.create_calls.load(Ordering::SeqCst), 1);
     legacy.drain_all().await.unwrap();
 }
+
+/// The store side of a routing stage launch: `record_existing_run_launch` under a signed-in Update.
+#[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
+mod stage_enrollment {
+    use super::*;
+    use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+    use crate::swarm_orchestration::model_lane::{
+        build_successful_launch_records, DexterityLaunchContract, ModelLaneError, ModelLaneRecord, ModelLaneResult,
+        ModelLaneRunRecord, ModelLaneStatus, ModelLaneStore, NewModelLane, NewModelLaneRun,
+    };
+    use crate::test_harness::crdt_workspace::AuthenticatedModelLaneFixture;
+    use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
+
+    async fn signed_in<T>(authority: &AuthenticatedModelLaneFixture, action: ResourceAction,
+        operation: impl std::future::Future<Output = ModelLaneResult<T>>) -> ModelLaneResult<T> {
+        let capability = if action == ResourceAction::Read { "fs.read" } else { "fs.write" };
+        authority.operation(ResourceKind::Workspace, &authority.identity.workspace_id, action, capability).await?
+            .run_with_configured_registry(authority.capabilities.clone(), operation).await
+    }
+
+    /// A stored run and the launch of its only lane, which is not stored yet.
+    struct Enrollment {
+        isolated: IsolatedSurrealTestStore,
+        authority: AuthenticatedModelLaneFixture,
+        store: ModelLaneStore,
+        run: ModelLaneRunRecord,
+        request: SpawnRequest,
+        live: LiveSession,
+        _drain: PumpedProcessLedgerDrain,
+    }
+
+    impl Enrollment {
+        async fn create(label: &str) -> Self {
+            let isolated = IsolatedSurrealTestStore::create().await.expect("isolated enrollment database");
+            let authority = AuthenticatedModelLaneFixture::create(isolated.storage(), label, &[]).await
+                .expect("canonical authenticated ModelLane fixture");
+            let store = authority.store();
+            let (ledger, drain) = ledger_pair();
+            let request = DexterityLaunchContract::attach_to_spawn_request(spawn_req(instance(41)),
+                "WP-KERNEL-012", "MT-172").expect("local launch contract");
+            let live = ControllableFactory::new(FactoryBehavior::Succeed, Duration::from_millis(1), ledger)
+                .create(&request).await.expect("in-process runtime");
+            let (run, _) = build_successful_launch_records(&request, &live).expect("launch records");
+            let run = signed_in(&authority, ResourceAction::Create, store.record_run(run)).await.expect("store the run");
+            Self { isolated, authority, store, run, request, live, _drain: drain }
+        }
+        fn records(&self, generation: i64) -> (NewModelLaneRun, NewModelLane) {
+            let mut request = self.request.clone();
+            request.dexterity_launch.as_mut().expect("launch contract").restart_generation = generation;
+            build_successful_launch_records(&request, &self.live).expect("launch records")
+        }
+        async fn enroll(&self, expected: &ModelLaneRunRecord, records: (NewModelLaneRun, NewModelLane))
+            -> ModelLaneResult<(ModelLaneRunRecord, ModelLaneRecord)> {
+            signed_in(&self.authority, ResourceAction::Update, self.store.record_existing_run_launch(expected, records)).await
+        }
+        async fn lanes(&self) -> Vec<ModelLaneRecord> {
+            signed_in(&self.authority, ResourceAction::Read, self.store.replay_run(&self.run.run_id)).await
+                .expect("signed-in replay").lanes
+        }
+        async fn cleanup(self) {
+            let Self { mut isolated, authority, store, .. } = self;
+            drop(store);
+            drop(authority);
+            isolated.cleanup().await.expect("close and clean the enrollment database");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_update_stores_the_first_lane_and_its_restart_on_the_existing_run() {
+        let enrollment = Enrollment::create("enroll-restart").await;
+        let first = enrollment.records(0);
+        let (run, lane) = enrollment.enroll(&enrollment.run, first.clone()).await.expect("enroll the first lane under Update");
+        assert_eq!((&run, &lane.inner), (&enrollment.run, &first.1));
+        assert_eq!(enrollment.lanes().await, [lane]);
+
+        signed_in(&enrollment.authority, ResourceAction::Create, enrollment.store.record_lane_terminal_status(
+            &first.1.lane_id, ModelLaneStatus::Cancelled, "worker stopped")).await.expect("end the first generation");
+        let restart = enrollment.records(1);
+        let (run, lane) = enrollment.enroll(&enrollment.run, restart.clone()).await.expect("enroll the restart under Update");
+        assert_eq!((&run, &lane.inner), (&enrollment.run, &restart.1));
+        assert_eq!((lane.restart_generation, lane.status.clone()), (1, ModelLaneStatus::Ready));
+        assert_eq!(enrollment.lanes().await, [lane]);
+        enrollment.cleanup().await;
+    }
+
+    #[tokio::test]
+    async fn an_update_refuses_a_changed_or_foreign_run_and_stores_no_lane() {
+        let enrollment = Enrollment::create("enroll-refused").await;
+        let mut changed = enrollment.run.clone();
+        changed.inner.context_bundle_id.push_str("-changed");
+        let refused = enrollment.enroll(&changed, enrollment.records(0)).await.expect_err("a changed run");
+        assert!(matches!(&refused, ModelLaneError::AuthorityDenied(detail)
+            if detail == "existing-run runtime enrollment identity differs"), "{refused}");
+
+        let foreign = AuthenticatedModelLaneFixture::create(enrollment.isolated.storage(), "enroll-foreign", &[]).await
+            .expect("another authenticated account");
+        let foreign_store = foreign.store();
+        let refused = signed_in(&foreign, ResourceAction::Update,
+            foreign_store.record_existing_run_launch(&enrollment.run, enrollment.records(0))).await
+            .expect_err("a run of another account");
+        assert!(matches!(&refused, ModelLaneError::NotFound(detail)
+            if detail == "runtime enrollment canonical run"), "{refused}");
+        drop(foreign_store);
+        drop(foreign);
+
+        assert!(enrollment.lanes().await.is_empty(), "a refused enrollment stores no lane");
+        enrollment.cleanup().await;
+    }
+}
