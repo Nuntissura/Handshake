@@ -533,6 +533,64 @@ async fn mt018_hash_and_receipt_tampering_fail_closed_without_denied_write() {
     }
 }
 
+/// The stored bytes of the one snapshot with this id, read as the store owner.
+async fn snapshot_bytes(storage: &SurrealStorage, snapshot_id: &str) -> Vec<u8> {
+    #[derive(surrealdb::types::SurrealValue)]
+    struct Selector { snapshot_id: String }
+    let selector = Selector { snapshot_id: snapshot_id.to_owned() };
+    let rows = storage.with_data_operation(|db| Box::pin(async move {
+        db.query_values::<surrealdb::types::Bytes, _>(
+            "SELECT VALUE snapshot_bytes FROM kernel_crdt_snapshots WHERE snapshot_id = $snapshot_id;", selector,
+        ).await
+    })).await.expect("read the stored snapshot bytes");
+    assert_eq!(rows.len(), 1, "exactly one snapshot has this id");
+    rows[0].to_vec()
+}
+
+/// Changes only the bytes of that snapshot, as the store owner. Its hash and its receipt stay as they were.
+async fn set_snapshot_bytes(storage: &SurrealStorage, snapshot_id: &str, bytes: &[u8]) {
+    #[derive(surrealdb::types::SurrealValue)]
+    struct Change { snapshot_id: String, bytes: surrealdb::types::Bytes }
+    let change = Change { snapshot_id: snapshot_id.to_owned(), bytes: bytes.to_vec().into() };
+    let changed = storage.with_data_operation(|db| Box::pin(async move {
+        db.query_values::<String, _>(
+            "UPDATE kernel_crdt_snapshots SET snapshot_bytes = $bytes WHERE snapshot_id = $snapshot_id RETURN VALUE snapshot_id;", change,
+        ).await
+    })).await.expect("change the stored snapshot bytes");
+    assert_eq!(changed, [snapshot_id], "exactly one snapshot changes");
+}
+
+/// The database rule compares the stored hash with the receipt, not with the bytes, so a snapshot whose
+/// bytes alone changed is still found. Admission itself must notice that the bytes do not match the hash.
+#[tokio::test]
+async fn mt018_snapshot_bytes_that_do_not_match_their_hash_refuse_the_message() {
+    let harness = Harness::create("snapshot-bytes").await;
+    let (posture, update) = harness.posture("snapshot-bytes").await;
+    let snapshot = &posture.snapshot;
+    let intact = snapshot_bytes(&harness.storage, &snapshot.snapshot_id).await;
+    assert_eq!(sha256_hex(&intact), snapshot.snapshot_sha256, "the stored snapshot starts intact");
+
+    // Another valid Yjs update, so that decoding is not what refuses it.
+    let other = posture.yjs_update_bytes.clone();
+    assert_ne!(sha256_hex(&other), snapshot.snapshot_sha256);
+    set_snapshot_bytes(&harness.storage, &snapshot.snapshot_id, &other).await;
+    let expected = format!("{} stored bytes do not match its persisted sha256", snapshot.snapshot_bytes_ref);
+    assert_denied(&harness, posture.message.clone(), "changed snapshot bytes", &expected).await;
+    assert_eq!(snapshot_bytes(&harness.storage, &snapshot.snapshot_id).await, other, "the refusal repairs nothing");
+
+    // Positive control: with the original bytes back, the same message is admitted.
+    set_snapshot_bytes(&harness.storage, &snapshot.snapshot_id, &intact).await;
+    let before = harness.message_state().await;
+    harness
+        .create
+        .run(harness.store.record_message(posture.message.clone()))
+        .await
+        .expect("the same message is admitted over the restored snapshot");
+    assert_added(&before, &harness.message_state().await, [1, 1, 0, 0], &posture.message.message_id);
+    drop(update);
+    harness.cleanup().await;
+}
+
 #[tokio::test]
 async fn mt018_promotion_receipt_pair_rejects_broken_causation_without_mutation() {
     let harness = Harness::create("promotion-causation").await;

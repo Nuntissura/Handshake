@@ -757,6 +757,177 @@ fixture
     fixture.close().await;
 }
 
+/// Component test, no real model load: no model is loaded and no process is started. The START row is
+/// written with the library's `ModelProcessLedgerRegistrar`, which the app does not call today, and with
+/// the product's ledger writer and store. Its process id, runtime owner, role, WP and adapter are made up.
+/// It matches the third branch of `fn::wp012_model_registry_process_read`. The START row that the app
+/// writes for its own in-process load (`llm/embedded_ledger.rs`, first branch) is not covered here.
+/// Everything is read over HTTP as a signed-in user.
+#[tokio::test]
+async fn component_owned_process_row_is_read_over_http_by_its_owner_only() {
+    use handshake_core::{
+        api::model_runtime_registry::ModelRuntimeProcessOwnershipRecord,
+        llm::ModelRuntimeValue,
+        model_runtime::{
+            KvCachePolicy, LoadSpec, ModelProcessLedgerRegistrar, ModelProcessRollback,
+            ModelProcessSpawnContext, ModelRuntimeError, RuntimeKind, SamplingParams,
+        },
+        process_ledger::{
+            LedgerBatcherConfig, LedgerDrainJoinOutcome, NoopOverflowSink, ProcessRuntimeOwner,
+            RetainedLedgerBatcher, EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID,
+            EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL,
+        },
+    };
+    // Only stored and read back; nothing in this test signals or stops a process.
+    const COMPONENT_PID: u32 = 4_242;
+    const OWNER_ROLE: &str = "MODEL_RUNTIME_OWNER";
+    const OWNER_WP: &str = "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1";
+    const SANDBOX_ADAPTER: &str = "current-adapter";
+    struct NoRollback;
+    impl ModelProcessRollback for NoRollback {
+        fn kill_spawned_process(&self, _: u32) -> Result<(), ModelRuntimeError> {
+            panic!("the component START must be accepted, there is no process to stop")
+        }
+    }
+
+    let mut fixture = ApiFixture::open().await;
+    let current_hash = hex::encode(fixture.models.current_sha);
+    let retained = RetainedLedgerBatcher::spawn_with_runtime_owner(
+        Arc::new(fixture.ledger_store.clone()),
+        Arc::new(NoopOverflowSink),
+        LedgerBatcherConfig::default(),
+        ProcessRuntimeOwner {
+            runtime_instance_id: Uuid::now_v7(),
+            host_scope_id: format!("host-{}", Uuid::now_v7()),
+            lease_schema_id: EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID.to_owned(),
+            lease_protocol: EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL.to_owned(),
+            lease_address: "127.0.0.1".to_owned(),
+            lease_port: 49_019,
+        },
+    );
+    let process_id = ModelProcessLedgerRegistrar::new(retained.ledger())
+        .register_model_process(
+            &LoadSpec {
+                artifact_path: "fixtures/models/current-completion.safetensors".into(),
+                sha256_expected: current_hash.clone(),
+                runtime_kind: RuntimeKind::Candle,
+                sampling_defaults: SamplingParams::default(),
+                kv_cache_policy: KvCachePolicy::default(),
+                declared_capabilities: ModelCapabilities::default(),
+                provider: ProviderKind::Local,
+                engine_origin: None,
+                external_engine_import: None,
+            },
+            COMPONENT_PID,
+            ProcessEngineKind::Candle,
+            ModelProcessSpawnContext::new(
+                fixture.models.current_id,
+                RuntimeBinding::Candle,
+                "SR-MODEL-REGISTRY-COMPONENT",
+                SANDBOX_ADAPTER,
+            )
+            .with_owner(OWNER_ROLE, Some(OWNER_WP))
+            .with_metadata_blob(scope_metadata(&fixture.process_scope)),
+            &NoRollback,
+        )
+        .expect("the product registrar accepts the START")
+        .expect("a local model process has a ledger row")
+        .as_uuid();
+    assert!(
+        matches!(
+            retained.drain_and_join(std::time::Duration::from_secs(30)).await,
+            LedgerDrainJoinOutcome::Flushed
+        ),
+        "the product writer stores the START"
+    );
+
+    let (base_url, server) =
+        start_server(fixture.api_state(), Some(fixture.exact_scope.clone()), fixture.storage.clone()).await;
+    let http = fixture.account.client();
+    let response = http
+        .get(format!("{base_url}/model-runtime/registry"))
+        .send()
+        .await
+        .expect("GET registry as the owner");
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let projection: ModelRuntimeRegistryProjection =
+        response.json().await.expect("deserialize registry projection");
+    // The fixture also stored a row without a runtime owner for this artifact; the link names the owned one.
+    let current = projection
+        .rows
+        .iter()
+        .find(|row| row.artifact_sha256 == current_hash)
+        .expect("current completion projection");
+    match &current.process_ownership_ledger_link {
+        ModelRuntimeValue::Available { value } => {
+            assert_eq!(value, &format!("process-ownership-ledger://process/{process_id}"));
+        }
+        other => panic!("the owner must see the ownership link, got {other:?}"),
+    }
+    let response = http
+        .get(format!("{base_url}/model-runtime/process-ownership/{process_id}"))
+        .send()
+        .await
+        .expect("GET owned process detail as the owner");
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let detail: ModelRuntimeProcessOwnershipRecord =
+        response.json().await.expect("deserialize owned process detail");
+    assert_eq!(detail.process_uuid, process_id);
+    assert_eq!(detail.engine_kind, ProcessEngineKind::Candle.as_str());
+    assert_eq!(detail.owner_role, OWNER_ROLE);
+    assert_eq!(detail.owner_wp.as_deref(), Some(OWNER_WP));
+    assert_eq!(detail.sandbox_adapter_id.as_deref(), Some(SANDBOX_ADAPTER));
+    assert_eq!(detail.model_artifact_sha256.as_deref(), Some(current_hash.as_str()));
+    assert_eq!(detail.os_pid, Some(i64::from(COMPONENT_PID)));
+    assert!(detail.stopped_at_utc.is_none());
+    server.abort();
+    let _ = server.await;
+
+    // Another signed-in account, with a workspace, a grant and a server scope of its own: its request is
+    // authorized, so the answer is about the row and not about the login.
+    let other = engine_profile_account_session_support::OwnerSession::provision(
+        &fixture.storage,
+        &fixture.account.channel_binding_token,
+    )
+    .await;
+    assert_ne!(other.account_id, fixture.account.account_id);
+    let other_workspace = other
+        .create_workspace(&engine_profile_durable_boundary::state(fixture.storage.clone()))
+        .await;
+    let parse = |value: &str| Uuid::parse_str(value).expect("issued UUID");
+    let other_scope = ExactResourceScopeAttribution {
+        owner_account_id: OwnerAccountId::from_uuid(parse(&other.account_id)),
+        actor_principal_id: ActorPrincipalId::from_uuid(parse(&other.principal_id)),
+        authenticated_session_id: AuthenticatedSessionRef::from_uuid(parse(&other.session_id)),
+        access_space_id: AccessSpaceRef::from_uuid(parse(&other.access_space_id)),
+        workspace_id: WorkspaceScopeRef::new(other_workspace).expect("issued workspace"),
+    };
+    let other_client = Arc::new(AuthorityClient::new(
+        fixture.models.current_id.to_string(),
+        fixture.catalog.clone(),
+        ScopedModelRegistryAuthority::new(fixture.registry_store.clone(), other_scope.clone()),
+    ));
+    let other_state = ModelRuntimeRegistryApiState::new(fixture.storage.clone(), other_client)
+        .with_account_bootstrap(handshake_core::AccountBootstrapState::from(
+            &engine_profile_durable_boundary::state(fixture.storage.clone()),
+        ));
+    let (base_url, server) = start_server(other_state, Some(other_scope), fixture.storage.clone()).await;
+    let response = other
+        .client()
+        .get(format!("{base_url}/model-runtime/process-ownership/{process_id}"))
+        .send()
+        .await
+        .expect("GET process detail as another account");
+    assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
+    let body = response.text().await.expect("read the other account's answer");
+    assert!(body.contains(MODEL_RUNTIME_REGISTRY_UNAVAILABLE_CODE), "{body}");
+    assert!(!body.contains(&process_id.to_string()), "the answer names the process id");
+    assert!(!body.contains(&current_hash), "the answer names the artifact hash");
+    server.abort();
+    let _ = server.await;
+    fixture.close().await;
+}
+
 #[tokio::test]
 async fn selection_cas_preserves_stable_identity_and_lost_response_retry() {
     let mut fixture = ApiFixture::open().await;
