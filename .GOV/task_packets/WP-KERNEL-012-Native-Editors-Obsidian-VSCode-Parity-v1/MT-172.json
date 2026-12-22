@@ -40759,5 +40759,22 @@
       "A background_panics flag is expected for plain_drop_and_caught_unwind_retain_ownership_until_process_exit."
     ],
     "open": "How a permitted second run gets a fresh root. Longest calculated path 252 of 260 characters."
+  },
+  "operator_decision_20261222_old_builds_2": {
+    "recorded_at_utc": "2026-12-22T19:41:14.344310+00:00",
+    "refines": "host_lead_20261222_added_targets_space",
+    "question": "Do you approve removing the 16 old build files I listed earlier from C:, after each one has been copied to D: and checked?",
+    "operator_verbatim": "removal a^^rpved",
+    "reading": "Approved. The message answers exactly this question.",
+    "list": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/added-targets/removal-hashes.json",
+    "list_sha256": "55bba85826ca950b3d1c38916a7e3def401f44b59a89c0c113e62868e2d2db0b",
+    "scope": "Exactly the 16 files in C:/.temp/WP-KERNEL-012/team-b/target/debug/deps, 10834009600 bytes. No folder, no other file, not the reserve list.",
+    "conditions": [
+      "Copy to D: and compare size and SHA-256 with the list.",
+      "Fresh SHA-256 of the original directly before its removal.",
+      "No build or test running; no process has the file open.",
+      "Stop at the first mismatch or failure."
+    ],
+    "supersedes": "The earlier decisions to preserve R25 on C:, for the six r25 files in this list only."
   }
 }
