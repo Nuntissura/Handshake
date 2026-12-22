@@ -38748,5 +38748,19 @@
       "A parent session whose job names no workspace is refused; whether production creates such parents is unverified.",
       "A model session can stay active when its close fails or another caller ended the lane first."
     ]
+  },
+  "host_lead_20261222_fence_conflict": {
+    "recorded_at_utc": "2026-12-22T16:05:22.283530+00:00",
+    "refines": "host_lead_20261222_cloud_ending_reviews",
+    "wait_repair": {
+      "range": "d8db9933b818d2028bd8a407ffbc4a635ce2d08f..99b6df24667ad8c81344fa3a669635e333951e1d",
+      "tree": "5a65f7d76e788be8be82d9df0f74f60cf30f2454",
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/cloud",
+      "verdict": "ACCEPT, source only; nothing in it needs to change"
+    },
+    "finding": "A write conflict while taking a fence is treated as an unknown outcome. A cloud ending that loses the workspace fence this way keeps its run and lane fences for up to 5 minutes. The ending itself is not lost while the process lives.",
+    "origin": "The missing retry comes from 34fb6f34. 123dd088 of this MT made cloud endings take the workspace fence while holding run and lane.",
+    "decision": "Blocker, repaired here: retry only an exact write conflict while acquiring a fence. Unknown outcomes stay pending.",
+    "limits": "Found by reading; not reproduced, frequency unknown."
   }
 }
