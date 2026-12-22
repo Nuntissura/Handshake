@@ -5173,12 +5173,15 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  `teardown_succeeded` to `completed`. A failed receipt or terminal write never \
                  holds back the runtime teardown or the STOP. The retry runs only under the workspace \
                  Create of the caller that first ended the session, is checked against the database \
-                 each time, and drops that operation once the terminal write commits. The lease \
-                 reaper ends an expired session without an operation, and an Update, as routing \
-                 recovery and cancel use, cannot write the terminal status; then the first later \
-                 cancel with an authorized workspace Create of the login that owns the session \
-                 supplies it, and the original reason stays. Until such a cancel comes the session stays `Cancelling` and keeps its \
-                 concurrency slot. If the login behind the operation was revoked or \
+                 each time, and drops that operation once the terminal write commits. An Update, as \
+                 routing recovery and cancel use, cannot write the terminal status itself; when the \
+                 same login also holds a workspace Create, the ending obtains and keeps that one, \
+                 within a bounded wait. The lease reaper ends an expired session without an \
+                 operation, and an Update may have no Create behind it; then the first later cancel \
+                 with an authorized workspace Create of the login that owns the session supplies it, \
+                 and the original reason stays. Until such a cancel comes the session stays \
+                 `Cancelling` and keeps its concurrency slot. A pending cleanup never delays the \
+                 withdrawal of a grant or a session. If the login behind the operation was revoked or \
                  expired or its grant was withdrawn, the retry is refused: the session stays \
                  `Cancelling`, keeps its concurrency slot, and the `cleanup_pending` receipt names \
                  the refused step. Signing in again does not release it. Unless a withdrawn grant is \
@@ -5187,7 +5190,9 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  to write: its receipts name no lane and its slot is released, provided the store \
                  can still be asked. After a real logout the scope is inactive, so the lane cannot be \
                  ruled out and the session keeps its slot. While it is undecided whether the lane was \
-                 saved, no cleanup receipt is written, but the runtime is still stopped. A cancel \
+                 saved, no cleanup receipt is written, but the runtime is still stopped. After a crash \
+                 in that state there is no cleanup receipt to recover from, and the lane may keep its \
+                 last recorded status. A cancel \
                  during the save waits for it for a bounded time, and a save that timed out but was \
                  applied is closed like any other lane, unless it was applied only after the final \
                  lookup; such a lane keeps its last recorded status. \
@@ -5199,7 +5204,14 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  if that owner finishes, the waiter observes completion, and if it drops, the \
                  waiter adopts the pending generation. Terminal cleanup runs in a \
                  coordinator-owned task so cancellation of the requesting routing-stage future \
-                 cannot abandon teardown. Routing recovery preserves the canonical lane_id: \
+                 cannot abandon teardown. Once a routing stage or execution is stored as Succeeded, \
+                 Failed or Cancelled, a session cleanup that fails does not change that outcome: the \
+                 failure is logged, a returned stage names `session cleanup pending` in its detail, \
+                 and the session stays `Cancelling`. Before a routing execution starts or recovers, \
+                 only an unfinished cleanup of the same execution, or of an instance it is about to \
+                 reuse, holds it up. A routing stage attaches its lane to the run that its execution \
+                 names; when that run cannot be read or differs, the stage is stored as Failed. \
+                 Routing recovery preserves the canonical lane_id: \
                  `dispatch_ready_routing_stages` maps `claim.attempt` N to \
                  `DexterityLaunchContract::restart_generation` N-1. Generation zero keeps the \
                  legacy EventLedger idempotency key; later generations use generation-scoped \
@@ -5817,9 +5829,9 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  `model_lane_cloud_event_ledger`; there is no embedded SurrealDB or embedded SurrealDB fallback. \
                  `single_lane` authority binds `run_id`, \
                  `lane_id`, `model_session_id`, `provider_kind`, and `requested_model_id` \
-                 exactly. `single_run` authority drops those lane identity bindings and \
-                 authorizes only launches whose `run_id` matches; revocation cancels every \
-                 durable lane in that run that references the receipt. Both scopes also bind `scope_hash`, \
+                 exactly. `single_run` authority drops those lane identity bindings and is meant to \
+                 authorize only launches whose `run_id` matches, but the database refuses \
+                 the run and lane of such a launch today, so use one `single_lane` consent per lane. Both scopes also bind `scope_hash`, \
                  source artifact refs, payload artifact refs, hashes, retention/export \
                  posture, fan-out targets, EventLedger event id/seq, `user_manual_behavior_ref`, \
                  and Locus fields. Replay uses \
@@ -5927,7 +5939,8 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  `projection_plan_hash`, `run_id`, `scope_hash`, retention policy, export posture, \
                  and fan-out targets, and reject lane-bound identity fields. Operator Chat exposes \
                  the governed launch route `/operator-chat/cloud/single-run/grant-launch` and the \
-                 matching revocation route `/operator-chat/cloud/single-run/revoke`.\n\n\
+                 matching revocation route `/operator-chat/cloud/single-run/revoke`, but the database \
+                 refuses the run and lane of such a launch today, so a grant-launch does not succeed.\n\n\
                  WIRE CONTRACT CHANGE — `POST /operator-chat/cloud/single-run/grant-launch` now \
                  REQUIRES `export_delegation` inside `projection_plan`. A grant body whose \
                  `projection_plan` omits it does not deserialize, so a caller that worked before \
