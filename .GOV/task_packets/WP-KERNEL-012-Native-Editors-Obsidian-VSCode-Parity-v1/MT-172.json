@@ -41832,5 +41832,17 @@
     "fit": "01, 02, 03, 10, 11, 12, 13, 15, 16, 17, 18, 19, 19b, 20a, 22 apply in this order on a41411f2, without 20b (checked in a scratch repository).",
     "separate_finding": "By reading, the typed answer sequence_slot_race cannot be reached, because map_write_error replaces the text that push_yjs_update searches for; a lost race would answer 500 instead of 409. Belongs to the MT-173 finding.",
     "state": "In review. Not compiled, not run."
+  },
+  "host_lead_20261222_patch_20a_v2": {
+    "recorded_at_utc": "2026-12-22T21:26:14.669313+00:00",
+    "refines": "host_lead_20261222_old_store_repairs_decision",
+    "patch_20a": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/20a-masked-transaction-cause-v2.patch",
+      "sha256": "070f69e40ee1b01510305cca7b9bb8961b3c6159551463f7c88fcdde47287506",
+      "replaces": "e9a1683b8508772814ed7eb74dacb376ab1aff3eb624108f68899324a8b7d703 (moved to patches/dropped)"
+    },
+    "content": "Author's report: the code of an error thrown inside a table event is now logged; the record id is replaced by the table name, because GET /logs/tail returns raw lines of the log file.",
+    "fit": "01, 02, 03, 10, 11, 12, 13, 15, 16, 17, 18, 19, 19b, 20a v2, 22 apply in this order on a41411f2 (checked in a scratch repository).",
+    "state": "Correction to be confirmed by the security reviewer. Not compiled, not run."
   }
 }

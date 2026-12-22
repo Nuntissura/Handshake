@@ -5157,5 +5157,13 @@
     "finding": "push_yjs_update writes the ledger event and the kernel_crdt_updates row in two calls. The WP-1 source at 98efa4d0 holds append_update_with_event_atomic in kernel_crdt_store.rs, not reconciled here.",
     "needed": "Write both in one transaction with the head and number check inside it, typed results for stale head and number race, and tests: forced row failure leaves no event and an unchanged head; same-base race; same update_id twice; push against the ModelLane writer.",
     "state": "OPEN. By reading only, not reproduced. Status and scope of this MT are not changed by this note."
+  },
+  "incoming_finding_20261222_crdt_sequence_slot_race": {
+    "recorded_at_utc": "2026-12-22T21:26:14.770969+00:00",
+    "from": "WP-KERNEL-012 host lead, MT-172 work",
+    "evidence": "MT-172.json host_lead_20261222_patch_22_manual",
+    "relates_to": "incoming_finding_20261222_crdt_push_not_atomic",
+    "finding": "push_yjs_update recognises a lost number race by the text idx_kernel_crdt_updates_seq, but map_write_error in kernel_crdt_store.rs replaces that text first. The typed answer sequence_slot_race looks unreachable; a lost race would answer 500 instead of 409.",
+    "state": "OPEN. By reading only, not reproduced. Status and scope of this MT are not changed by this note."
   }
 }
