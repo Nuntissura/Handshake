@@ -40359,5 +40359,22 @@
       "The combined text is reviewed on its own"
     ],
     "open": "The limits of host_lead_20261222_setup_candidate_3_review, host_lead_20261222_authority_stage_retry_limit and all runtime proof."
+  },
+  "host_lead_20261222_store_tests_candidate": {
+    "recorded_at_utc": "2026-12-22T18:07:36.869883+00:00",
+    "refines": "host_lead_20261222_last_test_review",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h",
+      "head": "6f543873f44f82b40c8495544635bb87b065e36a",
+      "tree": "f2612c461df6cce6ba7d3a765ad6ffd606423500",
+      "parent": "a4174a6f8858ad16f8f813a6295010f1e6fc4765"
+    },
+    "covers": [
+      "Third expired attempt: a LocalFirst execution stays Running with its cloud stage ready, an OperatorLane execution becomes Failed",
+      "Operator cancel of a Failed execution with an open stage",
+      "Hard error of an authority stage; the refused second request is asserted as the known limit, not as wanted"
+    ],
+    "uncertain": "The fixture reads the payload field of an execution through the test inspector, which no existing test does.",
+    "state": "In independent review. Not part of trial compile 4. Not compiled, not run, not pushed."
   }
 }
