@@ -39581,5 +39581,21 @@
     "finding": "A pending cleanup can retain a Create grant of the same login that is not the one of the launch. It is never replaced, so a later cancel under the right grant is ignored and the slot stays held until the process ends. It needs two live Create grants in one session.",
     "decision": "Repaired in MT-172, because MT-172's own retention code causes it: only the Create grant of the launch is retained.",
     "proof_to_restore": "A revocation of the launch grant refuses a pending ending; the changed test proves that less clearly."
+  },
+  "host_lead_20261222_r52_trial_compile_3": {
+    "recorded_at_utc": "2026-12-22T17:10:15.666867+00:00",
+    "refines": "host_lead_20261222_r52_trial_compile_2_result",
+    "head": "a9a5af42c0bb0203bdcec64fed7be61d3fe74f66",
+    "tree": "e722f888f4df65ab16b92ed5e927e198d9577aef",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/trial",
+    "contains": {
+      "h": "1c3bd2bd970800151097fa6b0e26b95d3683694c",
+      "nav": "93920488bd5554d330ad5fed70d25358a2e1f076",
+      "cloud": "81090fbb73680145915e4b83fcbaeccac471eacd",
+      "pclose": "cfee672b53689588a356142592eb589be5ebe342",
+      "setup": "195d6852f2d84e483fe428b05f2dc66aa443a13f"
+    },
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 1 --keep-going",
+    "release": "One attempt under slot-disk-d after six queue samples. New input: the boxed futures of b9884e41. Trial only: never B7 proof, never pushed or published."
   }
 }
