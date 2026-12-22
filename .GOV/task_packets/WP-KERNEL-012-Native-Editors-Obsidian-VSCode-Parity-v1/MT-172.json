@@ -40503,5 +40503,16 @@
     "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/combine/result-c1.json",
     "report_sha256": "2c9b01b8b57b992157324ed24fc5bdf8c322c05890e702f6029966c5d047692d",
     "not_final": "The accepted patch 5096f5ae and the pins still go on top. Not compiled, not run, not pushed."
+  },
+  "host_lead_20261222_plan_edit_27_review": {
+    "recorded_at_utc": "2026-12-22T18:39:00.440307+00:00",
+    "refines": "host_lead_20261222_plan_edit_27",
+    "verdict": "PASS, no must-change, by a reviewer other than the author: all 27 tests once, nothing lost, gate and required order unchanged, time limits sufficient by estimate.",
+    "requested_before_it_is_applied": [
+      "13 library tests are in no plan, 12 of them in storage/surreal/model_lane.rs: plan each one that has no recorded reason to be left out",
+      "Split long steps, so that a hung case is reported within about an hour instead of about seven",
+      "The note of routing-first-launch-grant says that it is required"
+    ],
+    "state": "The changed edit needs a short review before it is applied."
   }
 }
