@@ -814,6 +814,33 @@ fn only_section<'a>(source: &'a str, start: &str, end: &str) -> &'a str {
     &source[from..from + length]
 }
 
+/// `source` without its comment lines, so commented-out code never counts as a check.
+fn without_comment_lines(source: &str, comment: &str) -> String {
+    assert!(
+        !source.contains("/*"),
+        "block comments are not expected here"
+    );
+    source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with(comment))
+        .map(|line| format!("{line}\n"))
+        .collect()
+}
+
+/// How many `let` lines introduce `name`, in any pattern.
+fn times_bound(body: &str, name: &str) -> usize {
+    body.lines()
+        .filter_map(|line| line.split_once("let "))
+        .filter(|(_, rest)| {
+            rest.split('=')
+                .next()
+                .unwrap_or_default()
+                .split(|c: char| !c.is_alphanumeric() && c != '_')
+                .any(|word| word == name)
+        })
+        .count()
+}
+
 /// Whether `query` binds every scope field of the row it selects through `binding`.
 /// The leading space keeps a predicate on a linked receipt from standing in for the row's own.
 fn binds_scope_through(query: &str, binding: &str) -> bool {
@@ -869,9 +896,13 @@ fn crdt_queries_bound_through_a_proven_record(provider: &str) -> Vec<String> {
             2,
             "{statement} must have its definition and one validated use"
         );
-        let caller_body = only_section(provider, &format!("async fn {caller}("), "\n    }\n");
+        let caller_body = without_comment_lines(
+            only_section(provider, &format!("async fn {caller}("), "\n    }\n"),
+            "//",
+        );
+        // A whole line at the top level of the function, so the call is unconditional.
         let validated_at = caller_body
-            .find(validation)
+            .find(&format!("\n        {validation}\n"))
             .unwrap_or_else(|| panic!("{caller} must run {validation}"));
         let used_at = caller_body
             .find(statement)
@@ -880,21 +911,55 @@ fn crdt_queries_bound_through_a_proven_record(provider: &str) -> Vec<String> {
             validated_at < used_at,
             "{caller} must validate the row before it runs {statement}"
         );
+        // The validated parameter itself is what the statement binds.
+        assert!(
+            caller_body.contains("\n        row: ")
+                && times_bound(&caller_body, "row") == 0
+                && times_bound(&caller_body, "scope") == 0,
+            "{caller} must not replace or change the validated row or its scope"
+        );
+        let bindings = only_section(
+            &caller_body[validated_at..used_at],
+            "\n        let bindings = ",
+            "\n        };\n",
+        );
+        assert!(
+            bindings.contains("\n            row,") && times_bound(&caller_body, "bindings") == 1,
+            "{caller} must build its bindings from the validated row"
+        );
+        let arguments: String = caller_body[used_at + statement.len()..]
+            .split_whitespace()
+            .collect();
+        assert!(
+            arguments.starts_with(",bindings,"),
+            "{caller} must run {statement} with those bindings"
+        );
 
         let validator = validation.split('(').next().expect("validator name");
-        let validator_body = only_section(provider, &format!("\nfn {validator}("), "\n}\n");
+        let validator_body = without_comment_lines(
+            only_section(provider, &format!("\nfn {validator}("), "\n}\n"),
+            "//",
+        );
         let comparison = CRDT_SCOPE_FIELDS
             .map(|field| format!("row.{field} != scope.{field}"))
             .join("\n        || ");
-        let after_comparison = validator_body
-            .split_once(&format!("    if {comparison}\n"))
-            .unwrap_or_else(|| panic!("{validator} must compare all five fields with the scope"))
-            .1;
+        let (before_comparison, after_comparison) = validator_body
+            .split_once(&format!("\n    if {comparison}\n"))
+            .unwrap_or_else(|| panic!("{validator} must compare all five fields with the scope"));
         assert!(
-            after_comparison
-                .split_once("    {\n")
-                .is_some_and(|(_, refusal)| refusal.starts_with("        return Err(")),
-            "{validator} must refuse a row outside the scope"
+            !before_comparison.contains("return")
+                && times_bound(before_comparison, "row") == 0
+                && times_bound(before_comparison, "scope") == 0,
+            "{validator} must reach the comparison with the row and scope it was given"
+        );
+        // Further conditions may only be alternatives; an `&&` would weaken the comparison.
+        let (other_conditions, refusal) = format!("\n{after_comparison}")
+            .split_once("\n    {\n")
+            .map(|(conditions, refusal)| (conditions.to_owned(), refusal.to_owned()))
+            .unwrap_or_else(|| panic!("{validator} must have a refusal block"));
+        assert!(
+            !other_conditions.contains("&&") && refusal.starts_with("        return Err("),
+            "{validator} must refuse every row outside the scope"
         );
 
         let text = only_section(provider, &format!("const {statement}: "), "\"#;");
@@ -928,13 +993,20 @@ fn crdt_queries_bound_through_a_proven_record(provider: &str) -> Vec<String> {
     // returns a record that matches the live session.
     let stamp = only_section(provider, "async fn stamp_crdt_admission(", "\n    }\n");
     let gate = "\"LET $gate = (SELECT * FROM ONLY type::record('model_lane_context_coordination', $domain_key)); \\\n";
-    let gated_query = stamp
+    let mut after_gate = stamp
         .split_once(gate)
         .expect("the admission stamp must read its coordination record")
         .1
-        .lines()
+        .lines();
+    let gated_query = after_gate
         .next()
         .expect("the covering lease read follows the coordination record");
+    // A missing coordination record makes every `$gate` field NONE; only this line refuses then.
+    assert_eq!(
+        after_gate.next().map(str::trim),
+        Some("IF array::len($covering) != 1 OR !fn::wp012_model_lane_crdt_lease_identity($covering[0]) { THROW 'HSK-403-CONTEXT-ADMISSION'; } ELSE { \\"),
+        "the admission stamp must refuse unless exactly one covering lease matches"
+    );
     assert_eq!(
         stamp.matches("LET $gate").count(),
         1,
@@ -968,10 +1040,13 @@ fn crdt_queries_bound_through_a_proven_record(provider: &str) -> Vec<String> {
             "$resource.external_resource_id != $row.workspace_id",
         ),
     ] {
-        let body = only_section(
-            schema,
-            &format!("DEFINE FUNCTION OVERWRITE fn::{function}("),
-            "\n};\n",
+        let body = without_comment_lines(
+            only_section(
+                schema,
+                &format!("DEFINE FUNCTION OVERWRITE fn::{function}("),
+                "\n};\n",
+            ),
+            "--",
         );
         for (field, session) in session_fields {
             assert!(
@@ -1006,10 +1081,13 @@ fn crdt_queries_bound_through_a_proven_record(provider: &str) -> Vec<String> {
             "    RETURN fn::wp012_context_coordination_envelope($row, ",
         ),
     ] {
-        let body = only_section(
-            schema,
-            &format!("DEFINE FUNCTION OVERWRITE fn::{function}("),
-            "\n};\n",
+        let body = without_comment_lines(
+            only_section(
+                schema,
+                &format!("DEFINE FUNCTION OVERWRITE fn::{function}("),
+                "\n};\n",
+            ),
+            "--",
         );
         assert!(
             body.contains(delegate),
