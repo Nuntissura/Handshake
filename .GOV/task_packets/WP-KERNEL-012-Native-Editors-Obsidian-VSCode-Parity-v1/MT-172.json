@@ -38454,5 +38454,31 @@
     "covering_proof": "The planned ac9 step covers stale base, schema mismatch and direct mutation. The unresolved and cross-run receipt gate has no other planned test.",
     "obligation": "State this gap to the final validator, who decides whether it blocks the MT-172 verdict.",
     "navigation_repair": "Written in Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/nav at 96fa2feeae3b59fdf1edebe5f3ce064b34d4404e, Rust only, no SQL, mask or pin change. In independent review; not compiled or run."
+  },
+  "host_lead_20261222_unsaved_lane_review": {
+    "recorded_at_utc": "2026-12-22T15:35:49.991079+00:00",
+    "reviewed_range": "1bec3e6a4e9b5cf3c0c9ae4be7cf5a73d522b0b5..74c5672f6181dd242205521ac385934ffc160ddc in Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/profile",
+    "independent_review": "ACCEPT WITH CONDITIONS, source only. No path widens access, releases a slot twice, commits twice or holds a lock across an await.",
+    "corrects": {
+      "ref": "#/host_lead_20261222_session_cleanup_defects/repair_before_pass/2/reach",
+      "correction": "The two app files start the reaper on a coordinator built with SwarmCoordinator::new, which has no lane store, and swarm_schedule.rs:1164 is a test helper. The stated reach through the app was wrong. The repair stays."
+    },
+    "must_change": [
+      "Keep the first operation only if it is a usable Workspace Create. Routing recovery and cancel run under Update, so a kept Update operation would block a later correct caller.",
+      "Write no cleanup receipt while it is undecided whether the lane was saved.",
+      "Pin the final error and end state of the profile launch test.",
+      "Correct three statements in the manual."
+    ],
+    "separate": [
+      {
+        "finding": "By source, swarm launches through swarm_runtime.rs and swarm_schedule.rs are refused before the factory runs, because their coordinator has no lane store and no launch contract is set.",
+        "owner": "MT-225 and MT-224, whose allowed paths hold these files"
+      },
+      {
+        "finding": "After a real logout an unsaved lane still holds its slot. It fails closed and joins the revoked login limit.",
+        "owner": "Not assigned; needs a decision on who may end another login's session"
+      }
+    ],
+    "limits": "Source reading only. Other app files were not checked by the reviewer."
   }
 }
