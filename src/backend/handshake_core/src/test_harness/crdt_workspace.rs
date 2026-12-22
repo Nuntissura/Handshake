@@ -642,8 +642,9 @@ impl AuthenticatedModelLaneFixture {
 
     /// Persist an additional grant on this fixture's own Workspace through the canonical grant
     /// producer (`grant_resource`), deriving resource and delegation chain from the owner's
-    /// authorized Workspace Read. Used for capabilities that need their own grant row (for
-    /// example `model_lane.navigation.read`); it never widens another principal's authority.
+    /// authorized Workspace Read; it never widens another principal's authority. Do not use it for a
+    /// delegated capability that the creator grant already holds, such as `model_lane.navigation.read`:
+    /// the navigation routes refuse two eligible grants with 403.
     pub async fn grant_workspace(
         &self,
         action: crate::storage::surreal::resource_authority::ResourceAction,
