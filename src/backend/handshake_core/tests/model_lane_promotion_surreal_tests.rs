@@ -119,22 +119,29 @@ impl AuthenticatedPromotionStore {
         let mut request = self.authorization.clone();
         request.action = action;
         request.capability_id = capability.into();
-        AuthenticatedModelLaneTestOperation::authorize(self.bootstrap.surreal.clone(), request,
-            self.store.access().exact_read_scope().expect("complete configured test scope").clone()).await?
+        AuthenticatedModelLaneTestOperation::authorize_with_configured_registry(self.bootstrap.surreal.clone(), request,
+            self.store.access().exact_read_scope().expect("complete configured test scope").clone(),
+            self.bootstrap.capability_registry.clone()).await?
             .run_with_configured_registry(self.bootstrap.capability_registry.clone(), operation).await
     }
     /// The decisions of a run that the table permission returns to a signed-in `source_read`.
     async fn decisions_readable_as_source(&self, run: &str) -> ModelLaneResult<Vec<String>> {
-        let storage = self.bootstrap.surreal.clone();
-        let bindings = DecisionRunBinding { run_id: run.into() };
         self.operation(ResourceAction::Read).await?.run_source_read_with_configured_registry(
-            self.bootstrap.capability_registry.clone(), async move {
-                Ok(storage.with_data_operation(move |database| Box::pin(async move {
-                    database.query_values::<String, _>(
-                        "SELECT VALUE aggregate_id FROM model_lane_authority
-                         WHERE record_kind = 'promotion_decision' AND run_id = $run_id;", bindings).await
-                })).await?)
-            }).await
+            self.bootstrap.capability_registry.clone(), self.select_decisions(run)).await
+    }
+    /// The same rows under the purpose that records a message.
+    async fn decisions_readable_for_a_new_message(&self, run: &str) -> ModelLaneResult<Vec<String>> {
+        self.operation(ResourceAction::Create).await?.run_with_configured_registry(
+            self.bootstrap.capability_registry.clone(),
+            handshake_core::storage::surreal::test_with_guarded_message_operation(self.select_decisions(run))).await
+    }
+    async fn select_decisions(&self, run: &str) -> ModelLaneResult<Vec<String>> {
+        let bindings = DecisionRunBinding { run_id: run.into() };
+        Ok(self.bootstrap.surreal.with_data_operation(move |database| Box::pin(async move {
+            database.query_values::<String, _>(
+                "SELECT VALUE aggregate_id FROM model_lane_authority
+                 WHERE record_kind = 'promotion_decision' AND run_id = $run_id;", bindings).await
+        })).await?)
     }
     async fn navigation_by_run(&self, run: &str) -> ModelLaneResult<ModelLaneNavigationProjection> {
         self.navigate(self.store.navigation_by_run(run)).await
@@ -221,6 +228,40 @@ impl Harness {
         let mut store = self.store_for(scope.clone());
         store.authorization.external_resource_id = scope.workspace.as_ref().unwrap().as_str().into();
         store
+    }
+
+    /// A second user of the owner's account, signed in with an `fs.read` grant on the owner's workspace.
+    async fn other_reader(&self, name: &str) -> AuthenticatedPromotionStore {
+        use handshake_core::storage::surreal::resource_authority::ResourceGrantSpec;
+        let owner = self.store.store.access().exact_read_scope().expect("complete owner scope");
+        let inspector = self.storage.test_inspector();
+        let mut keys = Vec::new();
+        for (table, field, id) in [("local_accounts", "account_key", owner.owner_account_id.to_string()),
+            ("access_spaces", "space_key", owner.access_space_id.to_string())] {
+            let table = inspector.table_selector(table).await.expect("identity table");
+            let rows = inspector.project(&table, &[table.field(field).expect("identity key field")],
+                RowFilter::IdEquals(id)).await.expect("read the owner's identity key");
+            assert_eq!(rows.len(), 1);
+            keys.push(rows[0].values[field].as_str().expect("identity key").to_owned());
+        }
+        let mut authorization = self.fixture.authorization();
+        let reader = self.storage.provision_principal(&keys[0], name, "human_account", name, "Operator",
+            &["fs.read".to_owned()], &keys[1], authorization.channel_binding_hash.as_deref(),
+            std::time::Duration::from_secs(3600)).await.expect("sign in the second user");
+        let workspace = self.storage.register_workspace_resource(&reader.identity, &authorization.external_resource_id)
+            .await.expect("find the owner's workspace resource");
+        self.storage.grant_resource(&reader.identity.account_id, &reader.identity.access_space_id, ResourceGrantSpec {
+            principal_id: reader.identity.principal_id.clone(), resource_id: workspace.resource_id,
+            actions: vec![ResourceAction::Read], capability_ids: vec!["fs.read".into()],
+            expires_at: Some(reader.session.expires_at), delegation_chain: vec![],
+        }).await.expect("grant the second user a workspace read");
+        let id = |value: &str| Uuid::parse_str(value).expect("canonical identity");
+        let mut scope = self.scope.clone();
+        scope.actor_principal_id = ActorPrincipalId::from_uuid(id(&reader.identity.principal_id));
+        scope.authenticated_session = Some(AuthenticatedSessionRef::from_uuid(id(&reader.session.session_id)));
+        authenticated_promotion_fixture::PublicPromotionFixture::register_active_scope(&self.storage, &scope).await;
+        authorization.session_token = reader.session.token;
+        AuthenticatedPromotionStore { authorization, ..self.store_for(scope) }
     }
 
     fn store_for(&self, scope: ResourceScope) -> AuthenticatedPromotionStore {
@@ -1320,22 +1361,22 @@ async fn promoted_message_is_read_by_handoff_consume_recovery_and_diagnostics() 
     let lane_id = format!("lane-mt004-{label}");
     let work_packet_id = "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1";
     let mut harness = Harness::create_with_diagnostics().await;
-    let result = std::panic::AssertUnwindSafe(async {
+    let result = std::panic::AssertUnwindSafe(Box::pin(async {
         let store = &*harness.store;
-        let seeded = AC9_DESIGNATION_PROBE.scope((), seed_authority(store, label, true)).await;
+        let seeded = AC9_DESIGNATION_PROBE.scope((), Box::pin(seed_authority(store, label, true))).await;
         let create = store.operation(ResourceAction::Create).await.expect("current Create authority");
         for kind in ["proposal", "critique"] {
-            create.run(store.store.record_context_bundle_artifact_binding(sample_message_binding(label, kind)))
+            create.run(Box::pin(store.store.record_context_bundle_artifact_binding(sample_message_binding(label, kind))))
                 .await.expect("store the advisory payload");
         }
         store.record_promotion_decision(sample_decision(label, "decision-readers", "idem-readers", seeded.proposal_version))
             .await.expect("approve the promotion");
-        let promoted = store.record_message(sample_promoted_message(label, "decision-readers", 0))
+        let promoted = Box::pin(store.record_message(sample_promoted_message(label, "decision-readers", 0)))
             .await.expect("record the promoted message");
 
         let head = create.run(store.store.test_recovery_run_high_watermark(&run_id)).await.expect("read the run stream head");
         assert!(head >= promoted.event_ledger_seq, "the checkpoint covers the promoted message");
-        create.run(store.store.record_recovery_checkpoint(NewModelLaneRecoveryCheckpoint {
+        create.run(Box::pin(store.store.record_recovery_checkpoint(NewModelLaneRecoveryCheckpoint {
             checkpoint_id: format!("checkpoint-mt004-{label}"),
             run_id: run_id.clone(),
             lane_id: Some(lane_id.clone()),
@@ -1359,7 +1400,7 @@ async fn promoted_message_is_read_by_handoff_consume_recovery_and_diagnostics() 
             created_at_utc: "2026-09-02T00:03:00Z".into(),
             recovery_hint_ref: Some("usermanual://model-lane/recovery".into()),
             diagnostic_payload: json!({"flight_recorder": "kernel_event_ledger"}),
-        })).await.expect("record the checkpoint");
+        }))).await.expect("record the checkpoint");
 
         let mut handoff = NewModelLaneContextBundleHandoff {
             handoff_id: format!("handoff-mt004-{label}"),
@@ -1397,20 +1438,20 @@ async fn promoted_message_is_read_by_handoff_consume_recovery_and_diagnostics() 
         };
         handoff.context_bundle_id = model_lane_context_bundle_id_for_handoff(&handoff).expect("derive the bundle id");
         let bundle_id = handoff.context_bundle_id.clone();
-        let handed_off = create.run(store.store.record_context_bundle_handoff(handoff))
+        let handed_off = create.run(Box::pin(store.store.record_context_bundle_handoff(handoff)))
             .await.expect("hand off the promoted message");
         let consumed = store.run_as(ResourceAction::Read, "fs.read",
-            store.store.replay_context_bundle_handoffs(&run_id, &bundle_id)).await.expect("consume the handoff");
+            Box::pin(store.store.replay_context_bundle_handoffs(&run_id, &bundle_id))).await.expect("consume the handoff");
         assert_eq!(consumed, vec![handed_off]);
 
         let recovered = store.run_as(ResourceAction::Update, "model_lane.recovery.execute",
-            store.store.recover_run_after_restart(&run_id)).await.expect("recover the run");
+            Box::pin(store.store.recover_run_after_restart(&run_id))).await.expect("recover the run");
         assert!(recovered.replay.messages.iter().any(|message| message.message_id == promoted.message_id));
 
         for tier in [ModelLaneDiagnosticTier::FlightRecorder, ModelLaneDiagnosticTier::InternalDiagnostics,
             ModelLaneDiagnosticTier::Palmistry] {
             let name = tier.as_str();
-            create.run(store.store.record_diagnostic_tier_status(NewModelLaneDiagnosticTierStatus {
+            create.run(Box::pin(store.store.record_diagnostic_tier_status(NewModelLaneDiagnosticTierStatus {
                 diagnostic_status_id: format!("diagnostic-mt004-{label}-{name}"),
                 behavior_id: "HBR-INT-009".into(),
                 run_id: run_id.clone(),
@@ -1426,12 +1467,12 @@ async fn promoted_message_is_read_by_handoff_consume_recovery_and_diagnostics() 
                 owner_session: promoted.owner_session.clone(),
                 idempotency_key: format!("diagnostic-mt004-{label}-{name}"),
                 diagnostic_payload: json!({"tier": name}),
-            })).await.expect("record the diagnostic tier");
+            }))).await.expect("record the diagnostic tier");
         }
         let diagnostics = store.run_as(ResourceAction::Read, "diagnostics.read",
-            store.store.diagnostics_projection(&run_id)).await.expect("project the run diagnostics");
+            Box::pin(store.store.diagnostics_projection(&run_id))).await.expect("project the run diagnostics");
         assert!(diagnostics.messages.iter().any(|message| message.message_id == promoted.message_id));
-    }).catch_unwind().await;
+    })).catch_unwind().await;
     let drained = std::panic::AssertUnwindSafe(async {
         harness.store.drain_roles().await.expect("role runtimes drain under Create");
     }).catch_unwind().await;
@@ -1464,6 +1505,8 @@ async fn source_read_hides_unnamed_denied_and_foreign_promotion_decisions() {
         assert_eq!(approved.outcome, ModelLanePromotionOutcome::Approved);
         assert!(store.decisions_readable_as_source(&run_id).await.expect("read as source").is_empty(),
             "no message names a decision yet");
+        assert_eq!(store.decisions_readable_for_a_new_message(&run_id).await.expect("read for a new message"),
+            ["decision-approved"], "a new message may name an approved decision, never a denied one");
 
         // The product never stores a promoted message for a denied decision, so the store owner writes the name.
         // The approved decision proves first that such a name opens the read.
@@ -1472,6 +1515,9 @@ async fn source_read_hides_unnamed_denied_and_foreign_promotion_decisions() {
         let foreign = harness.iteration("decision-source-foreign").await;
         assert!(foreign.decisions_readable_as_source(&run_id).await.expect("read from another workspace").is_empty(),
             "another workspace of the same user reads no decision");
+        let reader = harness.other_reader("decision-source-reader").await;
+        assert!(reader.decisions_readable_as_source(&run_id).await.expect("read as another user").is_empty(),
+            "another user with a read grant on the same workspace reads no decision");
 
         name_decision_in_critique(&harness.storage, label, "decision-denied").await;
         assert!(store.decisions_readable_as_source(&run_id).await.expect("read as source").is_empty(),

@@ -86,6 +86,18 @@ impl AuthenticatedModelLaneTestOperation {
         Ok(operation)
     }
 
+    /// As [`Self::authorize`], with the configured registry in scope. The approval of a first owner's
+    /// `diagnostics.read` grant is checked against that registry.
+    pub async fn authorize_with_configured_registry(
+        storage: crate::storage::surreal::SurrealStorage,
+        request: crate::storage::surreal::resource_authority::AuthorizationRequest,
+        exact: crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
+        registry: std::sync::Arc<crate::capabilities::CapabilityRegistry>,
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<Self> {
+        crate::storage::surreal::with_configured_capability_registry(
+            registry, Self::authorize(storage, request, exact)).await
+    }
+
     async fn decision(&self) -> crate::swarm_orchestration::model_lane::ModelLaneResult<crate::storage::surreal::resource_authority::AuthorizationDecision> {
         use crate::swarm_orchestration::model_lane::ModelLaneError;
         let decision = self.storage.authorize_protected_resource(self.request.clone()).await
