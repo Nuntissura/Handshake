@@ -276,6 +276,27 @@ fn anchor_catalog(
     handshake_core::model_runtime::ModelCatalog::from_registry(std::sync::Arc::new(registry))
 }
 
+/// The values that a launch gives its lane: worker, process and lease times.
+fn start_worker(
+    lane: &mut handshake_core::swarm_orchestration::model_lane::NewModelLane,
+    planned_model: &handshake_core::model_runtime::ModelId,
+    instance: u32,
+) {
+    let session = format!("swarm-session:{planned_model}#{instance}");
+    let locus = lane.locus_binding.as_mut().expect("lane locus");
+    locus.session_id = session.clone();
+    locus.model_session_id = session.clone();
+    lane.session_id = session.clone();
+    lane.model_session_id = session;
+    let process = format!("process-ledger://{}", uuid::Uuid::now_v7());
+    lane.process_ownership_ref = Some(process.clone());
+    lane.last_runtime_status_ref = Some(process);
+    let now = chrono::Utc::now();
+    lane.heartbeat_at_utc = Some(now.to_rfc3339());
+    lane.lease_expires_at_utc = Some((now + chrono::Duration::minutes(5)).to_rfc3339());
+    lane.reclaim_after_utc = Some((now + chrono::Duration::minutes(6)).to_rfc3339());
+}
+
 async fn assert_original_lane_anchor(
     storage: &SurrealStorage,
     exact: &ExactResourceScopeAttribution,
@@ -598,20 +619,55 @@ async fn check_hbr(harness: Harness, isolated: &mut IsolatedSurrealTestStore, ch
         Some(&"5a".repeat(32)),
     )
     .await;
-    let mut restart = lane.inner;
+    // A lane as a launch stores it: the worker of the planned model, and the id of its load as model.
+    let load = |catalog_sha: [u8; 32]| {
+        let id = handshake_core::model_runtime::ModelId::new_v7();
+        (id.clone(), harness.scoped_store().with_model_catalog(anchor_catalog(id, catalog_sha, true)))
+    };
+    let (first_load, first_store) = load([0x5a; 32]);
+    let mut launched_run = replay.run.inner.clone();
+    launched_run.run_id = "run-anchor-restart".into();
+    launched_run.lane_ids = vec!["lane-anchor-restart".into()];
+    launched_run.idempotency_key = "run-anchor-restart".into();
+    harness.create.run(first_store.record_run(launched_run.clone())).await.unwrap();
+    let mut launched = lane.inner;
+    launched.run_id = launched_run.run_id;
+    launched.lane_id = "lane-anchor-restart".into();
+    launched.lane_span_id = "span-lane-anchor-restart".into();
+    launched.model_id = Some(first_load.to_string());
+    let planned = handshake_core::model_runtime::ModelId::new_v7();
+    start_worker(&mut launched, &planned, 1);
+    harness.create.run(first_store.record_lane(launched.clone())).await.unwrap();
+    harness
+        .create
+        .run(first_store.record_lane_terminal_status(
+            &launched.lane_id,
+            handshake_core::swarm_orchestration::model_lane::ModelLaneStatus::Failed,
+            "anchor-restart-proof",
+        ))
+        .await
+        .unwrap();
+    let mut restart = launched.clone();
     restart.restart_generation += 1;
+    start_worker(&mut restart, &planned, 2);
+    let (other_load, other_store) = load([0x6b; 32]);
+    restart.model_id = Some(other_load.to_string());
     assert!(matches!(
-        harness.create.run(drifted.record_lane(restart.clone())).await,
+        harness.create.run(other_store.record_lane(restart.clone())).await,
         Err(ModelLaneError::IdempotencyConflict(_))
-    ));
-    harness.create.run(bound.record_lane(restart)).await.unwrap();
+    ), "a load of another artifact");
+    let (second_load, second_store) = load([0x5a; 32]);
+    restart.model_id = Some(second_load.to_string());
+    let restarted = harness.create.run(second_store.record_lane(restart.clone())).await.unwrap();
+    assert_eq!(restarted.inner, restart);
     assert_original_lane_anchor(
         &harness.storage,
         &harness.exact,
-        &registered.lane_id,
+        &launched.lane_id,
         Some(&"5a".repeat(32)),
     )
     .await;
+    drop((first_store, other_store, second_store));
     for (kind, binding, provider) in [
         ("human_operator", "human", "human"),
         ("cloud_model", "cloud", "openai"),
