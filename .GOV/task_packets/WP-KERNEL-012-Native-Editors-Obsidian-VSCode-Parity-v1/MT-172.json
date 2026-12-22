@@ -42522,5 +42522,20 @@
       "large-stack runner instead of a plain tokio test"
     ],
     "state": "In test review, not committed, not compiled, not run."
+  },
+  "host_lead_20261223_patch_28_review": {
+    "recorded_at_utc": "2026-12-22T23:15:23.298458+00:00",
+    "refines": "host_lead_20261223_patch_28_received",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": "GO, no must-fix. The moved assertions are byte-identical by the reviewer's hash; the host confirmed by diff that the file differs from baf4350c by one insertion only.",
+    "decision": "28 released for commit on cc4d16b4, expected tree 8bf95caf2b884df2a73cfea1f3b68d377ff861d3.",
+    "plan": [
+      "select the new test by exact name; its first run is the measurement; limit under 3600 s",
+      "run the original launch test without heavy load beside it; on a failure near 3600 s check for the expired login first"
+    ],
+    "limits": [
+      "the original test took up to 3115 s in earlier runs and keeps about 485 s before its login ends",
+      "the lookups are no longer made among the eight other runs of the original test"
+    ]
   }
 }
