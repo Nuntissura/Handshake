@@ -13118,7 +13118,21 @@ mod recovery_run_proof_tests {
         proof.require_bound_to(RUN, STREAM, &own).expect("its own binding");
         assert_reason(proof.require_bound_to("other-run", STREAM, &own), MISBOUND);
         assert_reason(proof.require_bound_to(RUN, "other-stream", &own), MISBOUND);
-        assert_reason(proof.require_bound_to(RUN, STREAM, &scope("other-workspace")), MISBOUND);
+        let foreign: [(&str, fn(&mut ModelLaneScope) -> &mut String); 5] = [
+            ("owner_account_id", |scope| &mut scope.owner_account_id),
+            ("actor_principal_id", |scope| &mut scope.actor_principal_id),
+            ("authenticated_session_id", |scope| &mut scope.authenticated_session_id),
+            ("access_space_id", |scope| &mut scope.access_space_id),
+            ("workspace_id", |scope| &mut scope.workspace_id),
+        ];
+        for (name, field) in foreign {
+            let mut other = own.clone();
+            *field(&mut other) = "foreign".into();
+            match proof.require_bound_to(RUN, STREAM, &other) {
+                Err(SurrealStorageError::InvalidModelLaneRecord { reason }) => assert_eq!(reason, MISBOUND, "{name}"),
+                accepted => panic!("a proof read for another {name} must be refused, got {accepted:?}"),
+            }
+        }
     }
 }
 

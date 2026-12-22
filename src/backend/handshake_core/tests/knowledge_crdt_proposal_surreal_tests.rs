@@ -558,7 +558,6 @@ async fn mt172_foreign_receipt_inside_a_replay_chain_is_non_contiguous_and_unsee
     storage.test_set_receipt_principal(&receipt, &principal).await.expect("restore the receipt");
     assert_eq!(chain().await, valid, "the restored chain is complete and ascending");
 
-    drop(chain);
     drop((create, update, read, store, fixture, storage));
     isolated.cleanup().await.expect("clean the replay chain scope");
 }

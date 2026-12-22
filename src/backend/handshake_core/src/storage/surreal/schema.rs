@@ -4988,7 +4988,8 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // MT-172.json#host_lead_decision_20261216_statement_context_fence amendment checkpoint_fence_relocation;
 // previous 5edcfcbecc132e17ded4dd32aa3f68b48b4e1082addac77d738d30c9a644353d); sha256 of the LF schema.surql bytes.
 // MT-172 r09 immutable lease and MT status receipts, previous 3f60ebb80919410e78eea2f30b96b8d0fd2700a1e8a60e48a551e4cc540afc69.
-// MT-172 recovery ledger reads evaluate the row receipt before the live-session check, previous 67f2ab4c25163e884d349efc0a0febbe84e18c979a319e1aaf734ab9376bc0e0.
+// MT-172 the kernel_event_ledger read permission tries the row receipt first for recovery_execute, ahead of
+// its unchanged alternatives; the receipt still checks the live session itself. Previous 67f2ab4c25163e884d349efc0a0febbe84e18c979a319e1aaf734ab9376bc0e0.
 pub const GENERATED_SURREALQL_SHA256: &str =
     "4fd5c3a1677fb103ae6c7ccc516be32b5285123518dc16a430c64b77a40b20bc";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
