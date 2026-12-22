@@ -38292,5 +38292,21 @@
     "tests": "n6 record, decide and apply in tests/knowledge_crdt_proposal_surreal_tests.rs keep their strict refusal assertion.",
     "review": "Independent review of the finding, the tests and sibling writes in the same file is running.",
     "limits": "Found by reading source, not by a run. The failing state before the repair is not demonstrated at runtime."
+  },
+  "host_lead_20261222_chat_defects": {
+    "recorded_at_utc": "2026-12-22T15:03:11.289990+00:00",
+    "base": "ec118fb33258cb31e44659615b338c10c17c583c",
+    "tests_head": "142c55112129e083b83e02bb37eb0b1dec1d7a46 in Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/chat",
+    "terminal_retry": {
+      "finding": "By source, when the first terminal commit of a model session fails, every retry runs without the caller's captured operation and is refused. The session stays Cancelling, its slot is not released and the lane stays Ready. The manual promises that the retry works.",
+      "cause": "88713fb7 of this MT passes the captured operation to the first cleanup owner only.",
+      "repair": "Keep that operation with the pending cleanup until the terminal commit succeeds, limited to that session, lane and intent, with live database checks on each retry."
+    },
+    "denial_reason": {
+      "finding": "By source, a stale or revoked lifecycle entry is denied with the text for a malformed scope. Access is denied either way.",
+      "repair": "Check that the five fields are present separately from the lifecycle, then report the true reason."
+    },
+    "scope": "swarm_orchestration/coordinator.rs, swarm_orchestration/model_lane.rs and tests/operator_chat_surreal_tests.rs are allowed paths. AC1 covers both.",
+    "limits": "Found by reading source. The failing states before the repair are not demonstrated at runtime. No SQL, permission or pin change is released."
   }
 }
