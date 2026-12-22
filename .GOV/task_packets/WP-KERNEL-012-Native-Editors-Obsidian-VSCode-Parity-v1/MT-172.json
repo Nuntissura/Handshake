@@ -40906,5 +40906,36 @@
       "mt109_session_lineage_live: a second refusal for delegated sessions behind FX-WP012-DELEGATED-READ-EMPTY-20261217. Stays with that finding."
     ],
     "decision": "The navigation repairs belong to MT-172. The engine's behaviour is measured first with a small standalone probe outside the product; it counts as no attempt of any test step. Schema pins are projected after that, once for all changes."
+  },
+  "host_lead_20261222_c2_repairs_combined": {
+    "recorded_at_utc": "2026-12-22T20:09:34.864720+00:00",
+    "refines": "host_lead_20261222_promotion_repairs_review",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/c2",
+    "head": "2c7c48f28458a1d7d96d72e8836d96f32d46e1b4",
+    "tree": "d46892fcb0b63459941092e0cb4e69324e3c7432",
+    "base": "572ea8690a7073a5580de9cd58767291174255af",
+    "content": "The reviewed promotion repairs with the ordered corrections, the promoted proposal repair with its inverse, their tests, and the production declaration count 358. Not pushed, not final, no pin changed, nothing compiled.",
+    "new_since_review": "Two tests, changed test helpers and comments. Independent review ordered.",
+    "sweep_part_2": "The remaining planned tests were read. Only the two tests that reach the wrong count were expected to fail. All database-backed forecasts assume correct pins; several test bodies were read only in part.",
+    "waits_for": "Engine probe, navigation repairs, then one pin projection."
+  },
+  "host_lead_20261222_confirming_run_rule_review": {
+    "recorded_at_utc": "2026-12-22T20:09:34.864720+00:00",
+    "reviewer": "Independent reviewer, source only",
+    "verdict": "ACCEPT after two corrections",
+    "sha256": {
+      "verify-runtime.py": "bdc02cffac7b79b3b94baa3364f9b7953d41f0b8f0e3dc90c21c3791809961d0",
+      "mark-not-run.py": "f3e7cac76c1ac5490a437a5b0baf4e0569176f59f74b49198825514ae1ad4453",
+      "make-stage.py": "7395d734a543b3201169b42a8def1835b97fd520dd9cef61b48bf095d974c929",
+      "release.ps1": "08137e0c857b4aacde03d7408ee90cf6a2b170e8b1dac108de95ea62d6d7f46f",
+      "reviewed.json": "dfd9ad0358adc87e74d23f919820a8662d86542fe9339bfc7ba694ebe1f00060",
+      "plan.json": "fb2e2bef42a9ed62588ec95d464a31c7a5f38e769dab2a9b8f1339cbcb81b79f"
+    },
+    "simulation": "exit 0, made-up receipts",
+    "rule": "Each confirming run needs its own record, checked by a reviewer against the first log before release. The decision comes before any dependent step is marked NOT_RUN.",
+    "limits": [
+      "The complete runner and release.ps1 with the new parameters have not run for real.",
+      "Not applied to r51/run or r51/stage; that follows with the final plan."
+    ]
   }
 }
