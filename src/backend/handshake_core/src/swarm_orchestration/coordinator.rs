@@ -1741,7 +1741,8 @@ struct RoutingSpawnAdmission {
 
 /// In-memory half of the durable routing-cancellation fence. A routing worker
 /// registers this owner before its final canonical cancellation read and keeps
-/// it until `PendingSpawn` is atomically published. Cancellation marks any
+/// it for the rest of the stage. Its cancellation mark counts until `PendingSpawn`
+/// is atomically published, its `unsettled` mark after that. Cancellation marks any
 /// registered owner before scanning pending/live maps, so it cannot return in
 /// the post-read/pre-publication window and let a runtime appear behind it.
 struct RoutingSpawnAdmissionGuard {
@@ -3681,7 +3682,7 @@ impl SwarmCoordinator {
                 .routing_attempt
                 .clone()
                 .map(|identity| (identity, instance_id));
-            let mut routing_admissions = inner
+            let routing_admissions = inner
                 .routing_spawn_admissions
                 .lock()
                 .expect("routing spawn admissions poisoned");
@@ -3732,9 +3733,8 @@ impl SwarmCoordinator {
                     });
                 }
             }
-            if let Some(key) = routing_key.as_ref() {
-                routing_admissions.remove(key);
-            }
+            // The admission stays until its guard is dropped: a failed launch notes on it whether the
+            // stage is settled.
         }
         let _pending_registration = PendingSpawnRegistration {
             inner: Arc::clone(&inner),
@@ -7820,7 +7820,7 @@ impl SwarmCoordinator {
 
         // Atomically fence routing workers that have completed (or are about
         // to complete) their final canonical read but have not yet published a
-        // PendingSpawn. If publication already won, the admission entry is gone
+        // PendingSpawn. If publication already won, the mark is no longer read
         // and the exact pending token is visible to the scans below.
         {
             let mut admissions = self
