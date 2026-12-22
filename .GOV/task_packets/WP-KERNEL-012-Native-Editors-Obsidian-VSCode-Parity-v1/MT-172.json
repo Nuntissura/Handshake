@@ -40525,5 +40525,22 @@
     "content": "The accepted patch 5096f5ae as one commit; the author's matcher finds nothing unlisted or stale on this head.",
     "released": "The WP_VALIDATOR runs list and project on this head, requires EQUAL with projection-f21cc2c6.json, and applies the BASE and FINAL INFO pins as one commit on top.",
     "not_final": "Pins and the independent review of the resulting head are open. Not compiled, not run, not pushed."
+  },
+  "host_lead_20261222_r52_final_head_candidate": {
+    "recorded_at_utc": "2026-12-22T18:45:55.891074+00:00",
+    "refines": "host_lead_20261222_combined_head_c1_tests",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/c1",
+    "head": "3b166b85ab71494f3b2f0433ae2ee024b3c06397",
+    "tree": "e23eabaae16aeba8e0ba5fb6391c453d558d65a6",
+    "parent": "73883ae37edc2b00dfc943d4463106836e1b1450",
+    "pins": {
+      "BASE": "60c6f110bbbf74dc284611fa92be80cd6fbcd6d78d36b8c6256737d3732d7dab",
+      "FINAL": "13be7fca0b43f26916e7718d46c9e2cf5c080c187e86a1e86ec55bfd89857030",
+      "basis": "Projected, EQUAL with the accepted projection; not measured. The first runtime step measures them."
+    },
+    "projection": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/projection/projection-c1-73883ae3.json",
+    "projection_sha256": "438382653c646b5436925657178641946712f13c922dfc67a4b79aa03d1e89b2",
+    "plan": "13 library tests outside every plan were oversights without a recorded reason; they are added. Long steps are split. B5 cannot be split; the WP_VALIDATOR looks at it at 3600 s.",
+    "state": "In independent review. Not compiled, not run, not pushed."
   }
 }
