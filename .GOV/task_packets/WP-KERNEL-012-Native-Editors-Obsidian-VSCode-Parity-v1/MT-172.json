@@ -40645,5 +40645,18 @@
     "scope": "Outside allowed_paths. Waived by the host lead under the Operator's delegation for two lines only: the lock hash in line 10 and current_lock_sha256 in line 117. r172_operator_scope_waiver_20261213 names the file, but only for changes up to b5b03d61.",
     "deviation": "outscope_test_waiver_policy_20261127 asks for a recorded red run before such an edit. Here the evidence is a recalculation of both hashes by the reviewer and by the host lead, not a run; the assertion compares two constants of the source tree. Shown to the final validator and to the Operator in the list of out-of-scope files at the end of MT-172.",
     "limits": "No other line, no weaker assertion, no product code. Needs an independent review, a new final head and a new B7."
+  },
+  "host_lead_20261222_production_compile": {
+    "recorded_at_utc": "2026-12-22T19:16:57.078956+00:00",
+    "refines": "host_lead_20261222_acceptance_audit",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/c1",
+    "head": "3b166b85ab71494f3b2f0433ae2ee024b3c06397",
+    "tree": "e23eabaae16aeba8e0ba5fb6391c453d558d65a6",
+    "actor": "independent WP_VALIDATOR",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime -j 1",
+    "target": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/t on D:, CARGO_INCREMENTAL=0",
+    "decision": "RELEASED: one compile check of the production code without the test features (B1 row 22). Same conditions as B7: own result folder, six D queue samples, slot d, one attempt.",
+    "counts_for": "The later final head only if that head differs from this one in test-only files; the reviewer of that head confirms it.",
+    "limits": "Compile only. Runs no test."
   }
 }
