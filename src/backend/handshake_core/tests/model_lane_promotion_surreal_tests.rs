@@ -497,11 +497,16 @@ async fn model_lane_promotion_reordered_inputs_keep_same_decision_hash() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn model_lane_promotion_preserves_exact_scope_and_denies_foreign_or_mixed_sources() {
+    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
+
     let mut harness = Harness::create("promotion-scope").await;
     let result = std::panic::AssertUnwindSafe(async {
-        let seeded = seed_authority(&harness.store, "promotion-scope", true).await;
+        // The probe scope lets seed_authority produce the roles inside its Create operation.
+        let seeded = AC9_DESIGNATION_PROBE
+            .scope((), seed_authority(&harness.store, "promotion-scope", true))
+            .await;
         let owner = harness
             .store
             .record_promotion_decision(sample_decision(
@@ -549,7 +554,28 @@ async fn model_lane_promotion_preserves_exact_scope_and_denies_foreign_or_mixed_
             vec![owner]
         );
     }).catch_unwind().await;
-    let cleanup = std::panic::AssertUnwindSafe(harness.cleanup()).catch_unwind().await;
+    // The role runtimes drain inside Create too. If that operation is refused, harness.cleanup()
+    // still shuts them down.
+    let roles = std::panic::AssertUnwindSafe(async {
+        let create = harness.store.operation(ResourceAction::Create).await?;
+        create
+            .run_with_configured_registry(
+                harness.store.bootstrap.capability_registry.clone(),
+                async {
+                    Harness::shutdown_roles(&harness.authorities).await;
+                    Ok(())
+                },
+            )
+            .await
+    })
+    .catch_unwind()
+    .await
+    .and_then(|drained: ModelLaneResult<()>| {
+        drained.map_err(|error| Box::new(error) as Box<dyn std::any::Any + Send>)
+    });
+    let cleanup = std::panic::AssertUnwindSafe(finish_cleanup(roles, harness.cleanup()))
+        .catch_unwind()
+        .await;
     if result.is_err() || cleanup.is_err() {
         std::panic::resume_unwind(Box::new(PromotionFixtureFailure {
             primary: result.err(), cleanup: cleanup.err(),
