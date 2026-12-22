@@ -40703,5 +40703,21 @@
     "cause": "The test takes the crate folder as a place outside the artifacts root. The build clone lies inside that root. The product rule is right.",
     "decision": "No source change. HANDSHAKE_ARTIFACTS_ROOT points to a private folder of the case for this executable only, and the receipt shows it.",
     "limits": "The test's 120 s limits on opening cannot be judged by reading. A hard kill can leave a helper process, a store folder or credential entries of member_redemption_permit_preserves_four_nested_objects; left-overs are reported, not deleted."
+  },
+  "host_lead_20261222_promoted_message_gap": {
+    "recorded_at_utc": "2026-12-22T19:32:39.686632+00:00",
+    "refines": "host_lead_20261222_corruption_tests",
+    "finding": "A signed-in user cannot record a message with authority Promoted: fn::wp012_model_lane_source_kind does not contain promotion_decision, so the approved decision is not found. Read in the source by the CODER and the host lead, not run.",
+    "origin": "The kind list has lacked it since 34fb6f34. No product code outside the tests creates such a message; the user manual describes it. It fails closed.",
+    "decision": "Not repaired in MT-172 under host_lead_20261222_r52_scope_boundary; an independent reviewer checks this. The test promoted_message_projection_and_receipt_tamper_deny_replay_and_retry stays unweakened, is left out of the plan and shown to the final validator, who may overrule. Owner UNASSIGNED."
+  },
+  "host_lead_20261222_c2_first_commits": {
+    "recorded_at_utc": "2026-12-22T19:32:39.686632+00:00",
+    "refines": "host_lead_20261222_corruption_tests",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/c2",
+    "head": "d6a6d898bf1249b9f64757e464625e86e43857d3",
+    "tree": "f846f40739c6f6cd512b671790f4afba7759ff83",
+    "state": "Not reviewed, not final. The test-only helpers now fail when a corruption changes no row; six tests repaired.",
+    "next": "More planned tests have an outdated setup (writes outside a current operation). They are repaired in c2, and all other planned tests are read for the same fault before the head is frozen."
   }
 }
