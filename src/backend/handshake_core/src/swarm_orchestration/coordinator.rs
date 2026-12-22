@@ -392,6 +392,7 @@ pub struct SessionHandle {
     dexterity_model_lane_persisted: bool,
     /// Outcome of this launch's lane save. Unlike the gate above, cloud revocation never clears it.
     dexterity_lane_save: watch::Sender<DexterityLaneSave>,
+    dexterity_run_id: Option<String>,
     dexterity_lane_id: Option<String>,
     dexterity_consent_receipt_id: Option<String>,
 }
@@ -1039,10 +1040,12 @@ impl Drop for ManagedGenerationFinalizer {
             handle.state = ModelSessionState::Cancelling;
             // This drop chooses the terminal intent, so it is the first claimant. Tokio drops a
             // scoped future inside its task-local scope, so the caller's operation is still current.
+            // A drop cannot wait, so an Update caller's Create has to come from a later caller.
             let terminal_authority = RetainedTerminalAuthority::capture(
                 &self.coordinator,
                 handle,
                 ModelSessionState::Cancelled,
+                None,
             );
             handle.cleanup = Some(PendingSessionCleanup {
                 authoritative_start: None, retained_stop: None, lifecycle_attempted: false,
@@ -1255,6 +1258,20 @@ struct PendingSessionCleanup {
     process_exit: Option<(i32, String)>,
 }
 
+impl PendingSessionCleanup {
+    /// The terminal lane commit is still this cleanup's own and has no operation yet. An operation
+    /// that is already retained is never replaced.
+    fn lacks_terminal_authority(&self) -> bool {
+        self.terminal_authority.is_none()
+            && !self.terminal_lane_committed
+            && !self.superseded_by_revocation
+            && self.cloud_revocation.is_none()
+    }
+}
+
+/// Longest wait for the workspace Create of a caller that ends a session under an Update.
+const TERMINAL_CREATE_CAPTURE_LIMIT: Duration = Duration::from_secs(5);
+
 /// What this session knows about the durable lane of its own launch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DexterityLaneSave {
@@ -1313,7 +1330,8 @@ pub enum LaneSaveFaultForTest {
 }
 
 /// The captured workspace Create of the caller that chose the terminal intent or, when that caller had
-/// none, of the first caller with one that asked to finish it. It is not standing authority: it is
+/// none, of the first caller with one that asked to finish it. A caller that holds an Update, as routing
+/// recovery and cancel do, supplies the Create of its own login. It is not standing authority: it is
 /// released only for the session incarnation, process, lane and terminal state it was captured for (a
 /// lane belongs to exactly one run), every use signs in to the database again, and it is dropped once
 /// the terminal lane commit succeeds or the session handle goes. It holds the caller's session token,
@@ -1343,19 +1361,23 @@ fn capture_operation_without_routing() -> Option<CapturedModelLaneOperation> {
 
 impl RetainedTerminalAuthority {
     /// Captures the current task's operation for `handle` when it can commit the terminal lane
-    /// status: a workspace Create in the store's exact scope. A session without a lane needs none.
+    /// status: a workspace Create in the store's exact scope. Otherwise takes `update_create`, the
+    /// Create that an Update caller obtained for this ending. A session without a lane needs none.
     /// The lease reaper has none to give, and an Update or Read could only block a later Create.
     fn capture(
         coordinator: &SwarmCoordinator,
         handle: &SessionHandle,
         terminal: ModelSessionState,
+        update_create: Option<&CapturedModelLaneOperation>,
     ) -> Option<Self> {
         let lane_id = handle.dexterity_lane_id.clone()?;
-        if !coordinator.holds_workspace_create() {
-            return None;
-        }
+        let operation = if coordinator.holds_workspace_create() {
+            capture_operation_without_routing()?
+        } else {
+            update_create?.clone()
+        };
         Some(Self {
-            operation: Box::new(capture_operation_without_routing()?),
+            operation: Box::new(operation),
             spawn_generation: handle.spawn_generation,
             process_uuid: handle.process_record_id.as_uuid(),
             lane_id,
@@ -2532,6 +2554,7 @@ impl SwarmCoordinator {
                 cleanup: None,
                 dexterity_model_lane_persisted: request.dexterity_launch.is_none(),
                 dexterity_lane_save: watch::channel(DexterityLaneSave::Unconfirmed).0,
+                dexterity_run_id: request.dexterity_launch.as_ref().map(|l|l.run_id.clone()),
                 dexterity_lane_id: request.dexterity_launch.as_ref().map(|l|l.lane_id.clone()),
                 dexterity_consent_receipt_id: request.dexterity_launch.as_ref().and_then(|l|l.consent_receipt_ref.clone()),
                 state: ModelSessionState::Ready,
@@ -7031,6 +7054,10 @@ impl SwarmCoordinator {
                 committed_memory_bytes,
                 dexterity_model_lane_persisted: request.dexterity_launch.is_none(),
                 dexterity_lane_save: watch::channel(DexterityLaneSave::Saving).0,
+                dexterity_run_id: request
+                    .dexterity_launch
+                    .as_ref()
+                    .map(|launch| launch.run_id.clone()),
                 dexterity_lane_id: request
                     .dexterity_launch
                     .as_ref()
@@ -7458,6 +7485,11 @@ impl SwarmCoordinator {
         self.trace_terminate(instance_id, || {
             format!("entered terminal={terminal:?} reason={reason:?} exit_code={exit_code}")
         });
+        let update_create = if revocation.is_none() {
+            Box::pin(self.create_of_update_caller(instance_id, expected_spawn_generation)).await
+        } else {
+            None
+        };
         loop {
             match self.claim_cleanup(
                 instance_id,
@@ -7466,6 +7498,7 @@ impl SwarmCoordinator {
                 exit_code,
                 expected_spawn_generation,
                 revocation,
+                update_create.as_ref(),
             )? {
                 CleanupClaim::Owner(claim) => {
                     // Only the single owner is detached from its caller. Dropping a
@@ -7562,6 +7595,92 @@ impl SwarmCoordinator {
         }
     }
 
+    /// The workspace Create of the current task's own login, when that task holds an Update in the
+    /// store's exact scope and the terminal lane write of `instance_id` has no operation yet. The wait
+    /// is bounded and a failure only means that there is none: the ending goes on without it. The
+    /// routing sources behind it, and with them the authority publication lock, are released here.
+    async fn create_of_update_caller(
+        &self,
+        instance_id: ModelInstanceId,
+        expected_spawn_generation: Option<u64>,
+    ) -> Option<CapturedModelLaneOperation> {
+        use crate::storage::surreal::{
+            resource_authority::{
+                current_routing_original_sources, ResourceAction, ResourceAuthorityError,
+            },
+            with_configured_capability_registry,
+        };
+
+        let store = self.inner.model_lane_store.as_ref()?;
+        Self::current_workspace_operation(store, ResourceAction::Update)?;
+        let run_id = {
+            let registry = self.inner.registry.lock().expect("registry poisoned");
+            registry
+                .get(&instance_id)
+                .filter(|handle| {
+                    expected_spawn_generation
+                        .is_none_or(|expected| handle.spawn_generation == expected)
+                        && !handle.state.is_terminal()
+                        && handle.dexterity_lane_id.is_some()
+                        && handle
+                            .cleanup
+                            .as_ref()
+                            .is_none_or(PendingSessionCleanup::lacks_terminal_authority)
+                })
+                .and_then(|handle| handle.dexterity_run_id.clone())?
+        };
+        let storage = store.surreal_storage();
+        let capture = async {
+            let ambient = current_routing_original_sources().filter(|sources| {
+                sources.action() == ResourceAction::Update && sources.run_id() == run_id
+            });
+            let sources = match ambient {
+                Some(sources) => {
+                    sources.revalidate().await?;
+                    sources
+                }
+                None => {
+                    storage
+                        .capture_routing_original_sources(
+                            store,
+                            ResourceAction::Update,
+                            "fs.write",
+                            run_id,
+                            String::new(),
+                            None,
+                            None,
+                            true,
+                        )
+                        .await?
+                }
+            };
+            let captured = with_configured_capability_registry(
+                sources.registry(),
+                storage.with_record_user_scope(sources.create_scope()?, async {
+                    self.holds_workspace_create()
+                        .then(capture_operation_without_routing)
+                        .flatten()
+                }),
+            )
+            .await;
+            Ok::<_, ResourceAuthorityError>(captured)
+        };
+        let limit = TERMINAL_CREATE_CAPTURE_LIMIT.min(self.inner.config.teardown_timeout);
+        let failure = match tokio::time::timeout(limit, capture).await {
+            Ok(Ok(captured)) => return captured,
+            Ok(Err(error)) => error.to_string(),
+            Err(_) => format!("the capture exceeded {limit:?}"),
+        };
+        tracing::warn!(
+            target: "handshake_core::swarm_orchestration",
+            %instance_id,
+            error = %failure,
+            "the session ends under an Update without a workspace Create; its terminal lane status stays pending"
+        );
+        None
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn claim_cleanup(
         &self,
         instance_id: ModelInstanceId,
@@ -7570,6 +7689,7 @@ impl SwarmCoordinator {
         exit_code: i32,
         expected_spawn_generation: Option<u64>,
         revocation: Option<(&CloudRevocationCleanupIdentity, &CloudRevocationCleanupAuthority)>,
+        update_create: Option<&CapturedModelLaneOperation>,
     ) -> SwarmResult<CleanupClaim> {
         let mut registry = self.inner.registry.lock().expect("registry poisoned");
         let Some(handle) = registry.get_mut(&instance_id) else {
@@ -7587,14 +7707,11 @@ impl SwarmCoordinator {
             let supplied_authority = handle
                 .cleanup
                 .as_ref()
-                .filter(|pending| {
-                    pending.terminal_authority.is_none()
-                        && !pending.terminal_lane_committed
-                        && !pending.superseded_by_revocation
-                        && pending.cloud_revocation.is_none()
-                })
+                .filter(|pending| pending.lacks_terminal_authority())
                 .map(|pending| pending.terminal)
-                .and_then(|terminal| RetainedTerminalAuthority::capture(self, handle, terminal));
+                .and_then(|terminal| {
+                    RetainedTerminalAuthority::capture(self, handle, terminal, update_create)
+                });
             let pending = handle.cleanup.as_mut().ok_or_else(|| {
                 SwarmError::LedgerFailed(format!(
                     "session {instance_id} has a cancelling state without a cleanup receipt"
@@ -7703,7 +7820,12 @@ impl SwarmCoordinator {
             terminal_event_id: Uuid::now_v7(),
             resource_evicted_event_id: Uuid::now_v7(),
             cloud_revocation: None,
-            terminal_authority: RetainedTerminalAuthority::capture(self, handle, terminal),
+            terminal_authority: RetainedTerminalAuthority::capture(
+                self,
+                handle,
+                terminal,
+                update_create,
+            ),
             terminal_lane_committed: false,
             receipts_without_lane: false,
             superseded_by_revocation: false,
