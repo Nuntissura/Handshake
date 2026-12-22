@@ -40013,5 +40013,17 @@
     "stores": "By reading, a store of revision 172 stamped before this change is refused before any schema change, as after each earlier MT-172 re-pin. It must be recreated. Whether one with data worth keeping exists was not checked.",
     "other_pins": "The author found no other outdated pin of the two schema files; the independent check is with the projection reviewer.",
     "state": "Frozen again. Not compiled, not run, not pushed."
+  },
+  "host_lead_20261222_restart_grant_h1_withdrawn": {
+    "recorded_at_utc": "2026-12-22T17:39:32.750191+00:00",
+    "refines": "host_lead_20261222_restart_grant_review",
+    "result": "The reviewer withdraws H1 after judging against the frozen blobs model_lane_schema.surql f21cc2c6 and schema.surql 2f293777: a restart finds an ended, a restarted and a failed lane whichever Create the lookup returns.",
+    "verdict": "d945eeb5 ACCEPT apart from H2, only together with 1af130e4 and exactly these two blobs.",
+    "conditions": [
+      "Restart tests count only on the combined tree; on r52/setup alone they fail",
+      "Runtime test of both wrong-lookup cases, with the factory not called for a restarted lane that is still running"
+    ],
+    "accepted_rest": "A damaged chain or a lane of another run still counts as generation 0; the save should then collide on the record id.",
+    "open": "H2, reviewed as a delta when it is ready. Source only."
   }
 }
