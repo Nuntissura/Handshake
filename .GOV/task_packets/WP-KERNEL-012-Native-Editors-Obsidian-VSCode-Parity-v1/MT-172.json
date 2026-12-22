@@ -38516,5 +38516,14 @@
       "Run one process per exact selector and require exactly one executed test."
     ],
     "limits": "The hypothesis has no runtime proof yet. The one probe and one confirming run per test granted earlier are unused."
+  },
+  "host_lead_20261222_navigation_warning": {
+    "recorded_at_utc": "2026-12-22T15:40:56.361800+00:00",
+    "refines": "host_lead_20261222_navigation_repair_review",
+    "candidate": "93920488bd5554d330ad5fed70d25358a2e1f076 in Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/nav, one file, +13/-1 on 96fa2fee",
+    "change": "A failed navigation hash proof logs HSK-NAVIGATION-LEDGER-PROOF-MISMATCH and the record kind, without row data. The message is still omitted.",
+    "open_design_question": "A mismatch in the applied-proposal path fails the whole navigation route instead of omitting one message. The author reports that this mapping predates the repair. It stays fail-closed and is not an MT-172 repair unless the reviewer objects.",
+    "not_done": "One payload builder shared by writer and reader. Parity rests on the integration tests until it exists.",
+    "limits": "No test asserts the warning. Not compiled or run. Independent check of the small diff requested."
   }
 }
