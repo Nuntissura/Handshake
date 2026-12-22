@@ -2786,11 +2786,21 @@ impl OperatorChatLaunchService {
         &self,
         request: OperatorChatRoutingLifecycleRequest,
     ) -> Result<ModelLaneRoutingDispatchBatch, OperatorChatError> {
-        let launches = self.routing_launches(&request).await?;
-        self.coordinator
-            .recover_routing_execution(&request.execution_id, launches)
-            .await
-            .map_err(OperatorChatError::from)
+        let store = self.coordinator.model_lane_store().ok_or_else(||
+            OperatorChatError::Invalid("routing recovery requires its scoped ModelLaneStore".into()))?;
+        // An authority stage reads its source lane and message only under ambient routing sources. The Create
+        // authority for its request message is captured when such a stage needs it, not for every recovery.
+        let sources = Box::pin(store.surreal_storage().capture_routing_original_sources(&store,
+            crate::storage::surreal::resource_authority::ResourceAction::Update, "fs.write",
+            request.context.run_id.clone(), request.execution_id.clone(), Some(request.selecting_decision_id.clone()),
+            Some(request.context.initial_input_ref.clone()), false)).await.map_err(ModelLaneError::from)?;
+        crate::storage::surreal::resource_authority::with_routing_original_sources(sources, Box::pin(async {
+            let launches = Box::pin(self.routing_launches(&request)).await?;
+            self.coordinator
+                .recover_routing_execution(&request.execution_id, launches)
+                .await
+                .map_err(OperatorChatError::from)
+        })).await
     }
 
     #[cfg(feature = "runtime-full")]
