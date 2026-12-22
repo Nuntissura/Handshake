@@ -40238,5 +40238,12 @@
       "A cloud launch whose grant ends during the consent check may count as definite; the reviewer looks at it"
     ],
     "state": "In independent review. Not compiled, not run, not pushed."
+  },
+  "host_lead_20261222_sibling_tests_recheck": {
+    "recorded_at_utc": "2026-12-22T18:00:39.582417+00:00",
+    "refines": "host_lead_20261222_sibling_tests_review",
+    "verdict": "PASS: the tests of r52/h 81312670 hold against r52/setup f7ff0a3a, by reading. This meets the recheck condition. Not a runtime verdict and no review of the product code.",
+    "open": "Both changes of record_lane_authorized, from r52/cloud and from setup 782f4307, must survive in the combined tree.",
+    "limit": "When the lease of a stage left open by a dispatch error has ended and a sibling then fails definitely, the stage stays open in a Failed execution. A recover starts nothing there; an explicit cancel ends it."
   }
 }
