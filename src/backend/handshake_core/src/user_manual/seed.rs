@@ -1095,10 +1095,15 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
                  rejected with `HANDSHAKE_SURREAL_SCHEMA_UNSUPPORTED_LINEAGE`. Registry value \
                  `storage/surreal/schema.surql` is relative to the crate source root \
                  `src/backend/handshake_core/src`, resolving repo-wide to \
-                 `src/backend/handshake_core/src/storage/surreal/schema.surql`. The three \
-                 pinned hashes are `GENERATED_SURREALQL_SHA256` (exact source bytes), \
-                 `DECLARATIVE_SCHEMA_CATALOG_SHA256` (parsed catalog), and \
-                 `EXPECTED_SCHEMA_INFO_SHA256` (live engine catalog); the engine \
+                 `src/backend/handshake_core/src/storage/surreal/schema.surql`. The global schema \
+                 is pinned by `GENERATED_SURREALQL_SHA256` (exact source bytes) and \
+                 `DECLARATIVE_SCHEMA_CATALOG_SHA256` (parsed catalog). The live engine catalog is \
+                 checked against `ROUTING_SUCCESSOR_BASE_INFO` when only the global schema is \
+                 applied, and against `ROUTING_SUCCESSOR_PRODUCTION_INFO` (fingerprint, field count \
+                 and index count) once the module schemas are applied too. \
+                 `EXPECTED_SCHEMA_INFO_SHA256` is not a live check: it is the retained revision 166 \
+                 global-schema fingerprint, used to recognize such a store as a supported \
+                 predecessor. All of these constants are declared in `storage/surreal/schema.rs`. The engine \
                  is surrealdb 3.2.0, the restart proof is `close/reopen`, and the drift \
                  policy is `fail_closed`.",
                 json!({
@@ -1117,8 +1122,10 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
                     "proof_layers": [
                         "GENERATED_SURREALQL_SHA256",
                         "DECLARATIVE_SCHEMA_CATALOG_SHA256",
-                        "EXPECTED_SCHEMA_INFO_SHA256"
+                        "ROUTING_SUCCESSOR_BASE_INFO",
+                        "ROUTING_SUCCESSOR_PRODUCTION_INFO"
                     ],
+                    "revision_166_predecessor_pin": "EXPECTED_SCHEMA_INFO_SHA256",
                     "catalog_counts": {
                         "tables": 316,
                         "authored_fields": 3988,
@@ -9958,7 +9965,9 @@ mod tests {
             "schema.surql",
             "GENERATED_SURREALQL_SHA256",
             "DECLARATIVE_SCHEMA_CATALOG_SHA256",
-            "EXPECTED_SCHEMA_INFO_SHA256",
+            "ROUTING_SUCCESSOR_BASE_INFO",
+            "ROUTING_SUCCESSOR_PRODUCTION_INFO",
+            "`EXPECTED_SCHEMA_INFO_SHA256` is not a live check",
             "HANDSHAKE_SURREAL_SCHEMA_UNSUPPORTED_LINEAGE",
             "surrealdb 3.2.0",
             "close/reopen",
@@ -9969,6 +9978,16 @@ mod tests {
                 "missing MT-139 manual text: {required}"
             );
         }
+        assert_eq!(
+            schema_authority["proof_layers"],
+            json!([
+                "GENERATED_SURREALQL_SHA256",
+                "DECLARATIVE_SCHEMA_CATALOG_SHA256",
+                "ROUTING_SUCCESSOR_BASE_INFO",
+                "ROUTING_SUCCESSOR_PRODUCTION_INFO"
+            ]),
+            "the listed proof layers must be the pins that are checked"
+        );
         // The documented counts are the schema's own pinned constants, so a schema
         // re-pin that does not update this page fails here.
         let schema_source = mt142_read(&mt142_crate_root().join("src/storage/surreal/schema.rs"));
