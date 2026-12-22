@@ -40158,5 +40158,31 @@
       "test": "a_failed_launch_cancels_the_generating_sibling_and_a_recovery_starts_nothing"
     },
     "state": "Commits in r52/setup and further tests in r52/h are being written. Nothing compiled or run."
+  },
+  "host_lead_20261222_sibling_tests_candidate": {
+    "recorded_at_utc": "2026-12-22T17:54:07.880788+00:00",
+    "refines": "host_lead_20261222_dispatch_error_decision_2",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h",
+      "head": "81312670fe49edce4446d7806f554d4502deb0ea",
+      "tree": "ee642ecd3c3c86ea66bfa894b4ca30006fad8810",
+      "base": "1cae4f3be5581d70103d08b3d6efb63a504c81d5"
+    },
+    "written": [
+      "Refused restart with a generating sibling",
+      "Definite failure with a generating sibling",
+      "Dispatch error for LocalFirst and for a debate with a local and with a CLI sibling",
+      "Cancel after the last stage was Cancelled, Failed and Succeeded"
+    ],
+    "open": [
+      "Withdrawal between the last check and the run read, and before the lane read: needs two pause points from r52/setup",
+      "A cancel that fails to store once: needs a one-shot fault from r52/setup"
+    ],
+    "not_written": [
+      "Another worker takes the stage",
+      "AwaitingAuthority after the third expired attempt",
+      "Withdrawal during the load with an open breaker"
+    ],
+    "state": "In independent review. The dispatch error tests need the coming r52/setup commit. Not compiled, not run, not pushed."
   }
 }
