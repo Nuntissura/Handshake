@@ -41580,5 +41580,31 @@
       "Invalid JSON in one row refuses the upgrade, and the engine does not name the row.",
       "The largest store that upgrades within 900 s is not measured."
     ]
+  },
+  "host_lead_20261222_engine_probe_release_6": {
+    "recorded_at_utc": "2026-12-22T21:07:59.122338+00:00",
+    "refines": "host_lead_20261222_memory_pack_repair_decision",
+    "decision": "RELEASE, one compile and one run: the memory pack grant check inside the field permission of the pack, read directly by the user; the read without a purpose; the resource kind in the grant snapshot.",
+    "source": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/released/main-5.rs, copied and write-protected by the host",
+    "source_sha256": "039fabc108334ac67f15a27c32be92840d5b35eb5c7200123371911c58d85797",
+    "script_sha256": "2441211f4d886d36bb9eba023749e6669ad214fa0fc45328bdc139c4aa7df169",
+    "output": "scratchpad/engine-probe/out-6",
+    "conditions": "As in the earlier releases; source hash checked before and after the run.",
+    "limit": "Reduced stand-in for fems_memory_packs. Whether the memory pack grant appears in the snapshot is decided by consulted_grant, which only the product tests cover."
+  },
+  "host_lead_20261222_navigation_patches_19": {
+    "recorded_at_utc": "2026-12-22T21:07:59.122338+00:00",
+    "refines": "host_lead_20261222_memory_pack_repair_decision",
+    "patch_19": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/19-memory-pack-grant-barrier.patch",
+      "sha256": "b0d58b12a6951cca775264c55435b89e43989bbc92af06dc6c2f294e4241318c"
+    },
+    "patch_19b": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/19b-run-row-without-record.patch",
+      "sha256": "ee2e507ca6f1a1ee05c90e3180904a406abd7d014958173b6007b80b779b454a",
+      "note": "The author's 15b; corrects the condition on patch 15"
+    },
+    "state": "In security and acceptance review. Not compiled, not run.",
+    "fit": "01, 02, 03, 10, 11, 12, 13, 15, 16, 17, 19, 19b apply in this order on a41411f2 (checked in a scratch repository). Still to come: 18, 20."
   }
 }
