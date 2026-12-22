@@ -39112,5 +39112,50 @@
         "owner": "WP-KERNEL-012 level"
       }
     ]
+  },
+  "host_lead_20261222_r52_trial_compile_result": {
+    "recorded_at_utc": "2026-12-22T16:34:10.479915+00:00",
+    "refines": "host_lead_20261222_r52_trial_compile",
+    "state": "COMPILE_FAILED",
+    "exit": 101,
+    "duration_seconds": 658,
+    "receipt": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/b7-trial/b7.json",
+    "receipt_sha256": "3d3b8d0bf5b882b069017c29d098b20a08b41d10470d2ab3fc7a3d5f5c1e601e",
+    "library": "The library and its test build compile.",
+    "errors": "Four, all in tests/operator_chat_surreal_tests.rs: two moves out of a dereferenced lane record (74c5672f, a2e8a0db) and two drops of still borrowed values (40ef7afb). None is caused by the merge.",
+    "not_checked": "118 of 486 test files, because the compiler stopped early. Among them the recovery, promotion with routing, navigation API, manual content and mixed integration tests.",
+    "next": "A second trial with --keep-going after the repairs. Neither trial is B7 proof."
+  },
+  "host_lead_20261222_projection_candidate": {
+    "recorded_at_utc": "2026-12-22T16:34:10.479915+00:00",
+    "refines": "host_lead_20261222_schema_frozen",
+    "status": "PROJECTED_NOT_MEASURED, not applied, in independent review",
+    "final_pin": "a2ce8eaae3ecddd06019a07c55e95c804cc6dc56a13b3cd980c0561793b28c59",
+    "unchanged": [
+      "BASE",
+      "ATELIER_BOUNDED",
+      "ATELIER_PRODUCTION",
+      "LOOM_RECEIPT_TEST"
+    ],
+    "fields": 4632,
+    "indexes": 940,
+    "projection": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/projection/projection-b6f9c789.json",
+      "sha256": "5a850d2b8ba6ee122d0366a20d33360ecf0122ee1bd4572c9a8420da334a2859"
+    },
+    "scripts": {
+      "make-stage.py": "f8fdf84b6f035179aa8267e21d8ca597dc0f2891e28a175eab9ff4d7174e4f78",
+      "reviewed.json": "2fb437955b3331e366a06a4e6848c77c002c227cb828670a2e2981c1fdd2b60d",
+      "stages.json": "9908a6458d95d15a86cb88a1b868afb3a5fb026d07f341fb9f10dafc49e25ee3"
+    },
+    "plan": {
+      "steps": 114,
+      "tests": 289,
+      "sha256": "1860809d420385cc95b2c95d053b4b3a2a83c82756964a221b2292a56c62211c"
+    },
+    "decisions": [
+      "The first signed-in routing update test is a library test and the first store case after the schema gate; everything later depends on it.",
+      "swarm_lane_diagnostics joins model_lane_diagnostics_surreal_tests as a path module if that needs no edit of the included file."
+    ]
   }
 }
