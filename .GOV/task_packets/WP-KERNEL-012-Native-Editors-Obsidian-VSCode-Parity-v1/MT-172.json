@@ -40658,5 +40658,31 @@
     "decision": "RELEASED: one compile check of the production code without the test features (B1 row 22). Same conditions as B7: own result folder, six D queue samples, slot d, one attempt.",
     "counts_for": "The later final head only if that head differs from this one in test-only files; the reviewer of that head confirms it.",
     "limits": "Compile only. Runs no test."
+  },
+  "host_lead_20261222_b7_3b166b85": {
+    "recorded_at_utc": "2026-12-22T19:19:44.705204+00:00",
+    "refines": "host_lead_20261222_r52_b7_compile",
+    "head": "3b166b85ab71494f3b2f0433ae2ee024b3c06397",
+    "receipt": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/b7-3b166b85/b7.json",
+    "receipt_sha256": "1db3170d0a63142ebdec54ef8d2aeaa5f89a43a88cc9d41d0667f9c8fc778d59",
+    "result": "COMPILED, exit 0, no errors, 1123 s. Not the final B7: the head changes again (tests and test-only helpers) and B7 is repeated there. Not published."
+  },
+  "host_lead_20261222_corruption_tests": {
+    "recorded_at_utc": "2026-12-22T19:19:44.705204+00:00",
+    "refines": "host_lead_20261222_acceptance_audit",
+    "by": "CODER forecast by reading at 3b166b85, no test run; the missing row check in the helper confirmed by the host lead in the source",
+    "result": "Of ten tests: 5 expected to fail, 4 to pass, 1 undecided. One more planned test (model_lane_schema_denies_incomplete_attribution_rows_without_grandfathering) is expected to fail.",
+    "cause": "The tests are outdated, not the product. The corruption helper runs as record user, the engine skips the refused UPDATE without an error and the helper does not check that a row changed. Run and lane rows refuse the change even for the store owner. The promotion setup lacks the later role repair.",
+    "decision": "Repair in the new clone r52/c2: the helper must fail when nothing was changed, corruption as store owner, no assertion weaker than before, no product behaviour. Independent review, new final head, new B7.",
+    "not_repaired": "The same pattern in the swarm_lane_diagnostics harness and tests is outside the allowed files and in no plan. Shown to the final validator."
+  },
+  "host_lead_20261222_added_targets_space": {
+    "recorded_at_utc": "2026-12-22T19:19:44.705204+00:00",
+    "refines": "host_lead_20261222_acceptance_audit",
+    "proposal": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/added-targets/space-f-g.json",
+    "proposal_sha256": "22061e51ee52699a1f19252e641ce7acb8faae70846fe58937f6533e9052a2ba",
+    "result": "The 11 added test executables become stages f and g. By estimate they exceed the C: limit by 6.8 GB before f and 9.7 GB before g. Stages a to e fit.",
+    "decision": "Ask the Operator to approve the removal of the 16 listed old build files (10834009600 bytes) from C:, each copied to D: and compared by hash first. NOT approved yet; nothing copied or removed.",
+    "note": "Six of the files are from r25, which earlier decisions preserve; that is lifted for these files only if the Operator approves."
   }
 }
