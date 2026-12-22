@@ -41820,5 +41820,17 @@
       "No actual store was opened.",
       "A logged record id can contain chosen plain text; whether these logs enter an exported diagnostics bundle is being checked."
     ]
+  },
+  "host_lead_20261222_patch_22_manual": {
+    "recorded_at_utc": "2026-12-22T21:25:04.673648+00:00",
+    "refines": "host_lead_20261222_crdt_push_classification",
+    "patch_22": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/22-crdt-push-manual.patch",
+      "sha256": "2d7eb3f8c24279a231ce2c7b4822b037def97ed452b2d2e1dbc854f51d2fd8b6",
+      "content": "UserManual text only: after a failed or denied push pull, rebase and use a new update_id; no promise that receipt and update are written together; corrected error codes."
+    },
+    "fit": "01, 02, 03, 10, 11, 12, 13, 15, 16, 17, 18, 19, 19b, 20a, 22 apply in this order on a41411f2, without 20b (checked in a scratch repository).",
+    "separate_finding": "By reading, the typed answer sequence_slot_race cannot be reached, because map_write_error replaces the text that push_yjs_update searches for; a lost race would answer 500 instead of 409. Belongs to the MT-173 finding.",
+    "state": "In review. Not compiled, not run."
   }
 }
