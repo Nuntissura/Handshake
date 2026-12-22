@@ -40993,5 +40993,31 @@
       "tests/swarm_lane_diagnostics_surreal_tests.rs:243 and src/test_harness/swarm_lane_diagnostics.rs:1019 have the same helper fault and also lack the approval in their setup. Both files are outside the allowed paths and not in the plan. Shown to the final validator."
     ],
     "note": "No test on a production store before the pins are projected: the bootstrap would refuse this schema."
+  },
+  "host_lead_20261222_engine_probe_result": {
+    "recorded_at_utc": "2026-12-22T20:21:36.264141+00:00",
+    "refines": "host_lead_20261222_engine_probe_release_2",
+    "run_2": {
+      "compile_exit": 0,
+      "run_exit": 0,
+      "target_unchanged": true,
+      "run_log_sha256": "d3896af4028c41b9ea88176de08722527d4006340a2d993a0afaea428eae5490",
+      "receipt_sha256": "f63ace7d5a870b4f1c0896f8d908b532d93862eb4c75c061c3f69f350cc3d503",
+      "counts": "SAME 145, DIFFERENT 7, OPEN 96"
+    },
+    "copies": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe",
+    "controls": "All four as expected.",
+    "measured": [
+      "In a select permission a closure given to array::map or array::filter reads links and tables as the signed-in user; outside it the permission reads them freely.",
+      "Resolving the link before the closure works. The promoted proposal repair rests on this.",
+      "SELECT ... FROM $rows WHERE $keep($this) and SELECT VALUE $make($this) work in select permissions. This form is chosen for the navigation repairs.",
+      "A closure that does not name the purpose parameter lets a field permission on that purpose pass, also in the chosen form. The memory pack repair must name it or read outside a closure.",
+      "In a create permission a called function sees only what is passed to it (the 7 DIFFERENT lines, a wrong expectation of the author).",
+      "In a create permission a closure call costs about ten nesting levels of 120; in a select permission 129 steps still worked."
+    ],
+    "limits": [
+      "In-memory store, small made-up schema, 256 MiB stacks. No proof of a product repair."
+    ],
+    "new_finding": "By reading, together with the measured VALUE lines: the stored navigation_source_input of a new context row is computed with the user's permissions before its handoff row exists. It is stored empty, differs from the value computed on reading, and the row stays hidden until the next schema refresh. A context bundle just recorded cannot be found in navigation. The closure repairs alone therefore do not repair all_eight_navigation_surfaces_replay_after_same_namespace_restart. Repair is in scope; the form is decided after the author's proposal."
   }
 }
