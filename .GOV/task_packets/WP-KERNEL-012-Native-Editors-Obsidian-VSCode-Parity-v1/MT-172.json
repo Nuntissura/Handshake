@@ -40602,5 +40602,29 @@
     "reason": "Their last passes are on 1ce60ce9 or older; the source they depend on has changed since.",
     "effect": "Four more test executables. Stage and size are proposed by the WP_VALIDATOR and reviewed on their own.",
     "also_ordered": "One complete comparison of every proof MT-172 requires with the plan, by an independent reviewer, before the build set is fixed."
+  },
+  "host_lead_20261222_acceptance_audit": {
+    "recorded_at_utc": "2026-12-22T19:05:37.284496+00:00",
+    "refines": "host_lead_20261222_plan_edit_40_review",
+    "head": "3b166b85ab71494f3b2f0433ae2ee024b3c06397",
+    "auditor": "Independent reviewer (coordinator), read only",
+    "result": "The plan is not complete: 74 required test cases and one compile check are missing; five more cases needed a decision.",
+    "correction": "The missing cases last passed at b5b03d61 (r07/batch-09/union-13, run by the coder), not at 1ce60ce9 or older as host_lead_20261222_plan_edit_40_review says. Those passes cannot be reused either: the schema, surreal.rs and the store harness changed since.",
+    "groups": {
+      "schema core R172-16": 16,
+      "crash safety of the test store R172-16": 12,
+      "worktree VM registry R172-17": 14,
+      "user manual knowledge R172-18": 7,
+      "B1 rows and recovery fences": 5,
+      "navigation permissions": 3,
+      "production path": 2,
+      "remediation proofs": 6,
+      "ordered before": 9
+    },
+    "decision": "All of them are planned, also the five corruption cases without a recorded pass, because they may be the only proof of a protection named in AC1. Up to 11 further test executables. The production compile check without test features (cargo check --features app-runtime) runs before the first stage.",
+    "highest_risk": "promotion_denies_tampered_advisory_input_on_projection_and_receipt_authority (B1 row 5): the last run found is a failure in batch-14.",
+    "before_the_build": "Ten tests and the schema tests are forecast by reading, because a red one after the build costs a new head.",
+    "older_proof_kept": "The auditor lists proofs with unchanged test and product code. The batch-11 and batch-13 runs among them were made by the coder; the final validator decides whether they count.",
+    "owner_note": "submitted_store_settlement_integration_contract and authenticated_store_integration_contract stay out: their module is named for MT-196. The owner is taken from that name only; shown to the final validator."
   }
 }
