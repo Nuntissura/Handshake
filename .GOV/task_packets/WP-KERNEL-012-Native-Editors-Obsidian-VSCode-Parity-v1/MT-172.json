@@ -40958,5 +40958,22 @@
       "Measures the engine with the in-memory store and a small schema, not the product.",
       "A result that differs from the expectation decides the form of the navigation repairs; it is not adjusted to the expectation."
     ]
+  },
+  "host_lead_20261222_engine_probe_release_2": {
+    "recorded_at_utc": "2026-12-22T20:17:56.439655+00:00",
+    "refines": "host_lead_20261222_engine_probe_release",
+    "run_1": {
+      "result": "NO_RESULT: compiled and linked, stopped at the sign-in before the first case",
+      "cause": "The made-up sign-in parameter was named token, a protected name in the engine.",
+      "run_log_sha256": "fe157f36120c8b414ec3539f5e3a06d108641f8bd94057704e1ed665cb4ad012",
+      "receipt": "MISSING. The script took a good slot release for an error and stopped before writing it. Exact times are lost.",
+      "target_file_list": "4bf700b94c34a6a6010d6fdb977cf715b683f0687de7ef06131525e5369c19c0 before by the validator and after by the validator and the host: unchanged"
+    },
+    "decision": "RELEASE, one compile and one run",
+    "source_sha256": "a734dc1c4260c516baddae60a0d2a79a1546ab8f506642c939509071bca5dd46",
+    "script_sha256": "2441211f4d886d36bb9eba023749e6669ad214fa0fc45328bdc139c4aa7df169",
+    "changes": "Source: three lines, the parameter and its field are now named pass. Script: slot output captured, receipt also written after a failure. Both diffs read by the host.",
+    "output": "scratchpad/engine-probe/out-2",
+    "conditions": "As in the first release. The two controls on the separate sign-in are judged first; if one fails, no conclusion is drawn from the rest."
   }
 }
