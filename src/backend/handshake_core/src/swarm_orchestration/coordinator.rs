@@ -390,6 +390,8 @@ pub struct SessionHandle {
     /// Dexterity sessions may become Ready only after ModelLane + EventLedger
     /// persistence commits. Non-Dexterity sessions do not use this gate.
     dexterity_model_lane_persisted: bool,
+    /// Outcome of this launch's lane save. Unlike the gate above, cloud revocation never clears it.
+    dexterity_lane_save: watch::Sender<DexterityLaneSave>,
     dexterity_lane_id: Option<String>,
     dexterity_consent_receipt_id: Option<String>,
 }
@@ -577,6 +579,8 @@ struct Inner {
     #[cfg(any(test, feature = "test-utils"))]
     cleanup_retry_after_snapshot_pause:
         Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    #[cfg(any(test, feature = "test-utils"))]
+    lane_save_fault: Mutex<Option<LaneSaveFaultForTest>>,
     #[cfg(any(test, feature = "test-utils"))]
     fail_next_routing_output_persistence: AtomicBool,
     #[cfg(any(test, feature = "test-utils"))]
@@ -1050,6 +1054,7 @@ impl Drop for ManagedGenerationFinalizer {
                 cloud_revocation: None,
                 terminal_authority,
                 terminal_lane_committed: false,
+                receipts_without_lane: false,
             });
             (handle.cancel.clone(), Arc::clone(&handle.runtime))
         };
@@ -1226,17 +1231,79 @@ struct PendingSessionCleanup {
     terminal_event_id: Uuid,
     resource_evicted_event_id: Uuid,
     cloud_revocation: Option<CloudRevocationCleanupIntent>,
-    /// The first claimant's operation, kept until the terminal lane commit succeeds.
+    /// The first claimant's operation, kept until the terminal lane commit succeeds. When the first
+    /// claimant had none, the first later caller with a matching Create operation supplies it.
     terminal_authority: Option<RetainedTerminalAuthority>,
     /// The terminal lane commit succeeded, so later retries skip it and need no authority for it.
     terminal_lane_committed: bool,
+    /// The store held no lane of this session, so its receipts name none. Never unset: a receipt's
+    /// lane is immutable.
+    receipts_without_lane: bool,
 }
 
-/// The captured operation of the caller that chose the terminal intent. It is not standing
-/// authority: it is released only for the session incarnation, process, lane and terminal state it
-/// was captured for (a lane belongs to exactly one run), every use signs in to the database again,
-/// and it is dropped once the terminal lane commit succeeds or the session handle goes. It holds
-/// the caller's session token, so it must never implement `Debug`.
+/// What this session knows about the durable lane of its own launch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DexterityLaneSave {
+    /// The launching task has not reported an outcome yet.
+    Saving,
+    /// The launching task ended without a successful save. A timed-out save may still have been
+    /// applied, so only the store can tell.
+    Unconfirmed,
+    /// The store held no lane of this session when it was asked.
+    Absent,
+    Saved,
+}
+
+/// Held by the launching task while it saves the lane. Dropping it without a reported success, also
+/// when the launch future itself is dropped, hands the question to the cleanup.
+struct LaneSaveGuard<'a> {
+    inner: &'a Inner,
+    instance_id: ModelInstanceId,
+    spawn_generation: u64,
+}
+
+impl Drop for LaneSaveGuard<'_> {
+    fn drop(&mut self) {
+        let registry = self
+            .inner
+            .registry
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(handle) = registry
+            .get(&self.instance_id)
+            .filter(|handle| handle.spawn_generation == self.spawn_generation)
+        {
+            handle.dexterity_lane_save.send_if_modified(|save| {
+                let unreported = *save == DexterityLaneSave::Saving;
+                if unreported {
+                    *save = DexterityLaneSave::Unconfirmed;
+                }
+                unreported
+            });
+        }
+    }
+}
+
+/// One-shot fault for the lane save of the next launch.
+#[cfg(any(test, feature = "test-utils"))]
+pub enum LaneSaveFaultForTest {
+    /// The save fails and nothing is stored.
+    NotApplied,
+    /// The save is stored, but the launching task sees a timeout.
+    AppliedButTimedOut,
+    /// The save starts only after `release`.
+    Pause {
+        arrived: Arc<tokio::sync::Notify>,
+        release: Arc<tokio::sync::Notify>,
+    },
+}
+
+/// The captured operation of the caller that chose the terminal intent or, when that caller had
+/// none, of the first authorized caller that asked to finish it. It is not standing authority: it is
+/// released only for the session incarnation, process, lane and terminal state it was captured for (a
+/// lane belongs to exactly one run), every use signs in to the database again, and it is dropped once
+/// the terminal lane commit succeeds or the session handle goes. It holds the caller's session token,
+/// so it must never implement `Debug`.
 struct RetainedTerminalAuthority {
     operation: Box<CapturedModelLaneOperation>,
     spawn_generation: u64,
@@ -1246,8 +1313,10 @@ struct RetainedTerminalAuthority {
 }
 
 impl RetainedTerminalAuthority {
-    /// Captures the current task's operation for `handle`; a session without a lane needs none.
+    /// Captures the current task's operation for `handle`; a session without a lane needs none, and
+    /// a task without an operation (the lease reaper) has none to give.
     fn capture(handle: &SessionHandle, terminal: ModelSessionState) -> Option<Self> {
+        crate::storage::surreal::current_record_user_scope()?;
         let lane_id = handle.dexterity_lane_id.clone()?;
         Some(Self {
             operation: Box::new(crate::storage::surreal::capture_model_lane_operation()),
@@ -1350,8 +1419,6 @@ struct CleanupOwnerClaim {
     terminal: ModelSessionState,
     reason: String,
     exit_code: i32,
-    terminal_record: Option<(ModelLaneStore, String)>,
-    terminal_authority: Option<Box<CapturedModelLaneOperation>>,
     spawn_generation: u64,
     generation: u64,
     outcome_tx: watch::Sender<CleanupOwnerOutcome>,
@@ -1616,6 +1683,8 @@ impl SwarmCoordinator {
             reaper_after_snapshot_pause: Mutex::new(None),
             #[cfg(any(test, feature = "test-utils"))]
             cleanup_retry_after_snapshot_pause: Mutex::new(None),
+            #[cfg(any(test, feature = "test-utils"))]
+            lane_save_fault: Mutex::new(None),
             #[cfg(any(test, feature = "test-utils"))]
             fail_next_routing_output_persistence: AtomicBool::new(false),
             #[cfg(any(test, feature = "test-utils"))]
@@ -2409,6 +2478,7 @@ impl SwarmCoordinator {
                 _checkout_lease: None,
                 cleanup: None,
                 dexterity_model_lane_persisted: request.dexterity_launch.is_none(),
+                dexterity_lane_save: watch::channel(DexterityLaneSave::Unconfirmed).0,
                 dexterity_lane_id: request.dexterity_launch.as_ref().map(|l|l.lane_id.clone()),
                 dexterity_consent_receipt_id: request.dexterity_launch.as_ref().and_then(|l|l.consent_receipt_ref.clone()),
                 state: ModelSessionState::Ready,
@@ -3262,48 +3332,47 @@ impl SwarmCoordinator {
                                     "Dexterity launch contract requires ModelLaneStore".into(),
                                 ));
                             };
-                            let persisted = if let Some(run) = existing_run.as_ref() {
-                                if is_profile_launch {
-                                    crate::storage::surreal::with_model_lane_operation(
-                                        crate::storage::surreal::ContextCoordinationPurpose::ProfileAdmissionTransition,
-                                        store.record_existing_run_launch(run, records),
-                                    ).await
-                                } else {
-                                    store.record_existing_run_launch(run, records).await
-                                }
-                            } else {
-                                store.record_prepared_launch(records).await
+                            // The outcome is reported before any cleanup can wait for it.
+                            let lane_save = LaneSaveGuard {
+                                inner: &self.inner,
+                                instance_id,
+                                spawn_generation: checkout_generation,
                             };
-                            if let Ok((_, lane)) = persisted.as_ref() {
-                                if let Some(owner) = profile_admission.as_mut() {
-                                    if let Err(error) = owner.transition(store, "runtime_attached", Some(&lane.event_ledger_event_id)).await {
-                                        return match self.terminate(instance_id, ModelSessionState::Cancelled, "profile_admission_attach_failed", -1).await {
-                                            Ok(()) => Err(error),
-                                            Err(cleanup) => Err(SwarmError::LedgerFailed(format!("{error}; owned cleanup failed: {cleanup}"))),
-                                        };
+                            let persisted = self
+                                .save_launch_lane(
+                                    store,
+                                    existing_run.as_ref(),
+                                    is_profile_launch,
+                                    records,
+                                )
+                                .await;
+                            let marked = match &persisted {
+                                Ok(_) => self.mark_dexterity_model_lane_persisted(instance_id),
+                                Err(_) => Ok(()),
+                            };
+                            drop(lane_save);
+                            let (_, lane) = match persisted {
+                                Ok(records) => records,
+                                Err(err) => {
+                                    if let Err(cleanup_err) = self
+                                        .terminate(
+                                            instance_id,
+                                            ModelSessionState::Cancelled,
+                                            "dexterity_model_lane_record_failed",
+                                            -1,
+                                        )
+                                        .await
+                                    {
+                                        return Err(SwarmError::LedgerFailed(format!(
+                                            "Dexterity launch persistence failed ({err}); spawned-session cleanup also failed: {cleanup_err}"
+                                        )));
                                     }
-                                }
-                            }
-                            if let Err(err) = persisted {
-                                if let Err(cleanup_err) = self
-                                    .terminate(
-                                        instance_id,
-                                        ModelSessionState::Cancelled,
-                                        "dexterity_model_lane_record_failed",
-                                        -1,
-                                    )
-                                    .await
-                                {
                                     return Err(SwarmError::LedgerFailed(format!(
-                                        "Dexterity launch persistence failed ({err}); spawned-session cleanup also failed: {cleanup_err}"
+                                        "Dexterity launch record failed: {err}"
                                     )));
                                 }
-                                return Err(SwarmError::LedgerFailed(format!(
-                                    "Dexterity launch record failed: {err}"
-                                )));
-                            }
-                            if let Err(err) = self.mark_dexterity_model_lane_persisted(instance_id)
-                            {
+                            };
+                            if let Err(err) = marked {
                                 if let Err(cleanup_err) = self
                                     .terminate(
                                         instance_id,
@@ -3318,6 +3387,14 @@ impl SwarmCoordinator {
                                     )));
                                 }
                                 return Err(err);
+                            }
+                            if let Some(owner) = profile_admission.as_mut() {
+                                if let Err(error) = owner.transition(store, "runtime_attached", Some(&lane.event_ledger_event_id)).await {
+                                    return match self.terminate(instance_id, ModelSessionState::Cancelled, "profile_admission_attach_failed", -1).await {
+                                        Ok(()) => Err(error),
+                                        Err(cleanup) => Err(SwarmError::LedgerFailed(format!("{error}; owned cleanup failed: {cleanup}"))),
+                                    };
+                                }
                             }
                         }
                         if let Err(err) = self.transition(instance_id, ModelSessionState::Ready) {
@@ -3606,23 +3683,53 @@ impl SwarmCoordinator {
     }
 
     fn cloud_revocation_cleanup_authority(store: &ModelLaneStore) -> SwarmResult<CloudRevocationCleanupAuthority> {
-        use crate::storage::surreal::{current_model_lane_subject, current_record_user_scope, resource_authority::{ResourceAction, ResourceKind}};
+        Self::current_workspace_operation(
+            store,
+            crate::storage::surreal::resource_authority::ResourceAction::Update,
+        )
+        .ok_or_else(|| {
+            SwarmError::LedgerFailed(
+                "CX-MM-007 cleanup requires the original scoped workspace update authority".into(),
+            )
+        })
+    }
 
-        let denied = || SwarmError::LedgerFailed("CX-MM-007 cleanup requires the original scoped workspace update authority".into());
-        let scope = ExactResourceScopeAttribution::try_from_resource_scope(store.write_scope().ok_or_else(denied)?)
-            .map_err(|_| denied())?;
-        let current = current_record_user_scope().ok_or_else(denied)?;
-        let subject = current_model_lane_subject().ok_or_else(denied)?;
-        let grant_id = current.grant_id.filter(|grant| !grant.trim().is_empty()).ok_or_else(denied)?;
+    /// Whether the current task holds an authorized workspace Create for this coordinator's own five
+    /// scope fields. Another login of the same user has another session id and does not match.
+    fn holds_workspace_create(&self) -> bool {
+        self.inner.model_lane_store.as_ref().is_some_and(|store| {
+            Self::current_workspace_operation(
+                store,
+                crate::storage::surreal::resource_authority::ResourceAction::Create,
+            )
+            .is_some()
+        })
+    }
+
+    /// The current task's workspace operation, when it is `action` with `fs.write` in exactly the
+    /// scope of `store`.
+    fn current_workspace_operation(
+        store: &ModelLaneStore,
+        action: crate::storage::surreal::resource_authority::ResourceAction,
+    ) -> Option<CloudRevocationCleanupAuthority> {
+        use crate::storage::surreal::{
+            current_model_lane_subject, current_record_user_scope, resource_authority::ResourceKind,
+        };
+
+        let scope =
+            ExactResourceScopeAttribution::try_from_resource_scope(store.write_scope()?).ok()?;
+        let current = current_record_user_scope()?;
+        let subject = current_model_lane_subject()?;
+        let grant_id = current.grant_id.filter(|grant| !grant.trim().is_empty())?;
         if store.access().exact_read_scope() != Some(&scope) || subject.kind != ResourceKind::Workspace
             || subject.external_id != scope.workspace_id.as_str()
             || current.workspace_id.as_deref() != Some(scope.workspace_id.as_str())
             || current.session_id != scope.authenticated_session_id.as_uuid().to_string()
-            || current.action != ResourceAction::Update || current.capability_id != "fs.write" || current.resource_id.trim().is_empty()
+            || current.action != action || current.capability_id != "fs.write" || current.resource_id.trim().is_empty()
         {
-            return Err(denied());
+            return None;
         }
-        Ok(CloudRevocationCleanupAuthority { scope, resource_id: current.resource_id, grant_id })
+        Some(CloudRevocationCleanupAuthority { scope, resource_id: current.resource_id, grant_id })
     }
 
     pub async fn revoke_cloud_consent_receipt(
@@ -3735,7 +3842,7 @@ impl SwarmCoordinator {
                         owner_outcome_tx: watch::channel(CleanupOwnerOutcome::Idle).0,
                         terminal_event_id: Uuid::now_v7(), resource_evicted_event_id: Uuid::now_v7(),
                         cloud_revocation: Some(CloudRevocationCleanupIntent { identity: identity.clone(), authority: authority.clone(), stop: None }),
-                        terminal_authority: None, terminal_lane_committed: false,
+                        terminal_authority: None, terminal_lane_committed: false, receipts_without_lane: false,
                     });
                 }
                 // The scoped finalizer owns the immutable cloud termination.
@@ -6617,6 +6724,7 @@ impl SwarmCoordinator {
                 worktree_id: request.worktree_id.clone(),
                 committed_memory_bytes,
                 dexterity_model_lane_persisted: request.dexterity_launch.is_none(),
+                dexterity_lane_save: watch::channel(DexterityLaneSave::Saving).0,
                 dexterity_lane_id: request
                     .dexterity_launch
                     .as_ref()
@@ -6873,7 +6981,71 @@ impl SwarmCoordinator {
             .get_mut(&instance_id)
             .ok_or(SwarmError::UnknownInstance(instance_id))?;
         handle.dexterity_model_lane_persisted = true;
+        handle
+            .dexterity_lane_save
+            .send_replace(DexterityLaneSave::Saved);
         Ok(())
+    }
+
+    /// Saves the lane of a created launch, attached to its admitted run when it has one.
+    async fn save_launch_lane(
+        &self,
+        store: &ModelLaneStore,
+        existing_run: Option<&ModelLaneRunRecord>,
+        is_profile_launch: bool,
+        records: (
+            super::model_lane::NewModelLaneRun,
+            super::model_lane::NewModelLane,
+        ),
+    ) -> super::model_lane::ModelLaneResult<(ModelLaneRunRecord, ModelLaneRecord)> {
+        #[cfg(any(test, feature = "test-utils"))]
+        let fault = self
+            .inner
+            .lane_save_fault
+            .lock()
+            .expect("lane save fault poisoned")
+            .take();
+        #[cfg(any(test, feature = "test-utils"))]
+        let timed_out = || {
+            super::model_lane::ModelLaneError::Surreal(
+                crate::storage::surreal::SurrealStorageError::StatementTimeout { waited_ms: 0 },
+            )
+        };
+        #[cfg(any(test, feature = "test-utils"))]
+        match &fault {
+            Some(LaneSaveFaultForTest::NotApplied) => return Err(timed_out()),
+            Some(LaneSaveFaultForTest::Pause { arrived, release }) => {
+                arrived.notify_one();
+                release.notified().await;
+            }
+            Some(LaneSaveFaultForTest::AppliedButTimedOut) | None => {}
+        }
+        let saved = match existing_run {
+            Some(run) if is_profile_launch => {
+                crate::storage::surreal::with_model_lane_operation(
+                    crate::storage::surreal::ContextCoordinationPurpose::ProfileAdmissionTransition,
+                    store.record_existing_run_launch(run, records),
+                )
+                .await
+            }
+            Some(run) => store.record_existing_run_launch(run, records).await,
+            None => store.record_prepared_launch(records).await,
+        };
+        #[cfg(any(test, feature = "test-utils"))]
+        if matches!(fault, Some(LaneSaveFaultForTest::AppliedButTimedOut)) {
+            saved?;
+            return Err(timed_out());
+        }
+        saved
+    }
+
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn set_lane_save_fault_for_test(&self, fault: LaneSaveFaultForTest) {
+        *self
+            .inner
+            .lane_save_fault
+            .lock()
+            .expect("lane save fault poisoned") = Some(fault);
     }
 
     fn take_pending_checkout_lease(
@@ -6988,8 +7160,6 @@ impl SwarmCoordinator {
                                 claim.terminal,
                                 &claim.reason,
                                 claim.exit_code,
-                                claim.terminal_record,
-                                claim.terminal_authority,
                                 authority,
                             )
                             .await;
@@ -7081,6 +7251,20 @@ impl SwarmCoordinator {
         }
         let cleanup_spawn_generation = handle.spawn_generation;
         if handle.state == ModelSessionState::Cancelling {
+            // A session first ended without an operation cannot commit its terminal lane status. The
+            // first later caller with a Create operation for this store's exact scope supplies it;
+            // an authority that was captured before is never replaced, and the intent stays.
+            let supplied_authority = handle
+                .cleanup
+                .as_ref()
+                .filter(|pending| {
+                    pending.terminal_authority.is_none()
+                        && !pending.terminal_lane_committed
+                        && pending.cloud_revocation.is_none()
+                })
+                .map(|pending| pending.terminal)
+                .filter(|_| self.holds_workspace_create())
+                .and_then(|terminal| RetainedTerminalAuthority::capture(handle, terminal));
             let pending = handle.cleanup.as_mut().ok_or_else(|| {
                 SwarmError::LedgerFailed(format!(
                     "session {instance_id} has a cancelling state without a cleanup receipt"
@@ -7093,6 +7277,9 @@ impl SwarmCoordinator {
                     && handle.dexterity_lane_id.as_deref() == Some(identity.lane_id.as_str())
                     && handle.dexterity_consent_receipt_id.as_deref() == Some(identity.consent_receipt_id.as_str()) => {}
                 _ => return Err(SwarmError::LedgerFailed("CX-MM-007 cleanup claimant does not own this intent".into())),
+            }
+            if supplied_authority.is_some() {
+                pending.terminal_authority = supplied_authority;
             }
             if let Some(invocation) = self
                 .inner
@@ -7139,32 +7326,10 @@ impl SwarmCoordinator {
             let (outcome_tx, _outcome_rx) = watch::channel(CleanupOwnerOutcome::InProgress);
             pending.owner_outcome_tx = outcome_tx.clone();
             let generation = pending.owner_generation;
-            let terminal_record =
-                if handle.dexterity_model_lane_persisted && !pending.terminal_lane_committed {
-                    self.inner
-                        .model_lane_store
-                        .as_ref()
-                        .cloned()
-                        .zip(handle.dexterity_lane_id.clone())
-                } else {
-                    None
-                };
-            // A retry runs under the operation of the caller that chose this terminal intent, never
-            // under the adopting caller's own.
-            let terminal_authority = terminal_record.as_ref().and_then(|(_, lane_id)| {
-                pending.terminal_authority.as_ref()?.for_intent(
-                    cleanup_spawn_generation,
-                    handle.process_record_id.as_uuid(),
-                    lane_id,
-                    pending.terminal,
-                )
-            });
             return Ok(CleanupClaim::Owner(CleanupOwnerClaim {
                 terminal: pending.terminal,
                 reason: pending.reason.clone(),
                 exit_code: pending.exit_code,
-                terminal_record,
-                terminal_authority,
                 spawn_generation: cleanup_spawn_generation,
                 generation,
                 outcome_tx,
@@ -7193,26 +7358,8 @@ impl SwarmCoordinator {
         }
         handle.state = ModelSessionState::Cancelling;
         let (outcome_tx, _outcome_rx) = watch::channel(CleanupOwnerOutcome::InProgress);
-        let terminal_record = if handle.dexterity_model_lane_persisted {
-            self.inner
-                .model_lane_store
-                .as_ref()
-                .cloned()
-                .zip(handle.dexterity_lane_id.clone())
-        } else {
-            None
-        };
         // The first claimant's operation crosses the detach and stays with the pending cleanup, so a
         // retry after a transient failure still has it.
-        let retained_authority = RetainedTerminalAuthority::capture(handle, terminal);
-        let terminal_authority = terminal_record.as_ref().and_then(|(_, lane_id)| {
-            retained_authority.as_ref()?.for_intent(
-                cleanup_spawn_generation,
-                handle.process_record_id.as_uuid(),
-                lane_id,
-                terminal,
-            )
-        });
         handle.cleanup = Some(PendingSessionCleanup {
             authoritative_start: None, retained_stop: None, lifecycle_attempted: false,
             terminal,
@@ -7226,15 +7373,14 @@ impl SwarmCoordinator {
             terminal_event_id: Uuid::now_v7(),
             resource_evicted_event_id: Uuid::now_v7(),
             cloud_revocation: None,
-            terminal_authority: retained_authority,
+            terminal_authority: RetainedTerminalAuthority::capture(handle, terminal),
             terminal_lane_committed: false,
+            receipts_without_lane: false,
         });
         Ok(CleanupClaim::Owner(CleanupOwnerClaim {
             terminal,
             reason: reason.to_string(),
             exit_code,
-            terminal_record,
-            terminal_authority,
             spawn_generation: cleanup_spawn_generation,
             generation: 1,
             outcome_tx,
@@ -7255,6 +7401,179 @@ impl SwarmCoordinator {
         }
     }
 
+    /// Decides whether this session has a durable lane, before anything is written about it. Waits
+    /// for a save that is still running, so a cancel during loading cannot leave its lane open, and
+    /// asks the store when the launching task could not tell. `Saved` also covers sessions that have
+    /// no lane to decide on.
+    async fn settle_lane_save(
+        &self,
+        instance_id: ModelInstanceId,
+        spawn_generation: u64,
+    ) -> SwarmResult<DexterityLaneSave> {
+        use crate::storage::surreal::{ModelLaneRecordKind, ModelLaneScope, SurrealModelLaneStore};
+
+        let Some(store) = self.inner.model_lane_store.as_ref() else {
+            return Ok(DexterityLaneSave::Saved);
+        };
+        let (mut save, lane_id, process_uuid) = {
+            let registry = self.inner.registry.lock().expect("registry poisoned");
+            let handle = registry
+                .get(&instance_id)
+                .filter(|handle| handle.spawn_generation == spawn_generation)
+                .ok_or(SwarmError::UnknownInstance(instance_id))?;
+            let revoked = handle
+                .cleanup
+                .as_ref()
+                .is_some_and(|cleanup| cleanup.cloud_revocation.is_some());
+            match handle.dexterity_lane_id.clone().filter(|_| !revoked) {
+                Some(lane_id) => (
+                    handle.dexterity_lane_save.subscribe(),
+                    lane_id,
+                    handle.process_record_id.as_uuid(),
+                ),
+                None => return Ok(DexterityLaneSave::Saved),
+            }
+        };
+        let bound = self.inner.config.teardown_timeout;
+        let reported = tokio::time::timeout(
+            bound,
+            save.wait_for(|save| *save != DexterityLaneSave::Saving),
+        )
+        .await
+        .map_err(|_| {
+            SwarmError::LedgerFailed(format!(
+                "session {instance_id} lane save is still running after {bound:?}"
+            ))
+        })?
+        .map(|save| *save)
+        .map_err(|_| SwarmError::UnknownInstance(instance_id))?;
+        if reported == DexterityLaneSave::Saved {
+            return Ok(reported);
+        }
+
+        let unconfirmed = |error: String| {
+            SwarmError::LedgerFailed(format!(
+                "session {instance_id} lane save could not be confirmed: {error}"
+            ))
+        };
+        let scope = store
+            .access()
+            .exact_read_scope()
+            .ok_or_else(|| unconfirmed("the resource scope is not active".into()))?;
+        let scope = ModelLaneScope {
+            owner_account_id: scope.owner_account_id.as_uuid().to_string(),
+            actor_principal_id: scope.actor_principal_id.as_uuid().to_string(),
+            authenticated_session_id: scope.authenticated_session_id.as_uuid().to_string(),
+            access_space_id: scope.access_space_id.as_uuid().to_string(),
+            workspace_id: scope.workspace_id.as_str().to_owned(),
+        };
+        let row = tokio::time::timeout(bound, async {
+            SurrealModelLaneStore::initialize(store.surreal_storage().clone())
+                .await?
+                .get(ModelLaneRecordKind::Lane, &lane_id, &scope)
+                .await
+        })
+        .await
+        .map_err(|_| unconfirmed(format!("the read exceeded {bound:?}")))?
+        .map_err(|error| unconfirmed(error.to_string()))?;
+        // A restarted routing stage keeps its lane id, so the row counts only when it names this
+        // session's process.
+        let saved = match row {
+            Some(row) => {
+                let lane: serde_json::Value = serde_json::from_str(&row.record_json)
+                    .map_err(|error| unconfirmed(error.to_string()))?;
+                lane["process_ownership_ref"].as_str()
+                    == Some(format!("process-ledger://{process_uuid}").as_str())
+            }
+            None => false,
+        };
+
+        let mut registry = self.inner.registry.lock().expect("registry poisoned");
+        let handle = registry
+            .get_mut(&instance_id)
+            .filter(|handle| handle.spawn_generation == spawn_generation)
+            .ok_or(SwarmError::UnknownInstance(instance_id))?;
+        let settled = if saved {
+            handle.dexterity_model_lane_persisted = true;
+            DexterityLaneSave::Saved
+        } else {
+            if let Some(cleanup) = handle.cleanup.as_mut() {
+                cleanup.receipts_without_lane = true;
+            }
+            DexterityLaneSave::Absent
+        };
+        handle.dexterity_lane_save.send_replace(settled);
+        drop(registry);
+        self.trace_terminate(instance_id, || format!("lane_save_settled {settled:?}"));
+        Ok(settled)
+    }
+
+    /// Commits the terminal status of a saved lane. A retry runs under the retained operation, never
+    /// under the adopting caller's own.
+    async fn commit_terminal_lane(
+        &self,
+        instance_id: ModelInstanceId,
+        spawn_generation: u64,
+        terminal: ModelSessionState,
+        reason: &str,
+    ) -> SwarmResult<()> {
+        use crate::storage::surreal::with_captured_model_lane_operation;
+        use futures::future::Either;
+
+        let Some(status) = model_lane_terminal_status(terminal) else {
+            return Ok(());
+        };
+        let Some(store) = self.inner.model_lane_store.as_ref() else {
+            return Ok(());
+        };
+        let (lane_id, terminal_authority) = {
+            let registry = self.inner.registry.lock().expect("registry poisoned");
+            let Some((handle, cleanup)) = registry
+                .get(&instance_id)
+                .filter(|handle| handle.spawn_generation == spawn_generation)
+                .and_then(|handle| Some((handle, handle.cleanup.as_ref()?)))
+            else {
+                return Err(SwarmError::UnknownInstance(instance_id));
+            };
+            let Some(lane_id) = handle.dexterity_lane_id.clone().filter(|_| {
+                handle.dexterity_model_lane_persisted && !cleanup.terminal_lane_committed
+            }) else {
+                return Ok(());
+            };
+            let authority = cleanup.terminal_authority.as_ref().and_then(|retained| {
+                retained.for_intent(
+                    spawn_generation,
+                    handle.process_record_id.as_uuid(),
+                    &lane_id,
+                    terminal,
+                )
+            });
+            (lane_id, authority)
+        };
+        let write = store.record_lane_terminal_status(&lane_id, status, reason);
+        let write = match terminal_authority {
+            Some(caller) => Either::Left(with_captured_model_lane_operation(
+                store.surreal_storage(),
+                *caller,
+                write,
+            )),
+            None => Either::Right(write),
+        };
+        match tokio::time::timeout(self.inner.config.teardown_timeout, write).await {
+            Ok(Ok(_record)) => {
+                self.settle_terminal_lane_commit(instance_id, spawn_generation);
+                Ok(())
+            }
+            Ok(Err(error)) => Err(SwarmError::LedgerFailed(format!(
+                "Dexterity terminal lane state record failed: {error}"
+            ))),
+            Err(_) => Err(SwarmError::LedgerFailed(format!(
+                "Dexterity terminal lane state record exceeded {:?}",
+                self.inner.config.teardown_timeout
+            ))),
+        }
+    }
+
     async fn terminate_claimed(
         &self,
         instance_id: ModelInstanceId,
@@ -7262,8 +7581,6 @@ impl SwarmCoordinator {
         terminal: ModelSessionState,
         reason: &str,
         exit_code: i32,
-        terminal_record: Option<(ModelLaneStore, String)>,
-        terminal_authority: Option<Box<CapturedModelLaneOperation>>,
         authority: Option<CapturedModelLaneOperation>,
     ) -> SwarmResult<()> {
         let receipt_owner = CleanupReceiptOwner { instance_id, spawn_generation, terminal, reason, exit_code, authority: authority.as_ref() };
@@ -7332,8 +7649,8 @@ impl SwarmCoordinator {
 
         // A failed DURABLE WRITE must not abort the RUNTIME TEARDOWN.
         //
-        // Both writes below precede the only step that actually tears the
-        // session down (`run_teardown_bounded`). Returning early at either write
+        // The writes below precede the only step that actually tears the
+        // session down (`run_teardown_bounded`). Returning early at any of them
         // can therefore orphan a live model session under a bookkeeping failure,
         // even though measurement showed that this was not the intermittent
         // teardowns==1 mechanism fixed by the single-flight owner path above.
@@ -7343,49 +7660,25 @@ impl SwarmCoordinator {
         // unrecoverable state is not. So the error is DEFERRED, not dropped -
         // teardown proceeds, and the first durable-write failure is still
         // returned from the function's normal exit, so nothing is silenced.
+        // The FIRST failure is kept: it is the one closest to the original cause, and later writes
+        // may fail as a consequence.
         let mut deferred_durable_error: Option<SwarmError> = None;
+        let lane_save = self.settle_lane_save(instance_id, spawn_generation).await;
+        let lane_absent = matches!(lane_save, Ok(DexterityLaneSave::Absent));
+        if let Err(err) = lane_save {
+            deferred_durable_error = Some(err);
+        }
         if let Err(err) = self
             .record_cleanup_receipt(&receipt_owner, OwnedCleanupReceipt::Pending(None))
             .await
         {
-            deferred_durable_error = Some(err);
+            deferred_durable_error.get_or_insert(err);
         }
-
-        if let Some(status) = model_lane_terminal_status(terminal) {
-            if let Some((store, lane_id)) = terminal_record {
-                use crate::storage::surreal::with_captured_model_lane_operation;
-                use futures::future::Either;
-                let write = store.record_lane_terminal_status(&lane_id, status, reason);
-                let write = match terminal_authority {
-                    Some(caller) => Either::Left(with_captured_model_lane_operation(
-                        store.surreal_storage(),
-                        *caller,
-                        write,
-                    )),
-                    None => Either::Right(write),
-                };
-                let terminal_write =
-                    tokio::time::timeout(self.inner.config.teardown_timeout, write).await;
-                let terminal_write_error = match terminal_write {
-                    Ok(Ok(_record)) => {
-                        self.settle_terminal_lane_commit(instance_id, spawn_generation);
-                        None
-                    }
-                    Ok(Err(error)) => Some(format!(
-                        "Dexterity terminal lane state record failed: {error}"
-                    )),
-                    Err(_) => Some(format!(
-                        "Dexterity terminal lane state record exceeded {:?}",
-                        self.inner.config.teardown_timeout
-                    )),
-                };
-                if let Some(error) = terminal_write_error {
-                    let err = SwarmError::LedgerFailed(error);
-                    // Keep the FIRST failure: it is the one closest to the
-                    // original cause, and later writes may fail as a consequence.
-                    deferred_durable_error.get_or_insert(err);
-                }
-            }
+        if let Err(err) = self
+            .commit_terminal_lane(instance_id, spawn_generation, terminal, reason)
+            .await
+        {
+            deferred_durable_error.get_or_insert(err);
         }
 
         let (
@@ -7554,11 +7847,15 @@ impl SwarmCoordinator {
                     }
                 }
                 stop_succeeded = true;
-                self.record_cleanup_receipt(
-                    &receipt_owner,
-                    OwnedCleanupReceipt::ExactProcessReclaimSucceeded(&teardown_error),
-                )
-                .await?;
+                if let Err(err) = self
+                    .record_cleanup_receipt(
+                        &receipt_owner,
+                        OwnedCleanupReceipt::ExactProcessReclaimSucceeded(&teardown_error),
+                    )
+                    .await
+                {
+                    deferred_durable_error.get_or_insert(err);
+                }
             } else {
                 self.trace_terminate(instance_id, || "teardown_ok".to_string());
                 {
@@ -7573,11 +7870,16 @@ impl SwarmCoordinator {
                         .expect("cleanup initialized")
                         .teardown_succeeded = true;
                 }
-                self.record_cleanup_receipt(
-                    &receipt_owner,
-                    OwnedCleanupReceipt::TeardownSucceeded(None),
-                )
-                .await?;
+                // The process is gone, so its STOP must follow whatever happens to this receipt.
+                if let Err(err) = self
+                    .record_cleanup_receipt(
+                        &receipt_owner,
+                        OwnedCleanupReceipt::TeardownSucceeded(None),
+                    )
+                    .await
+                {
+                    deferred_durable_error.get_or_insert(err);
+                }
             }
         } else {
             self.trace_terminate(instance_id, || {
@@ -7590,12 +7892,16 @@ impl SwarmCoordinator {
                 instance_id, spawn_generation, ledger_lifecycle, stop, exit_code, reason,
             ).await;
             if let Err(err) = stop_result {
-                let detail = err.to_string();
-                self.record_cleanup_receipt(
-                    &receipt_owner,
-                    OwnedCleanupReceipt::TeardownSucceeded(Some(&detail)),
-                )
-                .await?;
+                let mut detail = err.to_string();
+                if let Err(receipt_err) = self
+                    .record_cleanup_receipt(
+                        &receipt_owner,
+                        OwnedCleanupReceipt::TeardownSucceeded(Some(&detail)),
+                    )
+                    .await
+                {
+                    detail = format!("{detail}; its cleanup receipt also failed: {receipt_err}");
+                }
                 return Err(SwarmError::LedgerFailed(detail));
             }
             let mut registry = self.inner.registry.lock().expect("registry poisoned");
@@ -7607,6 +7913,21 @@ impl SwarmCoordinator {
             cleanup.stop_succeeded = true;
             if let Some(intent) = &mut cleanup.cloud_revocation {
                 intent.stop = Some(CloudRevocationStopAck { process_uuid: process_record_id.as_uuid(), spawn_generation });
+            }
+        }
+
+        // A save that timed out may be applied after the first look. Look again before the session
+        // goes, so a lane that did appear is closed instead of staying open without an owner.
+        if lane_absent {
+            let closed = match self.settle_lane_save(instance_id, spawn_generation).await {
+                Ok(_) => {
+                    self.commit_terminal_lane(instance_id, spawn_generation, terminal, reason)
+                        .await
+                }
+                Err(err) => Err(err),
+            };
+            if let Err(err) = closed {
+                deferred_durable_error.get_or_insert(err);
             }
         }
 
@@ -7770,7 +8091,10 @@ impl SwarmCoordinator {
                     ))
                 })?;
                 (
-                    handle.dexterity_lane_id.clone(),
+                    handle
+                        .dexterity_lane_id
+                        .clone()
+                        .filter(|_| !cleanup.receipts_without_lane),
                     handle.process_record_id.as_uuid(),
                     cleanup.terminal_event_id,
                     cleanup.resource_evicted_event_id,
