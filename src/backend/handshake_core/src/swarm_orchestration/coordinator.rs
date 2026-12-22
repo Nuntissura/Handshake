@@ -5287,6 +5287,8 @@ impl SwarmCoordinator {
             .map(|(claim, launch)| {
                 let origin_claim = claim.clone();
                 let execution_run_id = execution.run_id.clone();
+                let selecting_decision_id = execution.selecting_decision_id.clone();
+                let initial_input_ref = execution.initial_input_ref.clone();
                 async move {
                     let result = async {
             if claim.dispatch_target == ModelLaneRoutingDispatchTarget::CoordinatorJoin {
@@ -5812,6 +5814,28 @@ impl SwarmCoordinator {
             }
             let expected_instance_id = request.instance_id.to_string();
             let routing_parent_session_id = request.parent_session_id.clone();
+            // The run exists already, so the stage attaches its lane to it instead of creating one.
+            let launch_run = match self
+                .canonical_routing_run(
+                    execution_id,
+                    &execution_run_id,
+                    &selecting_decision_id,
+                    initial_input_ref.as_deref(),
+                )
+                .await
+            {
+                Ok(run) => run,
+                Err(detail) => {
+                    return self
+                        .fail_unspawned_routing_stage(
+                            execution_store,
+                            claim,
+                            &expected_instance_id,
+                            detail,
+                        )
+                        .await;
+                }
+            };
             // Register the in-memory half of the cancellation fence BEFORE the
             // final canonical read. Cancellation marks this exact
             // execution/stage/attempt/instance owner before scanning
@@ -5839,41 +5863,19 @@ impl SwarmCoordinator {
                 return Ok(cancelled);
             }
             let (instance_id, spawn_generation) = match self
-                .spawn_session_with_generation(request)
+                .spawn_session_with_run(request, Some(launch_run), None)
                 .await
             {
                 Ok(spawned) => spawned,
                 Err(err) => {
-                    let detail = err.to_string();
-                    let failed_transition = execution_store
-                        .record_transition(&claim, ModelLaneRoutingStageStateKind::Failed, None, Some(detail.clone()))
-                        .await;
-                    if let Err(persist_err) = failed_transition {
-                        let cancelled = canonical_cancelled_routing_dispatch(
+                    return self
+                        .fail_unspawned_routing_stage(
                             execution_store,
-                            &claim,
-                            Some(&expected_instance_id),
+                            claim,
+                            &expected_instance_id,
+                            err.to_string(),
                         )
-                        .await
-                        .map_err(|snapshot_err| {
-                            SwarmError::LedgerFailed(format!(
-                                "routing spawn failed ({detail}) and persistence failed: {persist_err}; canonical cancellation reconciliation also failed: {snapshot_err}"
-                            ))
-                        })?;
-                        if let Some(cancelled) = cancelled {
-                            return Ok(cancelled);
-                        }
-                        return Err(SwarmError::LedgerFailed(format!(
-                            "routing spawn failed ({detail}) and persistence failed: {persist_err}"
-                        )));
-                    }
-                    return Ok(ModelLaneRoutingStageDispatch {
-                        stage_id: claim.stage_id,
-                        dispatch_target: claim.dispatch_target,
-                        state: ModelLaneRoutingStageStateKind::Failed,
-                        instance_id: None,
-                        detail: Some(detail),
-                    });
+                        .await;
                 }
             };
             let persisted_instance_id = instance_id.to_string();
@@ -6216,6 +6218,75 @@ impl SwarmCoordinator {
         Ok(super::routing_execution::ModelLaneRoutingDispatchBatch {
             execution,
             dispatched,
+        })
+    }
+
+    /// The run that `execution_id` was selected for, read under the caller's own operation.
+    async fn canonical_routing_run(
+        &self,
+        execution_id: &str,
+        run_id: &str,
+        selecting_decision_id: &str,
+        initial_input_ref: Option<&str>,
+    ) -> Result<ModelLaneRunRecord, String> {
+        let store = self
+            .inner
+            .model_lane_store
+            .as_ref()
+            .ok_or("routing launch requires ModelLaneStore")?;
+        let input_ref =
+            initial_input_ref.ok_or("routing launch execution has no canonical initial input")?;
+        store
+            .routing_launch_run(run_id, execution_id, selecting_decision_id, input_ref)
+            .await
+            .map(|(run, _launch_plan)| run)
+            .map_err(|error| format!("routing launch run read failed: {error}"))
+    }
+
+    /// Stores a stage as `Failed` that never got a session. A cancellation that was stored first wins.
+    async fn fail_unspawned_routing_stage(
+        &self,
+        execution_store: &super::routing_execution::ModelLaneRoutingExecutionStore,
+        claim: super::routing_execution::ModelLaneRoutingStageClaim,
+        expected_instance_id: &str,
+        detail: String,
+    ) -> SwarmResult<super::routing_execution::ModelLaneRoutingStageDispatch> {
+        use super::routing_execution::{
+            ModelLaneRoutingStageDispatch, ModelLaneRoutingStageStateKind,
+        };
+        let failed_transition = execution_store
+            .record_transition(
+                &claim,
+                ModelLaneRoutingStageStateKind::Failed,
+                None,
+                Some(detail.clone()),
+            )
+            .await;
+        if let Err(persist_err) = failed_transition {
+            let cancelled = canonical_cancelled_routing_dispatch(
+                execution_store,
+                &claim,
+                Some(expected_instance_id),
+            )
+            .await
+            .map_err(|snapshot_err| {
+                SwarmError::LedgerFailed(format!(
+                    "routing spawn failed ({detail}) and persistence failed: {persist_err}; canonical cancellation reconciliation also failed: {snapshot_err}"
+                ))
+            })?;
+            if let Some(cancelled) = cancelled {
+                return Ok(cancelled);
+            }
+            return Err(SwarmError::LedgerFailed(format!(
+                "routing spawn failed ({detail}) and persistence failed: {persist_err}"
+            )));
+        }
+        Ok(ModelLaneRoutingStageDispatch {
+            stage_id: claim.stage_id,
+            dispatch_target: claim.dispatch_target,
+            state: ModelLaneRoutingStageStateKind::Failed,
+            instance_id: None,
+            detail: Some(detail),
         })
     }
 
