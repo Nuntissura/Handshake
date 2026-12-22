@@ -40893,5 +40893,18 @@
       "Permission nesting: static bound 112 of 120 for model_lane_authority, 120 for proposal_access already before these repairs. Not measured.",
       "replay_run under Create, routing replay and recovery do not have the new message check."
     ]
+  },
+  "host_lead_20261222_closure_review": {
+    "recorded_at_utc": "2026-12-22T20:04:07.052893+00:00",
+    "refines": "host_lead_20261222_promoted_proposal_read",
+    "by": "CODER, 121 closures read at 572ea869 with the drafted patches; no build, no test",
+    "result": "Nothing is open today. Several navigation functions have the same fault and hide rows from their rightful reader: context handoffs and artifacts, memory packs, document links, artifact publications. All fail closed.",
+    "effect": "Two required tests are expected to fail: model_lane_navigation_routes_return_run_lane_message_artifact_trace_and_recovery and all_eight_navigation_surfaces_replay_after_same_namespace_restart. The forecast in host_lead_20261222_sweep_part_1 was wrong for the first; its checkpoint repair alone is not enough for the second.",
+    "latent_opening": "In navigation_memory_packs (line 1716) a field permission would be skipped inside the closure. It cannot be reached while line 1549 returns nothing. Both lines are repaired in one patch only, with a negative test.",
+    "also_found": [
+      "cloud_checkpoint_denial_membership: by reading, no recovery checkpoint can be stored for a run with an earlier consent denial. Cause and repair are being traced.",
+      "mt109_session_lineage_live: a second refusal for delegated sessions behind FX-WP012-DELEGATED-READ-EMPTY-20261217. Stays with that finding."
+    ],
+    "decision": "The navigation repairs belong to MT-172. The engine's behaviour is measured first with a small standalone probe outside the product; it counts as no attempt of any test step. Schema pins are projected after that, once for all changes."
   }
 }
