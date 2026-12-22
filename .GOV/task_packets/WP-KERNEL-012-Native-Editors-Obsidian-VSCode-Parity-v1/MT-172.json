@@ -39177,5 +39177,22 @@
       "A failed sign-in reported as Denied cannot be told apart from a refusal and ends the generation.",
       "The new dispatch paths have no end-to-end test yet."
     ]
+  },
+  "host_lead_20261222_trial_compile_repair": {
+    "recorded_at_utc": "2026-12-22T16:35:39.438822+00:00",
+    "refines": "host_lead_20261222_r52_trial_compile_result",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "head": "ad62bfb2ad9a56f361bde56700a6590b2eed6429",
+      "tree": "39303a53b248aa975d5e1a38f87492d8833d7701",
+      "parent": "7cee35ec932748256e0a860c748f50bd6c6843c3"
+    },
+    "scope": "tests/operator_chat_surreal_tests.rs only, +8/-3, no assertion changed. To be confirmed by the second trial compile.",
+    "observation": {
+      "finding": "The compiler warns that registering a session ignores the result of the SessionSpawned and SessionReady events, so a failed write of them is not reported.",
+      "where": "coordinator.rs, two emit calls without handling; the trait returns a Result since 34fb6f34",
+      "why_no_blocker": "The contract of SwarmEventSink requires handling for terminal events; these are start events.",
+      "owner": "WP-KERNEL-012 level"
+    }
   }
 }
