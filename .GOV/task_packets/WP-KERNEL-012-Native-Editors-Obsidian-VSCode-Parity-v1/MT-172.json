@@ -40822,5 +40822,32 @@
     ],
     "decision_receipt_gap": "If the receipt of a message is damaged, replay still omits the message silently. Closing that would need a store-owner read past the user's permissions or a larger schema change. Not done; documented in code, test and manual. Open condition, owner UNASSIGNED, shown to the final validator.",
     "next": "Independent security and source review before anything is committed. The schema pins must be projected again."
+  },
+  "host_lead_20261222_c2_test_review": {
+    "recorded_at_utc": "2026-12-22T19:51:11.405443+00:00",
+    "refines": "host_lead_20261222_c2_second_round",
+    "range": "3b166b85..572ea8690a7073a5580de9cd58767291174255af",
+    "tree": "95c4865bdf077a5c391297c8a7afcb21670800dc",
+    "reviewer": "Independent reviewer, reading only; no build, no test",
+    "verdict": "ACCEPT WITH CONDITIONS, no line of the diff has to change. No assertion weaker than before found. Test-only, also in src/storage/surreal/model_lane.rs.",
+    "condition_met_here": "The list of tests that stay red until the product repairs are in was too short.",
+    "expected_red_until_repaired": {
+      "promoted proposal cannot be read back (n7 defect)": [
+        "n7_proposal_with_unmapped_ledger_actor_kind_is_denied",
+        "mt018_proposal_kind_crdt_message_with_approved_applied_proposal_is_admitted",
+        "mt018_promotion_receipt_pair_rejects_broken_causation_without_mutation",
+        "mt172_unstored_proposal_transition_is_refused_and_rolls_back_its_ledger_row",
+        "mt172_proposal_replays_after_later_transitions_never_write"
+      ],
+      "silent omission and promoted messages": [
+        "promotion_projection_and_event_receipt_tamper_fail_every_consumer_closed",
+        "promoted_message_projection_and_receipt_tamper_deny_replay_and_retry"
+      ]
+    },
+    "limits": [
+      "A changed record_json under an unchanged receipt and the recovery order counter are not covered by the unchanged-check of the recovery tests.",
+      "No test denies a message that brings a payload.",
+      "A foreign Principal or AccessSpace alone is proven by refusal only."
+    ]
   }
 }
