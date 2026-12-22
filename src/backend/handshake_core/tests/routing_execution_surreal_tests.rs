@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use handshake_core::kernel::{KernelActor, KernelEventType, NewKernelEvent};
 use handshake_core::storage::surreal::{
-    RowFilter, ScalarValue, SurrealStorage,
+    RowFilter, ScalarValue, SurrealStorage, TableSelector, TestFieldMutation, TestMutationValue,
 };
 use handshake_core::swarm_orchestration::model_lane::{
     ModelLaneLocusBinding, ModelLaneRecoveryState, ModelLaneRunRecord, ModelLaneStore,
@@ -37,11 +37,12 @@ use std::{sync::Arc, future::Future, pin::Pin};
 use futures::FutureExt;
 use handshake_core::AccountBootstrapState;
 use handshake_core::storage::{Database, surreal::SurrealDatabase};
-use handshake_core::storage::surreal::resource_authority::{AuthorizationRequest, ResourceAction};
+use handshake_core::storage::surreal::resource_authority::{AuthorizationRequest, ResourceAction, ResourceKind};
 use handshake_core::test_harness::{ac9_role_authority::Ac9RoleAuthorityFixture,
-    crdt_workspace::AuthenticatedModelLaneTestOperation};
+    crdt_workspace::{AuthenticatedModelLaneFixture, AuthenticatedModelLaneTestOperation}};
 use handshake_core::swarm_orchestration::model_lane::{
     ModelLaneError, ModelLaneResult, ModelLanePromotionDecisionRecord, ModelLanePromotionOutcome,
+    ModelLaneMessageRecord, ModelLanePromotionState, ModelLaneRecord,
     NewModelLane, NewModelLaneMessage, NewModelLanePromotionDecision,
     NewModelLaneContextBundleArtifactBinding, LaunchAuthority, ModelLaneAuthority, ModelLaneKind,
     ModelLaneMessageKind, ModelLaneProviderKind, ModelLaneRoutingMetadata, ModelLaneRoutingPolicy,
@@ -187,6 +188,8 @@ impl Fixture {
     }
 }
 
+/// Callers need a multi-thread runtime: the role producer blocks its thread until the Flight Recorder
+/// acknowledges an event, which a single-thread runtime cannot do meanwhile.
 async fn with_fixture<F>(label: &str, case: F)
 where F: for<'a> FnOnce(&'a mut Fixture) -> Pin<Box<dyn Future<Output = ()> + 'a>> {
     let mut fixture = Fixture::create(label).await;
@@ -198,7 +201,7 @@ where F: for<'a> FnOnce(&'a mut Fixture) -> Pin<Box<dyn Future<Output = ()> + 'a
 fn assert_scope_denial(error: ModelLaneError, dimension: &str) {
     assert!(matches!(&error, ModelLaneError::AuthorityDenied(_)), "{dimension}: expected native authority/scope denial, got {error}");
 }
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn initial_creation_retry_extra_event_and_restart_share_one_event_authority() {
     with_fixture("initial-restart", |fixture| Box::pin(async move {
 
@@ -319,7 +322,7 @@ async fn initial_creation_retry_extra_event_and_restart_share_one_event_authorit
     })).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stale_cas_event_set_conflict_and_stale_fence_cannot_mutate_cancellation() {
     with_fixture("cas-fence-cancel", |fixture| Box::pin(async move {
 
@@ -528,7 +531,7 @@ async fn stale_cas_event_set_conflict_and_stale_fence_cannot_mutate_cancellation
     })).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn five_scope_mismatches_and_incomplete_scopes_fail_closed_without_rows_or_events() {
     with_fixture("scope-denial", |fixture| Box::pin(async move {
 
@@ -642,7 +645,7 @@ async fn five_scope_mismatches_and_incomplete_scopes_fail_closed_without_rows_or
     })).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn projection_and_required_event_counterfactuals_fail_without_mutation() {
     with_fixture("event-counterfactuals", |fixture| Box::pin(async move {
 
@@ -769,7 +772,7 @@ async fn projection_and_required_event_counterfactuals_fail_without_mutation() {
     })).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn identical_logical_routing_ids_are_isolated_between_two_exact_scopes() {
     with_fixture("scope-a", |fixture| Box::pin(async move {
 
@@ -858,7 +861,7 @@ async fn identical_logical_routing_ids_are_isolated_between_two_exact_scopes() {
     })).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn preexisting_canonical_receipt_without_routing_projection_is_rejected_as_orphan() {
     with_fixture("orphan-receipt", |fixture| Box::pin(async move {
 
@@ -907,6 +910,288 @@ async fn preexisting_canonical_receipt_without_routing_projection_is_rejected_as
 
 
     })).await;
+}
+
+type RoutingCommit = (ModelLaneRoutingExecutionState, ModelLaneRoutingStageState, Vec<NewKernelEvent>);
+
+/// Signed-in routing on a selecting decision that [`seed_selecting_decision`] stored as root. It needs no
+/// role producer and does NOT prove promotion authority: no role approved the decision. The path through
+/// the genuine producer is `initial_creation_retry_extra_event_and_restart_share_one_event_authority`.
+struct SeededRouting {
+    isolated: IsolatedSurrealTestStore,
+    authority: AuthenticatedModelLaneFixture,
+    store: ModelLaneStore,
+    run: ModelLaneRunRecord,
+    selection: ModelLanePromotionDecisionRecord,
+    execution_id: String,
+}
+impl SeededRouting {
+    async fn create(label: &str) -> Self {
+        let isolated = IsolatedSurrealTestStore::create().await.expect("isolated routing database");
+        let authority = AuthenticatedModelLaneFixture::create(isolated.storage(), label, &[]).await
+            .expect("canonical authenticated ModelLane fixture");
+        let store = authority.store();
+        let (run, lane, proposal) = signed_in(&authority, ResourceAction::Create,
+            record_routing_inputs(&store, sample_run(label), label)).await.expect("persist the routing inputs signed in");
+        let selection = seed_selecting_decision(&authority, selecting_candidate(&run, &lane, &proposal, label)).await;
+        Self { isolated, authority, store, run, selection, execution_id: format!("routing-{label}") }
+    }
+    fn projection(&self, revision: u64, kind: ModelLaneRoutingStageStateKind, lease: Option<(&str, &str, u64)>)
+        -> (ModelLaneRoutingExecutionState, ModelLaneRoutingStageState) {
+        projection(&self.run, &self.selection, &self.execution_id, revision, kind, lease.map(|lease| lease.0),
+            lease.map(|lease| lease.1), lease.map(|lease| lease.2), ModelLaneRoutingExecutionStatus::Running, None)
+    }
+    /// Revision 1 with its three required events and, last, one extra event.
+    fn initial(&self) -> RoutingCommit {
+        let (next, attempt) = self.projection(1, ModelLaneRoutingStageStateKind::Scheduled, None);
+        let mut events = required_events(&next, &attempt, "initial", "pending");
+        events.push(extra_event(&next, "context-handoff-a", json!({"kind": "context_handoff"})));
+        (next, attempt, events)
+    }
+    async fn commit(&self, expected_revision: u64, status: &str, (next, attempt, events): RoutingCommit)
+        -> ModelLaneResult<ModelLaneRoutingExecutionState> {
+        let action = if expected_revision == 0 { ResourceAction::Create } else { ResourceAction::Update };
+        signed_in(&self.authority, action,
+            self.store.commit_routing_execution_atomic(expected_revision, None, next, attempt, status, events)).await
+    }
+    async fn snapshot(&self) -> Option<ModelLaneRoutingExecutionState> {
+        signed_in(&self.authority, ResourceAction::Read, self.store.routing_execution_snapshot(&self.execution_id)).await
+            .expect("signed-in routing snapshot")
+    }
+    async fn rows(&self, table: &str) -> u64 { table_count(&self.authority.storage.test_inspector(), table).await }
+    async fn assert_rows(&self, counts: &[(&str, u64)]) {
+        for (table, count) in counts { assert_eq!(self.rows(table).await, *count, "{table}"); }
+    }
+    async fn cleanup(self) {
+        let Self { mut isolated, authority, store, .. } = self;
+        drop(store);
+        drop(authority);
+        isolated.cleanup().await.expect("close and clean the isolated routing database");
+    }
+}
+
+async fn signed_in<T>(authority: &AuthenticatedModelLaneFixture, action: ResourceAction,
+    operation: impl Future<Output = ModelLaneResult<T>>) -> ModelLaneResult<T> {
+    let capability = if action == ResourceAction::Read { "fs.read" } else { "fs.write" };
+    authority.operation(ResourceKind::Workspace, &authority.identity.workspace_id, action, capability).await?
+        .run_with_configured_registry(authority.capabilities.clone(), operation).await
+}
+
+/// Writes the Approved decision and its EventLedger receipt as root, with the values the production writer
+/// (`record_promotion_decision_in_authorized_transaction`) stores and the routing read permission compares.
+async fn seed_selecting_decision(authority: &AuthenticatedModelLaneFixture, mut input: NewModelLanePromotionDecision)
+    -> ModelLanePromotionDecisionRecord {
+    let identity = &authority.identity;
+    input.diagnostic_payload["routing_graph"] =
+        serde_json::to_value(ModelLaneRoutingGraph::for_policy(input.routing_policy)).expect("canonical policy graph");
+    // `promotion_canonical_hash_basis`; every routing readback recomputes and compares it.
+    let basis = json!({
+        "schema_id": "hsk.model_lane_promotion_decision@1",
+        "resource_scope": &identity.exact,
+        "run_id": &input.run_id,
+        "trace_id": &input.trace_id,
+        "coordinator_session_id": &input.coordinator_session_id,
+        "routing_policy": input.routing_policy.as_str(),
+        "input_refs": &input.input_refs,
+        "selected_input_refs": &input.selected_input_refs,
+        "rejected_input_refs": &input.rejected_input_refs,
+        "validator_authority_ref": &input.validator_authority_ref,
+        "operator_authority_ref": &input.operator_authority_ref,
+        "expected_event_ledger": {
+            "aggregate_type": &input.expected_event_ledger_aggregate_type,
+            "aggregate_id": &input.expected_event_ledger_aggregate_id,
+            "version": input.expected_event_ledger_version,
+            "current_version": input.expected_event_ledger_version,
+        },
+        "crdt": {
+            "base_snapshot_ref": &input.base_snapshot_ref,
+            "current_base_snapshot_ref": &input.current_base_snapshot_ref,
+            "state_vector": &input.state_vector,
+            "current_state_vector": &input.current_state_vector,
+        },
+        "schema_guard": { "expected_schema_id": &input.schema_id, "current_schema_id": &input.schema_id },
+        "deterministic_tie_break_rule": &input.deterministic_tie_break_rule,
+        "promotion_gate_ref": &input.promotion_gate_ref,
+        "promotion_receipt_ref": &input.promotion_receipt_ref,
+        "promoted_artifact": {
+            "ref": &input.promoted_artifact_ref,
+            "sha256": &input.promoted_artifact_sha256,
+            "version": &input.promoted_artifact_version,
+        },
+        "direct_authority_mutation_attempt_ref": &input.direct_authority_mutation_attempt_ref,
+        "outcome": "approved",
+        "final_state": "executed",
+        "denial_reason": null,
+    });
+    let mut record = ModelLanePromotionDecisionRecord {
+        outcome: ModelLanePromotionOutcome::Approved,
+        final_state: ModelLanePromotionState::Executed,
+        denial_reason: None,
+        state_history: vec![ModelLanePromotionState::Advisory, ModelLanePromotionState::PromotionRequested,
+            ModelLanePromotionState::PendingPolicy, ModelLanePromotionState::PendingApproval,
+            ModelLanePromotionState::Approved, ModelLanePromotionState::Executing, ModelLanePromotionState::Executed],
+        canonical_input_refs: input.input_refs.clone(),
+        canonical_decision_hash: hex::encode(Sha256::digest(serde_json::to_vec(&basis).expect("serialize the hash basis"))),
+        canonical_hash_basis: basis,
+        current_event_ledger_version: Some(input.expected_event_ledger_version),
+        current_schema_id: Some(input.schema_id.clone()),
+        event_ledger_event_id: String::new(),
+        event_ledger_seq: 0,
+        event_stream_version: 0,
+        transaction_seq: 0,
+        inner: input,
+    };
+    let scope = [
+        ("owner_account_id", identity.account_id.as_str()),
+        ("actor_principal_id", identity.principal_id.as_str()),
+        ("authenticated_session_id", identity.session_id.as_str()),
+        ("access_space_id", identity.access_space_id.as_str()),
+        ("workspace_id", identity.workspace_id.as_str()),
+    ];
+    let mut payload = json!({ "schema_id": "hsk.model_lane_promotion_decision@1", "dexterity_kernel": "Dexterity",
+        "record": &record });
+    for (field, value) in scope { payload[field] = value.into(); }
+    let payload = payload.to_string();
+    let event_id = format!("evt-model-lane-{}", Uuid::now_v7());
+    let record_id = hex::encode(Sha256::digest(["handshake.model-lane.authority.v1", "promotion_decision", record.decision_id.as_str()]
+        .into_iter().chain(scope.map(|(_, value)| value)).collect::<Vec<_>>().join("\0")));
+
+    let inspector = authority.storage.test_inspector();
+    let ledger = inspector.table_selector("kernel_event_ledger").await.expect("select the EventLedger");
+    let decisions = inspector.table_selector("model_lane_authority").await.expect("select the ModelLane authority");
+    let sessions = inspector.table_selector("authenticated_sessions").await.expect("select the sessions");
+    let text = |value: &str| TestMutationValue::string(value);
+    let mut receipt = vec![
+        ("event_id", text(&event_id)),
+        ("event_version", text("kernel_event_v1")),
+        ("kernel_task_run_id", text(&record.run_id)),
+        ("session_run_id", text(&record.event_ledger_stream_id)),
+        ("aggregate_type", text("promotion_decision")),
+        ("aggregate_id", text(&record.decision_id)),
+        ("idempotency_key", text(&event_id)),
+        ("event_type", text("MODEL_LANE_AUTHORITY_RECORDED")),
+        ("actor_kind", text("principal")),
+        ("actor_id", text(&identity.principal_id)),
+        ("payload_hash", text(&hex::encode(Sha256::digest(payload.as_bytes())))),
+        ("source_component", text("model_lane")),
+        ("payload", TestMutationValue::json(json!({ "record_kind": "promotion_decision", "run_id": &record.run_id,
+            "event_stream_version": 1, "event_payload_json": &payload }))),
+        ("authority_session_id", TestMutationValue::record(&sessions, identity.session_id.as_str())),
+        ("wsids", TestMutationValue::array([text(&identity.workspace_id)])),
+    ];
+    receipt.extend(scope.map(|(field, value)| (field, text(value))));
+    let mutations = |table: &TableSelector, values: Vec<(&str, TestMutationValue)>| values.into_iter()
+        .map(|(field, value)| TestFieldMutation::new(table.field(field).expect("cataloged field"), value))
+        .collect::<Vec<_>>();
+    let mutator = authority.storage.test_mutator();
+    mutator.create_row(&ledger, event_id.as_str(), &mutations(&ledger, receipt)).await
+        .expect("seed the decision receipt as root");
+    let sequence = inspector.project(&ledger, &[ledger.field("event_sequence").expect("cataloged field")],
+        RowFilter::FieldEquals { field: ledger.field("event_id").expect("cataloged field"), value: event_id.as_str().into() })
+        .await.expect("read the seeded receipt")[0].values["event_sequence"].as_i64().expect("allocated event sequence");
+    let mut decision = vec![
+        ("record_kind", text("promotion_decision")),
+        ("aggregate_id", text(&record.decision_id)),
+        ("run_id", text(&record.run_id)),
+        ("idempotency_key", text(&record.idempotency_key)),
+        ("record_json", text(&serde_json::to_string(&record).expect("serialize the decision"))),
+        ("event_id", text(&event_id)),
+        ("event_ledger_event_id", TestMutationValue::record(&ledger, event_id.as_str())),
+        ("event_seq", TestMutationValue::i64(sequence)),
+        ("event_stream_version", TestMutationValue::i64(1)),
+        ("transaction_seq", TestMutationValue::i64(sequence)),
+    ];
+    decision.extend(scope.map(|(field, value)| (field, text(value))));
+    mutator.create_row(&decisions, record_id.as_str(), &mutations(&decisions, decision)).await
+        .expect("seed the Approved decision as root");
+    record.event_ledger_event_id = event_id;
+    record.event_ledger_seq = sequence;
+    record.event_stream_version = 1;
+    record.transaction_seq = sequence;
+    record
+}
+
+/// Seeded decision, see [`SeededRouting`]: this does not prove promotion authority.
+#[tokio::test]
+async fn signed_in_creation_on_a_seeded_decision_stores_every_routing_row() {
+    let routing = SeededRouting::create("seeded-creation").await;
+    let ledger = routing.rows("kernel_event_ledger").await;
+    let initial = routing.initial();
+    let committed = routing.commit(0, "pending", initial.clone()).await.expect("signed-in routing creation");
+    assert_eq!(committed.revision, 1);
+    let stored = [
+        ("model_lane_routing_execution", 1),
+        ("model_lane_routing_stage_attempt", 1),
+        ("model_lane_routing_outbox", 1),
+        ("model_lane_routing_extra_event_link", 1),
+        ("kernel_event_ledger", ledger + 4),
+    ];
+    routing.assert_rows(&stored).await;
+    let inspector = routing.authority.storage.test_inspector();
+    for event_id in [&committed.event_ledger_event_id, &committed.stages[STAGE_ID].event_ledger_event_id] {
+        assert!(field_value_exists(&inspector, "kernel_event_ledger", "event_id", event_id).await);
+    }
+    drop(inspector);
+    assert_eq!(routing.snapshot().await.as_ref(), Some(&committed));
+
+    assert_eq!(routing.commit(0, "pending", initial).await.expect("an identical retry changes nothing"), committed);
+    routing.assert_rows(&stored).await;
+    routing.cleanup().await;
+}
+
+/// Seeded decision, see [`SeededRouting`]: this does not prove promotion authority.
+#[tokio::test]
+async fn signed_in_claim_and_authority_request_commit_or_leave_nothing() {
+    let label = "seeded-transition";
+    let routing = SeededRouting::create(label).await;
+    let initial = routing.initial();
+    let first_extra = initial.2.last().expect("extra event").clone();
+    routing.commit(0, "pending", initial).await.expect("signed-in routing creation");
+
+    let expiry = now_ms() + 600_000;
+    let lease = Some(("worker-a", "fence-a", expiry));
+    let (next, attempt) = routing.projection(2, ModelLaneRoutingStageStateKind::Claimed, lease);
+    let events = required_events(&next, &attempt, "claim", "claimed");
+    let claimed = routing.commit(1, "claimed", (next, attempt.clone(), events)).await.expect("signed-in claim");
+    assert_eq!((claimed.revision, claimed.stages[STAGE_ID].state), (2, ModelLaneRoutingStageStateKind::Claimed));
+
+    let claim = stage_claim(&routing.execution_id, &attempt, "worker-a", "fence-a", expiry);
+    let message = run_message(&routing.run, label, "authority-request");
+    let (mut next, mut attempt) = routing.projection(3, ModelLaneRoutingStageStateKind::AwaitingAuthority, lease);
+    attempt.authority_request_message_ref = Some(message.message_id.clone());
+    next.stages.insert(STAGE_ID.into(), attempt.clone());
+    let events = required_events(&next, &attempt, "authority", "claimed");
+    let request = |events: Vec<NewKernelEvent>| signed_in(&routing.authority, ResourceAction::Update,
+        routing.store.commit_routing_authority_request_atomic(2, &claim, next.clone(), attempt.clone(), "claimed",
+            message.clone(), events));
+    let ledger = routing.rows("kernel_event_ledger").await;
+    let authority = routing.rows("model_lane_authority").await;
+
+    // Reusing the extra event of revision 1 is refused after the three required receipts were created.
+    let mut reused = events.clone();
+    reused.push(first_extra);
+    let refused = request(reused).await.expect_err("an already recorded extra event cannot join another revision");
+    assert!(refused.to_string().contains("extra event exists without its complete projection"), "{refused}");
+    routing.assert_rows(&[("kernel_event_ledger", ledger), ("model_lane_authority", authority)]).await;
+    assert_eq!(routing.snapshot().await.as_ref(), Some(&claimed));
+
+    let (waiting, stored) = request(events.clone()).await.expect("signed-in authority request");
+    assert_eq!((waiting.revision, &stored.message_id), (3, &message.message_id));
+    let after = [
+        ("kernel_event_ledger", ledger + 4),
+        ("model_lane_authority", authority + 1),
+        ("model_lane_routing_extra_event_link", 1),
+    ];
+    routing.assert_rows(&after).await;
+    let inspector = routing.authority.storage.test_inspector();
+    for event_id in [&waiting.event_ledger_event_id, &stored.event_ledger_event_id] {
+        assert!(field_value_exists(&inspector, "kernel_event_ledger", "event_id", event_id).await);
+    }
+    drop(inspector);
+    assert_eq!(routing.snapshot().await.as_ref(), Some(&waiting));
+    assert_eq!(request(events).await.expect("an identical retry changes nothing"), (waiting, stored));
+    routing.assert_rows(&after).await;
+    routing.cleanup().await;
 }
 
 fn sample_run(label: &str) -> NewModelLaneRun {
@@ -1710,40 +1995,40 @@ fn sample_locus_for(
 }
 
 
-async fn seed_selecting_authority(store: &AuthenticatedRoutingStore, input: NewModelLaneRun, label: &str)
-    -> (ModelLaneRunRecord, ModelLanePromotionDecisionRecord, Ac9RoleAuthorityFixture) {
-    let operation = store.operation(ResourceAction::Create).await.expect("native Create for canonical inputs");
-    let (run, lane, artifact, proposal) = operation.run_with_configured_registry(
-        store.bootstrap.capability_registry.clone(), async {
-            let run = store.inner.record_run(input).await?;
-            let mut lane = sample_lane(label);
-            lane.run_id = run.run_id.clone(); lane.trace_id = run.trace_id.clone();
-            lane.lane_id = run.lane_ids[0].clone(); lane.model_id = run.selected_model_id.clone();
-            lane.event_ledger_stream_id = run.event_ledger_stream_id.clone();
-            lane.work_packet_id = run.work_packet_id.clone(); lane.micro_task_id = run.micro_task_id.clone();
-            lane.task_board_id = run.task_board_id.clone(); lane.owner_session = run.owner_session.clone();
-            let locus = run.locus_binding.as_ref().expect("original run locus");
-            lane.session_id = locus.session_id.clone(); lane.model_session_id = locus.model_session_id.clone();
-            lane.locus_binding = Some(locus.clone());
-            let lane = store.inner.record_lane(lane).await?;
-            let mut artifact = sample_artifact_binding(label);
-            artifact.run_id = run.run_id.clone(); artifact.trace_id = run.trace_id.clone();
-            artifact.event_ledger_stream_id = run.event_ledger_stream_id.clone();
-            artifact.work_packet_id = WP_ID.into(); artifact.micro_task_id = MT_ID.into();
-            artifact.task_board_id = BOARD_ID.into(); artifact.owner_session = run.owner_session.clone();
-            let artifact = store.inner.record_context_bundle_artifact_binding(artifact).await?;
-            let mut proposal = sample_message(label, "proposal");
-            proposal.run_id = run.run_id.clone(); proposal.trace_id = run.trace_id.clone();
-            proposal.from_lane_id = lane.lane_id.clone(); proposal.coordinator_session_id = run.coordinator_session_id.clone();
-            proposal.event_ledger_stream_id = run.event_ledger_stream_id.clone();
-            proposal.work_packet_id = run.work_packet_id.clone(); proposal.micro_task_id = run.micro_task_id.clone();
-            proposal.task_board_id = run.task_board_id.clone(); proposal.owner_session = run.owner_session.clone();
-            proposal.locus_binding = run.locus_binding.clone();
-            if let Some(routing) = proposal.routing.as_mut() { routing.target_session = run.coordinator_session_id.clone(); }
-            let proposal = store.inner.record_message(proposal).await?;
-            Ok((run, lane, artifact, proposal))
-        }).await.expect("canonical persisted inputs under original Create");
-    drop(operation);
+/// The run, its first lane and the proposal that a selecting decision names; the caller authorizes Create.
+async fn record_routing_inputs(store: &ModelLaneStore, input: NewModelLaneRun, label: &str)
+    -> ModelLaneResult<(ModelLaneRunRecord, ModelLaneRecord, ModelLaneMessageRecord)> {
+    let run = store.record_run(input).await?;
+    let mut lane = sample_lane(label);
+    lane.run_id = run.run_id.clone(); lane.trace_id = run.trace_id.clone();
+    lane.lane_id = run.lane_ids[0].clone(); lane.model_id = run.selected_model_id.clone();
+    lane.event_ledger_stream_id = run.event_ledger_stream_id.clone();
+    lane.work_packet_id = run.work_packet_id.clone(); lane.micro_task_id = run.micro_task_id.clone();
+    lane.task_board_id = run.task_board_id.clone(); lane.owner_session = run.owner_session.clone();
+    let locus = run.locus_binding.as_ref().expect("original run locus");
+    lane.session_id = locus.session_id.clone(); lane.model_session_id = locus.model_session_id.clone();
+    lane.locus_binding = Some(locus.clone());
+    let lane = store.record_lane(lane).await?;
+    let proposal = store.record_message(run_message(&run, label, "proposal")).await?;
+    Ok((run, lane, proposal))
+}
+
+/// [`sample_message`] from the first lane of `run` to its coordinator.
+fn run_message(run: &ModelLaneRunRecord, label: &str, kind: &str) -> NewModelLaneMessage {
+    let mut message = sample_message(label, kind);
+    message.run_id = run.run_id.clone(); message.trace_id = run.trace_id.clone();
+    message.from_lane_id = run.lane_ids[0].clone(); message.coordinator_session_id = run.coordinator_session_id.clone();
+    message.event_ledger_stream_id = run.event_ledger_stream_id.clone();
+    message.work_packet_id = run.work_packet_id.clone(); message.micro_task_id = run.micro_task_id.clone();
+    message.task_board_id = run.task_board_id.clone(); message.owner_session = run.owner_session.clone();
+    message.locus_binding = run.locus_binding.clone();
+    if let Some(routing) = message.routing.as_mut() { routing.target_session = run.coordinator_session_id.clone(); }
+    message
+}
+
+/// The decision input that selects `proposal` for a local-first route over `lane`.
+fn selecting_candidate(run: &ModelLaneRunRecord, lane: &ModelLaneRecord, proposal: &ModelLaneMessageRecord, label: &str)
+    -> NewModelLanePromotionDecision {
     let mut candidate = sample_decision(label, &format!("select-routing-{}", run.run_id),
         &format!("select-routing-{}", run.run_id), proposal.event_stream_version);
     candidate.run_id = run.run_id.clone(); candidate.trace_id = run.trace_id.clone();
@@ -1765,6 +2050,25 @@ async fn seed_selecting_authority(store: &AuthenticatedRoutingStore, input: NewM
     candidate.input_refs = vec![proposal_ref.clone()]; candidate.selected_input_refs = vec![proposal_ref];
     candidate.rejected_input_refs.clear();
     candidate.expected_event_ledger_aggregate_id = proposal.message_id.clone();
+    candidate
+}
+
+async fn seed_selecting_authority(store: &AuthenticatedRoutingStore, input: NewModelLaneRun, label: &str)
+    -> (ModelLaneRunRecord, ModelLanePromotionDecisionRecord, Ac9RoleAuthorityFixture) {
+    let operation = store.operation(ResourceAction::Create).await.expect("native Create for canonical inputs");
+    let (run, lane, artifact, proposal) = operation.run_with_configured_registry(
+        store.bootstrap.capability_registry.clone(), async {
+            let (run, lane, proposal) = record_routing_inputs(&store.inner, input, label).await?;
+            let mut artifact = sample_artifact_binding(label);
+            artifact.run_id = run.run_id.clone(); artifact.trace_id = run.trace_id.clone();
+            artifact.event_ledger_stream_id = run.event_ledger_stream_id.clone();
+            artifact.work_packet_id = WP_ID.into(); artifact.micro_task_id = MT_ID.into();
+            artifact.task_board_id = BOARD_ID.into(); artifact.owner_session = run.owner_session.clone();
+            let artifact = store.inner.record_context_bundle_artifact_binding(artifact).await?;
+            Ok((run, lane, artifact, proposal))
+        }).await.expect("canonical persisted inputs under original Create");
+    drop(operation);
+    let mut candidate = selecting_candidate(&run, &lane, &proposal, label);
     candidate.promoted_artifact_ref = Some(artifact.artifact_ref.clone());
     candidate.promoted_artifact_sha256 = Some(artifact.artifact_sha256.clone());
     let policy = ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-017.json#/ac9_current_surreal_two_author_source_admission_20261015/pure_role_authority_five_new_path_source_admission_20261015/actual_closed_handoff/exact_full_contract";
@@ -1779,9 +2083,11 @@ async fn seed_selecting_authority(store: &AuthenticatedRoutingStore, input: NewM
             {"tool":"delegate_workspace_create","resource_kind":"workspace",
              "external_resource_id":store.authorization.external_resource_id,"action":"create","capability_id":"fs.write"}
         ]});
+    let operation = store.operation(ResourceAction::Create).await.expect("native Create for the role producer");
     store.mark_role_retirement(RoleRetirement::Unknown);
-    let role = Ac9RoleAuthorityFixture::produce(&store.bootstrap, store.inner.clone(), store.authorization.clone(),
-        &run, &lane, &artifact, &candidate, retention.clone(), retention, task).await
+    let role = operation.run_with_configured_registry(store.bootstrap.capability_registry.clone(),
+        Ac9RoleAuthorityFixture::produce(&store.bootstrap, store.inner.clone(), store.authorization.clone(),
+            &run, &lane, &artifact, &candidate, retention.clone(), retention, task)).await
         .expect("MissingPrerequisite or genuine existing configured CLI role production failure");
     store.mark_role_retirement(RoleRetirement::Owned);
     let selectors = role.selectors();
@@ -1812,7 +2118,20 @@ async fn seed_selecting_authority(store: &AuthenticatedRoutingStore, input: NewM
 }
 async fn retire_role_owner(store: &AuthenticatedRoutingStore, role: Ac9RoleAuthorityFixture) -> ModelLaneResult<()> {
     store.mark_role_retirement(RoleRetirement::Unknown);
-    let result = role.shutdown().await;
-    if result.is_ok() { store.mark_role_retirement(RoleRetirement::Retired); }
+    let mut role = Some(role);
+    let result = match store.operation(ResourceAction::Create).await {
+        Ok(operation) => operation.run_with_configured_registry(store.bootstrap.capability_registry.clone(),
+            async { role.take().expect("one role owner").shutdown().await }).await,
+        Err(error) => Err(error),
+    };
+    // Authorization can fail before the shutdown takes the role owner, which must still be drained.
+    let (drained, result) = match role.take() {
+        Some(role) => {
+            let drained = role.shutdown().await;
+            (drained.is_ok(), result.and(drained))
+        }
+        None => (result.is_ok(), result),
+    };
+    if drained { store.mark_role_retirement(RoleRetirement::Retired); }
     result
 }
