@@ -38560,5 +38560,21 @@
       "Whether two routing test assertions on raw idempotency keys are outdated. Any replacement must be at least as strict."
     ],
     "limits": "Source reading only; nothing reproduced at runtime."
+  },
+  "host_lead_20261222_script_delta_review": {
+    "recorded_at_utc": "2026-12-22T15:45:49.440245+00:00",
+    "accepted": {
+      "reviewed.json": "59bc7540d5b96b06d004035b79df442acf53beb952fd57d05ff136fcf5994428",
+      "stages.json": "9908a6458d95d15a86cb88a1b868afb3a5fb026d07f341fb9f10dafc49e25ee3",
+      "location": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/stage"
+    },
+    "independent_review": "ACCEPT with conditions. No safeguard is weaker than in the version accepted before. Source and refusal paths only; no real build, observer or release was exercised.",
+    "conditions": [
+      "A new projection on the final SQL commit with its own independent review. The h3 projection and its tools do not fit this candidate.",
+      "The review confirms old_rev e801596a, the known raw log and parser hashes, five reproduced pins, the counts, and unchanged SCHEMA_STATE texts in five Rust files.",
+      "Host approval of a build only through the approve command."
+    ],
+    "decision": "The build still waits for source, so make-stage.py is reopened once to close the reviewer's lower findings. That version needs a new hash and a short delta review and then replaces the list above.",
+    "first_real_stage": "Watch the points in the reviewer's section 5. The first test step is pin-base-final; until it passes, the pins are predictions."
   }
 }
