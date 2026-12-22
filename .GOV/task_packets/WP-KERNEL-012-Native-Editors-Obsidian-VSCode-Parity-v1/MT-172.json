@@ -39921,5 +39921,24 @@
     "decision": "Not repaired in MT-172: it fails closed and nothing stays stuck. Shown to the final validator, who may overrule.",
     "proposed_repair": "On a refused cancellation read the stage again and accept a stage that is already terminal.",
     "owner": "UNASSIGNED"
+  },
+  "host_lead_20261222_restart_grant_candidate": {
+    "recorded_at_utc": "2026-12-22T17:34:43.926936+00:00",
+    "refines": "host_lead_20261222_setup_reopened_review",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "head": "d945eeb556ed6450557b8bb8d0730d93a8d7bd34",
+      "tree": "a5cbf1c8892abcb1123b818cee175188edd7b0b1",
+      "parent": "bf0b86e5c6b98c4b38d4ab10844097578eb2d759"
+    },
+    "commits": {
+      "1af130e4": "A lane write is admitted under the exact live Create grant that it names, for the purpose LaneCreate only.",
+      "d945eeb5": "A restart reads the grant of the first launch and saves the lane only under it."
+    },
+    "authorization_change": "1af130e4 changes the shared check acquire_context_coordination. It gets a separate security review, because AC1 demands that authorization protections are preserved.",
+    "finding": "By reading, 90f6cac6 alone did not work when the lookup returned the other grant; its acceptance is being checked again.",
+    "decision_under_review": "A withdrawn launch grant stores the stage as Cancelled, not Failed, so that no cloud stage starts.",
+    "tests": "Four restart cases are being written in r52/h.",
+    "state": "In independent review by two reviewers. Not compiled, not run, not pushed."
   }
 }
