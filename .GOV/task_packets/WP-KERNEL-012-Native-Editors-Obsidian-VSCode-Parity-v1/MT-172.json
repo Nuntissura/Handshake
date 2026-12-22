@@ -42565,5 +42565,20 @@
     "changed_input": "Patches 24, 25, 25b, 26, 27 and 28, five test files; 26 corrects the one error of the last check.",
     "decision": "RELEASED, one run",
     "scope": "Preliminary check-only compile of the five changed test targets. It is not B7 and does not replace B7 or the production check on the final head."
+  },
+  "host_lead_20261223_next_plan_draft_4": {
+    "recorded_at_utc": "2026-12-22T23:21:32.514591+00:00",
+    "refines": "host_lead_20261222_next_plan_draft_3",
+    "draft": {
+      "folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/next-plan/draft-4",
+      "plan_sha256_12": "cd1cd83ce2a2",
+      "stages_sha256_12": "a01ee7636e53",
+      "left_out_sha256_12": "62cd115aeeae"
+    },
+    "compared_by_host": "Against draft-3 plan.json: four steps added (navigation-loom-foreign, launch-bundle-lookups, registry-http-process, proposal-snapshot-bytes), B5 changed, none removed. By the validator 192 steps, 511 tests, simulated on tree 8bf95caf.",
+    "not_accepted": "left-out reason for 13 tests of model_runtime_registry_api_tests ('MT-172 changes neither ...'). MT-172 commits 9a677a3f and c4c425dc of 2026-12-06 changed model_registry_schema.surql: the bindings of request, active payload, active event, active row, process read, process receipt read and the table permissions, and the key derivation of the active row. No later run of these tests was found in this record.",
+    "decision_tests": "Add the 13 tests that need no real model, by exact name through the mounted module, one case per process. Only configured_real_candle_load_has_scoped_owned_registry_and_http_process_detail stays out. A failure is a finding, assessed under the scope boundary; engine profile behaviour itself belongs to MT-196.",
+    "decision_space": "Stage d: cap 11.0 GB, signal 10.0 GB, planned net 8.0 GB and peak 9.0 GB, the growth of about 0.4 GB being an assumption. By the host's sums the ceiling of 218.5 GB holds for every stage at its cap; stage h then has about 14 MB to spare. Stage h is decided on the total measured after g. No further removal is planned.",
+    "state": "Draft-5 ordered. Not reviewed, not applied."
   }
 }
