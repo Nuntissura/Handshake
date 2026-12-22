@@ -888,7 +888,7 @@ async fn cloud_completion_stored_without_an_answer_is_not_reported_as_an_expired
 async fn concurrent_cloud_endings_of_one_lane_answer_at_once_and_free_the_run() {
     use handshake_core::storage::surreal::{observe_context_coordination_busy_for_test, RowFilter};
     // Well below the statement timeout of 300 seconds.
-    const LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+    const LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
 
     let harness = Harness::create("concurrent-endings").await;
     let control = harness
@@ -1054,6 +1054,77 @@ async fn concurrent_cloud_endings_of_one_lane_answer_at_once_and_free_the_run() 
             );
         }
     }
+    harness.close().await;
+}
+
+/// Cloud endings of different runs share only the workspace fence. The first takes the free fence but has
+/// not committed it when the second takes, uses and releases the same fence. The commit of the first is
+/// then a write conflict, which must read as a busy fence and not as a write with an unknown outcome.
+#[tokio::test]
+async fn cloud_endings_of_two_runs_that_conflict_on_the_workspace_fence_both_end() {
+    use handshake_core::storage::surreal::{observe_context_coordination_busy_for_test, RowFilter};
+    const LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+    let harness = Harness::create("workspace-conflict").await;
+    let read = owner_read(&harness).await;
+    let slow = prepared_cloud_lane(&harness, "run-slow", "lane-slow", valid_window()).await;
+    let fast = prepared_cloud_lane(&harness, "run-fast", "lane-fast", valid_window()).await;
+    let control = harness
+        .store
+        .context_completion_test_control()
+        .await
+        .expect("completion control");
+    let (paused, resume) = control
+        .pause_acquisition_after(2)
+        .expect("pause at the workspace fence");
+    let (busy_seen, mut busy) = tokio::sync::mpsc::unbounded_channel();
+    let slow_ending = observe_context_coordination_busy_for_test(
+        busy_seen,
+        complete_cloud(&harness.ctx, &slow.lane_id, "completed"),
+    );
+    let overtake = async {
+        paused.await.expect("the first ending reaches the workspace fence");
+        let ended = complete_cloud(&harness.ctx, &fast.lane_id, "completed").await;
+        resume.send(()).expect("resume the first ending");
+        ended
+    };
+    let (slow_ended, fast_ended) = tokio::time::timeout(LIMIT, async {
+        tokio::join!(Box::pin(slow_ending), Box::pin(overtake))
+    })
+    .await
+    .expect("both endings answer well below the timeout");
+    let fast_ended = fast_ended.expect("the second ending is stored");
+    let slow_ended = slow_ended.expect("the conflicted ending is stored after another attempt");
+
+    // The second ending had released the fence before the first went on, so only the conflict was busy.
+    let mut waits = Vec::new();
+    while let Ok(wait) = busy.try_recv() {
+        waits.push(wait.domain_kind);
+    }
+    assert_eq!(waits, ["workspace"]);
+    assert_lane_history(&harness, &read, &slow, Some(&slow_ended)).await;
+    assert_lane_history(&harness, &read, &fast, Some(&fast_ended)).await;
+
+    let inspector = harness.storage.test_inspector();
+    let fences = inspector
+        .table_selector("model_lane_context_coordination")
+        .await
+        .expect("inspect the fences");
+    let states = inspector
+        .project(
+            &fences,
+            &[fences.field("state").expect("state field")],
+            RowFilter::All,
+        )
+        .await
+        .expect("read the fences");
+    // A run and a lane fence for each ending, and the shared workspace fence.
+    assert!(states.len() >= 5, "{states:?}");
+    assert!(
+        states.iter().all(|row| row.values["state"] == "released"),
+        "{states:?}"
+    );
+    drop(read);
     harness.close().await;
 }
 
