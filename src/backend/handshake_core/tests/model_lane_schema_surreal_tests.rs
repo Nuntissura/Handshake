@@ -1386,6 +1386,37 @@ async fn model_lane_launch_path_persists_one_atomic_run_lane_pair() {
     harness.cleanup().await;
 }
 
+/// The second launch of a run extends the run and adds its lane in one covering transaction.
+#[tokio::test]
+async fn signed_in_second_launch_attaches_its_lane_to_the_existing_run() {
+    let label = "second-launch";
+    let harness = Harness::create(label).await;
+    let launch = |records| harness.create.run_with_configured_registry(
+        harness.fixture.capabilities.clone(), harness.store.record_prepared_launch(records));
+    let (first_run, first_lane) = launch((sample_run(label), sample_lane(label)))
+        .await.expect("the first launch creates the run");
+    let second = || (
+        sample_run_with_lanes(label, vec!["lane-second".into()], false),
+        scoped_lane(label, "lane-second", ModelLaneKind::LocalModel, RuntimeBinding::Local, LaunchAuthority::ModelRuntime),
+    );
+    let (run, lane) = launch(second()).await.expect("the second launch attaches a new lane");
+    assert_eq!(run.lane_ids, vec![default_lane_id(label), "lane-second".to_owned()]);
+    assert_eq!((lane.lane_id.as_str(), &lane.run_id), ("lane-second", &run.run_id));
+    assert_ne!(run.event_ledger_event_id, first_run.event_ledger_event_id);
+    assert!(first_lane.event_ledger_seq < run.event_ledger_seq && run.event_ledger_seq < lane.event_ledger_seq);
+    for event_id in [&run.event_ledger_event_id, &lane.event_ledger_event_id] {
+        assert_eq!(harness.ledger_rows_where("event_id", event_id).await, 1);
+    }
+    let replay = harness.read.run(harness.store.replay_run(&run.run_id)).await.expect("replay the extended run");
+    assert_eq!((replay.run, replay.lanes), (run.clone(), vec![first_lane, lane.clone()]));
+
+    let retried = launch(second()).await.expect("an identical retry changes nothing");
+    assert_eq!(retried, (run.clone(), lane));
+    assert_eq!(harness.ledger_rows_where("aggregate_id", &run.run_id).await, 2, "creation and extension");
+    assert_eq!(harness.ledger_rows_where("aggregate_id", "lane-second").await, 1);
+    harness.cleanup().await;
+}
+
 #[tokio::test]
 async fn competing_terminal_updates_use_versioned_cas_and_failure_is_non_mutating() {
     let harness = Harness::create("terminal-cas").await;
