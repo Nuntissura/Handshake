@@ -41904,5 +41904,22 @@
       "The short error list says 500 or 403 without excluding the early 403, which leaves no receipt; the page itself is precise."
     ],
     "decision": "No further change to this patch; the two remarks are taken along only if a later patch touches those lines."
+  },
+  "host_lead_20261222_patch_21_received": {
+    "recorded_at_utc": "2026-12-22T21:30:46.150757+00:00",
+    "refines": "host_lead_20261222_loom_fems_design_go",
+    "patch_21": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/21-loom-fems-lookups.patch",
+      "sha256": "790b93143c21189eef5f8b12b3eb43a3763807b956e01260f341d6377e3296c1"
+    },
+    "fit": "01, 02, 03, 10, 11, 12, 13, 15, 16, 17, 18, 19, 19b, 20a v2, 21, 22 v2 apply in this order on a41411f2 (checked in a scratch repository).",
+    "author_reports": [
+      "The block is read as the caller only after an own handoff matches, and again in the closing transaction.",
+      "fems_ref follows memory_pack_ref.",
+      "The original navigation test keeps four open points, all Flight Recorder.",
+      "The filter with outer variables and the plain block read in the navigation transaction are unproven until run."
+    ],
+    "state": "In security review and test review. Not compiled, not run.",
+    "next": "Author writes 19c on top of 21; 23 follows the complete comparison of all lookups."
   }
 }
