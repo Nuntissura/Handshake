@@ -35,7 +35,8 @@ use handshake_core::swarm_orchestration::model_lane::{
     ModelLaneStatus, ModelLaneStore, NewModelLaneSelectionAudit, RuntimeBinding,
 };
 use handshake_core::swarm_orchestration::operator_chat::{
-    OperatorChatLaneKind, OperatorChatLaunchService, OperatorChatSelection,
+    OperatorChatError, OperatorChatLaneKind, OperatorChatLaunchService, OperatorChatLaunched,
+    OperatorChatSelection,
 };
 use handshake_core::swarm_orchestration::resource_scope::{
     AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
@@ -45,6 +46,9 @@ use handshake_core::swarm_orchestration::resource_scope::{
 use handshake_core::swarm_orchestration::{
     LiveSession, ModelInstanceId, ModelSessionFactory, RecordingSwarmSink, RunBudget,
     SessionTeardown, SpawnRequest, SwarmConfig, SwarmCoordinator, SwarmError,
+};
+use handshake_core::test_harness::crdt_workspace::{
+    AuthenticatedModelLaneFixture, AuthenticatedModelLaneTestOperation,
 };
 use handshake_core::workflows::{SessionRegistry, SessionSchedulerConfig};
 use surreal_test_store_support::IsolatedSurrealTestStore;
@@ -272,50 +276,6 @@ impl ModelRuntime for ProofRuntime {
     }
 }
 
-struct ServiceHarness {
-    service: Arc<OperatorChatLaunchService>,
-    coordinator: Arc<SwarmCoordinator>,
-    probe: Arc<LaunchProbe>,
-    drain: handshake_core::process_ledger::ProcessLedgerDrain,
-}
-
-fn build_service(
-    store: ModelLaneStore,
-    process_scope: ReclaimResourceScope,
-    mode: RuntimeMode,
-    catalog: Arc<ModelCatalog>,
-) -> ServiceHarness {
-    let (ledger, drain) =
-        LedgerBatcher::manual_for_tests(LedgerBatcherConfig::default(), Arc::new(NoopOverflowSink))
-            .expect("create bounded ProcessLedger channel");
-    let probe = Arc::new(LaunchProbe::default());
-    let access = store.access().clone();
-    let coordinator = Arc::new(SwarmCoordinator::new_with_model_lane_store(
-        SwarmConfig::new(RunBudget::defaulted(8)),
-        Arc::new(ProofFactory {
-            ledger: ledger.clone(),
-            process_scope,
-            access,
-            mode,
-            probe: probe.clone(),
-        }),
-        Arc::new(RecordingSwarmSink::new()),
-        ledger,
-        store,
-    ));
-    let service = Arc::new(OperatorChatLaunchService::new(
-        coordinator.clone(),
-        catalog,
-        Arc::new(CapturingRecorder::default()),
-    ));
-    ServiceHarness {
-        service,
-        coordinator,
-        probe,
-        drain,
-    }
-}
-
 /// Service over a spawned (durably acknowledging) ProcessLedger writer (MT-172 batch-13).
 /// Current contract: session teardown persists its STOP row with a durable store acknowledgement
 /// (swarm_orchestration/coordinator.rs persist_session_stop -> stop_with_durable_ack;
@@ -371,39 +331,9 @@ fn build_service_durable(
     }
 }
 
-async fn open_scope(
-    label: &str,
-) -> (
-    IsolatedSurrealTestStore,
-    SurrealStorage,
-    ResourceScope,
-    ReclaimResourceScope,
-    Arc<SurrealProcessLedgerStore>,
-) {
-    let mut isolated = IsolatedSurrealTestStore::create()
-        .await
-        .expect("allocate isolated embedded Surreal scope");
-    let storage = isolated.storage().clone();
-    let scope = exact_scope(label);
-    let process_scope = process_scope(&scope);
-    let process_store = Arc::new(
-        SurrealProcessLedgerStore::open(storage.clone())
-            .await
-            .expect("open ProcessLedger on the same injected storage"),
-    );
-    (isolated, storage, scope, process_scope, process_store)
-}
-
-fn exact_scope(label: &str) -> ResourceScope {
-    ResourceScope::new(OwnerAccountId::mint(), ActorPrincipalId::mint())
-        .with_session(AuthenticatedSessionRef::mint())
-        .with_access_space(AccessSpaceRef::mint())
-        .with_workspace(
-            WorkspaceScopeRef::new(format!("workspace-operator-chat-{label}"))
-                .expect("nonblank workspace"),
-        )
-}
-
+/// A store on its own fresh in-memory lifecycle registry with `scope` registered ACTIVE there.
+/// The registry is process memory, not the database session: a mismatched scope registered here is
+/// still refused by the stored five-field row predicate.
 fn active_store(
     storage: SurrealStorage,
     scope: ResourceScope,
@@ -606,31 +536,75 @@ async fn open_authenticated_scope(
     (isolated, storage, process_scope, process_store, fixture)
 }
 
+/// Launch under the original authenticated Workspace Create operation, which every ModelLane source
+/// write requires. A failure to authenticate that operation is a fixture fault, never a launch result.
+async fn launch_authenticated(
+    fixture: &AuthenticatedModelLaneFixture,
+    create: &AuthenticatedModelLaneTestOperation,
+    service: &OperatorChatLaunchService,
+    selection: &OperatorChatSelection,
+) -> Result<OperatorChatLaunched, OperatorChatError> {
+    create
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(service.launch(selection).await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+}
+
+/// Close the spawned ProcessLedger writer and require that everything queued reached the store.
+async fn flush_durable(harness: &mut DurableServiceHarness, what: &str) {
+    assert!(
+        matches!(
+            handshake_core::process_ledger::drain_and_join_ledger_writer(
+                &harness.ledger,
+                harness.writer_join.take().expect("spawned ledger writer"),
+                Duration::from_secs(5),
+            )
+            .await,
+            handshake_core::process_ledger::LedgerDrainJoinOutcome::Flushed
+        ),
+        "flush {what}"
+    );
+}
+
 #[tokio::test]
 async fn operator_chat_surreal_launch_capture_scope_restart_and_eventledger() {
-    let (mut isolated, storage, scope, process_scope, process_store) =
-        open_scope("launch-restart").await;
+    let (mut isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("launch-restart").await;
     let namespace = isolated.namespace().to_owned();
     let database = isolated.database().to_owned();
-    let (store, lifecycle) = active_store(storage.clone(), scope.clone());
-    let harness = build_service(
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    let mut harness = build_service_durable(
         store.clone(),
         process_scope.clone(),
         RuntimeMode::Complete,
         ModelCatalog::empty(),
+        process_store.clone(),
     );
-    let launched = harness
-        .service
-        .launch(&selection(
+    let launched = launch_authenticated(
+        &fixture,
+        &create,
+        &harness.service,
+        &selection(
             OperatorChatLaneKind::Cli,
             "gpt-5-codex",
             "owner-launch-restart",
-        ))
-        .await
-        .expect("launch and capture through the Surreal-backed service");
+        ),
+    )
+    .await
+    .expect("launch and capture through the Surreal-backed service");
     assert_eq!(launched.captured_message_count, 1);
-    let replay = store
-        .replay_run(&launched.run_id)
+    let replay = read
+        .run(store.replay_run(&launched.run_id))
         .await
         .expect("replay launched run in exact scope");
     assert_eq!(
@@ -658,11 +632,11 @@ async fn operator_chat_surreal_launch_capture_scope_restart_and_eventledger() {
         .and_then(|reference| reference.strip_prefix("process-ledger://"))
         .and_then(|value| Uuid::parse_str(value).ok())
         .expect("process-backed lane carries a ProcessLedger UUID");
-    harness
-        .drain
-        .drain_available_to(process_store.clone())
-        .await
-        .expect("flush ProcessLedger START/STOP to the same SurrealStorage");
+    flush_durable(
+        &mut harness,
+        "ProcessLedger START/STOP to the same SurrealStorage",
+    )
+    .await;
     let ownership = process_store
         .inspect_ownership_by_process_uuid(&process_scope, process_uuid)
         .await
@@ -672,96 +646,131 @@ async fn operator_chat_surreal_launch_capture_scope_restart_and_eventledger() {
     assert_eq!(ownership.resource_scope, process_scope);
     assert!(table_count(&storage, "kernel_event_ledger").await > 0);
 
-    drop(harness.service);
-    drop(harness.coordinator);
-    drop(harness.probe);
+    // Every handle on the storage goes before the reopen; only the persisted identity survives it.
+    let identity = fixture.identity.clone();
+    drop(harness);
     drop(store);
     drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
     drop(storage);
-isolated
+    isolated
         .reopen()
         .await
         .expect("reopen original embedded scope");
     assert_eq!(isolated.namespace(), namespace);
     assert_eq!(isolated.database(), database);
     let restarted_storage = isolated.storage().clone();
-    let restarted_store =
-        ModelLaneStore::new_scoped_with_lifecycle(restarted_storage.clone(), scope, lifecycle);
-    let restarted = restarted_store
-        .replay_run(&launched.run_id)
+    // The lifecycle registry is in memory, so the reopened storage starts without the tuple:
+    // `attach` registers the same authenticated tuple again, and the new Read operation re-reads
+    // the persisted session and grants.
+    let restarted_fixture = AuthenticatedModelLaneFixture::attach(identity, &restarted_storage)
+        .await
+        .expect("re-attach the authenticated tuple to the reopened storage");
+    let restarted_read = restarted_fixture
+        .workspace_read()
+        .await
+        .expect("reauthorize canonical workspace Read after restart");
+    let restarted_store = restarted_fixture.store();
+    let restarted = restarted_read
+        .run(restarted_store.replay_run(&launched.run_id))
         .await
         .expect("replay survives restart on the same storage identity");
     assert_eq!(restarted.messages, replay.messages);
     drop(restarted_store);
+    drop(restarted_read);
+    drop(restarted_fixture);
     cleanup_scope(isolated, restarted_storage).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery() {
-    let (isolated, storage, scope, process_scope, process_store) = open_scope("terminal").await;
-    let (store, _lifecycle) = active_store(storage.clone(), scope);
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("terminal").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
 
-    let failing = build_service(
+    let mut failing = build_service_durable(
         store.clone(),
         process_scope.clone(),
         RuntimeMode::FailAfterPrefix,
         ModelCatalog::empty(),
+        process_store.clone(),
     );
     let terminal_control = store.test_terminal_commit_control();
     terminal_control.fail_next();
-    let failed = failing
-        .service
-        .launch(&selection(
-            OperatorChatLaneKind::Cli,
-            "gpt-5-codex",
-            "owner-failure",
-        ))
-        .await
-        .expect_err("stream failure must fail the launch");
+    let failed = launch_authenticated(
+        &fixture,
+        &create,
+        &failing.service,
+        &selection(OperatorChatLaneKind::Cli, "gpt-5-codex", "owner-failure"),
+    )
+    .await
+    .expect_err("stream failure must fail the launch");
     assert!(
         failed.to_string().contains("stream failed")
             || failed.to_string().contains("terminal commit failure")
     );
+    // The injected fault is one-shot, so the coordinator's own retry of the retained cleanup intent
+    // must finish the session and free its slot (user_manual/seed.rs, "Failure and recovery").
     assert_eq!(failing.coordinator.live_session_count(), 0);
     let failed_run_id = failing.probe.run_id().expect("failed run id captured");
     let failed_lane_id = failing.probe.lane_id().expect("failed lane id captured");
-    store
-        .record_lane_terminal_status(
+    // The first terminal intent wins (coordinator.rs claim_cleanup), and a provider stream error is
+    // Failed (finish_failure), so Failed is the only terminal status this lane can hold; the same
+    // status is accepted again whether or not that retry already committed it.
+    create
+        .run(store.record_lane_terminal_status(
             &failed_lane_id,
-            ModelLaneStatus::Cancelled,
+            ModelLaneStatus::Failed,
             "retry after injected fail-once",
-        )
+        ))
         .await
         .expect("fail-once leaves the terminal commit retryable");
-    let failed_replay = store
-        .replay_run(&failed_run_id)
+    let failed_replay = read
+        .run(store.replay_run(&failed_run_id))
         .await
         .expect("failed run remains replayable");
     assert_eq!(failed_replay.messages.len(), 2);
     assert!(failed_replay
         .lanes
         .iter()
-        .any(|lane| lane.status == ModelLaneStatus::Cancelled));
-    failing
-        .drain
-        .drain_available_to(process_store.clone())
-        .await
-        .expect("flush failed-launch process lifecycle");
+        .any(|lane| lane.lane_id == failed_lane_id && lane.status == ModelLaneStatus::Failed));
+    flush_durable(&mut failing, "failed-launch process lifecycle").await;
 
-    let cancelling = build_service(
+    let mut cancelling = build_service_durable(
         store.clone(),
         process_scope.clone(),
         RuntimeMode::WaitForCancellation,
         ModelCatalog::empty(),
+        process_store.clone(),
     );
     let cancel_selection = selection(
         OperatorChatLaneKind::Cli,
         "gpt-5-codex",
         "owner-cancellation",
     );
+    // Authority is task-local, so each spawned task enters its own authenticated operation.
     let launch_task = {
         let service = cancelling.service.clone();
-        tokio::spawn(async move { service.launch(&cancel_selection).await })
+        let create = create.clone();
+        let capabilities = fixture.capabilities.clone();
+        tokio::spawn(async move {
+            create
+                .run_with_configured_registry(capabilities, async {
+                    Ok(service.launch(&cancel_selection).await)
+                })
+                .await
+                .expect("authenticate Workspace Create")
+        })
     };
     let instance_id = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -773,6 +782,17 @@ async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery()
     })
     .await
     .expect("launch reaches coordinator before cancellation");
+    // The factory runs before the lane is persisted. Cancelling in that window only cancels the
+    // pending spawn and never reaches a terminal lane commit, so wait for the running generation.
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while cancelling.coordinator.session_state(instance_id)
+            != Some(handshake_core::swarm_orchestration::ModelSessionState::Generating)
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("launch generates before cancellation");
     let receipts_before_pause = store
         .test_cleanup_receipts_bounded(64)
         .await
@@ -780,22 +800,44 @@ async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery()
     terminal_control.pause_next();
     let cancel_task = {
         let coordinator = cancelling.coordinator.clone();
+        let create = create.clone();
+        let capabilities = fixture.capabilities.clone();
         tokio::spawn(async move {
-            coordinator
-                .cancel_session(instance_id, "operator-requested-cancellation")
+            create
+                .run_with_configured_registry(capabilities, async {
+                    Ok(coordinator
+                        .cancel_session(instance_id, "operator-requested-cancellation")
+                        .await)
+                })
                 .await
+                .expect("authenticate Workspace Create")
         })
     };
     tokio::time::timeout(Duration::from_secs(5), terminal_control.wait_until_paused())
         .await
         .expect("terminal commit reaches deterministic pause");
-    assert_eq!(
-        store
-            .test_cleanup_receipts_bounded(64)
-            .await
-            .expect("pause occurs before cleanup receipt mutation"),
-        receipts_before_pause
-    );
+    // The durable `cleanup_pending` intent is written before the terminal lane commit
+    // (coordinator.rs terminate_claimed), so the pause sees exactly that one new receipt, not yet
+    // advanced, and every earlier receipt unchanged.
+    let receipts_at_pause = store
+        .test_cleanup_receipts_bounded(64)
+        .await
+        .expect("cleanup receipts at the terminal commit pause");
+    assert!(receipts_before_pause
+        .iter()
+        .all(|receipt| receipts_at_pause.contains(receipt)));
+    let pending = receipts_at_pause
+        .iter()
+        .filter(|receipt| !receipts_before_pause.contains(receipt))
+        .collect::<Vec<_>>();
+    assert_eq!(receipts_at_pause.len(), receipts_before_pause.len() + 1);
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].instance_id, instance_id.to_string());
+    assert_eq!(pending[0].lane_id, cancelling.probe.lane_id());
+    assert_eq!(pending[0].status, "cleanup_pending");
+    assert_eq!(pending[0].terminal_state, "Cancelled");
+    assert_eq!(pending[0].reason, "operator-requested-cancellation");
+    assert_eq!(pending[0].last_error, None);
     terminal_control.release_paused();
     cancel_task
         .await
@@ -810,33 +852,48 @@ async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery()
             || cancel_error.to_string().contains("terminal")
     );
     assert_eq!(cancelling.coordinator.live_session_count(), 0);
-    cancelling
-        .drain
-        .drain_available_to(process_store.clone())
+    let cancelled_run_id = cancelling
+        .probe
+        .run_id()
+        .expect("cancelled run id captured");
+    let cancelled_lane_id = cancelling
+        .probe
+        .lane_id()
+        .expect("cancelled lane id captured");
+    let cancelled_replay = read
+        .run(store.replay_run(&cancelled_run_id))
         .await
-        .expect("flush cancelled process lifecycle");
+        .expect("cancelled run remains replayable");
+    assert!(
+        cancelled_replay
+            .lanes
+            .iter()
+            .any(|lane| lane.lane_id == cancelled_lane_id
+                && lane.status == ModelLaneStatus::Cancelled)
+    );
+    flush_durable(&mut cancelling, "cancelled process lifecycle").await;
 
-    let retry = build_service(
+    let mut retry = build_service_durable(
         store.clone(),
         process_scope,
         RuntimeMode::Complete,
         ModelCatalog::empty(),
+        process_store.clone(),
     );
-    let retried = retry
-        .service
-        .launch(&selection(
+    let retried = launch_authenticated(
+        &fixture,
+        &create,
+        &retry.service,
+        &selection(
             OperatorChatLaneKind::Cli,
             "gpt-5-codex",
             "owner-cancellation",
-        ))
-        .await
-        .expect("fresh retry after terminal cleanup succeeds");
+        ),
+    )
+    .await
+    .expect("fresh retry after terminal cleanup succeeds");
     assert_eq!(retried.captured_message_count, 1);
-    retry
-        .drain
-        .drain_available_to(process_store)
-        .await
-        .expect("flush retry process lifecycle");
+    flush_durable(&mut retry, "retry process lifecycle").await;
     assert!(
         table_count(&storage, "model_lane_authority").await >= 1,
         "terminal paths leave durable cleanup and replay authority"
@@ -850,8 +907,8 @@ async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery()
         assert_ne!(receipt.terminal_event_id, Uuid::nil());
         assert_ne!(receipt.resource_evicted_event_id, Uuid::nil());
     }
-    let scoped_receipts = store
-        .test_scoped_authority_receipts(&retried.run_id, 64)
+    let scoped_receipts = read
+        .run(store.test_scoped_authority_receipts(&retried.run_id, 64))
         .await
         .expect("terminal retry retains scoped canonical authority receipts");
     assert!(!scoped_receipts.is_empty());
@@ -860,47 +917,64 @@ async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery()
     drop(cancelling);
     drop(retry);
     drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
     cleanup_scope(isolated, storage).await;
 }
 
+/// In this test "stale" and "revoked" are states of the in-memory
+/// `ResourceAccessLifecycleRegistry` entry of the exact five-field tuple. The database session stays
+/// valid throughout: every denied call still runs inside a genuinely authorized Workspace operation,
+/// so what refuses it is the scope or lifecycle check of the store or of the launch factory. A
+/// revoked database session is not covered here.
 #[tokio::test]
 async fn operator_chat_surreal_five_field_stale_revoked_denials_are_non_mutating() {
-    let (isolated, storage, scope, process_resource_scope, process_store) =
-        open_scope("denials").await;
-    let (store, owner_lifecycle) = active_store(storage.clone(), scope.clone());
-    let harness = build_service(
+    let (isolated, storage, process_resource_scope, process_store, fixture) =
+        open_authenticated_scope("denials").await;
+    let scope = fixture.identity.scope.clone();
+    let store = fixture.store();
+    let owner_lifecycle = fixture.lifecycle.clone();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    let mut harness = build_service_durable(
         store.clone(),
         process_resource_scope,
         RuntimeMode::Complete,
         ModelCatalog::empty(),
+        process_store.clone(),
     );
-    let launched = harness
-        .service
-        .launch(&selection(
-            OperatorChatLaneKind::Cli,
-            "gpt-5-codex",
-            "owner-denials",
-        ))
-        .await
-        .expect("seed exact-scope operator-chat run");
-    harness
-        .drain
-        .drain_available_to(process_store)
-        .await
-        .expect("flush seed process lifecycle");
-    let seeded = store
-        .replay_run(&launched.run_id)
+    let launched = launch_authenticated(
+        &fixture,
+        &create,
+        &harness.service,
+        &selection(OperatorChatLaneKind::Cli, "gpt-5-codex", "owner-denials"),
+    )
+    .await
+    .expect("seed exact-scope operator-chat run");
+    let seeded = read
+        .run(store.replay_run(&launched.run_id))
         .await
         .expect("seed run remains readable while active");
     let authority_before = table_count(&storage, "model_lane_authority").await;
     let events_before = table_count(&storage, "kernel_event_ledger").await;
+    // The seed's STOP is durably acknowledged before its launch returns, so this baseline is settled
+    // while the writer stays open to expose any row a denied launch might still queue.
     let processes_before = table_count(&storage, "kernel_process_lifecycle").await;
+    assert_eq!(processes_before, 1, "seed process lifecycle is durable");
     let cleanup_before = store
         .test_cleanup_receipts_bounded(64)
         .await
         .expect("baseline bounded cleanup receipts");
-    let receipts_before = store
-        .test_scoped_authority_receipts(&launched.run_id, 64)
+    let receipts_before = read
+        .run(store.test_scoped_authority_receipts(&launched.run_id, 64))
         .await
         .expect("baseline scoped authority receipts");
     let provider_calls_before = harness.probe.factory_calls.load(Ordering::SeqCst);
@@ -924,8 +998,8 @@ async fn operator_chat_surreal_five_field_stale_revoked_denials_are_non_mutating
     mismatches.push(("workspace_id", workspace));
     for (dimension, mismatch) in mismatches {
         let (denied, _mismatch_lifecycle) = active_store(storage.clone(), mismatch);
-        let error = denied
-            .replay_run(&launched.run_id)
+        let error = read
+            .run(denied.replay_run(&launched.run_id))
             .await
             .expect_err("one-field mismatch must not replay the run");
         let detail = error.to_string();
@@ -937,45 +1011,75 @@ async fn operator_chat_surreal_five_field_stale_revoked_denials_are_non_mutating
     }
     let incomplete = ResourceScope::new(scope.owner_account_id, scope.actor_principal_id)
         .with_workspace(scope.workspace.clone().expect("workspace"));
-    let incomplete_error = ModelLaneStore::new_scoped(storage.clone(), incomplete)
-        .replay_run(&launched.run_id)
+    let incomplete_store = ModelLaneStore::new_scoped(storage.clone(), incomplete);
+    let incomplete_error = read
+        .run(incomplete_store.replay_run(&launched.run_id))
         .await
         .expect_err("incomplete exact scope must fail before querying");
-    assert!(matches!(
-        incomplete_error,
-        ModelLaneError::ScopeDenied(ScopeDenied::LifecycleUnknown)
-    ));
+    // Shape before lifecycle (model_lane.rs surreal_read_scope): a malformed scope is reported as
+    // malformed, not as an unknown authenticated context.
+    assert!(
+        matches!(&incomplete_error, ModelLaneError::AuthorityDenied(reason)
+            if reason.contains("requires exact owner, Principal, authenticated session, AccessSpace, and workspace authority")),
+        "{incomplete_error}"
+    );
+    // The complete tuple on a store without any lifecycle registry is the unknown context.
+    let unregistered_store = ModelLaneStore::new_scoped(storage.clone(), scope.clone());
+    let unknown_error = read
+        .run(unregistered_store.replay_run(&launched.run_id))
+        .await
+        .expect_err("a store without a lifecycle registry must fail before querying");
+    assert!(
+        matches!(
+            unknown_error,
+            ModelLaneError::ScopeDenied(ScopeDenied::LifecycleUnknown)
+        ),
+        "{unknown_error}"
+    );
 
     let exact =
         ExactResourceScopeAttribution::try_from_resource_scope(&scope).expect("exact denial tuple");
     owner_lifecycle
         .mark_stale(&exact)
         .expect("mark active tuple stale");
-    let stale_read = store
-        .replay_run(&launched.run_id)
+    let stale_read = read
+        .run(store.replay_run(&launched.run_id))
         .await
         .expect_err("stale context must deny reads");
-    assert!(matches!(
-        stale_read,
-        ModelLaneError::ScopeDenied(ScopeDenied::LifecycleStale)
-    ));
-    let stale_audit = store
-        .record_selection_audit_atomic(selection_audit_for_run(&seeded.run, "gpt-5-codex", "stale"))
+    assert!(
+        matches!(
+            stale_read,
+            ModelLaneError::ScopeDenied(ScopeDenied::LifecycleStale)
+        ),
+        "{stale_read}"
+    );
+    let stale_audit = create
+        .run(store.record_selection_audit_atomic(selection_audit_for_run(
+            &seeded.run,
+            "gpt-5-codex",
+            "stale",
+        )))
         .await
         .expect_err("stale context must deny selection audit writes");
-    assert!(matches!(
-        stale_audit,
-        ModelLaneError::ScopeDenied(ScopeDenied::LifecycleStale)
-    ));
-    let stale_launch = harness
-        .service
-        .launch(&selection(
+    assert!(
+        matches!(
+            stale_audit,
+            ModelLaneError::ScopeDenied(ScopeDenied::LifecycleStale)
+        ),
+        "{stale_audit}"
+    );
+    let stale_launch = launch_authenticated(
+        &fixture,
+        &create,
+        &harness.service,
+        &selection(
             OperatorChatLaneKind::Cli,
             "gpt-5-codex",
             "owner-stale-denial",
-        ))
-        .await
-        .expect_err("stale context must deny before provider launch");
+        ),
+    )
+    .await
+    .expect_err("stale context must deny before provider launch");
     assert!(!stale_launch.to_string().contains(&launched.run_id));
     assert_eq!(
         harness.probe.factory_calls.load(Ordering::SeqCst),
@@ -988,38 +1092,56 @@ async fn operator_chat_surreal_five_field_stale_revoked_denials_are_non_mutating
         scope.clone(),
         revoked_lifecycle.clone(),
     );
-    let revoked_harness = build_service(
+    let mut revoked_harness = build_service_durable(
         revoked_store.clone(),
         process_scope(&scope),
         RuntimeMode::Complete,
         ModelCatalog::empty(),
+        process_store.clone(),
     );
     revoked_lifecycle
         .revoke(&exact)
         .expect("revoke active exact tuple");
-    assert!(matches!(
-        revoked_store.replay_run(&launched.run_id).await,
-        Err(ModelLaneError::ScopeDenied(ScopeDenied::LifecycleRevoked))
-    ));
-    assert!(matches!(
-        revoked_store
-            .record_selection_audit_atomic(selection_audit_for_run(
+    let revoked_read = read
+        .run(revoked_store.replay_run(&launched.run_id))
+        .await
+        .expect_err("revoked context must deny reads");
+    assert!(
+        matches!(
+            revoked_read,
+            ModelLaneError::ScopeDenied(ScopeDenied::LifecycleRevoked)
+        ),
+        "{revoked_read}"
+    );
+    let revoked_audit = create
+        .run(
+            revoked_store.record_selection_audit_atomic(selection_audit_for_run(
                 &seeded.run,
                 "gpt-5-codex",
                 "revoked",
-            ))
-            .await,
-        Err(ModelLaneError::ScopeDenied(ScopeDenied::LifecycleRevoked))
-    ));
-    let revoked_launch = revoked_harness
-        .service
-        .launch(&selection(
+            )),
+        )
+        .await
+        .expect_err("revoked context must deny selection audit writes");
+    assert!(
+        matches!(
+            revoked_audit,
+            ModelLaneError::ScopeDenied(ScopeDenied::LifecycleRevoked)
+        ),
+        "{revoked_audit}"
+    );
+    let revoked_launch = launch_authenticated(
+        &fixture,
+        &create,
+        &revoked_harness.service,
+        &selection(
             OperatorChatLaneKind::Cli,
             "gpt-5-codex",
             "owner-revoked-denial",
-        ))
-        .await
-        .expect_err("revoked context must deny before provider launch");
+        ),
+    )
+    .await
+    .expect_err("revoked context must deny before provider launch");
     assert!(!revoked_launch.to_string().contains(&launched.run_id));
     assert_eq!(
         revoked_harness.probe.factory_calls.load(Ordering::SeqCst),
@@ -1038,6 +1160,9 @@ async fn operator_chat_surreal_five_field_stale_revoked_denials_are_non_mutating
         )
         .expect("new session identity may register active");
 
+    // Close both writers first, so a row queued by a denied launch would be stored and counted.
+    flush_durable(&mut harness, "seed and stale-denial process ledger").await;
+    flush_durable(&mut revoked_harness, "revoked-denial process ledger").await;
     let (verifier, _verifier_lifecycle) = active_store(storage.clone(), scope.clone());
     assert_eq!(
         table_count(&storage, "model_lane_authority").await,
@@ -1059,8 +1184,7 @@ async fn operator_chat_surreal_five_field_stale_revoked_denials_are_non_mutating
         cleanup_before
     );
     assert_eq!(
-        verifier
-            .test_scoped_authority_receipts(&launched.run_id, 64)
+        read.run(verifier.test_scoped_authority_receipts(&launched.run_id, 64))
             .await
             .expect("denials do not create scoped authority receipts"),
         receipts_before
@@ -1069,6 +1193,10 @@ async fn operator_chat_surreal_five_field_stale_revoked_denials_are_non_mutating
     drop(revoked_store);
     drop(harness);
     drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
     cleanup_scope(isolated, storage).await;
 }
 
