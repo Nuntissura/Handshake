@@ -38947,5 +38947,42 @@
       "merge": "no conflicts; nav, pclose and setup do not change this file"
     },
     "use": "Provisional input for the pin projection until the review accepts it."
+  },
+  "host_lead_20261222_publication_lock_inventory": {
+    "recorded_at_utc": "2026-12-22T16:21:52.054287+00:00",
+    "refines": "host_lead_20261222_generation_lock_release",
+    "basis": "Independent source inventory of all long holds of the authority publication lock, on the trial merge 29639f7a. Not reproduced at runtime.",
+    "blockers": [
+      {
+        "where": "complete_routing_authority, swarm_orchestration/operator_chat.rs",
+        "origin": "f96d076e",
+        "decision": "Third route with the same defect as execute and recover. Joined to the released repair."
+      },
+      {
+        "where": "OwnedWatcherAdoption, api/palmistry.rs",
+        "origin": "9044e6fc",
+        "decision": "A successful watcher adoption holds the lock until the process exits, so logout and revocation stop working for everyone. Blocker by the AC1 clause of host_lead_20261222_r52_scope_boundary; the file is an allowed path. Design first, then repair in M/r52/watch."
+      }
+    ],
+    "recorded_with_owner": [
+      {
+        "where": "SpecRouter job, api/jobs.rs and workflows.rs",
+        "origin": "9044e6fc",
+        "effect": "A model call runs inside a publication and an open transaction, cut off at its deadline. Revocation is normally late, not refused.",
+        "owner": "WP-KERNEL-012 level; workflows.rs is outside MT-172 allowed paths"
+      },
+      {
+        "where": "Paired operator chat engine, workflows.rs",
+        "origin": "9044e6fc",
+        "effect": "Holds the lock for the whole engine life. Only test callers found.",
+        "owner": "WP-KERNEL-012 level; must be repaired before a product route uses it"
+      },
+      {
+        "where": "Unsettled outcomes of artifact publication, job admission, role transactions and validator designation",
+        "effect": "The lock stays held without a time limit if settlement is never observed. Appears to be deliberate custody.",
+        "owner": "WP-KERNEL-012 level"
+      }
+    ],
+    "for_final_validator": "This split is a host decision and may be overruled."
   }
 }
