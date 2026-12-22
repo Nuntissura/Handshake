@@ -40044,5 +40044,23 @@
       "pin-base-final measures BASE and FINAL, and the generated schema pin test passes"
     ],
     "state": "Projected, not measured."
+  },
+  "host_lead_20261222_refused_restart_end": {
+    "recorded_at_utc": "2026-12-22T17:44:29.506090+00:00",
+    "refines": "host_lead_20261222_restart_grant_review",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "head": "b5a948a6597834fe8a6428f8dabce0824698f395",
+      "tree": "002a465cc057bb464922b0edcc5b96e36eedba8a",
+      "parent": "d945eeb556ed6450557b8bb8d0730d93a8d7bd34"
+    },
+    "effect": [
+      "A refused launch grant ends the whole execution as Cancelled with the real reason; no cloud stage starts",
+      "A cancel ends an execution that is Running or AwaitingAuthority although all its stages have ended",
+      "The refusal is a typed mark instead of a text comparison"
+    ],
+    "open_question": "How the database's own refusal is classified when the grant is withdrawn between the last check and the write. The reviewer checks it.",
+    "limit": "Other dispatch errors can still leave a Cancelled stage and a Running execution; an operator cancel now ends it.",
+    "state": "In independent review. Not compiled, not run, not pushed. Store tests are being written in r52/h."
   }
 }
