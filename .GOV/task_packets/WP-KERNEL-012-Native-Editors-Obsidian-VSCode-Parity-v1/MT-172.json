@@ -38542,5 +38542,23 @@
       "Both navigation tests, the three library tests and the compile of both test executables."
     ],
     "limits": "Not compiled or run. all_eight may still stop at its older recovery-head blocker."
+  },
+  "host_lead_20261222_routing_under_update": {
+    "recorded_at_utc": "2026-12-22T15:43:27.818370+00:00",
+    "refines": "host_lead_20261222_routing_nested_begin",
+    "candidate": {
+      "head": "8b14e0ea92a9bbf8390cfe3434afcd0c0fdec4d3",
+      "tree": "07ed6f594fca34e31da14ed9586ca99f79c0ee43",
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h",
+      "state": "Nested BEGIN repair, four THROWs and routing tests. In independent review; not compiled or run."
+    },
+    "finding": "By source, a signed-in routing stage can neither launch nor record its ending, because both run under Update while the store requires the original Create.",
+    "origin": "The refusals come from f96d076e and 232bc32e, both MT-172 commits, so the repair is in scope under #/host_lead_20261222_r52_scope_boundary. f96d076e also added record_existing_run_launch, which handles Update safely, but routing dispatch does not call it.",
+    "decision": "No code before an independent design review confirms that authority is not widened, including how a cleanup retry without a caller may finish.",
+    "undecided": [
+      "Whether a second cloud lane on one run is an MT-172 blocker or a separate limit.",
+      "Whether two routing test assertions on raw idempotency keys are outdated. Any replacement must be at least as strict."
+    ],
+    "limits": "Source reading only; nothing reproduced at runtime."
   }
 }
