@@ -6004,15 +6004,11 @@ impl SwarmCoordinator {
             let Some(request) = launch.request.as_ref() else {
                 continue;
             };
-            if !matches!(
-                request.provider,
-                Some(ProviderKind::ByokCloud | ProviderKind::OfficialCli)
-            ) {
-                continue;
-            }
+            // Local stages too: their lane names the same receipt, and its save would refuse another
+            // one only after the runtime has started.
             let contract = request.dexterity_launch.as_ref().ok_or_else(|| {
                 SwarmError::LedgerFailed(format!(
-                    "cloud routing stage {} requires Dexterity consent authority",
+                    "routing stage {} requires Dexterity consent authority",
                     launch.stage_id
                 ))
             })?;
@@ -6020,7 +6016,7 @@ impl SwarmCoordinator {
                 != authority.cloud_consent_receipt_ref.as_deref()
             {
                 return Err(SwarmError::LedgerFailed(format!(
-                    "cloud routing stage {} consent receipt does not match graph authority",
+                    "routing stage {} consent receipt does not match graph authority",
                     launch.stage_id
                 )));
             }
