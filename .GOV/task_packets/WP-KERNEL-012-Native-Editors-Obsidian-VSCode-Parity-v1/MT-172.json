@@ -39940,5 +39940,36 @@
     "decision_under_review": "A withdrawn launch grant stores the stage as Cancelled, not Failed, so that no cloud stage starts.",
     "tests": "Four restart cases are being written in r52/h.",
     "state": "In independent review by two reviewers. Not compiled, not run, not pushed."
+  },
+  "host_lead_20261222_r52_trial_compile_3_result": {
+    "recorded_at_utc": "2026-12-22T17:36:50.747882+00:00",
+    "refines": "host_lead_20261222_r52_trial_compile_3",
+    "result": "TRIAL_NO_ERRORS, exit 0, 1161 s, 487 of 487 test targets and the library checked, clone unchanged, no downloads.",
+    "head": "a9a5af42c0bb0203bdcec64fed7be61d3fe74f66",
+    "receipt": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/trial-check-3/trial.json",
+    "receipt_sha256": "2b90b9ac0172693e1bdcc6f18d9e5cddb88386dd07e1f2be2cad8d9849d9c51f",
+    "limits": "A trial, not B7 and no proof for B7. It does not contain h after 1c3bd2bd, cloud after 81090fbb or setup after 195d6852."
+  },
+  "host_lead_20261222_schema_pins_update": {
+    "recorded_at_utc": "2026-12-22T17:36:50.747882+00:00",
+    "refines": "host_lead_20261222_schema_frozen_2",
+    "generated_schema_pin": {
+      "file": "src/storage/surreal/schema.rs",
+      "constant": "GENERATED_SURREALQL_SHA256",
+      "stale": "4fd5c3a1677fb103ae6c7ccc516be32b5285123518dc16a430c64b77a40b20bc",
+      "needed": "79d58de470737dffc5054270e6aa5a2164951d46376f8111bad857fe77c5b3ee",
+      "cause": "Cloud commit e77f9ca5 changed schema.surql without its pin; no compile and no review saw it.",
+      "assigned": "r52/cloud"
+    },
+    "projection": {
+      "base": "60c6f110bbbf74dc284611fa92be80cd6fbcd6d78d36b8c6256737d3732d7dab",
+      "final": "13be7fca0b43f26916e7718d46c9e2cf5c080c187e86a1e86ec55bfd89857030",
+      "fields": 4632,
+      "indexes": 940,
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/projection/projection-f21cc2c6.json",
+      "file_sha256": "aacc55bcd2c34b4d380487d0ae77ea23385a810fbcf52ddd7e98fcf8a80cbac5"
+    },
+    "correction": "BASE changes too, because fn::wp012_model_lane_receipt is in the shared schema.surql. The earlier statement that only FINAL changes no longer holds.",
+    "state": "Projected, not measured. pin-base-final must confirm both. Tools and projection await independent review."
   }
 }
