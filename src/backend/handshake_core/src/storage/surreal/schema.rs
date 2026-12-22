@@ -82,13 +82,15 @@ pub const SCHEMA_REVISION: i64 = 172;
 // (BASE and FINAL); fn::wp012_model_lane_original_grant and fn::wp012_model_lane_crdt_lease_access (FINAL). previous BASE
 // ce04be18e14579138bd140ef85cd495b3b6ccd373df3580d7b4e0e2b2d9f6a0e, previous FINAL
 // 5579cea1a2849e031e9fd75c471f9a16f8eab7ad0fa0956af5b45d82f48a75fd; counts unchanged.
+// MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous eb59ac2223b862fb8a76d540cc439286e718b653cd0be77a43b684db6827645b.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "eb59ac2223b862fb8a76d540cc439286e718b653cd0be77a43b684db6827645b",
+    "13be7fca0b43f26916e7718d46c9e2cf5c080c187e86a1e86ec55bfd89857030",
     4632,
     940,
 ));
+// MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 650260ea958d4a4f6758f1776636b48bf50c442d41923256486e44fbee7d7c7b.
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("650260ea958d4a4f6758f1776636b48bf50c442d41923256486e44fbee7d7c7b");
+    Some("60c6f110bbbf74dc284611fa92be80cd6fbcd6d78d36b8c6256737d3732d7dab");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
