@@ -99,6 +99,56 @@ fn report_designation_fault(error: &crate::swarm_orchestration::operator_chat::O
     );
 }
 
+fn model_lane_fault_class(error: &ModelLaneError) -> &'static str {
+    use crate::storage::surreal::SurrealStorageError;
+
+    match error {
+        ModelLaneError::InvalidInput(_) => "input",
+        ModelLaneError::AuthorityDenied(_) => "authority",
+        ModelLaneError::ScopeDenied(_) => "scope",
+        ModelLaneError::IdempotencyConflict(_) => "conflict",
+        ModelLaneError::NotFound(_) => "not_found",
+        ModelLaneError::IntegrityViolation(_) => "integrity",
+        ModelLaneError::Storage(_) => "storage",
+        ModelLaneError::Surreal(SurrealStorageError::Database(_)) => "surreal_database",
+        ModelLaneError::Surreal(_) => "surreal_other",
+        _ => "other",
+    }
+}
+
+fn operator_chat_fault_class(
+    error: &crate::swarm_orchestration::operator_chat::OperatorChatError,
+) -> &'static str {
+    use crate::swarm_orchestration::{error::SwarmError, operator_chat::OperatorChatError};
+
+    match error {
+        OperatorChatError::ModelLane(error) => model_lane_fault_class(error),
+        OperatorChatError::Swarm(SwarmError::LedgerFailed(_)) => "swarm_ledger",
+        OperatorChatError::Swarm(SwarmError::EventSinkFailed(_)) => "swarm_event_sink",
+        OperatorChatError::Swarm(SwarmError::FactoryFailed(_)) => "swarm_factory",
+        OperatorChatError::Swarm(_) => "swarm_other",
+        OperatorChatError::Invalid(_) => "invalid",
+        OperatorChatError::ValidatorAssociationReadback(_) => "association_readback",
+        OperatorChatError::ValidatorAssociationReservation(_) => "association_reservation",
+        OperatorChatError::ValidatorAssociationRetained(_) => "association_retained",
+        _ => "other",
+    }
+}
+
+/// Names the failed production step and its error class as static labels; the error is unchanged.
+fn report_production_fault<E>(
+    step: &'static str,
+    class: fn(&E) -> &'static str,
+) -> impl FnOnce(&E) {
+    move |error: &E| {
+        let class = class(error);
+        #[cfg(feature = "test-utils")]
+        crate::storage::surreal::resource_authority::diagnostics_projection_probe(step, class);
+        #[cfg(not(feature = "test-utils"))]
+        let _ = (step, class);
+    }
+}
+
 /// Owns the same runtime, ledger and durable event bridge used by production.
 pub(crate) struct Ac9RoleAuthorityRuntime {
     pub(crate) service: Arc<OperatorChatLaunchService>,
@@ -383,7 +433,8 @@ impl Ac9RoleAuthorityFixture {
                     action: action(), scope: scope.clone(), run: binding.clone(), subject: subject.clone(),
                     expected: expected.clone(), retention: approval_retention,
                 },
-            }).await?;
+            }).await
+                .inspect_err(report_production_fault("ac9_owner_approval", model_lane_fault_class))?;
             let operator = RoleEvidenceConsumeSelector {
                 evidence_ref: role::RoleEvidenceRef::parse(&format!("eventledger://role-authority/{}",
                     approval.receipt().event.event_id)).map_err(prerequisite)?,
@@ -405,8 +456,11 @@ impl Ac9RoleAuthorityFixture {
                 work_packet_id: run.work_packet_id.clone(), micro_task_id: run.micro_task_id.clone(),
             };
             let instance = runtime.service.prepare_designated_validator_runtime(
-                &selection, &scope, bootstrap, auth.clone(), run).await.map_err(prerequisite)?;
+                &selection, &scope, bootstrap, auth.clone(), run).await
+                .inspect_err(report_production_fault("ac9_preparation", operator_chat_fault_class))
+                .map_err(prerequisite)?;
             let runner = runtime.service.validator_runner_runtime_selection(instance)
+                .inspect_err(report_production_fault("ac9_runner_selection", operator_chat_fault_class))
                 .map_err(prerequisite)?;
             let designation = runtime.service.designate_authenticated_validator(
                 bootstrap, auth.clone(),
@@ -423,6 +477,7 @@ impl Ac9RoleAuthorityFixture {
                 },
             )
             .await
+            .inspect_err(report_production_fault("ac9_designation", operator_chat_fault_class))
             .inspect_err(|error| {
                 let _ = AC9_DESIGNATION_PROBE.try_with(|_| report_designation_fault(error));
             })
@@ -433,7 +488,8 @@ impl Ac9RoleAuthorityFixture {
                     lora_overrides: vec![], steering_overrides: vec![], kv_prefix_handle: None,
                     cancel: Default::default(), max_tokens: 2048, stop_sequences: vec![],
                     speculative_mode: None, structured_decoding: None,
-                }, 256 * 1024).await?;
+                }, 256 * 1024).await
+                .inspect_err(report_production_fault("ac9_validator_review", model_lane_fault_class))?;
             Ok::<_, ModelLaneError>((FinalPromotionAuthoritySelectors { operator, validator }, read_custody))
         }.await;
         produced

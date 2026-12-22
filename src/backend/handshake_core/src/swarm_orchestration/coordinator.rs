@@ -50,6 +50,67 @@ use super::resource_scope::ExactResourceScopeAttribution;
 use super::state::ModelSessionState;
 use crate::kernel::{KernelActor, ModelAdapter, ModelAdapterOutput, ModelAdapterRequest};
 
+/// Static error classes of the first orderly-drain pass, which the retry otherwise replaces.
+/// Prints nothing from the error itself; opt-in through the shared diagnostics probe.
+#[cfg(feature = "test-utils")]
+fn report_first_drain_pass_fault(error: &SwarmError) {
+    use crate::storage::surreal::resource_authority::diagnostics_projection_probe;
+
+    const CLASSES: [(&str, &str); 13] = [
+        (
+            "Dexterity terminal lane state record exceeded",
+            "terminal_exceeded",
+        ),
+        (
+            "Dexterity terminal lane state record failed: model lane authority denied",
+            "terminal_authority",
+        ),
+        (
+            "Dexterity terminal lane state record failed: model lane resource scope denied",
+            "terminal_scope",
+        ),
+        (
+            "Dexterity terminal lane state record failed: invalid model lane input",
+            "terminal_input",
+        ),
+        (
+            "Dexterity terminal lane state record failed: model lane idempotency conflict",
+            "terminal_conflict",
+        ),
+        (
+            "Dexterity terminal lane state record failed: model lane not found",
+            "terminal_not_found",
+        ),
+        (
+            "Dexterity terminal lane state record failed: model lane integrity violation",
+            "terminal_integrity",
+        ),
+        (
+            "Dexterity terminal lane state record failed: model lane storage error",
+            "terminal_storage",
+        ),
+        (
+            "Dexterity terminal lane state record failed: model lane embedded SurrealDB error",
+            "terminal_surreal",
+        ),
+        ("This transaction can be retried", "transaction_retryable"),
+        ("SWARM_EVENT_SINK_FAILED", "event_sink"),
+        ("cleanup-pending receipt also failed", "pending_receipt"),
+        ("teardown failed", "teardown"),
+    ];
+    let text = error.to_string();
+    let mut known = false;
+    for (fragment, class) in CLASSES {
+        if text.contains(fragment) {
+            known = true;
+            diagnostics_projection_probe("drain_first_pass", class);
+        }
+    }
+    if !known {
+        diagnostics_projection_probe("drain_first_pass", "other");
+    }
+}
+
 fn expected_no_os_capability_receipt_ref(
     authority_instance_id: ModelInstanceId,
     caller_session: &str,
@@ -2189,6 +2250,8 @@ impl SwarmCoordinator {
             // The late-materialization pass below is also the bounded retry for
             // a transient first-pass cleanup failure. Do not report a recovered
             // failure as the final shutdown outcome.
+            #[cfg(feature = "test-utils")]
+            report_first_drain_pass_fault(&error);
             tracing::warn!(
                 target: "handshake_core::swarm_orchestration",
                 %error,
