@@ -41475,5 +41475,45 @@
       "Only the first pack assertion of patch 15 proves the memory_runs change.",
       "UNVERIFIED: whether record_lane accepts the cloned lane in the locus test of patch 17."
     ]
+  },
+  "host_lead_20261222_memory_pack_repair_decision": {
+    "recorded_at_utc": "2026-12-22T20:57:46.394014+00:00",
+    "refines": "host_lead_20261222_memory_pack_grant_result",
+    "reviewer": "Independent security reviewer, reading only; nothing compiled or run",
+    "patch_13": {
+      "sha256": "cba38086638f4c3c93b57fd616007c8cd1bdab2280f708a6456b6f193c6e0c05",
+      "verdict": "ACCEPT; the condition on patch 1 is met"
+    },
+    "patch_14": "DROPPED. Not applied. BASE and GENERATED_SURREALQL_SHA256 stay unchanged.",
+    "repair": "Rust only: the direct grant call is removed, because the field permission of the pack makes the same check and the packs are compared before and after the read. A second barrier is added: the grant snapshot before and after the read must hold a live memory_pack grant with memory.read.",
+    "open_findings": [
+      "SUSPECTED, not measured: a memory pack grant withdrawn by another connection during a read is noticed only at the next read. Existed before; not made worse.",
+      "A document created by another principal of the same account is refused in the direct document check, although the field permission accepts it. Fails closed; with the doc_block finding, MT-173.",
+      "SUSPECTED: a principal who did not create the workspace gets no memory packs in navigation. Fails closed.",
+      "Issuing artifact.read later will not be enough: the publication check in a direct read would still refuse a caller with memory.read only."
+    ],
+    "missing_negatives_to_add": [
+      "principal without memory.read",
+      "session without memory.read",
+      "expired grant",
+      "resource policy newer than the grant"
+    ]
+  },
+  "host_lead_20261222_navigation_test_head_3": {
+    "recorded_at_utc": "2026-12-22T20:57:46.394014+00:00",
+    "refines": "host_lead_20261222_removed_navigation_tests_coverage",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/c2",
+    "head": "9ca5ffe9dc06d49dbf28dcaf2104c4194ee7069d",
+    "tree": "722ea9da20c1aca02a54074de57ad21c37e2b168",
+    "base": "835d00b7882a92235dee31407a7801966ea1c567",
+    "content": [
+      "Foreign owner header refused with 403 on navigation routes",
+      "Five foreign server scopes answer like an absent run",
+      "Foreign equal work packet id does not make the owner's lookup ambiguous",
+      "A foreign and damaged run answers like an absent one"
+    ],
+    "fixture_fault": "The route fixture held two navigation grants for one workspace; the routes refuse that with 403, so by reading all three route tests would have failed at the first request. Removed in e5a143bd.",
+    "question_open": "Whether a real user can come to hold two eligible grants by ordinary use and is then refused on all navigation routes. With the reviewer.",
+    "state": "Not compiled, not run; in review."
   }
 }
