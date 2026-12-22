@@ -42427,5 +42427,27 @@
       "the real-model registry test needs a configured model and is not run"
     ],
     "next": "Patch 25, tests only."
+  },
+  "host_lead_20261223_patch_25_received": {
+    "recorded_at_utc": "2026-12-22T23:01:57.359817+00:00",
+    "refines": "host_lead_20261222_open_coverage_points",
+    "patch_25": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/25-snapshot-hash-and-owned-process-tests.patch",
+      "sha256": "4af1101fe2d99dede6cb45038de3c2a1df4eca8ec91501f131c7dff49b22cd89"
+    },
+    "patch_25b": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/25b-registry-tests-in-promotion-target.patch",
+      "sha256": "6dcdab572c11afa85fd84242301be65f357c7e45385be2703572e68927235f80"
+    },
+    "base": "6aeda53d8a38c5a3d14cf5b3aa8718f1fe6e96ed",
+    "tree_on_base": "e31879df596414bf85bf49780659f3cf030ab6f8",
+    "content": "Tests only, allowed paths: mt018_snapshot_bytes_that_do_not_match_their_hash_refuse_the_message (knowledge_crdt_proposal_surreal_tests), component_owned_process_row_is_read_over_http_by_its_owner_only (model_runtime_registry_api_tests.rs). 25b mounts the registry test file as a path module in model_lane_promotion_surreal_tests, so no new executable is needed.",
+    "limits": [
+      "made-up process id and owner values, no real model load, process, lease or STOP row",
+      "the 404 for the other account is protected twice and does not show which layer holds",
+      "growth of the promotion executable not measured",
+      "the real-model Candle test is mounted too and must not be selected"
+    ],
+    "state": "In test review, not committed, not compiled, not run."
   }
 }
