@@ -38525,5 +38525,22 @@
     "open_design_question": "A mismatch in the applied-proposal path fails the whole navigation route instead of omitting one message. The author reports that this mapping predates the repair. It stays fail-closed and is not an MT-172 repair unless the reviewer objects.",
     "not_done": "One payload builder shared by writer and reader. Parity rests on the integration tests until it exists.",
     "limits": "No test asserts the warning. Not compiled or run. Independent check of the small diff requested."
+  },
+  "host_lead_20261222_navigation_accepted": {
+    "recorded_at_utc": "2026-12-22T15:41:33.507781+00:00",
+    "refines": "host_lead_20261222_navigation_warning",
+    "accepted_source": "93920488bd5554d330ad5fed70d25358a2e1f076, tree a4c9854fc363cf68a07f661d8ac60034b15c18bd, in Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/nav",
+    "independent_review": "ACCEPTED at source level; nothing further must change before the build. The design change and accepted gap are recorded in #/host_lead_20261222_navigation_repair_review.",
+    "open_design_question": {
+      "subject": "An applied-proposal mismatch fails the whole navigation route.",
+      "origin": "Present since 34fb6f34 of 2026-10-11, confirmed by the reviewer.",
+      "owner": "WP-KERNEL-012 host lead, to be placed at WP level",
+      "becomes_blocker_if": "A granted navigation run fails with 'applied proposal does not realize its canonical approved operation' or a neighbouring proposal error."
+    },
+    "still_required": [
+      "One process per exact selector with exactly one executed test.",
+      "Both navigation tests, the three library tests and the compile of both test executables."
+    ],
+    "limits": "Not compiled or run. all_eight may still stop at its older recovery-head blocker."
   }
 }
