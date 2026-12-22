@@ -7135,14 +7135,18 @@ impl ModelLaneStore {
             stored_lane, existing_event_stream_version, serde_json::to_string(&payload)?, event_id, scope.clone(),
         ).await;
         let error = match stored {
-            Err(error) if cloud && status == ModelLaneStatus::Completed => error,
+            Err(error) if cloud => error,
             stored => return stored,
         };
-        // The write may have been stored although an error came back. An unsettled write keeps its error.
+        // The write may have been stored although an error came back, by this caller or by a concurrent
+        // one. A write whose settlement can be unknown keeps its error.
         if matches!(
             &error,
             ModelLaneError::Surreal(
                 crate::storage::surreal::SurrealStorageError::TransactionSettlementPending { .. }
+                    | crate::storage::surreal::SurrealStorageError::TransactionCommit(_)
+                    | crate::storage::surreal::SurrealStorageError::TransactionCancel(_)
+                    | crate::storage::surreal::SurrealStorageError::TransactionWorker(_)
             )
         ) {
             return Err(error);
@@ -7161,12 +7165,22 @@ impl ModelLaneStore {
         let Ok((version, head)) = head else {
             return Err(error);
         };
-        if head.status == ModelLaneStatus::Completed {
-            // The same completion may carry another event when a concurrent caller stored it.
+        if head.status == status {
+            // The same ending may carry another event when a concurrent caller stored it.
             lane.last_recovery_event_ref = head.last_recovery_event_ref.clone();
             return if version == 2 && head.inner == lane { Ok(head) } else { Err(error) };
         }
-        if version == 1 && head == existing {
+        if matches!(
+            head.status,
+            ModelLaneStatus::Completed | ModelLaneStatus::Failed | ModelLaneStatus::Cancelled
+        ) {
+            // A concurrent caller ended the lane differently: answer as for a later call.
+            return Err(ModelLaneError::IdempotencyConflict(format!(
+                "lane_id {lane_id} is already terminal as {}",
+                head.status.as_str()
+            )));
+        }
+        if status == ModelLaneStatus::Completed && version == 1 && head == existing {
             // Nothing was stored. The database gives no cause, so name an expired consent exactly: the
             // caller can then end the lane as failed. Without that finding the original error stands.
             let expired = crate::storage::surreal::with_model_lane_operation(

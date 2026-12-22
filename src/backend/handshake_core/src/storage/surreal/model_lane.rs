@@ -5696,6 +5696,34 @@ impl SurrealModelLaneStore {
                             return Err(E::from(error));
                         }
                     }
+                    // Only the ending of an existing cloud lane takes a workspace fence under LaneCreate. The
+                    // database refuses that fence once the lane has ended, and a refusal reads as busy until the
+                    // timeout. The lane fence is held here, so the head cannot change before the answer.
+                    if purpose == ContextCoordinationPurpose::LaneCreate && kind == "lane"
+                        && domains.front().is_some_and(|(next, _, _)| *next == "workspace")
+                    {
+                        let current = std::sync::Arc::new(std::sync::Mutex::new(guards.clone()));
+                        let ready = super::MODEL_LANE_CURRENT_GUARDS.scope(current, async {
+                            let lane = provider.get(ModelLaneRecordKind::Lane, &id, &scope).await?
+                                .ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+                            let body: serde_json::Value = serde_json::from_str(&lane.record_json)
+                                .map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "cloud lane envelope is malformed" })?;
+                            if lane.event_stream_version != 1
+                                || body.get("status").and_then(serde_json::Value::as_str) != Some("ready")
+                            {
+                                return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "cloud lane has already ended" });
+                            }
+                            Ok(())
+                        }).await;
+                        if let Err(error) = ready {
+                            if matches!(error, SurrealStorageError::TransactionSettlementPending { .. }) {
+                                provider.storage.retain_context_reconciliation(supervisor_id, guards);
+                            } else {
+                                provider.release_owned_guards(supervisor_id, guards, #[cfg(feature = "test-utils")] timing).await;
+                            }
+                            return Err(E::from(error));
+                        }
+                    }
                     if matches!(purpose, ContextCoordinationPurpose::RecoveryExecute | ContextCoordinationPurpose::RecoveryCheckpointRecord) && kind == "run" {
                         let current = std::sync::Arc::new(std::sync::Mutex::new(guards.clone()));
                         recovery_stage!(timing, "discovery", "begin");
