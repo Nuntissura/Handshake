@@ -688,20 +688,62 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
                 last_recovery_event_ref: $row.event_id
             });
         };
-        IF $old.schema_id != 'hsk.model_lane_terminal@1' OR $previous.status NOT IN ['failed', 'cancelled']
-            OR $payload != object::extend($common, { schema_id: 'hsk.model_lane@1' })
+        -- A restart is a new launch of the same local lane. $launch is the launch of the generation before: the
+        -- event that its ending names, or $prior itself when that launch failed and therefore has no ending.
+        IF $payload != object::extend($common, { schema_id: 'hsk.model_lane@1' }) { RETURN false; };
+        LET $unstarted = $old.schema_id = 'hsk.model_lane@1';
+        IF $unstarted {
+            LET $code = $previous.failstate_code;
+            IF $prior.event_type != 'MODEL_LANE_AUTHORITY_RECORDED' OR $prior.payload.event_stream_version != 1
+                OR $old != object::extend($common, { schema_id: 'hsk.model_lane@1', record: $previous })
+                OR $previous.status != 'failed' OR $previous.recovery_state != 'reclaimable'
+                OR !type::is_string($code) OR string::trim($code) = ''
+                OR $previous.process_ownership_ref != NULL
+                OR $previous.no_os_process_reason_ref != 'no-os-process://factory-create-failed/' + $lane
+                OR $previous.reclaim_policy_ref != 'reclaim-policy://failed-startup'
+                OR $previous.startup_failure_ref != 'startup-failure://dexterity/' + $previous.run_id + '/' + $lane + '/' + $code
+                OR $previous.last_runtime_status_ref != $previous.startup_failure_ref
+                OR $previous.reason_ref != 'reason://dexterity/' + $previous.run_id + '/' + $lane + '/' + $code { RETURN false; };
+        } ELSE IF $old.schema_id != 'hsk.model_lane_terminal@1' OR $previous.status NOT IN ['failed', 'cancelled']
             OR !type::is_string($prior.causation_id) OR $old.previous_event_ledger_event_id != $prior.causation_id { RETURN false; };
-        LET $launch = type::record('kernel_event_ledger', $prior.causation_id);
+        LET $launch = IF $unstarted { $prior } ELSE { type::record('kernel_event_ledger', $prior.causation_id) };
         LET $start = encoding::json::decode($launch.payload.event_payload_json);
-        RETURN $launch.event_id = $prior.causation_id AND $launch.event_sequence = $old.previous_event_ledger_seq
+        IF !$unstarted AND !($launch.event_id = $prior.causation_id AND $launch.event_sequence = $old.previous_event_ledger_seq
             AND $launch.source_component = 'model_lane' AND $launch.aggregate_type = 'lane'
             AND $launch.payload.event_stream_version + 1 = $prior.payload.event_stream_version
             AND $launch.aggregate_id = $lane AND $launch.kernel_task_run_id = $row.kernel_task_run_id
             AND $launch.authority_session_id = $auth.id AND $launch.authority_resource_id = $row.authority_resource_id
             AND $launch.authority_grant_id = $row.authority_grant_id AND $launch.wsids = $row.wsids
             AND crypto::sha256($launch.payload.event_payload_json) = $launch.payload_hash
-            AND $start.schema_id = 'hsk.model_lane@1' AND $start.record.restart_generation = $previous.restart_generation
-            AND $next = object::extend($start.record, { restart_generation: $previous.restart_generation + 1 });
+            AND $start.schema_id = 'hsk.model_lane@1' AND $start.record.restart_generation = $previous.restart_generation) { RETURN false; };
+        -- The process, its session and its lease times are new. Every other field equals the launch before.
+        LET $base = $start.record;
+        LET $process = $next.process_ownership_ref;
+        LET $instance = $next.session_id;
+        LET $time = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+]00:00)$/;
+        IF !type::is_string($process) OR !string::starts_with($process, 'process-ledger://')
+            OR !string::matches(string::slice($process, 17), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+            OR $process = $base.process_ownership_ref
+            OR !type::is_string($next.model_id) OR !type::is_string($instance)
+            OR !string::starts_with($instance, 'swarm-session:' + $next.model_id + '#')
+            OR !string::matches(string::slice($instance, string::len('swarm-session:' + $next.model_id + '#')), /^[0-9]{1,10}$/)
+            OR !type::is_object($base.locus_binding) OR !type::is_string($base.heartbeat_at_utc)
+            OR !type::is_string($next.heartbeat_at_utc) OR !string::matches($next.heartbeat_at_utc, $time)
+            OR !type::is_string($next.lease_expires_at_utc) OR !string::matches($next.lease_expires_at_utc, $time)
+            OR !type::is_string($next.reclaim_after_utc) OR !string::matches($next.reclaim_after_utc, $time) { RETURN false; };
+        LET $heartbeat = type::datetime($next.heartbeat_at_utc);
+        RETURN $heartbeat > type::datetime($base.heartbeat_at_utc) AND $heartbeat <= time::now()
+            AND type::datetime($next.lease_expires_at_utc) = $heartbeat + 5m
+            AND type::datetime($next.reclaim_after_utc) = $heartbeat + 6m
+            AND $next = object::extend($base, {
+                reclaim_policy_ref: IF $unstarted { 'reclaim-policy://swarm-coordinator-lease' } ELSE { $base.reclaim_policy_ref },
+                restart_generation: $previous.restart_generation + 1, status: 'ready', recovery_state: 'restartable',
+                heartbeat_at_utc: $next.heartbeat_at_utc, lease_expires_at_utc: $next.lease_expires_at_utc,
+                reclaim_after_utc: $next.reclaim_after_utc, process_ownership_ref: $process, last_runtime_status_ref: $process,
+                no_os_process_reason_ref: NULL, last_recovery_event_ref: NULL, failstate_code: NULL,
+                startup_failure_ref: NULL, reason_ref: NULL, session_id: $instance, model_session_id: $instance,
+                locus_binding: object::extend($base.locus_binding, { session_id: $instance, model_session_id: $instance })
+            });
     };
     IF !fn::wp012_model_lane_lane_create_access($row, $operation)
         OR $row.source_component != 'model_lane' OR $row.event_type != 'MODEL_LANE_AUTHORITY_RECORDED'
