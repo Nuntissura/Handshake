@@ -32,6 +32,11 @@ const OWNER: &str = "owner-mt018-mt010-navigation";
 const RUN_ID: &str = "run-mt018-mt010-navigation";
 const LANE_ID: &str = "lane-mt018-mt010-navigation";
 const MESSAGE_ID: &str = "message-mt018-mt010-navigation";
+// The names that the canonical CRDT producer stores for this label; `navigation_fixture` compares
+// them with the stored message.
+const TRACE_ID: &str = "trace-mt018-mt010-navigation";
+const SPAN_ID: &str = "message-span-mt018-mt010-navigation";
+const LOCUS_REF: &str = "locus://wp1/mt018/mt010-navigation";
 const LOOM_BLOCK_ID: &str = "loom-block-mt010-navigation-handoff";
 
 async fn navigation_projection(response: reqwest::Response) -> ModelLaneNavigationProjection {
@@ -63,6 +68,7 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
     let run_row = run.run.as_ref().expect("run");
     assert_eq!(run_row.run_id, RUN_ID);
     assert_eq!(run_row.source.run_id, RUN_ID);
+    let run_event_id = run_row.source.event_ledger_event_id.clone();
     assert_eq!(run.lanes.len(), 1);
     assert_eq!(run.messages.len(), 1);
     assert_eq!(run.artifacts.len(), 1);
@@ -78,7 +84,7 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
     assert!(run
         .event_ledger_refs
         .iter()
-        .any(|value| value.starts_with("eventledger://kernel/KE-")));
+        .any(|value| value == &format!("eventledger://kernel/{run_event_id}")));
     assert!(run
         .flight_recorder_refs
         .iter()
@@ -99,7 +105,6 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
         .recovery_routes
         .iter()
         .any(|value| value.contains("recover_run_after_restart")));
-    let run_event_id = run_row.source.event_ledger_event_id.clone();
     let run_event_seq = run_row.source.event_ledger_seq.to_string();
     let memory_pack = run_row.memory_pack.as_ref().expect("authorized MemoryPack");
     let memory_pack_ref = memory_pack.reference.clone();
@@ -212,14 +217,14 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
 
     let trace = fx
         .get_projection(&format!(
-            "/swarm/model-lanes/navigation/traces/trace-{RUN_ID}?span_id=span-{MESSAGE_ID}"
+            "/swarm/model-lanes/navigation/traces/{TRACE_ID}?span_id={SPAN_ID}"
         ))
         .await;
     assert_projection_header(
         &trace,
         "model_lane.navigation.trace_span",
-        "trace_id",
-        &format!("span-{MESSAGE_ID}"),
+        "trace_span",
+        SPAN_ID,
     );
     assert_eq!(trace.messages[0].message_id, MESSAGE_ID);
 
@@ -270,7 +275,7 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
         ("task_board_id", TASK_BOARD_ID.to_string(), "task_board_id"),
         (
             "locus_ref",
-            format!("locus://wp1/mt010/{RUN_ID}/{LANE_ID}/{MESSAGE_ID}"),
+            LOCUS_REF.to_string(),
             "locus_ref",
         ),
         (
@@ -300,8 +305,8 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
             "event_ledger_event_id",
         ),
         ("event_ledger_seq", run_event_seq, "event_ledger_seq"),
-        ("trace_id", format!("trace-{RUN_ID}"), "trace_id"),
-        ("span_id", format!("span-{MESSAGE_ID}"), "span_id"),
+        ("trace_id", TRACE_ID.to_string(), "trace_id"),
+        ("span_id", SPAN_ID.to_string(), "span_id"),
         ("error_code", "CX-MM-010".to_string(), "error_code"),
     ] {
         let lookup = fx.get_lookup_projection(key, &value).await;
@@ -503,6 +508,16 @@ async fn navigation_fixture() -> NavigationFixture {
         .run(canonical.store.record_message(posture.message.clone()))
         .await
         .expect("record admitted canonical CRDT source");
+    assert_eq!(source.trace_id, TRACE_ID);
+    assert_eq!(source.message_span_id, SPAN_ID);
+    assert_eq!(
+        source
+            .locus_binding
+            .as_ref()
+            .expect("stored Locus binding")
+            .locus_binding_ref,
+        LOCUS_REF
+    );
     canonical.context(LABEL, &posture, &source).await;
     let context_bundle_id =
         model_lane_context_bundle_id_for_handoff(&navigation_handoff_draft(LABEL))
@@ -699,7 +714,7 @@ fn seeded_navigation_path(route: &str) -> String {
             payload_ref(MESSAGE_ID)
         ),
         "/swarm/model-lanes/navigation/traces/:trace_id" => {
-            format!("/swarm/model-lanes/navigation/traces/trace-{RUN_ID}")
+            format!("/swarm/model-lanes/navigation/traces/{TRACE_ID}")
         }
         "/swarm/model-lanes/navigation/diagnostics/:run_id" => {
             format!("/swarm/model-lanes/navigation/diagnostics/{RUN_ID}?behavior_id=HBR-INT-009")
