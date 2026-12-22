@@ -1524,11 +1524,18 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_runs($scope: ob
     LET $wp012_navigation_memory_metadata_only = true;
     IF $wp012_original_purpose != 'navigation_read' OR $selection = NONE OR $selection != $navigation_selection
         OR !fn::wp012_model_lane_original_operation($scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) { RETURN []; };
+    -- In a direct read the field permissions of navigation_read hide record_json, idempotency_key and
+    -- search_terms, so the selector cannot decode the row here. Such a row shows navigation_source_input only
+    -- when navigation_source_input_access has run the same selector on the complete row, for the selection that
+    -- is compared with $navigation_selection above. All three hidden fields are required ones: a stored row that
+    -- lacks record_json alone goes to the selector, which refuses it. In a permission nothing is hidden and the
+    -- selector decides.
     LET $runs = SELECT run_id, event_id, event_seq, navigation_source_input AS input FROM model_lane_authority
         WHERE record_kind = 'run' AND owner_account_id = $scope.owner_account_id
         AND actor_principal_id = $scope.actor_principal_id AND authenticated_session_id = $scope.authenticated_session_id
         AND access_space_id = $scope.access_space_id AND workspace_id = $scope.workspace_id
-        AND fn::wp012_model_lane_navigation_selector($this, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
+        AND ((record_json = NONE AND idempotency_key = NONE AND search_terms = NONE AND navigation_source_input != NONE)
+            OR fn::wp012_model_lane_navigation_selector($this, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id))
         ORDER BY run_id ASC, event_id ASC, event_seq ASC;
     LET $candidates = array::filter($runs, |$run| {
         $run.input != NONE AND $run.input != NULL
