@@ -41442,5 +41442,20 @@
     "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/17-manual-and-locus-tests.patch",
     "sha256": "bd04a98f1b8e6ddfca61f587ef4725bcb3fa837bd392d4192fd813a0de340b10",
     "state": "In acceptance review. Corrects the UserManual text and adds small tests."
+  },
+  "host_lead_20261222_memory_pack_grant_result": {
+    "recorded_at_utc": "2026-12-22T20:55:16.145049+00:00",
+    "refines": "host_lead_20261222_engine_probe_release_5",
+    "run_5": {
+      "counts": "SAME 228, DIFFERENT 3, OPEN 0; controls as expected",
+      "run_log_sha256": "acbe4f256766a7859bf0d4d25f75c9d6ea2fb91130de279cac346c58e2f4e789",
+      "receipt_sha256": "30a5c510983ba7592524458f4c6b8d92064d42809e7c50befdd8e8e2d72b0354",
+      "source_hash_after_run": "unchanged"
+    },
+    "confirmed": "With memory.read only, the memory pack grant check is false in a direct call and true inside a table permission. The repaired holder_read makes it true in a direct call and opens no other kind.",
+    "different": "All three: the pack resource was created by another principal. The direct call stays false even with an open field, by reading because the creator's status is masked. It refuses; it opens nothing.",
+    "cost_of_patch_14": "The function lies in the shared schema: BASE and GENERATED_SURREALQL_SHA256 would move. GENERATED is a sixth pin that the prepared scripts do not set.",
+    "decision": "Patch 14 on hold. Preferred is a repair in Rust only: count a pack if its pack field is visible to the user, because that field's permission already makes the memory.read check. Goes in only after a security verdict and a small probe of the nested case.",
+    "stamped_172_stores": "A store already stamped 172 with other schema hashes does not open; known limit, must be recreated."
   }
 }
