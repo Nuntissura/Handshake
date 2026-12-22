@@ -1730,6 +1730,20 @@ struct PendingSpawn {
     revoke_fence: Arc<AtomicBool>,
 }
 
+/// Adds to the free text of `error` and keeps its class. Errors without free text stay as they are.
+fn append_error_detail(error: &mut SwarmError, more: &str) {
+    match error {
+        SwarmError::FactoryFailed(detail)
+        | SwarmError::CheckoutLeaseFailed(detail)
+        | SwarmError::ReclaimFailed(detail)
+        | SwarmError::LedgerFailed(detail)
+        | SwarmError::EventSinkFailed(detail)
+        | SwarmError::Internal(detail)
+        | SwarmError::ProviderNotConfigured { detail, .. } => detail.push_str(more),
+        _ => {}
+    }
+}
+
 type RoutingSpawnAdmissionKey = (RoutingAttemptIdentity, ModelInstanceId);
 
 #[derive(Default)]
@@ -4249,7 +4263,7 @@ impl SwarmCoordinator {
                 }
             }
             Err(err) => {
-                let err = match inner.factory.cancel_pending_create(&request).await {
+                let mut err = match inner.factory.cancel_pending_create(&request).await {
                     Ok(()) => err,
                     Err(cleanup_error) => SwarmError::FactoryFailed(format!(
                         "factory create failed for {instance_id} ({err}); pending-create compensation also failed: {cleanup_error}"
@@ -4261,31 +4275,36 @@ impl SwarmCoordinator {
                 // there is no orphan START to clean up here.
                 drop(permit);
 
+                // The launch failed whether or not its lane can be recorded, and nothing below needs
+                // that record. The database refuses it for the restart of a lane that had started: that
+                // lane keeps its previous ending.
+                let mut unrecorded = None;
                 if request.dexterity_launch.is_some() {
                     if let Some(store) = inner.model_lane_store.as_ref() {
-                        let records = build_failed_launch_records(&request, &err).map_err(
-                            |record_err| {
-                                SwarmError::LedgerFailed(format!(
-                                    "Dexterity failed launch record preparation failed after {err}: {record_err}"
-                                ))
-                            },
-                        )?;
-                        let persisted = if let Some(run) = existing_run.as_ref() {
-                            if is_profile_launch {
-                                crate::storage::surreal::with_model_lane_operation(
-                                    crate::storage::surreal::ContextCoordinationPurpose::ProfileAdmissionTransition,
-                                    store.record_existing_run_launch(run, records, None),
-                                ).await
+                        let persisted = match build_failed_launch_records(&request, &err) {
+                            Ok(records) => if let Some(run) = existing_run.as_ref() {
+                                if is_profile_launch {
+                                    crate::storage::surreal::with_model_lane_operation(
+                                        crate::storage::surreal::ContextCoordinationPurpose::ProfileAdmissionTransition,
+                                        store.record_existing_run_launch(run, records, None),
+                                    ).await
+                                } else {
+                                    store.record_existing_run_launch(run, records, None).await
+                                }
                             } else {
-                                store.record_existing_run_launch(run, records, None).await
-                            }
-                        } else {
-                            store.record_prepared_launch(records).await
+                                store.record_prepared_launch(records).await
+                            },
+                            Err(record_err) => Err(record_err),
                         };
                         if let Err(record_err) = persisted {
-                            return Err(SwarmError::LedgerFailed(format!(
-                                "Dexterity failed launch record failed after {err}: {record_err}"
-                            )));
+                            tracing::warn!(
+                                target: "handshake_core::swarm_orchestration",
+                                %instance_id,
+                                error = %err,
+                                record_error = %record_err,
+                                "the failed launch could not be recorded on its lane"
+                            );
+                            unrecorded = Some(record_err.to_string());
                         }
                     }
                 }
@@ -4336,6 +4355,13 @@ impl SwarmCoordinator {
                             cooldown_remaining_ms,
                         });
                     }
+                }
+                // Only now, so that the store's text does not change the failure signature.
+                if let Some(record_err) = unrecorded {
+                    append_error_detail(
+                        &mut err,
+                        &format!("; its failed lane was not recorded: {record_err}"),
+                    );
                 }
                 Err(err)
             }

@@ -62,8 +62,9 @@ use handshake_core::swarm_orchestration::resource_scope::{
 };
 use handshake_core::swarm_orchestration::routing_execution::ModelLaneRoutingStageLaunch;
 use handshake_core::swarm_orchestration::{
-    LiveSession, ModelInstanceId, ModelSessionFactory, RecordingSwarmSink, RunBudget,
-    SessionTeardown, SpawnRequest, SwarmConfig, SwarmCoordinator, SwarmError, SwarmEvent,
+    BreakerConfig, LiveSession, ModelInstanceId, ModelSessionFactory, RecordingSwarmSink,
+    RunBudget, SessionTeardown, SpawnRequest, SwarmConfig, SwarmCoordinator, SwarmError,
+    SwarmEvent,
 };
 use handshake_core::test_harness::crdt_workspace::{
     AuthenticatedModelLaneFixture, AuthenticatedModelLaneTestOperation,
@@ -106,6 +107,8 @@ enum RuntimeMode {
     WaitForCancellation,
 }
 
+const FACTORY_FAILURE: &str = "deterministic factory failure";
+
 #[derive(Default)]
 struct LaunchProbe {
     instance_id: Mutex<Option<ModelInstanceId>>,
@@ -115,6 +118,8 @@ struct LaunchProbe {
     factory_calls: AtomicUsize,
     /// While set, no teardown finishes.
     teardown_blocked: Arc<AtomicBool>,
+    /// While set, the factory starts nothing and fails.
+    create_fails: AtomicBool,
 }
 
 impl LaunchProbe {
@@ -164,6 +169,9 @@ impl ModelSessionFactory for ProofFactory {
                 ))
             })?;
         self.probe.record(request);
+        if self.probe.create_fails.load(Ordering::SeqCst) {
+            return Err(SwarmError::FactoryFailed(FACTORY_FAILURE.to_owned()));
+        }
         let process_id = ProcessOwnershipRecordId::new_v7();
         *self.probe.process_uuid.lock().expect("process probe") = Some(process_id.as_uuid());
         let os_pid = 61_000 + request.instance_id.instance;
@@ -1081,6 +1089,142 @@ async fn operator_chat_surreal_cancel_during_lane_save_closes_the_lane() {
     assert_eq!(receipt.lane_id.as_deref(), Some(lane_id.as_str()));
     assert_stop_written(&process_store, &process_scope, &receipt).await;
     flush_durable(&mut harness, "cancelled lane save process lifecycle").await;
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// The database stores no failed launch for the restart of a lane that had started. The failure still
+/// counts: it reaches the breaker and the event with its own class, and the lane keeps its ending.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_failed_restart_counts_in_the_breaker() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("failed-restart").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    let mut harness = build_service_durable_configured(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_breaker(BreakerConfig {
+            failure_threshold: 2,
+            cooldown: Duration::from_secs(600),
+        }),
+        store.clone(),
+        process_scope.clone(),
+        RuntimeMode::Complete,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    let first = harness
+        .service
+        .build_spawn_request(&selection(
+            OperatorChatLaneKind::Cli,
+            "gpt-5-codex",
+            "owner-failed-restart",
+        ))
+        .expect("build the launch request");
+    let mut restart = first.clone();
+    restart.instance_id.instance += 1;
+    restart
+        .dexterity_launch
+        .as_mut()
+        .expect("the request has a launch contract")
+        .restart_generation = 1;
+    let instance_id = restart.instance_id;
+    let spawn = |request: SpawnRequest| {
+        let (coordinator, create, capabilities) = (
+            harness.coordinator.clone(),
+            create.clone(),
+            fixture.capabilities.clone(),
+        );
+        async move {
+            create
+                .run_with_configured_registry(capabilities, async {
+                    Ok(coordinator.spawn_session(request).await)
+                })
+                .await
+                .expect("authenticate Workspace Create")
+        }
+    };
+    let started = spawn(first).await.expect("spawn the first generation");
+    create
+        .run(async {
+            Ok(harness
+                .coordinator
+                .cancel_session(started, "first-generation-cancel")
+                .await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect("end the first generation");
+    let run_id = harness.probe.run_id().expect("run id captured");
+    let lane_id = harness.probe.lane_id().expect("lane id captured");
+    let ended = lane_process(&read, &store, &run_id, &lane_id).await;
+    assert_eq!((&ended.0, ended.1), (&ModelLaneStatus::Cancelled, 0));
+
+    harness.probe.create_fails.store(true, Ordering::SeqCst);
+    let failure = spawn(restart.clone())
+        .await
+        .expect_err("the factory of the restart fails");
+    let SwarmError::FactoryFailed(detail) = &failure else {
+        panic!("the factory failure keeps its class: {failure}");
+    };
+    assert!(detail.starts_with(FACTORY_FAILURE), "{detail}");
+    assert!(
+        detail.contains("its failed lane was not recorded"),
+        "{detail}"
+    );
+    let tripped = spawn(restart.clone())
+        .await
+        .expect_err("the second failure opens the breaker");
+    assert!(
+        matches!(tripped, SwarmError::BreakerOpen { .. }),
+        "{tripped}"
+    );
+    let calls = harness.probe.factory_calls.load(Ordering::SeqCst);
+    let suppressed = spawn(restart)
+        .await
+        .expect_err("the open breaker refuses the next restart");
+    assert!(
+        matches!(suppressed, SwarmError::BreakerOpen { .. }),
+        "{suppressed}"
+    );
+    assert_eq!(harness.probe.factory_calls.load(Ordering::SeqCst), calls);
+
+    let original = SwarmError::FactoryFailed(FACTORY_FAILURE.to_owned()).to_string();
+    let events = harness.sink.events();
+    let failed: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            SwarmEvent::SessionFailed {
+                instance_id, error, ..
+            } => Some((*instance_id, error.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        failed,
+        [(instance_id, original.clone()), (instance_id, original)]
+    );
+    assert!(events.iter().any(|event| matches!(
+        event,
+        SwarmEvent::BreakerTripped {
+            consecutive_failures: 2,
+            ..
+        }
+    )));
+    assert_eq!(harness.coordinator.live_session_count(), 0);
+    assert_eq!(lane_process(&read, &store, &run_id, &lane_id).await, ended);
+    flush_durable(&mut harness, "failed restart process lifecycle").await;
     drop(harness);
     drop(store);
     drop(process_store);
