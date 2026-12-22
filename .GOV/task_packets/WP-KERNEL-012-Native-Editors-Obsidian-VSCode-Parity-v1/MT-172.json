@@ -40142,5 +40142,21 @@
     ],
     "residual_risk": "When the end of a refused execution cannot be stored on the third attempt, the next recover stores Failed and may start the cloud stage.",
     "state": "With the authors of r52/setup and r52/h. Nothing compiled or run."
+  },
+  "host_lead_20261222_dispatch_error_decision_2": {
+    "recorded_at_utc": "2026-12-22T17:50:20.475884+00:00",
+    "refines": "host_lead_20261222_dispatch_error_decision",
+    "supersedes": "The first rule of host_lead_20261222_dispatch_error_decision and added_rule of host_lead_20261222_refused_restart_end_review.",
+    "decision": "After a hard dispatch error with a current claim the siblings run to their end. The original error is kept, logged and returned; the failing stage stays in flight and a recover retries it within the attempt limit. The same holds when the end of a refused execution cannot be stored.",
+    "basis": "Argument of the independent reviewer: a stopped sibling stores Failed through its own worker, and a cloud sibling cannot be launched a second time.",
+    "limit": "An error that repeats until the third attempt expires is stored as Failed by the next recover, and a LocalFirst execution then starts its cloud stage. This follows the accepted attempt rule and is shown to the final validator.",
+    "test_candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h",
+      "head": "f969de46b443512623476645c58153aa4cfe8fe2",
+      "tree": "ccf7ee87a94bc22e8a525d85bb9616ca2f8fb4f1",
+      "parent": "1cae4f3be5581d70103d08b3d6efb63a504c81d5",
+      "test": "a_failed_launch_cancels_the_generating_sibling_and_a_recovery_starts_nothing"
+    },
+    "state": "Commits in r52/setup and further tests in r52/h are being written. Nothing compiled or run."
   }
 }
