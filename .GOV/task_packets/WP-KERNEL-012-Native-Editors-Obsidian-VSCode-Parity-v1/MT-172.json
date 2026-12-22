@@ -39081,5 +39081,36 @@
     "reason": "The premise fell. The coder, the host lead and an independent reviewer who tried to refute it found no code that creates a palmistry_watcher resource, so a request is refused before it takes the lock. No protection is broken today.",
     "decision": "No code change in MT-172. Recorded as an open whole-WP condition in packet.json#/host_lead_20261222_whole_wp_condition_watcher_lock.",
     "basis": "Source search of tracked files at ec118fb3. The final validator may overrule."
+  },
+  "host_lead_20261222_generation_lock_review": {
+    "recorded_at_utc": "2026-12-22T16:29:17.604087+00:00",
+    "refines": "host_lead_20261222_generation_lock_candidate",
+    "verdict": {
+      "coordinator 3daac6a2..a9da6afe": "ACCEPT WITH CONDITIONS",
+      "chat and routing 73f48230 b4d887b0 e3de9868 3187d576": "ACCEPT, only together with the coordinator"
+    },
+    "confirmed": "No routing source is held during model load, generation, ending or an approval wait on execute, recover and authority completion. Source only.",
+    "must_change": [
+      "A delayed authority read may end a stage neither as Failed nor, through the outer handler, the execution as Cancelled.",
+      "An ambiguous capture error must be retried within the lease. The cause lies in resource_authority.rs, outside allowed_paths, so the coordinator handles it.",
+      "The manual is wrong after a logout.",
+      "Sibling stages must keep running while an error is checked."
+    ],
+    "corrects": "The recovery limit in host_lead_20261222_generation_lock_release: a stage left in flight can be recovered only by the same authenticated session.",
+    "recorded_with_owner": [
+      {
+        "finding": "After a real logout a routing execution can neither be read nor recovered, because its rows are bound to the exact session.",
+        "owner": "WP-KERNEL-012 level, product behaviour"
+      },
+      {
+        "finding": "After a stored acknowledgement, a failing revalidation or readback returns an error without the event and operation identities.",
+        "where": "resource_authority.rs execute_role_consumption, older than this range",
+        "owner": "WP-KERNEL-012 level"
+      },
+      {
+        "finding": "The 5 s limit of a heartbeat covers the capture, not the write, which can last until the storage limits.",
+        "owner": "WP-KERNEL-012 level"
+      }
+    ]
   }
 }
