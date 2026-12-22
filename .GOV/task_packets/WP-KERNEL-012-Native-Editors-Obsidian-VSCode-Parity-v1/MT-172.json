@@ -42171,5 +42171,32 @@
     "stage_b": "Ten steps, the Loom test has its own step navigation-loom; my profile record for c lists all ten.",
     "confirmed": "navigation_selector belongs to the expected changed definitions (security review of patch 21, point 9).",
     "state": "Draft. Review after patch 23 is accepted and its tests are placed; nothing applied to r51/stage or r51/run."
+  },
+  "host_lead_20261222_patches_combined": {
+    "recorded_at_utc": "2026-12-22T22:12:44.627485+00:00",
+    "refines": "host_lead_20261222_patch_23_go",
+    "head": "baf4350cf5d5123320e2cb5e9c936729f288abc0",
+    "tree": "be1b0543caa4c7dd69f2d66f331802a90f7e7e3c",
+    "base": "a41411f22ec3e80267e633bbe504ef07dc5c5ce7",
+    "place": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/c2, detached, not pushed",
+    "content": "The 17 accepted patches; 11, 12 and 17 in one commit. The host repeated the application from the write-protected patches in a separate index: same tree.",
+    "state": "Not compiled, not run. Single commits may not compile on their own."
+  },
+  "host_lead_20261222_patch_23_received": {
+    "recorded_at_utc": "2026-12-22T22:12:44.627485+00:00",
+    "refines": "host_lead_20261222_patch_23_decisions",
+    "patch_23": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/23-restored-lookups.patch",
+      "sha256": "a40b32e11f670b6140211d9a5573f8ad2d7665507ddfa743732a1d39f9760c69",
+      "tree_on_combined_head": "4307b9fdd7e617873bfea6c1c33e5c79fef99c28"
+    },
+    "schema": "By the author: five functions changed, one new helper fn::wp012_model_lane_navigation_naming_rows, 137 functions, catalog count 360, one Added entry in schema_revision171.rs. No stored rows change, no pin set.",
+    "new_test_seam": "test_rewrite_model_lane_record in src/storage/surreal.rs, test-utils only; to be checked by the security review.",
+    "untested": [
+      "another account's row cannot hide an artifact",
+      "an undecodable row of the caller refuses the whole answer"
+    ],
+    "state": "In security review and test review. Not compiled, not run.",
+    "early_compile": "23 is committed on the combined head while under review, so that a check-only compile can run beside the reviews. Corrections follow as commits on top. This compile releases nothing and does not replace B7 on the final head."
   }
 }
