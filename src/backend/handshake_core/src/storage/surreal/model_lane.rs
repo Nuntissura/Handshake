@@ -185,6 +185,30 @@ IF $corruption = 'attempt_event_aggregate_type' {
 COMMIT TRANSACTION;
 "#;
 #[cfg(feature = "surreal-test-support")]
+const ROUTING_TEST_RECEIPTS_QUERY: &str = r#"
+FOR $event IN [$execution_event, $attempt_event, $outbox_event] {
+    CREATE type::record('kernel_event_ledger', $event.event_id) CONTENT { event_id: $event.event_id, event_version: $event.event_version, kernel_task_run_id: $event.kernel_task_run_id, session_run_id: $event.session_run_id, aggregate_type: $event.aggregate_type, aggregate_id: $event.aggregate_id, idempotency_key: $event.idempotency_key, event_type: $event.event_type, actor_kind: $event.actor_kind, actor_id: $event.actor_id, causation_id: $event.causation_id, correlation_id: $event.correlation_id, payload_hash: $event.payload_hash, source_component: $event.source_component, payload: $event.payload, authority_resource_id: type::record('protected_resources', $wp012_original_resource), authority_grant_id: type::record('resource_grants', $wp012_original_grant), authority_session_id: $auth.id, authority_capability_id: $wp012_original_capability, authority_action: $wp012_original_action, wsids: [$workspace_id], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id, created_at: $event.created_at };
+};
+SELECT VALUE event_id FROM kernel_event_ledger WHERE event_id IN [$execution_event.event_id, $attempt_event.event_id, $outbox_event.event_id];
+"#;
+/// The row takes its revision from the bound record, so that only the permission compares the two.
+#[cfg(feature = "surreal-test-support")]
+const ROUTING_TEST_EXECUTION_QUERY: &str = r#"
+LET $receipt = (SELECT VALUE event_sequence FROM type::record('kernel_event_ledger', $execution_event.event_id));
+UPDATE type::record('model_lane_routing_execution', $execution_record_id) CONTENT { execution_id: $execution.execution_id, run_id: $execution.run_id, revision: $execution.record_json.revision, context_hash: $execution.context_hash, record_json: $execution.record_json, event_ledger_event_id: type::record('kernel_event_ledger', $execution_event.event_id), event_ledger_seq: $receipt[0], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } RETURN VALUE execution_id;
+"#;
+#[cfg(feature = "surreal-test-support")]
+const ROUTING_TEST_ATTEMPT_QUERY: &str = r#"
+LET $receipt = (SELECT VALUE event_sequence FROM type::record('kernel_event_ledger', $attempt_event.event_id));
+UPDATE type::record('model_lane_routing_stage_attempt', $attempt_record_id) CONTENT { attempt_id: $attempt.attempt_id, execution_id: $attempt.execution_id, run_id: $attempt.run_id, stage_id: $attempt.stage_id, attempt: $attempt.attempt, state: $attempt.state, lease_owner: $attempt.lease_owner, fencing_token: $attempt.fencing_token, lease_expires_at_unix_ms: $attempt.lease_expires_at_unix_ms, record_json: $attempt.record_json, event_ledger_event_id: type::record('kernel_event_ledger', $attempt_event.event_id), event_ledger_seq: $receipt[0], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } RETURN VALUE attempt_id;
+"#;
+#[cfg(feature = "surreal-test-support")]
+const ROUTING_TEST_OUTBOX_QUERY: &str = r#"
+LET $receipt = (SELECT VALUE event_sequence FROM type::record('kernel_event_ledger', $outbox_event.event_id));
+LET $created = (SELECT VALUE created_at_unix_ms FROM type::record('model_lane_routing_outbox', $outbox_record_id));
+UPDATE type::record('model_lane_routing_outbox', $outbox_record_id) CONTENT { command_id: $outbox.command_id, execution_id: $outbox.execution_id, run_id: $outbox.run_id, stage_id: $outbox.stage_id, attempt: $outbox.attempt, status: $outbox.status, lease_owner: $outbox.lease_owner, fencing_token: $outbox.fencing_token, lease_expires_at_unix_ms: $outbox.lease_expires_at_unix_ms, event_ledger_event_id: type::record('kernel_event_ledger', $outbox_event.event_id), event_ledger_seq: $receipt[0], created_at_unix_ms: $created[0] ?? $outbox.created_at_unix_ms, updated_at_unix_ms: $outbox.updated_at_unix_ms, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } RETURN VALUE command_id;
+"#;
+#[cfg(feature = "surreal-test-support")]
 const CRDT_PROPOSAL_TEST_CORRUPTION_QUERY: &str = r#"
 BEGIN TRANSACTION;
 LET $proposal = (SELECT VALUE id FROM knowledge_crdt_ai_edit_proposals WHERE proposal_id = $proposal_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id LIMIT 2);
@@ -4630,6 +4654,31 @@ impl SurrealModelLaneStore {
                 })
             })
             .await
+    }
+
+    /// Runs `steps` in the open routing transition of the caller, which supplies the login, the original
+    /// sources and the fence. Returns how many rows each step stored: the engine skips a refused row.
+    #[cfg(feature = "surreal-test-support")]
+    pub(crate) async fn test_routing_write(
+        &self,
+        commit: SurrealModelLaneRoutingCommit,
+        expected_revision: Option<i64>,
+        steps: &[crate::swarm_orchestration::model_lane::ModelLaneRoutingTestStep],
+        scope: &ModelLaneScope,
+    ) -> Result<Vec<usize>, SurrealStorageError> {
+        let bindings = routing_commit_bindings(commit, scope)?.into_value();
+        let surrealdb::types::Value::Object(mut bindings) = bindings else { unreachable!("typed routing bindings are an object"); };
+        bindings.insert("expected_revision", expected_revision);
+        let bindings = surrealdb::types::Value::Object(bindings);
+        let mut stored = Vec::with_capacity(steps.len());
+        for step in steps {
+            let (statement, index) = routing_test_statement(*step);
+            let rows = ModelLaneQuery::Storage(&self.storage)
+                .query_values_at::<String, _>(statement, bindings.clone(), index)
+                .await?;
+            stored.push(rows.len());
+        }
+        Ok(stored)
     }
 
     #[cfg(feature = "surreal-test-support")]
@@ -11244,6 +11293,25 @@ fn routing_commit_bindings(
         access_space_id: scope.access_space_id.clone(),
         workspace_id: scope.workspace_id.clone(),
     })
+}
+
+/// The fixed statement of `step` and the index of its result.
+#[cfg(feature = "surreal-test-support")]
+fn routing_test_statement(
+    step: crate::swarm_orchestration::model_lane::ModelLaneRoutingTestStep,
+) -> (&'static str, usize) {
+    use crate::swarm_orchestration::model_lane::ModelLaneRoutingTestStep as Step;
+    match step {
+        Step::Receipts => (ROUTING_TEST_RECEIPTS_QUERY, 1),
+        Step::Execution => (ROUTING_TEST_EXECUTION_QUERY, 1),
+        Step::Attempt => (ROUTING_TEST_ATTEMPT_QUERY, 1),
+        Step::Outbox => (ROUTING_TEST_OUTBOX_QUERY, 2),
+        Step::ExecutionContextHash => ("UPDATE type::record('model_lane_routing_execution', $execution_record_id) SET context_hash = $execution.context_hash RETURN VALUE execution_id;", 0),
+        Step::OutboxLease => ("UPDATE type::record('model_lane_routing_outbox', $outbox_record_id) SET lease_owner = $outbox.lease_owner, fencing_token = $outbox.fencing_token, lease_expires_at_unix_ms = $outbox.lease_expires_at_unix_ms RETURN VALUE command_id;", 0),
+        Step::SameExecution => ("UPDATE type::record('model_lane_routing_execution', $execution_record_id) SET revision = revision RETURN VALUE execution_id;", 0),
+        Step::SameAttempt => ("UPDATE type::record('model_lane_routing_stage_attempt', $attempt_record_id) SET state = state RETURN VALUE attempt_id;", 0),
+        Step::SameOutbox => ("UPDATE type::record('model_lane_routing_outbox', $outbox_record_id) SET status = status RETURN VALUE command_id;", 0),
+    }
 }
 
 fn scope_routing_event_identities(

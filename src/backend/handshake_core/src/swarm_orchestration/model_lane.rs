@@ -557,6 +557,42 @@ impl ModelLaneRoutingTestCorruption {
     }
 }
 
+/// One fixed statement of [`ModelLaneStore::test_routing_write`].
+#[cfg(feature = "surreal-test-support")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ModelLaneRoutingTestStep {
+    /// The three receipts of the bound events.
+    Receipts,
+    /// The whole row, with the receipt of its bound event.
+    Execution,
+    Attempt,
+    Outbox,
+    /// One change that keeps the stored receipt.
+    ExecutionContextHash,
+    OutboxLease,
+    /// An update that changes nothing.
+    SameExecution,
+    SameAttempt,
+    SameOutbox,
+}
+
+/// What a routing writer binds. A genuine commit has `expected_revision` and `claimed_revision` as its
+/// execution says, and no `context_hash`.
+#[cfg(feature = "surreal-test-support")]
+#[derive(Clone, Debug)]
+pub struct ModelLaneRoutingTestWrite {
+    /// `None` leaves the parameter unset.
+    pub expected_revision: Option<u64>,
+    pub claimed_revision: u64,
+    pub execution: super::routing_execution::ModelLaneRoutingExecutionState,
+    pub attempt: super::routing_execution::ModelLaneRoutingStageState,
+    pub outbox_status: String,
+    /// One event for each of the execution, the attempt and the outbox.
+    pub events: Vec<NewKernelEvent>,
+    /// Replaces the hash of the execution's own context.
+    pub context_hash: Option<String>,
+}
+
 #[cfg(feature = "surreal-test-support")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ModelLaneCrdtTestCorruption {
@@ -1484,6 +1520,78 @@ impl ModelLaneStore {
             )
             .await?;
         Ok(())
+    }
+
+    /// Feature-gated writes of fixed statements against the routing permissions, inside a routing transition
+    /// of `execution_id` under this login. `target` only names the scope of the rows that are written, which
+    /// the login need not own. Returns how many rows each step stored.
+    #[cfg(feature = "surreal-test-support")]
+    pub async fn test_routing_write(
+        &self,
+        execution_id: &str,
+        target: &Self,
+        write: ModelLaneRoutingTestWrite,
+        steps: &[ModelLaneRoutingTestStep],
+    ) -> ModelLaneResult<Vec<usize>> {
+        let scope = target.surreal_write_scope("routing write proof")?;
+        let ModelLaneRoutingTestWrite {
+            expected_revision, claimed_revision, execution, attempt, outbox_status, events, context_hash,
+        } = write;
+        let integer = |value: u64| i64::try_from(value)
+            .map_err(|_| ModelLaneError::InvalidInput("routing write proof exceeds the durable range".into()));
+        let expected_revision = expected_revision.map(integer).transpose()?;
+        let lease_expires_at_unix_ms = attempt.lease_expires_at_unix_ms.map(integer).transpose()?;
+        let updated_at_unix_ms = integer(attempt.updated_at_unix_ms)?;
+        let attempt_id = format!("{}:{}:{}", execution.execution_id, attempt.stage_id, attempt.attempt);
+        let commit = SurrealModelLaneRoutingCommit {
+            // Replaced by the binding of `expected_revision`.
+            expected_revision: 0,
+            expected_claim: None,
+            execution: SurrealModelLaneRoutingExecutionWrite {
+                execution_id: execution.execution_id.clone(),
+                run_id: execution.run_id.clone(),
+                revision: integer(claimed_revision)?,
+                context_hash: match context_hash {
+                    Some(context_hash) => context_hash,
+                    None => routing_execution_context_hash(&execution)?,
+                },
+                record_json: routing_execution_projection_json(&execution)?,
+            },
+            outbox: SurrealModelLaneRoutingOutboxWrite {
+                command_id: format!("routing-command:{attempt_id}"),
+                execution_id: execution.execution_id.clone(),
+                run_id: execution.run_id.clone(),
+                stage_id: attempt.stage_id.clone(),
+                attempt: i64::from(attempt.attempt),
+                status: outbox_status,
+                lease_owner: attempt.lease_owner.clone(),
+                fencing_token: attempt.fencing_token.clone(),
+                lease_expires_at_unix_ms,
+                created_at_unix_ms: updated_at_unix_ms,
+                updated_at_unix_ms,
+            },
+            attempt: SurrealModelLaneRoutingAttemptWrite {
+                attempt_id,
+                execution_id: execution.execution_id,
+                run_id: execution.run_id,
+                stage_id: attempt.stage_id.clone(),
+                attempt: i64::from(attempt.attempt),
+                state: routing_stage_state_name(attempt.state)?,
+                lease_owner: attempt.lease_owner.clone(),
+                fencing_token: attempt.fencing_token.clone(),
+                lease_expires_at_unix_ms,
+                record_json: routing_attempt_projection_json(&attempt)?,
+            },
+            events: routing_events_to_surreal(events)?,
+            message: None,
+            binding: None,
+            message_guard: None,
+        };
+        let provider = self.provider().await?.clone();
+        let steps = steps.to_vec();
+        self.with_routing_transition(execution_id.to_owned(), false, move || async move {
+            provider.test_routing_write(commit, expected_revision, &steps, &scope).await.map_err(ModelLaneError::from)
+        }).await
     }
 
     /// Feature-gated exact-scope projection for non-mutation assertions. It
