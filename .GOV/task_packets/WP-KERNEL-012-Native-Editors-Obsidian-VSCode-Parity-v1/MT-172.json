@@ -39903,5 +39903,23 @@
     "effect": "The cloud refusal test accepts either order of the two stages and asserts the rule in both. The coordinator join test now proves which output is selected.",
     "limit": "One run proves only the order that occurred.",
     "state": "In independent review. Not compiled, not run."
+  },
+  "host_lead_20261222_tests_frozen": {
+    "recorded_at_utc": "2026-12-22T17:32:05.471677+00:00",
+    "refines": "host_lead_20261222_cloud_refusal_test_repair",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h",
+    "head": "418128f755e14b1876fc68cca3893ebfdfc74aae",
+    "tree": "e739e85ec6636c60db3ab704bcaafa7324385273",
+    "verdict": "1c3bd2bd..418128f7 PASS on source review, reviewer other than the author. Not a runtime verdict.",
+    "state": "Frozen: it changes only for a compile error, a failed test or the restart grant repair of r52/setup. Not pushed."
+  },
+  "host_lead_20261222_sibling_cancel_limit": {
+    "recorded_at_utc": "2026-12-22T17:32:05.471677+00:00",
+    "refines": "host_lead_20261222_r52_scope_boundary",
+    "finding": "When a stage succeeds between the snapshot and the write of its cancellation, the write is refused and the request returns an error, although the stored execution is validly Failed. If the write fails for another reason, a sibling can stay in flight and one recover may generate once more; the attempt limit bounds that.",
+    "origin": "34fb6f34, before MT-172. Read in source, not run.",
+    "decision": "Not repaired in MT-172: it fails closed and nothing stays stuck. Shown to the final validator, who may overrule.",
+    "proposed_repair": "On a refused cancellation read the stage again and accept a stage that is already terminal.",
+    "owner": "UNASSIGNED"
   }
 }
