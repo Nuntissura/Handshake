@@ -172,6 +172,7 @@ LET $result = IF array::len($current) > 1 OR array::len($attempt_existing) > 1 O
 };
 RETURN SELECT execution_id, run_id, revision, context_hash, record_json, record::id(event_ledger_event_id) AS event_ledger_event_id, event_ledger_seq FROM type::record('model_lane_routing_execution', $execution_record_id) WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND event_ledger_event_id.owner_account_id = $owner_account_id AND event_ledger_event_id.actor_principal_id = $actor_principal_id AND event_ledger_event_id.authenticated_session_id = $authenticated_session_id AND event_ledger_event_id.access_space_id = $access_space_id AND event_ledger_event_id.workspace_id = $workspace_id AND event_ledger_event_id.aggregate_type = 'model_lane_routing_execution' AND event_ledger_event_id.aggregate_id = $execution.execution_id AND event_ledger_seq = event_ledger_event_id.event_sequence;
 COMMIT TRANSACTION;"#;
+// The engine skips a refused UPDATE without an error, so every test corruption counts the row it changed.
 #[cfg(feature = "surreal-test-support")]
 const ROUTING_TEST_CORRUPTION_QUERY: &str = r#"
 BEGIN TRANSACTION;
@@ -180,15 +181,20 @@ LET $attempt = (SELECT record::id(event_ledger_event_id) AS event_id FROM type::
 LET $outbox = (SELECT record::id(event_ledger_event_id) AS event_id FROM type::record('model_lane_routing_outbox', $outbox_record_id) WHERE command_id = $outbox_id AND execution_id = $execution_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND event_ledger_event_id.owner_account_id = $owner_account_id AND event_ledger_event_id.actor_principal_id = $actor_principal_id AND event_ledger_event_id.authenticated_session_id = $authenticated_session_id AND event_ledger_event_id.access_space_id = $access_space_id AND event_ledger_event_id.workspace_id = $workspace_id AND event_ledger_event_id.aggregate_type = 'model_lane_routing_outbox' AND event_ledger_event_id.aggregate_id = $outbox_id AND event_ledger_seq = event_ledger_event_id.event_sequence LIMIT 2);
 IF array::len($execution) != 1 OR array::len($attempt) != 1 OR array::len($outbox) != 1 { THROW 'routing test corruption target is incomplete or already corrupt'; };
 IF $corruption = 'attempt_event_aggregate_type' {
-    UPDATE type::record('kernel_event_ledger', $attempt[0].event_id) SET aggregate_type = 'routing_test_corrupt_aggregate';
+    LET $changed = UPDATE type::record('kernel_event_ledger', $attempt[0].event_id) SET aggregate_type = 'routing_test_corrupt_aggregate' RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'routing test corruption changed no row'; };
 } ELSE IF $corruption = 'attempt_event_aggregate_id' {
-    UPDATE type::record('kernel_event_ledger', $attempt[0].event_id) SET aggregate_id = 'routing-test-corrupt-attempt';
+    LET $changed = UPDATE type::record('kernel_event_ledger', $attempt[0].event_id) SET aggregate_id = 'routing-test-corrupt-attempt' RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'routing test corruption changed no row'; };
 } ELSE IF $corruption = 'execution_event_sequence' {
-    UPDATE type::record('model_lane_routing_execution', $execution_record_id) SET event_ledger_seq += 1;
+    LET $changed = UPDATE type::record('model_lane_routing_execution', $execution_record_id) SET event_ledger_seq += 1 RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'routing test corruption changed no row'; };
 } ELSE IF $corruption = 'attempt_event_sequence' {
-    UPDATE type::record('model_lane_routing_stage_attempt', $attempt_record_id) SET event_ledger_seq += 1;
+    LET $changed = UPDATE type::record('model_lane_routing_stage_attempt', $attempt_record_id) SET event_ledger_seq += 1 RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'routing test corruption changed no row'; };
 } ELSE IF $corruption = 'outbox_event_sequence' {
-    UPDATE type::record('model_lane_routing_outbox', $outbox_record_id) SET event_ledger_seq += 1;
+    LET $changed = UPDATE type::record('model_lane_routing_outbox', $outbox_record_id) SET event_ledger_seq += 1 RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'routing test corruption changed no row'; };
 } ELSE {
     THROW 'unsupported routing test corruption';
 };
@@ -230,30 +236,41 @@ LET $applied_event = (SELECT VALUE id FROM kernel_event_ledger WHERE record::id(
 LET $promotion_accepted_event = (SELECT VALUE id FROM kernel_event_ledger WHERE record::id(id) = $links[0].promotion_accepted_event_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id LIMIT 2);
 IF $corruption = 'recorded_receipt_aggregate' {
     IF array::len($recorded_event) != 1 { THROW 'recorded receipt corruption target is unavailable in exact scope'; };
-    UPDATE $recorded_event[0] SET aggregate_id = 'tampered-crdt-proposal';
+    LET $changed = UPDATE $recorded_event[0] SET aggregate_id = 'tampered-crdt-proposal' RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'CRDT proposal test corruption changed no row'; };
 } ELSE IF $corruption = 'applied_receipt_payload_hash' {
     IF array::len($applied_event) != 1 { THROW 'applied receipt corruption target is unavailable in exact scope'; };
-    UPDATE $applied_event[0] SET payload_hash = $tampered_sha256;
+    LET $changed = UPDATE $applied_event[0] SET payload_hash = $tampered_sha256 RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'CRDT proposal test corruption changed no row'; };
 } ELSE IF $corruption = 'proposal_diff_hash' {
-    UPDATE $proposal[0] SET diff_sha256 = $tampered_sha256;
+    LET $changed = UPDATE $proposal[0] SET diff_sha256 = $tampered_sha256 RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'CRDT proposal test corruption changed no row'; };
 } ELSE IF $corruption = 'update_content_hash' {
-    UPDATE $update[0] SET update_sha256 = $tampered_sha256;
+    LET $changed = UPDATE $update[0] SET update_sha256 = $tampered_sha256 RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'CRDT proposal test corruption changed no row'; };
 } ELSE IF $corruption = 'proposal_incomplete_attribution' {
-    UPDATE $proposal[0] SET owner_account_id = 'legacy-unattributed';
+    LET $changed = UPDATE $proposal[0] SET owner_account_id = 'legacy-unattributed' RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'CRDT proposal test corruption changed no row'; };
 } ELSE IF $corruption = 'applied_receipt_mixed_scope' {
     IF array::len($applied_event) != 1 { THROW 'applied receipt corruption target is unavailable in exact scope'; };
-    UPDATE $applied_event[0] SET actor_principal_id = 'foreign-principal';
+    LET $changed = UPDATE $applied_event[0] SET actor_principal_id = 'foreign-principal' RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'CRDT proposal test corruption changed no row'; };
 } ELSE IF $corruption = 'proposal_actor_identity' {
-    UPDATE $proposal[0] SET actor_id = 'local_model:counterfactual-actor';
+    LET $changed = UPDATE $proposal[0] SET actor_id = 'local_model:counterfactual-actor' RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'CRDT proposal test corruption changed no row'; };
 } ELSE IF $corruption = 'proposal_session_identity' {
-    UPDATE $proposal[0] SET session_id = 'counterfactual-session';
+    LET $changed = UPDATE $proposal[0] SET session_id = 'counterfactual-session' RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'CRDT proposal test corruption changed no row'; };
 } ELSE IF $corruption = 'proposal_trace_identity' {
-    UPDATE $proposal[0] SET correlation_id = 'counterfactual-trace';
+    LET $changed = UPDATE $proposal[0] SET correlation_id = 'counterfactual-trace' RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'CRDT proposal test corruption changed no row'; };
 } ELSE IF $corruption = 'proposal_document_identity' {
-    UPDATE $proposal[0] SET document_id = 'counterfactual-document';
+    LET $changed = UPDATE $proposal[0] SET document_id = 'counterfactual-document' RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'CRDT proposal test corruption changed no row'; };
 } ELSE IF $corruption = 'promotion_accepted_causation' {
     IF array::len($promotion_accepted_event) != 1 { THROW 'promotion receipt corruption target is unavailable in exact scope'; };
-    UPDATE $promotion_accepted_event[0] SET causation_id = 'tampered-promotion-request';
+    LET $changed = UPDATE $promotion_accepted_event[0] SET causation_id = 'tampered-promotion-request' RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'CRDT proposal test corruption changed no row'; };
 } ELSE {
     THROW 'unsupported CRDT proposal test corruption';
 };
@@ -268,17 +285,23 @@ IF array::len($row) != 1 { THROW 'ModelLane authority corruption target is unava
 LET $event = (SELECT VALUE event_ledger_event_id FROM $row[0]);
 IF array::len($event) != 1 { THROW 'ModelLane authority corruption target has no canonical receipt'; };
 IF $corruption = 'projection_event_sequence' {
-    UPDATE $row[0] SET event_seq += 1;
+    LET $changed = UPDATE $row[0] SET event_seq += 1 RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'ModelLane authority corruption changed no row'; };
 } ELSE IF $corruption = 'projection_scope' {
-    UPDATE $row[0] SET actor_principal_id = 'counterfactual-projection-principal';
+    LET $changed = UPDATE $row[0] SET actor_principal_id = 'counterfactual-projection-principal' RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'ModelLane authority corruption changed no row'; };
 } ELSE IF $corruption = 'receipt_payload_hash' {
-    UPDATE $event[0] SET payload_hash = $tampered_sha256;
+    LET $changed = UPDATE $event[0] SET payload_hash = $tampered_sha256 RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'ModelLane authority corruption changed no row'; };
 } ELSE IF $corruption = 'receipt_scope' {
-    UPDATE $event[0] SET actor_principal_id = 'counterfactual-receipt-principal';
+    LET $changed = UPDATE $event[0] SET actor_principal_id = 'counterfactual-receipt-principal' RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'ModelLane authority corruption changed no row'; };
 } ELSE IF $corruption = 'incomplete_attribution' {
-    UPDATE $row[0] SET authenticated_session_id = 'legacy-unattributed', access_space_id = 'legacy-unattributed';
+    LET $changed = UPDATE $row[0] SET authenticated_session_id = 'legacy-unattributed', access_space_id = 'legacy-unattributed' RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'ModelLane authority corruption changed no row'; };
 } ELSE IF $corruption = 'blank_attribution' {
-    UPDATE $row[0] SET owner_account_id = '';
+    LET $changed = UPDATE $row[0] SET owner_account_id = '' RETURN AFTER;
+    IF array::len($changed) != 1 { THROW 'ModelLane authority corruption changed no row'; };
 } ELSE {
     THROW 'unsupported ModelLane authority test corruption';
 };
