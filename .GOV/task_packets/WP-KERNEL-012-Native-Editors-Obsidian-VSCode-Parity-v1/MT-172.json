@@ -41730,5 +41730,18 @@
       "Loom and FEMS lookups"
     ],
     "state": "In review. Not compiled, not run."
+  },
+  "host_lead_20261222_patch_18_hash_correction": {
+    "recorded_at_utc": "2026-12-22T21:18:59.311863+00:00",
+    "corrects": "host_lead_20261222_patches_18_and_20",
+    "text": "The stored and valid patch 18 has SHA-256 1cd16e8369a366af3129373a532b500447685749a7d00fffc2d8ebcf7eac00d8. The recorded 0510c170 was the author's previous version; it differs, by the author's word, only in the note at the top. The fit check was done with 1cd16e83. Host error: the printed hash was not compared before recording."
+  },
+  "host_lead_20261222_old_stores_without_user_rows": {
+    "recorded_at_utc": "2026-12-22T21:18:59.311863+00:00",
+    "refines": "host_lead_20261222_old_store_upgrade_regression",
+    "finding": "By reading: the 171 ModelLane schema (167ae6a9) builds the record key with string::join and the array first. The engine takes the first argument as delimiter, so the key is always the hash of one NUL character. The identity check in the create permission compares it with the real record id, so a signed-in user could not have written normal runs, lanes, messages or handoffs. Known defect DX-172-STRING-JOIN-01, repaired in 172. The frozen 164 schema has the same array-first form.",
+    "checked_by_host": "The array-first form in 167ae6a9 and in the frozen 164 schema, and fnc/string.rs of surrealdb-core 3.2.0. The path from the create permission to the check, and whether other write paths existed, were not checked by the host.",
+    "effect": "The upgrade faults repaired by patches 16 and 20b may concern no store that arose from normal use. Severity is lowered, not the finding withdrawn: rows could exist through another path.",
+    "decision": "Patches 16 and 20b stay if the review accepts them; they are written and small. Patch 16b stays one test and says that its bundle was written by current code. No further work on old stores unless a reviewer names a real path."
   }
 }
