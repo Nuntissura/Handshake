@@ -40797,5 +40797,30 @@
     "tree": "e431a8edd3918558bda06880cf471872dd8ffb6a",
     "state": "Not reviewed, not final. Eleven more outdated tests repaired (schema, promotion, proposal, recovery) and five selectors added to a test-only helper. Independent review has started.",
     "expected_red": "promotion_projection_and_event_receipt_tamper_fail_every_consumer_closed and promoted_message_projection_and_receipt_tamper_deny_replay_and_retry until the product repairs of host_lead_20261222_silent_omission are in."
+  },
+  "host_lead_20261222_old_builds_2_removed": {
+    "recorded_at_utc": "2026-12-22T19:49:57.974783+00:00",
+    "refines": "operator_decision_20261222_old_builds_2",
+    "by": "WP_VALIDATOR",
+    "copies": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/retired-c2/files",
+    "receipts": {
+      "copy.json": "b998edc5a4f575667d6b79c898ee7f5617325d0211cf687364671619f66c9256",
+      "remove.json": "f74dd4c09a21cdfdca53ee73859f5cc05a8605b62648b29101c3bfcd53635f60"
+    },
+    "result": "DONE. All 16 copies on D: match size and SHA-256 (hashed again by the host lead), all 16 originals are gone from C:, the 12 files of the reserve list are still there. The approval is used up."
+  },
+  "host_lead_20261222_promotion_repairs_draft": {
+    "recorded_at_utc": "2026-12-22T19:49:57.974783+00:00",
+    "refines": "host_lead_20261222_silent_omission",
+    "by": "CODER, patches only, not committed; no build, no test",
+    "content": [
+      "Decision replay reports an omitted decision.",
+      "Signed-in message replay is refused when a message row is damaged.",
+      "A narrow reading right lets a signed-in user record and replay a Promoted message.",
+      "Manual text and version 2.0.45.",
+      "Tests."
+    ],
+    "decision_receipt_gap": "If the receipt of a message is damaged, replay still omits the message silently. Closing that would need a store-owner read past the user's permissions or a larger schema change. Not done; documented in code, test and manual. Open condition, owner UNASSIGNED, shown to the final validator.",
+    "next": "Independent security and source review before anything is committed. The schema pins must be projected again."
   }
 }
