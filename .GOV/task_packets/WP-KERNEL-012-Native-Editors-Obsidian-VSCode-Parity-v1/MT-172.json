@@ -39614,5 +39614,29 @@
     ],
     "open": "Whether the consent route also works after the launch grant was withdrawn is being checked in source.",
     "trial_note": "The third trial compile contains 195d6852 for compiling only."
+  },
+  "host_lead_20261222_lock_tests_accepted": {
+    "recorded_at_utc": "2026-12-22T17:12:56.728026+00:00",
+    "refines": "host_lead_20261222_lock_tests_review",
+    "head": "1c3bd2bd970800151097fa6b0e26b95d3683694c",
+    "range": "861afc2b..1c3bd2bd",
+    "verdict": "PASS on source review, no must-change left, reviewer other than the author",
+    "condition": "Needs a green run on the combined head with the coordinator and schema sets.",
+    "limit": "The acknowledgement test proves the phase after the acknowledgement is stored; its own transaction holds the lock briefly."
+  },
+  "host_lead_20261222_cli_load_identity": {
+    "recorded_at_utc": "2026-12-22T17:12:56.728026+00:00",
+    "refines": "host_lead_20261222_restart_model_identity",
+    "correction": "The host rule named the Official CLI model id as stable. It is the id of one load, as for a local lane, so by reading a restart of an ended CLI lane is refused.",
+    "decision": "The rule for local lanes is extended to the exact CLI combination without an engine profile, unless the coordinator already treats such a lane as cloud. BYOK names and engine profiles stay fixed.",
+    "state": "Being written in r52/cloud. Read in source, not reproduced at runtime."
+  },
+  "host_lead_20261222_routing_cloud_preflight": {
+    "recorded_at_utc": "2026-12-22T17:12:56.728026+00:00",
+    "refines": "host_lead_20261222_r52_scope_boundary",
+    "finding": "The routing dispatch runs under Update, while the consent check before a BYOK launch accepts only Create or Read. By reading, every BYOK stage in routing is stored Failed before its factory. No provider call is made.",
+    "cause": "The check is from 34fb6f34. The dispatch under Update is from MT-172's own f96d076e.",
+    "decision": "Trace the whole path first. If the check is the only obstacle, run it unchanged under the login's own Create grant. If an older defect also blocks the path, change nothing and record a limit for the final validator.",
+    "test_plan": "The ParallelDebate join is tested with an Official CLI stage from an in-process factory, without a provider call. A seeded BYOK lane proves only the refusal before a generation."
   }
 }
