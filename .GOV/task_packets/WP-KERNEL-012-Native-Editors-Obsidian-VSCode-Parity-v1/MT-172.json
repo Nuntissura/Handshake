@@ -41867,5 +41867,18 @@
     ],
     "tests": "The reviewer found no test that pins the old wording.",
     "next": "Version 2 of patch 22, then a short confirmation."
+  },
+  "host_lead_20261222_patch_20a_v2_accepted": {
+    "recorded_at_utc": "2026-12-22T21:27:11.670808+00:00",
+    "refines": "host_lead_20261222_patch_20a_v2",
+    "reviewer": "Independent security reviewer, reading only; nothing compiled or run",
+    "patch": "070f69e40ee1b01510305cca7b9bb8961b3c6159551463f7c88fcdde47287506",
+    "verdict": "ACCEPT, no must-fix",
+    "known_limits": [
+      "An error that the engine wraps twice as a throw (from a query inside LET) logs no code.",
+      "A type or duplicate error inside a table event logs no table name.",
+      "In both cases the statement index is still logged and nothing private is let through."
+    ],
+    "decision": "No further change to this patch."
   }
 }
