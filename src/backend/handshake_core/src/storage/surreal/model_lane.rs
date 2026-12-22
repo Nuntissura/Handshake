@@ -13823,6 +13823,100 @@ mod receipt_writer_schema_tests {
         assert_no_record_user(&receipt);
     }
 
+    async fn rows_in(storage: &SurrealStorage, count: &'static str) -> i64 {
+        let unused = ReceiptKey { event_id: String::new() };
+        let rows = storage
+            .with_data_operation(|database| Box::pin(async move { database.query_values::<i64, _>(count, unused).await }))
+            .await
+            .expect("count rows as root");
+        assert_eq!(rows.len(), 1, "one count");
+        rows[0]
+    }
+
+    /// The table permission that refuses an extra event link raises no error, which this imitates by
+    /// omitting the CREATE from the production text (root passes every table permission). The commit
+    /// must then fail and store nothing.
+    async fn routing_commit_without_extra_link_body(storage: SurrealStorage) {
+        const EXECUTIONS: &str = "RETURN array::len(SELECT VALUE id FROM model_lane_routing_execution);";
+        const LINKS: &str = "RETURN array::len(SELECT VALUE id FROM model_lane_routing_extra_event_link);";
+        const LEDGER: &str = "RETURN array::len(SELECT VALUE id FROM kernel_event_ledger);";
+        let scope = scope();
+        let store = open_store(&storage).await;
+        put_run(&store, &scope).await;
+        let ledger = rows_in(&storage, LEDGER).await;
+        let statement = statement_without_write(ROUTING_COMMIT_QUERY,
+            "        LET $extra_link = CREATE type::record('model_lane_routing_extra_event_link', ", "        LET $extra_link = [];");
+        let bindings = routing_commit_bindings(routing_commit(), &scope).expect("routing bindings");
+        let refused = storage
+            .with_data_operation(|database| Box::pin(async move {
+                database.query_values_at::<SurrealModelLaneRoutingExecutionRow, _>(statement, bindings, 11).await
+            }))
+            .await
+            .err()
+            .expect("a commit whose extra event link is not stored is refused");
+        assert!(
+            matches!(&refused, SurrealStorageError::Database(error)
+                if error.message().contains("atomic routing commit returned no row for an extra event link")),
+            "{refused}"
+        );
+        assert_eq!((rows_in(&storage, EXECUTIONS).await, rows_in(&storage, LINKS).await), (0, 0));
+        assert_eq!(rows_in(&storage, LEDGER).await, ledger, "every routing receipt was rolled back");
+
+        store.commit_routing_atomic(routing_commit(), &scope).await.expect("positive control: the same commit");
+        assert_eq!((rows_in(&storage, EXECUTIONS).await, rows_in(&storage, LINKS).await), (1, 1));
+        assert_eq!(rows_in(&storage, LEDGER).await, ledger + 4, "one receipt for each routing event");
+    }
+
+    async fn staged_states(
+        storage: &SurrealStorage, statement: &'static str, origin_record: &str,
+    ) -> Vec<ProfileAdmissionGenerationRow> {
+        let key = ProfileAdmissionRecordBinding { record_id: origin_record.to_owned() };
+        storage
+            .with_data_operation(|database| Box::pin(async move {
+                database.query_values_at::<ProfileAdmissionGenerationRow, _>(statement, key, 4).await
+            }))
+            .await
+            .expect("the staging statement itself raises no error")
+    }
+
+    /// `stage_profile_admission_atomic` reported a staged admission whose state row did not exist. The
+    /// silent refusal is imitated by omitting the CREATE from the production text. Root cannot run the
+    /// CREATE itself (the preimage guard requires the profile admission purpose), so the accepted case
+    /// reads an imported state row through the unchanged text.
+    async fn profile_admission_without_state_body(storage: SurrealStorage) {
+        let scope = scope();
+        let origin = origin_write(&scope);
+        let (origin_record, origin_event) = (origin.record_id.clone(), origin.event_id.clone());
+        put_origin(&storage, origin).await;
+        let statement = statement_without_write(PROFILE_ADMISSION_STATE_STAGE,
+            "    CREATE type::record('model_lane_profile_admission_state', ", "    LET $omitted = [];");
+        let refused = require_profile_admission_state(&staged_states(&storage, statement, &origin_record).await);
+        assert!(
+            matches!(&refused, Err(SurrealStorageError::InvalidModelLaneRecord { reason })
+                if *reason == "atomic profile admission transaction returned no row for the staged state"),
+            "{refused:?}"
+        );
+
+        let seed = AdmissionStateSeed {
+            rows: vec![AdmissionStateImport {
+                id: RecordId::new("model_lane_profile_admission_state", origin_record.clone()),
+                origin_id: RecordId::new("model_lane_authority", origin_record.clone()),
+                generation: 1,
+                status: "staged".into(),
+                receipt_id: RecordId::new("kernel_event_ledger", origin_event),
+            }],
+        };
+        storage
+            .with_data_operation(|database| Box::pin(async move {
+                database.query_values::<surrealdb::types::Value, _>(IMPORT_ADMISSION_STATE, seed).await
+            }))
+            .await
+            .expect("import the staged admission state");
+        let states = staged_states(&storage, PROFILE_ADMISSION_STATE_STAGE, &origin_record).await;
+        assert_eq!(states.iter().map(|state| state.generation).collect::<Vec<_>>(), vec![1]);
+        require_profile_admission_state(&states).expect("a stored state row is accepted");
+    }
+
     fn crdt_bound_message_json() -> String {
         json!({
             "inner": { "message_id": "sc3-message", "run_id": RUN, "from_lane_id": LANE, "kind": "handoff",
@@ -13996,6 +14090,16 @@ mod receipt_writer_schema_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn profile_admission_transition_receipt_carries_its_workspace() {
         on_production_schema(profile_admission_transition_body).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_routing_commit_without_its_extra_event_link_is_refused_and_rolled_back() {
+        on_production_schema(routing_commit_without_extra_link_body).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_profile_admission_without_its_state_row_is_refused() {
+        on_production_schema(profile_admission_without_state_body).await;
     }
 }
 

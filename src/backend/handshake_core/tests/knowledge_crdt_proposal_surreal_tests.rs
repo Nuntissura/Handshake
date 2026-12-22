@@ -4,8 +4,9 @@ mod surreal_test_store_support;
 
 use handshake_core::storage::surreal::{CrdtProposalLedgerTamper, SurrealStorage, SurrealStorageError};
 use handshake_core::swarm_orchestration::model_lane::{
-    ModelLaneCrdtProposalDecision, ModelLaneCrdtProposalRecord, ModelLaneCrdtTestCorruption,
-    ModelLaneError, ModelLaneResult, ModelLaneStore, NewModelLaneCrdtProposal,
+    ModelLaneCrdtLeaseClaimOutcome, ModelLaneCrdtLeaseRecord, ModelLaneCrdtProposalDecision,
+    ModelLaneCrdtProposalRecord, ModelLaneCrdtTestCorruption, ModelLaneError, ModelLaneResult,
+    ModelLaneStore, NewModelLaneCrdtLease, NewModelLaneCrdtProposal,
 };
 use handshake_core::swarm_orchestration::resource_scope::{
     AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId, ResourceScope,
@@ -562,6 +563,9 @@ async fn mt172_foreign_receipt_inside_a_replay_chain_is_non_contiguous_and_unsee
     isolated.cleanup().await.expect("clean the replay chain scope");
 }
 
+/// The projected CRDT rows of one id and the total EventLedger row count.
+type StoredRows = (Vec<std::collections::BTreeMap<String, serde_json::Value>>, u64);
+
 /// MT-172 N6 (5f5dd6c8): a real approved-and-applied posture plus one more proposal input whose base
 /// is the applied head, so that proposal can be recorded, decided and applied.
 struct ProposalLedgerCase {
@@ -704,20 +708,77 @@ impl ProposalLedgerCase {
 
     /// The stored rows of this proposal and the total EventLedger row count, read without the
     /// record user's row permissions, so a row that select permissions hide is still seen.
-    async fn stored(&self) -> (Vec<std::collections::BTreeMap<String, serde_json::Value>>, u64) {
-        use handshake_core::storage::surreal::{RowFilter, ScalarValue};
-        let inspector = self.storage.test_inspector();
-        let proposals = inspector.table_selector("knowledge_crdt_ai_edit_proposals").await.expect("proposal table");
-        let ledger = inspector.table_selector("kernel_event_ledger").await.expect("ledger table");
-        let fields = ["review_state", "decided_by", "decided_at_utc", "decision_reason", "recorded_event_id",
+    async fn stored(&self) -> StoredRows {
+        self.stored_rows("knowledge_crdt_ai_edit_proposals", "proposal_id", &self.input.proposal_id, &[
+            "review_state", "decided_by", "decided_at_utc", "decision_reason", "recorded_event_id",
             "decided_event_id", "applied_event_id", "applied_update_id", "applied_update_sha256",
             "promotion_requested_event_id", "promotion_accepted_event_id", "last_transition_event_id",
-        ].map(|field| proposals.field(field).expect("proposal field"));
-        let filter = RowFilter::FieldEquals { field: proposals.field("proposal_id").expect("proposal id field"),
-            value: ScalarValue::String(self.input.proposal_id.clone()) };
-        let rows = inspector.project(&proposals, &fields, filter).await.expect("project the proposal");
+        ]).await
+    }
+
+    /// The same for one lease.
+    async fn stored_lease(&self, lease_id: &str) -> StoredRows {
+        self.stored_rows("knowledge_crdt_agent_lane_leases", "lease_id", lease_id, &[
+            "transition_revision", "renewal_count", "expires_at_utc", "released_at_utc", "expired_at_utc",
+            "recorded_event_id", "last_transition_event_id",
+        ]).await
+    }
+
+    async fn stored_rows(&self, table: &str, key: &str, value: &str, fields: &[&str]) -> StoredRows {
+        use handshake_core::storage::surreal::{RowFilter, ScalarValue};
+        let inspector = self.storage.test_inspector();
+        let table = inspector.table_selector(table).await.expect("CRDT table");
+        let ledger = inspector.table_selector("kernel_event_ledger").await.expect("ledger table");
+        let fields = fields.iter().map(|field| table.field(*field).expect("CRDT field")).collect::<Vec<_>>();
+        let filter = RowFilter::FieldEquals { field: table.field(key).expect("CRDT id field"),
+            value: ScalarValue::String(value.to_owned()) };
+        let rows = inspector.project(&table, &fields, filter).await.expect("project the CRDT row");
         let events = inspector.row_count(&ledger, RowFilter::All).await.expect("count ledger rows");
         (rows.into_iter().map(|row| row.values).collect(), events)
+    }
+
+    /// One lease transition; repeating it repeats the identical request.
+    async fn lease_transition(
+        &self, transition: &str, lease_id: &str,
+    ) -> ModelLaneResult<Option<ModelLaneCrdtLeaseRecord>> {
+        use handshake_core::kernel::crdt::agent_lease::KnowledgeLeaseScopeKind::Document;
+        let key = format!("{lease_id}-{transition}");
+        let document = &self.posture.document_id;
+        match transition {
+            "renew" => self.update.run(self.store.renew_crdt_lease(lease_id, Document, document, 3600, &key)).await,
+            "release" => self.update.run(self.store.release_crdt_lease(lease_id, Document, document, &key)).await,
+            "expire" => self.update.run(self.store.expire_crdt_lease(lease_id, Document, document, &key)).await,
+            other => panic!("unknown lease transition {other}"),
+        }
+    }
+
+    /// Without either one of its two writes the transition is refused and leaves nothing behind; the
+    /// same request then stores the lease and exactly one receipt.
+    async fn lease_transition_is_all_or_nothing(&self, transition: &str, lease_id: &str) -> ModelLaneCrdtLeaseRecord {
+        let before = self.stored_lease(lease_id).await;
+        assert_eq!(before.0.len(), 1, "{transition}: one lease row");
+        let omissions: [(&str, fn(&str) -> CrdtProposalLedgerTamper); 2] = [
+            ("ledger row", CrdtProposalLedgerTamper::arm),
+            ("lease UPDATE", CrdtProposalLedgerTamper::arm_without_lease_transition),
+        ];
+        for (omitted, arm) in omissions {
+            let tamper = arm(lease_id);
+            let refused = self.lease_transition(transition, lease_id).await;
+            assert_eq!(tamper.applied(), 1, "the {transition} statement ran without its {omitted}");
+            drop(tamper);
+            match refused {
+                Err(ModelLaneError::Surreal(SurrealStorageError::InvalidModelLaneRecord { reason })) => assert_eq!(
+                    reason, "atomic CRDT lease transaction returned no row for the requested transition"),
+                other => panic!("{transition} without its {omitted} must be refused, got {other:?}"),
+            }
+            assert_eq!(self.stored_lease(lease_id).await, before, "{transition} without its {omitted} stores nothing");
+        }
+        let stored = self.lease_transition(transition, lease_id).await
+            .expect("positive control: the same transition").expect("open lease");
+        let (rows, events) = self.stored_lease(lease_id).await;
+        assert_eq!((rows.len(), events), (1, before.1 + 1), "{transition}: one lease row and one more ledger event");
+        assert_ne!(rows, before.0, "{transition} is stored");
+        stored
     }
 
     async fn cleanup(self) {
@@ -728,11 +789,13 @@ impl ProposalLedgerCase {
 }
 
 /// Only the refusal of the write itself counts. A stale row returned as a result, or any other
-/// error, is a failure.
+/// error, is a failure. The text keeps the words "returned no row", which the API maps to its denial.
 fn assert_proposal_write_refused<T: std::fmt::Debug>(outcome: ModelLaneResult<T>, case: &str) {
+    let expected = if case == "record" { "atomic CRDT proposal transaction returned no row" }
+        else { "atomic CRDT proposal transaction returned no row for the requested transition" };
     match outcome {
         Err(ModelLaneError::Surreal(SurrealStorageError::InvalidModelLaneRecord { reason })) =>
-            assert_eq!(reason, "atomic CRDT proposal transaction returned no row", "{case}"),
+            assert_eq!(reason, expected, "{case}"),
         other => panic!("{case} without its ledger row must be refused, got {other:?}"),
     }
 }
@@ -817,6 +880,7 @@ async fn mt172_unstored_proposal_transition_is_refused_and_rolls_back_its_ledger
     assert_proposal_write_refused(decision, "decide");
     assert_eq!(case.stored().await, before, "the decision receipt was rolled back");
     case.approve().await.expect("positive control: the same decision").expect("proposal present");
+    assert_eq!(case.stored().await.1, before.1 + 1, "the decision stores one receipt");
 
     let update_id = case.append_realizing_update().await;
     let before = case.stored().await;
@@ -827,6 +891,7 @@ async fn mt172_unstored_proposal_transition_is_refused_and_rolls_back_its_ledger
     assert_proposal_write_refused(application, "apply");
     assert_eq!(case.stored().await, before, "the application receipt was rolled back");
     case.apply(&update_id).await.expect("positive control: the same application").expect("proposal present");
+    assert_eq!(case.stored().await.1, before.1 + 1, "the application stores one receipt");
 
     let before = case.stored().await;
     let tamper = CrdtProposalLedgerTamper::arm_without_transition(&case.input.proposal_id);
@@ -875,5 +940,88 @@ async fn mt172_proposal_replays_after_later_transitions_never_write() {
         .expect("proposal present"), promoted);
     overtaken(case.approve().await, "promotion");
     assert_eq!(case.stored().await, stored);
+    case.cleanup().await;
+}
+
+/// An Update on one document does not reach a proposal of another document of the same workspace and
+/// owner: it gets the same answer as for a proposal that does not exist, and writes nothing.
+#[tokio::test]
+async fn mt172_proposal_of_another_document_is_answered_like_an_unknown_one() {
+    let case = ProposalLedgerCase::create("n6-foreign").await;
+    case.record().await.expect("record the proposal");
+    let other = case.fixture.create_document("Another document").await.expect("second document");
+    let other_update = case.fixture.document_update(&other).await.expect("second document Update");
+    let (reviewer, session) = other_update.run(case.store.authenticated_crdt_proposal_reviewer()).await
+        .expect("authenticated reviewer");
+    let before = case.stored().await;
+    for proposal_id in [case.input.proposal_id.as_str(), "proposal-that-does-not-exist"] {
+        let decided = other_update.run(case.store.decide_crdt_proposal(proposal_id,
+            ModelLaneCrdtProposalDecision::Approved, &reviewer, Some("N6 review".into()), &case.posture.run_id,
+            &session, "n6-foreign-decide")).await.expect("decide answers without an error");
+        assert_eq!(decided, None, "decide {proposal_id}");
+        let applied = other_update.run(case.store.bind_crdt_proposal_update(proposal_id,
+            &case.posture.update.update_id, &case.posture.run_id, "n6-foreign-apply")).await
+            .expect("apply answers without an error");
+        assert_eq!(applied, None, "apply {proposal_id}");
+    }
+    assert_eq!(case.stored().await, before, "the stored proposal and the ledger are unchanged");
+    case.approve().await.expect("positive control: the proposal's own document").expect("proposal present");
+    drop(other_update);
+    case.cleanup().await;
+}
+
+/// Renew, release and expire. A write that is not stored is refused and rolled back; a transition on
+/// a lease that is no longer open to it answers None without a write, as before.
+#[tokio::test]
+async fn mt172_unstored_lease_transition_is_refused_and_rolls_back_its_ledger_row() {
+    let case = ProposalLedgerCase::create("n6-lease").await;
+    let lease_id = case.posture.lease.lease_id.clone();
+
+    let renewed = case.lease_transition_is_all_or_nothing("renew", &lease_id).await;
+    assert_eq!(renewed.renewal_count, case.posture.lease.renewal_count + 1);
+    let stored = case.stored_lease(&lease_id).await;
+    let retried = case.lease_transition("renew", &lease_id).await.expect("identical renewal").expect("open lease");
+    assert_eq!(retried, renewed);
+    assert_eq!(case.stored_lease(&lease_id).await, stored, "an identical renewal writes nothing");
+
+    let released = case.lease_transition_is_all_or_nothing("release", &lease_id).await;
+    assert!(released.released_at_utc.is_some());
+    let stored = case.stored_lease(&lease_id).await;
+    for transition in ["release", "renew", "expire"] {
+        let ended = case.lease_transition(transition, &lease_id).await.expect("a released lease is not an error");
+        assert_eq!(ended, None, "{transition} after release");
+    }
+    let unknown = case.lease_transition("release", "lease-that-does-not-exist").await
+        .expect_err("an unknown lease is refused before the statement");
+    assert!(unknown.to_string().contains("lease transition source is unavailable in exact scope"), "{unknown}");
+    assert_eq!(case.stored_lease(&lease_id).await, stored, "nothing is written after the release");
+
+    let posture = &case.posture;
+    let short = match case.update.run(case.store.claim_crdt_lease(NewModelLaneCrdtLease {
+        lease_id: "lease-n6-short".into(),
+        lane_id: posture.lane_id.clone(),
+        document_id: posture.document_id.clone(),
+        crdt_document_id: posture.crdt_document_id.clone(),
+        actor_id: posture.actor_id.clone(),
+        actor_kind: posture.actor_kind.clone(),
+        session_id: posture.session_id.clone(),
+        correlation_id: posture.trace_id.clone(),
+        ttl_seconds: 3,
+        kernel_task_run_id: posture.run_id.clone(),
+        idempotency_key: "n6-lease-short-claim".into(),
+    })).await.expect("claim a short lease") {
+        ModelLaneCrdtLeaseClaimOutcome::Claimed(lease) => lease,
+        other => panic!("expected a new lease, got {other:?}"),
+    };
+    let remaining = (short.expires_at_utc - chrono::Utc::now()).to_std().unwrap_or_default();
+    tokio::time::sleep(remaining + std::time::Duration::from_millis(100)).await;
+    let expired = case.lease_transition_is_all_or_nothing("expire", &short.lease_id).await;
+    assert_ne!(expired.last_transition_event_id, short.last_transition_event_id);
+    let stored = case.stored_lease(&short.lease_id).await;
+    for transition in ["expire", "renew"] {
+        let ended = case.lease_transition(transition, &short.lease_id).await.expect("an expired lease is not an error");
+        assert_eq!(ended, None, "{transition} after expiry");
+    }
+    assert_eq!(case.stored_lease(&short.lease_id).await, stored, "nothing is written after the expiry");
     case.cleanup().await;
 }
