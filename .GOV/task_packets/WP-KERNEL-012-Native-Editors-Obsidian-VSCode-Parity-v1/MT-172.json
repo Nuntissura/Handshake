@@ -42405,5 +42405,27 @@
       "the original went over HTTP, the new test calls the store"
     ],
     "state": "Released for commit on f5b860ca; compiled for the first time in the check of the final head."
+  },
+  "host_lead_20261222_open_coverage_points": {
+    "recorded_at_utc": "2026-12-22T22:52:49.211144+00:00",
+    "refines": "host_lead_20261222_combined_head_review",
+    "examined_by": "a672583dc5aa3fd19, source and records only; plan coverage counted by the host",
+    "outside_files_draft_3": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/files-outside-allowed-paths-draft-3.txt",
+      "sha256": "523f545a49c5f9961e61614d3f18ff1f24fa91cb0c39e934f0b2ec497a28a994"
+    },
+    "plan_gap_not_confirmed": "The examiner read plan.json only. With extras.json all 59 tests of routing_execution_surreal_tests.rs, all 24 of operator_chat_surreal_tests.rs and all 8 of model_lane_context_bundle_surreal_tests.rs are in draft-3.",
+    "commit_035ea8f6": "The renamed test rightly expects 404 for rows without a runtime owner. No test without a real model holds the positive case over HTTP any more (process detail 200 with its fields, ownership link Available). A component test is ordered. No test of model_runtime_registry_api_tests.rs is in the plan.",
+    "part_b_points": {
+      "1_snapshot_hash": "product checks it, no test for a stored snapshot; a case is ordered",
+      "2_stable_anchor": "LIMIT: the database refuses a changed lane row; diagnostics reads the anchor without comparing it with the receipt",
+      "3_failed_output_save": "covered by a_dispatch_error_leaves_its_stage_to_a_recovery_and_starts_no_cloud_stage, planned",
+      "4_proof_3_and_6": "they do not check the stored lane row; covered by operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery and operator_chat_surreal_reaped_session_is_finished_by_its_own_login, both planned",
+      "5_scope_keys": "LIMIT: a missing or malformed key has no case of its own; an extra key with a correct hash is not refused for messages, the five real scope values are still checked"
+    },
+    "limits": [
+      "the real-model registry test needs a configured model and is not run"
+    ],
+    "next": "Patch 25, tests only."
   }
 }
