@@ -39481,5 +39481,27 @@
     "decision": "For local lanes without an engine profile a restart may store another load id. The planned model id inside the session id must stay the same, and two set model anchors must be equal. Engine profile, Official CLI and BYOK names stay fixed. Cloud lanes are not restarted.",
     "test_gap": "The routing fixture returned the planned id as the load id and so hid the defect. It now has to create a new id per launch.",
     "state": "Being repaired in r52/cloud and r52/h. Read in source, not reproduced at runtime."
+  },
+  "host_lead_20261222_lock_tests_review": {
+    "recorded_at_utc": "2026-12-22T17:04:13.493832+00:00",
+    "refines": "host_lead_20261222_lock_tests_candidate",
+    "verdict": "CHANGES REQUIRED, source only, reviewer other than the author",
+    "sound": [
+      "revocation during a generation, on execution and recovery",
+      "waiting authority stage",
+      "failed generation in a recover",
+      "missing Create grant",
+      "two expired claims",
+      "launch-built first generation of the restart test"
+    ],
+    "required": [
+      "Two tests expect a new Create grant to end a lane of a withdrawn one; the schema refuses that.",
+      "A restart test uses the same process for both generations.",
+      "Loading, ending and authority completion are not covered yet.",
+      "The absence of a cloud stage must be read from stored rows."
+    ],
+    "decision": "The schema stays strict: a lane is ended and restarted only under the Create grant of its launch. Tests and manual follow the rule. The coordinator set is reopened for one test and one manual sentence.",
+    "consequence": "After that grant is withdrawn the session keeps its slot until the Handshake process ends; the execution can be cancelled.",
+    "proof_rule": "Only a run on the combined head counts, because the two sets need each other."
   }
 }
