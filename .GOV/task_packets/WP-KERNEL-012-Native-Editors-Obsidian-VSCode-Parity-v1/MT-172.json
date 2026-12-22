@@ -39405,5 +39405,41 @@
     "runtime_proof_required": [
       "Recovery of a delayed cloud stage in the same process ends with the clear refusal"
     ]
+  },
+  "host_lead_20261222_lock_tests_candidate": {
+    "recorded_at_utc": "2026-12-22T16:59:01.775187+00:00",
+    "refines": "host_lead_20261222_generation_lock_review",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h",
+      "head": "ff9b24be5bf367cc95845b3505696a7fe1827118",
+      "tree": "dbcb328db9b88b068d0c061e35e11dcded4bb58d",
+      "commits": [
+        "21957024a49a96064cd1315dd225a82dfb18ad3f",
+        "d3614ec57732b97cffa11523c5fae93505fb9d49",
+        "ff9b24be5bf367cc95845b3505696a7fe1827118"
+      ]
+    },
+    "covers": [
+      "own login revoked during a generation, on execution and recovery, with a control",
+      "heartbeat while an authority stage waits",
+      "failed generation in an HTTP recover",
+      "recovery without a Create grant",
+      "operator acknowledgement with a genuine approval receipt",
+      "two expired claims in one recovery",
+      "an update without a live Create grant stores no lane"
+    ],
+    "limit": "No policy has a stage after its authority stage, so the resumed drive after an acknowledgement has nothing left to launch.",
+    "state": "In independent review. Not compiled, not run, not pushed."
+  },
+  "host_lead_20261222_restart_generation_repair": {
+    "recorded_at_utc": "2026-12-22T16:59:01.775187+00:00",
+    "refines": "host_lead_20261222_restart_generation_review",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "head": "07bd75e54c7e81f14e0544842c874fe193cbb432",
+      "tree": "0d9704823e22c30965263e1b371919ddbf9e4dc4",
+      "parent": "4233db44294e24a527080762accd54e11f895e01"
+    },
+    "state": "D1 repaired, D2 confirmed by the coder in source on the merged trial tree, D3 in the manual. In delta review."
   }
 }
