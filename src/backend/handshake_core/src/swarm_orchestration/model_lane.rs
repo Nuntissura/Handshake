@@ -3621,23 +3621,37 @@ impl ModelLaneStore {
 
     /// Enrolls a runtime lane on an existing canonical run.
     ///
-    /// Under Update (a routing stage launch) the separate Create authority of the same session is captured
-    /// and checked first; there is no fallback when that fails. The capture ends before the write, and no
-    /// outer transaction or routing source covers it: the lane write opens its own run and lane domain, which
-    /// an outer one would block. Nothing is checked after the write, because a failure there would report a
+    /// Under Update (a routing stage launch) the separate Create authority of the same session is read and
+    /// checked first; there is no fallback when that fails. It is added to the caller's own routing sources
+    /// for this run, because a second capture would wait behind a grant change that waits for those sources.
+    /// Only a caller without them captures its own, which end before the write. No outer transaction or
+    /// routing source covers the write: it opens its own run and lane domain, which an outer one would block.
+    /// It takes no authority publication lock itself. The caller's sources, where they exist, keep that lock
+    /// during the write. Nothing is checked after the write, because a failure there would report a
     /// stored lane as failed. A restarted cloud stage stays refused by `replace_lane_generation`.
     pub(crate) async fn record_existing_run_launch(
         &self, expected: &ModelLaneRunRecord, records: (NewModelLaneRun, NewModelLane),
     ) -> ModelLaneResult<(ModelLaneRunRecord, ModelLaneRecord)> {
-        use crate::storage::surreal::resource_authority::{ResourceAction, with_captured_routing_original_sources};
+        use crate::storage::surreal::resource_authority::{
+            ResourceAction, current_routing_original_sources, with_captured_routing_original_sources,
+        };
         let original = crate::storage::surreal::current_record_user_scope()
             .ok_or(crate::storage::surreal::SurrealStorageError::TransactionAuthorityRequired)?;
         if original.action == ResourceAction::Create {
             return self.record_existing_run_launch_source(expected, records).await;
         }
-        let sources = self.storage.capture_routing_original_sources(self, ResourceAction::Update,
-            "fs.write", expected.run_id.clone(), String::new(), None, None, true).await?;
-        sources.revalidate().await?;
+        let ambient = current_routing_original_sources().filter(|sources| {
+            let owner = sources.original_scope();
+            sources.action() == ResourceAction::Update && sources.run_id() == expected.run_id
+                && owner.session_id == original.session_id && owner.resource_id == original.resource_id
+        });
+        let sources = match ambient {
+            Some(sources) => sources,
+            None => self.storage.capture_routing_original_sources(self, ResourceAction::Update,
+                "fs.write", expected.run_id.clone(), String::new(), None, None, true).await?,
+        };
+        // Revalidates the sources, and reads the Create when they were captured without one.
+        sources.authorize_source_creation().await?;
         let create = sources.create_scope()?;
         drop(sources);
         self.storage.with_record_user_scope(create, with_captured_routing_original_sources(None,
