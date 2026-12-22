@@ -37832,5 +37832,27 @@
     "allocation": "0e698e047ef94b7e83054b0806d8b64532b4c074c933501acd02620667aa1dc0",
     "preserved": "76011b5ebef2d9670773869d24b3b784bb24fbe4fe586e7e51e4f1d4aad694ef",
     "decision": "Binding WP_VALIDATOR one MT172 warm no-run batch only under confirmed profile. No tests until separate review."
+  },
+  "host_lead_20261222_r48_runtime": {
+    "recorded_at_utc": "2026-12-22T12:13:17.408831+00:00",
+    "authority": "515d1874; host_lead_20261222_r48_profile",
+    "head": "e801596a93a4e24dda266c98f109b00d78fa6133",
+    "build": "Exit 0/0 BUILT. build.json 2c5436114ef6803dce05a509fe07164a111f3265a6415b57f708dcad81499c06. Not restarted.",
+    "post": "5050522eac192c8d7fe373383828901a1ec4dbffdc58badf15b80eeba4a51625: 213970199184 bytes, growth 14400737220, errors 0.",
+    "sampler": "PID 144392 expired at its 300 minute limit 2026-12-22T05:21Z. Replacement MT-172/r48/val/sampler PID 103652 FILETIME 134424147347550583, same script 1a236c5d.",
+    "rebind": "Host lead read all four diffs: sampler identity and path only, originals retained. Schema runner a6b95ae43eb10846c4b3d9f911c445614c5e43d19604d6171187a7dfb752e15e. SCHEMA_SCRIPTS hash f90d61e0 to a6b95ae4 approved in recovery, focused and ac9 before any schema receipt exists.",
+    "gameplan_scope": "CX-GP-003: GP-328, 329, 330, 418, 654, 655 check MT-170/MT-174 inputs not consumed by prebuilt MT-172 cases. Not applicable to this action. Not passed, not retired.",
+    "release": "One case only: schema pin mt139_current_schema_info_pin_matches_fresh_mem_catalog, binary 4bc2f3df. Every other case needs separate release.",
+    "purpose": "R49 will change the schema again. R48 schema and race results decide whether R45 needs further source work before that build; they are not final-candidate schema proof.",
+    "verdict": null
+  },
+  "host_lead_20261222_r49": {
+    "recorded_at_utc": "2026-12-22T12:13:17.408831+00:00",
+    "authority": "515d1874 delegated GLOBAL-SCOPE-005; delegated_resolution_20261221/foreign",
+    "base": "e801596a93a4e24dda266c98f109b00d78fa6133",
+    "cause": "diagnostics test line 785: fn::wp012_model_lane_crdt_lease_access in model_lane_schema.surql omits routing_diagnostics_read, so the lease row is hidden and model_lane.rs:5058-5065 denies the positive owner. crdt_dependency_access already admits it. Host lead read both functions. Distinct from the earlier workspace 403 cause.",
+    "scope": "Add routing_diagnostics_read to the read-only dependency list. Private source only, same prerequisites, checks, timing and assertions. schema.rs current FINAL and schema_revision171.rs only as that change requires. Static opt-in test-utils labels for the unobserved AC9 production step and first shutdown error class, in coordinator.rs and test_harness/ac9_role_authority.rs. No scope adoption by cleanup retries.",
+    "holds": "Foreign confirmation held for the fixed build. No compile, publication or runtime by this record.",
+    "verdict": null
   }
 }
