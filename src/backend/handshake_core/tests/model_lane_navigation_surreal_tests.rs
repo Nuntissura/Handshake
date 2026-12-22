@@ -203,7 +203,7 @@ async fn context_rows_are_found_when_recorded_and_hidden_with_the_rows_they_depe
     let by_artifact = fixture.by_context(Some(&first.artifact_ref), None).await.expect("the recorded artifact is found");
     assert_eq!((by_artifact.context_handoffs.len(), by_artifact.artifacts.len()), (1, 1));
 
-    // A changed stored value hides the handoff and the artifact that depends on it; the refresh of the upgrade repairs it.
+    // A changed stored value hides the handoff and the artifact that depends on it; the statement of the upgrade derives it again.
     let wrong_hash = "0".repeat(64);
     let hash = storage.test_swap_model_lane_field(TestModelLaneField::ContextArtifactHash, "context_handoff", &first.handoff_id, &wrong_hash)
         .await.expect("change the stored handoff input");
@@ -213,7 +213,7 @@ async fn context_rows_are_found_when_recorded_and_hidden_with_the_rows_they_depe
     assert_eq!(fixture.by_context(None, Some(&first.context_bundle_id)).await.expect("repaired bundle"), by_bundle);
 
     // The stored input of the message itself was changed. The context rows are unchanged and stay readable; only
-    // the reader, which needs the input of every message they depend on, hides them. The refresh repairs it too.
+    // the reader, which needs the input of every message they depend on, hides them. The same statement derives it again.
     let sender = storage.test_swap_model_lane_field(TestModelLaneField::MessageSenderLane, "message", &message.message_id, "another-lane")
         .await.expect("change the stored message input");
     assert_eq!(sender, message.from_lane_id, "the message stores its own sending lane");
@@ -779,6 +779,8 @@ async fn memory_pack_lookup_resolves_only_runs_with_a_pack_the_caller_may_read()
     storage.grant_resource(&owner.identity.account_id, &owner.identity.access_space_id,
         ResourceGrantSpec { resource_id: files.resource_id.clone(), ..regrant("memory.read") })
         .await.expect("memory.read on the workspace");
+    storage.authorize_protected_resource(AuthorizationRequest { resource_kind: ResourceKind::Workspace, ..memory_read() })
+        .await.expect("the grant on the workspace is accepted");
     assert!(!pack_shown().await, "memory.read on another resource kind");
     storage.grant_resource(&owner.identity.account_id, &owner.identity.access_space_id, regrant("fs.read"))
         .await.expect("fs.read on the pack");
@@ -787,6 +789,53 @@ async fn memory_pack_lookup_resolves_only_runs_with_a_pack_the_caller_may_read()
 
     drop(owner); drop(foreign); drop(storage);
     isolated.cleanup().await.expect("cleanup memory pack scope");
+}
+
+/// The reader checks the caller's grants itself: with the select permission of the stored pack open, a pack is
+/// still hidden without a `memory.read` grant that the caller may see. In the last step both field permissions
+/// are open and only the withdrawn grant is missing, so this test fails if the reader does not check it.
+#[tokio::test]
+async fn the_reader_hides_a_pack_without_a_grant_even_when_the_stored_pack_is_open() {
+    use handshake_core::storage::surreal::{TestFieldMutation, TestMutationValue};
+    use handshake_core::test_harness::crdt_workspace::AUTHENTICATED_FIXTURE_OWNER_CAPABILITIES;
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate memory barrier scope");
+    let storage = isolated.storage().clone();
+    let capabilities = ["model_lane.navigation.read", "memory.commit"];
+    let owner = AuthenticatedModelLaneFixture::create(&storage, "memory-barrier", &capabilities).await.expect("owner fixture");
+    owner.grant_workspace(ResourceAction::Read, "model_lane.navigation.read").await.expect("navigation grant");
+    let recorded = owner.record_memory_pack("barrier", 1).await.expect("stored MemoryPack");
+    record_memory_run(&owner, "barrier", &recorded.pack.pack_id, &recorded.pack.memory_pack_hash).await;
+    let pack_shown = || async {
+        memory_lookup(&owner, "run_id", "run-memory-lookup-barrier").await.expect("the run stays readable")
+            .run.expect("run").memory_pack.is_some()
+    };
+    assert!(pack_shown().await, "a live memory.read grant");
+    let grant = storage.authorize_protected_resource(AuthorizationRequest {
+        session_token: owner.identity.session_token.clone(),
+        channel_binding_hash: Some(owner.identity.channel_binding_hash.clone()),
+        capability_id: "memory.read".into(), resource_kind: ResourceKind::MemoryPack,
+        external_resource_id: owner.identity.workspace_id.clone(), action: ResourceAction::Read,
+    }).await.expect("the owner's memory.read grant");
+
+    storage.test_open_memory_pack_select().await.expect("open the stored pack");
+    let inspector = storage.test_inspector();
+    let sessions = inspector.table_selector("authenticated_sessions").await.expect("select the session");
+    let delegated = AUTHENTICATED_FIXTURE_OWNER_CAPABILITIES.into_iter().chain(capabilities)
+        .filter(|capability| *capability != "memory.read").map(TestMutationValue::string);
+    storage.test_mutator().update_row(&sessions, owner.identity.session_id.as_str(), &[TestFieldMutation::new(
+        sessions.field("delegated_capabilities").expect("cataloged field"), TestMutationValue::array(delegated))])
+        .await.expect("take memory.read from the session");
+    drop(inspector);
+    assert!(!pack_shown().await, "the open pack alone: the session may not see the grant");
+
+    // Control: with the grant visible too, nothing in the store hides this pack any more.
+    storage.test_open_grant_version_select().await.expect("open the grant version");
+    assert!(pack_shown().await, "both field permissions are open");
+    storage.revoke_grant(&grant.grant_id).await.expect("withdraw memory.read");
+    assert!(!pack_shown().await, "both field permissions are open, but the grant is withdrawn");
+
+    drop(owner); drop(storage);
+    isolated.cleanup().await.expect("cleanup memory barrier scope");
 }
 
 /// A Loom lookup finds the run whose stored handoff names a block that the caller may read. Everything else,
@@ -930,7 +979,7 @@ async fn memory_pack_of_a_run_needs_an_intact_run_row_and_every_source_document(
     record_memory_run(&owner, "intact", reference, hash).await;
 
     // Only this pack tests the read of the run row for the pack. In the two steps with a damaged record below,
-    // the check of the run's own source input refuses first, so they say nothing about how narrow that read is.
+    // the checks on the stored run row itself refuse first, so they say nothing about how narrow that read is.
     let intact = memory_lookup(&owner, "run_id", run_id).await.expect("the intact run");
     let pack = intact.run.as_ref().expect("run").memory_pack.as_ref().expect("both sources are readable");
     assert_eq!((pack.reference.as_str(), pack.hash.as_str()), (reference, hash));

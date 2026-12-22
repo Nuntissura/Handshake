@@ -2908,10 +2908,13 @@ struct NavigationGrantSnapshot {
     resource_lifecycle_state: String,
 }
 
-/// Whether one of the caller's visible grants is an active MemoryPack read with `memory.read`.
+/// Whether one of the caller's visible grants is an active, unexpired MemoryPack read with `memory.read` that
+/// covers the current policy version of its resource.
 fn navigation_memory_pack_grant_held(grants: &[NavigationGrantSnapshot]) -> bool {
     grants.iter().any(|grant| grant.resource_kind == "memory_pack" && grant.status == "active"
-        && grant.revoked_at.is_none() && grant.actions.iter().any(|action| action == "read")
+        && grant.revoked_at.is_none() && grant.expires_at.is_none_or(|expires_at| expires_at > Utc::now())
+        && grant.resource_policy_version <= grant.grant_policy_version
+        && grant.actions.iter().any(|action| action == "read")
         && grant.capability_ids.iter().any(|capability| capability == "memory.read"))
 }
 
@@ -3383,8 +3386,11 @@ struct NavigationMemoryAuthorizationRow {
 
 /// `input` holds a pack that the store returned to the signed-in caller. The select permission of the stored
 /// pack decides `memory.read`, for the session and the principal too. The grant check here is a second barrier
-/// for a read in which that permission stays open; it alone does not prove the capabilities. A run without a
-/// readable pack never gets here and needs no such grant.
+/// for a read in which that permission stays open. It sees only grants whose `grant_version` the caller may
+/// select, and that permission checks the capabilities of session and principal again. So a caller without the
+/// capability reaches a pack only if both field permissions, of the pack and of `grant_version`, are open; a
+/// caller without a live grant does not even then. A run without a readable pack never gets here and needs no
+/// such grant.
 async fn navigation_memory_pack_authorized(
     transaction: &super::SurrealTransactionContext<'_>,
     bindings: &NavigationReadBindings,
@@ -4148,7 +4154,7 @@ pub async fn reconcile_model_lane_schema_registry_for_test(storage: &SurrealStor
 }
 
 /// Runs the statement with which the upgrade to revision 172 refreshes the stored navigation inputs. A
-/// store that is already current never reaches it, so a test can show here that it repairs a stored value.
+/// store that is already current never reaches it, so a test can show here that it derives a changed value again.
 #[cfg(feature = "surreal-test-support")]
 pub async fn refresh_model_lane_derived_inputs_for_test(storage: &SurrealStorage) -> Result<(), SurrealStorageError> {
     storage
@@ -13576,6 +13582,14 @@ mod order_by_projection_tests {
         for (case, row) in refused().into_iter().enumerate() {
             assert!(!navigation_memory_pack_grant_held(&[row]), "case {case}");
         }
+        let until = |minutes: i64| NavigationGrantSnapshot {
+            expires_at: Some(Utc::now() + chrono::Duration::minutes(minutes)), ..held() };
+        assert!(!navigation_memory_pack_grant_held(&[until(-1)]), "an expired grant");
+        assert!(navigation_memory_pack_grant_held(&[until(5)]), "a grant that expires later");
+        let versions = |resource: i64, granted: i64| NavigationGrantSnapshot {
+            resource_policy_version: resource, grant_policy_version: granted, ..held() };
+        assert!(!navigation_memory_pack_grant_held(&[versions(2, 1)]), "a grant older than the policy of the resource");
+        assert!(navigation_memory_pack_grant_held(&[versions(1, 2)]), "a grant newer than the policy of the resource");
         // The properties count only when one grant has all of them.
         assert!(!navigation_memory_pack_grant_held(&refused()));
         assert!(navigation_memory_pack_grant_held(&refused().into_iter().chain([held()]).collect::<Vec<_>>()));

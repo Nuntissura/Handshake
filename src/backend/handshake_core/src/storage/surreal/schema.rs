@@ -9861,8 +9861,10 @@ async fn upgrade_workspace_claim_predecessor(
     }
     schema_delta.push_str(&revision171::upgrade_statements(production));
     if production {
-        // This path never reaches the ModelLane bootstrap and its refresh. Rows recorded before revision 172
-        // would stay hidden, so their inputs are derived again here, or the whole upgrade is rolled back.
+        // This path never reaches the ModelLane bootstrap and its refresh, so the inputs of retained rows are
+        // derived again here. This is a precaution: no known product path wrote such rows under revisions 164
+        // to 171. An error in the statement rolls the whole upgrade back. A damaged row whose derivation raises
+        // no error, such as a handoff without a hash, does not stop the upgrade.
         schema_delta.push_str(super::model_lane::REVISION_172_SOURCE_INPUT_REFRESH);
     }
     let upgrade = format!(r#"
@@ -13447,7 +13449,8 @@ mod tests {
 
     /// Rows recorded under revision 171 hold a navigation input that revision 172 derives differently. The
     /// upgrade derives it again in its own transaction: afterwards every row holds exactly the current
-    /// derivation, nothing else changed, and a row that cannot be derived rolls the whole upgrade back.
+    /// derivation, nothing else changed, and a row whose derivation raises an error rolls the whole upgrade
+    /// back. The rows are imported by this test: no known product path wrote such rows under revision 171.
     #[tokio::test]
     async fn revision_171_upgrade_refreshes_retained_navigation_inputs_atomically() -> Result<(), SurrealStorageError> {
         use serde_json::{json, Value as Json};
@@ -13566,7 +13569,7 @@ mod tests {
             ("run", "run-1", json!({ "run_id": "run-1", "memory_pack_ref": "pack-1", "memory_pack_hash": "c".repeat(64) }).to_string()),
             ("lane", "lane-1", json!({ "lane_id": "lane-1", "run_id": "run-1", "session_id": "session-1",
                 "model_session_id": "model-1", "trace_id": "trace-1", "kind": "local", "failstate_code": null }).to_string()),
-            // First with a record that revision 172 cannot derive.
+            // First with a record whose derivation under revision 172 raises an error.
             ("message", "message-1", message(json!(5))),
             ("context_handoff", "handoff-1", context.to_string()),
             ("context_artifact", "binding-1", artifact.to_string()),
@@ -13584,7 +13587,7 @@ mod tests {
         let before = (receipt(&storage).await?, canonical(&storage).await?, inputs(&storage).await?);
         assert!(before.2["message"]["source_lane"].is_object(), "revision 171 stores the sender lane");
         super::super::bootstrap_production_schemas(&storage).await
-            .expect_err("a retained row that cannot be derived refuses the upgrade");
+            .expect_err("an error while a retained row is derived refuses the upgrade");
         assert_eq!((receipt(&storage).await?, canonical(&storage).await?, inputs(&storage).await?), before);
         storage.with_admin_operation(|database| Box::pin(async move {
             let state = read_context_and_state(&database).await?.expect("revision 171 receipt");

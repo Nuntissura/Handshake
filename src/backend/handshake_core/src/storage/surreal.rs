@@ -1489,6 +1489,20 @@ impl SurrealStorage {
         Ok(())
     }
 
+    /// Opens the select permission of a stored MemoryPack to every caller who may select the row, so that only
+    /// the reader's own grant check still hides a pack. For an isolated store that the test throws away.
+    pub async fn test_open_memory_pack_select(&self) -> Result<(), SurrealStorageError> {
+        self.test_admin_effect("DEFINE FIELD OVERWRITE pack ON TABLE fems_memory_packs TYPE object FLEXIBLE PERMISSIONS FULL;
+            DEFINE FIELD OVERWRITE pack.* ON TABLE fems_memory_packs TYPE any PERMISSIONS FULL;", serde_json::json!({})).await
+    }
+
+    /// Opens the select permission of `grant_version`, with which a navigation read finds the caller's grants.
+    /// The table permission still shows only the caller's own active grants. For an isolated store as above.
+    pub async fn test_open_grant_version_select(&self) -> Result<(), SurrealStorageError> {
+        self.test_admin_effect("DEFINE FIELD OVERWRITE grant_version ON TABLE resource_grants TYPE int ASSERT $value >= 1 PERMISSIONS FULL;",
+            serde_json::json!({})).await
+    }
+
     /// The stored expiry of one authenticated session, in the form `test_set_session_liveness` accepts.
     pub async fn test_session_expiry(&self, session_id: &str) -> Result<String, SurrealStorageError> {
         self.test_admin_value("SELECT VALUE <string>expires_at FROM type::record('authenticated_sessions', $session_id);",
