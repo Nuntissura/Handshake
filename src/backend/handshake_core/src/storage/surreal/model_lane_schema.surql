@@ -290,7 +290,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_context_coordination_candidate($row: object,
         IF $held = NONE OR $held.domain_kind != 'lane' OR $held.canonical_lane = NONE
             OR $held.canonical_lane.event_stream_version != 1 { RETURN false; };
         LET $head = encoding::json::decode($held.canonical_lane.record_json);
-        RETURN $head.runtime_binding = 'cloud' AND $head.status = 'ready' AND $head.restart_generation = 0
+        RETURN $head.runtime_binding = 'cloud' AND $head.status = 'ready'
+            AND type::is_int($head.restart_generation) AND $head.restart_generation >= 0
             AND $head.lane_id = $held.domain_id AND $head.run_id = $held.run_id
             AND fn::wp012_context_coordination_fence($row, 'run', $held.run_id, record::id($resource), record::id($grant),
                 record::id($auth.id), $subject, $capability, $action, $purpose, $kind, $subject, $fences)
@@ -587,15 +588,16 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
             IF $prior.event_type != 'MODEL_LANE_AUTHORITY_RECORDED' OR $prior.payload.record_kind != 'lane'
                 OR $prior.payload.run_id != $previous.run_id OR $prior.payload.event_stream_version != 1
                 OR $old != object::extend($common, { schema_id: 'hsk.model_lane@1', record: $previous })
-                OR $previous.status != 'ready' OR $previous.restart_generation != 0
+                OR $previous.status != 'ready'
+                OR !type::is_int($previous.restart_generation) OR $previous.restart_generation < 0
                 OR $previous.kind != 'cloud_model' OR $previous.launch_authority != 'cloud_lane'
                 OR !(($previous.provider_kind = 'open_ai' AND $previous.backend = 'cloud_lane_openai' AND $previous.adapter_id = 'openai_byok')
                     OR ($previous.provider_kind = 'anthropic' AND $previous.backend = 'cloud_lane_anthropic' AND $previous.adapter_id = 'anthropic_byok'))
                 OR !type::is_string($previous.model_id) OR string::trim($previous.model_id) = ''
                 OR !type::is_string($previous.projection_plan_ref) OR string::trim($previous.projection_plan_ref) = ''
                 OR !type::is_string($previous.consent_receipt_ref) OR string::trim($previous.consent_receipt_ref) = ''
-                OR $payload.schema_id != 'hsk.model_lane_terminal@1' OR $next.status != 'completed'
-                OR $payload.reason != 'completed' { RETURN false; };
+                OR $payload.schema_id != 'hsk.model_lane_terminal@1' OR $next.status NOT IN ['completed', 'failed', 'cancelled']
+                OR ($next.status = 'completed' AND $payload.reason != 'completed') { RETURN false; };
             -- The immutable launch binding has Cloud ledger metadata instead of the model catalog anchor.
             LET $publish = $write OR $operation.publication = true;
             IF $publish OR $operation.purpose = 'cloud_consent_revocation' {
@@ -658,7 +660,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
                 IF $publish {
                     IF $operation.purpose != 'lane_create' OR !type::is_string($consent.valid_from_utc)
                         OR !type::is_string($consent.valid_until_utc) OR type::datetime($consent.valid_from_utc) > time::now()
-                        OR type::datetime($consent.valid_until_utc) <= time::now()
+                        OR ($next.status = 'completed' AND type::datetime($consent.valid_until_utc) <= time::now())
                         OR !fn::wp012_context_coordination_fence($row, 'workspace', $row.workspace_id, $operation.resource_id,
                             $operation.grant_id, $operation.session_id, $operation.workspace_id, $operation.capability,
                             $operation.action, $operation.purpose, $operation.subject_kind, $operation.subject_id, $operation.fences) { RETURN false; };
@@ -774,7 +776,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_original_operation($row: object, 
         AND ($kind != 'workspace' OR fn::mt109_has_workspace_access($row.workspace_id, $wp012_original_action, $wp012_original_capability));
     IF $admitted != true OR $wp012_original_purpose != 'cloud_consent_revocation'
         OR $row.kind NOT IN ['cloud_lane', 'lane_terminal'] { RETURN $admitted; };
-    -- Revocation still publishes its receipt. A completed head cannot also become a cancellation target.
+    -- Revocation still publishes its receipt. A verified ended head cannot also become a cancellation target.
+    -- An unverifiable failed or cancelled head must stay a cancellation target, never abort the revocation.
     IF record::tb($row.id) != 'model_lane_cloud_authority'
         AND !($row.kind = 'lane_terminal' AND record::tb($row.id) = 'model_lane_cloud_event_ledger') { RETURN $admitted; };
     LET $key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'lane', $row.aggregate_id,
@@ -782,7 +785,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_original_operation($row: object, 
     LET $current = (SELECT * FROM ONLY type::record('model_lane_authority', $key));
     IF $current = NONE { RETURN $admitted; };
     LET $head = encoding::json::decode($current.record_json);
-    IF $head.status != 'completed' { RETURN $admitted; };
+    LET $ended = $head.status IN ['failed', 'cancelled'] AND $current.event_stream_version = 2;
+    IF $head.status != 'completed' AND !$ended { RETURN $admitted; };
     IF $current.event_stream_version != 2 OR $current.aggregate_id != $row.aggregate_id OR $current.run_id != $row.run_id
         OR $current.owner_account_id != $row.owner_account_id OR $current.actor_principal_id != $row.actor_principal_id
         OR $current.authenticated_session_id != $row.authenticated_session_id OR $current.access_space_id != $row.access_space_id
@@ -790,6 +794,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_original_operation($row: object, 
         OR ($row.kind = 'cloud_lane' AND ($row.projection_plan_id != $head.projection_plan_ref OR $row.consent_receipt_id != $head.consent_receipt_ref))
         OR !fn::wp012_model_lane_lane_create_projection($current, false,
             { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant, completed_target: $row.aggregate_id }) {
+        IF $ended { RETURN $admitted; };
         THROW 'HSK-CLOUD-COMPLETION-PROVENANCE-UNVERIFIABLE';
     };
     RETURN false;
