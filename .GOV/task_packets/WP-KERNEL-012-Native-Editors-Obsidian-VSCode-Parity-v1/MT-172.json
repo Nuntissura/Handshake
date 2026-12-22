@@ -38358,5 +38358,19 @@
     "separate": "After a login is revoked or expires, its pending session holds the slot until the process ends. It fails closed and is documented; releasing it needs a decision on who may end another login's session.",
     "plan_review": "Staged build and runner review: ACCEPT WITH CONDITIONS, no path to a false PASS. Corrections released, including a signed-in profile launch test, the scope recovery denial test and the routing link count test.",
     "limits": "Source reading only, nothing reproduced at runtime. No SQL, permission or pin change is released for these repairs."
+  },
+  "host_lead_20261222_routing_nested_begin": {
+    "recorded_at_utc": "2026-12-22T15:19:22.561382+00:00",
+    "reviewed_range": "299b8ddb8ba68ae10f6c3b7dfb69e44623948fbb..2a0b1c6a47c8535c91b67690c9955e3a7c629c48 in Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h",
+    "independent_review": "ACCEPT WITH CONDITIONS, source only. Lease, profile state and routing link repairs are correct. The four other routing writes are read back before the covering commit, so none is a silent refusal.",
+    "finding": "By source, an ordinary routing commit sends its own BEGIN inside the open covering transaction, which SurrealDB 3.2.0 rejects. Routing creation, claim, result, authority request and generated output should therefore fail with a database error. The acknowledgement path removes the wrapper and is not affected.",
+    "evidence": [
+      "storage/surreal/model_lane.rs commit_routing_atomic and ModelLaneQuery::query_values_at",
+      "storage/surreal.rs protected transaction branch of with_data_operation",
+      "surrealdb-core 3.2.0 dbs/executor.rs:882"
+    ],
+    "why_missed": "The library routing tests run as root without a covering transaction, and routing_execution_surreal_tests was in no planned stage.",
+    "decision": "Repair before PASS in the same candidate and require a signed-in routing test. The author and the reviewer each search separately for the same mistake elsewhere.",
+    "limits": "Host lead and reviewer both read the source; nothing was reproduced at runtime."
   }
 }
