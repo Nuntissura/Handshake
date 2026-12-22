@@ -260,11 +260,7 @@ async fn model_lane_navigation_routes_return_every_settled_observation() {
         ("wp_id", WP_ID.to_string(), "wp_id"),
         ("mt_id", MT_ID.to_string(), "mt_id"),
         ("task_board_id", TASK_BOARD_ID.to_string(), "task_board_id"),
-        (
-            "locus_ref",
-            LOCUS_REF.to_string(),
-            "locus_ref",
-        ),
+        ("locus_ref", LOCUS_REF.to_string(), "locus_ref"),
         (
             "memory_pack_ref",
             memory_pack_ref.clone(),
@@ -374,6 +370,14 @@ async fn model_lane_navigation_routes_return_every_settled_observation() {
             assert!(!wire.contains(hidden.as_str()), "{hidden} is still visible");
         }
     }
+    // Both runs name this pack, so neither may count: 409 or 200 would reveal a hidden pack.
+    for (key, value) in [
+        ("memory_pack_ref", memory_pack_ref.as_str()),
+        ("memory_pack_hash", memory_pack_hash.as_str()),
+    ] {
+        fx.expect_lookup_error(key, value, reqwest::StatusCode::NOT_FOUND, "not_found")
+            .await;
+    }
 }
 
 /// Runs one observation and keeps its failure, so that it does not hide the others.
@@ -402,6 +406,12 @@ async fn collect_failure(
 
 /// The open part of the pinned selector: Flight Recorder, Loom and FEMS references. Everything else
 /// is in `model_lane_navigation_routes_return_every_settled_observation`.
+///
+/// A product repair alone cannot make six of the seven points pass: the fixture stores nothing for
+/// `loom://mt010`, `fems://mt010` and `LOOM_BLOCK_ID`, and it stores another locus value
+/// (`LOCUS_REF`). Only `palmistry://wp1/model-lane/mt010` is stored. Whoever owns the open condition
+/// must supply real stored sources and record a mapping for the locus value; invented references do
+/// not belong in the fixture.
 #[tokio::test]
 async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and_recovery() {
     let fx = navigation_fixture().await;

@@ -669,9 +669,10 @@ impl AuthenticatedModelLaneFixture {
     /// (`memory.commit`, which the caller names in `extra_capabilities`).
     ///
     /// Navigation resolves a `doc_block` source through a `blocks` row to a `documents` row whose key
-    /// is also a readable rich document. No product writer gives both documents one key, so that one
-    /// `documents` row is written as setup; the rich document, its creator grant, the block and the
-    /// pack come from the product.
+    /// is also a readable rich document. No product writer gives both documents one key, so each
+    /// source's `documents` row is written as store owner, and `create_block` runs without the
+    /// signed-in scope. Only the rich document, its creator grant and the pack are made as the
+    /// signed-in owner. A visible pack therefore does not prove that a real user can create one.
     pub async fn record_memory_pack(
         &self, label: &str, source_count: usize,
     ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<AuthenticatedMemoryPack> {
