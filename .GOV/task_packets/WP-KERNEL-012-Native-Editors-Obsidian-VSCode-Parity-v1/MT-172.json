@@ -39344,5 +39344,20 @@
     "scope": "tests/routing_execution_surreal_tests.rs only",
     "state": "The four required additions are written. In delta review, not compiled, not run.",
     "not_in_trial_2": "The second trial compile runs on 71724128, so this commit is not part of it."
+  },
+  "host_lead_20261222_signed_in_routing_tests_accepted": {
+    "recorded_at_utc": "2026-12-22T16:51:55.074360+00:00",
+    "refines": "host_lead_20261222_signed_in_routing_tests_repair",
+    "accepted": [
+      "717241285f685fa84d065433be46dcb72e0488c4",
+      "861afc2b6b22802333032d76b44d3b97ea99839e"
+    ],
+    "verdict": "Source review passed, reviewer other than the author. This is no runtime proof: it still needs the compile and green runs, including the first store case.",
+    "reading_of_a_failure": "If one of the refused writes stores a row in the real run, that is a finding about the permission, not about the test.",
+    "limits": [
+      "No negative for attempt and outbox identity, the lease columns, and outbox status against receipt status.",
+      "The resource, action and content clauses of the full receipt check have no negative of their own here.",
+      "After a reschedule no test checks that the earlier attempt is unchanged."
+    ]
   }
 }
