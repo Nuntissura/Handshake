@@ -39503,5 +39503,31 @@
     "decision": "The schema stays strict: a lane is ended and restarted only under the Create grant of its launch. Tests and manual follow the rule. The coordinator set is reopened for one test and one manual sentence.",
     "consequence": "After that grant is withdrawn the session keeps its slot until the Handshake process ends; the execution can be cancelled.",
     "proof_rule": "Only a run on the combined head counts, because the two sets need each other."
+  },
+  "host_lead_20261222_r52_trial_compile_2_result": {
+    "recorded_at_utc": "2026-12-22T17:05:25.384233+00:00",
+    "refines": "host_lead_20261222_r52_trial_compile_2",
+    "state": "TRIAL_LIST_INCOMPLETE",
+    "exit": 101,
+    "duration_seconds": 696,
+    "receipt": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/trial-check/trial.json",
+    "receipt_sha256": "0c321422759517bcfbdb342667b1036bf1383c759d1f3da444ec0d46a2193f70",
+    "error": "One, in the library: queries overflow the depth limit, at the async body of SwarmCoordinator::cancel_siblings_while_driving.",
+    "cause": "Most likely 7cee35ec, which awaits the cancellation through a new generic helper. Read from source, not proven by a compile.",
+    "not_checked": "All 487 test targets, because they need the library. The repair of the four earlier errors is therefore not confirmed.",
+    "decision": "Repair by boxing the future, not by raising the recursion limit. A third trial follows on the repaired head."
+  },
+  "host_lead_20261222_plan_update": {
+    "recorded_at_utc": "2026-12-22T17:05:25.384233+00:00",
+    "refines": "host_lead_20261222_projection_review",
+    "plan": {
+      "steps": 118,
+      "tests": 304,
+      "plan_json_sha256": "a24c15768887934d2289e43814dad102a6ee582a05c0df0b89ddf72e6acd1faf",
+      "extras_json_sha256": "86d31fe364f378583cef737684c0402b1d0cc7b13b15e1e8d0636d4a0bcc75f2"
+    },
+    "gate": "The signed-in claim test is step routing-first-update, directly after the schema steps, and every later step that needs the gate depends on it.",
+    "state": "Not bound. Further tests and one comparison with the final head follow.",
+    "procedure": "If apply_pins.py fails at git diff --check, restore schema.rs in that combination clone and confirm that it is clean before a new attempt."
   }
 }
