@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::Utc;
-use futures::stream;
+use futures::{stream, StreamExt};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -17,6 +17,7 @@ use handshake_core::api::operator_chat::resolve_operator_chat_lineage;
 use handshake_core::flight_recorder::{
     EventFilter, FlightRecorder, FlightRecorderEvent, RecorderError,
 };
+use handshake_core::model_runtime::activity::{RuntimeActivityKind, RuntimeActivityTracker};
 use handshake_core::model_runtime::catalog::ModelCatalog;
 use handshake_core::model_runtime::registry::RuntimeBinding as RuntimeAdapterBinding;
 use handshake_core::model_runtime::{
@@ -34,7 +35,11 @@ use handshake_core::storage::surreal::resource_authority::{
     AuthorizationRequest, ResourceAction, ResourceKind,
 };
 use handshake_core::storage::surreal::{RowFilter, ScalarValue, SurrealStorage, SurrealProcessLedgerStore};
-use handshake_core::storage::{EngineProfileSessionDeclarationV1, ModelSession, ModelSessionState};
+use handshake_core::storage::surreal::SurrealDatabase;
+use handshake_core::storage::{
+    AccessMode, Database, EngineProfileSessionDeclarationV1, EntityRef, JobKind, JobMetrics,
+    ModelSession, ModelSessionState, NewAiJob, NewModelSession, SafetyMode,
+};
 use handshake_core::swarm_orchestration::coordinator::LaneSaveFaultForTest;
 use handshake_core::swarm_orchestration::model_lane::{
     LaunchAuthority, ModelLaneCleanupReceiptInspection, ModelLaneError, ModelLaneKind,
@@ -188,6 +193,7 @@ impl ModelSessionFactory for ProofFactory {
 struct ProofRuntime {
     mode: RuntimeMode,
     capabilities: ModelCapabilities,
+    activity: RuntimeActivityTracker,
     kv: KvCacheHandle,
     lora: LoraStackHandle,
     steering: SteeringHookHandle,
@@ -198,6 +204,7 @@ impl ProofRuntime {
         Self {
             mode,
             capabilities: ModelCapabilities::default(),
+            activity: RuntimeActivityTracker::new(),
             kv: KvCacheHandle::new("operator-chat-surreal-kv"),
             lora: LoraStackHandle::new("operator-chat-surreal-lora"),
             steering: SteeringHookHandle::new("operator-chat-surreal-steering"),
@@ -219,6 +226,16 @@ impl ModelRuntime for ProofRuntime {
     }
 
     fn generate(&self, request: GenerateRequest) -> TokenStream {
+        // Registered as the shipped runtimes do; a profile turn accepts output only when the
+        // generation it owns has settled.
+        let activity = self
+            .activity
+            .try_register(
+                request.id,
+                RuntimeActivityKind::Generate,
+                Some(request.cancel.clone()),
+            )
+            .expect("the proof runtime admits generation");
         let prefix = GeneratedToken {
             token_id: 1,
             text: format!(
@@ -235,7 +252,7 @@ impl ModelRuntime for ProofRuntime {
             logprob: None,
             finish_reason: None,
         };
-        match self.mode {
+        let tokens: TokenStream = match self.mode {
             RuntimeMode::Complete => Box::pin(stream::iter(vec![Ok(prefix)])),
             RuntimeMode::FailAfterPrefix => Box::pin(stream::iter(vec![
                 Ok(prefix),
@@ -255,7 +272,11 @@ impl ModelRuntime for ProofRuntime {
                     })
                 }))
             }
-        }
+        };
+        Box::pin(tokens.map(move |token| {
+            let _held_until_the_stream_ends = &activity;
+            token
+        }))
     }
 
     async fn score(&self, _id: ModelId, _sequence: Vec<u32>) -> Result<Score, ModelRuntimeError> {
@@ -2555,8 +2576,8 @@ fn stored_record(row: &handshake_core::storage::surreal::ProjectedRow) -> Value 
 /// the database, or a wrong readback of it, stops the launch before the factory runs.
 ///
 /// The turn itself ends after the operator prompt: the profile turn first creates its model session,
-/// and the database refuses that because this test has no parent model session row. The missing native
-/// worker would only matter after that.
+/// and the database refuses that because this test has no parent model session row. The turns that do
+/// have one are `operator_chat_surreal_profile_turn_with_parent_*`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_surreal_profile_launch_admits_and_attaches_saved_lane() {
     let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
@@ -2730,8 +2751,8 @@ async fn operator_chat_surreal_profile_launch_admits_and_attaches_saved_lane() {
         "the operator prompt is recorded: {ended}"
     );
 
-    // The turn failed on its missing parent session and on nothing before it. The cleanup keeps that
-    // cause; the returned error may be the one of closing the model session that was never created.
+    // The turn failed on its missing parent session and on nothing before it. Both the cleanup and
+    // the returned error keep that cause: there is no model session to close.
     let receipt = cleanup_receipt(
         &store,
         harness.probe.instance_id().expect("profile instance id"),
@@ -2740,22 +2761,17 @@ async fn operator_chat_surreal_profile_launch_admits_and_attaches_saved_lane() {
     assert_eq!(receipt.status, "completed");
     assert_eq!(receipt.lane_id.as_deref(), Some(lane_id.as_str()));
     let missing_parent = |text: &str| {
-        text.contains(&profile_selection.parent_session_id)
-            && text.contains("for field `parent_session_id`")
-            && text.contains("but field must conform to: $value = NONE OR record::exists($value)")
+        text.contains(&profile_selection.parent_session_id) && text.contains("parent_session_id")
     };
     assert!(
-        receipt.reason.starts_with(
-            "operator-chat capture failed: operator chat selection invalid: database error: "
-        ) && missing_parent(&receipt.reason),
+        receipt
+            .reason
+            .starts_with("operator-chat capture failed: operator chat selection invalid: ")
+            && missing_parent(&receipt.reason),
         "{}",
         receipt.reason
     );
-    assert!(
-        missing_parent(&ended)
-            || ended == format!("model lane store error: model lane not found: run_id {run_id}"),
-        "{ended}"
-    );
+    assert!(missing_parent(&ended), "{ended}");
 
     flush_durable(&mut harness, "profile-launch process lifecycle").await;
     drop(harness);
@@ -2765,6 +2781,228 @@ async fn operator_chat_surreal_profile_launch_admits_and_attaches_saved_lane() {
     drop(read);
     drop(fixture);
     cleanup_scope(isolated, storage).await;
+}
+
+/// Save the parent model session of a profile launch: a session bound to a job of the fixture's
+/// workspace, which is what lets the signed-in user read it.
+async fn create_readable_parent_session(
+    storage: &SurrealStorage,
+    fixture: &AuthenticatedModelLaneFixture,
+    session_id: &str,
+) {
+    let database = SurrealDatabase::new(storage.clone());
+    let job = database
+        .create_ai_job(NewAiJob {
+            trace_id: Uuid::now_v7(),
+            job_kind: JobKind::MicroTaskExecution,
+            protocol_id: "micro_task_executor_v1".to_owned(),
+            profile_id: "micro_task_executor_v1".to_owned(),
+            capability_profile_id: "Coder".to_owned(),
+            access_mode: AccessMode::AnalysisOnly,
+            safety_mode: SafetyMode::Normal,
+            entity_refs: vec![EntityRef {
+                entity_id: fixture.identity.workspace_id.clone(),
+                entity_kind: "workspace".to_owned(),
+            }],
+            planned_operations: Vec::new(),
+            status_reason: "queued".to_owned(),
+            metrics: JobMetrics::zero(),
+            job_inputs: None,
+        })
+        .await
+        .expect("create the parent session's job");
+    database
+        .upsert_model_session(NewModelSession {
+            engine_profile_binding: None,
+            session_id: session_id.to_owned(),
+            parent_session_id: None,
+            spawn_depth: 0,
+            state: ModelSessionState::Active,
+            model_id: "operator-chat-test-model".to_owned(),
+            backend: "embedded".to_owned(),
+            parameter_class: "standard".to_owned(),
+            role: "CODER".to_owned(),
+            wp_id: Some(WP_ID.to_owned()),
+            mt_id: Some(MT_ID.to_owned()),
+            work_profile_id: None,
+            execution_mode: "delegated".to_owned(),
+            memory_policy: "SESSION_SCOPED".to_owned(),
+            consent_receipt_id: None,
+            capability_grants: Vec::new(),
+            capability_token_ids: None,
+            job_id: Some(job.job_id),
+            checkpoint_artifact_id: None,
+            last_checkpoint_at: None,
+            checkpoint_count: 0,
+            agent: None,
+            purpose: None,
+        })
+        .await
+        .expect("create the parent model session");
+}
+
+/// One profile turn whose parent model session exists. `mode` decides how its generation ends:
+/// `Complete` or `FailAfterPrefix`. The proof runtime stands in for the native worker.
+async fn profile_turn_with_parent_session(label: &str, mode: RuntimeMode) {
+    let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
+        .lock()
+        .await;
+    let binding = account_session_support::NativeBindingEnv::install();
+    let channel_binding_hash = {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(binding.token().as_bytes()))
+    };
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope_bound(label, Some(&channel_binding_hash)).await;
+    let snapshot = proof_engine_profile();
+    register_engine_profile(&storage, &fixture, binding.token(), &snapshot).await;
+    let profile_selection = OperatorChatSelection {
+        engine_profile: Some(snapshot.clone()),
+        engine_profile_session: Some(EngineProfileSessionDeclarationV1 {
+            spawn_depth: 0,
+            parameter_class: "PUnknown".into(),
+            execution_mode: "SINGLE_MODEL_MULTI_ROLE".into(),
+            memory_policy: "EPHEMERAL".into(),
+        }),
+        ..selection(
+            OperatorChatLaneKind::Local,
+            snapshot.profile.model.id.clone(),
+            "owner-profile",
+        )
+    };
+    create_readable_parent_session(&storage, &fixture, &profile_selection.parent_session_id).await;
+
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    let parent = read
+        .run(async {
+            Ok(SurrealDatabase::new(storage.clone())
+                .get_model_session(&profile_selection.parent_session_id)
+                .await)
+        })
+        .await
+        .expect("authenticate Workspace Read")
+        .expect("the signed-in user reads the parent model session");
+    assert_eq!(parent.session_id, profile_selection.parent_session_id);
+
+    let (catalog, _) = registered_local_catalog_for(RuntimeAdapterBinding::GenieX);
+    let mut harness = build_service_durable(
+        store.clone(),
+        process_scope,
+        mode,
+        catalog,
+        process_store.clone(),
+    );
+    let outcome = create
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(harness
+                .service
+                .launch_scoped(&profile_selection, &fixture.identity.exact)
+                .await)
+        })
+        .await
+        .expect("authenticate Workspace Create");
+
+    let (state, reason, lane_status) = match mode {
+        RuntimeMode::Complete => {
+            let launched = outcome.expect("the profile turn completes and closes its model session");
+            assert_eq!(launched.captured_message_count, 1);
+            (
+                ModelSessionState::Completed,
+                "completed",
+                ModelLaneStatus::Completed,
+            )
+        }
+        RuntimeMode::FailAfterPrefix => {
+            let error = outcome
+                .expect_err("the generation of this turn fails")
+                .to_string();
+            assert!(
+                error.contains("deterministic operator-chat stream failure"),
+                "the turn's own error is returned: {error}"
+            );
+            (
+                ModelSessionState::Failed,
+                "ordinary profile invocation failed",
+                ModelLaneStatus::Cancelled,
+            )
+        }
+        RuntimeMode::WaitForCancellation => unreachable!("not a mode of this proof"),
+    };
+
+    // Read by the test administrator: the row, not what the caller may see of it.
+    let instance_id = harness.probe.instance_id().expect("profile instance id");
+    let session = SurrealDatabase::new(storage.clone())
+        .get_model_session(&format!("swarm-session:{instance_id}"))
+        .await
+        .expect("the profile turn created its model session");
+    assert_eq!(
+        session.parent_session_id.as_deref(),
+        Some(profile_selection.parent_session_id.as_str())
+    );
+    assert_eq!(session.state, state);
+    assert_eq!(session.close_reason.as_deref(), Some(reason));
+    assert_eq!(
+        session.closed_by_actor,
+        Some(format!(
+            "principal://{}",
+            fixture.identity.exact.actor_principal_id.as_uuid()
+        ))
+    );
+    assert!(session.closed_at.is_some());
+
+    // The session ended too, after its model session was closed.
+    let run_id = harness.probe.run_id().expect("launched run id");
+    let lane_id = harness.probe.lane_id().expect("launched lane id");
+    let replay = read
+        .run(store.replay_run(&run_id))
+        .await
+        .expect("replay the profile run");
+    let lane = replay
+        .lanes
+        .iter()
+        .find(|lane| lane.lane_id == lane_id)
+        .expect("the profile lane is saved");
+    assert_eq!(lane.status, lane_status);
+    let bound_lane_event = session
+        .engine_profile_binding
+        .as_ref()
+        .expect("the model session keeps its profile binding")
+        .lane_event_id
+        .clone();
+    assert_ne!(
+        bound_lane_event, lane.event_ledger_event_id,
+        "ending the session replaced the launch event the close depends on"
+    );
+    assert_eq!(harness.coordinator.live_session_count(), 0);
+
+    flush_durable(&mut harness, "profile turn process lifecycle").await;
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// A successful profile launch is reported as successful and leaves a completed model session.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_profile_turn_with_parent_completes_and_closes_model_session() {
+    profile_turn_with_parent_session("profile-turn-complete", RuntimeMode::Complete).await;
+}
+
+/// A failed profile turn returns its own error and leaves a failed, closed model session.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_profile_turn_with_parent_failure_closes_model_session() {
+    profile_turn_with_parent_session("profile-turn-failure", RuntimeMode::FailAfterPrefix).await;
 }
 
 fn registry_session(
