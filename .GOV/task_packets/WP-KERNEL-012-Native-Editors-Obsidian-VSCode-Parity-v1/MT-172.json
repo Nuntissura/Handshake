@@ -40492,5 +40492,16 @@
       "Both frozen schema blobs"
     ],
     "next": "The accepted patch 5096f5ae as one commit on top, then the pins, then an independent review of the final head, then B7."
+  },
+  "host_lead_20261222_combined_head_c1": {
+    "recorded_at_utc": "2026-12-22T18:38:28.272928+00:00",
+    "refines": "host_lead_20261222_final_combination_release",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/c1",
+    "head": "2ebca01ab732cd670d53d2c71179770bc244eb53",
+    "tree": "6b46e9b943e9c89eb0758f7c4b3204db4257eb3b",
+    "result": "Exit 0, 124 picked commits, 150 since e801596a, no merge commit, tree equal to the comparison merge, all seven reviewed resolutions used, manual version 2.0.44 once.",
+    "report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/combine/result-c1.json",
+    "report_sha256": "2c9b01b8b57b992157324ed24fc5bdf8c322c05890e702f6029966c5d047692d",
+    "not_final": "The accepted patch 5096f5ae and the pins still go on top. Not compiled, not run, not pushed."
   }
 }
