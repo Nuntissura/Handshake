@@ -37371,5 +37371,51 @@
     "inventory": "e4f8a73d7e2e25c2ef0c7e9174f3720235f8b6adcbf143983901efb2e1bf1f2f",
     "observer": "e57b36765e15b8e7f3b30499f3f6f69e11ea5c97862b4e7236c8931b2db46b0b",
     "decision": "One instrumented case only after current resource release. R43 opt-in and markers verified present in matching executable 1a4e3339. Original 15s join, 3000s outer, default sync, unchanged R40 roundtrip inputs, fresh exact 50 complement, D-only. Preserve R41 fail and original assertions. No repeat or sibling launch."
+  },
+  "host_lead_20261222_r44_race_result": {
+    "actor": "pin",
+    "head": "44510a11981bb38c76e98de2730de4d0ce843f4e",
+    "selector": "recovery_serializes_public_append_and_two_recoveries_with_current_orphans_and_later_boot",
+    "path": "MT-172/r44/val/recovery/logs",
+    "receipts": {
+      "race.json": "849dda0fb96d084820a275cbba82e57eac109cebeb51337bdb38b13103ae8ce7",
+      "race.log": "283983c69a1dad778e10ab21a5cc4769e9bb4b6533fac6f284931a5376e285fd",
+      "race.timing.jsonl": "78e572b9bbca9369a196107b44cef95c5137b6f0c5c02fbe38c4a07078a32278",
+      "observer-race/outer-exit.json": "2d98fbad96b643ab0e4257d92f37baac5054bad0348a47e73d756744aac05994"
+    },
+    "outcome": "FAIL 101, original mixed deadline 15s. 105 markers. Ordinal 2 completed 6762ms, 3 permit wait 6759ms body began 9243ms, 4 waiting when deadline hit. Ordinal 3 body 79295ms spans shutdown, not attributed to an inner operation. Settlement and release errors after drain. No mapping to caller from ordinal. All exited, protected 50 unchanged and store empty.",
+    "next": "No repeat or sibling. Team C investigate actual serialized work. Preserve previous results and limits."
+  },
+  "host_lead_20261222_b5_decision": {
+    "ref": "MT-172/r07/closeout/validator/verdict.json#/blocking_findings/4",
+    "sha256": "3d484cb30d766821fc36fc267e8b34dfce7def99f215019becd5344296b56a9a",
+    "remediation": "Restore the principal, session, AccessSpace and workspace foreign dimensions with real authenticated contexts, or cite passing equivalent coverage with a positive control for the same navigation surfaces, and record the decision.",
+    "source": "src/backend/handshake_core/tests/model_lane_launch_surreal_tests.rs",
+    "head": "44510a11981bb38c76e98de2730de4d0ce843f4e",
+    "blob": "e3a71a74ce56ddc381218925f8f0870cde9157f2",
+    "decision": "Use restored real-context branch of B5. Lines 606-771 provision principal, session, AccessSpace and workspace. Lines 1138-1147 include foreign account. Lines 1312-1352 require positive exact-owner replay, lane and EventLedger navigation before absence checks. Reviewed with mt172_acceptance. Source identical to batch13 54eb7067. Changed schema dependencies prevent assuming a final runtime result. Row18 and affected launch proofs remain separate. No waiver or verdict."
+  },
+  "host_lead_20261222_b3_inspection": {
+    "head": "44510a11981bb38c76e98de2730de4d0ce843f4e",
+    "role": "WP_VALIDATOR binding",
+    "version": "2.0.42",
+    "files": {
+      "mod.rs": "f0055af9401f6baaa0ef1f4ead7527d09b4a039213483f7cac027fb18e5bf2a4",
+      "registry.rs": "6a5bf594402de4af17bcbea2e6e97a160fa3bee4d001a39a4df111acd975fc0d",
+      "seed.rs": "3d8fd6db760c29d791a1493342f14fbfc9a957b767d6298600f7ff14e46eb9b4"
+    },
+    "manual_inspection": [
+      "seed.rs 6374-6493: request @1, projection @2, eight GET routes, source and lookup, absence vs transaction authority failure. Empty Flight Recorder refs documented. Row18 assertion gap remains.",
+      "seed.rs 5929-5950 and 6020-6046: persisted checkpoint and lease replay, diagnostic triplet required.",
+      "seed.rs 6147-6148 and 6214-6253: Open Problems, run and latest, reader code 14 and current producer SlowFrame differentiated."
+    ],
+    "bump": "89283d08 run-scoped HANDSHAKE_WORKSPACE_ROOT and 9bba86ac durable Locus-bound selection audit receipt/errors changed user guidance without contemporary bump. Historical omission retained. Subsequent versions carry both changes. Verify final reseed evidence; do not retroactively label compliant.",
+    "HBR_INT_009": {
+      "2.0.38": "c5fef3b4 restricted role-evidence readback to creation workspace.",
+      "2.0.39": "b5b03d61 own-tuple receipt hash only, no payload.",
+      "manual_only": "All three tiers NOT_APPLICABLE to these two documentation-only diffs. Neither changed emitting behavior.",
+      "runtime": "Flight Recorder, Internal Diagnostics and Palmistry DEFERRED for affected behavior awaiting R44 foreign and gated posture, row10 and dependent recovery. Manual text does not prove runtime wiring."
+    },
+    "remaining": "Current version API, content and behavior checks pending. No verdict."
   }
 }
