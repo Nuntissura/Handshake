@@ -38884,5 +38884,24 @@
       "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
       "state": "M1 and M2 implemented, in delta review; their tests are assigned to the routing test file."
     }
+  },
+  "host_lead_20261222_routing_launch_review": {
+    "recorded_at_utc": "2026-12-22T16:17:07.164685+00:00",
+    "refines": "host_lead_20261222_routing_launch_candidate",
+    "range": "8b14e0ea92a9bbf8390cfe3434afcd0c0fdec4d3..b73bec961f56396465a09b7dfbb71fd5fc87275c",
+    "verdict": "ACCEPT WITH CONDITIONS, source only; no production change required",
+    "conditions": [
+      "May only be integrated together with the routing update SQL repair and M/r52/setup including 2e5d738c and 78954ff1.",
+      "Module stage_launch is only meaningful on the combined tree; a failure on b73bec96 alone proves nothing.",
+      "Tests that an Update login without a live Create grant, or with a revoked one, launches nothing. Assigned."
+    ],
+    "accepted_choices": [
+      "Recover captures without a Create; launches and source writes obtain the login's own Create themselves.",
+      "No final revalidation after the recovery dispatch."
+    ],
+    "not_covered": [
+      "A second cloud lane on an existing run through this path.",
+      "The profile launch path through this function."
+    ]
   }
 }
