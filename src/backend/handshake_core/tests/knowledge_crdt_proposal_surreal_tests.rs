@@ -16,6 +16,7 @@ use handshake_core::test_harness::crdt_workspace::{
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use surreal_test_store_support::IsolatedSurrealTestStore;
+use surrealdb::types::SurrealValue;
 
 /// Every write runs signed in under its own current operation: a message under the Workspace Create, a
 /// proposal and its decision under the Update of the document. A read without an operation runs as the

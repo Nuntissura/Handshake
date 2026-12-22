@@ -24,6 +24,7 @@ use handshake_core::swarm_orchestration::resource_scope::{
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use surreal_test_store_support::IsolatedSurrealTestStore;
+use surrealdb::types::SurrealValue;
 
 use std::{collections::BTreeMap, sync::Arc};
 use handshake_core::{AccountBootstrapState, capabilities::CapabilityRegistry};
