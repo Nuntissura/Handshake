@@ -6007,8 +6007,9 @@ mod stage_enrollment {
         let refused = signed_in(&foreign, ResourceAction::Update,
             foreign_store.record_existing_run_launch(&enrollment.run, enrollment.records(), None)).await
             .expect_err("a run of another account");
-        assert!(matches!(&refused, ModelLaneError::NotFound(detail)
-            if detail == "runtime enrollment canonical run"), "{refused}");
+        assert!(matches!(&refused, ModelLaneError::AuthorityDenied(detail)
+            if detail == "resource authority denied: the stored run or lane of this launch is not visible under its grant"),
+            "{refused}");
         drop(foreign_store);
         drop(foreign);
 
