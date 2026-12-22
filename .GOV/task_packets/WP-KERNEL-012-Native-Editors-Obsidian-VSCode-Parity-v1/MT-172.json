@@ -38405,5 +38405,27 @@
     "open_question": "By source, a signed-in routing stage launch may be refused because it runs under Update while saving the launch needs Create. The author examines this without changing it. It is decided separately because a repair may touch authority.",
     "boundary": "The acceptance criteria are source reconciliation with existing protections preserved, the compile, and recorded proof owners. No further open-ended defect sweep is started before the candidate is built. A new finding blocks MT-172 if MT-172's own commits caused it, if it breaks a protection named in AC1, or if a required test fails. Any other finding is recorded with an owner and stays visible to the final validator. The independent validator may overrule this boundary.",
     "limits": "Source reading only. The reviewer found no recorded signed-in run of routing_execution_surreal_tests in MT-172 to MT-175."
+  },
+  "host_lead_20261222_category_a_decisions": {
+    "recorded_at_utc": "2026-12-22T15:28:44.336353+00:00",
+    "authority": "packet.json#/operator_delegation_20261221; CX-EXEC-003A",
+    "refines": "#/r172_closeout_20261213/category_a_blocked_with_diagnosis",
+    "navigation": {
+      "tests": [
+        "navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field",
+        "all_eight_navigation_surfaces_replay_after_same_namespace_restart"
+      ],
+      "failing_assertion": "tests/model_lane_navigation_surreal_tests.rs:373 for the first; the second meets the same blocker",
+      "attempts_used": {
+        "navigation_denials": 5,
+        "all_eight": 3
+      },
+      "hypothesis": "Validator, source only: the ledger payload is masked for navigation_read in model_lane_schema.surql:1802-1813, while the query at storage/surreal/model_lane.rs:9428 needs six payload fields. Owner navigation of a run with a CRDT-bound message therefore fails, which planned navigation steps would also meet.",
+      "intended_fix": "Extend the existing scoped navigation_semantic_input receipt and keep every mask. Design is checked first; pins are projected once with any other SQL change.",
+      "granted": "After an independently accepted repair: one probe and one confirming run per test. Earlier failures stay in the history. No weaker assertion and no unchanged retry."
+    },
+    "ac9_library_pair": "Held. Both share the open ac9 blocker and are decided after the planned ac9 step reports its failing step. No run granted.",
+    "extra_targets": "The scope recovery denial and routing execution tests are included as modules in the recovery and promotion test executables, because two more executables do not fit below the cap.",
+    "limits": "No runtime proof of the hypothesis yet."
   }
 }
