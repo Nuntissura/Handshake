@@ -217,28 +217,6 @@ pub fn classify_surreal_storage_error(error: &SurrealStorageError) -> RetryClass
     }
 }
 
-/// True only when the engine rejected the transaction before it wrote anything. This is stricter than
-/// [`classify_surreal_storage_error`], which also accepts a bare RocksDB status, conflict text inside
-/// another message and the `cause()` chain.
-///
-/// * A client-side `commit()` loses the type: `engine/local/mod.rs:779` renders it into
-///   `ErrorDetails::Internal`. The whole message must therefore be the rendering of
-///   `kvs::err::Error::TransactionConflict` (`surrealdb-core-3.2.0/src/kvs/err.rs:47-49`).
-/// * RocksDB returns that status from `CheckKeysForConflicts`, before `DBImpl::Write`
-///   (`optimistic_transaction.cc`, `CommitWithParallelValidate`).
-/// * A failed WAL sync after the write is `Error::Transaction` (`commit_coordinator.rs`), which renders
-///   with another prefix and stays unknown.
-pub(crate) fn is_definite_transaction_conflict(error: &SurrealStorageError) -> bool {
-    let (SurrealStorageError::Database(source) | SurrealStorageError::TransactionCommit(source)) = error
-    else {
-        return false;
-    };
-    is_typed_transaction_conflict(source)
-        || (matches!(source.details(), ErrorDetails::Internal)
-            && source.message().starts_with(TRANSACTION_CONFLICT_MARKER)
-            && source.message().ends_with(TRANSACTION_RETRYABLE_MARKER))
-}
-
 /// Classification of the opaque [`StorageError`]: the recon documents that
 /// every SDK error reaches store callers as `StorageError::Database(String)`
 /// via `From<SurrealStorageError>` (`storage/mod.rs:300-304`), so only the
@@ -430,36 +408,6 @@ mod tests {
                 RetryClass::Terminal,
                 "{error:?}"
             );
-        }
-    }
-
-    #[test]
-    fn only_the_exact_engine_conflict_is_a_definite_one() {
-        let internal = |message: &str| surrealdb::Error::internal(message.to_string());
-        let rendered = "Transaction conflict: Resource busy. This transaction can be retried";
-        for error in [
-            SurrealStorageError::TransactionCommit(internal(rendered)),
-            SurrealStorageError::Database(surrealdb::Error::query(
-                rendered.to_string(),
-                Some(QueryError::TransactionConflict),
-            )),
-        ] {
-            assert!(is_definite_transaction_conflict(&error), "{error:?}");
-        }
-        for error in [
-            SurrealStorageError::TransactionCommit(internal("Resource busy")),
-            // The WAL sync failed after the write.
-            SurrealStorageError::TransactionCommit(internal(
-                "There was a problem with a transaction: Resource busy",
-            )),
-            SurrealStorageError::TransactionCommit(internal(&format!(
-                "There was an internal error: {rendered}"
-            ))),
-            SurrealStorageError::TransactionCommit(surrealdb::Error::thrown(rendered.to_string())),
-            SurrealStorageError::TransactionCancel(internal(rendered)),
-            SurrealStorageError::TransactionWorker(rendered.to_string()),
-        ] {
-            assert!(!is_definite_transaction_conflict(&error), "{error:?}");
         }
     }
 

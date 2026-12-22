@@ -4316,13 +4316,35 @@ impl SurrealStorage {
             .unwrap_or_else(|poisoned| poisoned.into_inner()).contains_key(&operation_id)
     }
 
+    /// True only when the engine rejected the transaction before it wrote anything. This is stricter than
+    /// [`retry::classify_surreal_storage_error`], which also accepts a bare RocksDB status, conflict text
+    /// inside another message and the `cause()` chain.
+    ///
+    /// * A client-side `commit()` loses the type: `surrealdb-3.2.0/src/engine/local/mod.rs:779` renders it
+    ///   into `ErrorDetails::Internal`. The whole message must therefore be the rendering of
+    ///   `kvs::err::Error::TransactionConflict` (`surrealdb-core-3.2.0/src/kvs/err.rs:47-49`).
+    /// * RocksDB returns that status from `CheckKeysForConflicts`, before `DBImpl::Write`
+    ///   (`optimistic_transaction.cc`, `CommitWithParallelValidate`).
+    /// * A failed WAL sync after the write is `Error::Transaction` (`commit_coordinator.rs`), which renders
+    ///   with another prefix and stays unknown.
+    fn is_definite_transaction_conflict(error: &SurrealStorageError) -> bool {
+        let (SurrealStorageError::Database(source) | SurrealStorageError::TransactionCommit(source)) = error
+        else {
+            return false;
+        };
+        matches!(source.query_details(), Some(surrealdb::types::QueryError::TransactionConflict))
+            || (matches!(source.details(), surrealdb::types::ErrorDetails::Internal)
+                && source.message().starts_with(retry::TRANSACTION_CONFLICT_MARKER)
+                && source.message().ends_with(retry::TRANSACTION_RETRYABLE_MARKER))
+    }
+
     /// Drops the settlement entry of an attempt that the engine rejected with a definite write
     /// conflict, so the same operation can try again. Every other outcome keeps its entry, and so does
     /// an operation with its own retention.
     pub(crate) fn forget_conflicted_transaction(
         &self, operation_id: uuid::Uuid, error: &SurrealStorageError,
     ) -> bool {
-        if !retry::is_definite_transaction_conflict(error) {
+        if !Self::is_definite_transaction_conflict(error) {
             return false;
         }
         let mut settlements = self.inner.transaction_settlements.lock()
@@ -5330,6 +5352,42 @@ impl SurrealStorage {
             .await
             .map_err(ShutdownAttemptError::Terminal)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod transaction_conflict_tests {
+    use super::{SurrealStorage, SurrealStorageError};
+    use surrealdb::types::QueryError;
+
+    #[test]
+    fn only_the_exact_engine_conflict_is_a_definite_one() {
+        let internal = |message: &str| surrealdb::Error::internal(message.to_string());
+        let rendered = "Transaction conflict: Resource busy. This transaction can be retried";
+        for error in [
+            SurrealStorageError::TransactionCommit(internal(rendered)),
+            SurrealStorageError::Database(surrealdb::Error::query(
+                rendered.to_string(),
+                Some(QueryError::TransactionConflict),
+            )),
+        ] {
+            assert!(SurrealStorage::is_definite_transaction_conflict(&error), "{error:?}");
+        }
+        for error in [
+            SurrealStorageError::TransactionCommit(internal("Resource busy")),
+            // The WAL sync failed after the write.
+            SurrealStorageError::TransactionCommit(internal(
+                "There was a problem with a transaction: Resource busy",
+            )),
+            SurrealStorageError::TransactionCommit(internal(&format!(
+                "There was an internal error: {rendered}"
+            ))),
+            SurrealStorageError::TransactionCommit(surrealdb::Error::thrown(rendered.to_string())),
+            SurrealStorageError::TransactionCancel(internal(rendered)),
+            SurrealStorageError::TransactionWorker(rendered.to_string()),
+        ] {
+            assert!(!SurrealStorage::is_definite_transaction_conflict(&error), "{error:?}");
+        }
     }
 }
 
