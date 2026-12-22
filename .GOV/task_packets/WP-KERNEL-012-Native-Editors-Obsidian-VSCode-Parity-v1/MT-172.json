@@ -39848,5 +39848,18 @@
       "Restart after the launch grant was withdrawn is refused",
       "Advisable: consent revocation after the launch grant was withdrawn"
     ]
+  },
+  "host_lead_20261222_unsettled_launch_proof": {
+    "recorded_at_utc": "2026-12-22T17:26:56.891187+00:00",
+    "refines": "host_lead_20261222_setup_reopened_review",
+    "accepted": [
+      "r52/setup bf0b86e5, unit test, would fail before f78e06cc by reading",
+      "the resolution of record_existing_run_launch, to be updated by the restart grant repair and reviewed again"
+    ],
+    "missing_test": "LocalFirst launch whose lane save landed but timed out: stage in flight, no cloud lane, later recover completes the same lane as generation 1. Required for PASS, assigned to r52/h.",
+    "limits": [
+      "A save that lands after the cleanup already read no lane leaves that lane open; later attempts stop as unsettled until the third is stored Failed. It fails closed and is not simulated.",
+      "A hidden lane is counted as generation 0; the restart grant repair must close this."
+    ]
   }
 }
