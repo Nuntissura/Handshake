@@ -543,7 +543,18 @@ async fn legacy_model_manual(
         "canonical": {
             "route_namespace": ROUTE_NAMESPACE,
             "manual_version": USER_MANUAL_VERSION,
-            "pages": pages.iter().map(|p| json!({"slug": p.slug, "title": p.title})).collect::<Vec<_>>(),
+            // Per-page version and hash come from the STORED page row, never from
+            // the compiled constant above: a store still holding an older seed
+            // must be reported as that older seed.
+            "pages": pages
+                .iter()
+                .map(|p| json!({
+                    "slug": p.slug,
+                    "title": p.title,
+                    "manual_version": p.manual_version,
+                    "content_hash": p.content_hash,
+                }))
+                .collect::<Vec<_>>(),
         },
         "aliases": aliases,
         "compatibility_receipt_event_id": receipt,
