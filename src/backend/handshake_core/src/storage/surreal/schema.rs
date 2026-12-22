@@ -15221,7 +15221,9 @@ mod tests {
         // MT-172 batch-08: the batch-07 reviewer function is reverted (-1 shared declaration).
         // MT-172 batch-09: +1 production declaration (model-lane payload_hash, DX-172-NAV-PAYLOAD-HASH-01).
         // MT-172 diagnostics: +57 shared declarations and four shared overrides (resource_grants and three access functions).
-        assert_eq!(changed.len(), if production { 354 } else { 161 });
+        // MT-172 round 52: +3 production declarations (context_coordination_domain, model_lane_original_grant,
+        // model_lane_resource_domain) and +1 (model_lane_promotion_identity).
+        assert_eq!(changed.len(), if production { 358 } else { 161 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {
