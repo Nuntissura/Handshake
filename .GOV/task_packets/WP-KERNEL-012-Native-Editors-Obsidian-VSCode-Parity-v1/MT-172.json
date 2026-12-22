@@ -39290,5 +39290,28 @@
       "Add the five routing tests and the four further tests before the plan is bound.",
       "Compare the plan with the tests of the final head once more."
     ]
+  },
+  "host_lead_20261222_lane_restart_defect": {
+    "recorded_at_utc": "2026-12-22T16:47:04.100774+00:00",
+    "classification": "MT-172 blocker: caused by MT-172's own 232bc32e and breaks recovery, which AC1 protects",
+    "finding": "The restart branch of fn::wp012_model_lane_lane_create_receipt requires a restarted lane to equal its first launch in every field except the generation. A genuine launch writes new times and a new process reference, so no real restart of a stored local lane can pass.",
+    "found_by": "The coordinator coder, confirmed in source by the host lead. Not reproduced at runtime.",
+    "reopens": "host_lead_20261222_schema_frozen, for this clause only. The FINAL pin a2ce8eaa is no longer final; projection tools and method stay accepted.",
+    "decisions": [
+      "A restart may change only the fields that a genuine new launch must change; identity, model, policy and consent references stay fixed.",
+      "A cloud lane is not restartable: one consent covers one launch. The refusal comes before any generation.",
+      "The coordinator takes the generation from the stored lane. A stored lane that has not ended leaves the stage unsettled; a completed lane never launches again."
+    ],
+    "work": {
+      "schema": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/cloud",
+      "coordinator": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup on 8feb0128f44e87204c8fe6d9fff4600ed159ba59"
+    },
+    "runtime_proof": "routing_execution_surreal_tests, an_http_recovery_restarts_an_ended_local_stage_at_generation_one, with a genuine launch",
+    "corrects": "The limit in host_lead_20261222_routing_delay_review about a possible second paid cloud call does not hold: a cloud stage whose lane was stored cannot be started again."
+  },
+  "host_lead_20261222_linear_combination_rehearsal": {
+    "recorded_at_utc": "2026-12-22T16:47:04.100774+00:00",
+    "result": "76 commits of the five sets apply linearly on ec118fb3 without conflict and give tree 8c46629323ec9070630d96dba8b5998a3ddfd781, the same as the trial merge.",
+    "scope": "Rehearsal in a scratch repository, not a candidate."
   }
 }
