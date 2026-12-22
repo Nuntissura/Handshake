@@ -42039,5 +42039,14 @@
       "Replace the statement that fs.read for the workspace is needed: the existing table permission also accepts memory rights. Say: needs the right to read the block."
     ],
     "known_limit": "No test makes the closing block read refuse on its own; proven by reading only."
+  },
+  "host_lead_20261222_patch_19c_test_review": {
+    "recorded_at_utc": "2026-12-22T21:35:28.188212+00:00",
+    "refines": "host_lead_20261222_patch_19c_received",
+    "reviewer": "Independent acceptance reviewer, reading only; nothing compiled or run",
+    "patch": "2577ab3f6e0e55e1586c0b4e12c8d6784fbc04c1e035d4eb05b708087d9660a9",
+    "verdict": "GO by reading, no must-fix. Security verdict pending.",
+    "proves": "Once green: the reader checks the grant before it returns a pack.",
+    "does_not_prove": "The second barrier call after the read. The test would stay green without it; separate comparisons of grants, packs and document links refuse a change during the read."
   }
 }
