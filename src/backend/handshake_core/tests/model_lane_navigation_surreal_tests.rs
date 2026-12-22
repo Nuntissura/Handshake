@@ -1033,6 +1033,12 @@ async fn a_run_is_found_by_its_own_bundle_id_only_while_no_handoff_carries_it() 
     assert_eq!((alone.lookup_kind.as_str(), alone.lookup_ref.as_str()), (kind, own), "the answer names the request");
     assert_eq!(alone.run.as_ref().expect("run").run_id, run.lane.run_id);
     assert_eq!((alone.lanes.len(), alone.messages.len(), alone.artifacts.len(), alone.context_handoffs.len()), (1, 0, 0, 0));
+    let by_route = fixture.by_context(None, Some(own)).await.expect("the artifact and context route finds the run as well");
+    assert_eq!((by_route.lookup_kind.as_str(), by_route.lookup_ref.as_str()), (kind, own));
+    assert_eq!(by_route.run.as_ref().expect("run").run_id, run.lane.run_id);
+    assert!(by_route.context_handoffs.is_empty());
+    assert!(!by_route.event_ledger_refs.is_empty()
+        && by_route.event_ledger_refs.iter().all(|reference| reference.starts_with("eventledger://")));
     assert_navigation_target_absent(memory_lookup(&foreign, kind, own).await, "the run of another account");
 
     // A handoff with another id brings the whole run along. When it is hidden the run is still found, without it.
@@ -1050,6 +1056,7 @@ async fn a_run_is_found_by_its_own_bundle_id_only_while_no_handoff_carries_it() 
     assert_eq!((without.lanes.len(), without.messages.len(), without.artifacts.len(), without.context_handoffs.len()), (1, 1, 0, 0),
         "neither the hidden handoff nor its artifact is shown");
     assert_navigation_target_absent(fixture.find(kind, &handoff.context_bundle_id).await, "the id of the hidden handoff");
+    assert_navigation_target_absent(fixture.by_context(Some(&source.payload_ref), Some(own)).await, "an artifact refused through its handoff");
     swap(&storage, TestModelLaneField::SessionId, "context_handoff", &handoff.handoff_id, &session).await;
     assert_eq!(fixture.find(kind, own).await.expect("the handoff is back"), whole);
 
@@ -1057,11 +1064,14 @@ async fn a_run_is_found_by_its_own_bundle_id_only_while_no_handoff_carries_it() 
     let message_alone = fixture.plain_message(&run.message, "alone").await;
     fixture.record_artifact(&message_alone).await;
     let both = fixture.by_context(Some(&message_alone.payload_ref), Some(own)).await.expect("the artifact in the run with this id");
-    assert_eq!((scalar_ids(&both.artifacts), both.context_handoffs.len()), (vec![artifact_id(&message_alone).as_str()], 0));
+    assert_eq!((artifact_ids(&both), both.context_handoffs.len()), (vec![artifact_id(&message_alone).as_str()], 0));
     assert_navigation_target_absent(fixture.by_context(Some("artifact://plain/no-such-artifact"), Some(own)).await, "an unknown artifact");
     let session = move_row(&storage, "context_artifact", &artifact_id(&message_alone)).await;
     assert_navigation_target_absent(fixture.by_context(Some(&message_alone.payload_ref), Some(own)).await, "a hidden artifact");
     swap(&storage, TestModelLaneField::SessionId, "context_artifact", &artifact_id(&message_alone), &session).await;
+    let session = move_row(&storage, "message", &message_alone.message_id).await;
+    assert_navigation_target_absent(fixture.by_context(Some(&message_alone.payload_ref), Some(own)).await, "an artifact refused through its message");
+    swap(&storage, TestModelLaneField::SessionId, "message", &message_alone.message_id, &session).await;
 
     // Two runs of the caller store the same id.
     let second = fixture.plain_run(&template, "own-second", own).await;
@@ -1150,11 +1160,11 @@ async fn an_artifact_without_a_handoff_is_found_only_through_plain_readable_mess
     let found = fixture.find(kind, &source.payload_ref).await.expect("the payload of an ordinary message");
     assert_eq!((found.lookup_kind.as_str(), found.lookup_ref.as_str()), (kind, source.payload_ref.as_str()));
     assert_eq!(found.run.as_ref().expect("run").run_id, run.lane.run_id);
-    assert_eq!(scalar_ids(&found.artifacts), [artifact_id(&source).as_str()]);
+    assert_eq!(artifact_ids(&found), [artifact_id(&source).as_str()]);
     assert_eq!(found.messages.iter().map(|row| row.message_id.as_str()).collect::<Vec<_>>(), [source.message_id.as_str()]);
     assert_eq!((found.lanes.len(), found.context_handoffs.len()), (1, 0));
     let by_message = fixture.find("message_id", &source.message_id).await.expect("the message");
-    assert_eq!(scalar_ids(&by_message.artifacts), [artifact_id(&source).as_str()]);
+    assert_eq!(artifact_ids(&by_message), [artifact_id(&source).as_str()]);
 
     // An equal hash under another reference neither proves nor hides anything.
     let equal = fixture.record_plain(NavigationFixture::plain_draft(&run.message, "equal-hash",
@@ -1168,7 +1178,7 @@ async fn an_artifact_without_a_handoff_is_found_only_through_plain_readable_mess
     let orphan = NavigationFixture::plain_draft(&run.message, "orphan", None);
     fixture.record_artifact(&orphan).await;
     let unnamed = fixture.find(kind, &orphan.payload_ref).await.expect("an artifact that no message names");
-    assert_eq!((scalar_ids(&unnamed.artifacts), unnamed.messages.len(), unnamed.context_handoffs.len()),
+    assert_eq!((artifact_ids(&unnamed), unnamed.messages.len(), unnamed.context_handoffs.len()),
         (vec![artifact_id(&orphan).as_str()], 0, 0));
 
     // The message that names it was moved, altered, or its reference altered.
@@ -1215,10 +1225,34 @@ async fn an_artifact_without_a_handoff_is_found_only_through_plain_readable_mess
     assert_navigation_target_absent(fixture.find(kind, &handed.payload_ref).await, "an artifact with a damaged handoff");
     swap(&storage, TestModelLaneField::RecordJson, "context_handoff", &handoff.handoff_id, &stored).await;
 
+    // An intact message that only quotes the references, as captured output does, names neither artifact.
+    let handed_answer = fixture.find(kind, &handed.payload_ref).await.expect("the handoff is restored");
+    let quotes = [json!({"payload_ref": source.payload_ref}), json!({"payload_ref": handed.payload_ref})];
+    let text = serde_json::to_string(&quotes).expect("the quotes as text");
+    for (name, capture) in [("quote-object", json!(quotes)), ("quote-text", json!(text))] {
+        let mut draft = NavigationFixture::plain_draft(&run.message, name, None);
+        draft.diagnostic_payload = json!({"capture": capture});
+        let quoting = fixture.record_plain(draft).await;
+        // First as a row of another session, which a plain handoff would not bear if it named the artifact.
+        let session = move_row(&storage, "message", &quoting.message_id).await;
+        for whose in ["another session", "the caller"] {
+            assert_eq!(fixture.find(kind, &handed.payload_ref).await.expect("a quoted artifact with a plain handoff"), handed_answer, "{name} of {whose}");
+            let by_bundle = fixture.by_context(None, Some(&handoff.context_bundle_id)).await.expect("the plain handoff by its bundle id");
+            assert_eq!(scalar_ids(&by_bundle.context_handoffs), [handoff.handoff_id.as_str()], "{name} of {whose}");
+            assert_eq!(fixture.find(kind, &source.payload_ref).await.expect("a quoted artifact without a handoff"), found, "{name} of {whose}");
+            swap(&storage, TestModelLaneField::SessionId, "message", &quoting.message_id, &session).await;
+        }
+    }
+
     // One more message names the same reference with another hash.
-    fixture.record_plain(NavigationFixture::plain_draft(&run.message, "other-hash",
+    let other_hash = fixture.record_plain(NavigationFixture::plain_draft(&run.message, "other-hash",
         Some((source.payload_ref.as_str(), "4".repeat(64).as_str())))).await;
     assert_navigation_target_absent(fixture.find(kind, &source.payload_ref).await, "one reference with two hashes");
+    // The same row in the same run and workspace, but owned by another account, hides nothing.
+    let owner = swap(&storage, TestModelLaneField::OwnerAccountId, "message", &other_hash.message_id, &uuid::Uuid::now_v7().to_string()).await;
+    assert_eq!(fixture.find(kind, &source.payload_ref).await.expect("a row of another account is no obstacle"), found);
+    swap(&storage, TestModelLaneField::OwnerAccountId, "message", &other_hash.message_id, &owner).await;
+    assert_navigation_target_absent(fixture.find(kind, &source.payload_ref).await, "the row is the caller's own again");
 
     drop(fixture); drop(storage);
     isolated.cleanup().await.expect("cleanup artifact scope");
@@ -1248,7 +1282,7 @@ async fn a_plain_handoff_counts_only_while_nothing_else_about_its_artifact_is_hi
     let by_bundle = fixture.by_context(None, Some(&handoff.context_bundle_id)).await.expect("a plain handoff by its bundle id");
     assert_eq!(by_bundle.run.as_ref().expect("run").run_id, run.lane.run_id);
     assert_eq!(scalar_ids(&by_bundle.context_handoffs), [handoff.handoff_id.as_str()]);
-    assert_eq!(scalar_ids(&by_bundle.artifacts), [artifact_id(&source).as_str()]);
+    assert_eq!(artifact_ids(&by_bundle), [artifact_id(&source).as_str()]);
     assert_eq!((by_bundle.lanes.len(), by_bundle.messages.len()), (1, 1));
     let by_artifact = fixture.by_context(Some(&source.payload_ref), None).await.expect("a plain handoff by its artifact");
     assert_eq!((by_artifact.context_handoffs.len(), by_artifact.artifacts.len()), (1, 1));
@@ -1422,14 +1456,14 @@ async fn a_run_with_many_artifacts_and_messages_is_answered_completely() {
     let started = std::time::Instant::now();
     let whole = fixture.find("context_bundle_id", own).await.expect("the whole run");
     println!("NAVIGATION_NAMING_COST artifacts=8 messages=8 whole_run_ms={}", started.elapsed().as_millis());
-    let mut artifacts = scalar_ids(&whole.artifacts);
+    let mut artifacts = artifact_ids(&whole);
     artifacts.sort_unstable();
     assert_eq!(artifacts, expected);
     assert_eq!(whole.messages.len(), 8);
     let started = std::time::Instant::now();
     let one = fixture.find("artifact_ref", &format!("artifact://plain/{}/payload-7", run.lane.run_id)).await.expect("one artifact");
     println!("NAVIGATION_NAMING_COST artifacts=8 messages=8 one_artifact_ms={}", started.elapsed().as_millis());
-    assert_eq!((scalar_ids(&one.artifacts), one.messages.len()), (vec![expected[7].as_str()], 1));
+    assert_eq!((artifact_ids(&one), one.messages.len()), (vec![expected[7].as_str()], 1));
 
     drop(fixture); drop(storage);
     isolated.cleanup().await.expect("cleanup cost scope");
@@ -1437,6 +1471,10 @@ async fn a_run_with_many_artifacts_and_messages_is_answered_completely() {
 
 fn scalar_ids(rows: &[lane::ModelLaneNavigationScalar]) -> Vec<&str> {
     rows.iter().map(|row| row.aggregate_id.as_str()).collect()
+}
+
+fn artifact_ids(projection: &lane::ModelLaneNavigationProjection) -> Vec<&str> {
+    projection.artifacts.iter().map(|row| row.source.aggregate_id.as_str()).collect()
 }
 
 /// The id under which `record_artifact` stores the payload of a message.

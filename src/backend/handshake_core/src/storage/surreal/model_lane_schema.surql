@@ -1027,7 +1027,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_naming_rows($scope: ob
     -- the caller may not read still counts as an obstacle. Rows of another account never count. The name comes from
     -- the row's own receipt, whose hash proves its text; record_json is only searched, never decoded, because a
     -- damaged one would refuse the whole answer. A row without its own intact receipt always counts.
-    LET $needle = string::replace(array::join(string::words(encoding::json::encode($field) + ':' + encoding::json::encode($value)), ''), '\\', '');
+    LET $flat = |$text| { string::replace(array::join(string::words($text), ''), '\\', '') };
+    LET $needle = $flat(encoding::json::encode($field) + ':' + encoding::json::encode($value));
     LET $names = |$item| {
         LET $receipt = $item.event_ledger_event_id.*;
         LET $text = $receipt.payload.event_payload_json;
@@ -1038,9 +1039,10 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_naming_rows($scope: ob
         LET $name = IF $kind = 'message' { $record.inner.payload_ref }
             ELSE IF $field = 'context_bundle_id' { $record.context_bundle_id } ELSE { $record.artifact_ref };
         -- The search ignores spacing and backslashes. The writers escape only control characters as \u00xx,
-        -- so any other escape is another writer's text, in which the name could be hidden.
+        -- so any other escape is another writer's text, in which the name could be hidden. A record that only quotes
+        -- the name, for example in captured output, has the same text in its receipt and does not name the value.
         RETURN $name = $value
-            OR string::contains(string::replace(array::join(string::words($item.record_json), ''), '\\', ''), $needle)
+            OR (string::contains($flat($item.record_json), $needle) AND !string::contains($flat($text), $needle))
             OR string::matches($item.record_json, '(^|[^\\\\])(\\\\\\\\)*\\\\u([^0]|0[^0]|00[^01])');
     };
     RETURN SELECT * FROM model_lane_authority WHERE record_kind = $kind AND run_id = $scope.run_id

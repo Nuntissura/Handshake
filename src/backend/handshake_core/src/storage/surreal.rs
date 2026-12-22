@@ -1667,6 +1667,8 @@ impl TestReceiptLink {
 pub enum TestModelLaneField {
     /// The authenticated session that owns the row.
     SessionId,
+    /// The account that owns the row.
+    OwnerAccountId,
     /// The artifact hash in the derived navigation input of a context handoff.
     ContextArtifactHash,
     /// The sending lane in the derived navigation input of a message.
@@ -1680,6 +1682,7 @@ impl TestModelLaneField {
     fn read_statement(self) -> &'static str {
         match self {
             Self::SessionId => "SELECT VALUE authenticated_session_id FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
+            Self::OwnerAccountId => "SELECT VALUE owner_account_id FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
             Self::ContextArtifactHash => "SELECT VALUE navigation_source_input.context.artifact_sha256 FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
             Self::MessageSenderLane => "SELECT VALUE navigation_source_input.from_lane_id FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
             Self::RecordJson => "SELECT VALUE (record_json ?? '') FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
@@ -1689,6 +1692,7 @@ impl TestModelLaneField {
     fn write_statement(self) -> &'static str {
         match self {
             Self::SessionId => "OPTION IMPORT; UPDATE model_lane_authority SET authenticated_session_id = $value WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
+            Self::OwnerAccountId => "OPTION IMPORT; UPDATE model_lane_authority SET owner_account_id = $value WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
             Self::ContextArtifactHash => "OPTION IMPORT; UPDATE model_lane_authority SET navigation_source_input.context.artifact_sha256 = $value WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
             Self::MessageSenderLane => "OPTION IMPORT; UPDATE model_lane_authority SET navigation_source_input.from_lane_id = $value WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
             Self::RecordJson => "OPTION IMPORT; UPDATE model_lane_authority SET record_json = IF $value = '' { NONE } ELSE { $value } WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",

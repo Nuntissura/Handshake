@@ -1466,14 +1466,19 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
         .await
         .expect("replay the operator chat run");
     assert_eq!(replay.messages.len(), 1, "the prompt is the only message");
+    let prompt_ref = replay.messages[0].payload_ref.clone();
     let prompt = nav
         .run(exact_reader.navigation_by_lookup(ModelLaneNavigationLookup {
-            artifact_ref: Some(replay.messages[0].payload_ref.clone()),
+            artifact_ref: Some(prompt_ref.clone()),
             ..Default::default()
         }))
         .await
         .expect("the owner finds the prompt of the operator chat");
     assert_eq!(prompt.run.as_ref().expect("run").run_id, chat_run_id);
+    assert_eq!(
+        (prompt.lookup_kind.as_str(), &prompt.lookup_ref),
+        ("artifact_ref", &prompt_ref)
+    );
     assert_eq!((prompt.artifacts.len(), prompt.messages.len()), (1, 1));
     assert_eq!(prompt.messages[0].message_id, replay.messages[0].message_id);
     coordinator

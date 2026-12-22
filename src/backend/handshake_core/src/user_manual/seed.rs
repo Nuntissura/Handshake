@@ -6625,7 +6625,8 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  for `memory_pack_ref`: it finds only the pack stored on the run, not the \
                  `memory_pack_refs` of a context handoff, and no other FEMS reference. \
                  `loom_block_id` finds the run whose stored context handoff names that Loom \
-                 block in `loom_refs`; the block of a rich document has the id of the document. \
+                 block and the workspace of the request together in one `loom_refs` entry; the \
+                 block of a rich document has the id of the document. \
                  `loom_ref` takes the same id with or without one leading `loom://`. The caller \
                  needs the right to read the block; otherwise, and \
                  when the block was deleted, the answer is the same `not_found` as for an \
@@ -6641,7 +6642,8 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  `context_bundle_id` finds the handoffs with that id. When no handoff of the run \
                  carries it, it finds the run whose own `context_bundle_id` is equal. `artifact_ref` \
                  also finds an artifact that no handoff names, unless a message that names it is not \
-                 readable, has CRDT data or names another hash. `error_code` finds the code of a lane \
+                 readable, has CRDT data or names another hash. An artifact that no message names \
+                 stays hidden while one of the caller's own messages in that run is damaged. `error_code` finds the code of a lane \
                  or recovery event. When none in the run has it, it finds the context handoffs whose \
                  `reason_code` is equal; the answer then leaves out the other handoffs of the run and \
                  does not list the reason code in `error_codes`. `lookup_kind` names the kind of the requested value; \

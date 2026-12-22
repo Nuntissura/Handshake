@@ -2468,7 +2468,7 @@ THEN {
 };"#),
     ),
     ("DEFINE FIELD OVERWRITE navigation_source_input.context ON model_lane_authority ", Inverse::Added),
-    // MT-172 round 52: the own content of a context handoff (MT-172.json, host_lead_20261222_context_input_decision).
+    // Above: the own content of a context handoff, added in MT-172 round 52 (MT-172.json, host_lead_20261222_context_input_decision).
     (
         "DEFINE FIELD OVERWRITE navigation_source_input ON model_lane_authority ",
         Inverse::Previous(r#"DEFINE FIELD OVERWRITE navigation_source_input ON model_lane_authority TYPE option<object>
