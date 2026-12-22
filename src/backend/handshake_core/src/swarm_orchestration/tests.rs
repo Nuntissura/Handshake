@@ -4742,10 +4742,12 @@ mod lane_restart {
     };
     use crate::swarm_orchestration::model_lane::{
         build_failed_launch_records, build_successful_launch_records, lane_restart_model_tests::engine_profile,
-        DexterityLaunchContract, LaunchAuthority, ModelLaneError, ModelLaneKind, ModelLaneProviderKind,
+        revocation_purpose_tests::{projection, receipt}, DexterityLaunchContract, LaunchAuthority, ModelLaneError,
+        ModelLaneKind, ModelLaneProviderKind,
         ModelLaneRecord, ModelLaneResult, ModelLaneRoutingPolicy, ModelLaneRunRecord, ModelLaneStatus,
-        ModelLaneStore, NewModelLane, NewModelLaneContextBundleArtifactBinding, NewModelLaneMessage,
-        NewModelLanePromotionDecision, RuntimeBinding as LaneBinding,
+        ModelLaneStore, NewModelLane, NewModelLaneCloudConsentReceipt, NewModelLaneCloudProjectionPlan,
+        NewModelLaneContextBundleArtifactBinding, NewModelLaneMessage, NewModelLanePromotionDecision,
+        RuntimeBinding as LaneBinding,
     };
     use crate::swarm_orchestration::routing::{
         ModelLaneRoutingAuthority, ModelLaneRoutingDispatchTarget, ModelLaneRoutingGraph, ModelLaneRoutingStageLaunchPlan,
@@ -4759,6 +4761,9 @@ mod lane_restart {
     use sha2::{Digest, Sha256};
 
     const EXECUTION: &str = "restarted-lane-reader";
+    /// What a restart changes in its lane. A local or CLI lane has a new `model_id` as well.
+    const RESTARTED_FIELDS: [&str; 9] = ["heartbeat_at_utc", "last_runtime_status_ref", "lease_expires_at_utc", "locus_binding",
+        "model_session_id", "process_ownership_ref", "reclaim_after_utc", "restart_generation", "session_id"];
 
     async fn signed_in<T>(authority: &AuthenticatedModelLaneFixture, action: ResourceAction,
         operation: impl std::future::Future<Output = ModelLaneResult<T>>) -> ModelLaneResult<T> {
@@ -4806,6 +4811,31 @@ mod lane_restart {
             self.request.dexterity_launch.as_mut().expect("launch contract").restart_generation = generation;
             build_successful_launch_records(&self.request, &self.live).expect("launch records").1
         }
+        /// The lane of the last `launch` if its runtime had not started.
+        fn failed_launch(&self) -> NewModelLane {
+            build_failed_launch_records(&self.request, &SwarmError::FactoryFailed("no runtime".into()))
+                .expect("failed launch records").1
+        }
+        /// Stores the projection plan and the consent that a cloud `lane` names.
+        async fn consent_to(&self, lane: &NewModelLane) {
+            let scope = &self.authority.identity.scope;
+            let plan_id = lane.projection_plan_ref.clone().expect("projection plan of a cloud lane");
+            let plan = signed_in(&self.authority, ResourceAction::Create,
+                self.store.record_cloud_projection_plan(NewModelLaneCloudProjectionPlan {
+                    projection_plan_id: plan_id.clone(), run_id: lane.run_id.clone(), trace_id: lane.trace_id.clone(),
+                    lane_id: Some(lane.lane_id.clone()), model_session_id: Some(lane.model_session_id.clone()),
+                    requested_model_id: lane.model_id.clone(), event_ledger_stream_id: lane.event_ledger_stream_id.clone(),
+                    ..projection(scope)
+                })).await.expect("store the projection plan");
+            signed_in(&self.authority, ResourceAction::Create,
+                self.store.record_cloud_consent_receipt(NewModelLaneCloudConsentReceipt {
+                    consent_receipt_id: lane.consent_receipt_ref.clone().expect("consent of a cloud lane"),
+                    projection_plan_id: plan_id, run_id: lane.run_id.clone(), trace_id: lane.trace_id.clone(),
+                    lane_id: Some(lane.lane_id.clone()), model_session_id: Some(lane.model_session_id.clone()),
+                    requested_model_id: lane.model_id.clone(), event_ledger_stream_id: lane.event_ledger_stream_id.clone(),
+                    ..receipt(scope, &plan.projection_plan_hash)
+                })).await.expect("store the consent");
+        }
         async fn record(&self, lane: NewModelLane) -> ModelLaneResult<ModelLaneRecord> {
             signed_in(&self.authority, ResourceAction::Create, self.store.record_lane(lane)).await
         }
@@ -4833,11 +4863,19 @@ mod lane_restart {
             let (worker, target, record) = (provider.clone(), scope.clone(), serde_json::to_string(lane).expect("lane JSON"));
             let lane_id = lane.lane_id.clone();
             let written = signed_in(&self.authority, ResourceAction::Create, provider.with_lane_replacement_transaction(
-                lane.run_id.clone(), lane.lane_id.clone(), scope, false, move || async move {
+                lane.run_id.clone(), lane.lane_id.clone(), scope, lane.runtime_binding == LaneBinding::Cloud, move || async move {
                     worker.replace_if_version_with_event_id(ModelLaneRecordKind::Lane, &lane_id, version, record, terms, payload,
                         format!("evt-model-lane-{}", uuid::Uuid::now_v7()), &target).await.map_err(ModelLaneError::from)
                 })).await;
             matches!(written, Ok(Some(_)))
+        }
+        /// The database alone and the writer both refuse `lane`, and `stored` stays the only lane. The database
+        /// gives no reason: what isolates one is the unaltered lane that it accepts afterwards.
+        async fn assert_refused(&self, label: &str, version: i64, lane: NewModelLane, stored: &ModelLaneRecord) {
+            assert!(!self.database_accepts(version, &lane, search_terms(&lane)).await, "{label}: the database");
+            assert_eq!(self.lanes().await, [stored.clone()], "{label}: the database");
+            assert!(self.record(lane).await.is_err(), "{label}: the writer");
+            assert_eq!(self.lanes().await, [stored.clone()], "{label}: the writer");
         }
         async fn cleanup(self) {
             let Self { mut isolated, authority, store, .. } = self;
@@ -4855,6 +4893,20 @@ mod lane_restart {
             .with_sandbox_posture(crate::sandbox::TrustClass::Trusted, crate::sandbox::IsolationTier::Tier1Container,
                 std::collections::BTreeSet::from([crate::sandbox::RequiredCapability::HighStdioThroughput]),
                 crate::sandbox::NetPolicy::HostInherited, crate::sandbox::CLI_BRIDGE_REQUESTED_EXECUTION_POLICY_REF)
+    }
+
+    fn cloud_request() -> SpawnRequest {
+        spawn_req(instance(51))
+            .with_cloud_provider(ProviderKind::ByokCloud, "gpt-4o-mini")
+            .with_byok_cloud_provider(crate::swarm_orchestration::ByokCloudProvider::OpenAi)
+    }
+
+    fn changed_fields(before: &NewModelLane, after: &NewModelLane) -> Vec<String> {
+        let (before, after) = (json!(before), json!(after));
+        let mut changed = after.as_object().expect("lane object").iter()
+            .filter(|&(field, value)| before.get(field) != Some(value)).map(|(field, _)| field.clone()).collect::<Vec<_>>();
+        changed.sort();
+        changed
     }
 
     fn search_terms(lane: &NewModelLane) -> Vec<String> {
@@ -4881,15 +4933,28 @@ mod lane_restart {
         lane.process_ownership_ref = process;
     }
 
+    /// A lease of five minutes as in a launch.
+    fn set_times(lane: &mut NewModelLane, heartbeat: chrono::DateTime<chrono::Utc>, reclaim_after_minutes: i64) {
+        let after = |minutes| Some((heartbeat + chrono::Duration::minutes(minutes)).to_rfc3339());
+        lane.heartbeat_at_utc = after(0);
+        lane.lease_expires_at_utc = after(5);
+        lane.reclaim_after_utc = after(reclaim_after_minutes);
+    }
+
     #[tokio::test]
     async fn an_ended_local_lane_restarts_with_a_new_launch_and_nothing_else() {
         let mut launches = Launches::create("restart-launch").await;
         let first = launches.launch(0);
         launches.record(first.clone()).await.expect("launch generation 0");
         let ended = launches.end(&first, ModelLaneStatus::Failed).await;
-        let second = launches.launch(1);
-        assert_ne!((&second.model_id, &second.session_id, &second.process_ownership_ref),
-            (&first.model_id, &first.session_id, &first.process_ownership_ref));
+        let mut second = launches.launch(1);
+        let mut restarted = RESTARTED_FIELDS.to_vec();
+        restarted.push("model_id");
+        restarted.sort_unstable();
+        assert_eq!(changed_fields(&first, &second), restarted);
+        // Each refused lane differs from the accepted one in the named point alone.
+        let now = chrono::Utc::now();
+        set_times(&mut second, now, 6);
 
         let refused: Vec<(&str, NewModelLane)> = vec![
             ("another planned model", altered(&second, |lane| set_session(lane, &format!("swarm-session:{}#9", ModelId::new_v7())))),
@@ -4907,18 +4972,21 @@ mod lane_restart {
                 lane.lease_expires_at_utc = first.lease_expires_at_utc.clone();
                 lane.reclaim_after_utc = first.reclaim_after_utc.clone();
             })),
+            ("a heartbeat in the future", altered(&second, |lane| set_times(lane, now + chrono::Duration::hours(1), 6))),
+            ("another reclaim time", altered(&second, |lane| set_times(lane, now, 7))),
             ("another capability", altered(&second, |lane| lane.capability_token_ids.push("capability://added".into()))),
             ("another tool gate", altered(&second, |lane| lane.tool_gate_decision_refs = vec!["toolgate://added".into()])),
             ("another recovery hint", altered(&second, |lane| lane.recovery_hint_ref = Some("usermanual://added".into()))),
             ("another role", altered(&second, |lane| lane.role = "added-role".into())),
+            // The lane keeps its ending when a restart fails to start.
+            ("a restart that failed to start", launches.failed_launch()),
         ];
         for (label, lane) in refused {
-            assert!(launches.record(lane).await.is_err(), "{label}");
-            assert_eq!(launches.lanes().await, [ended.clone()], "{label}");
+            launches.assert_refused(label, 2, lane, &ended).await;
         }
 
-        let stored = launches.record(second.clone()).await.expect("restart as generation 1");
-        assert_eq!((&stored.inner, launches.lanes().await), (&second, vec![stored.clone()]));
+        assert!(launches.database_accepts(2, &second, search_terms(&second)).await, "restart as generation 1");
+        assert_eq!(launches.lanes().await[0].inner, second);
         // The second restart is compared with the launch before it, not with the first one.
         launches.end(&second, ModelLaneStatus::Cancelled).await;
         let third = launches.launch(2);
@@ -4946,8 +5014,7 @@ mod lane_restart {
 
     async fn restart_a_failed_launch(label: &str, request: SpawnRequest) {
         let mut launches = Launches::of(label, request).await;
-        let failed = build_failed_launch_records(&launches.request, &SwarmError::FactoryFailed("no runtime".into()))
-            .expect("failed launch records").1;
+        let failed = launches.failed_launch();
         assert!(failed.model_session_id.starts_with("failed-model-session:"));
         let failed = launches.record(failed).await.expect("store the failed launch");
         let restart = launches.launch(1);
@@ -4955,9 +5022,9 @@ mod lane_restart {
             ("another planned model", altered(&restart, |lane| set_session(lane, &format!("swarm-session:{}#9", ModelId::new_v7())))),
             ("a kept failure", altered(&restart, |lane| lane.reason_ref = failed.reason_ref.clone())),
             ("the reclaim policy of the failure", altered(&restart, |lane| lane.reclaim_policy_ref = failed.reclaim_policy_ref.clone())),
+            ("a second failed launch", launches.failed_launch()),
         ] {
-            assert!(launches.record(lane).await.is_err(), "{label}");
-            assert_eq!(launches.lanes().await, [failed.clone()], "{label}");
+            launches.assert_refused(label, 1, lane, &failed).await;
         }
         launches.record(restart.clone()).await.expect("restart as generation 1");
         launches.end(&restart, ModelLaneStatus::Failed).await;
@@ -5017,9 +5084,7 @@ mod lane_restart {
             ("a local provider", altered(&second, |lane| lane.provider_kind = ModelLaneProviderKind::LocalRuntime)),
         ];
         for (label, lane) in refused {
-            assert!(!launches.database_accepts(2, &lane, search_terms(&lane)).await, "{label}: the database");
-            assert!(launches.record(lane).await.is_err(), "{label}: the writer");
-            assert_eq!(launches.lanes().await, [ended.clone()], "{label}");
+            launches.assert_refused(label, 2, lane, &ended).await;
         }
         let stored = launches.record(second.clone()).await.expect("restart as generation 1");
         assert_eq!((&stored.inner, launches.lanes().await), (&second, vec![stored.clone()]));
@@ -5027,6 +5092,7 @@ mod lane_restart {
     }
 
     /// The model id of a lane with an engine profile is the name in that profile, whatever launched the lane.
+    /// Production creates no CLI lane with a profile: this tests the profile condition that both lane types share.
     #[tokio::test]
     async fn an_ended_cli_lane_with_an_engine_profile_keeps_its_model_name() {
         let mut launches = Launches::of("restart-cli-profile", cli_request()).await;
@@ -5045,6 +5111,22 @@ mod lane_restart {
         }
         let second = named(&second, "profile-model");
         assert_eq!(launches.record(second.clone()).await.expect("restart under the same name").inner, second);
+        launches.cleanup().await;
+    }
+
+    #[tokio::test]
+    async fn an_ended_cloud_lane_does_not_restart() {
+        let mut launches = Launches::of("restart-cloud", cloud_request()).await;
+        let first = launches.launch(0);
+        assert_eq!((&first.kind, &first.runtime_binding, &first.launch_authority, &first.provider_kind),
+            (&ModelLaneKind::CloudModel, &LaneBinding::Cloud, &LaunchAuthority::CloudLane, &ModelLaneProviderKind::OpenAi));
+        launches.consent_to(&first).await;
+        launches.record(first.clone()).await.expect("launch generation 0");
+        let ended = launches.end(&first, ModelLaneStatus::Failed).await;
+        let second = launches.launch(1);
+        // The ending above came through the same transaction. The restart changes what an accepted local one changes.
+        assert_eq!(changed_fields(&first, &second), RESTARTED_FIELDS);
+        launches.assert_refused("a cloud lane", 2, second, &ended).await;
         launches.cleanup().await;
     }
 

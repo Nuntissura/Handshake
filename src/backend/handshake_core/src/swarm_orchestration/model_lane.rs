@@ -19621,7 +19621,7 @@ fn profile_admission_write<T: Serialize>(
 }
 
 #[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
-mod revocation_purpose_tests {
+pub(super) mod revocation_purpose_tests {
     //! R172-25 wrong-purpose companion. `CloudModelLaneStore::put_immutable` maps a consent revocation
     //! to the `CloudConsentRevocation` purpose and must refuse it under any other purpose, even inside
     //! a genuinely authenticated, same-storage protected transaction of the same Workspace Update.
@@ -19684,7 +19684,7 @@ mod revocation_purpose_tests {
         std::iter::repeat(ch).take(64).collect()
     }
 
-    fn projection(scope: &ResourceScope) -> NewModelLaneCloudProjectionPlan {
+    pub(crate) fn projection(scope: &ResourceScope) -> NewModelLaneCloudProjectionPlan {
         NewModelLaneCloudProjectionPlan {
             projection_plan_id: projection_id(),
             run_id: RUN.into(),
@@ -19723,7 +19723,7 @@ mod revocation_purpose_tests {
         }
     }
 
-    fn receipt(scope: &ResourceScope, projection_hash: &str) -> NewModelLaneCloudConsentReceipt {
+    pub(crate) fn receipt(scope: &ResourceScope, projection_hash: &str) -> NewModelLaneCloudConsentReceipt {
         let now = chrono::Utc::now();
         NewModelLaneCloudConsentReceipt {
             consent_receipt_id: receipt_id(),
