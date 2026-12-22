@@ -41515,5 +41515,24 @@
     "fixture_fault": "The route fixture held two navigation grants for one workspace; the routes refuse that with 403, so by reading all three route tests would have failed at the first request. Removed in e5a143bd.",
     "question_open": "Whether a real user can come to hold two eligible grants by ordinary use and is then refused on all navigation routes. With the reviewer.",
     "state": "Not compiled, not run; in review."
+  },
+  "host_lead_20261222_two_grants_finding": {
+    "recorded_at_utc": "2026-12-22T21:00:04.300554+00:00",
+    "refines": "host_lead_20261222_navigation_test_head_3",
+    "reviewer": "Independent, reading only; nothing compiled or run",
+    "test_commits": {
+      "e5a143bd": "ACCEPT",
+      "07d4f555": "ACCEPT",
+      "9ca5ffe9": "ACCEPT"
+    },
+    "finding": "resolve_navigation_authorization accepts exactly one eligible workspace grant; two give 403 on all navigation routes and refuse workspace activation. Introduced by ba895ab1 (2026-10-12). No recorded decision was found for the rule.",
+    "reachable_today": "No way was found: no product code issues a second matching grant.",
+    "decision": "No repair. The rule fails closed and binds an answer to one exact grant. Not blocking for MT-172.",
+    "open_finding": "Before any feature issues a second workspace grant (sharing, renewal, membership), it must be decided how several eligible grants are treated. Owner UNASSIGNED, shown to the final validator.",
+    "limits": [
+      "No test shows the 403 for two eligible grants.",
+      "The new HTTP test of five foreign scopes proves the public answer, not each layer of protection.",
+      "Later raw logs were not opened, so an earlier run affected by the fixture fault is UNVERIFIED."
+    ]
   }
 }
