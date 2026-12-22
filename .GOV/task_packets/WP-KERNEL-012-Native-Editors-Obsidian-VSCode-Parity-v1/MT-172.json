@@ -40572,5 +40572,17 @@
     "target": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/t on D:, CARGO_INCREMENTAL=0",
     "decision": "RELEASED: one B7 with the reviewed b7.py on the frozen head. It does not wait for the review of the plan edit, because the check reads neither the plan nor the package.",
     "limits": "Compile only. Runs no test and does not touch the C: capacity cap."
+  },
+  "host_lead_20261222_plan_edit_40": {
+    "recorded_at_utc": "2026-12-22T18:52:12.677090+00:00",
+    "refines": "host_lead_20261222_plan_edit_27_review",
+    "candidate": {
+      "plan": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/plan-edit-40-r2/plan.json",
+      "plan_sha256": "0cb6d04f4f302ce05210dde1df0716f55434c0616812e0252a7c4cd3171354ac",
+      "extras_sha256": "9f441f9ee3e85b2b9c9222b0ff554ba85c2dddef9f92ceec86f0e3470ad9ca37"
+    },
+    "effect": "138 steps, 377 tests. Adds the 13 library tests, splits long steps, moves one store test behind the gate.",
+    "exception": "B5 is one case with a limit of 4500 s; the WP_VALIDATOR looks at it at 3600 s.",
+    "state": "In independent review. Not applied, not bound. B7 on the frozen head runs in parallel and does not read the plan."
   }
 }
