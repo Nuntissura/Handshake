@@ -40741,5 +40741,23 @@
     "origin": "The table permissions behind this are not in the imported source 98efa4d0. The signed-in decision replay came with f96d076e. The records disagree on whether 34fb6f34 is MT-172's own work (reconciliation_review_20261125) or older (host_lead_20261222_authority_stage_retry_limit); the final validator settles that.",
     "decision": "The scope boundary no longer excuses these. Repairs are designed for all three, the narrowest possible, with an independent security review before they enter the head. If one is not repaired after all, that is recorded as an open condition with an owner.",
     "accepted_test_changes": "The assertions that run replay and navigation fail after a tampered decision were not in the original requirement and are replaced by equality checks. The assertion that decision replay fails stays."
+  },
+  "host_lead_20261222_crash_runner_review": {
+    "recorded_at_utc": "2026-12-22T19:40:56.273687+00:00",
+    "refines": "host_lead_20261222_crash_chat_forecast",
+    "files": {
+      "verify-runtime.py": "249d6859d16f3d7c0882201bc036d12bb10ba09366b937b07a13474dc07f2a7e",
+      "release.ps1": "369220367d6380a72b1b6c6e00fdf417f5e6fa5985249a87439e15b3f6ec5885",
+      "reviewed.json": "3a8e6df0450dcf8e6146d47d8c696599ad486f618a06bf94ceb082d58dd4e1b6"
+    },
+    "folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/added-targets/draft",
+    "reviewer": "Independent reviewer, reading only",
+    "verdict": "ACCEPT. Draft only; the files in use are unchanged and this version has not run.",
+    "content": "For surreal_test_store_crash_safety_tests only: a private artifacts root per case, refusal if that root is in use, left-over files make a PASS a NO_RESULT, and exact numbers of expected cleanup-pending lines for four tests that abandon a store on purpose.",
+    "conditions": [
+      "Only one step uses this target.",
+      "A background_panics flag is expected for plain_drop_and_caught_unwind_retain_ownership_until_process_exit."
+    ],
+    "open": "How a permitted second run gets a fresh root. Longest calculated path 252 of 260 characters."
   }
 }
