@@ -40376,5 +40376,32 @@
     ],
     "uncertain": "The fixture reads the payload field of an execution through the test inspector, which no existing test does.",
     "state": "In independent review. Not part of trial compile 4. Not compiled, not run, not pushed."
+  },
+  "host_lead_20261222_store_tests_review": {
+    "recorded_at_utc": "2026-12-22T18:11:10.568439+00:00",
+    "refines": "host_lead_20261222_store_tests_candidate",
+    "range": "a4174a6f8858ad16f8f813a6295010f1e6fc4765..6f543873f44f82b40c8495544635bb87b065e36a",
+    "verdict": "PASS on source, no must-change. Reviewer other than the author. Not a runtime verdict.",
+    "settled": "The read of the payload field through the test inspector works, by reading.",
+    "not_proven_by_a_test": [
+      "end_routing_sessions_without_worker for an authority stage: the candidate session is already ended by the failed-request branch",
+      "The LocalFirst half of the third expired attempt is a guard; the OperatorLane half proves the refresh"
+    ]
+  },
+  "host_lead_20261222_r52_inputs_frozen": {
+    "recorded_at_utc": "2026-12-22T18:11:10.568439+00:00",
+    "refines": "host_lead_20261222_setup_frozen_2",
+    "inputs": {
+      "pclose": "cfee672b53689588a356142592eb589be5ebe342",
+      "cloud": "71a088a6cc3bfe525ba2385c2239e5dc3701586b",
+      "nav": "93920488bd5554d330ad5fed70d25358a2e1f076",
+      "h": "6f543873f44f82b40c8495544635bb87b065e36a",
+      "setup": "f15a8b7928b44dfb3e802487f3e67a711b59a445"
+    },
+    "verdict": "All five accepted at source level by reviewers other than their authors; frozen. Changes only for a compile error, a failed test or a finding in the combined text.",
+    "waiting_for": [
+      "Review of the combination script and its resolutions",
+      "Result of trial compile 4, which contains h only up to 81312670 and setup up to f7ff0a3a"
+    ]
   }
 }
