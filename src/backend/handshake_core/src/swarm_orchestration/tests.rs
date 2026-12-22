@@ -4732,6 +4732,365 @@ async fn fail_scenario_lease_reaper_mass_reclaim_start_count_equals_stop_count()
     );
 }
 
+/// The restart of an ended local lane, signed in: what a relaunch may change, and who reads it afterwards.
+#[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
+mod lane_restart {
+    use super::*;
+    use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+    use crate::storage::surreal::{
+        ModelLaneRecordKind, ModelLaneScope, SurrealModelLaneStore, TestFieldMutation, TestMutationValue,
+    };
+    use crate::swarm_orchestration::model_lane::{
+        build_failed_launch_records, build_successful_launch_records, DexterityLaunchContract, ModelLaneError,
+        ModelLaneRecord, ModelLaneResult, ModelLaneRoutingPolicy, ModelLaneRunRecord, ModelLaneStatus,
+        ModelLaneStore, NewModelLane, NewModelLaneContextBundleArtifactBinding, NewModelLaneMessage,
+        NewModelLanePromotionDecision,
+    };
+    use crate::swarm_orchestration::routing::{
+        ModelLaneRoutingAuthority, ModelLaneRoutingDispatchTarget, ModelLaneRoutingGraph, ModelLaneRoutingStageLaunchPlan,
+    };
+    use crate::swarm_orchestration::routing_execution::{
+        ModelLaneRoutingExecutionContext, ModelLaneRoutingExecutionStore,
+    };
+    use crate::test_harness::crdt_workspace::AuthenticatedModelLaneFixture;
+    use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+
+    const EXECUTION: &str = "restarted-lane-reader";
+
+    async fn signed_in<T>(authority: &AuthenticatedModelLaneFixture, action: ResourceAction,
+        operation: impl std::future::Future<Output = ModelLaneResult<T>>) -> ModelLaneResult<T> {
+        let capability = if action == ResourceAction::Read { "fs.read" } else { "fs.write" };
+        authority.operation(ResourceKind::Workspace, &authority.identity.workspace_id, action, capability).await?
+            .run_with_configured_registry(authority.capabilities.clone(), operation).await
+    }
+
+    /// One stored run and the launches of its only lane.
+    struct Launches {
+        isolated: IsolatedSurrealTestStore,
+        authority: AuthenticatedModelLaneFixture,
+        store: ModelLaneStore,
+        run: ModelLaneRunRecord,
+        request: SpawnRequest,
+        live: LiveSession,
+        _drain: PumpedProcessLedgerDrain,
+    }
+
+    impl Launches {
+        async fn create(label: &str) -> Self {
+            let isolated = IsolatedSurrealTestStore::create().await.expect("isolated restart database");
+            let authority = AuthenticatedModelLaneFixture::create(isolated.storage(), label, &[]).await
+                .expect("canonical authenticated ModelLane fixture");
+            let store = authority.store();
+            let (ledger, drain) = ledger_pair();
+            let request = DexterityLaunchContract::attach_to_spawn_request(spawn_req(instance(51)),
+                "WP-KERNEL-012", "MT-172").expect("local launch contract");
+            let live = ControllableFactory::new(FactoryBehavior::Succeed, Duration::from_millis(1), ledger)
+                .create(&request).await.expect("in-process runtime");
+            assert_ne!(live.model_id, request.instance_id.model_id, "a load names itself, as in production");
+            let (run, _) = build_successful_launch_records(&request, &live).expect("launch records");
+            let run = signed_in(&authority, ResourceAction::Create, store.record_run(run)).await.expect("store the run");
+            Self { isolated, authority, store, run, request, live, _drain: drain }
+        }
+        /// The lane of a new launch: another process, load and instance of the same planned model.
+        fn launch(&mut self, generation: i64) -> NewModelLane {
+            self.live.process_record_id = ProcessOwnershipRecordId::new_v7();
+            self.live.model_id = ModelId::new_v7();
+            self.request.instance_id.instance += 1;
+            self.request.dexterity_launch.as_mut().expect("launch contract").restart_generation = generation;
+            build_successful_launch_records(&self.request, &self.live).expect("launch records").1
+        }
+        async fn record(&self, lane: NewModelLane) -> ModelLaneResult<ModelLaneRecord> {
+            signed_in(&self.authority, ResourceAction::Create, self.store.record_lane(lane)).await
+        }
+        async fn end(&self, lane: &NewModelLane, status: ModelLaneStatus) -> ModelLaneRecord {
+            signed_in(&self.authority, ResourceAction::Create,
+                self.store.record_lane_terminal_status(&lane.lane_id, status, "worker stopped")).await.expect("end the lane")
+        }
+        async fn lanes(&self) -> Vec<ModelLaneRecord> {
+            signed_in(&self.authority, ResourceAction::Read, self.store.replay_run(&self.run.run_id)).await
+                .expect("signed-in replay").lanes
+        }
+        async fn cleanup(self) {
+            let Self { mut isolated, authority, store, .. } = self;
+            drop(store);
+            drop(authority);
+            isolated.cleanup().await.expect("close and clean the restart database");
+        }
+    }
+
+    fn altered(lane: &NewModelLane, change: impl FnOnce(&mut NewModelLane)) -> NewModelLane {
+        let mut lane = lane.clone();
+        change(&mut lane);
+        lane
+    }
+
+    fn set_session(lane: &mut NewModelLane, session: &str) {
+        lane.session_id = session.into();
+        lane.model_session_id = session.into();
+        let locus = lane.locus_binding.as_mut().expect("lane locus");
+        locus.session_id = session.into();
+        locus.model_session_id = session.into();
+    }
+
+    fn set_process(lane: &mut NewModelLane, process: Option<String>) {
+        lane.last_runtime_status_ref = process.clone();
+        lane.process_ownership_ref = process;
+    }
+
+    #[tokio::test]
+    async fn an_ended_local_lane_restarts_with_a_new_launch_and_nothing_else() {
+        let mut launches = Launches::create("restart-launch").await;
+        let first = launches.launch(0);
+        launches.record(first.clone()).await.expect("launch generation 0");
+        let ended = launches.end(&first, ModelLaneStatus::Failed).await;
+        let second = launches.launch(1);
+        assert_ne!((&second.model_id, &second.session_id, &second.process_ownership_ref),
+            (&first.model_id, &first.session_id, &first.process_ownership_ref));
+
+        let refused: Vec<(&str, NewModelLane)> = vec![
+            ("another planned model", altered(&second, |lane| set_session(lane, &format!("swarm-session:{}#9", ModelId::new_v7())))),
+            ("a load id that is no UUID", altered(&second, |lane| lane.model_id = Some("model://dexterity/other".into()))),
+            ("a session that is no worker", altered(&second, |lane| set_session(lane, "session-by-hand"))),
+            ("a locus of another session", altered(&second, |lane|
+                lane.locus_binding.as_mut().expect("lane locus").session_id = first.session_id.clone())),
+            ("a foreign process prefix", altered(&second, |lane| set_process(lane, Some(format!("process://{}", ModelId::new_v7()))))),
+            ("the process of the ended launch", altered(&second, |lane| set_process(lane, first.process_ownership_ref.clone()))),
+            ("a status of another process", altered(&second, |lane| lane.last_runtime_status_ref = first.process_ownership_ref.clone())),
+            ("a skipped generation", altered(&second, |lane| lane.restart_generation = 2)),
+            ("a longer lease", altered(&second, |lane| lane.lease_expires_at_utc = lane.reclaim_after_utc.clone())),
+            ("the times of the ended launch", altered(&second, |lane| {
+                lane.heartbeat_at_utc = first.heartbeat_at_utc.clone();
+                lane.lease_expires_at_utc = first.lease_expires_at_utc.clone();
+                lane.reclaim_after_utc = first.reclaim_after_utc.clone();
+            })),
+            ("another capability", altered(&second, |lane| lane.capability_token_ids.push("capability://added".into()))),
+            ("another tool gate", altered(&second, |lane| lane.tool_gate_decision_refs = vec!["toolgate://added".into()])),
+            ("another recovery hint", altered(&second, |lane| lane.recovery_hint_ref = Some("usermanual://added".into()))),
+            ("another role", altered(&second, |lane| lane.role = "added-role".into())),
+        ];
+        for (label, lane) in refused {
+            assert!(launches.record(lane).await.is_err(), "{label}");
+            assert_eq!(launches.lanes().await, [ended.clone()], "{label}");
+        }
+
+        let stored = launches.record(second.clone()).await.expect("restart as generation 1");
+        assert_eq!((&stored.inner, launches.lanes().await), (&second, vec![stored.clone()]));
+        // The second restart is compared with the launch before it, not with the first one.
+        launches.end(&second, ModelLaneStatus::Cancelled).await;
+        let third = launches.launch(2);
+        let reused = altered(&third, |lane| set_process(lane, second.process_ownership_ref.clone()));
+        assert!(launches.record(reused).await.is_err(), "the process of generation 1");
+        let stored = launches.record(third.clone()).await.expect("restart as generation 2");
+        assert_eq!((&stored.inner, launches.lanes().await), (&third, vec![stored.clone()]));
+
+        let completed = launches.end(&third, ModelLaneStatus::Completed).await;
+        let fourth = launches.launch(3);
+        assert!(matches!(launches.record(fourth).await, Err(ModelLaneError::IdempotencyConflict(_))), "a completed lane");
+        assert_eq!(launches.lanes().await, [completed]);
+        launches.cleanup().await;
+    }
+
+    #[tokio::test]
+    async fn a_lane_whose_first_launch_failed_restarts_without_an_ending() {
+        let mut launches = Launches::create("restart-unstarted").await;
+        let failed = build_failed_launch_records(&launches.request, &SwarmError::FactoryFailed("no runtime".into()))
+            .expect("failed launch records").1;
+        assert!(failed.model_session_id.starts_with("failed-model-session:"));
+        let failed = launches.record(failed).await.expect("store the failed launch");
+        let restart = launches.launch(1);
+        for (label, lane) in [
+            ("another planned model", altered(&restart, |lane| set_session(lane, &format!("swarm-session:{}#9", ModelId::new_v7())))),
+            ("a kept failure", altered(&restart, |lane| lane.reason_ref = failed.reason_ref.clone())),
+            ("the reclaim policy of the failure", altered(&restart, |lane| lane.reclaim_policy_ref = failed.reclaim_policy_ref.clone())),
+        ] {
+            assert!(launches.record(lane).await.is_err(), "{label}");
+            assert_eq!(launches.lanes().await, [failed.clone()], "{label}");
+        }
+        launches.record(restart.clone()).await.expect("restart as generation 1");
+        launches.end(&restart, ModelLaneStatus::Failed).await;
+        let next = launches.launch(2);
+        let stored = launches.record(next.clone()).await.expect("restart as generation 2");
+        assert_eq!((&stored.inner, launches.lanes().await), (&next, vec![stored.clone()]));
+        launches.cleanup().await;
+    }
+
+    /// The writer derives the terms itself, so this calls the storage below it.
+    #[tokio::test]
+    async fn a_restart_stores_exactly_the_search_terms_of_its_new_session() {
+        let mut launches = Launches::create("restart-terms").await;
+        let first = launches.launch(0);
+        launches.record(first.clone()).await.expect("launch generation 0");
+        let ended = launches.end(&first, ModelLaneStatus::Failed).await;
+        let restart = launches.launch(1);
+        let identity = &launches.authority.identity;
+        let scope = ModelLaneScope {
+            owner_account_id: identity.account_id.clone(), actor_principal_id: identity.principal_id.clone(),
+            authenticated_session_id: identity.session_id.clone(), access_space_id: identity.access_space_id.clone(),
+            workspace_id: identity.workspace_id.clone(),
+        };
+        let payload = json!({ "schema_id": "hsk.model_lane@1", "dexterity_kernel": "Dexterity",
+            "owner_account_id": &scope.owner_account_id, "actor_principal_id": &scope.actor_principal_id,
+            "authenticated_session_id": &scope.authenticated_session_id, "access_space_id": &scope.access_space_id,
+            "workspace_id": &scope.workspace_id, "record": &restart }).to_string();
+        let terms = |lane: &NewModelLane| vec![format!("lane_id={}", lane.lane_id), format!("run_id={}", lane.run_id),
+            format!("trace_id={}", lane.trace_id), format!("session_id={}", lane.session_id),
+            format!("model_session_id={}", lane.model_session_id)];
+        let mut additional = terms(&restart);
+        additional.push("session_id=added".into());
+        let mut reordered = terms(&restart);
+        reordered.swap(0, 1);
+        let provider = SurrealModelLaneStore::initialize(launches.authority.storage.clone()).await.expect("lane storage");
+        for (label, terms, accepted) in [
+            ("the terms of the ended session", terms(&first), false), ("an additional term", additional, false),
+            ("another order", reordered, false), ("the terms of the new session", terms(&restart), true),
+        ] {
+            let (worker, target, record) = (provider.clone(), scope.clone(), serde_json::to_string(&restart).expect("lane JSON"));
+            let (payload, lane_id) = (payload.clone(), restart.lane_id.clone());
+            let written = signed_in(&launches.authority, ResourceAction::Create, provider.with_lane_replacement_transaction(
+                restart.run_id.clone(), restart.lane_id.clone(), scope.clone(), false, move || async move {
+                    worker.replace_if_version_with_event_id(ModelLaneRecordKind::Lane, &lane_id, 2, record, terms, payload,
+                        format!("evt-model-lane-{}", uuid::Uuid::now_v7()), &target).await.map_err(ModelLaneError::from)
+                })).await;
+            assert_eq!(matches!(written, Ok(Some(_))), accepted, "{label}");
+            if !accepted { assert_eq!(launches.lanes().await, [ended.clone()], "{label}"); }
+        }
+        assert_eq!(launches.lanes().await[0].inner, restart);
+        drop(provider);
+        launches.cleanup().await;
+    }
+
+    /// Stores an execution on the run of `launches` whose local stage has its lane.
+    async fn begin_routing(launches: &Launches, lane: &NewModelLane) {
+        let (run, store) = (&launches.run, &launches.store);
+        let locus = run.locus_binding.clone().expect("run locus");
+        let payload = json!({ "schema_id": "hsk.model_lane_promoted_artifact@1", "artifact_version": "1", "body": "routing input" });
+        let sha256 = hex::encode(Sha256::digest(payload.to_string()));
+        let artifact_ref = format!("artifact://routing-input/{}", run.run_id);
+        let artifact: NewModelLaneContextBundleArtifactBinding = serde_json::from_value(json!({
+            "artifact_binding_id": format!("artifact-binding-{}", run.run_id), "run_id": &run.run_id, "trace_id": &run.trace_id,
+            "artifact_ref": &artifact_ref, "artifact_payload_ref": &artifact_ref, "artifact_sha256": &sha256, "content_hash": &sha256,
+            "artifact_kind": "model_lane_promoted_artifact",
+            "artifact_manifest_ref": format!("artifact-manifest://routing-input/{}", run.run_id), "payload_json": payload,
+            "event_ledger_stream_id": &run.event_ledger_stream_id, "work_packet_id": &run.work_packet_id,
+            "micro_task_id": &run.micro_task_id, "task_board_id": &run.task_board_id, "owner_session": &run.owner_session,
+            "idempotency_key": format!("artifact-binding-{}", run.run_id), "created_at_utc": "2026-09-02T00:01:00Z",
+            "diagnostic_payload": {},
+        })).expect("routing input artifact");
+        let message: NewModelLaneMessage = serde_json::from_value(json!({
+            "message_id": format!("message-{}", run.run_id), "run_id": &run.run_id, "trace_id": &run.trace_id,
+            "message_span_id": format!("span-message-{}", run.run_id), "parent_span_id": &lane.lane_span_id,
+            "linked_span_contexts": [&run.trace_id], "from_lane_id": &lane.lane_id, "to_lane": { "target_kind": "coordinator" },
+            "routing": { "target_role": "coordinator", "target_session": &run.coordinator_session_id,
+                "correlation_id": format!("correlation-{}", run.run_id), "requires_ack": true },
+            "kind": "proposal", "authority": "advisory", "summary": "routing input",
+            "payload_ref": &artifact_ref, "payload_sha256": &sha256,
+            "event_ledger_stream_id": &run.event_ledger_stream_id, "tool_gate_decision_refs": ["tool-gate://routing-input"],
+            "coordinator_session_id": &run.coordinator_session_id, "work_packet_id": &run.work_packet_id,
+            "micro_task_id": &run.micro_task_id, "task_board_id": &run.task_board_id, "owner_session": &run.owner_session,
+            "locus_binding": &locus, "idempotency_key": format!("message-{}", run.run_id), "replay_order_key": "0010-input",
+            "created_at_utc": "2026-09-02T00:01:30Z", "diagnostic_payload": {},
+        })).expect("routing input message");
+        let message = signed_in(&launches.authority, ResourceAction::Create, async {
+            store.record_context_bundle_artifact_binding(artifact).await?;
+            store.record_message(message).await
+        }).await.expect("persist the routing input");
+        let input_ref = format!("model-lane-message://{}", message.message_id);
+        let policy = ModelLaneRoutingPolicy::OperatorLane;
+        let plan = ModelLaneRoutingGraph::for_policy(policy).stages.iter().map(|stage| {
+            let local = stage.target == ModelLaneRoutingDispatchTarget::LocalModel;
+            ModelLaneRoutingStageLaunchPlan {
+                stage_id: stage.stage_id.clone(), dispatch_target: stage.target, provider: None,
+                lane_id: Some(if local { lane.lane_id.clone() } else { format!("operator-{}", lane.lane_id) }),
+                model_id: local.then(|| launches.request.instance_id.model_id.to_string()),
+            }
+        }).collect::<Vec<_>>();
+        let decision: NewModelLanePromotionDecision = serde_json::from_value(json!({
+            "decision_id": format!("select-{}", run.run_id), "run_id": &run.run_id, "trace_id": &run.trace_id,
+            "decision_span_id": format!("span-select-{}", run.run_id), "linked_span_contexts": [&run.trace_id],
+            "coordinator_session_id": &run.coordinator_session_id, "routing_policy": policy, "routing_launch_plan": plan,
+            "input_refs": [&input_ref], "selected_input_refs": [&input_ref], "rejected_input_refs": [],
+            "operator_authority_ref": "operator://lane-restart",
+            "expected_event_ledger_aggregate_type": "model_lane_message",
+            "expected_event_ledger_aggregate_id": &message.message_id, "expected_event_ledger_version": message.event_stream_version,
+            "base_snapshot_ref": "not-applicable", "current_base_snapshot_ref": "not-applicable",
+            "state_vector": "not-applicable", "current_state_vector": "not-applicable",
+            "schema_id": "hsk.model_lane_message@1", "deterministic_tie_break_rule": "lowest_event_seq",
+            "promotion_gate_ref": "promotion-gate://lane-restart", "promotion_receipt_ref": "promotion-receipt://lane-restart",
+            "promoted_artifact_ref": &artifact_ref, "promoted_artifact_sha256": &sha256, "promoted_artifact_version": "1",
+            "event_ledger_stream_id": &run.event_ledger_stream_id, "work_packet_id": &run.work_packet_id,
+            "micro_task_id": &run.micro_task_id, "task_board_id": &run.task_board_id, "owner_session": &run.owner_session,
+            "idempotency_key": format!("select-{}", run.run_id), "replay_order_key": "0020-select",
+            "created_at_utc": "2026-09-02T00:02:00Z", "diagnostic_payload": {},
+        })).expect("selecting decision");
+        let decision = launches.authority.seed_selecting_decision(decision).await;
+        let authority = ModelLaneRoutingAuthority { cloud_consent_receipt_ref: None, validator_authority_ref: None,
+            operator_authority_ref: decision.operator_authority_ref.clone() };
+        let context = ModelLaneRoutingExecutionContext {
+            run_id: run.run_id.clone(), trace_id: run.trace_id.clone(), run_span_id: run.run_span_id.clone(),
+            coordinator_session_id: run.coordinator_session_id.clone(), locus_ref: locus.locus_binding_ref,
+            work_packet_id: run.work_packet_id.clone().expect("run work packet"), micro_task_id: run.micro_task_id.clone(),
+            task_board_id: run.task_board_id.clone().expect("run task board"), owner_session: run.owner_session.clone(),
+            initial_input_ref: input_ref, initial_input_sha256: sha256,
+        };
+        let executor = ModelLaneRoutingExecutionStore::with_lease(store.clone(), "worker", 600_000);
+        signed_in(&launches.authority, ResourceAction::Create, async {
+            executor.begin_execution(EXECUTION, &decision.decision_id, &authority, context).await.map_err(ModelLaneError::InvalidInput)
+        }).await.expect("create the execution under Create");
+    }
+
+    /// The lanes that `authority` reads as sources of a transition of the execution.
+    async fn transition_lanes(authority: &AuthenticatedModelLaneFixture, run_id: &str) -> ModelLaneResult<Vec<ModelLaneRecord>> {
+        let store = authority.store();
+        let (reader, run_id) = (store.clone(), run_id.to_owned());
+        signed_in(authority, ResourceAction::Update, store.with_routing_transition(EXECUTION.into(), false, move || async move {
+            Ok(reader.routing_source_replay(&run_id).await?.lanes)
+        })).await
+    }
+
+    #[tokio::test]
+    async fn a_routing_transition_reads_an_ended_and_a_restarted_lane_of_its_own_scope_alone() {
+        let mut launches = Launches::create("restart-routing").await;
+        let first = launches.launch(0);
+        let stored = launches.record(first.clone()).await.expect("launch generation 0");
+        begin_routing(&launches, &first).await;
+        let run_id = launches.run.run_id.clone();
+        assert_eq!(transition_lanes(&launches.authority, &run_id).await.expect("a live lane"), [stored]);
+        let ended = launches.end(&first, ModelLaneStatus::Failed).await;
+        assert_eq!(transition_lanes(&launches.authority, &run_id).await.expect("an ended lane"), [ended.clone()]);
+        let second = launches.launch(1);
+        let restarted = launches.record(second).await.expect("restart as generation 1");
+        assert_eq!(transition_lanes(&launches.authority, &run_id).await.expect("a restarted lane"), [restarted.clone()]);
+
+        let foreign = AuthenticatedModelLaneFixture::create(launches.isolated.storage(), "restart-routing-foreign", &[]).await
+            .expect("another authenticated account");
+        assert!(transition_lanes(&foreign, &run_id).await.is_err(), "another account cannot open the transition");
+
+        // The head receipt of the lane with one foreign or broken field, written as root.
+        let storage = &launches.authority.storage;
+        let ledger = storage.test_inspector().table_selector("kernel_event_ledger").await.expect("select the EventLedger");
+        let identity = &launches.authority.identity;
+        for (label, event, field, own, wrong) in [
+            ("a foreign workspace", &restarted, "workspace_id", &identity.workspace_id, &foreign.identity.workspace_id),
+            ("a foreign session", &restarted, "authenticated_session_id", &identity.session_id, &foreign.identity.session_id),
+            ("a skipped predecessor", &restarted, "causation_id", &ended.event_ledger_event_id, &launches.run.event_ledger_event_id),
+        ] {
+            let write = |value: &String| TestFieldMutation::new(ledger.field(field).expect("cataloged field"),
+                TestMutationValue::string(value.clone()));
+            let mutator = storage.test_mutator();
+            mutator.update_row(&ledger, event.event_ledger_event_id.as_str(), &[write(wrong)]).await.expect("damage the receipt");
+            let read = transition_lanes(&launches.authority, &run_id).await;
+            assert!(!matches!(&read, Ok(lanes) if !lanes.is_empty()), "{label}: {read:?}");
+            mutator.update_row(&ledger, event.event_ledger_event_id.as_str(), &[write(own)]).await.expect("restore the receipt");
+            assert_eq!(transition_lanes(&launches.authority, &run_id).await.expect(label), [restarted.clone()], "{label}");
+        }
+        drop(ledger);
+        drop(foreign);
+        launches.cleanup().await;
+    }
+}
+
 // ===========================================================================
 // FAIL-SCENARIO (4): OVERLOAD ESCALATION under saturation. When the local lane
 // reports LocalOutcome::Overloaded (concurrency saturated / memory pressure),
@@ -5180,363 +5539,4 @@ async fn n1_production_constructor_refuses_launch_without_dexterity_contract() {
         .expect("the test-only constructor may dispatch without the contract");
     assert_eq!(factory.create_calls.load(Ordering::SeqCst), 1);
     legacy.drain_all().await.unwrap();
-}
-
-/// The restart of an ended local lane, signed in: what a relaunch may change, and who reads it afterwards.
-#[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
-mod lane_restart {
-    use super::*;
-    use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
-    use crate::storage::surreal::{
-        ModelLaneRecordKind, ModelLaneScope, SurrealModelLaneStore, TestFieldMutation, TestMutationValue,
-    };
-    use crate::swarm_orchestration::model_lane::{
-        build_failed_launch_records, build_successful_launch_records, DexterityLaunchContract, ModelLaneError,
-        ModelLaneRecord, ModelLaneResult, ModelLaneRoutingPolicy, ModelLaneRunRecord, ModelLaneStatus,
-        ModelLaneStore, NewModelLane, NewModelLaneContextBundleArtifactBinding, NewModelLaneMessage,
-        NewModelLanePromotionDecision,
-    };
-    use crate::swarm_orchestration::routing::{
-        ModelLaneRoutingAuthority, ModelLaneRoutingDispatchTarget, ModelLaneRoutingGraph, ModelLaneRoutingStageLaunchPlan,
-    };
-    use crate::swarm_orchestration::routing_execution::{
-        ModelLaneRoutingExecutionContext, ModelLaneRoutingExecutionStore,
-    };
-    use crate::test_harness::crdt_workspace::AuthenticatedModelLaneFixture;
-    use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
-    use serde_json::json;
-    use sha2::{Digest, Sha256};
-
-    const EXECUTION: &str = "restarted-lane-reader";
-
-    async fn signed_in<T>(authority: &AuthenticatedModelLaneFixture, action: ResourceAction,
-        operation: impl std::future::Future<Output = ModelLaneResult<T>>) -> ModelLaneResult<T> {
-        let capability = if action == ResourceAction::Read { "fs.read" } else { "fs.write" };
-        authority.operation(ResourceKind::Workspace, &authority.identity.workspace_id, action, capability).await?
-            .run_with_configured_registry(authority.capabilities.clone(), operation).await
-    }
-
-    /// One stored run and the launches of its only lane.
-    struct Launches {
-        isolated: IsolatedSurrealTestStore,
-        authority: AuthenticatedModelLaneFixture,
-        store: ModelLaneStore,
-        run: ModelLaneRunRecord,
-        request: SpawnRequest,
-        live: LiveSession,
-        _drain: PumpedProcessLedgerDrain,
-    }
-
-    impl Launches {
-        async fn create(label: &str) -> Self {
-            let isolated = IsolatedSurrealTestStore::create().await.expect("isolated restart database");
-            let authority = AuthenticatedModelLaneFixture::create(isolated.storage(), label, &[]).await
-                .expect("canonical authenticated ModelLane fixture");
-            let store = authority.store();
-            let (ledger, drain) = ledger_pair();
-            let request = DexterityLaunchContract::attach_to_spawn_request(spawn_req(instance(51)),
-                "WP-KERNEL-012", "MT-172").expect("local launch contract");
-            let live = ControllableFactory::new(FactoryBehavior::Succeed, Duration::from_millis(1), ledger)
-                .create(&request).await.expect("in-process runtime");
-            assert_ne!(live.model_id, request.instance_id.model_id, "a load names itself, as in production");
-            let (run, _) = build_successful_launch_records(&request, &live).expect("launch records");
-            let run = signed_in(&authority, ResourceAction::Create, store.record_run(run)).await.expect("store the run");
-            Self { isolated, authority, store, run, request, live, _drain: drain }
-        }
-        /// The lane of a new launch: another process, load and instance of the same planned model.
-        fn launch(&mut self, generation: i64) -> NewModelLane {
-            self.live.process_record_id = ProcessOwnershipRecordId::new_v7();
-            self.live.model_id = ModelId::new_v7();
-            self.request.instance_id.instance += 1;
-            self.request.dexterity_launch.as_mut().expect("launch contract").restart_generation = generation;
-            build_successful_launch_records(&self.request, &self.live).expect("launch records").1
-        }
-        async fn record(&self, lane: NewModelLane) -> ModelLaneResult<ModelLaneRecord> {
-            signed_in(&self.authority, ResourceAction::Create, self.store.record_lane(lane)).await
-        }
-        async fn end(&self, lane: &NewModelLane, status: ModelLaneStatus) -> ModelLaneRecord {
-            signed_in(&self.authority, ResourceAction::Create,
-                self.store.record_lane_terminal_status(&lane.lane_id, status, "worker stopped")).await.expect("end the lane")
-        }
-        async fn lanes(&self) -> Vec<ModelLaneRecord> {
-            signed_in(&self.authority, ResourceAction::Read, self.store.replay_run(&self.run.run_id)).await
-                .expect("signed-in replay").lanes
-        }
-        async fn cleanup(self) {
-            let Self { mut isolated, authority, store, .. } = self;
-            drop(store);
-            drop(authority);
-            isolated.cleanup().await.expect("close and clean the restart database");
-        }
-    }
-
-    fn altered(lane: &NewModelLane, change: impl FnOnce(&mut NewModelLane)) -> NewModelLane {
-        let mut lane = lane.clone();
-        change(&mut lane);
-        lane
-    }
-
-    fn set_session(lane: &mut NewModelLane, session: &str) {
-        lane.session_id = session.into();
-        lane.model_session_id = session.into();
-        let locus = lane.locus_binding.as_mut().expect("lane locus");
-        locus.session_id = session.into();
-        locus.model_session_id = session.into();
-    }
-
-    fn set_process(lane: &mut NewModelLane, process: Option<String>) {
-        lane.last_runtime_status_ref = process.clone();
-        lane.process_ownership_ref = process;
-    }
-
-    #[tokio::test]
-    async fn an_ended_local_lane_restarts_with_a_new_launch_and_nothing_else() {
-        let mut launches = Launches::create("restart-launch").await;
-        let first = launches.launch(0);
-        launches.record(first.clone()).await.expect("launch generation 0");
-        let ended = launches.end(&first, ModelLaneStatus::Failed).await;
-        let second = launches.launch(1);
-        assert_ne!((&second.model_id, &second.session_id, &second.process_ownership_ref),
-            (&first.model_id, &first.session_id, &first.process_ownership_ref));
-
-        let refused: Vec<(&str, NewModelLane)> = vec![
-            ("another planned model", altered(&second, |lane| set_session(lane, &format!("swarm-session:{}#9", ModelId::new_v7())))),
-            ("a load id that is no UUID", altered(&second, |lane| lane.model_id = Some("model://dexterity/other".into()))),
-            ("a session that is no worker", altered(&second, |lane| set_session(lane, "session-by-hand"))),
-            ("a locus of another session", altered(&second, |lane|
-                lane.locus_binding.as_mut().expect("lane locus").session_id = first.session_id.clone())),
-            ("a foreign process prefix", altered(&second, |lane| set_process(lane, Some(format!("process://{}", ModelId::new_v7()))))),
-            ("the process of the ended launch", altered(&second, |lane| set_process(lane, first.process_ownership_ref.clone()))),
-            ("a status of another process", altered(&second, |lane| lane.last_runtime_status_ref = first.process_ownership_ref.clone())),
-            ("a skipped generation", altered(&second, |lane| lane.restart_generation = 2)),
-            ("a longer lease", altered(&second, |lane| lane.lease_expires_at_utc = lane.reclaim_after_utc.clone())),
-            ("the times of the ended launch", altered(&second, |lane| {
-                lane.heartbeat_at_utc = first.heartbeat_at_utc.clone();
-                lane.lease_expires_at_utc = first.lease_expires_at_utc.clone();
-                lane.reclaim_after_utc = first.reclaim_after_utc.clone();
-            })),
-            ("another capability", altered(&second, |lane| lane.capability_token_ids.push("capability://added".into()))),
-            ("another tool gate", altered(&second, |lane| lane.tool_gate_decision_refs = vec!["toolgate://added".into()])),
-            ("another recovery hint", altered(&second, |lane| lane.recovery_hint_ref = Some("usermanual://added".into()))),
-            ("another role", altered(&second, |lane| lane.role = "added-role".into())),
-        ];
-        for (label, lane) in refused {
-            assert!(launches.record(lane).await.is_err(), "{label}");
-            assert_eq!(launches.lanes().await, [ended.clone()], "{label}");
-        }
-
-        let stored = launches.record(second.clone()).await.expect("restart as generation 1");
-        assert_eq!((&stored.inner, launches.lanes().await), (&second, vec![stored.clone()]));
-        // The second restart is compared with the launch before it, not with the first one.
-        launches.end(&second, ModelLaneStatus::Cancelled).await;
-        let third = launches.launch(2);
-        let reused = altered(&third, |lane| set_process(lane, second.process_ownership_ref.clone()));
-        assert!(launches.record(reused).await.is_err(), "the process of generation 1");
-        let stored = launches.record(third.clone()).await.expect("restart as generation 2");
-        assert_eq!((&stored.inner, launches.lanes().await), (&third, vec![stored.clone()]));
-
-        let completed = launches.end(&third, ModelLaneStatus::Completed).await;
-        let fourth = launches.launch(3);
-        assert!(matches!(launches.record(fourth).await, Err(ModelLaneError::IdempotencyConflict(_))), "a completed lane");
-        assert_eq!(launches.lanes().await, [completed]);
-        launches.cleanup().await;
-    }
-
-    #[tokio::test]
-    async fn a_lane_whose_first_launch_failed_restarts_without_an_ending() {
-        let mut launches = Launches::create("restart-unstarted").await;
-        let failed = build_failed_launch_records(&launches.request, &SwarmError::FactoryFailed("no runtime".into()))
-            .expect("failed launch records").1;
-        assert!(failed.model_session_id.starts_with("failed-model-session:"));
-        let failed = launches.record(failed).await.expect("store the failed launch");
-        let restart = launches.launch(1);
-        for (label, lane) in [
-            ("another planned model", altered(&restart, |lane| set_session(lane, &format!("swarm-session:{}#9", ModelId::new_v7())))),
-            ("a kept failure", altered(&restart, |lane| lane.reason_ref = failed.reason_ref.clone())),
-            ("the reclaim policy of the failure", altered(&restart, |lane| lane.reclaim_policy_ref = failed.reclaim_policy_ref.clone())),
-        ] {
-            assert!(launches.record(lane).await.is_err(), "{label}");
-            assert_eq!(launches.lanes().await, [failed.clone()], "{label}");
-        }
-        launches.record(restart.clone()).await.expect("restart as generation 1");
-        launches.end(&restart, ModelLaneStatus::Failed).await;
-        let next = launches.launch(2);
-        let stored = launches.record(next.clone()).await.expect("restart as generation 2");
-        assert_eq!((&stored.inner, launches.lanes().await), (&next, vec![stored.clone()]));
-        launches.cleanup().await;
-    }
-
-    /// The writer derives the terms itself, so this calls the storage below it.
-    #[tokio::test]
-    async fn a_restart_stores_exactly_the_search_terms_of_its_new_session() {
-        let mut launches = Launches::create("restart-terms").await;
-        let first = launches.launch(0);
-        launches.record(first.clone()).await.expect("launch generation 0");
-        let ended = launches.end(&first, ModelLaneStatus::Failed).await;
-        let restart = launches.launch(1);
-        let identity = &launches.authority.identity;
-        let scope = ModelLaneScope {
-            owner_account_id: identity.account_id.clone(), actor_principal_id: identity.principal_id.clone(),
-            authenticated_session_id: identity.session_id.clone(), access_space_id: identity.access_space_id.clone(),
-            workspace_id: identity.workspace_id.clone(),
-        };
-        let payload = json!({ "schema_id": "hsk.model_lane@1", "dexterity_kernel": "Dexterity",
-            "owner_account_id": &scope.owner_account_id, "actor_principal_id": &scope.actor_principal_id,
-            "authenticated_session_id": &scope.authenticated_session_id, "access_space_id": &scope.access_space_id,
-            "workspace_id": &scope.workspace_id, "record": &restart }).to_string();
-        let terms = |lane: &NewModelLane| vec![format!("lane_id={}", lane.lane_id), format!("run_id={}", lane.run_id),
-            format!("trace_id={}", lane.trace_id), format!("session_id={}", lane.session_id),
-            format!("model_session_id={}", lane.model_session_id)];
-        let mut additional = terms(&restart);
-        additional.push("session_id=added".into());
-        let mut reordered = terms(&restart);
-        reordered.swap(0, 1);
-        let provider = SurrealModelLaneStore::initialize(launches.authority.storage.clone()).await.expect("lane storage");
-        for (label, terms, accepted) in [
-            ("the terms of the ended session", terms(&first), false), ("an additional term", additional, false),
-            ("another order", reordered, false), ("the terms of the new session", terms(&restart), true),
-        ] {
-            let (worker, target, record) = (provider.clone(), scope.clone(), serde_json::to_string(&restart).expect("lane JSON"));
-            let (payload, lane_id) = (payload.clone(), restart.lane_id.clone());
-            let written = signed_in(&launches.authority, ResourceAction::Create, provider.with_lane_replacement_transaction(
-                restart.run_id.clone(), restart.lane_id.clone(), scope.clone(), false, move || async move {
-                    worker.replace_if_version_with_event_id(ModelLaneRecordKind::Lane, &lane_id, 2, record, terms, payload,
-                        format!("evt-model-lane-{}", uuid::Uuid::now_v7()), &target).await.map_err(ModelLaneError::from)
-                })).await;
-            assert_eq!(matches!(written, Ok(Some(_))), accepted, "{label}");
-            if !accepted { assert_eq!(launches.lanes().await, [ended.clone()], "{label}"); }
-        }
-        assert_eq!(launches.lanes().await[0].inner, restart);
-        drop(provider);
-        launches.cleanup().await;
-    }
-
-    /// Stores an execution on the run of `launches` whose local stage has its lane.
-    async fn begin_routing(launches: &Launches, lane: &NewModelLane) {
-        let (run, store) = (&launches.run, &launches.store);
-        let locus = run.locus_binding.clone().expect("run locus");
-        let payload = json!({ "schema_id": "hsk.model_lane_promoted_artifact@1", "artifact_version": "1", "body": "routing input" });
-        let sha256 = hex::encode(Sha256::digest(payload.to_string()));
-        let artifact_ref = format!("artifact://routing-input/{}", run.run_id);
-        let artifact: NewModelLaneContextBundleArtifactBinding = serde_json::from_value(json!({
-            "artifact_binding_id": format!("artifact-binding-{}", run.run_id), "run_id": &run.run_id, "trace_id": &run.trace_id,
-            "artifact_ref": &artifact_ref, "artifact_payload_ref": &artifact_ref, "artifact_sha256": &sha256, "content_hash": &sha256,
-            "artifact_kind": "model_lane_promoted_artifact",
-            "artifact_manifest_ref": format!("artifact-manifest://routing-input/{}", run.run_id), "payload_json": payload,
-            "event_ledger_stream_id": &run.event_ledger_stream_id, "work_packet_id": &run.work_packet_id,
-            "micro_task_id": &run.micro_task_id, "task_board_id": &run.task_board_id, "owner_session": &run.owner_session,
-            "idempotency_key": format!("artifact-binding-{}", run.run_id), "created_at_utc": "2026-09-02T00:01:00Z",
-            "diagnostic_payload": {},
-        })).expect("routing input artifact");
-        let message: NewModelLaneMessage = serde_json::from_value(json!({
-            "message_id": format!("message-{}", run.run_id), "run_id": &run.run_id, "trace_id": &run.trace_id,
-            "message_span_id": format!("span-message-{}", run.run_id), "parent_span_id": &lane.lane_span_id,
-            "linked_span_contexts": [&run.trace_id], "from_lane_id": &lane.lane_id, "to_lane": { "target_kind": "coordinator" },
-            "routing": { "target_role": "coordinator", "target_session": &run.coordinator_session_id,
-                "correlation_id": format!("correlation-{}", run.run_id), "requires_ack": true },
-            "kind": "proposal", "authority": "advisory", "summary": "routing input",
-            "payload_ref": &artifact_ref, "payload_sha256": &sha256,
-            "event_ledger_stream_id": &run.event_ledger_stream_id, "tool_gate_decision_refs": ["tool-gate://routing-input"],
-            "coordinator_session_id": &run.coordinator_session_id, "work_packet_id": &run.work_packet_id,
-            "micro_task_id": &run.micro_task_id, "task_board_id": &run.task_board_id, "owner_session": &run.owner_session,
-            "locus_binding": &locus, "idempotency_key": format!("message-{}", run.run_id), "replay_order_key": "0010-input",
-            "created_at_utc": "2026-09-02T00:01:30Z", "diagnostic_payload": {},
-        })).expect("routing input message");
-        let message = signed_in(&launches.authority, ResourceAction::Create, async {
-            store.record_context_bundle_artifact_binding(artifact).await?;
-            store.record_message(message).await
-        }).await.expect("persist the routing input");
-        let input_ref = format!("model-lane-message://{}", message.message_id);
-        let policy = ModelLaneRoutingPolicy::OperatorLane;
-        let plan = ModelLaneRoutingGraph::for_policy(policy).stages.iter().map(|stage| {
-            let local = stage.target == ModelLaneRoutingDispatchTarget::LocalModel;
-            ModelLaneRoutingStageLaunchPlan {
-                stage_id: stage.stage_id.clone(), dispatch_target: stage.target, provider: None,
-                lane_id: Some(if local { lane.lane_id.clone() } else { format!("operator-{}", lane.lane_id) }),
-                model_id: local.then(|| launches.request.instance_id.model_id.to_string()),
-            }
-        }).collect::<Vec<_>>();
-        let decision: NewModelLanePromotionDecision = serde_json::from_value(json!({
-            "decision_id": format!("select-{}", run.run_id), "run_id": &run.run_id, "trace_id": &run.trace_id,
-            "decision_span_id": format!("span-select-{}", run.run_id), "linked_span_contexts": [&run.trace_id],
-            "coordinator_session_id": &run.coordinator_session_id, "routing_policy": policy, "routing_launch_plan": plan,
-            "input_refs": [&input_ref], "selected_input_refs": [&input_ref], "rejected_input_refs": [],
-            "operator_authority_ref": "operator://lane-restart",
-            "expected_event_ledger_aggregate_type": "model_lane_message",
-            "expected_event_ledger_aggregate_id": &message.message_id, "expected_event_ledger_version": message.event_stream_version,
-            "base_snapshot_ref": "not-applicable", "current_base_snapshot_ref": "not-applicable",
-            "state_vector": "not-applicable", "current_state_vector": "not-applicable",
-            "schema_id": "hsk.model_lane_message@1", "deterministic_tie_break_rule": "lowest_event_seq",
-            "promotion_gate_ref": "promotion-gate://lane-restart", "promotion_receipt_ref": "promotion-receipt://lane-restart",
-            "promoted_artifact_ref": &artifact_ref, "promoted_artifact_sha256": &sha256, "promoted_artifact_version": "1",
-            "event_ledger_stream_id": &run.event_ledger_stream_id, "work_packet_id": &run.work_packet_id,
-            "micro_task_id": &run.micro_task_id, "task_board_id": &run.task_board_id, "owner_session": &run.owner_session,
-            "idempotency_key": format!("select-{}", run.run_id), "replay_order_key": "0020-select",
-            "created_at_utc": "2026-09-02T00:02:00Z", "diagnostic_payload": {},
-        })).expect("selecting decision");
-        let decision = launches.authority.seed_selecting_decision(decision).await;
-        let authority = ModelLaneRoutingAuthority { cloud_consent_receipt_ref: None, validator_authority_ref: None,
-            operator_authority_ref: decision.operator_authority_ref.clone() };
-        let context = ModelLaneRoutingExecutionContext {
-            run_id: run.run_id.clone(), trace_id: run.trace_id.clone(), run_span_id: run.run_span_id.clone(),
-            coordinator_session_id: run.coordinator_session_id.clone(), locus_ref: locus.locus_binding_ref,
-            work_packet_id: run.work_packet_id.clone().expect("run work packet"), micro_task_id: run.micro_task_id.clone(),
-            task_board_id: run.task_board_id.clone().expect("run task board"), owner_session: run.owner_session.clone(),
-            initial_input_ref: input_ref, initial_input_sha256: sha256,
-        };
-        let executor = ModelLaneRoutingExecutionStore::with_lease(store.clone(), "worker", 600_000);
-        signed_in(&launches.authority, ResourceAction::Create, async {
-            executor.begin_execution(EXECUTION, &decision.decision_id, &authority, context).await.map_err(ModelLaneError::InvalidInput)
-        }).await.expect("create the execution under Create");
-    }
-
-    /// The lanes that `authority` reads as sources of a transition of the execution.
-    async fn transition_lanes(authority: &AuthenticatedModelLaneFixture, run_id: &str) -> ModelLaneResult<Vec<ModelLaneRecord>> {
-        let store = authority.store();
-        let (reader, run_id) = (store.clone(), run_id.to_owned());
-        signed_in(authority, ResourceAction::Update, store.with_routing_transition(EXECUTION.into(), false, move || async move {
-            Ok(reader.routing_source_replay(&run_id).await?.lanes)
-        })).await
-    }
-
-    #[tokio::test]
-    async fn a_routing_transition_reads_an_ended_and_a_restarted_lane_of_its_own_scope_alone() {
-        let mut launches = Launches::create("restart-routing").await;
-        let first = launches.launch(0);
-        let stored = launches.record(first.clone()).await.expect("launch generation 0");
-        begin_routing(&launches, &first).await;
-        let run_id = launches.run.run_id.clone();
-        assert_eq!(transition_lanes(&launches.authority, &run_id).await.expect("a live lane"), [stored]);
-        let ended = launches.end(&first, ModelLaneStatus::Failed).await;
-        assert_eq!(transition_lanes(&launches.authority, &run_id).await.expect("an ended lane"), [ended.clone()]);
-        let second = launches.launch(1);
-        let restarted = launches.record(second).await.expect("restart as generation 1");
-        assert_eq!(transition_lanes(&launches.authority, &run_id).await.expect("a restarted lane"), [restarted.clone()]);
-
-        let foreign = AuthenticatedModelLaneFixture::create(launches.isolated.storage(), "restart-routing-foreign", &[]).await
-            .expect("another authenticated account");
-        assert!(transition_lanes(&foreign, &run_id).await.is_err(), "another account cannot open the transition");
-
-        // The head receipt of the lane with one foreign or broken field, written as root.
-        let storage = &launches.authority.storage;
-        let ledger = storage.test_inspector().table_selector("kernel_event_ledger").await.expect("select the EventLedger");
-        let identity = &launches.authority.identity;
-        for (label, event, field, own, wrong) in [
-            ("a foreign workspace", &restarted, "workspace_id", &identity.workspace_id, &foreign.identity.workspace_id),
-            ("a foreign session", &restarted, "authenticated_session_id", &identity.session_id, &foreign.identity.session_id),
-            ("a skipped predecessor", &restarted, "causation_id", &ended.event_ledger_event_id, &launches.run.event_ledger_event_id),
-        ] {
-            let write = |value: &String| TestFieldMutation::new(ledger.field(field).expect("cataloged field"),
-                TestMutationValue::string(value.clone()));
-            let mutator = storage.test_mutator();
-            mutator.update_row(&ledger, event.event_ledger_event_id.as_str(), &[write(wrong)]).await.expect("damage the receipt");
-            let read = transition_lanes(&launches.authority, &run_id).await;
-            assert!(!matches!(&read, Ok(lanes) if !lanes.is_empty()), "{label}: {read:?}");
-            mutator.update_row(&ledger, event.event_ledger_event_id.as_str(), &[write(own)]).await.expect("restore the receipt");
-            assert_eq!(transition_lanes(&launches.authority, &run_id).await.expect(label), [restarted.clone()], "{label}");
-        }
-        drop(ledger);
-        drop(foreign);
-        launches.cleanup().await;
-    }
 }
