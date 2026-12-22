@@ -38704,5 +38704,36 @@
       "Whether the database accepts a completed ordinary receipt after a revocation takeover.",
       "A sibling lane's own CX-MM-007 row, which is unproven because SingleRun consent is refused."
     ]
+  },
+  "host_lead_20261222_cloud_ending_reviews": {
+    "recorded_at_utc": "2026-12-22T15:58:13.289023+00:00",
+    "refines": [
+      "host_lead_20261222_cloud_terminal_review",
+      "host_lead_20261222_cloud_coordinator_candidate"
+    ],
+    "store_delta": {
+      "range": "0bbc01012de7711a758c50a9425ba61068829a6e..d8db9933b818d2028bd8a407ffbc4a635ce2d08f",
+      "verdict": "ACCEPT, source only"
+    },
+    "coordinator": {
+      "range": "2cd5ec7a2464d82f3a12339a6054bfb8326f7b42..a957dc099cc5b46c9fc53b6759f8c6278173d4b6",
+      "verdict": "ACCEPT WITH CONDITIONS, source only"
+    },
+    "must_change": [
+      "A second concurrent ending of a lane polls up to 300 s for a fence it can never get and holds the run and lane fences meanwhile. It comes from 123dd088 and 7f9e6996, so it is repaired, not recorded as a limit.",
+      "complete_session must return a distinct error when the session ended as failed because consent expired."
+    ],
+    "decision": "If a routing stage has stored its output, it stays succeeded when its lane ends as failed after consent expiry; the difference is logged with a reason code.",
+    "required_on_combined_head": "The expiry and takeover tests, together with the cleanup outcome change.",
+    "open_limits": [
+      {
+        "limit": "One lasting error keeps the CX-MM-007 row from every lane covered by a consent.",
+        "joined_to": "The SingleRun item at WP level; shared consents cannot be stored today."
+      },
+      {
+        "limit": "A pending receipt can stay after a crash during a takeover or before the expiry switch.",
+        "note": "The reviewer found no production caller of the boot function concerned."
+      }
+    ]
   }
 }
