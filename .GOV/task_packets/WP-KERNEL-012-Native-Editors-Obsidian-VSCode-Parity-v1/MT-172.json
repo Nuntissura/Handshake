@@ -42198,5 +42198,18 @@
     ],
     "state": "In security review and test review. Not compiled, not run.",
     "early_compile": "23 is committed on the combined head while under review, so that a check-only compile can run beside the reviews. Corrections follow as commits on top. This compile releases nothing and does not replace B7 on the final head."
+  },
+  "host_lead_20261222_out_of_scope_list": {
+    "recorded_at_utc": "2026-12-22T22:14:45.815005+00:00",
+    "refines": "host_lead_20261222_patch_23_decisions",
+    "draft": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/files-outside-allowed-paths-draft-1.txt",
+      "sha256": "92b77490d7ab3d8fef016f44c1e3134fc0494d227e5be88dc9ad855c7cf29b58"
+    },
+    "result": "Author's report, reading git and the records only. New work since ec118fb3: every outside file has a record. Published work up to 7078822e (2026-12-10): several files without a record that names them. r172_operator_scope_waiver_20261213 covers only 7078822e..b5b03d61.",
+    "host_position": "The general Operator waiver of 2026-12-06 (r172_21_row8_confirm03_verdict_20261206/operator_decision) speaks of out-of-scope work on MT-172 without naming files. The host does not extend it by own reading; the files are shown to the Operator for a decision with the final list.",
+    "schema_revision171_entries": "Three added or changed entries are allowed: the promotion check, navigation_source_input.context and the helper of patch 23. The words 'the only two' in host_lead_20261222_context_input_decision are superseded by host_lead_20261222_patch_23_go.",
+    "patch_19c_comment": "The move of one comment line in schema_revision171.rs was ordered by the host so that the entry above it no longer looks changed. The comment now stands above an entry it does not describe; to be worded or placed correctly with the next correction.",
+    "open": "Assignment of ten commits without MT-172 in the title and of mixed commits; in preparation."
   }
 }
