@@ -41234,5 +41234,68 @@
     "artifact_grant": "The required read right is intended by MT-173; no issuer was found in the product. Open gap, natural owner MT-173, formally UNASSIGNED. No automatic grant.",
     "limit": "The settled navigation test proves the display of a memory pack with setup rows written as store owner, not that a pack made by the product becomes visible.",
     "to_measure": "Running time of the navigation tests: the repaired closures now find rows, and the cost grows at least with the square of the rows in a session."
+  },
+  "host_lead_20261222_navigation_test_split_review": {
+    "recorded_at_utc": "2026-12-22T20:46:52.415771+00:00",
+    "refines": "host_lead_20261222_navigation_test_split",
+    "reviewer": "Independent, reading only; nothing compiled or run",
+    "verdict": {
+      "aa65905f": "ACCEPT",
+      "9e95c590": "ACCEPT",
+      "3c878945": "ACCEPT WITH CONDITIONS",
+      "f775bd23": "ACCEPT WITH CONDITIONS"
+    },
+    "no_loss": "Every assertion of the f03de83b test stands in one of the two new tests, unchanged or as a listed change.",
+    "conditions": [
+      "After the withdrawal of a source the lookups by memory pack reference and hash must answer 404.",
+      "The test comment must say that six of the seven open points cannot pass through a product repair alone: the fixture stores no loom or fems value and another locus value. The owner of the open condition must supply real stored sources and a recorded mapping. No invented references."
+    ],
+    "removed_tests": {
+      "commit": "abff11c7 of 2026-10-11, Retire obsolete PostgreSQL execution tests and references",
+      "finding": "Five navigation tests on protections were removed with it; no present counterpart is known. Coverage audit ordered for these five and for the other files of the commit.",
+      "names": [
+        "model_lane_navigation_fixture_rejects_fabricated_crdt_authority",
+        "navigation_rejects_a_mismatched_client_scope_assertion",
+        "diagnostics_and_navigation_hide_same_owner_workspace_wrong_exact_attribution",
+        "navigation_absent_foreign_and_corrupt_origins_have_one_public_failure_shape",
+        "loom_lookup_excludes_foreign_handoff_collisions_before_ambiguity"
+      ]
+    }
+  },
+  "host_lead_20261222_pin_preparation": {
+    "recorded_at_utc": "2026-12-22T20:46:52.415771+00:00",
+    "refines": "host_lead_20261222_context_input_decision",
+    "accepted": {
+      "r51/proposed/added-targets/draft/prod-check.py": "2d29f180c35428795d23d5c7d0ac4a4dd30c3965e2532459849877e47d559d42",
+      "r52/projection/project_pins_r3.py": "fab82d4ab1a74d73759feaa48428e9d39f5fe8fd8a7a438ee6a4814d1695db32",
+      "r52/projection/check_expected.py": "c05b9e07559574267256e699132e93afe475092a1a38cf2cab8767cc0bc899e7"
+    },
+    "rules": [
+      "The record of expected changes is written by the host lead from the intended work, not copied from the script's output.",
+      "EXPECTED releases no pin. A reviewer reads the old and new text of every changed definition and the model_lane.rs diff, and names the hash of the list.",
+      "An older revision 171 entry that only looks changed because of a new neighbour is not listed as changed."
+    ],
+    "order": [
+      "record on the final head",
+      "list, projection and check",
+      "review of the texts",
+      "pin commit",
+      "B7 and production check"
+    ]
+  },
+  "host_lead_20261222_navigation_patches_3_and_10": {
+    "recorded_at_utc": "2026-12-22T20:46:52.415771+00:00",
+    "refines": "host_lead_20261222_navigation_patches_review",
+    "patch_3": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/03-context-input.patch",
+      "sha256": "d27af3e46970540db17d4378bbdd31eaaca82ca8a50a1c43bfadfb04a00cfb3e",
+      "state": "In security review"
+    },
+    "patch_10": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/10-recovery-routes-and-lookup-ref.patch",
+      "sha256": "cf913c21309c88c5ebe25bbe35890456bb82331c34f4d2dcaa923b6e1c07fa83",
+      "state": "In acceptance review"
+    },
+    "fit": "01, 02, 03 and 10 apply in this order on f775bd23 (checked in a scratch repository)."
   }
 }
