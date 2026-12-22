@@ -41150,5 +41150,19 @@
     },
     "manual": "The UserManual promises lookups that always answer 404. It is corrected together with the repair.",
     "order": "Recovery routes and lookup_ref first; the lookups in the same schema batch as the navigation repairs, before the single pin projection."
+  },
+  "host_lead_20261222_memory_pack_sources": {
+    "recorded_at_utc": "2026-12-22T20:40:31.277757+00:00",
+    "refines": "host_lead_20261222_context_input_decision",
+    "by": "CODER, reading only at f03de83b; independent check ordered",
+    "patch_1": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/01-navigation-closures.patch",
+      "sha256": "5c1665ab9ad941fe934fde1102e0a735b294c45f5236355732c6c4eabe72cf37",
+      "state": "In independent security review. 12 functions, no new definition."
+    },
+    "finding_doc_block": "The writers store the rich document id as source id; the reader looks for a block and for two tables with the same key, which no writer produces. By reading, such a memory pack can never appear in navigation.",
+    "finding_artifact": "An artifact source needs an artifact.read grant on that artifact. No product code was found that creates one. A grant made with a variable capability is not excluded. Separate finding, owner UNASSIGNED; no automatic grant.",
+    "decision": "The narrow repair for doc_block (reader accepts the rich document id with the same access check) is drafted as its own patch. It goes in only if the independent check shows that MT-172's own commits caused the mismatch and that it opens nothing.",
+    "none_key": "One place was affected: the input of a recovery event without error code. Repaired in patch 1; no visible effect found today."
   }
 }
