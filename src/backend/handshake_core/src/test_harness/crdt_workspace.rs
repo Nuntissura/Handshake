@@ -153,6 +153,36 @@ impl AuthenticatedModelLaneTestOperation {
         self.storage.with_record_user_scope(scope,
             crate::storage::surreal::with_model_lane_subject(subject, Box::pin(operation))).await
     }
+
+    /// Selects, changes and deletes one CRDT update, or one snapshot, as the signed-in user of this Document Update
+    /// operation. Returns how many rows each of the three statements returned.
+    pub async fn try_crdt_row_writes(&self, snapshot: bool, id: &str) -> crate::swarm_orchestration::model_lane::ModelLaneResult<[usize; 3]> {
+        use crate::storage::surreal::ContextCoordinationPurpose;
+        let (purpose, statements) = if snapshot {
+            (ContextCoordinationPurpose::CrdtSnapshot, [
+                "SELECT VALUE snapshot_id FROM kernel_crdt_snapshots WHERE snapshot_id = $row_id;",
+                "UPDATE kernel_crdt_snapshots SET snapshot_bytes_ref = 'changed' WHERE snapshot_id = $row_id RETURN VALUE snapshot_id;",
+                "DELETE kernel_crdt_snapshots WHERE snapshot_id = $row_id RETURN BEFORE;",
+            ])
+        } else {
+            (ContextCoordinationPurpose::CrdtUpdate, [
+                "SELECT VALUE update_id FROM kernel_crdt_updates WHERE update_id = $row_id;",
+                "UPDATE kernel_crdt_updates SET update_bytes_ref = 'changed' WHERE update_id = $row_id RETURN VALUE update_id;",
+                "DELETE kernel_crdt_updates WHERE update_id = $row_id RETURN BEFORE;",
+            ])
+        };
+        let bindings = json!({ "row_id": id });
+        self.run(async {
+            let statements = self.storage.with_data_operation(move |database| Box::pin(async move {
+                let mut returned = [0; 3];
+                for (count, statement) in returned.iter_mut().zip(statements) {
+                    *count = database.query_values::<serde_json::Value, _>(statement, bindings.clone()).await?.len();
+                }
+                Ok(returned)
+            }));
+            Ok(crate::storage::surreal::with_model_lane_operation(purpose, statements).await?)
+        }).await
+    }
 }
 
 /// Owner capability set delegated to the canonical fixture principal (same set as
@@ -453,15 +483,20 @@ impl AuthenticatedModelLaneFixture {
     /// It needs no role producer and does NOT prove promotion authority: no role approved the decision.
     pub async fn seed_selecting_decision(&self, mut input: crate::swarm_orchestration::model_lane::NewModelLanePromotionDecision)
         -> crate::swarm_orchestration::model_lane::ModelLanePromotionDecisionRecord {
+        input.diagnostic_payload["routing_graph"] = serde_json::to_value(
+            crate::swarm_orchestration::routing::ModelLaneRoutingGraph::for_policy(input.routing_policy)).expect("canonical policy graph");
+        self.seed_selecting_decision_with_its_graph(input).await
+    }
+
+    /// The same with the `routing_graph` that `input` names, so that a test can store another one than that of the policy.
+    pub async fn seed_selecting_decision_with_its_graph(&self, input: crate::swarm_orchestration::model_lane::NewModelLanePromotionDecision)
+        -> crate::swarm_orchestration::model_lane::ModelLanePromotionDecisionRecord {
         use crate::storage::surreal::{RowFilter, TableSelector, TestFieldMutation, TestMutationValue};
         use crate::swarm_orchestration::model_lane::{
             ModelLanePromotionDecisionRecord, ModelLanePromotionOutcome, ModelLanePromotionState,
         };
-        use crate::swarm_orchestration::routing::ModelLaneRoutingGraph;
         use sha2::{Digest, Sha256};
         let identity = &self.identity;
-        input.diagnostic_payload["routing_graph"] =
-            serde_json::to_value(ModelLaneRoutingGraph::for_policy(input.routing_policy)).expect("canonical policy graph");
         // `promotion_canonical_hash_basis`; every routing readback recomputes and compares it.
         let basis = json!({
             "schema_id": "hsk.model_lane_promotion_decision@1",

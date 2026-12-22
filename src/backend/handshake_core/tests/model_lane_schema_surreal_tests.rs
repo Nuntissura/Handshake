@@ -25,16 +25,17 @@ use handshake_core::kernel::{
 use handshake_core::mcp::gate::{evaluate_kernel_tool_gate_decision, KernelMcpToolGateRequest};
 use handshake_core::model_runtime::registry::RuntimeBinding as RuntimeAdapterBinding;
 use handshake_core::model_runtime::{
-    CancellationToken, Embedding, GenerateRequest, KvCacheHandle, KvCachePolicy, KvQuantSupport,
-    LoadSpec, LoraStackHandle, ModelCapabilities, ModelId, ModelRuntime, ModelRuntimeError,
-    ProviderKind, RuntimeKind, SamplingParams, Score, SteeringHookHandle, TokenStream,
+    BaseModelTag, CancellationToken, Embedding, GenerateRequest, KvCacheHandle, KvCachePolicy, KvQuantSupport,
+    LoadSpec, LoraStackHandle, ModelCapabilities, ModelId, ModelRegistration, ModelRegistryStore, ModelRuntime,
+    ModelRuntimeError, OperatorId, ProviderKind, RoleBoundModelRegistration, RuntimeKind, SamplingParams, Score,
+    SteeringHookHandle, TokenStream,
 };
 use handshake_core::process_ledger::{
     LedgerBatcher, LedgerBatcherConfig, NoopOverflowSink, ProcessEngineKind,
     ProcessOwnershipRecordId, ProcessStart, drain_and_join_ledger_writer, LedgerDrainJoinOutcome,
 };
 use handshake_core::storage::surreal::{
-    RowFilter, SurrealStorage, SurrealTestInspector, SurrealProcessLedgerStore,
+    bootstrap_model_registry_schema, RowFilter, SurrealStorage, SurrealTestInspector, SurrealProcessLedgerStore,
 };
 use handshake_core::test_harness::crdt_workspace::{
     AuthenticatedModelLaneFixture, AuthenticatedModelLaneTestOperation,
@@ -1579,6 +1580,44 @@ async fn model_lane_schema_denies_incomplete_attribution_rows_without_grandfathe
     assert_eq!(receipt_kinds().await, vec!["lane"], "the receipt join must drop the run and keep the intact lane");
     drop((navigation, inspector));
     harness.cleanup().await;
+}
+
+/// `model_lane_resource_scope_surreal_tests` has the same test.
+#[tokio::test]
+async fn model_registry_reads_are_exact_five_scoped_for_every_field() {
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate registry scope database");
+    let storage = isolated.storage().clone();
+    bootstrap_model_registry_schema(&storage).await.expect("bootstrap registry schema");
+    let registry = ModelRegistryStore::new(storage.clone());
+    let attribution = |scope: &ResourceScope| ExactResourceScopeAttribution::try_from_resource_scope(scope)
+        .expect("all five scope fields");
+    let scope = exact_scope("registry-owner");
+    let exact = attribution(&scope);
+    registry.ensure_workspace_for_tests(&exact).await.expect("create owner workspace predecessor");
+    let registration = RoleBoundModelRegistration::completion(ModelRegistration {
+        model_id: ModelId::new_v7(),
+        artifact_path: "fixtures/models/scope-registry.safetensors".into(),
+        sha256: [0x51; 32],
+        runtime_binding: RuntimeAdapterBinding::Candle,
+        declared_capabilities: ModelCapabilities::default(),
+        base_model_tag: BaseModelTag::new("scope-registry"),
+        registered_at_utc: chrono::Utc::now(),
+        registered_by: OperatorId::new("resource-scope-surreal-proof"),
+        provider: ProviderKind::Local,
+    });
+    let owner_rows = registry.persist_role_bound_boot_set_and_read_back(&exact, &[registration]).await
+        .expect("persist owner registry row");
+    assert_eq!(owner_rows.len(), 1);
+
+    for foreign in one_field_mismatches(&scope).iter().map(attribution) {
+        registry.ensure_workspace_for_tests(&foreign).await.expect("create foreign workspace predecessor");
+        assert!(registry.list_recoverable(&foreign).await.expect("foreign registry list is non-leaking").is_empty());
+    }
+    assert_eq!(registry.list_recoverable(&exact).await.expect("owner registry row remains readable").len(), 1);
+
+    drop(registry);
+    drop(storage);
+    isolated.cleanup().await.expect("cleanup registry scope");
 }
 
 #[tokio::test]

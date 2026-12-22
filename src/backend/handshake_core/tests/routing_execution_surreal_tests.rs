@@ -2683,6 +2683,8 @@ mod stage_launch {
         hold_load: std::sync::Mutex<Option<Hold>>,
         /// Not taken by a refused unload.
         hold_unload: std::sync::Mutex<Option<Hold>>,
+        /// The output of an official CLI stage in place of [`CLI_OUTPUT`].
+        cli_output: std::sync::Mutex<Option<&'static str>>,
     }
 
     impl Probe {
@@ -2770,7 +2772,9 @@ mod stage_launch {
             // As in the real adapters, every load has an id of its own.
             let loaded = ModelId::new_v7();
             let mut runtime = LocalRuntime::new(loaded, self.end.clone(), self.probe.clone());
-            if request.provider == Some(ProviderKind::OfficialCli) { runtime.output = CLI_OUTPUT; }
+            if request.provider == Some(ProviderKind::OfficialCli) {
+                runtime.output = self.probe.cli_output.lock().expect("CLI output").unwrap_or(CLI_OUTPUT);
+            }
             Ok(LiveSession::new(Arc::new(runtime), loaded, CancellationToken::new(), teardown, process, os_pid))
         }
     }
@@ -2906,7 +2910,7 @@ mod stage_launch {
                 .and_then(|stage| stage.lane_id.as_deref()).expect("the planned lane of the stage")
         }
         /// With `approver`, the operator authority of the decision is a genuine approval receipt. `cloud` is the
-        /// provider of the cloud stage of a debate. The in-process factory serves an official CLI, which needs no
+        /// provider of the cloud stage of a debate or a cloud review. The in-process factory serves an official CLI, which needs no
         /// consent record. A BYOK stage never starts here: see [`StageLaunch::store_ended_cloud_lane`].
         async fn create(authority: &AuthenticatedModelLaneFixture, label: &str, policy: ModelLaneRoutingPolicy,
             cloud: ProviderKind, model: ModelId, checkout: &std::path::Path, approver: Option<&AccountBootstrapState>) -> Self {
@@ -2920,8 +2924,9 @@ mod stage_launch {
             let byok = cloud == ProviderKind::ByokCloud;
             if byok { input.projection_plan_ref = Some(format!("cloud-projection-plan://{successor_id}")); }
             let debate = policy == ModelLaneRoutingPolicy::ParallelDebate;
+            let runs_cloud = debate || policy == ModelLaneRoutingPolicy::CloudReview;
             let cloud_checkout = checkout.join("cloud");
-            if debate { std::fs::create_dir(&cloud_checkout).expect("own checkout of the cloud stage"); }
+            if runs_cloud { std::fs::create_dir(&cloud_checkout).expect("own checkout of the cloud stage"); }
             let graph = ModelLaneRoutingGraph::for_policy(policy);
             let has_operator = graph.stages.iter().any(|stage| stage.target == ModelLaneRoutingDispatchTarget::Operator);
 
@@ -2946,8 +2951,8 @@ mod stage_launch {
                 let (lane_id, model_id, provider) = match stage.target {
                     ModelLaneRoutingDispatchTarget::LocalModel => (Some(&lane_id), Some(model_id.clone()), None),
                     ModelLaneRoutingDispatchTarget::CloudModel => {
-                        // Outside a debate never dispatched: every test stops after the wave of the local stage.
-                        let model = if debate { ModelId::new_v7().to_string() } else { "never-launched-model".into() };
+                        // Otherwise never dispatched: every test stops after the wave of the local stage.
+                        let model = if runs_cloud { ModelId::new_v7().to_string() } else { "never-launched-model".into() };
                         (Some(&successor_id), Some(model), Some(cloud))
                     }
                     ModelLaneRoutingDispatchTarget::CoordinatorJoin => (None, None, None),
@@ -2958,7 +2963,7 @@ mod stage_launch {
                     lane_id: lane_id.cloned(), model_id, provider }
             }).collect();
             // Only the consent of a BYOK stage is ever stored.
-            let consent = (debate || policy == ModelLaneRoutingPolicy::LocalFirst)
+            let consent = (runs_cloud || policy == ModelLaneRoutingPolicy::LocalFirst)
                 .then(|| format!("cloud-consent-receipt://{}/{}", if byok { "stage" } else { "never-used" }, run.run_id));
             if let Some(consent) = &consent {
                 candidate.diagnostic_payload["cloud_consent_receipt_ref"] = consent.as_str().into();
@@ -3014,7 +3019,7 @@ mod stage_launch {
                         selection: Some(selection_of(OperatorChatLaneKind::Local, &model_id, checkout)),
                         authority_lane_id: None,
                     }),
-                    ModelLaneRoutingDispatchTarget::CloudModel if debate => Some(OperatorChatRoutingStageRequest {
+                    ModelLaneRoutingDispatchTarget::CloudModel if runs_cloud => Some(OperatorChatRoutingStageRequest {
                         stage_id: stage.stage_id.clone(),
                         lane_id: Some(successor_id.clone()),
                         selection: Some(if byok {
@@ -3063,7 +3068,7 @@ mod stage_launch {
     }
 
     impl StageLaunch {
-        /// `policy` is LocalFirst, OperatorLane or ParallelDebate.
+        /// `policy` is LocalFirst, OperatorLane, ParallelDebate or CloudReview.
         async fn create(label: &str, policy: ModelLaneRoutingPolicy, end: End) -> Self {
             Self::open(label, policy, ProviderKind::OfficialCli, end, false).await
         }
@@ -3460,6 +3465,18 @@ mod stage_launch {
                     serde_json::from_value(record["status"].clone()).expect("lane status")
                 }).collect()
         }
+        /// The numbers of all stored messages and artifacts, read as root.
+        async fn stored_messages_and_artifacts(&self) -> [u64; 2] {
+            let inspector = self.seeded.authority.storage.test_inspector();
+            let table = inspector.table_selector("model_lane_authority").await.expect("select the ModelLane authority");
+            let mut counts = [0; 2];
+            for (count, kind) in counts.iter_mut().zip(["message", "context_artifact"]) {
+                *count = inspector.row_count(&table, RowFilter::FieldEquals {
+                    field: table.field("record_kind").expect("cataloged field"), value: kind.into(),
+                }).await.expect("count the records as root");
+            }
+            counts
+        }
         async fn lane_events(&self) -> Vec<[Value; 5]> { self.lane_events_of(&self.plan.lane_id).await }
         /// Every stored event of a lane in order, read as root: sequence, id, type, grant and payload hash.
         async fn lane_events_of(&self, lane_id: &str) -> Vec<[Value; 5]> {
@@ -3760,6 +3777,23 @@ mod stage_launch {
         launch.seeded.assert_rows(&[("model_lane_routing_execution", 0), ("model_lane_routing_stage_attempt", 0)]).await;
         assert!(launch.probe.processes.lock().expect("process probe").is_empty(), "no runtime was created");
         assert_eq!(launch.coordinator.live_session_count(), 0);
+
+        // The run context of the request is right again, but the decision names another graph than that of its policy.
+        launch.plan.request.context.trace_id = launch.plan.run.trace_id.clone();
+        let mut changed = launch.plan.selection.inner.clone();
+        changed.decision_id.push_str("-graph");
+        changed.idempotency_key.push_str("-graph");
+        let graph = &mut changed.diagnostic_payload["routing_graph"]["stages"][1]["activation"];
+        assert_eq!(*graph, "after_failure", "the cloud stage of the policy waits for a failure");
+        *graph = "always".into();
+        let changed = launch.seeded.authority.seed_selecting_decision_with_its_graph(changed).await;
+        launch.plan.request.selecting_decision_id = changed.decision_id.clone();
+        let error = launch.lifecycle_error().await;
+        assert!(error.contains("selecting decision graph mismatch"), "{error}");
+        launch.seeded.assert_rows(&[("model_lane_routing_execution", 0), ("model_lane_routing_stage_attempt", 0),
+            ("model_lane_routing_outbox", 0)]).await;
+        launch.assert_factory_not_called();
+        assert_eq!(launch.coordinator.live_session_count(), 0);
         launch.finish().await;
     }
 
@@ -4036,6 +4070,37 @@ mod stage_launch {
             (launch.plan.lane_of(DEBATE_CLOUD), ModelLaneStatus::Completed, 0)]).await;
         launch.assert_join_completes().await;
         launch.finish().await;
+    }
+
+    /// The candidate succeeds, and then the review is refused. The refused review leaves no output of any kind.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_malformed_cloud_review_is_refused_without_an_artifact_or_a_message() {
+        const CANDIDATE: &str = "local-candidate";
+        const REVIEW: &str = "cloud-review";
+        for (label, output, refusal) in [
+            ("stage-review-verdict", r#"{"verdict":null,"review":"checked"}"#, "cloud-review output must be a typed JSON verdict"),
+            ("stage-review-blank", r#"{"verdict":"accept","review":" "}"#, "cloud-review output requires a nonblank review"),
+        ] {
+            let launch = StageLaunch::create(label, ModelLaneRoutingPolicy::CloudReview, End::AtOnce).await;
+            *launch.probe.cli_output.lock().expect("CLI output") = Some(output);
+            let batch = launch.dispatch("lifecycle").await;
+            assert_eq!(batch.dispatched.iter().map(|stage| (stage.stage_id.as_str(), stage.state)).collect::<Vec<_>>(),
+                [(CANDIDATE, ModelLaneRoutingStageStateKind::Succeeded)], "{:?}", batch.dispatched);
+            let stored = launch.stored_messages_and_artifacts().await;
+
+            let error = launch.recovery_error().await;
+            assert!(error.contains(refusal), "{error}");
+            let left = launch.seeded.snapshot().await.expect("the stored execution");
+            let review = &left.stages[REVIEW];
+            assert_eq!((left.status, review.state, review.attempt),
+                (ModelLaneRoutingExecutionStatus::Running, ModelLaneRoutingStageStateKind::InFlight, 1));
+            assert!(review.output_ref.is_none() && review.output_message_ref.is_none() && review.output_payload.is_none(),
+                "{review:?}");
+            assert_eq!(launch.stored_messages_and_artifacts().await, stored, "the refused review stores nothing");
+            launch.assert_lanes(2, &[(launch.plan.lane_of(CANDIDATE), ModelLaneStatus::Completed, 0),
+                (launch.plan.lane_of(REVIEW), ModelLaneStatus::Cancelled, 0)]).await;
+            launch.finish().await;
+        }
     }
 
     /// The BYOK lane is stored directly, with genuine consent records, and has ended. This proves that such a
@@ -4752,6 +4817,12 @@ mod stage_launch {
             launch.coordinator.set_lane_save_fault_for_test(pause(save.clone()));
             let withdraw = async {
                 save.reached("lane save").await;
+                // The session has loaded, but no lane is stored for it, so nobody can make it Ready.
+                let instance = launch.probe.instances.lock().expect("instance probe")[0];
+                let early = launch.coordinator.transition(instance, ModelSessionState::Ready);
+                assert!(matches!(&early, Err(SwarmError::LedgerFailed(reason))
+                    if reason == "Dexterity session cannot become Ready before ModelLane persistence commits"), "{early:?}");
+                assert_eq!(launch.coordinator.session_state(instance), Some(ModelSessionState::Loading));
                 timeout(PUBLICATION, authority.storage.revoke_grant(&first)).await
                     .expect("a grant change does not wait for the save").expect("withdraw the launch grant");
                 TwoCreates::expire(&launch, &creator.grant_id, false).await;

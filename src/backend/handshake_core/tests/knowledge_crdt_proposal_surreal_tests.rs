@@ -1014,6 +1014,35 @@ fn assert_proposal_write_refused<T: std::fmt::Debug>(outcome: ModelLaneResult<T>
     }
 }
 
+/// The signed-in user reads the update and the snapshot, and holds the grants to change the document and to delete in
+/// the workspace, but can neither change nor delete either row.
+#[tokio::test]
+async fn mt172_crdt_updates_and_snapshots_are_append_only_for_the_signed_in_user() {
+    use handshake_core::storage::surreal::resource_authority::{AuthorizationRequest, ResourceAction, ResourceKind};
+    let case = ProposalLedgerCase::create("n6-append-only").await;
+    let identity = &case.fixture.identity;
+    case.fixture.grant_workspace(ResourceAction::Delete, "fs.write").await.expect("workspace Delete grant");
+    case.fixture.storage.authorize_protected_resource(AuthorizationRequest {
+        session_token: identity.session_token.clone(),
+        channel_binding_hash: Some(identity.channel_binding_hash.clone()),
+        capability_id: "fs.write".into(), resource_kind: ResourceKind::Workspace,
+        external_resource_id: identity.workspace_id.clone(), action: ResourceAction::Delete,
+    }).await.expect("the user may delete in the workspace");
+    for (snapshot, table, key, id, fields) in [
+        (false, "kernel_crdt_updates", "update_id", &case.posture.update.update_id, &["update_id", "document_id", "update_seq",
+            "update_sha256", "update_bytes_ref", "actor_id", "trace_id", "state_vector_before", "state_vector_after"][..]),
+        (true, "kernel_crdt_snapshots", "snapshot_id", &case.posture.snapshot.snapshot_id, &["snapshot_id", "document_id",
+            "covered_update_seq", "snapshot_sha256", "snapshot_bytes_ref", "actor_id", "state_vector"][..]),
+    ] {
+        let before = case.stored_rows(table, key, id, fields).await;
+        assert_eq!(before.0.len(), 1, "{table} holds the row");
+        let returned = case.update.try_crdt_row_writes(snapshot, id).await.expect("the signed-in statements run");
+        assert_eq!(returned, [1, 0, 0], "{table}: one row is read, none is changed and none is deleted");
+        assert_eq!(case.stored_rows(table, key, id, fields).await, before, "{table} is unchanged");
+    }
+    case.cleanup().await;
+}
+
 #[tokio::test]
 async fn mt172_proposal_record_without_its_ledger_row_is_refused() {
     let case = ProposalLedgerCase::create("n6-record").await;

@@ -2249,6 +2249,50 @@ pub fn terminal_state_for_outcome(
 }
 
 #[cfg(test)]
+mod cloud_review_output_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_known_verdict_with_a_review_is_a_cloud_review() {
+        let parse = |output: &str| serde_json::from_str::<CloudReviewOutput>(output);
+        for (verdict, expected) in [
+            ("accept", CloudReviewVerdict::Accept),
+            ("reject", CloudReviewVerdict::Reject),
+            (
+                "promotion_recommended",
+                CloudReviewVerdict::PromotionRecommended,
+            ),
+        ] {
+            let output = json!({ "verdict": verdict, "review": "checked" }).to_string();
+            let review = parse(&output).expect("a known verdict");
+            assert_eq!(
+                (review.verdict, review.review.as_str()),
+                (expected, "checked")
+            );
+        }
+        for verdict in [
+            json!(null),
+            json!(1),
+            json!("approve"),
+            json!("Accept"),
+            json!(""),
+            json!(" "),
+        ] {
+            let output = json!({ "verdict": verdict, "review": "checked" }).to_string();
+            assert!(parse(&output).is_err(), "{output}");
+        }
+        for output in [
+            json!({ "review": "checked" }),
+            json!({ "verdict": "accept" }),
+            json!({ "verdict": "accept", "review": null }),
+            json!({ "verdict": "accept", "review": "checked", "authority": "granted" }),
+        ] {
+            assert!(parse(&output.to_string()).is_err(), "{output}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod cancel_step_tests {
     use super::super::routing::ModelLaneRoutingPolicy;
     use super::*;
