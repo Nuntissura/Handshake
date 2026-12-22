@@ -39638,5 +39638,19 @@
     "cause": "The check is from 34fb6f34. The dispatch under Update is from MT-172's own f96d076e.",
     "decision": "Trace the whole path first. If the check is the only obstacle, run it unchanged under the login's own Create grant. If an older defect also blocks the path, change nothing and record a limit for the final validator.",
     "test_plan": "The ParallelDebate join is tested with an Official CLI stage from an in-process factory, without a provider call. A seeded BYOK lane proves only the refusal before a generation."
+  },
+  "host_lead_20261222_failed_restart": {
+    "recorded_at_utc": "2026-12-22T17:13:23.229654+00:00",
+    "refines": "host_lead_20261222_lane_restart_candidate",
+    "candidate_head": "81090fbb73680145915e4b83fcbaeccac471eacd",
+    "candidate_tree": "c05439ee82fa38891016518e77becb3c2f5fbff6",
+    "candidate_delta": "Pure move of the test module after ab4ad0cf.",
+    "traced": "When a restarted lane fails to load, the failed lane cannot be stored. The slot is released and the stage is stored Failed. The lane keeps its previous ending, and the early return skips the failure breaker, the instance signature and the SessionFailed event.",
+    "decision": "Repair in the coordinator: log the refusal, keep the original error and continue to the breaker and the event. No schema change.",
+    "limit": "The failed restart is visible in the stage detail, not on the lane.",
+    "runtime_proof_required": [
+      "A store-level ParallelDebate join over an ended cloud lane",
+      "A ParallelDebate join through the coordinator with an Official CLI stage, if the fixture allows it"
+    ]
   }
 }
