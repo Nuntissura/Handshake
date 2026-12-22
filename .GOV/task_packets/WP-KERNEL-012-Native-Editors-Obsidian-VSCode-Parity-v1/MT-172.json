@@ -42580,5 +42580,24 @@
     "decision_tests": "Add the 13 tests that need no real model, by exact name through the mounted module, one case per process. Only configured_real_candle_load_has_scoped_owned_registry_and_http_process_detail stays out. A failure is a finding, assessed under the scope boundary; engine profile behaviour itself belongs to MT-196.",
     "decision_space": "Stage d: cap 11.0 GB, signal 10.0 GB, planned net 8.0 GB and peak 9.0 GB, the growth of about 0.4 GB being an assumption. By the host's sums the ceiling of 218.5 GB holds for every stage at its cap; stage h then has about 14 MB to spare. Stage h is decided on the total measured after g. No further removal is planned.",
     "state": "Draft-5 ordered. Not reviewed, not applied."
+  },
+  "host_lead_20261223_precheck_9fdfdb62_result": {
+    "recorded_at_utc": "2026-12-22T23:41:06.958278+00:00",
+    "refines": "host_lead_20261223_precheck_9fdfdb62",
+    "result": "COMPILED, exit 0, no error, five test targets; 383 s by the validator's report. precheck.json 692bf4bd18b7e3cf, cargo.err.log 039c2d086c428007. Not B7.",
+    "meaning": "Together with the check of f5b860ca every test target has compiled once, on two heads. B7 and the production check on the final head are still required."
+  },
+  "host_lead_20261223_next_plan_draft_5": {
+    "recorded_at_utc": "2026-12-22T23:41:06.958278+00:00",
+    "refines": "host_lead_20261223_next_plan_draft_4",
+    "draft": {
+      "folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/next-plan/draft-5",
+      "plan_sha256_12": "1d86f4a5e7f8",
+      "left_out_sha256_12": "2de18bfaad1f"
+    },
+    "content": "By the validator 194 steps, 524 tests, simulated; the 13 registry tests are in stage d.",
+    "open": "By the validator three left-out reasons do not hold or are missing (model_lane_resource_scope_surreal_tests, knowledge_crdt_concurrency_tests with kernel_crdt_persistence_tests, three tests of operator_chat_capture_tests) and ten targets were never listed: model_registry_persistence_tests, llm_default_boot_resolution_tests, process_ledger_surreal_tests, process_ledger_reclaim_tests, restart_resume_surreal_tests, restart_resume_boot_bound_surreal_tests, workspace_settings_surreal_tests, kernel_crdt_snapshot_surreal_tests, cloud_official_cli_bridge_tests, loom_search_v2_tests. Found by text search, the list may be incomplete.",
+    "rule": "A test is added when an MT-172 commit changed behaviour it asserts, no valid green run after that commit exists and no planned test proves the same. Valid proof is reused. New executables do not fit on C:, so additions are mounted in planned ones.",
+    "ordered": "Proof history and need per target; whether and where they can be mounted."
   }
 }
