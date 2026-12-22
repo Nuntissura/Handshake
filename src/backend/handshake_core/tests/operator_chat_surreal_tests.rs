@@ -30,8 +30,12 @@ use handshake_core::process_ledger::{
     LedgerBatcher, LedgerBatcherConfig, NoopOverflowSink, ProcessEngineKind,
     ProcessOwnershipRecordId, ProcessStart, ReclaimResourceScope,
 };
+use handshake_core::storage::surreal::resource_authority::{
+    AuthorizationRequest, ResourceAction, ResourceKind,
+};
 use handshake_core::storage::surreal::{RowFilter, ScalarValue, SurrealStorage, SurrealProcessLedgerStore};
 use handshake_core::storage::{EngineProfileSessionDeclarationV1, ModelSession, ModelSessionState};
+use handshake_core::swarm_orchestration::coordinator::LaneSaveFaultForTest;
 use handshake_core::swarm_orchestration::model_lane::{
     LaunchAuthority, ModelLaneCleanupReceiptInspection, ModelLaneError, ModelLaneKind,
     ModelLaneProviderKind, ModelLaneReplay, ModelLaneRunRecord, ModelLaneStatus, ModelLaneStore,
@@ -301,6 +305,24 @@ fn build_service_durable(
     catalog: Arc<ModelCatalog>,
     process_store: Arc<SurrealProcessLedgerStore>,
 ) -> DurableServiceHarness {
+    build_service_durable_configured(
+        SwarmConfig::new(RunBudget::defaulted(8)),
+        store,
+        process_scope,
+        mode,
+        catalog,
+        process_store,
+    )
+}
+
+fn build_service_durable_configured(
+    config: SwarmConfig,
+    store: ModelLaneStore,
+    process_scope: ReclaimResourceScope,
+    mode: RuntimeMode,
+    catalog: Arc<ModelCatalog>,
+    process_store: Arc<SurrealProcessLedgerStore>,
+) -> DurableServiceHarness {
     let (ledger, writer_join) = LedgerBatcher::spawn(
         process_store,
         Arc::new(NoopOverflowSink),
@@ -309,7 +331,7 @@ fn build_service_durable(
     let probe = Arc::new(LaunchProbe::default());
     let access = store.access().clone();
     let coordinator = Arc::new(SwarmCoordinator::new_with_model_lane_store(
-        SwarmConfig::new(RunBudget::defaulted(8)),
+        config,
         Arc::new(ProofFactory {
             ledger: ledger.clone(),
             process_scope,
@@ -774,6 +796,387 @@ async fn cleanup_receipt(
     receipts.remove(0)
 }
 
+/// The process behind a cleanup receipt has its durable STOP.
+async fn assert_stop_written(
+    process_store: &SurrealProcessLedgerStore,
+    process_scope: &ReclaimResourceScope,
+    receipt: &ModelLaneCleanupReceiptInspection,
+) {
+    let process = process_store
+        .inspect_ownership_by_process_uuid(process_scope, receipt.process_uuid)
+        .await
+        .expect("inspect the ended process")
+        .expect("the ended process has a ledger row");
+    assert!(process.stopped_at.is_some(), "{process:?}");
+}
+
+/// The recorded status of one lane, read under the caller's own Workspace Read.
+async fn lane_status(
+    read: &AuthenticatedModelLaneTestOperation,
+    store: &ModelLaneStore,
+    run_id: &str,
+    lane_id: &str,
+) -> ModelLaneStatus {
+    read.run(store.replay_run(run_id))
+        .await
+        .expect("replay the run")
+        .lanes
+        .into_iter()
+        .find(|lane| lane.lane_id == lane_id)
+        .expect("lane is replayed")
+        .status
+}
+
+/// The database refused to sign the login in, before any grant or row was looked at.
+fn is_refused_signin(error: &ModelLaneError) -> bool {
+    matches!(
+        error,
+        ModelLaneError::Surreal(
+            handshake_core::storage::surreal::SurrealStorageError::Database(error)
+        ) if matches!(error.details(), surrealdb::types::ErrorDetails::NotFound(None))
+            && error.message() == "No record was returned"
+    )
+}
+
+/// A launch whose lane save fails must stop its process and free its slot. Its receipts name a lane
+/// only when the store holds one, and a lane that was saved behind a timeout is closed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_failed_lane_save_stops_and_releases_session() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("lane-save-failure").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    for (fault, applied) in [
+        (LaneSaveFaultForTest::NotApplied, false),
+        (LaneSaveFaultForTest::AppliedButTimedOut, true),
+    ] {
+        let mut harness = build_service_durable(
+            store.clone(),
+            process_scope.clone(),
+            RuntimeMode::Complete,
+            ModelCatalog::empty(),
+            process_store.clone(),
+        );
+        let before = launch_authority_counts(&storage).await;
+        harness.coordinator.set_lane_save_fault_for_test(fault);
+        let failed = launch_authenticated(
+            &fixture,
+            &create,
+            &harness.service,
+            &selection(OperatorChatLaneKind::Cli, "gpt-5-codex", "owner-lane-save"),
+        )
+        .await
+        .expect_err("a launch whose lane save fails cannot succeed")
+        .to_string();
+        assert!(
+            failed.contains("Dexterity launch record failed"),
+            "{failed}"
+        );
+        assert_eq!(harness.coordinator.live_session_count(), 0);
+
+        let receipt = cleanup_receipt(
+            &store,
+            harness.probe.instance_id().expect("failed instance id"),
+        )
+        .await;
+        assert_eq!(receipt.status, "completed");
+        assert_eq!(receipt.terminal_state, "Cancelled");
+        assert_eq!(receipt.reason, "dexterity_model_lane_record_failed");
+        assert_stop_written(&process_store, &process_scope, &receipt).await;
+        let run_id = harness.probe.run_id().expect("failed run id captured");
+        let lane_id = harness.probe.lane_id().expect("failed lane id captured");
+        if applied {
+            assert_eq!(receipt.lane_id.as_deref(), Some(lane_id.as_str()));
+            assert_eq!(
+                lane_status(&read, &store, &run_id, &lane_id).await,
+                ModelLaneStatus::Cancelled
+            );
+        } else {
+            assert_eq!(receipt.lane_id, None);
+            assert_eq!(launch_authority_counts(&storage).await, before);
+        }
+        flush_durable(&mut harness, "failed lane save process lifecycle").await;
+    }
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// A cancel that arrives while the lane is still being saved waits for the save, so the saved lane is
+/// closed and not left open without a session.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_cancel_during_lane_save_closes_the_lane() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("lane-save-cancel").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    let mut harness = build_service_durable(
+        store.clone(),
+        process_scope.clone(),
+        RuntimeMode::Complete,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    let (arrived, release) = (
+        Arc::new(tokio::sync::Notify::new()),
+        Arc::new(tokio::sync::Notify::new()),
+    );
+    harness
+        .coordinator
+        .set_lane_save_fault_for_test(LaneSaveFaultForTest::Pause {
+            arrived: arrived.clone(),
+            release: release.clone(),
+        });
+    let launch_task = spawn_launch(&fixture, &create, &harness.service, "owner-save-cancel");
+    tokio::time::timeout(Duration::from_secs(30), arrived.notified())
+        .await
+        .expect("launch reaches the lane save");
+    let instance_id = harness.probe.instance_id().expect("loading instance id");
+    let cancel_task = {
+        let coordinator = harness.coordinator.clone();
+        let create = create.clone();
+        tokio::spawn(async move {
+            create
+                .run(async {
+                    Ok(coordinator
+                        .cancel_session(instance_id, "operator-cancel-during-save")
+                        .await)
+                })
+                .await
+                .expect("authenticate Workspace Create")
+        })
+    };
+    // The cancel owns the cleanup before the save goes on; the cleanup itself waits for the save.
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while harness.coordinator.session_state(instance_id)
+            != Some(handshake_core::swarm_orchestration::ModelSessionState::Cancelling)
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("cancel claims the loading session");
+    assert!(!cancel_task.is_finished());
+    release.notify_one();
+    cancel_task
+        .await
+        .expect("cancel task joins")
+        .expect("cancel finishes after the save");
+    launch_task
+        .await
+        .expect("launch task joins")
+        .expect_err("a cancelled launch cannot succeed");
+    assert_eq!(harness.coordinator.live_session_count(), 0);
+    let run_id = harness.probe.run_id().expect("cancelled run id captured");
+    let lane_id = harness.probe.lane_id().expect("cancelled lane id captured");
+    assert_eq!(
+        lane_status(&read, &store, &run_id, &lane_id).await,
+        ModelLaneStatus::Cancelled
+    );
+    let receipt = cleanup_receipt(&store, instance_id).await;
+    assert_eq!(receipt.status, "completed");
+    assert_eq!(receipt.reason, "operator-cancel-during-save");
+    assert_eq!(receipt.lane_id.as_deref(), Some(lane_id.as_str()));
+    assert_stop_written(&process_store, &process_scope, &receipt).await;
+    flush_durable(&mut harness, "cancelled lane save process lifecycle").await;
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// The lease reaper ends a session without an operation, so nobody may close its lane yet. Only a
+/// Workspace Create of the session's own login supplies that authority later. A Read operation and
+/// another login of the same user are refused and do not take its place, and the reaper's intent stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_reaped_session_is_finished_by_its_own_login() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("reaped-session").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    let identity = &fixture.identity;
+    let other_login = storage
+        .issue_authenticated_session(
+            &identity.account_id,
+            &identity.principal_id,
+            &identity.access_space_id,
+            Some(&identity.channel_binding_hash),
+            Duration::from_secs(3600),
+        )
+        .await
+        .expect("second login of the same user");
+    assert_ne!(other_login.session_id, identity.session_id);
+    let mut other_exact = identity.exact.clone();
+    other_exact.authenticated_session_id = AuthenticatedSessionRef::from_uuid(
+        Uuid::parse_str(&other_login.session_id).expect("second session id"),
+    );
+    let other_create = AuthenticatedModelLaneTestOperation::authorize(
+        storage.clone(),
+        AuthorizationRequest {
+            session_token: other_login.token.clone(),
+            channel_binding_hash: Some(identity.channel_binding_hash.clone()),
+            capability_id: "fs.write".to_owned(),
+            resource_kind: ResourceKind::Workspace,
+            external_resource_id: identity.workspace_id.clone(),
+            action: ResourceAction::Create,
+        },
+        other_exact,
+    )
+    .await
+    .expect("the second login may create in the same workspace");
+
+    // The lease is over at once, but the reaper only starts after the launch and scans once.
+    let mut harness = build_service_durable_configured(
+        SwarmConfig::new(RunBudget::defaulted(8))
+            .with_lease_ttl(Duration::from_millis(1))
+            .with_reaper_scan_interval(Duration::from_secs(3600)),
+        store.clone(),
+        process_scope.clone(),
+        RuntimeMode::Complete,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    // A session without a running turn: no launch task is left that could end it itself.
+    let request = harness
+        .service
+        .build_spawn_request(&selection(
+            OperatorChatLaneKind::Cli,
+            "gpt-5-codex",
+            "owner-reaped",
+        ))
+        .expect("build the launch request");
+    let instance_id = create
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(harness.coordinator.spawn_session(request).await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect("spawn the session");
+    let run_id = harness.probe.run_id().expect("run id captured");
+    let lane_id = harness.probe.lane_id().expect("lane id captured");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    harness.coordinator.start_reaper();
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while harness.coordinator.session_state(instance_id)
+            != Some(handshake_core::swarm_orchestration::ModelSessionState::Cancelling)
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the reaper ends the expired session");
+
+    // A retry skips a session that the reaper's cleanup still owns, so wait for its own verdict.
+    let unauthorized = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            if let Err(error) = harness.coordinator.retry_pending_session_cleanups().await {
+                break error.to_string();
+            }
+            assert_eq!(harness.coordinator.live_session_count(), 1);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a retry without any operation reports its refusal");
+    harness.coordinator.stop_reaper();
+    let read_only = read
+        .run(async {
+            Ok(harness
+                .coordinator
+                .cancel_session(instance_id, "read-only-cancel")
+                .await)
+        })
+        .await
+        .expect("authenticate Workspace Read")
+        .expect_err("a Read operation cannot finish the session")
+        .to_string();
+    let other_session = other_create
+        .run(async {
+            Ok(harness
+                .coordinator
+                .cancel_session(instance_id, "other-login-cancel")
+                .await)
+        })
+        .await
+        .expect("authenticate the second login")
+        .expect_err("another login cannot finish the session")
+        .to_string();
+    for refusal in [&unauthorized, &read_only, &other_session] {
+        assert!(
+            refusal.contains("Dexterity terminal lane state record failed"),
+            "{refusal}"
+        );
+        assert!(!refusal.contains(&identity.session_token));
+        assert!(!refusal.contains(&other_login.token));
+    }
+    assert_eq!(harness.coordinator.live_session_count(), 1);
+    assert_eq!(
+        lane_status(&read, &store, &run_id, &lane_id).await,
+        ModelLaneStatus::Ready
+    );
+    let pending = cleanup_receipt(&store, instance_id).await;
+    assert_ne!(pending.status, "completed");
+    assert_eq!(pending.reason, "lease_expired_reclaim");
+    assert_stop_written(&process_store, &process_scope, &pending).await;
+
+    create
+        .run(async {
+            Ok(harness
+                .coordinator
+                .cancel_session(instance_id, "operator-late-cancel")
+                .await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect("the session's own login finishes it");
+    assert_eq!(harness.coordinator.live_session_count(), 0);
+    assert_eq!(
+        lane_status(&read, &store, &run_id, &lane_id).await,
+        ModelLaneStatus::Cancelled
+    );
+    let finished = cleanup_receipt(&store, instance_id).await;
+    assert_eq!(finished.status, "completed");
+    assert_eq!(finished.terminal_state, "Cancelled");
+    assert_eq!(finished.reason, "lease_expired_reclaim");
+    assert_eq!(finished.terminal_event_id, pending.terminal_event_id);
+    flush_durable(&mut harness, "reaped session process lifecycle").await;
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(other_create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
 /// A transient fault in the terminal lane commit must heal through the coordinator's own retry, which
 /// runs in a detached task and therefore needs the first claimant's retained operation.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -879,7 +1282,7 @@ async fn operator_chat_surreal_terminal_retry_after_login_revocation_is_refused(
         .expect("stored session expiry");
     let mut failing = build_service_durable(
         store.clone(),
-        process_scope,
+        process_scope.clone(),
         RuntimeMode::FailAfterPrefix,
         ModelCatalog::empty(),
         process_store.clone(),
@@ -934,6 +1337,8 @@ async fn operator_chat_surreal_terminal_retry_after_login_revocation_is_refused(
     let pending = cleanup_receipt(&store, instance_id).await;
     assert_ne!(pending.status, "completed");
     assert_eq!(pending.terminal_state, "Failed");
+    // Only the terminal lane status is missing: the process has its STOP, and the slot stays held.
+    assert_stop_written(&process_store, &process_scope, &pending).await;
     assert!(
         pending
             .last_error
@@ -1023,7 +1428,7 @@ async fn operator_chat_surreal_revoked_login_denies_replay_audit_and_launch() {
     };
     let mut harness = build_service_durable(
         store.clone(),
-        process_scope,
+        process_scope.clone(),
         RuntimeMode::Complete,
         ModelCatalog::empty(),
         process_store.clone(),
@@ -1050,7 +1455,7 @@ async fn operator_chat_surreal_revoked_login_denies_replay_audit_and_launch() {
         .await
         .expect("the operation was authorized before the revocation")
         .expect_err("a revoked login must not replay");
-    assert!(matches!(replay, ModelLaneError::Surreal(_)), "{replay}");
+    assert!(is_refused_signin(&replay), "{replay}");
     assert!(store.access().require_lifecycle_active().is_ok());
     set_revoked(false).await;
 
@@ -1068,7 +1473,7 @@ async fn operator_chat_surreal_revoked_login_denies_replay_audit_and_launch() {
         .await
         .expect("the operation was authorized before the revocation")
         .expect_err("a revoked login must not record a selection audit");
-    assert!(matches!(audit, ModelLaneError::Surreal(_)), "{audit}");
+    assert!(is_refused_signin(&audit), "{audit}");
     set_revoked(false).await;
 
     let denied_launch = create
@@ -1086,16 +1491,31 @@ async fn operator_chat_surreal_revoked_login_denies_replay_audit_and_launch() {
         .await
         .expect("the operation was authorized before the revocation")
         .expect_err("a revoked login must not launch");
+    // The launch reports its refused lane save as text only.
+    let launch_refusal = denied_launch.to_string();
+    assert!(
+        launch_refusal.contains("Dexterity launch record failed")
+            && launch_refusal.contains("No record was returned"),
+        "{launch_refusal}"
+    );
     assert!(store.access().require_lifecycle_active().is_ok());
-    for detail in [
-        replay.to_string(),
-        audit.to_string(),
-        denied_launch.to_string(),
-    ] {
+    for detail in [replay.to_string(), audit.to_string(), launch_refusal] {
         assert!(!detail.contains(&fixture.identity.session_token));
     }
     // The factory runs before the lane is persisted, so the refusal is proven by the durable state.
     assert_eq!(launch_authority_counts(&storage).await, authority_before);
+    // Its lane was never saved, so there is no terminal status to refuse: the process has its STOP
+    // and the slot is free while the login is still revoked.
+    assert_eq!(harness.probe.factory_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(harness.coordinator.live_session_count(), 0);
+    let receipt = cleanup_receipt(
+        &store,
+        harness.probe.instance_id().expect("refused instance id"),
+    )
+    .await;
+    assert_eq!(receipt.status, "completed");
+    assert_eq!(receipt.lane_id, None);
+    assert_stop_written(&process_store, &process_scope, &receipt).await;
     set_revoked(false).await;
     assert_eq!(
         read.run(store.replay_run(&launched.run_id))

@@ -5170,14 +5170,21 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  `SwarmCoordinator::retry_pending_session_cleanups` retries the original terminal \
                  intent after the persistence fault clears, without double teardown or duplicate \
                  ProcessOwnershipLedger STOP; the durable receipt advances through \
-                 `teardown_succeeded` to `completed`. The retry runs only under the operation of the \
+                 `teardown_succeeded` to `completed`. A failed receipt or terminal write never \
+                 holds back the runtime teardown or the STOP. The retry runs only under the operation of the \
                  caller that first ended the session, is checked against the database each time, and \
-                 drops that operation once the terminal write commits. If that login was revoked or \
+                 drops that operation once the terminal write commits. The lease reaper ends an \
+                 expired session without an operation; then the first later cancel with an authorized \
+                 workspace Create of the login that owns the session supplies it, and the reaper's \
+                 reason stays. Until such a cancel comes the session stays `Cancelling` and keeps its \
+                 concurrency slot. If the login behind the operation was revoked or \
                  expired or its grant was withdrawn, the retry is refused: the session stays \
                  `Cancelling`, keeps its concurrency slot, and the `cleanup_pending` receipt names \
                  the refused step. Signing in again does not release it. Unless a withdrawn grant is \
-                 restored, only ending the process frees the slot, and the lane then keeps its last \
-                 recorded status. Terminal writes serialize \
+                 restored, only ending the Handshake process then frees the slot, and the lane keeps \
+                 its last recorded status. A launch whose lane was never saved has no terminal status \
+                 to write: its receipts name no lane and its slot is released. A cancel during the save waits for it, and a save that timed \
+                 out but was applied is closed like any other lane. Terminal writes serialize \
                  per lane before any competing completed/failed/cancelled status can append. A \
                  concurrent terminal caller waits on the cleanup owner's observable progress; \
                  if that owner finishes, the waiter observes completion, and if it drops, the \
