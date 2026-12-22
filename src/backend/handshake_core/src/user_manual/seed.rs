@@ -5210,17 +5210,27 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  and the session stays `Cancelling`. A routing cancel that answers `Cancelled` therefore \
                  does not prove that the session has ended: repeat the cancel or check the session. \
                  An error from a routing execute or recover does not prove that nothing was stored: \
-                 read the execution under an authorized login to see its true state. When your own \
-                 login or its grant is withdrawn while a stage generates, the generation stops at the \
-                 next heartbeat, at most a few seconds after the 10-second interval, or its finished \
+                 read the execution under the login session that started it to see its true \
+                 state. When your own login or its grant is withdrawn while a stage generates, the \
+                 generation stops at the next heartbeat, at most a few seconds after the 10-second interval, or its finished \
                  output is refused. None of that output is stored and no cloud stage takes over. The \
                  stage stays in flight until its lease ends, 30 seconds after the last stored \
-                 heartbeat; an authorized recover then schedules it again. Its session can hold its \
-                 slot until the Handshake process ends. \
+                 heartbeat. Routing records belong to the exact login session that started the \
+                 execution: only a recover from that same session, with its grant restored, then \
+                 schedules the stage again. After a logout or an expired session, a new login can \
+                 neither read nor recover that execution. The model session of the stage can hold its \
+                 slot until the Handshake process ends. When the store answers a heartbeat late or \
+                 unclearly, the heartbeat is repeated while the lease leaves room, so the generation \
+                 then ends only shortly before its lease does. \
                  Before a routing execution starts or recovers, \
                  only an unfinished cleanup of the same execution, or of an instance it is about to \
                  reuse, holds it up. A routing stage attaches its lane to the run that its execution \
-                 names; when that run cannot be read or differs, the stage is stored as Failed. \
+                 names; when that run is missing, damaged or different, the stage is stored as \
+                 Failed. When a routing step is only delayed, or its error does not show a definite fault, execute or \
+                 recover returns an error instead: the stage is stored neither as Failed nor as \
+                 Cancelled, no cloud stage starts for it, and after its lease ends a recover from the \
+                 same login session schedules it again. A third expired attempt is still stored as \
+                 Failed, which can start the cloud stage. \
                  Routing recovery preserves the canonical lane_id: \
                  `dispatch_ready_routing_stages` maps `claim.attempt` N to \
                  `DexterityLaunchContract::restart_generation` N-1. Generation zero keeps the \

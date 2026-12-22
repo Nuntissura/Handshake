@@ -220,7 +220,8 @@ async fn canonical_cancelled_routing_dispatch(
 }
 
 /// Longest wait for the routing sources of one heartbeat. The stream of a generating stage is not polled
-/// meanwhile, and the stage lease lasts 30 s.
+/// meanwhile, and the stage lease lasts 30 s. The write that follows the capture is not covered: it has
+/// only the statement timeout of the store.
 const ROUTING_HEARTBEAT_CAPTURE_LIMIT: Duration = Duration::from_secs(5);
 
 /// Pause before a heartbeat that could not be stored is tried again.
@@ -228,9 +229,10 @@ const ROUTING_HEARTBEAT_RETRY: Duration = Duration::from_secs(1);
 
 #[derive(Debug, thiserror::Error)]
 enum RoutingHeartbeatError {
-    /// The authority could not be read in time. That says nothing about the caller's own authority.
-    #[error("the routing authority is busy: {0}")]
-    Busy(String),
+    /// The authority could not be read in time, or the failure does not show why. That says nothing
+    /// about the caller's own authority.
+    #[error("the routing authority gave no clear answer: {0}")]
+    Unknown(String),
     /// The caller's own Update was refused.
     #[error("the routing authority was refused: {0}")]
     Refused(String),
@@ -239,19 +241,29 @@ enum RoutingHeartbeatError {
     Rejected(String),
 }
 
-/// Whether a failed capture was only delayed. Every other failure counts as a refusal.
-fn routing_capture_was_delayed(
+/// A capture reports every failure of its run check with this text, a storage delay included.
+const ROUTING_CAPTURE_AMBIGUOUS: &str = "routing captured scope differs";
+
+/// Whether a failed capture was delayed or does not show why it failed. Every other failure counts as a
+/// refusal. So does a `Denied` that comes from a failed sign-in, because it carries nothing else.
+fn routing_capture_is_unknown(
     error: &crate::storage::surreal::resource_authority::ResourceAuthorityError,
 ) -> bool {
+    use crate::storage::surreal::resource_authority::ResourceAuthorityError;
+
+    match error {
+        ResourceAuthorityError::Storage(error) => surreal_failure_was_delayed(error),
+        ResourceAuthorityError::InvalidInput(reason) => *reason == ROUTING_CAPTURE_AMBIGUOUS,
+        _ => false,
+    }
+}
+
+fn surreal_failure_was_delayed(error: &crate::storage::surreal::SurrealStorageError) -> bool {
     use crate::storage::surreal::{
-        resource_authority::ResourceAuthorityError,
         retry::{classify_surreal_storage_error, RetryClass},
         SurrealStorageError,
     };
 
-    let ResourceAuthorityError::Storage(error) = error else {
-        return false;
-    };
     matches!(
         error,
         SurrealStorageError::TransactionSettlementPending { .. }
@@ -259,6 +271,95 @@ fn routing_capture_was_delayed(
             | SurrealStorageError::StatementTimeout { .. }
             | SurrealStorageError::StatementBudgetExhausted { .. }
     ) || classify_surreal_storage_error(error) == RetryClass::RetryableTransient
+}
+
+/// What a failed store call says about the stage that needed it. Only a definite failure may store the
+/// stage as `Failed`, because that starts the cloud stage of a local-first execution.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RoutingStoreFailure {
+    /// The records or the contract are wrong, so another attempt gives the same result.
+    Definite,
+    /// The store was busy.
+    Delayed,
+    /// Neither can be shown.
+    Unknown,
+}
+
+fn classify_routing_store_failure(
+    error: &super::model_lane::ModelLaneError,
+) -> RoutingStoreFailure {
+    use super::model_lane::ModelLaneError;
+    use crate::storage::surreal::{
+        retry::{classify_storage_error, RetryClass},
+        SurrealStorageError,
+    };
+
+    match error {
+        ModelLaneError::Surreal(error) if surreal_failure_was_delayed(error) => {
+            RoutingStoreFailure::Delayed
+        }
+        ModelLaneError::Storage(error)
+            if classify_storage_error(error) == RetryClass::RetryableTransient =>
+        {
+            RoutingStoreFailure::Delayed
+        }
+        error if routing_error_text_is_inconclusive(&error.to_string()) => {
+            RoutingStoreFailure::Unknown
+        }
+        ModelLaneError::InvalidInput(_)
+        | ModelLaneError::AuthorityDenied(_)
+        | ModelLaneError::ScopeDenied(_)
+        | ModelLaneError::IdempotencyConflict(_)
+        | ModelLaneError::AmbiguousLookup(_)
+        | ModelLaneError::NotFound(_)
+        | ModelLaneError::RecoveryProvenanceUnverifiable
+        | ModelLaneError::IntegrityViolation(_)
+        | ModelLaneError::Json(_)
+        | ModelLaneError::Surreal(
+            SurrealStorageError::InvalidModelLaneRecord { .. }
+            | SurrealStorageError::InvalidCloudModelLaneRecord { .. },
+        ) => RoutingStoreFailure::Definite,
+        ModelLaneError::Surreal(_) | ModelLaneError::Storage(_) => RoutingStoreFailure::Unknown,
+    }
+}
+
+/// Whether the text of an error names a delay, or a refusal that can hide one. The execution store
+/// reports only text. After a real refusal nothing can be stored for the stage anyway.
+fn routing_error_text_is_inconclusive(text: &str) -> bool {
+    crate::storage::surreal::retry::message_marks_transaction_conflict(text)
+        || [
+            ROUTING_CAPTURE_AMBIGUOUS,
+            "has an unresolved settlement; retry is forbidden",
+            "resource authority infrastructure is unavailable",
+            "embedded statement attempt exceeded the",
+            "embedded statement was not dispatched",
+            // A lost or busy fence, reported as an invalid record.
+            "ContextBundle coordination",
+            "resource authority denied",
+            "protected transaction requires an authenticated record-user envelope",
+        ]
+        .iter()
+        .any(|marker| text.contains(marker))
+}
+
+/// Whether the text of a failed execution read names a damaged or missing record. Any other text does
+/// not prove a definite failure.
+fn routing_read_text_is_definite(text: &str) -> bool {
+    !routing_error_text_is_inconclusive(text)
+        && [
+            "invalid model-lane authority record: ",
+            "model lane integrity violation: ",
+            "model lane not found: ",
+        ]
+        .iter()
+        .any(|marker| text.contains(marker))
+}
+
+/// Why a stage did not get its run.
+enum RoutingRunFailure {
+    Definite(String),
+    /// Delayed or unknown: the stage must be stored neither as `Failed` nor as `Cancelled`.
+    Unsettled(String),
 }
 
 /// Reads the caller's own Update for one step of a stage. The returned sources hold the authority
@@ -282,13 +383,61 @@ async fn capture_routing_step_sources(
     );
     match tokio::time::timeout(ROUTING_HEARTBEAT_CAPTURE_LIMIT, Box::pin(capture)).await {
         Ok(Ok(sources)) => Ok(sources),
-        Ok(Err(error)) if routing_capture_was_delayed(&error) => {
-            Err(RoutingHeartbeatError::Busy(error.to_string()))
+        Ok(Err(error)) if routing_capture_is_unknown(&error) => {
+            Err(RoutingHeartbeatError::Unknown(error.to_string()))
         }
         Ok(Err(error)) => Err(RoutingHeartbeatError::Refused(error.to_string())),
-        Err(_) => Err(RoutingHeartbeatError::Busy(format!(
+        Err(_) => Err(RoutingHeartbeatError::Unknown(format!(
             "its capture exceeded {ROUTING_HEARTBEAT_CAPTURE_LIMIT:?}"
         ))),
+    }
+}
+
+/// Like `capture_routing_step_sources`, but asks again after an unclear answer while the lease leaves room.
+async fn capture_routing_step_sources_within_lease(
+    store: &super::model_lane::ModelLaneStore,
+    execution_id: &str,
+    lease_ends_at_unix_ms: Option<u64>,
+) -> Result<
+    Arc<crate::storage::surreal::resource_authority::RoutingOriginalSources>,
+    RoutingHeartbeatError,
+> {
+    loop {
+        match capture_routing_step_sources(store, execution_id).await {
+            Err(RoutingHeartbeatError::Unknown(_))
+                if routing_lease_allows_retry(
+                    lease_ends_at_unix_ms,
+                    Utc::now().timestamp_millis(),
+                ) =>
+            {
+                tokio::time::sleep(ROUTING_HEARTBEAT_RETRY).await;
+            }
+            outcome => return outcome,
+        }
+    }
+}
+
+/// The input of a claimed stage. A delayed read is tried again while the lease leaves room.
+async fn routing_stage_input(
+    execution_store: &super::routing_execution::ModelLaneRoutingExecutionStore,
+    claim: &super::routing_execution::ModelLaneRoutingStageClaim,
+) -> Result<String, String> {
+    loop {
+        match execution_store
+            .stage_input_envelope(&claim.execution_id, &claim.stage_id)
+            .await
+        {
+            Err(error)
+                if routing_error_text_is_inconclusive(&error)
+                    && routing_lease_allows_retry(
+                        Some(claim.lease_expires_at_unix_ms),
+                        Utc::now().timestamp_millis(),
+                    ) =>
+            {
+                tokio::time::sleep(ROUTING_HEARTBEAT_RETRY).await;
+            }
+            outcome => return outcome,
+        }
     }
 }
 
@@ -318,13 +467,13 @@ async fn reconcile_failed_routing_heartbeat(
     store: &super::model_lane::ModelLaneStore,
     execution_store: &super::routing_execution::ModelLaneRoutingExecutionStore,
     claim: &super::routing_execution::ModelLaneRoutingStageClaim,
-    instance_id: &str,
+    instance_id: Option<&str>,
 ) -> Result<Option<super::routing_execution::ModelLaneRoutingStageDispatch>, RoutingHeartbeatError>
 {
     let sources = capture_routing_step_sources(store, &claim.execution_id).await?;
     crate::storage::surreal::resource_authority::with_routing_original_sources(sources, async {
         let cancelled =
-            canonical_cancelled_routing_dispatch(execution_store, claim, Some(instance_id)).await?;
+            canonical_cancelled_routing_dispatch(execution_store, claim, instance_id).await?;
         if cancelled.is_none() {
             execution_store.validate_active_claim(claim).await?;
         }
@@ -332,6 +481,66 @@ async fn reconcile_failed_routing_heartbeat(
     })
     .await
     .map_err(RoutingHeartbeatError::Rejected)
+}
+
+fn mark_routing_stage_unsettled(
+    unsettled_stages: &Mutex<std::collections::HashSet<String>>,
+    stage_id: &str,
+) {
+    unsettled_stages
+        .lock()
+        .expect("unsettled routing stages poisoned")
+        .insert(stage_id.to_owned());
+}
+
+/// Ends the dispatch of a stage with an error and leaves the stage in flight. `Failed` would start the
+/// cloud stage, and `Cancelled` would keep a recover from scheduling the stage again. A cancellation that
+/// was stored first wins.
+async fn leave_routing_stage_unsettled(
+    unsettled_stages: &Mutex<std::collections::HashSet<String>>,
+    store: &super::model_lane::ModelLaneStore,
+    execution_store: &super::routing_execution::ModelLaneRoutingExecutionStore,
+    claim: &super::routing_execution::ModelLaneRoutingStageClaim,
+    instance_id: Option<&str>,
+    detail: &str,
+) -> SwarmResult<super::routing_execution::ModelLaneRoutingStageDispatch> {
+    if let Ok(Some(cancelled)) =
+        reconcile_failed_routing_heartbeat(store, execution_store, claim, instance_id).await
+    {
+        return Ok(cancelled);
+    }
+    mark_routing_stage_unsettled(unsettled_stages, &claim.stage_id);
+    Err(SwarmError::LedgerFailed(format!(
+        "routing stage {} is not settled and stays in flight until its lease ends: {detail}",
+        claim.stage_id
+    )))
+}
+
+/// Awaits `work` while the running stages keep being polled, so that their streams and heartbeats go on.
+/// Stages that end meanwhile are queued.
+async fn drive_routing_stages_during<S, W>(
+    pending: &mut S,
+    queued: &mut std::collections::VecDeque<S::Item>,
+    work: W,
+) -> W::Output
+where
+    S: futures::Stream + Unpin,
+    W: std::future::Future,
+{
+    use futures::StreamExt as _;
+    futures::pin_mut!(work);
+    loop {
+        tokio::select! {
+            // Biased so that finished work wins instead of waiting on another stage poll.
+            biased;
+            outcome = &mut work => return outcome,
+            item = pending.next() => match item {
+                Some(item) => queued.push_back(item),
+                // Nothing left to drive; a plain await cannot deadlock now.
+                None => return work.await,
+            },
+        }
+    }
 }
 
 /// Whether the stored stage still belongs to `claim`.
@@ -363,6 +572,14 @@ fn routing_lease_end(
         .stages
         .get(&claim.stage_id)?
         .lease_expires_at_unix_ms
+}
+
+/// How long the run read before a launch may take: until the lease has only room left for the check
+/// that follows a failed read.
+fn routing_run_read_limit(lease_ends_at_unix_ms: Option<u64>, now_unix_ms: i64) -> Duration {
+    let now = u64::try_from(now_unix_ms).unwrap_or(u64::MAX);
+    Duration::from_millis(lease_ends_at_unix_ms.unwrap_or(0).saturating_sub(now))
+        .saturating_sub(ROUTING_HEARTBEAT_CAPTURE_LIMIT)
 }
 
 /// Whether a heartbeat that starts after the pause can still be captured before the lease ends.
@@ -718,7 +935,7 @@ struct Inner {
     spawn_admission_closed: AtomicBool,
     spawn_pre_registration: AtomicUsize,
     pending_spawns: Mutex<HashMap<ModelInstanceId, PendingSpawn>>,
-    routing_spawn_admissions: Mutex<HashMap<RoutingSpawnAdmissionKey, bool>>,
+    routing_spawn_admissions: Mutex<HashMap<RoutingSpawnAdmissionKey, RoutingSpawnAdmission>>,
     managed_generations: Mutex<HashMap<(ModelInstanceId, u64), ManagedGenerationInvocation>>,
     effective_max_concurrent: AtomicUsize,
     desired_max_concurrent: AtomicUsize,
@@ -1359,6 +1576,13 @@ struct PendingSpawn {
 
 type RoutingSpawnAdmissionKey = (RoutingAttemptIdentity, ModelInstanceId);
 
+#[derive(Default)]
+struct RoutingSpawnAdmission {
+    cancelled: bool,
+    /// The launch ended on a delayed or unknown store failure, so its stage must not become `Failed`.
+    unsettled: bool,
+}
+
 /// In-memory half of the durable routing-cancellation fence. A routing worker
 /// registers this owner before its final canonical cancellation read and keeps
 /// it until `PendingSpawn` is atomically published. Cancellation marks any
@@ -1367,6 +1591,17 @@ type RoutingSpawnAdmissionKey = (RoutingAttemptIdentity, ModelInstanceId);
 struct RoutingSpawnAdmissionGuard {
     inner: Arc<Inner>,
     key: RoutingSpawnAdmissionKey,
+}
+
+impl RoutingSpawnAdmissionGuard {
+    fn is_unsettled(&self) -> bool {
+        self.inner
+            .routing_spawn_admissions
+            .lock()
+            .expect("routing spawn admissions poisoned")
+            .get(&self.key)
+            .is_some_and(|admission| admission.unsettled)
+    }
 }
 
 impl Drop for RoutingSpawnAdmissionGuard {
@@ -3263,7 +3498,10 @@ impl SwarmCoordinator {
                 .lock()
                 .expect("routing spawn admissions poisoned");
             if let Some(key) = routing_key.as_ref() {
-                match routing_admissions.get(key) {
+                match routing_admissions
+                    .get(key)
+                    .map(|admission| admission.cancelled)
+                {
                     Some(false) => {}
                     Some(true) => {
                         return Err(SwarmError::LedgerFailed(format!(
@@ -3326,6 +3564,11 @@ impl SwarmCoordinator {
                 };
                 if let Err(err) = store.preflight_cloud_spawn_request(&request).await {
                     drop(permit);
+                    self.note_unsettled_routing_launch(
+                        request.routing_attempt.as_ref(),
+                        instance_id,
+                        &err,
+                    );
                     return Err(SwarmError::LedgerFailed(format!(
                         "Dexterity cloud consent preflight failed: {err}"
                     )));
@@ -3667,6 +3910,11 @@ impl SwarmCoordinator {
                             let (_, lane) = match persisted {
                                 Ok(records) => records,
                                 Err(err) => {
+                                    self.note_unsettled_routing_launch(
+                                        request.routing_attempt.as_ref(),
+                                        instance_id,
+                                        &err,
+                                    );
                                     if let Err(cleanup_err) = self
                                         .terminate(
                                             instance_id,
@@ -4607,12 +4855,37 @@ impl SwarmCoordinator {
                 "routing attempt already owns spawn admission for {instance_id}"
             ))),
             Entry::Vacant(entry) => {
-                entry.insert(false);
+                entry.insert(RoutingSpawnAdmission::default());
                 Ok(RoutingSpawnAdmissionGuard {
                     inner: Arc::clone(&self.inner),
                     key,
                 })
             }
+        }
+    }
+
+    /// Notes on the admission of a routing launch that `error` does not settle its stage. The launch
+    /// itself reports only text.
+    fn note_unsettled_routing_launch(
+        &self,
+        identity: Option<&RoutingAttemptIdentity>,
+        instance_id: ModelInstanceId,
+        error: &super::model_lane::ModelLaneError,
+    ) {
+        let Some(identity) = identity else {
+            return;
+        };
+        if classify_routing_store_failure(error) == RoutingStoreFailure::Definite {
+            return;
+        }
+        if let Some(admission) = self
+            .inner
+            .routing_spawn_admissions
+            .lock()
+            .expect("routing spawn admissions poisoned")
+            .get_mut(&(identity.clone(), instance_id))
+        {
+            admission.unsettled = true;
         }
     }
 
@@ -5549,6 +5822,10 @@ impl SwarmCoordinator {
                 (claim, launch)
             })
             .collect();
+        // Stages that ended on a delayed or unknown failure. They stay in flight until their lease
+        // ends, so that a recover can schedule them again.
+        let unsettled_stages = Mutex::new(std::collections::HashSet::<String>::new());
+        let unsettled_stages = &unsettled_stages;
         let mut pending: futures::stream::FuturesUnordered<_> = jobs
             .into_iter()
             .map(|(claim, launch)| {
@@ -5572,8 +5849,7 @@ impl SwarmCoordinator {
                             "routing join launch intent failed: {err}"
                         ))
                     })?;
-                let input = execution_store
-                    .stage_input_envelope(execution_id, &claim.stage_id)
+                let input = routing_stage_input(execution_store, &claim)
                     .await
                     .map_err(|err| SwarmError::LedgerFailed(format!("routing join input failed: {err}")))?;
                 execution_store
@@ -5620,11 +5896,33 @@ impl SwarmCoordinator {
                 let model_lane_store = self.inner.model_lane_store.as_ref().ok_or_else(|| {
                     SwarmError::LedgerFailed("routing authority dispatch requires ModelLaneStore".into())
                 })?;
-                // One read for the stage, its lanes and its source message, so they cannot differ.
-                let (current_execution, projection) = match execution_store
-                    .transition_snapshot_with_replay(execution_id)
-                    .await
+                // Captured apart from the read, because the read reports a busy authority only as text.
+                let sources = match capture_routing_step_sources_within_lease(
+                    routing_lane_store,
+                    execution_id,
+                    Some(claim.lease_expires_at_unix_ms),
+                )
+                .await
                 {
+                    Ok(sources) => sources,
+                    Err(error) => {
+                        return leave_routing_stage_unsettled(
+                            unsettled_stages,
+                            routing_lane_store,
+                            execution_store,
+                            &claim,
+                            None,
+                            &format!("routing authority lane lookup failed: {error}"),
+                        )
+                        .await;
+                    }
+                };
+                // One read for the stage, its lanes and its source message, so they cannot differ.
+                let read = crate::storage::surreal::resource_authority::with_routing_original_sources(
+                    sources,
+                    execution_store.transition_snapshot_with_replay(execution_id),
+                );
+                let (current_execution, projection) = match Box::pin(read).await {
                     Ok(Some(read)) => read,
                     Ok(None) => {
                         return Err(SwarmError::LedgerFailed(format!(
@@ -5633,6 +5931,17 @@ impl SwarmCoordinator {
                     }
                     Err(err) => {
                         let detail = format!("routing authority lane lookup failed: {err}");
+                        if !routing_read_text_is_definite(&err) {
+                            return leave_routing_stage_unsettled(
+                                unsettled_stages,
+                                routing_lane_store,
+                                execution_store,
+                                &claim,
+                                None,
+                                &detail,
+                            )
+                            .await;
+                        }
                         execution_store
                             .record_transition(&claim, ModelLaneRoutingStageStateKind::Failed, None, Some(detail.clone()))
                             .await
@@ -5901,7 +6210,7 @@ impl SwarmCoordinator {
                             Err(error) => error,
                         };
                         let ended = match &error {
-                            RoutingHeartbeatError::Busy(_) => false,
+                            RoutingHeartbeatError::Unknown(_) => false,
                             RoutingHeartbeatError::Refused(_) => true,
                             // The normal end: the stage was acknowledged, cancelled or recovered.
                             RoutingHeartbeatError::Rejected(_) => matches!(
@@ -6065,8 +6374,7 @@ impl SwarmCoordinator {
                 stage_id: claim.stage_id.clone(),
                 attempt: claim.attempt,
             });
-            let input_envelope = execution_store
-                .stage_input_envelope(execution_id, &claim.stage_id)
+            let input_envelope = routing_stage_input(execution_store, &claim)
                 .await
                 .map_err(|err| SwarmError::LedgerFailed(format!("routing input materialization failed: {err}")))?;
             let output_contract = if claim.stage_id == "cloud-review" {
@@ -6078,7 +6386,7 @@ impl SwarmCoordinator {
                 "{input_envelope}\n\ncanonical_stage_instruction:\nExecute routing stage {} using only the authoritative payloads above.{output_contract}",
                 claim.stage_id
             );
-            if let Err(error) = execution_store
+            let launch_intent = execution_store
                 .record_transition(
                     &claim,
                     ModelLaneRoutingStageStateKind::InFlight,
@@ -6088,8 +6396,8 @@ impl SwarmCoordinator {
                         request.provider, request.instance_id.model_id, contract_run_id
                     )),
                 )
-                .await
-            {
+                .await;
+            if let Err(error) = &launch_intent {
                 if let Some(cancelled) = canonical_cancelled_routing_dispatch(
                     execution_store,
                     &claim,
@@ -6120,6 +6428,9 @@ impl SwarmCoordinator {
                 arrived.notify_one();
                 release.notified().await;
             }
+            let launch_lease_ends = launch_intent
+                .ok()
+                .and_then(|execution| routing_lease_end(&execution, &claim));
             let expected_instance_id = request.instance_id.to_string();
             let routing_parent_session_id = request.parent_session_id.clone();
             // The run exists already, so the stage attaches its lane to it instead of creating one.
@@ -6129,11 +6440,23 @@ impl SwarmCoordinator {
                     &execution_run_id,
                     &selecting_decision_id,
                     initial_input_ref.as_deref(),
+                    launch_lease_ends,
                 )
                 .await
             {
                 Ok(run) => run,
-                Err(detail) => {
+                Err(RoutingRunFailure::Unsettled(detail)) => {
+                    return leave_routing_stage_unsettled(
+                        unsettled_stages,
+                        routing_lane_store,
+                        execution_store,
+                        &claim,
+                        Some(&expected_instance_id),
+                        &detail,
+                    )
+                    .await;
+                }
+                Err(RoutingRunFailure::Definite(detail)) => {
                     return self
                         .fail_unspawned_routing_stage(
                             execution_store,
@@ -6149,7 +6472,7 @@ impl SwarmCoordinator {
             // execution/stage/attempt/instance owner before scanning
             // pending/live maps. The spawn publication below checks that mark
             // under the same mutex, closing the post-read/pre-publication gap.
-            let _routing_spawn_admission = self.begin_routing_spawn_admission(
+            let routing_spawn_admission = self.begin_routing_spawn_admission(
                 RoutingAttemptIdentity {
                     execution_id: claim.execution_id.clone(),
                     stage_id: claim.stage_id.clone(),
@@ -6172,7 +6495,8 @@ impl SwarmCoordinator {
             }
             // Ambient routing sources hold the read side of the authority publication lock, so a launch
             // under them would block every grant and session change until its generation ends. An error
-            // and not a `Failed` stage: a failed local attempt would escalate to the cloud stage.
+            // and not a `Failed` stage: a failed local attempt would escalate to the cloud stage. The
+            // dispatch loop then normally stores this stage and its active siblings as `Cancelled`.
             if crate::storage::surreal::resource_authority::current_routing_original_sources().is_some() {
                 return Err(SwarmError::LedgerFailed(format!(
                     "routing stage {} was not launched: its caller still holds routing sources, which would block every grant and session change during generation; release them before driving the execution",
@@ -6184,6 +6508,17 @@ impl SwarmCoordinator {
                 .await
             {
                 Ok(spawned) => spawned,
+                Err(err) if routing_spawn_admission.is_unsettled() => {
+                    return leave_routing_stage_unsettled(
+                        unsettled_stages,
+                        routing_lane_store,
+                        execution_store,
+                        &claim,
+                        Some(&expected_instance_id),
+                        &err.to_string(),
+                    )
+                    .await;
+                }
                 Err(err) => {
                     return self
                         .fail_unspawned_routing_stage(
@@ -6267,7 +6602,7 @@ impl SwarmCoordinator {
                                 lease_ends = ends;
                                 continue;
                             }
-                            Err(RoutingHeartbeatError::Busy(_))
+                            Err(RoutingHeartbeatError::Unknown(_))
                                 if routing_lease_allows_retry(
                                     lease_ends,
                                     Utc::now().timestamp_millis(),
@@ -6282,9 +6617,20 @@ impl SwarmCoordinator {
                             routing_lane_store,
                             execution_store,
                             &claim,
-                            &persisted_instance_id,
+                            Some(&persisted_instance_id),
                         )
                         .await;
+                        // The write failed, but nothing shows that the claim is lost.
+                        if matches!(error, RoutingHeartbeatError::Rejected(_))
+                            && matches!(
+                                reconciled,
+                                Ok(None) | Err(RoutingHeartbeatError::Unknown(_))
+                            )
+                            && routing_lease_allows_retry(lease_ends, Utc::now().timestamp_millis())
+                        {
+                            heartbeat.reset_after(ROUTING_HEARTBEAT_RETRY);
+                            continue;
+                        }
                         let mut detail = format!("routing heartbeat failed: {error}");
                         match reconciled {
                             Ok(Some(cancelled)) => return Ok(cancelled),
@@ -6305,6 +6651,7 @@ impl SwarmCoordinator {
                         if let Err(error) = cleanup {
                             detail.push_str(&format!("; session cleanup also failed: {error}"));
                         }
+                        mark_routing_stage_unsettled(unsettled_stages, &claim.stage_id);
                         return Err(SwarmError::LedgerFailed(detail));
                     }
                     token = stream.next() => token,
@@ -6314,6 +6661,22 @@ impl SwarmCoordinator {
                     Ok(token) => output.push_str(&token.text),
                     Err(err) => {
                         let detail = err.to_string();
+                        // The model may have finished: the store of its terminal event was delayed.
+                        if routing_error_text_is_inconclusive(&detail) {
+                            let cleanup = self
+                                .cancel_session_generation(instance_id, spawn_generation, &detail)
+                                .await;
+                            log_cleanup_after_stored_stage(execution_id, instance_id, cleanup);
+                            return leave_routing_stage_unsettled(
+                                unsettled_stages,
+                                routing_lane_store,
+                                execution_store,
+                                &claim,
+                                Some(&persisted_instance_id),
+                                &detail,
+                            )
+                            .await;
+                        }
                         let failed_transition = execution_store
                             .record_transition(
                                 &claim,
@@ -6471,6 +6834,7 @@ impl SwarmCoordinator {
             super::routing_execution::ModelLaneRoutingStageClaim,
             SwarmResult<super::routing_execution::ModelLaneRoutingStageDispatch>,
         )> = std::collections::VecDeque::new();
+        let mut unsettled_error = None;
         loop {
             let (origin_claim, result) = match queued.pop_front() {
                 Some(result) => result,
@@ -6481,6 +6845,17 @@ impl SwarmCoordinator {
             };
             let dispatch = match result {
                 Ok(dispatch) => dispatch,
+                // Neither `Failed` nor `Cancelled` is stored. The other stages of this wave run on.
+                Err(err)
+                    if routing_error_text_is_inconclusive(&err.to_string())
+                        || unsettled_stages
+                            .lock()
+                            .expect("unsettled routing stages poisoned")
+                            .contains(&origin_claim.stage_id) =>
+                {
+                    unsettled_error.get_or_insert(err);
+                    continue;
+                }
                 Err(err) => {
                     #[cfg(any(test, feature = "test-utils"))]
                     let routing_pause = {
@@ -6495,7 +6870,14 @@ impl SwarmCoordinator {
                         arrived.notify_one();
                         release.notified().await;
                     }
-                    let snapshot = match execution_store.transition_snapshot(execution_id).await {
+                    // The siblings keep running: this read can wait longer than their leases last.
+                    let snapshot = match drive_routing_stages_during(
+                        &mut pending,
+                        &mut queued,
+                        execution_store.transition_snapshot(execution_id),
+                    )
+                    .await
+                    {
                         Ok(snapshot) => snapshot,
                         Err(snapshot_error) => {
                             // Dropping the siblings here would leave their sessions running unattended.
@@ -6537,6 +6919,9 @@ impl SwarmCoordinator {
                 .await?;
             }
             dispatched.push(dispatch);
+        }
+        if let Some(err) = unsettled_error {
+            return Err(err);
         }
         let execution = execution_store
             .transition_snapshot(execution_id)
@@ -6580,26 +6965,47 @@ impl SwarmCoordinator {
         }
     }
 
-    /// The run that `execution_id` was selected for, read under the caller's own operation.
+    /// The run that `execution_id` was selected for, read under the caller's own operation. A delayed
+    /// read is tried again while the lease leaves room.
     async fn canonical_routing_run(
         &self,
         execution_id: &str,
         run_id: &str,
         selecting_decision_id: &str,
         initial_input_ref: Option<&str>,
-    ) -> Result<ModelLaneRunRecord, String> {
+        lease_ends_at_unix_ms: Option<u64>,
+    ) -> Result<ModelLaneRunRecord, RoutingRunFailure> {
+        let definite = |detail: &str| RoutingRunFailure::Definite(detail.to_owned());
         let store = self
             .inner
             .model_lane_store
             .as_ref()
-            .ok_or("routing launch requires ModelLaneStore")?;
-        let input_ref =
-            initial_input_ref.ok_or("routing launch execution has no canonical initial input")?;
-        store
-            .routing_launch_run(run_id, execution_id, selecting_decision_id, input_ref)
-            .await
-            .map(|(run, _launch_plan)| run)
-            .map_err(|error| format!("routing launch run read failed: {error}"))
+            .ok_or_else(|| definite("routing launch requires ModelLaneStore"))?;
+        let input_ref = initial_input_ref
+            .ok_or_else(|| definite("routing launch execution has no canonical initial input"))?;
+        loop {
+            let limit =
+                routing_run_read_limit(lease_ends_at_unix_ms, Utc::now().timestamp_millis());
+            let read =
+                store.routing_launch_run(run_id, execution_id, selecting_decision_id, input_ref);
+            let error = match tokio::time::timeout(limit, Box::pin(read)).await {
+                Ok(Ok((run, _launch_plan))) => return Ok(run),
+                Ok(Err(error)) => error,
+                Err(_) => {
+                    return Err(RoutingRunFailure::Unsettled(
+                        "routing launch run read did not end within the stage lease".to_owned(),
+                    ));
+                }
+            };
+            let detail = format!("routing launch run read failed: {error}");
+            if classify_routing_store_failure(&error) == RoutingStoreFailure::Definite {
+                return Err(RoutingRunFailure::Definite(detail));
+            }
+            if !routing_lease_allows_retry(lease_ends_at_unix_ms, Utc::now().timestamp_millis()) {
+                return Err(RoutingRunFailure::Unsettled(detail));
+            }
+            tokio::time::sleep(ROUTING_HEARTBEAT_RETRY).await;
+        }
     }
 
     /// Stores a stage as `Failed` that never got a session. A cancellation that was stored first wins.
@@ -6668,22 +7074,8 @@ impl SwarmCoordinator {
                 ),
             > + Unpin,
     {
-        use futures::StreamExt as _;
         let cancel = self.cancel_active_routing_siblings(execution_id, except_stage_id, reason);
-        futures::pin_mut!(cancel);
-        loop {
-            tokio::select! {
-                // Biased so a completed cancellation wins immediately instead of
-                // waiting on another stage poll.
-                biased;
-                outcome = &mut cancel => return outcome,
-                item = pending.next() => match item {
-                    Some(item) => queued.push_back(item),
-                    // Nothing left to drive; a plain await cannot deadlock now.
-                    None => return cancel.await,
-                },
-            }
-        }
+        drive_routing_stages_during(pending, queued, cancel).await
     }
 
     async fn cancel_active_routing_siblings(
@@ -7211,8 +7603,8 @@ impl SwarmCoordinator {
                     },
                     *instance_id,
                 );
-                if let Some(cancelled) = admissions.get_mut(&key) {
-                    *cancelled = true;
+                if let Some(admission) = admissions.get_mut(&key) {
+                    admission.cancelled = true;
                 }
             }
         }
@@ -9863,7 +10255,7 @@ mod routing_heartbeat_tests {
     }
 
     #[test]
-    fn only_a_delayed_capture_is_tried_again() {
+    fn only_a_delayed_or_ambiguous_capture_is_tried_again() {
         let operation_id = Uuid::now_v7();
         for delayed in [
             SurrealStorageError::TransactionSettlementPending { operation_id },
@@ -9872,8 +10264,16 @@ mod routing_heartbeat_tests {
             SurrealStorageError::StatementBudgetExhausted { budget_ms: 0 },
         ] {
             let error = ResourceAuthorityError::Storage(delayed);
-            assert!(routing_capture_was_delayed(&error), "{error}");
+            assert!(routing_capture_is_unknown(&error), "{error}");
         }
+        // What a capture returns when its run check fails, for a delay as for a mismatch. The source
+        // check fails when that text changes, because the capture would then count as refused.
+        assert!(routing_capture_is_unknown(
+            &ResourceAuthorityError::InvalidInput("routing captured scope differs")
+        ));
+        assert!(include_str!("../storage/surreal/resource_authority.rs").contains(
+            "let absent = ResourceAuthorityError::InvalidInput(\"routing captured scope differs\");"
+        ));
         let denied = || ResourceAuthorityError::Denied {
             decision_id: "decision".into(),
         };
@@ -9885,8 +10285,113 @@ mod routing_heartbeat_tests {
             ResourceAuthorityError::Storage(SurrealStorageError::TransactionAuthorityRequired),
             ResourceAuthorityError::Storage(SurrealStorageError::Closed),
         ] {
-            assert!(!routing_capture_was_delayed(&refused), "{refused}");
+            assert!(!routing_capture_is_unknown(&refused), "{refused}");
         }
+    }
+
+    #[test]
+    fn only_a_definite_store_failure_may_fail_a_stage() {
+        use super::super::model_lane::ModelLaneError;
+        use crate::storage::StorageError;
+        use RoutingStoreFailure::{Definite, Delayed, Unknown};
+
+        let conflict = "Transaction conflict: Resource busy. This transaction can be retried";
+        let record = |reason| SurrealStorageError::InvalidModelLaneRecord { reason };
+        let fence = "ContextBundle coordination fence is not current";
+        let denied = ResourceAuthorityError::Denied {
+            decision_id: "decision".into(),
+        };
+        let cases: Vec<(ModelLaneError, RoutingStoreFailure)> = vec![
+            (
+                SurrealStorageError::TransactionSettlementPending {
+                    operation_id: Uuid::now_v7(),
+                }
+                .into(),
+                Delayed,
+            ),
+            (
+                SurrealStorageError::ResourceAuthorityUnavailable.into(),
+                Delayed,
+            ),
+            (
+                SurrealStorageError::StatementTimeout { waited_ms: 1 }.into(),
+                Delayed,
+            ),
+            (
+                SurrealStorageError::StatementBudgetExhausted { budget_ms: 0 }.into(),
+                Delayed,
+            ),
+            (
+                SurrealStorageError::Database(surrealdb::Error::internal(conflict.into())).into(),
+                Delayed,
+            ),
+            (StorageError::Database(conflict.into()).into(), Delayed),
+            (ModelLaneError::NotFound("run".into()), Definite),
+            (ModelLaneError::IntegrityViolation("run".into()), Definite),
+            (ModelLaneError::InvalidInput("plan".into()), Definite),
+            (ModelLaneError::AuthorityDenied("differs".into()), Definite),
+            // What the damaged decision of the dispatch test gives.
+            (
+                record("model-lane authority/EventLedger envelope mismatch").into(),
+                Definite,
+            ),
+            // These can hide a delay.
+            (
+                ResourceAuthorityError::InvalidInput(ROUTING_CAPTURE_AMBIGUOUS).into(),
+                Unknown,
+            ),
+            (denied.into(), Unknown),
+            (record(fence).into(), Unknown),
+            (
+                SurrealStorageError::TransactionAuthorityRequired.into(),
+                Unknown,
+            ),
+            (SurrealStorageError::Closed.into(), Unknown),
+            (StorageError::Database("other".into()).into(), Unknown),
+        ];
+        for (error, expected) in cases {
+            assert_eq!(classify_routing_store_failure(&error), expected, "{error}");
+            let text = format!("routing launch intent failed: {error}");
+            // The dispatch loop sees only this text. It must recognise every delay, and no definite
+            // failure may pass for one.
+            match expected {
+                Delayed => assert!(routing_error_text_is_inconclusive(&text), "{text}"),
+                Definite => assert!(!routing_error_text_is_inconclusive(&text), "{text}"),
+                Unknown => {}
+            }
+            if expected != Definite {
+                assert!(!routing_read_text_is_definite(&text), "{text}");
+            }
+        }
+        let damaged = ModelLaneError::from(record("damaged")).to_string();
+        assert!(routing_read_text_is_definite(&damaged), "{damaged}");
+    }
+
+    #[test]
+    fn the_run_read_ends_before_the_lease() {
+        let now = 1_000_000;
+        assert_eq!(
+            routing_run_read_limit(Some(1_030_000), now),
+            Duration::from_secs(25)
+        );
+        assert_eq!(routing_run_read_limit(Some(1_004_000), now), Duration::ZERO);
+        assert_eq!(routing_run_read_limit(None, now), Duration::ZERO);
+    }
+
+    #[tokio::test]
+    async fn running_stages_are_driven_while_the_dispatch_loop_reads() {
+        // The read ends only after the stage has run, so a loop that does not drive it would hang.
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let mut pending = futures::stream::FuturesUnordered::new();
+        pending.push(async move {
+            sender.send(7).expect("the read waits");
+            "stage"
+        });
+        let mut queued = std::collections::VecDeque::new();
+        let read = drive_routing_stages_during(&mut pending, &mut queued, receiver);
+        let read = tokio::time::timeout(Duration::from_secs(10), read).await;
+        assert_eq!(read.expect("the stage was driven"), Ok(7));
+        assert_eq!(queued, ["stage"]);
     }
 }
 
