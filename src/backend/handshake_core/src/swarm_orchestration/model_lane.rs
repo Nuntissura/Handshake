@@ -7765,11 +7765,33 @@ impl ModelLaneStore {
         if crate::storage::surreal::current_record_user_scope()
             .is_some_and(|scope| scope.action == crate::storage::surreal::resource_authority::ResourceAction::Read) {
             crate::storage::surreal::with_model_lane_operation(
-                crate::storage::surreal::ContextCoordinationPurpose::SourceRead, self.replay_run_source(run_id),
+                crate::storage::surreal::ContextCoordinationPurpose::SourceRead, self.replay_complete_run(run_id),
             ).await
         } else {
             self.replay_run_source(run_id).await
         }
+    }
+
+    /// The table permission hides a message that differs from its receipt. Refuse the replay instead of
+    /// returning a transcript with a silent gap. This also refuses callers that mainly need the run and its
+    /// lanes, which is intended: a run with damaged evidence is not used.
+    /// Not covered: a message whose receipt lost its scope or identity, `replay_run` under Create, and the
+    /// routing, diagnostics and recovery reads, which call `replay_run_source` directly.
+    async fn replay_complete_run(&self, run_id: &str) -> ModelLaneResult<ModelLaneReplay> {
+        require_token("run_id", run_id)?;
+        let scope = self.surreal_read_scope("ModelLane replay")?;
+        // Receipts first: a message recorded between the two reads is then extra, never missing.
+        let receipts = self.provider().await?
+            .list_run_receipts(SurrealRecordKind::Message, run_id, &scope).await?;
+        let replay = self.replay_run_source(run_id).await?;
+        let returned: std::collections::HashSet<&str> = replay.messages.iter()
+            .map(|message| message.event_ledger_event_id.as_str()).collect();
+        if receipts.iter().any(|receipt| !returned.contains(receipt.event_id.as_str())) {
+            return Err(ModelLaneError::IntegrityViolation(
+                "a recorded message of this run is missing or differs from its receipt".into(),
+            ));
+        }
+        Ok(replay)
     }
 
     async fn replay_run_source(&self, run_id: &str) -> ModelLaneResult<ModelLaneReplay> {
