@@ -39462,5 +39462,16 @@
     "runtime_proof_wanted": [
       "Withdraw and grant again: recover without a stored lane, cancel with one"
     ]
+  },
+  "host_lead_20261222_setup_frozen": {
+    "recorded_at_utc": "2026-12-22T17:00:33.711645+00:00",
+    "refines": "host_lead_20261222_restart_generation_accepted",
+    "frozen": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "head": "cb6b45543a639e90ffb7ca870a674d101c321758",
+      "tree": "2ed68635093d9e5aab2edc625e845eaa92093d61"
+    },
+    "basis": "The last commit contains exactly the two sentences worded by the reviewer; the host lead compared the text and found no other change.",
+    "effect": "No revert of 2cd5ec7a in the final combination. Changes only for a compile error or a failed test."
   }
 }
