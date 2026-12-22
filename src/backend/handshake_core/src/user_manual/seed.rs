@@ -1897,13 +1897,14 @@ fn page_failure_modes_and_recovery() -> NewUserManualPage {
                  surface: no authenticated account session, no grant, or a resource the caller may \
                  not see. It is decided before the identity headers and the request fields are validated, so an \
                  unauthorized request with missing headers or bad field values gets this 403 and not a 400.\n\n\
-                 One step can come first. Documents, code-nav reads and memory authorize in route \
-                 middleware, ahead of any query or body parsing (a documents request whose workspace \
-                 or document cannot be read out of it is answered with the same 403). Ingestion, \
-                 retrieval, CRDT, the code-nav index run and most Notes/Loom routes parse the query \
+                 One step can come first. Documents and code-nav reads authorize in route \
+                 middleware, ahead of any query or body parsing (a request whose workspace, \
+                 document or symbol cannot be read out of it is answered with the same 403). Ingestion, \
+                 retrieval, memory, CRDT, the code-nav index run and most Notes/Loom routes parse the query \
                  or JSON body before their handler runs: a request whose query or body cannot be \
-                 parsed may get a plain-text 400, 415 or 422 there, before the 403 and without the \
-                 JSON envelope. Such an answer says nothing about access.\n\n\
+                 parsed may get a plain-text 400, 415 or 422 there (memory routes take only a query, \
+                 so only the 400), before the 403 and without the JSON envelope. Such an answer says \
+                 nothing about access.\n\n\
                  | surface | codes |\n\
                  |---|---|\n\
                  | documents | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `forbidden`, `not_found`, `conflict` (409), `receipt_build_failed`, `internal_error` |\n\
@@ -7365,7 +7366,8 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "500 internal_error (fail-closed)".into(),
         ],
         SurfaceGroup::MemoryClaims => vec![
-            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided in route middleware, before headers, query and body)".into(),
+            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before identity-header and field validation)".into(),
+            "400 plain text (query cannot be parsed; may be answered before the 403)".into(),
             "400 bad_request (missing identity headers)".into(),
             "404 not_found (unknown claim/fact/entity)".into(),
             "500 internal_error (fail-closed)".into(),
