@@ -42365,5 +42365,21 @@
     "author_reports": "188 steps, 506 tests; twelve steps in stage b, new: navigation-naming-cost and navigation-restored; B5 attention time raised to 6300 s; simulation exit 0 with patch 23 but without 23b.",
     "not_run": "The two changed branches in src/test_harness/swarm_lane_diagnostics.rs and tests/swarm_lane_diagnostics_surreal_tests.rs are compiled only. Their target stays left out (host_lead_20261222_signed_in_routing_tests): its only real test needs a loaded local model and a signed-in CLI. The restored behaviour itself is tested in model_lane_navigation_surreal_tests. Limit, shown to the final validator.",
     "state": "Draft. Template and projection are made again on the final head; then review by a7712e22ec5e7484e."
+  },
+  "host_lead_20261222_combined_head_review": {
+    "recorded_at_utc": "2026-12-22T22:46:32.839600+00:00",
+    "refines": "host_lead_20261222_patch_23_accepted",
+    "reviewer": "a7712e22ec5e7484e, source reading and scripts; not a fresh eye on which lookups were restored (made the lookup comparison) and gave earlier reviews in this round",
+    "head": "f5b860ca005dfaab9d155c18c4ec3e8187228b45",
+    "tree": "5b0d758174655360d6b5e1d001ee6be2111d6536",
+    "verdict": "ACCEPT by reading, no must-fix in the code; one coverage gap to close",
+    "must_close": "Since patch 21 the Loom lookup resolves again, so the entry in host_lead_20261222_removed_navigation_tests_coverage that calls the foreign-handoff case of loom_lookup_excludes_foreign_handoff_collisions_before_ambiguity not applicable is superseded. No test covers a second account's handoff on the caller's block. By reading navigation_selector excludes it. Patch 24 adds the test (aae5c5a0251ecda21).",
+    "checked": "19 patch files give exactly this tree; 19 definitions changed since 3b166b85 with a Previous text and 2 new under Added; 31 files changed since ec118fb3, four outside the allowed paths, each recorded; no test name lost since ec118fb3.",
+    "commit_messages": "Messages in c2 that say 'prove' describe tests that are written, not run. '(in review)' and '(test check pending)' are outdated. They are not rewritten.",
+    "for_the_final_validator": [
+      "signed-in replay omits without an error a message whose receipt lost its scope (promotion_repairs_review)",
+      "035ea8f6 changed registry_and_detail_join_exact_process_identity_and_survive_reopen into an expected 404 for unowned rows; no record found, being examined"
+    ],
+    "open": "195 test names of 34fb6f34 are gone; for them the removing commit was checked, not every assertion."
   }
 }
