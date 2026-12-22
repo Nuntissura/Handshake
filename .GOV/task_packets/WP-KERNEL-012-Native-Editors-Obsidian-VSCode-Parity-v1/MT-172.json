@@ -40091,5 +40091,24 @@
       "A real factory failure whose failed-lane record is refused"
     ],
     "state": "In independent review. Not compiled, not run, not pushed."
+  },
+  "host_lead_20261222_dispatch_error_decision": {
+    "recorded_at_utc": "2026-12-22T17:49:02.299703+00:00",
+    "refines": "host_lead_20261222_sibling_cancel_defect",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "head": "281095eca33275e066d1e954474b8c9265f694c5",
+      "tree": "9ccfbd55c9af0d83e310c384ea3adba778319bee",
+      "parent": "b5a948a6597834fe8a6428f8dabce0824698f395"
+    },
+    "effect": "Writer and reader share one mapping of stage state to outbox status, so a cancelled stage can be stored.",
+    "side_effect": "After a hard dispatch error a LocalFirst execution would stay Running with no stage left to retry. Before, the rolled-back write left the stage in flight and a recover retried it.",
+    "decision": [
+      "Hard dispatch error with a current claim: end the sessions, store no cancelled stage, a recover retries within the attempt limit, as before",
+      "Definite stage failure: sibling Cancelled, execution Failed",
+      "Refused launch grant: execution Cancelled; when that cannot be stored, the first rule applies"
+    ],
+    "basis": "AC1 demands that error and durability protections are preserved.",
+    "state": "A further commit is being written; both are reviewed together. Not compiled, not run."
   }
 }
