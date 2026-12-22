@@ -38034,5 +38034,33 @@
     "limits": "One pass on R48. R44 cause remains unidentified and an intermittent failure is not excluded. The receipt carries diagnostic_only true, so it is not acceptance proof. The case must pass on the final candidate.",
     "confirmations": "gameplan.confirmations.yaml keeps only the latest note per ID and head. Earlier per-case notes are superseded there; each case keeps its observer folder, watch-ready.json and observe.jsonl.",
     "r48_runtime": "Closed. Foreign, router, AC9 and sibling move to the next candidate. No further R48 run."
+  },
+  "host_lead_20261222_recovery_cost": {
+    "recorded_at_utc": "2026-12-22T13:11:23.407485+00:00",
+    "candidate": "e801596a93a4e24dda266c98f109b00d78fa6133",
+    "selector": "recovery_lease_expiry_is_deterministic_and_does_not_widen_scope",
+    "result": "PASS, exit 0, 126.89 s, store empty, vault 50/50",
+    "receipt": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r48/val/recovery-cost/logs/expiry.json",
+    "receipt_sha256": "00289ea7fae5a1ae8ec957d6fba090db56ea3e5642452a576ed3f77da9375710",
+    "timing_sha256": "c4096dbc4f3798e3e2d12bb58a70068247e3f8e4384724d5a33dfd56e22366a4",
+    "script_sha256": "b735a70a41609f4b71d81bd2dd84e705ce029773d7df49f3fee9c755e231a836",
+    "observed": "One uncontested recovery body took 46674 ms of a 47946 ms call. Contention is not needed for the slowness.",
+    "analysis": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r49-records/recovery-cost.json",
+    "analysis_sha256": "578a097885bb463f6be2805ed1036f7e125c6abeb1b71805742fcebf9db1ae45",
+    "hypothesis": "Repeated kernel_event_ledger permission evaluation, mainly in CRDT binding validation, which runs twice per message. Counts come from source; the share of time is UNPROVEN until sub-stage labels run.",
+    "authorized_source": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r50/h",
+      "base": "e801596a93a4e24dda266c98f109b00d78fa6133",
+      "corrections_1_2": "Remove the duplicate validation, fetch each link once, set-based run proof. No schema change.",
+      "correction_3": "Separate commit: evaluate the same authority fewer times inside the schema permission path. Prepared because corrections 1 and 2 are estimated insufficient and the next build changes the pin anyway. Inclusion only after independent security review.",
+      "scope_waiver": {
+        "rule": "GLOBAL-SCOPE-005",
+        "authority": "packet.json#/operator_delegation_20261221",
+        "path": "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs",
+        "purpose": "Only the revision 171 inverse and upgrade receipts required by correction 3",
+        "controls": "Prior declarations restored exactly; engine upgrade and reopen case reruns"
+      }
+    },
+    "unchanged": "15 s deadline, assertions, permissions, denial behaviour, settlement. No compile, publication or race run authorized here."
   }
 }
