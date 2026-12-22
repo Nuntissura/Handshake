@@ -962,11 +962,46 @@ async fn dedicated_embedding_model_behaviors_have_manual_coverage() {
     );
 }
 
+/// Every behavior the ModelRuntime registry manual feature covers. The two
+/// engine-profile rows are the mounted
+/// `GET|POST /workspaces/:workspace_id/engine-profiles` surface.
+const MODEL_RUNTIME_REGISTRY_BEHAVIOR_IDS: [&str; 19] = [
+    "model_runtime.engine_profiles.list",
+    "model_runtime.engine_profiles.mutate",
+    "wp1.model_runtime_registry.persistent_adapter_selection",
+    "wp1.model_runtime_registry.restart_recovery",
+    "wp1.model_runtime_registry.fail_closed_selection_conflict",
+    "wp1.model_runtime_registry.api_projection",
+    "wp1.model_runtime_registry.native_panel",
+    "wp1.model_runtime_registry.eventledger_selection_evidence",
+    "wp1.model_runtime.selection.post.success",
+    "wp1.model_runtime.selection.post.failure.audit",
+    "wp1.model_runtime.selection.post.failure.stale_target",
+    "wp1.model_runtime.selection.post.failure.embedding_role",
+    "wp1.model_runtime.selection.post.failure.integrity",
+    "wp1.model_runtime.selection.post.failure.invalid_input",
+    "wp1.model_runtime.selection.post.failure.non_ready_target",
+    "wp1.model_runtime.selection.post.failure.timeout",
+    "wp1.model_runtime.selection.post.failure.unavailable",
+    "wp1.model_runtime.selection.post.recovery.preserve_prior",
+    "wp1.model_runtime.selection.post.recovery.reobserve",
+];
+
 #[test]
 fn model_runtime_selection_failure_recovery_rows_match_compiled_api_contract() {
     let _compiled_router = handshake_core::api::model_runtime_registry::routes;
     let matrix = model_runtime_registry_behavior_coverage_matrix();
-    assert_eq!(matrix.len(), 17, "MT-014 behavior matrix row count drifted");
+    let mut behavior_ids = matrix
+        .iter()
+        .map(|row| row.behavior_id)
+        .collect::<Vec<_>>();
+    behavior_ids.sort_unstable();
+    let mut expected_ids = MODEL_RUNTIME_REGISTRY_BEHAVIOR_IDS;
+    expected_ids.sort_unstable();
+    assert_eq!(
+        behavior_ids, expected_ids,
+        "the MT-014 behavior matrix must hold exactly these rows, each once"
+    );
     let selection_rows = matrix
         .iter()
         .filter(|row| {
@@ -1076,27 +1111,7 @@ async fn model_runtime_registry_behaviors_have_canonical_manual_coverage() {
             .iter()
             .map(|row| row.behavior_id)
             .collect::<BTreeSet<_>>(),
-        BTreeSet::from([
-            "model_runtime.engine_profiles.list",
-            "model_runtime.engine_profiles.mutate",
-            "wp1.model_runtime_registry.persistent_adapter_selection",
-            "wp1.model_runtime_registry.restart_recovery",
-            "wp1.model_runtime_registry.fail_closed_selection_conflict",
-            "wp1.model_runtime_registry.api_projection",
-            "wp1.model_runtime_registry.native_panel",
-            "wp1.model_runtime_registry.eventledger_selection_evidence",
-            "wp1.model_runtime.selection.post.success",
-            "wp1.model_runtime.selection.post.failure.audit",
-            "wp1.model_runtime.selection.post.failure.stale_target",
-            "wp1.model_runtime.selection.post.failure.embedding_role",
-            "wp1.model_runtime.selection.post.failure.integrity",
-            "wp1.model_runtime.selection.post.failure.invalid_input",
-            "wp1.model_runtime.selection.post.failure.non_ready_target",
-            "wp1.model_runtime.selection.post.failure.timeout",
-            "wp1.model_runtime.selection.post.failure.unavailable",
-            "wp1.model_runtime.selection.post.recovery.preserve_prior",
-            "wp1.model_runtime.selection.post.recovery.reobserve",
-        ]),
+        BTreeSet::from(MODEL_RUNTIME_REGISTRY_BEHAVIOR_IDS),
         "MT-014 ModelRuntime registry coverage matrix must stay exact"
     );
     verify_model_runtime_registry_behavior_coverage(&matrix, &features).unwrap_or_else(|errors| {
@@ -1628,6 +1643,25 @@ fn user_manual_literal_claims_resolve_against_real_product_source() {
     }
 }
 
+/// Two documented wire values exist in product source only as derived strings:
+/// a serde rename and a formatted permission reason. Pin them to the types that
+/// produce them.
+#[test]
+fn user_manual_derived_wire_values_match_the_types_that_produce_them() {
+    use handshake_core::knowledge_document::{
+        DocumentAction, DocumentActorKind, DocumentPermission,
+    };
+    use handshake_core::storage::surreal::swarm_load_report::IntegrityVerdict;
+
+    let denied = DocumentPermission::decide(DocumentActorKind::Validator, DocumentAction::Write);
+    assert!(!denied.allowed);
+    assert_eq!(denied.reason, "validator_write_denied");
+    assert_eq!(
+        serde_json::to_value(IntegrityVerdict::DuplicateEffect).expect("serialize verdict"),
+        json!("duplicate_effect")
+    );
+}
+
 #[test]
 fn user_manual_named_surface_gate_fails_on_drift() {
     // The AC-5 requirement: a gate nobody has seen fail is not a gate. Inject
@@ -1819,6 +1853,13 @@ fn worktree_microvm_model_lane_is_documented_and_toc_reachable() {
     let corpus = seed_corpus();
     let body = scanned_body(&corpus, "microvm-sandbox-kvm");
 
+    // No product or test code reads a storage-scope variable: the test store
+    // generates its own namespace and database.
+    assert!(
+        !body.contains("HANDSHAKE_SURREAL_STORAGE_SCOPE"),
+        "microvm-sandbox-kvm must not document an environment variable nothing reads"
+    );
+
     for required in [
         "ModelLaneStore -> SwarmCoordinator",
         "ProductionModelSessionFactory -> WorktreeVmRegistry",
@@ -1842,7 +1883,8 @@ fn worktree_microvm_model_lane_is_documented_and_toc_reachable() {
         "mutually exclusive modes",
         "HANDSHAKE_SURREAL_TEST_STORE_ROOT",
         "HANDSHAKE_DATA_DIR",
-        "HANDSHAKE_SURREAL_STORAGE_SCOPE",
+        "IsolatedSurrealTestStore",
+        "generated namespace and database",
     ] {
         assert!(
             body.contains(required),
