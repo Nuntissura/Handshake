@@ -38576,5 +38576,25 @@
     ],
     "decision": "The build still waits for source, so make-stage.py is reopened once to close the reviewer's lower findings. That version needs a new hash and a short delta review and then replaces the list above.",
     "first_real_stage": "Watch the points in the reviewer's section 5. The first test step is pin-base-final; until it passes, the pins are predictions."
+  },
+  "host_lead_20261222_cloud_terminal_candidate": {
+    "recorded_at_utc": "2026-12-22T15:47:54.540315+00:00",
+    "refines": "host_lead_20261222_cloud_terminal_release",
+    "candidate": {
+      "head": "0bbc01012de7711a758c50a9425ba61068829a6e",
+      "tree": "f6e6b2b8118fb19608935b3cf287343d6a75d9f8",
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/cloud",
+      "sql_commit": "7f9e69965a1a45e8917427f98577f17447b9e370"
+    },
+    "state": "Source written, in independent code review. Not compiled or run. No pin changed yet.",
+    "test_gaps": [
+      "No two-lane receipt test.",
+      "The new lower bound on restart generation in SQL has no direct test; Rust refuses a negative value first."
+    ],
+    "single_run_cloud": {
+      "finding": "By source, a cloud run with several lanes under one SingleRun consent is refused by the database: cloud_model_lane_schema.surql:222 needs a lane_id on the consent, while Rust forbids one.",
+      "origin": "Both sides come from 34fb6f34 of 2026-10-11.",
+      "provisional": "Separate fail-closed limit with a WP-level owner, unless a reviewer finds that it breaks an AC1 protection or a required test."
+    }
   }
 }
