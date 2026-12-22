@@ -812,6 +812,23 @@ impl ModelLaneRoutingExecutionStore {
         }).await.map_err(|error| error.to_string())
     }
 
+    /// The execution and one replay of its canonical run, read in a single guarded routing transition, so an
+    /// authority stage checks its lanes and its source message against the same state. `None` for an unknown
+    /// execution. It captures its own Update sources when the caller holds none.
+    pub(crate) async fn transition_snapshot_with_replay(
+        &self,
+        execution_id: &str,
+    ) -> Result<Option<(ModelLaneRoutingExecutionState, super::model_lane::ModelLaneReplay)>, String> {
+        let owner = self.clone(); let execution_id = execution_id.to_owned();
+        self.model_lane_store.with_routing_transition(execution_id.clone(), false, move || async move {
+            let Some(execution) = owner.snapshot(&execution_id).await.map_err(super::model_lane::ModelLaneError::InvalidInput)? else {
+                return Ok(None);
+            };
+            let replay = owner.model_lane_store.routing_source_replay(&execution.run_id).await?;
+            Ok(Some((execution, replay)))
+        }).await.map_err(|error| error.to_string())
+    }
+
     async fn stage_input_envelope_source(
         &self,
         execution_id: &str,
