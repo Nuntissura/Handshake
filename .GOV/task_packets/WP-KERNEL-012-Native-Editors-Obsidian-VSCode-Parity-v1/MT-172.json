@@ -38631,5 +38631,26 @@
       "The routing launch and ending finding is closed separately with signed-in proof, including two commits in one transaction."
     ],
     "limits": "Not compiled or run."
+  },
+  "host_lead_20261222_cloud_terminal_review": {
+    "recorded_at_utc": "2026-12-22T15:51:24.060858+00:00",
+    "refines": "host_lead_20261222_cloud_terminal_candidate",
+    "reviewed_range": "1bec3e6a4e9b5cf3c0c9ae4be7cf5a73d522b0b5..0bbc01012de7711a758c50a9425ba61068829a6e in Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/cloud",
+    "independent_review": "ACCEPT WITH CONDITIONS, source only. The SQL of 7f9e69965a1a45e8917427f98577f17447b9e370 is accepted as written.",
+    "must_change": [
+      "After an uncertain commit the store may report expired consent although the completion is stored. Keep the original error unless the lane is proven unchanged.",
+      "Test that case.",
+      "The coordinator switches to failed only on the exact expired code."
+    ],
+    "open_limits": [
+      "No two-lane receipt test.",
+      "The SQL lower bound on restart generation is not directly tested."
+    ],
+    "single_run_cloud": {
+      "confirmed": "A SingleRun cloud launch is refused at cloud_model_lane_schema.surql:222 and :229, both from 34fb6f34.",
+      "correction": "The refusal is late: plan and approved consent stay stored, and in production the runtime is created and a process START recorded before the database refuses. The session is then terminated.",
+      "unverified": "Whether creating that runtime contacts a provider.",
+      "owner": "WP-KERNEL-012 host lead, to be placed at WP level"
+    }
   }
 }
