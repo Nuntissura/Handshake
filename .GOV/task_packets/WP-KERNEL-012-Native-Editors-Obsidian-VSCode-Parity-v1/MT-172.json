@@ -42161,5 +42161,15 @@
     "undecodable_rows": "SurrealQL 3.2 has no safe decode by the author's reading. The helper takes the name from the row's own checked receipt and from a text search in record_json. A row whose intact receipt names something else is no obstacle. An undecodable row of the caller still refuses the whole answer, as today.",
     "scope_exception": "Extended to the payload branch in both files: src/test_harness/swarm_lane_diagnostics.rs and tests/swarm_lane_diagnostics_surreal_tests.rs. Payload and handoff branch first appear in eaeaace1 (2026-10-15), after the narrowing of 2026-10-12, and not in 34fb6f34. The plain case must assert as strictly as the CRDT case. Both files go into the list of out-of-scope files for the Operator.",
     "cost": "Each artifact without a handoff costs a search over messages and handoffs of its run. Unmeasured; the duration is noted in the first run."
+  },
+  "host_lead_20261222_next_plan_draft_2": {
+    "recorded_at_utc": "2026-12-22T21:47:36.557287+00:00",
+    "refines": "host_lead_20261222_next_plan_structure_review",
+    "draft": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/next-plan/draft-2",
+    "plan_sha256": "dbb732c75dff0b3ae57f6c3f1d59b22c8ac4b6bbfeedba3213260e38ca9215cc",
+    "author_reports": "186 steps, 501 tests, 30 targets; both must-fix notes corrected; names checked against the 17 stored patches; simulation exit 0 with made-up inventory totals. Attention limits 214920 s in total, warning limits and no forecast.",
+    "stage_b": "Ten steps, the Loom test has its own step navigation-loom; my profile record for c lists all ten.",
+    "confirmed": "navigation_selector belongs to the expected changed definitions (security review of patch 21, point 9).",
+    "state": "Draft. Review after patch 23 is accepted and its tests are placed; nothing applied to r51/stage or r51/run."
   }
 }
