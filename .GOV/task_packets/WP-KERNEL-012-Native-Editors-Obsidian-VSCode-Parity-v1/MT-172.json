@@ -38427,5 +38427,20 @@
     "ac9_library_pair": "Held. Both share the open ac9 blocker and are decided after the planned ac9 step reports its failing step. No run granted.",
     "extra_targets": "The scope recovery denial and routing execution tests are included as modules in the recovery and promotion test executables, because two more executables do not fit below the cap.",
     "limits": "No runtime proof of the hypothesis yet."
+  },
+  "host_lead_20261222_cloud_terminal_design": {
+    "recorded_at_utc": "2026-12-22T15:34:02.981649+00:00",
+    "refines": "host_lead_20261222_session_cleanup_defects",
+    "base": "1bec3e6a4e9b5cf3c0c9ae4be7cf5a73d522b0b5",
+    "finding": "The database also refuses a failed or cancelled ending of a cloud lane. A repair needs model_lane_schema.surql:597-598 and :785. The author stopped before editing SQL, as instructed.",
+    "origin": "All blocking lines come from 123dd088 of this MT, so the repair belongs to MT-172 under #/host_lead_20261222_r52_scope_boundary.",
+    "related": [
+      "Consent expiry at :661 also blocks a truthful ending.",
+      "A cloud lane with restart generation other than 0 cannot end with any status.",
+      "Consent revocation commits its fence before it checks a cleanup still in progress.",
+      "A dropped stream reconciles without the caller's operation."
+    ],
+    "decision": "No SQL edit until an independent design review confirms that no access is widened. All SQL changes of this candidate are then projected once.",
+    "pins": "By the author's reading only the FINAL value changes. Not projected or measured yet."
   }
 }
