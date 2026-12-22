@@ -2604,6 +2604,14 @@ async fn ledger_rows_of(storage: &SurrealStorage, aggregate_type: &str) -> u64 {
 const FINAL_AUTHORITY_DENIED: &str = "CX-MM-006 ModelLane CRDT authority resolution failed: recovered run or message authority is no longer available";
 const WAIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// How long authority stays live when the step that must finish before its expiry took `measured`: three
+/// times that, at least `floor` seconds. The cap keeps the expiry inside WAIT_LIMIT and the five-minute
+/// fences; a step that needs more than the cap fails with its measured time.
+fn expiry_margin(measured: std::time::Duration, floor: i64) -> chrono::Duration {
+    let tripled = i64::try_from(measured.as_millis() * 3).unwrap_or(i64::MAX);
+    chrono::Duration::milliseconds(tripled.clamp(floor * 1000, 100_000))
+}
+
 impl Harness {
     fn request(&self, capability: &str, kind: ResourceKind, external: &str, action: ResourceAction) -> AuthorizationRequest {
         AuthorizationRequest {
@@ -2652,7 +2660,32 @@ impl Harness {
         posture
     }
 
-    /// Starts one recovery and returns once its body stopped directly after replay validation.
+    /// Positive control and timing: the run recovers at `now` with live authority and its stream stays
+    /// unchanged. Returns the duration of the whole recovery.
+    async fn measured_recovery(&self, run_id: &str, now: DateTime<Utc>, case: &str) -> std::time::Duration {
+        let head = self.head(run_id).await;
+        let started = std::time::Instant::now();
+        let recovered = self.recover(self.store.test_recover_run_after_restart_at(run_id, now))
+            .await.unwrap_or_else(|error| panic!("{case}: the run recovers with live authority: {error:?}"));
+        let measured = started.elapsed();
+        assert_eq!(recovered.replay.messages.len(), 1, "{case}");
+        assert_eq!(self.head(run_id).await, head, "{case}: the positive control writes nothing");
+        measured
+    }
+
+    /// The pause must be reached while `request` is still live; prints how close it was.
+    async fn assert_live_at_pause(&self, request: &AuthorizationRequest, expires: DateTime<Utc>,
+        measured: std::time::Duration, case: &str) {
+        let live = self.authorized(request).await;
+        let left = (expires - Utc::now()).num_milliseconds();
+        let timing = format!("{case}: a full recovery took {} ms; at the pause {left} ms of authority were left", measured.as_millis());
+        eprintln!("{timing}");
+        assert!(live && left > 0, "fixture: authority must still be live at the pause; {timing}");
+    }
+
+    /// Starts one recovery and returns once its body stopped directly after replay validation. A recovery
+    /// that ends first is reported at once with its own result. A failure here drops both ends of the
+    /// pause, which leaves it inert.
     async fn recovery_paused_after_replay(&self, run_id: &str) -> (
         tokio::sync::oneshot::Sender<()>,
         tokio::task::JoinHandle<ModelLaneResult<handshake_core::swarm_orchestration::model_lane::ModelLaneRecoveredRun>>,
@@ -2662,14 +2695,18 @@ impl Harness {
             ExactResourceScopeAttribution::try_from_resource_scope(&self.scope).expect("canonical five-field scope"))
             .await.expect("live recovery authority");
         let (store, registry, run) = (self.store.clone(), self.capabilities.clone(), run_id.to_owned());
-        let recovery = tokio::spawn(async move {
+        let mut recovery = tokio::spawn(async move {
             operation.run_with_configured_registry(registry, store.recover_run_after_restart(&run)).await
         });
-        match tokio::time::timeout(WAIT_LIMIT, reached).await {
-            Ok(Ok(())) => (resume, recovery),
-            Ok(Err(_)) => panic!("recovery ended before the pause: {:?}", recovery.await.map(|result| result.map(|_| "recovered"))),
-            Err(_) => panic!("recovery did not reach the pause within the wait limit"),
-        }
+        tokio::time::timeout(WAIT_LIMIT, async {
+            tokio::select! {
+                biased;
+                Ok(()) = reached => {}
+                ended = &mut recovery => panic!("recovery ended before the pause: {:?}",
+                    ended.map(|result| result.map(|_| "recovered"))),
+            }
+        }).await.expect("recovery did not reach the pause within the wait limit");
+        (resume, recovery)
     }
 }
 
@@ -2704,13 +2741,14 @@ async fn recovery_denies_a_document_grant_that_expires_after_replay_validation()
     let document_read = harness.document_read();
     let grant = harness.storage.authorize_protected_resource(document_read.clone())
         .await.expect("live document Read grant").grant_id;
+    let measured = harness.measured_recovery(&posture.run_id, Utc::now(), "document grant expiry").await;
     // Stored before the recovery opens its snapshot, so only the clock changes while it is paused.
-    harness.storage.test_set_grant_expiry(&grant, Some(Utc::now() + chrono::Duration::seconds(45)))
+    let soon = Utc::now() + expiry_margin(measured, 45);
+    harness.storage.test_set_grant_expiry(&grant, Some(soon))
         .await.expect("store a finite document grant expiry");
 
     let (resume, recovery) = harness.recovery_paused_after_replay(&posture.run_id).await;
-    assert!(harness.authorized(&document_read).await,
-        "fixture: the document grant must still be live when replay validation has finished");
+    harness.assert_live_at_pause(&document_read, soon, measured, "document grant expiry").await;
     harness.wait_until_refused(&document_read, "the expired document grant").await;
     assert!(harness.authorized(&harness.workspace_recovery()).await, "the recovery grant itself stays live");
     assert_final_authority_denied(finish_recovery(resume, recovery).await, "document grant expiry");
@@ -2726,7 +2764,10 @@ async fn recovery_denies_a_document_grant_that_expires_after_replay_validation()
 }
 
 /// MT-172 N2: the recovery grant, then the session, expires at the same point on a run with one expired
-/// lane lease, so an orphan write would be due if the body still had authority.
+/// lane lease, so an orphan write would be due if the body still had authority. The positive control comes
+/// first, at a time before the lease expiry: same run, checkpoint, grant and session, no orphan due.
+/// Limit: the denied recovery cannot release its fences, so no control on the same run follows it here;
+/// that would mean waiting out the five-minute fence deadline.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn recovery_denies_grant_or_session_expiry_after_replay_validation_without_an_orphan_write() {
     for (label, expire_session) in [("grant-expiry", false), ("session-expiry", true)] {
@@ -2736,7 +2777,9 @@ async fn recovery_denies_grant_or_session_expiry_after_replay_validation_without
         let decision = harness.storage.authorize_protected_resource(request.clone())
             .await.expect("live recovery grant");
         let session_expiry = harness.storage.test_session_expiry(&decision.session_id).await.expect("stored session expiry");
-        let soon = Utc::now() + chrono::Duration::seconds(45);
+        let before_lease_expiry = DateTime::parse_from_rfc3339("2019-12-31T23:00:00Z").expect("timestamp").with_timezone(&Utc);
+        let measured = harness.measured_recovery(&posture.run_id, before_lease_expiry, label).await;
+        let soon = Utc::now() + expiry_margin(measured, 45);
         if expire_session {
             harness.storage.test_set_session_liveness(&decision.session_id, &soon.to_rfc3339(), false)
                 .await.expect("store a near session expiry");
@@ -2746,7 +2789,7 @@ async fn recovery_denies_grant_or_session_expiry_after_replay_validation_without
         }
 
         let (resume, recovery) = harness.recovery_paused_after_replay(&posture.run_id).await;
-        assert!(harness.authorized(&request).await, "{label}: fixture: authority must still be live at the pause");
+        harness.assert_live_at_pause(&request, soon, measured, label).await;
         harness.wait_until_refused(&request, label).await;
         assert_final_authority_denied(finish_recovery(resume, recovery).await, label);
         assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, 0, "{label}: no orphan row");
@@ -2757,7 +2800,6 @@ async fn recovery_denies_grant_or_session_expiry_after_replay_validation_without
         } else {
             harness.storage.test_set_grant_expiry(&decision.grant_id, None).await.expect("restore the recovery grant");
         }
-        // The expired operation could not release its run guard, so this run is not recovered again here.
         harness.cleanup().await;
     }
 }
@@ -2887,10 +2929,15 @@ async fn recovery_refuses_each_foreign_or_relinked_receipt_and_recovers_after_re
     harness.cleanup().await;
 }
 
-/// MT-172 correction 3 (3A and 3B). A second record-user connection carries the bindings and held fence of
-/// one RecoveryExecute operation. 3A: it reads one receipt of each component. 3B: it reads one row whose
-/// select permission is fn::wp012_validator_association_snapshot, which has no live-session check of its
-/// own before fn::wp012_model_lane_original_grant. All rows share one fixture and restore what they change.
+/// MT-172 correction 3 (3A and 3B). A second record-user connection carries the bindings and the held run
+/// and lane fences of one RecoveryExecute operation. 3A: it reads one receipt of each component. 3B: it
+/// reads one row whose select permission is fn::wp012_validator_association_snapshot, which has no
+/// live-session check of its own before fn::wp012_model_lane_original_grant.
+///
+/// The fences are committed and never rotated while the probe runs, so connection, bindings and proofs are
+/// the same in every round. Every row changes one stored value, is accepted directly before the change and
+/// again after that value is restored; the changed value is therefore the only cause of its refusal. The
+/// fences live five minutes: past that the control after a row fails, never a refusal passes unnoticed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn recovery_ledger_reads_and_original_grant_refuse_foreign_revoked_and_expired_authority() {
     use handshake_core::storage::surreal::{SurrealStorageError, TestRecoveryGrantObservation, TestRecoveryGrantRound};
@@ -2936,11 +2983,11 @@ async fn recovery_ledger_reads_and_original_grant_refuse_foreign_revoked_and_exp
         harness.scope.workspace.as_ref().expect("workspace").as_str(), ResourceAction::Update)
         .await.expect("recovery operation");
     let (rounds, served) = tokio::sync::mpsc::channel(1);
-    let (store, registry, run_id, event_ids) = (harness.store.clone(), harness.capabilities.clone(),
-        posture.run_id.clone(), receipts.to_vec());
+    let (store, registry, run_id, lane_ids, event_ids) = (harness.store.clone(), harness.capabilities.clone(),
+        posture.run_id.clone(), vec![posture.lane_id.clone()], receipts.to_vec());
     let probe = tokio::spawn(async move {
         let ended = operation.run_with_configured_registry(registry,
-            store.test_serve_recovery_grant_probe(&run_id, event_ids, served)).await;
+            store.test_serve_recovery_grant_probe(&run_id, lane_ids, event_ids, served)).await;
         if let Err(error) = &ended { eprintln!("recovery grant probe ended: {error}"); }
         ended
     });
@@ -2948,7 +2995,11 @@ async fn recovery_ledger_reads_and_original_grant_refuse_foreign_revoked_and_exp
     let mut snapshot = harness.storage.test_association_snapshot(&decision.grant_id, &decision.session_id)
         .await.expect("live association snapshot");
     let mut failures = Vec::new();
+    // The first round also waits for the fences and the sign-in, so the second one is timed.
     let mut live = control(round(&rounds, &snapshot).await);
+    let started = std::time::Instant::now();
+    if live.is_ok() { live = control(round(&rounds, &snapshot).await); }
+    let measured = started.elapsed();
     if let Err(error) = &live { failures.push(format!("first control: {error}")); }
     for row in [Row::ForeignReceipt(0), Row::ForeignReceipt(1), Row::ForeignReceipt(2),
         Row::RevokedSession, Row::ExpiredSession, Row::ExpiredGrant] {
@@ -2966,12 +3017,16 @@ async fn recovery_ledger_reads_and_original_grant_refuse_foreign_revoked_and_exp
             Row::ExpiredSession => {
                 // The snapshot compares the stored expiry too. Capture it with the near expiry in place, so
                 // that only the clock differs when the function refuses.
-                let soon = Utc::now() + chrono::Duration::seconds(20);
+                let soon = Utc::now() + expiry_margin(measured, 20);
                 harness.storage.test_set_session_liveness(&decision.session_id, &soon.to_rfc3339(), false)
                     .await.expect("store a near session expiry");
                 snapshot = harness.storage.test_association_snapshot(&decision.grant_id, &decision.session_id)
                     .await.expect("association snapshot with the near expiry");
-                if let Err(error) = control(round(&rounds, &snapshot).await) { failures.push(format!("{row:?} before expiry: {error}")); }
+                let before = control(round(&rounds, &snapshot).await);
+                let left = (soon - Utc::now()).num_milliseconds();
+                eprintln!("grant probe: one round took {} ms; the near-expiry round ended with {left} ms left", measured.as_millis());
+                if left <= 0 { failures.push(format!("{row:?} fixture: the round was too slow, it ended {} ms after the expiry", -left)); }
+                if let Err(error) = before { failures.push(format!("{row:?} before expiry: {error}")); }
                 harness.wait_until_refused(&request, "the expired session").await;
             }
             Row::ExpiredGrant => harness.storage.test_set_grant_expiry(&decision.grant_id,
@@ -3007,6 +3062,6 @@ async fn recovery_ledger_reads_and_original_grant_refuse_foreign_revoked_and_exp
     drop(rounds);
     let ended = tokio::time::timeout(WAIT_LIMIT, probe).await.expect("the probe finishes").expect("probe task");
     assert!(failures.is_empty(), "{failures:#?}");
-    ended.expect("the probed recovery operation commits with its authority restored");
+    ended.expect("the held fences are released with the authority restored");
     harness.cleanup().await;
 }

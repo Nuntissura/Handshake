@@ -7841,12 +7841,12 @@ impl ModelLaneStore {
         ).await
     }
 
-    /// Test seam (test-utils only): holds one supervised RecoveryExecute operation on `run_id` and
-    /// answers `rounds` from a second record-user connection carrying that operation's own bindings.
+    /// Test seam (test-utils only): holds the committed RecoveryExecute fences of `run_id` and `lane_ids`
+    /// and answers `rounds` from a second record-user connection carrying the operation's own bindings.
     /// See `SurrealStorage::test_serve_recovery_grant_probe`. Grants nothing.
     #[cfg(feature = "test-utils")]
     pub async fn test_serve_recovery_grant_probe(
-        &self, run_id: &str, event_ids: Vec<String>,
+        &self, run_id: &str, lane_ids: Vec<String>, event_ids: Vec<String>,
         rounds: tokio::sync::mpsc::Receiver<crate::storage::surreal::TestRecoveryGrantRound>,
     ) -> ModelLaneResult<()> {
         let scope = self.surreal_read_scope("recovery grant probe")?;
@@ -7854,17 +7854,10 @@ impl ModelLaneStore {
             kind: crate::storage::surreal::resource_authority::ResourceKind::Workspace,
             external_id: scope.workspace_id.clone(),
         };
-        let provider = self.provider().await?.clone();
-        let (storage, probed_run) = (self.storage.clone(), run_id.to_owned());
+        let provider = self.provider().await?;
         crate::storage::surreal::with_model_lane_subject(subject,
-            provider.with_context_bundle_transaction(
-                crate::storage::surreal::ContextCoordinationPurpose::RecoveryExecute,
-                run_id.to_owned(), Vec::new(), scope,
-                move || async move {
-                    storage.test_serve_recovery_grant_probe(probed_run, event_ids, rounds).await.map_err(ModelLaneError::from)
-                },
-            ),
-        ).await
+            provider.test_serve_recovery_grant_probe(run_id.to_owned(), lane_ids, event_ids, rounds, scope),
+        ).await.map_err(ModelLaneError::from)
     }
 
     /// Test seam (test-utils only): the update sequences of the replay chain after `covered_update_seq`

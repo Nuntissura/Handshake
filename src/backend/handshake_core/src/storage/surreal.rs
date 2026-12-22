@@ -1495,17 +1495,19 @@ impl SurrealStorage {
         Ok(())
     }
 
-    /// MT-172 correction 3 proof. Runs inside a held RecoveryExecute operation and answers `rounds`
-    /// from ONE further record-user connection, signed in once with that operation's own credentials
-    /// and carrying its original bindings and held fences. Each round reads outside the operation's
-    /// transaction, so it sees what was committed since the previous round. It grants nothing: the
-    /// deployed permissions and functions decide. Returns when the sender side of `rounds` is dropped.
+    /// MT-172 correction 3 proof. Answers `rounds` from ONE further record-user connection, signed in once
+    /// with the current operation's own credentials and carrying its original bindings and the proofs in
+    /// `MODEL_LANE_FENCES`. The caller holds those fences in their committed form: a proof rotated inside an
+    /// open transaction would name a gate revision that this connection cannot see. Each round sees what was
+    /// committed since the previous one. It grants nothing: the deployed permissions and functions decide.
+    /// Returns when the sender side of `rounds` is dropped.
     pub(crate) async fn test_serve_recovery_grant_probe(&self, run_id: String, event_ids: Vec<String>,
         mut rounds: tokio::sync::mpsc::Receiver<TestRecoveryGrantRound>,
     ) -> Result<(), SurrealStorageError> {
         let scope = current_record_user_scope().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
-        let connection = PROTECTED_TRANSACTION.try_with(|transaction| transaction.client.clone())
-            .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
+        let client = self.inner.client.read().await;
+        let connection = client.as_ref().ok_or(SurrealStorageError::Closed)?.clone();
+        drop(client);
         connection.use_ns(self.config().namespace()).use_db(self.config().database()).await?;
         connection.signin(RecordSignin {
             namespace: self.config().namespace().to_owned(),

@@ -7004,7 +7004,8 @@ impl SurrealModelLaneStore {
         let (reached, on_reached) = tokio::sync::oneshot::channel();
         let (resume, on_resume) = tokio::sync::oneshot::channel();
         let mut pauses = RECOVERY_BODY_PAUSES.lock().expect("recovery pause registry poisoned");
-        pauses.retain(|(id, _, _)| id != run_id);
+        // A test that failed dropped its receiver; its entry is dead and is removed here.
+        pauses.retain(|(id, reached, _)| id != run_id && !reached.is_closed());
         pauses.push((run_id.to_owned(), reached, on_resume));
         (on_reached, resume)
     }
@@ -7017,9 +7018,43 @@ impl SurrealModelLaneStore {
             pauses.iter().position(|(id, _, _)| id == run_id).map(|index| pauses.remove(index))
         };
         if let Some((_, reached, resume)) = armed {
-            let _ = reached.send(());
-            let _ = resume.await;
+            // Nobody listens after a failed test: do not stop.
+            if reached.send(()).is_ok() { let _ = resume.await; }
         }
+    }
+
+    /// Test seam (test-utils only): acquires the RecoveryExecute run and lane fences of one run with the
+    /// production acquisition and serves `rounds` with the proofs exactly as acquired. No fenced
+    /// transaction is opened, so nothing rotates the gates while they are held, and a second connection
+    /// sees the revision and token hash that these proofs name. The fences are released at the end.
+    #[cfg(feature = "test-utils")]
+    pub(crate) async fn test_serve_recovery_grant_probe(
+        &self, run_id: String, lane_ids: Vec<String>, event_ids: Vec<String>,
+        rounds: tokio::sync::mpsc::Receiver<super::TestRecoveryGrantRound>, scope: ModelLaneScope,
+    ) -> Result<(), SurrealStorageError> {
+        let purpose = ContextCoordinationPurpose::RecoveryExecute;
+        super::with_model_lane_operation(purpose, async move {
+            let mut guards = vec![
+                self.acquire_context_coordination(purpose, "run", &run_id, Some(&run_id), &scope).await?,
+            ];
+            let mut outcome = Ok(());
+            for lane_id in &lane_ids {
+                match self.acquire_context_coordination(purpose, "lane", lane_id, Some(&run_id), &scope).await {
+                    Ok(guard) => guards.push(guard),
+                    Err(error) => { outcome = Err(error); break; }
+                }
+            }
+            if outcome.is_ok() {
+                let proofs = guards.iter().map(ContextCoordinationGuard::proof).collect::<Vec<_>>();
+                outcome = super::MODEL_LANE_FENCES.scope(proofs,
+                    self.storage.test_serve_recovery_grant_probe(run_id, event_ids, rounds)).await;
+            }
+            for guard in guards.into_iter().rev() {
+                let released = guard.release(&self.storage).await;
+                if outcome.is_ok() { outcome = released; }
+            }
+            outcome
+        }).await
     }
 
     #[cfg(feature = "test-utils")]
