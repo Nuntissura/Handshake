@@ -8595,6 +8595,18 @@ impl ModelLaneStore {
             validated_rows.push(row);
         }
         let mut rows = validated_rows;
+        // The database selects a run by the pack name or hash that the run stores, whether or not the
+        // caller may read that pack. Only a run with a verified pack stays, before its messages and context
+        // are read and before several runs are ambiguous: neither may confirm a pack the caller cannot read.
+        let memory_pack_lookup = matches!(selector.lookup_kind.as_str(), "memory_pack_ref" | "memory_pack_hash");
+        if memory_pack_lookup {
+            authorized_run_memory_packs.retain(|_, memory_pack| {
+                let stored = if selector.lookup_kind == "memory_pack_ref" { &memory_pack.reference } else { &memory_pack.hash };
+                *stored == selector.lookup_ref
+            });
+            let runs: BTreeSet<_> = authorized_run_memory_packs.keys().map(|(run_id, _, _)| run_id.as_str()).collect();
+            rows.retain(|row| runs.contains(row.run_id.as_str()));
+        }
         let mut document_witnesses = BTreeSet::new();
         let mut omitted_messages = BTreeSet::new();
         for row in rows.iter().filter(|row| row.record_kind == "message") {
@@ -8696,8 +8708,11 @@ impl ModelLaneStore {
         // Exact-child success and ambiguity come only from surviving canonical
         // witnesses, after owning CRDT validation and actual receipt visibility.
         let exact_child = matches!(selector.lookup_kind.as_str(), "document_id" | "context_bundle_id" | "artifact_ref");
-        let runs = visible.iter().filter(|(row, _)| {
-            if selector.lookup_kind == "document_id" {
+        let runs = visible.iter().filter(|(row, receipt)| {
+            if memory_pack_lookup {
+                row.record_kind == "run" && authorized_run_memory_packs.contains_key(
+                    &(row.run_id.clone(), receipt.event_id.clone(), receipt.event_seq))
+            } else if selector.lookup_kind == "document_id" {
                 document_witnesses.contains(&(row.record_kind.clone(), row.aggregate_id.clone()))
             } else if exact_child {
                 matches!(row.record_kind.as_str(), "context_handoff" | "context_artifact")

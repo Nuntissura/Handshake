@@ -1089,6 +1089,7 @@ async fn model_lane_navigation_user_manual_entries_are_current_proof(backend: &M
         "Flight Recorder",
         "Palmistry",
         "model_lane_navigation_routes_return_run_lane_message_artifact_trace_and_recovery",
+        "model_lane_navigation_routes_return_every_settled_observation",
         "model_lane_navigation_user_manual_registry_rows_match_runtime_routes",
         "model_lane_navigation_user_manual_entries_are_current",
     ] {

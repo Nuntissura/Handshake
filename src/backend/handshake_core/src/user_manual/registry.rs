@@ -1601,7 +1601,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "GET",
         "/swarm/model-lanes/navigation/lookup",
         "Resolve one ModelLane selector from the full no-context lookup matrix to an authoritative navigation projection.",
-        "Exactly one query selector: run_id, lane_id, message_id, model_session_id, session_id, wp_id/work_packet_id, mt_id/micro_task_id, task_board_id, artifact_ref, context_bundle_id, locus_ref, loom_ref, fems_ref, memory_pack_ref/hash, event_ledger_event_id/seq, trace_id, span_id, or error_code.",
+        "Exactly one query selector: run_id, lane_id, message_id, model_session_id, session_id, wp_id/work_packet_id, mt_id/micro_task_id, task_board_id, artifact_ref, context_bundle_id, locus_ref/locus_binding_ref (the binding stored on a run or lane), loom_ref, loom_block_id, fems_ref (these three are accepted but currently always answer not_found), memory_pack_ref/memory_pack_hash (the value stored on a run; needs memory.read for the workspace's memory packs and read access to every source of the pack, otherwise not_found; packs the product writes with document sources are not recognised yet and answer not_found), event_ledger_event_id/seq, trace_id, span_id, or error_code.",
         "JSON hsk.model_lane_navigation@2 projection for the resolved run. Errors include bad_request, not_found, ambiguous_lookup and internal_error."
     ),
     // -- UserManual (api/user_manual.rs — this group's own surface) --------

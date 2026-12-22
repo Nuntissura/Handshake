@@ -36,7 +36,11 @@ async fn all_eight_navigation_surfaces_replay_after_same_namespace_restart() {
     let head = create.run(store.test_recovery_run_high_watermark(&posture.run_id)).await.expect("read the run stream head");
     assert!(head > message.event_ledger_seq, "the context receipts follow the message");
     create.run(store.record_recovery_checkpoint(checkpoint(&posture, &message, head))).await.expect("record recovery checkpoint");
-    create.run(store.record_diagnostic_tier_status(diagnostic(&posture))).await.expect("record diagnostic tier");
+    // A locus that stands only in the free text of a payload resolves no run.
+    let payload_locus = "locus://payload-only/navigation";
+    let mut tier_status = diagnostic(&posture);
+    tier_status.diagnostic_payload = json!({"authority": "kernel_event_ledger", "locus_ref": payload_locus});
+    create.run(store.record_diagnostic_tier_status(tier_status)).await.expect("record diagnostic tier");
     let replay = read.run(store.replay_run(&posture.run_id)).await.expect("replay run");
     let context_bundle_id = replay.run.context_bundle_id.clone();
 
@@ -97,12 +101,63 @@ async fn all_eight_navigation_surfaces_replay_after_same_namespace_restart() {
     let span = nav.run(store.navigation_by_trace(&posture.trace_id, Some(&message.message_span_id)))
         .await.expect("trace route with a span");
     assert_eq!(header(&span), ("trace_span".to_owned(), message.message_span_id.clone()));
+    // An unknown span leaves no row that carries a span; the other rows of the run still answer, without the run.
+    let unknown_span = nav.run(store.navigation_by_trace(&posture.trace_id, Some("span-unknown-navigation")))
+        .await.expect("trace route with an unknown span");
+    assert_eq!(header(&unknown_span), ("trace_span".to_owned(), "span-unknown-navigation".to_owned()));
+    assert!(unknown_span.run.is_none() && unknown_span.lanes.is_empty() && unknown_span.messages.is_empty()
+        && unknown_span.context_handoffs.is_empty() && unknown_span.recovery_events.is_empty());
+    assert_eq!(unknown_span.recovery_checkpoints.len(), 1);
     let tier = nav.run(store.navigation_by_diagnostics(&posture.run_id, None, Some("flight_recorder"), None))
         .await.expect("diagnostics route by tier");
     assert_eq!(header(&tier), ("diagnostic_tier".to_owned(), "flight_recorder".to_owned()));
+    let micro_task = nav.run(store.navigation_by_diagnostics(&posture.run_id, None, None, Some("MT-010")))
+        .await.expect("diagnostics route by microtask");
+    assert_eq!(header(&micro_task), ("diagnostic_tier".to_owned(), "MT-010".to_owned()));
     let whole_run = nav.run(store.navigation_by_diagnostics(&posture.run_id, None, None, None))
         .await.expect("diagnostics route by run");
     assert_eq!(header(&whole_run), ("diagnostic_tier".to_owned(), posture.run_id.clone()));
+    // Locus: the stored binding of the run and its lane resolves, payload text does not.
+    let bound_locus = replay.run.locus_binding.as_ref().expect("run locus binding").locus_binding_ref.clone();
+    for kind in ["locus_ref", "locus_binding_ref"] {
+        let found = nav.run(store.navigation_by_lookup(lookup(kind, &bound_locus))).await.expect("bound locus");
+        assert_eq!(header(&found), (kind.to_owned(), bound_locus.clone()));
+        assert_eq!(found.run.as_ref().expect("run of the locus").run_id, posture.run_id);
+        assert_navigation_target_absent(
+            nav.run(store.navigation_by_lookup(lookup(kind, payload_locus))).await, "payload-only locus");
+    }
+    // A second run stores the same locus; its lane stores one that no run stores.
+    let lane_locus = "locus://lane-only/navigation";
+    let mut second_run = replay.run.inner.clone();
+    second_run.run_id = "run-second-locus".into();
+    second_run.trace_id = "trace-second-locus".into();
+    second_run.run_span_id = "run-span-second-locus".into();
+    second_run.context_bundle_id = "context-bundle-second-locus".into();
+    second_run.lane_ids = vec!["lane-second-locus".into()];
+    second_run.event_ledger_stream_id = "model-lane://second-locus".into();
+    second_run.idempotency_key = "run-second-locus".into();
+    second_run.replay_order_key = "0001-second-locus".into();
+    let mut second_lane = replay.lanes[0].inner.clone();
+    second_lane.lane_id = "lane-second-locus".into();
+    second_lane.run_id = second_run.run_id.clone();
+    second_lane.trace_id = second_run.trace_id.clone();
+    second_lane.lane_span_id = "lane-span-second-locus".into();
+    second_lane.event_ledger_stream_id = second_run.event_ledger_stream_id.clone();
+    second_lane.session_id = "session-second-locus".into();
+    second_lane.model_session_id = "model-session-second-locus".into();
+    let lane_binding = second_lane.locus_binding.as_mut().expect("lane locus binding");
+    lane_binding.session_id = second_lane.session_id.clone();
+    lane_binding.model_session_id = second_lane.model_session_id.clone();
+    lane_binding.locus_binding_ref = lane_locus.into();
+    let second_run_id = second_run.run_id.clone();
+    create.run(store.record_run(second_run)).await.expect("record the second run");
+    create.run(store.record_lane(second_lane)).await.expect("record the lane of the second run");
+    for kind in ["locus_ref", "locus_binding_ref"] {
+        assert!(matches!(nav.run(store.navigation_by_lookup(lookup(kind, &bound_locus))).await,
+            Err(lane::ModelLaneError::AmbiguousLookup(_))), "two runs store the locus: {kind}");
+        let found = nav.run(store.navigation_by_lookup(lookup(kind, lane_locus))).await.expect("lane-only locus");
+        assert_eq!(found.run.as_ref().expect("run of the lane").run_id, second_run_id);
+    }
     assert_eq!(projections[2].messages.len(), 1);
     assert_eq!(projections[5].diagnostic_tiers.len(), 1);
     assert_eq!(projections[6].recovery_checkpoints.len(), 1);
@@ -558,6 +613,171 @@ async fn crdt_admission_single_defects_are_denied_by_the_database_without_rows()
     drop(account);
 }
 
+/// A MemoryPack reference or hash resolves only runs whose own stored pack was verified for a caller with
+/// `memory.read`. Everything else, an ambiguity included, is the answer for an unknown value.
+#[tokio::test]
+async fn memory_pack_lookup_resolves_only_runs_with_a_pack_the_caller_may_read() {
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate memory pack scope");
+    let storage = isolated.storage().clone();
+    let capabilities = ["model_lane.navigation.read", "memory.commit"];
+    let owner = AuthenticatedModelLaneFixture::create(&storage, "memory-lookup-owner", &capabilities)
+        .await.expect("owner fixture");
+    let foreign = AuthenticatedModelLaneFixture::create(&storage, "memory-lookup-foreign", &capabilities)
+        .await.expect("second account fixture");
+    for fixture in [&owner, &foreign] {
+        fixture.grant_workspace(ResourceAction::Read, "model_lane.navigation.read").await.expect("navigation grant");
+    }
+    let recorded = owner.record_memory_pack("lookup", 1).await.expect("stored MemoryPack");
+    let (reference, hash) = (recorded.pack.pack_id.as_str(), recorded.pack.memory_pack_hash.as_str());
+    let other_hash = "2".repeat(64);
+    let other_reference = "memory-pack://memory-lookup/not-stored";
+    assert_ne!(hash, other_hash);
+
+    record_memory_run(&owner, "visible", reference, hash).await;
+    // Neither run has a verified pack: one stores another hash, one stores another reference.
+    record_memory_run(&owner, "other-hash", reference, &other_hash).await;
+    record_memory_run(&owner, "other-reference", other_reference, hash).await;
+    // The second account names the same pack, which it cannot read.
+    record_memory_run(&foreign, "foreign", reference, hash).await;
+
+    let both = [("memory_pack_ref", reference), ("memory_pack_hash", hash)];
+    for (kind, value) in both {
+        let found = memory_lookup(&owner, kind, value).await.expect("the one run with a readable pack");
+        assert_eq!((found.lookup_kind.as_str(), found.lookup_ref.as_str()), (kind, value));
+        let run = found.run.as_ref().expect("run of the pack");
+        assert_eq!(run.run_id, "run-memory-lookup-visible");
+        let pack = run.memory_pack.as_ref().expect("readable pack");
+        assert_eq!((pack.reference.as_str(), pack.hash.as_str()), (reference, hash));
+        assert_navigation_target_absent(memory_lookup(&foreign, kind, value).await, "foreign account");
+    }
+    for (kind, value) in [
+        ("memory_pack_hash", other_hash.as_str()), ("memory_pack_ref", other_reference),
+        ("memory_pack_hash", "not-a-hash"), ("memory_pack_ref", "memory-pack://memory-lookup/unknown"),
+    ] {
+        assert_navigation_target_absent(memory_lookup(&owner, kind, value).await, "no verified pack");
+    }
+
+    // The locus of the owner's run is the owner's alone.
+    for kind in ["locus_ref", "locus_binding_ref"] {
+        let locus = "locus://memory-lookup/visible";
+        let found = memory_lookup(&owner, kind, locus).await.expect("the owner's locus");
+        assert_eq!(found.run.as_ref().expect("run of the locus").run_id, "run-memory-lookup-visible");
+        assert_navigation_target_absent(memory_lookup(&foreign, kind, locus).await, "locus of another account");
+    }
+
+    // This run has no other rows, so a span that none of them carries leaves no target.
+    let navigation = owner.operation(ResourceKind::Workspace, &owner.identity.workspace_id, ResourceAction::Read,
+        "model_lane.navigation.read").await.expect("authorize the trace reads");
+    let store = owner.store();
+    let trace = |span: &'static str| navigation.run_with_configured_registry(owner.capabilities.clone(),
+        store.navigation_by_trace("trace-memory-lookup-visible", Some(span)));
+    assert_eq!(trace("run-span-memory-lookup-visible").await.expect("the span of the run").lookup_ref,
+        "run-span-memory-lookup-visible");
+    assert_navigation_target_absent(trace("span-memory-lookup-unknown").await, "unknown span");
+    drop(store); drop(navigation);
+
+    record_memory_run(&owner, "second-visible", reference, hash).await;
+    for (kind, value) in both {
+        assert!(matches!(memory_lookup(&owner, kind, value).await,
+            Err(lane::ModelLaneError::AmbiguousLookup(_))), "two runs with a readable pack: {kind}");
+    }
+
+    // Without memory.read not even the ambiguity is visible, while the run itself stays readable.
+    let memory_read = || AuthorizationRequest {
+        session_token: owner.identity.session_token.clone(),
+        channel_binding_hash: Some(owner.identity.channel_binding_hash.clone()),
+        capability_id: "memory.read".into(), resource_kind: ResourceKind::MemoryPack,
+        external_resource_id: owner.identity.workspace_id.clone(), action: ResourceAction::Read,
+    };
+    let grant = storage.authorize_protected_resource(memory_read()).await.expect("the owner's memory.read grant");
+    storage.revoke_grant(&grant.grant_id).await.expect("withdraw memory.read");
+    assert!(storage.authorize_protected_resource(memory_read()).await.is_err(), "no other memory.read grant remains");
+    for (kind, value) in both {
+        assert_navigation_target_absent(memory_lookup(&owner, kind, value).await, "withdrawn grant");
+    }
+    let run = memory_lookup(&owner, "run_id", "run-memory-lookup-visible").await.expect("the run stays readable");
+    assert!(run.run.as_ref().expect("run").memory_pack.is_none());
+    let regrant = |capability: &str| ResourceGrantSpec {
+        principal_id: owner.identity.principal_id.clone(), resource_id: grant.resource_id.clone(),
+        actions: vec![ResourceAction::Read], capability_ids: vec![capability.to_owned()],
+        expires_at: None, delegation_chain: grant.delegation_chain.clone(),
+    };
+    storage.grant_resource(&owner.identity.account_id, &owner.identity.access_space_id, regrant("memory.propose"))
+        .await.expect("a pack grant without memory.read");
+    for (kind, value) in both {
+        assert_navigation_target_absent(memory_lookup(&owner, kind, value).await, "grant without memory.read");
+    }
+    storage.grant_resource(&owner.identity.account_id, &owner.identity.access_space_id, regrant("memory.read"))
+        .await.expect("memory.read again");
+    for (kind, value) in both {
+        assert!(matches!(memory_lookup(&owner, kind, value).await,
+            Err(lane::ModelLaneError::AmbiguousLookup(_))), "the withdrawn grant alone hid the runs: {kind}");
+    }
+
+    drop(owner); drop(foreign); drop(storage);
+    isolated.cleanup().await.expect("cleanup memory pack scope");
+}
+
+fn lookup(kind: &str, value: &str) -> ModelLaneNavigationLookup {
+    ModelLaneNavigationLookup {
+        lookup_kind: Some(kind.to_owned()), lookup_ref: Some(value.to_owned()), ..Default::default()
+    }
+}
+
+fn assert_navigation_target_absent(
+    result: lane::ModelLaneResult<lane::ModelLaneNavigationProjection>, case: &str,
+) {
+    match result {
+        Err(lane::ModelLaneError::NotFound(target)) => assert_eq!(target, "navigation target", "{case}"),
+        Err(_) => panic!("{case}: another refusal than an unknown target"),
+        Ok(_) => panic!("{case}: resolved a run"),
+    }
+}
+
+/// One lookup under a newly authorized navigation read.
+async fn memory_lookup(fixture: &AuthenticatedModelLaneFixture, kind: &str, value: &str)
+    -> lane::ModelLaneResult<lane::ModelLaneNavigationProjection> {
+    let store = fixture.store();
+    fixture.operation(ResourceKind::Workspace, &fixture.identity.workspace_id, ResourceAction::Read,
+        "model_lane.navigation.read").await.expect("authorize the navigation read")
+        .run_with_configured_registry(fixture.capabilities.clone(), store.navigation_by_lookup(lookup(kind, value))).await
+}
+
+async fn record_memory_run(fixture: &AuthenticatedModelLaneFixture, name: &str, reference: &str, hash: &str) {
+    let locus = lane::ModelLaneLocusBinding {
+        work_packet_id: "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1".into(), micro_task_id: "MT-010".into(),
+        task_board_id: Some("task-board://wp-1".into()),
+        coordinator_session_id: format!("coordinator-memory-lookup-{name}"),
+        session_id: format!("session-memory-lookup-{name}"),
+        model_session_id: format!("model-session-memory-lookup-{name}"),
+        owner_session: format!("owner-memory-lookup-{name}"),
+        locus_binding_ref: format!("locus://memory-lookup/{name}"),
+    };
+    let run = lane::NewModelLaneRun {
+        engine_profile: None,
+        run_id: format!("run-memory-lookup-{name}"), trace_id: format!("trace-memory-lookup-{name}"),
+        run_span_id: format!("run-span-memory-lookup-{name}"),
+        coordinator_session_id: locus.coordinator_session_id.clone(), routing_policy: "local_first".into(),
+        context_bundle_id: format!("context-bundle-memory-lookup-{name}"),
+        lane_ids: vec![format!("lane-memory-lookup-{name}")],
+        event_ledger_stream_id: format!("model-lane://memory-lookup/{name}"),
+        artifact_namespace: format!("artifact://memory-lookup/{name}"),
+        projection_plan_ref: None, consent_receipt_ref: None,
+        work_packet_id: Some(locus.work_packet_id.clone()), micro_task_id: Some(locus.micro_task_id.clone()),
+        task_board_id: locus.task_board_id.clone(), owner_session: locus.owner_session.clone(),
+        idempotency_key: format!("run-memory-lookup-{name}"), replay_order_key: format!("0001-{name}"),
+        replay_after_event_ledger_seq: None, recovery_state: ModelLaneRecoveryState::Restartable,
+        failstate_code: None, reason_ref: None, recovery_hint_ref: None, locus_binding: Some(locus),
+        memory_pack_ref: reference.to_owned(), memory_pack_hash: hash.to_owned(),
+        determinism_mode: "strict".into(), budget_summary_ref: format!("budget://memory-lookup/{name}"),
+        selected_model_id: None, candidate_model_ids: vec!["memory-lookup-model".into()],
+        procedural_review_status: "approved".into(), truncation_warning_ref: None, rejection_reason_refs: Vec::new(),
+    };
+    let store = fixture.store();
+    fixture.workspace_create().await.expect("authorize the run")
+        .run_with_configured_registry(fixture.capabilities.clone(), store.record_run(run)).await.expect("record run");
+}
+
 fn checkpoint(
     posture: &SurrealAdmissibleCrdtPosture,
     message: &handshake_core::swarm_orchestration::model_lane::ModelLaneMessageRecord,
@@ -647,7 +867,7 @@ fn label_uuid(label: &str) -> uuid::Uuid {
 use handshake_core::storage::surreal::{bootstrap_production_schemas};
 use handshake_core::storage::surreal::resource_authority::{AuthorizationRequest, ResourceKind, ResourceAction, ResourceGrantSpec};
 use handshake_core::swarm_orchestration::resource_scope::{ResourceAccessLifecycleRegistry};
-use handshake_core::test_harness::crdt_workspace::{AuthenticatedModelLaneTestOperation,
+use handshake_core::test_harness::crdt_workspace::{AuthenticatedModelLaneFixture, AuthenticatedModelLaneTestOperation,
     build_surreal_admissible_crdt_posture_authenticated_with_context};
 use handshake_core::swarm_orchestration::model_lane as lane;
 
