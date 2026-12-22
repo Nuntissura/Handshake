@@ -41648,5 +41648,31 @@
       "Until that test exists, the store negatives do not prove the barrier; the database refuses first in all of them.",
       "A withdrawal by another connection during a read is noticed only at the next read (suspected, existed before)."
     ]
+  },
+  "host_lead_20261222_loom_fems_spec_basis": {
+    "recorded_at_utc": "2026-12-22T21:13:05.010205+00:00",
+    "refines": "host_lead_20261222_loom_fems_lookups_in_scope",
+    "operator_words": "read what loom and fems is in master spec and see what needs to be done",
+    "read": "Master Spec v02.230: 2.2.1.14, 2.6.6.7.6.2, 4.3.9.12.7, 10.12 (sections 4 and 9.1.1), 11.5.13; WP-1 MT-010 acceptance criterion 6.",
+    "findings": [
+      "The contract requires lookup by LoomBlock id and by MemoryPack ref/hash. loom_ref and fems_ref were not found in the current spec modules; they are alias names of the original code.",
+      "fems_ref therefore denotes the MemoryPack, whose lookup patch 11 already restores.",
+      "A stored, typed place for the Loom block exists: loom_refs in the context handoff. By search its write checks only the form, not whether the block exists or may be read."
+    ],
+    "proposal": "fems_ref resolves like memory_pack_ref. loom_block_id and loom_ref find a run through a stored context handoff that names the block, only when the block exists in the run's workspace and the user may read it.",
+    "open": "Whether an ordinary user holds the right to read a Loom block in a navigation read; which product path fills loom_refs.",
+    "state": "Design with the coder; independent security review before any code."
+  },
+  "host_lead_20261222_patches_16_19_test_review": {
+    "recorded_at_utc": "2026-12-22T21:13:05.010205+00:00",
+    "refines": "host_lead_20261222_navigation_patch_19_review",
+    "reviewer": "Independent acceptance reviewer, reading only; nothing compiled or run",
+    "verdicts": {
+      "19 tests": "ACCEPT",
+      "16 tests": "ACCEPT as tests",
+      "19b": "ACCEPT with one comment to correct (patch 19c)"
+    },
+    "gap": "No test reads a context bundle after an upgrade; whether genuine rows of revision 171 pass the stricter identity check of 172 is not proven.",
+    "decision": "The test is added as patch 16b. Until it is green, the statement that old context bundles stay findable after an upgrade is not proven."
   }
 }
