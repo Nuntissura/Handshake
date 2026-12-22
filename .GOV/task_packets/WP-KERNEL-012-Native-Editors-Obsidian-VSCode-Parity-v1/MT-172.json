@@ -41343,5 +41343,23 @@
     "finding": "cloud_checkpoint_denial_membership (cloud schema line 295): by reading, no recovery checkpoint is possible after a consent denial. The coder finds no MT-172 commit as cause. A repair must first settle whether a run with zero lanes is allowed; the decision of 2026-12-16 does not say so.",
     "decision": "No repair in MT-172. Open finding, owner UNASSIGNED, shown to the final validator.",
     "schema_surql_8616": "Settled by reading: safe in production, no change."
+  },
+  "host_lead_20261222_removed_navigation_tests_coverage": {
+    "recorded_at_utc": "2026-12-22T20:51:57.724070+00:00",
+    "refines": "host_lead_20261222_navigation_test_split_review",
+    "reviewer": "Independent, reading only. Part A (navigation) complete; part B (the other files of abff11c7) still running.",
+    "authority_for_removal": "backend_test_retirement_20261011 (WP012-P2-BACKEND-TEST-RETIREMENT-20261011). It also requires that valid Surreal coverage is preserved. No mapping of old to present tests was found.",
+    "product": "The protections of all five tests are intact in the product, by reading.",
+    "coverage": {
+      "model_lane_navigation_fixture_rejects_fabricated_crdt_authority": "Covered by a planned test.",
+      "navigation_rejects_a_mismatched_client_scope_assertion": "Missing for the navigation routes.",
+      "diagnostics_and_navigation_hide_same_owner_workspace_wrong_exact_attribution": "Covered in the store; missing over HTTP for navigation.",
+      "navigation_absent_foreign_and_corrupt_origins_have_one_public_failure_shape": "Covered in the store; missing: equal HTTP body for foreign and absent, and a row that is both foreign and corrupt.",
+      "loom_lookup_excludes_foreign_handoff_collisions_before_ambiguity": "Loom part not applicable while Loom lookups resolve nothing; the general rule on foreign equal values is missing."
+    },
+    "do_not_count": "real_axum_navigation_and_recovery_are_exact_scoped_absent_shaped_and_non_mutating is not planned and by reading cannot pass with its present fixture.",
+    "decision": "The missing proofs are added to two existing tests before the build. MT-172 owns the removal, so they are not passed on.",
+    "plan": "model_lane_navigation_routes_return_every_settled_observation must be added to the plan; until then nothing in it counts as proof.",
+    "test_corrections": "835d00b7 ACCEPT; both conditions of the split review met."
   }
 }
