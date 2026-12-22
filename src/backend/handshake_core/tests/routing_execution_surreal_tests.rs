@@ -2709,6 +2709,8 @@ mod stage_launch {
         WhenReleased(Arc<Notify>),
         /// With [`FAILURE`].
         Fail,
+        /// As `OnCancel`, but the start of an official CLI session fails with [`FAILURE`].
+        CliStartFails,
         /// Together with every other generation of the barrier.
         Together(Arc<tokio::sync::Barrier>),
     }
@@ -2724,6 +2726,9 @@ mod stage_launch {
     impl ModelSessionFactory for LocalFactory {
         async fn create(&self, request: &SpawnRequest) -> Result<LiveSession, SwarmError> {
             self.probe.instances.lock().expect("instance probe").push(request.instance_id);
+            if matches!(self.end, End::CliStartFails) && request.provider == Some(ProviderKind::OfficialCli) {
+                return Err(SwarmError::FactoryFailed(FAILURE.into()));
+            }
             let process = ProcessOwnershipRecordId::new_v7();
             let os_pid = 62_000 + request.instance_id.instance;
             let engine = match request.provider {
@@ -2806,7 +2811,7 @@ mod stage_launch {
             Box::pin(stream::once(async move {
                 match end {
                     End::AtOnce => {}
-                    End::OnCancel => {
+                    End::OnCancel | End::CliStartFails => {
                         request.cancel.cancelled().await;
                         return Err(ModelRuntimeError::Cancelled);
                     }
@@ -3990,6 +3995,58 @@ mod stage_launch {
         launch.finish().await;
     }
 
+    /// The start of the cloud session is held until the local stage generates, so the order is fixed. The local
+    /// stage has just renewed its lease then, so no renewal meets its cancellation.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_failed_launch_cancels_the_generating_sibling_and_a_recovery_starts_nothing() {
+        let launch = StageLaunch::create("stage-sibling-cancel", ModelLaneRoutingPolicy::ParallelDebate, End::CliStartFails).await;
+        let held = launch.hold_spawn_of(DEBATE_CLOUD);
+        let order = async {
+            let start = held.await;
+            launch.wait_for_generation().await;
+            timeout(Duration::from_secs(60), async {
+                loop {
+                    let local = launch.stored_stage(DEBATE_LOCAL).await;
+                    if local.state == ModelLaneRoutingStageStateKind::InFlight && local.instance_id.is_some()
+                        && local.detail.as_deref() == Some("lease heartbeat") { break; }
+                    sleep(Duration::from_millis(100)).await;
+                }
+            }).await.expect("the generating stage renews its lease");
+            assert_eq!(launch.coordinator.live_session_count(), 1, "the local session runs");
+            assert!(now_ms() < launch.stored_lease_of(DEBATE_CLOUD).await,
+                "the test needs the local stage to generate within the 30 s lease of the held one: this machine was too slow");
+            start.notify_one();
+        };
+        let (response, ()) = tokio::join!(launch.post("lifecycle", launch.payload()), order);
+        let batch = dispatched(response);
+        assert_eq!(batch.dispatched.iter().map(|stage| (stage.stage_id.as_str(), stage.state)).collect::<Vec<_>>(),
+            [(DEBATE_CLOUD, ModelLaneRoutingStageStateKind::Failed), (DEBATE_LOCAL, ModelLaneRoutingStageStateKind::Cancelled)]);
+        let ended = launch.seeded.snapshot().await.expect("the stored execution");
+        assert_eq!(ended, batch.execution);
+        assert_eq!((ended.status, ended.stages.len()), (ModelLaneRoutingExecutionStatus::Failed, 2), "no join was scheduled");
+        let (local, cloud) = (&ended.stages[DEBATE_LOCAL], &ended.stages[DEBATE_CLOUD]);
+        assert_eq!((cloud.state, cloud.attempt), (ModelLaneRoutingStageStateKind::Failed, 1));
+        assert!(cloud.detail.as_deref().is_some_and(|detail| detail.contains(FAILURE)), "{:?}", cloud.detail);
+        assert_eq!((local.state, local.attempt, local.detail.as_deref()), (ModelLaneRoutingStageStateKind::Cancelled, 1,
+            Some("routing sibling failed; immediate terminal cleanup")));
+        assert!(local.lease_owner.is_none() && local.fencing_token.is_none() && local.lease_expires_at_unix_ms.is_none());
+
+        // One start and one end. `finish` checks that the only process has one stored STOP.
+        let lanes = [(launch.plan.lane_of(DEBATE_LOCAL), ModelLaneStatus::Cancelled, 0)];
+        launch.assert_lanes(1, &lanes).await;
+        let events = launch.lane_events().await;
+        assert_eq!(events.len(), 2, "{events:?}");
+
+        let recovered = launch.dispatch("recover").await;
+        assert!(recovered.dispatched.is_empty(), "{:?}", recovered.dispatched);
+        assert_eq!(recovered.execution, ended);
+        assert_eq!(launch.seeded.snapshot().await.as_ref(), Some(&ended));
+        launch.assert_lanes(1, &lanes).await;
+        assert_eq!(launch.lane_events().await, events);
+        assert_eq!(launch.probe.instances.lock().expect("instance probe").len(), 2, "the recovery did not call the factory");
+        launch.finish().await;
+    }
+
     /// The local stage did not settle: it is still in flight with its first attempt. The cloud stage succeeded.
     async fn assert_only_the_local_stage_is_unsettled(launch: &StageLaunch) {
         let execution = launch.seeded.snapshot().await.expect("the stored execution");
@@ -4360,8 +4417,8 @@ mod stage_launch {
         ModelLaneRoutingStageState { event_ledger_event_id: String::new(), event_ledger_seq: 0, ..stage.clone() }
     }
 
-    /// The fixture stores the running execution with its ended stage through the public commit of the store. No
-    /// launch leaves it behind here.
+    /// The cleanup after a dispatch error cancels the active stages and not the execution, so it can leave this
+    /// state behind. The fixture stores it through the public commit of the store.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_cancellation_ends_a_running_execution_whose_only_stage_is_cancelled() {
         let launch = StageLaunch::create("stage-left-running", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
