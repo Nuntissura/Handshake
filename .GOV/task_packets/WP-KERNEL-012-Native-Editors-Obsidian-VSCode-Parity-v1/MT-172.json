@@ -39861,5 +39861,18 @@
       "A save that lands after the cleanup already read no lane leaves that lane open; later attempts stop as unsettled until the third is stored Failed. It fails closed and is not simulated.",
       "A hidden lane is counted as generation 0; the restart grant repair must close this."
     ]
+  },
+  "host_lead_20261222_timed_out_save_test": {
+    "recorded_at_utc": "2026-12-22T17:28:06.682387+00:00",
+    "refines": "host_lead_20261222_unsettled_launch_proof",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h",
+      "head": "cd90fc395cf0fdc265f99e2934efcf1dc6252c25",
+      "tree": "bdc3cc4f345189ce931faa2a1c0254cf00a14487",
+      "parent": "512cc3e337baa1c4d5360aa2ab6137f613251324"
+    },
+    "test": "a_stored_lane_whose_save_timed_out_is_ended_and_restarted_without_the_cloud_stage, required for PASS",
+    "also": "The unknown lane save test now continues with a recover at generation 0.",
+    "state": "Goes to independent review. Not compiled, not run."
   }
 }
