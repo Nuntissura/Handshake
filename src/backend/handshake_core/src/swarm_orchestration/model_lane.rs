@@ -8728,10 +8728,29 @@ impl ModelLaneStore {
             source.micro_task_id = micro_task_ids.remove(&key);
             sources.push(source);
         }
-        assemble_navigation_projection(
+        let mut projection = assemble_navigation_projection(
             route_id, &selector.lookup_kind, &selector.lookup_ref, selector.span_id.as_deref(),
             &run_id, sources,
-        ).map_err(ModelLaneError::from)
+        )?;
+        // The host's own recovery entry points follow the two HTTP routes. A name grants nothing.
+        projection.recovery_routes.extend([
+            "ModelLaneStore::recover_run_after_restart".to_owned(),
+            "ModelLaneStore::replay_run".to_owned(),
+        ]);
+        // The answer names the narrowest value of the request. The selector keeps the value that the
+        // database permissions compare, so this happens only after the target is resolved.
+        match route_id {
+            "model_lane.navigation.trace_span" => {
+                projection.lookup_kind = "trace_span".into();
+                projection.lookup_ref = selector.span_id.as_ref().unwrap_or(&selector.lookup_ref).clone();
+            },
+            "model_lane.navigation.diagnostic_tier" => {
+                projection.lookup_ref = selector.behavior_id.as_ref().or(selector.tier.as_ref())
+                    .or(selector.micro_task_id.as_ref()).unwrap_or(&selector.lookup_ref).clone();
+            },
+            _ => {},
+        }
+        Ok(projection)
     }
 
     pub async fn record_recovery_checkpoint(

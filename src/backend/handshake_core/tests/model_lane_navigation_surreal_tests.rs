@@ -82,7 +82,27 @@ async fn all_eight_navigation_surfaces_replay_after_same_namespace_restart() {
             .event_ledger_refs
             .iter()
             .all(|reference| reference.starts_with("eventledger://")));
+        assert_eq!(projection.recovery_routes, [
+            "GET /swarm/model-lanes/navigation/recovery/{run_id}",
+            "GET /swarm/model-lanes/diagnostics/{run_id}",
+            "ModelLaneStore::recover_run_after_restart",
+            "ModelLaneStore::replay_run",
+        ]);
     }
+    // The trace and diagnostics answers name the narrowest value of the request.
+    let header = |projection: &lane::ModelLaneNavigationProjection|
+        (projection.lookup_kind.clone(), projection.lookup_ref.clone());
+    assert_eq!(header(&projections[4]), ("trace_span".to_owned(), posture.trace_id.clone()));
+    assert_eq!(header(&projections[5]), ("diagnostic_tier".to_owned(), "HBR-INT-009".to_owned()));
+    let span = nav.run(store.navigation_by_trace(&posture.trace_id, Some(&message.message_span_id)))
+        .await.expect("trace route with a span");
+    assert_eq!(header(&span), ("trace_span".to_owned(), message.message_span_id.clone()));
+    let tier = nav.run(store.navigation_by_diagnostics(&posture.run_id, None, Some("flight_recorder"), None))
+        .await.expect("diagnostics route by tier");
+    assert_eq!(header(&tier), ("diagnostic_tier".to_owned(), "flight_recorder".to_owned()));
+    let whole_run = nav.run(store.navigation_by_diagnostics(&posture.run_id, None, None, None))
+        .await.expect("diagnostics route by run");
+    assert_eq!(header(&whole_run), ("diagnostic_tier".to_owned(), posture.run_id.clone()));
     assert_eq!(projections[2].messages.len(), 1);
     assert_eq!(projections[5].diagnostic_tiers.len(), 1);
     assert_eq!(projections[6].recovery_checkpoints.len(), 1);
