@@ -41803,5 +41803,22 @@
       "The cloud review stage test proves the output check, not consent."
     ],
     "test_values": "The new loom_ref and fems_ref values satisfy the contract by the reviewer's judgement; the mapping old to new is recorded with patch 21."
+  },
+  "host_lead_20261222_old_store_repairs_decision": {
+    "recorded_at_utc": "2026-12-22T21:24:20.538421+00:00",
+    "refines": "host_lead_20261222_old_stores_without_user_rows",
+    "supersedes_in_part": "host_lead_20261222_old_store_upgrade_regression",
+    "reviewer": "Independent security reviewer, reading only; nothing compiled or run",
+    "result": "No production path was found that could write runs, lanes, messages, artifacts or handoffs into a store of revision 164 to 171. The reviewer withdraws the must-fix on 164/165 stores.",
+    "patch_20b": "DROPPED, moved to patches/dropped. It would briefly remove an authorization event for a case without a known store.",
+    "patch_16b": "CANCELLED. It would test a bundle that revision 171 could not have written. The claim is only: the upgrade refreshes the stored inputs to the current derivation.",
+    "patch_16": "Stays; small and without effect on an empty set. Its text must not claim that real stores are repaired.",
+    "patch_20a": "ACCEPT WITH ONE CONDITION: the code of an error thrown inside a table event is still not logged; to be corrected.",
+    "known_limits": [
+      "A store of revision 164 or 165 that did hold a run or lane is refused; it stays complete at its old revision.",
+      "Stores of uncommitted builds before 2026-10-11 cannot be excluded.",
+      "No actual store was opened.",
+      "A logged record id can contain chosen plain text; whether these logs enter an exported diagnostics bundle is being checked."
+    ]
   }
 }
