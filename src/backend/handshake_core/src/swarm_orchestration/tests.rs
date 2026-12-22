@@ -5719,7 +5719,11 @@ async fn n1_production_constructor_refuses_launch_without_dexterity_contract() {
 mod stage_enrollment {
     use super::*;
     use crate::storage::surreal::resource_authority::{
-        AuthorizationDecision, AuthorizationRequest, ResourceAction, ResourceGrantSpec, ResourceKind,
+        AuthorizationDecision, AuthorizationRequest, RecordUserScope, ResourceAction, ResourceGrantSpec, ResourceKind,
+    };
+    use crate::storage::surreal::{
+        current_record_user_scope, with_model_lane_operation, ContextCoordinationPurpose, ModelLaneScope,
+        SurrealModelLaneStore, SurrealStorageError,
     };
     use crate::swarm_orchestration::model_lane::{
         build_successful_launch_records, DexterityLaunchContract, LaunchAuthority, ModelLaneError, ModelLaneKind,
@@ -6196,6 +6200,101 @@ mod stage_enrollment {
         let source = execution.stages.values().find(|stage| stage.lane_id.is_some()
             && stage.output_ref.as_ref().is_some_and(|output| join.input_refs.contains(output))).expect("the source stage");
         assert_eq!(source.lane_id.as_ref(), Some(&cloud.lane_id));
+        enrollment.cleanup().await;
+    }
+
+    /// Runs `operation` signed in for a Create, but under `grant` instead of the one that the lookup returns.
+    async fn under_create<T>(enrollment: &Enrollment, grant: &str,
+        operation: impl std::future::Future<Output = ModelLaneResult<T>>) -> ModelLaneResult<T> {
+        signed_in(&enrollment.authority, ResourceAction::Create, async {
+            let found = current_record_user_scope().expect("the signed-in scope");
+            let named = RecordUserScope { grant_id: Some(grant.to_owned()), ..found };
+            enrollment.authority.storage.with_record_user_scope(named, operation).await
+        }).await
+    }
+
+    /// Acquires the coordination of the run for `purpose` under `grant` and releases it.
+    async fn coordinate(enrollment: &Enrollment, purpose: ContextCoordinationPurpose, grant: &str) -> ModelLaneResult<()> {
+        let exact = &enrollment.authority.identity.exact;
+        let scope = ModelLaneScope {
+            owner_account_id: exact.owner_account_id.as_uuid().to_string(),
+            actor_principal_id: exact.actor_principal_id.as_uuid().to_string(),
+            authenticated_session_id: exact.authenticated_session_id.as_uuid().to_string(),
+            access_space_id: exact.access_space_id.as_uuid().to_string(),
+            workspace_id: exact.workspace_id.as_str().to_owned(),
+        };
+        let storage = &enrollment.authority.storage;
+        let run_id = enrollment.run.run_id.as_str();
+        let lanes = SurrealModelLaneStore::initialize(storage.clone()).await?;
+        under_create(enrollment, grant, with_model_lane_operation(purpose, async {
+            let guard = lanes.acquire_context_coordination(purpose, "run", run_id, Some(run_id), &scope).await?;
+            guard.release(storage).await?;
+            Ok::<_, ModelLaneError>(())
+        })).await
+    }
+
+    /// Only a lane write may name a live Create that the lookup does not return.
+    #[tokio::test]
+    async fn a_live_create_that_the_lookup_does_not_return_is_accepted_for_a_lane_write_only() {
+        let enrollment = Enrollment::create("enroll-named-create").await;
+        let found = enrollment.creator().await;
+        let other = enrollment.grant(&found, ResourceAction::Create).await;
+        assert_eq!(enrollment.creator().await.grant_id, found.grant_id, "this test needs the lookup to return the first Create");
+
+        coordinate(&enrollment, ContextCoordinationPurpose::LaneCreate, &other).await.expect("a lane write names its live Create");
+        coordinate(&enrollment, ContextCoordinationPurpose::ArtifactBinding, &found.grant_id).await
+            .expect("another purpose under the Create that the lookup returns");
+        let refused = coordinate(&enrollment, ContextCoordinationPurpose::ArtifactBinding, &other).await
+            .expect_err("another purpose under a Create that the lookup does not return");
+        assert!(matches!(&refused, ModelLaneError::Surreal(SurrealStorageError::TransactionAuthorityRequired)), "{refused}");
+        assert_eq!(enrollment.creator().await.grant_id, found.grant_id, "the lookup returned the first Create throughout");
+        enrollment.cleanup().await;
+    }
+
+    /// Both Creates stay live, and the lookup returns the one that did not launch the lane.
+    #[tokio::test]
+    async fn another_live_create_neither_restarts_nor_ends_a_lane() {
+        let enrollment = Enrollment::create("enroll-other-create").await;
+        let found = enrollment.creator().await;
+        let bound = enrollment.grant(&found, ResourceAction::Create).await;
+        let first = enrollment.records().1;
+        under_create(&enrollment, &bound, async {
+            enrollment.store.record_lane(first.clone()).await?;
+            enrollment.store.record_lane_terminal_status(&first.lane_id, ModelLaneStatus::Cancelled, "worker stopped").await
+        }).await.expect("store and end the first generation under its launch grant");
+        // The lane rows and every receipt, with the grant that each receipt names.
+        let rows = || async { (enrollment.stored("model_lane_authority", &["aggregate_id", "event_id", "record_json"]).await,
+            enrollment.stored("kernel_event_ledger", &["event_id", "payload_hash", "authority_grant_id"]).await) };
+        let lookup = || async { assert_eq!(enrollment.creator().await.grant_id, found.grant_id,
+            "this test needs the lookup to return the Create that did not launch the lane") };
+        lookup().await;
+
+        let restart = enrollment.restart_records().await;
+        let relaunch = |grant: &str| {
+            let (grant, records) = (std::sync::OnceLock::from(grant.to_owned()), restart.clone());
+            let enrollment = &enrollment;
+            async move {
+                signed_in(&enrollment.authority, ResourceAction::Update,
+                    enrollment.store.record_existing_run_launch(&enrollment.run, records, Some(&grant))).await
+            }
+        };
+        let before = rows().await;
+        let refused = relaunch(&found.grant_id).await.expect_err("a restart under the other Create");
+        assert!(matches!(&refused, ModelLaneError::AuthorityDenied(detail) if detail.contains("grant")), "{refused}");
+        assert_eq!(rows().await, before, "a refused restart stores nothing");
+        let (_, lane) = relaunch(&bound).await.expect("the same restart under the launch grant");
+        assert_eq!((lane.restart_generation, &lane.status), (1, &ModelLaneStatus::Ready));
+
+        let end = || enrollment.store.record_lane_terminal_status(&first.lane_id, ModelLaneStatus::Cancelled, "operator stop");
+        lookup().await;
+        let before = rows().await;
+        let refused = signed_in(&enrollment.authority, ResourceAction::Create, end()).await
+            .expect_err("an ending under the other Create");
+        assert!(matches!(&refused, ModelLaneError::NotFound(detail) if detail == "ModelLane lifecycle authority"), "{refused}");
+        assert_eq!(rows().await, before, "a refused ending stores nothing");
+        let ended = under_create(&enrollment, &bound, end()).await.expect("the same ending under the launch grant");
+        assert_eq!((ended.restart_generation, &ended.status), (1, &ModelLaneStatus::Cancelled));
+        lookup().await;
         enrollment.cleanup().await;
     }
 }
