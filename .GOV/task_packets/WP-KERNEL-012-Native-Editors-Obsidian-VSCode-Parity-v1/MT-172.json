@@ -40403,5 +40403,29 @@
       "Review of the combination script and its resolutions",
       "Result of trial compile 4, which contains h only up to 81312670 and setup up to f7ff0a3a"
     ]
+  },
+  "host_lead_20261222_combination_review": {
+    "recorded_at_utc": "2026-12-22T18:20:23.876927+00:00",
+    "refines": "host_lead_20261222_combination_rehearsal",
+    "reviewed": {
+      "script_sha256": "f39ef412da44e3bdae9bbe29636459bfcc836f8b2dc05b619c05b8378aa7cbdf",
+      "rehearsals": [
+        "a8 18b08d9e",
+        "a9 289229f62860b0c3290434035df4f28b6e1b3f60"
+      ]
+    },
+    "verdict": "ACCEPT WITH CONDITIONS for the method and the source: linear history, every commit once, tree equal to an own merge, resolutions right. Reviewer other than the author. Not a compile or runtime verdict.",
+    "must_change": [
+      "swarm_orchestration/tests.rs an_update_refuses_a_changed_or_foreign_run_and_stores_no_lane expects the error text from before setup 782f4307",
+      "The guard test for IF branches names an outdated line of storage/surreal.rs",
+      "The script must stop on an unreviewed changed commit",
+      "The script must pin the content of the resolutions; a sabotaged one ended with exit 0",
+      "The script must check the given heads; an outdated one ended with exit 0"
+    ],
+    "decision": "The two tests are corrected in one commit on top of the combined head r52/c1. The script gets a new version with a short review before the final run.",
+    "limits": [
+      "Not every intermediate commit compiles, so a bisect over this range is unreliable",
+      "Under a Create scope a missing lane with a restart generation above 0 is not refused separately; not reachable in the present source"
+    ]
   }
 }
