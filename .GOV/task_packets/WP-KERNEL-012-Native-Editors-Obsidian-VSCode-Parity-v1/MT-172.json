@@ -39750,5 +39750,23 @@
       "When a failure opens the breaker, its two causes are only in the log."
     ],
     "combination": "record_existing_run_launch conflicts with r52/h. The resolution must be reviewed with the final head."
+  },
+  "host_lead_20261222_restart_database_tests": {
+    "recorded_at_utc": "2026-12-22T17:22:40.484328+00:00",
+    "refines": "host_lead_20261222_lane_restart_review",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/cloud",
+      "head": "40cb84bb5518e283a6248c65b00b44f4bfd85798",
+      "tree": "6359e66bb73b0dd698ee39788bb4b86bb99343c5",
+      "parent_accepted": "a2ff8627d2d5732e93aa99b5b4aa01e03ab88a96"
+    },
+    "scope": "Tests only, and the visibility of one test module. The frozen schema is unchanged, also when combined with r52/h 512cc3e3.",
+    "effect": "Every refusal of a restart is checked at the database before the Rust writer. A cloud lane that ended is refused a restart.",
+    "state": "In independent review. Not compiled, not run.",
+    "limits": [
+      "The database names no reason for a refusal; isolation comes from the accepted unaltered lane.",
+      "For the cloud lane no accepted restart exists as a control."
+    ],
+    "combination": "test_harness/crdt_workspace.rs conflicts with r52/h only because h adds one helper there. Keep the text of h."
   }
 }
