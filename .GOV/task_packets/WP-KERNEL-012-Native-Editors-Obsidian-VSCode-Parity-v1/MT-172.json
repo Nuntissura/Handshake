@@ -41606,5 +41606,24 @@
     },
     "state": "In security and acceptance review. Not compiled, not run.",
     "fit": "01, 02, 03, 10, 11, 12, 13, 15, 16, 17, 19, 19b apply in this order on a41411f2 (checked in a scratch repository). Still to come: 18, 20."
+  },
+  "host_lead_20261222_engine_probe_result_6": {
+    "recorded_at_utc": "2026-12-22T21:09:52.329223+00:00",
+    "refines": "host_lead_20261222_engine_probe_release_6",
+    "result": "SAME 160, DIFFERENT 0, OPEN 0. The host read the closing line and rechecked the source hash.",
+    "run_log": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/run-6",
+    "run_log_sha256": "c41c56fcbe9cb9fdca3e2000219ecce6b565cb97d9065ba2c77f1e2e0672d23e",
+    "source_sha256": "039fabc108334ac67f15a27c32be92840d5b35eb5c7200123371911c58d85797",
+    "shows": [
+      "The grant check inside the field permission works in a direct read by the user and inside a function, also when another principal created the resource.",
+      "Every tested refusal keeps the pack hidden.",
+      "Without the purpose the pack is readable even without a grant; the second barrier of patch 19 guards that case.",
+      "The grant snapshot shows the kind memory_pack for a valid grant, and no kind for an expired grant or a quarantined resource."
+    ],
+    "limits": [
+      "Reduced in-memory stand-in for fems_memory_packs; not product proof.",
+      "The real metadata conditions of the pack, and whether consulted_grant lets the grant appear in the snapshot, are shown only by the product tests."
+    ],
+    "effect": "Supports patch 19; its reviews are still open."
   }
 }
