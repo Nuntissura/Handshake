@@ -718,6 +718,47 @@ async fn memory_pack_lookup_resolves_only_runs_with_a_pack_the_caller_may_read()
     isolated.cleanup().await.expect("cleanup memory pack scope");
 }
 
+/// The pack of a run is shown while every source document is readable and the stored run is intact. A run row
+/// that lacks its record, or whose record names another run, is refused and not taken for a hidden one.
+#[tokio::test]
+async fn memory_pack_of_a_run_needs_an_intact_run_row_and_every_source_document() {
+    use handshake_core::storage::surreal::TestModelLaneField;
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate memory run scope");
+    let storage = isolated.storage().clone();
+    let owner = AuthenticatedModelLaneFixture::create(&storage, "memory-run", &["model_lane.navigation.read", "memory.commit"])
+        .await.expect("owner fixture");
+    owner.grant_workspace(ResourceAction::Read, "model_lane.navigation.read").await.expect("navigation grant");
+    let recorded = owner.record_memory_pack("run-row", 2).await.expect("stored MemoryPack with two sources");
+    let (reference, hash) = (recorded.pack.pack_id.as_str(), recorded.pack.memory_pack_hash.as_str());
+    let run_id = "run-memory-lookup-intact";
+    record_memory_run(&owner, "intact", reference, hash).await;
+
+    // The visible pack comes first; without it the refusals below would prove nothing.
+    let intact = memory_lookup(&owner, "run_id", run_id).await.expect("the intact run");
+    let pack = intact.run.as_ref().expect("run").memory_pack.as_ref().expect("both sources are readable");
+    assert_eq!((pack.reference.as_str(), pack.hash.as_str()), (reference, hash));
+
+    let stored = storage.test_swap_model_lane_field(TestModelLaneField::RecordJson, "run", run_id, "")
+        .await.expect("remove the record of the run row");
+    assert!(memory_lookup(&owner, "run_id", run_id).await.is_err(), "a run row without its record");
+    let mut other: serde_json::Value = serde_json::from_str(&stored).expect("the stored record");
+    assert_eq!(other["run_id"], json!(run_id));
+    other["run_id"] = json!("run-memory-lookup-other");
+    storage.test_swap_model_lane_field(TestModelLaneField::RecordJson, "run", run_id, &other.to_string())
+        .await.expect("store a record that names another run");
+    assert_navigation_target_absent(memory_lookup(&owner, "run_id", run_id).await, "a record that names another run");
+    storage.test_swap_model_lane_field(TestModelLaneField::RecordJson, "run", run_id, &stored)
+        .await.expect("restore the record");
+    assert_eq!(memory_lookup(&owner, "run_id", run_id).await.expect("the restored run"), intact);
+
+    storage.revoke_grant(&recorded.source_grant_ids[1]).await.expect("withdraw one source document");
+    let partial = memory_lookup(&owner, "run_id", run_id).await.expect("the run stays readable");
+    assert!(partial.run.as_ref().expect("run").memory_pack.is_none(), "one source document is not readable");
+
+    drop(owner); drop(storage);
+    isolated.cleanup().await.expect("cleanup memory run scope");
+}
+
 fn lookup(kind: &str, value: &str) -> ModelLaneNavigationLookup {
     ModelLaneNavigationLookup {
         lookup_kind: Some(kind.to_owned()), lookup_ref: Some(value.to_owned()), ..Default::default()

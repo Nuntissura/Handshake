@@ -1628,6 +1628,8 @@ pub enum TestModelLaneField {
     SessionId,
     /// The artifact hash in the derived navigation input of a context handoff.
     ContextArtifactHash,
+    /// The complete stored record of the row; the empty string stands for a row without this field.
+    RecordJson,
 }
 
 #[cfg(feature = "test-utils")]
@@ -1636,6 +1638,7 @@ impl TestModelLaneField {
         match self {
             Self::SessionId => "SELECT VALUE authenticated_session_id FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
             Self::ContextArtifactHash => "SELECT VALUE navigation_source_input.context.artifact_sha256 FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
+            Self::RecordJson => "SELECT VALUE (record_json ?? '') FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
         }
     }
 
@@ -1643,6 +1646,7 @@ impl TestModelLaneField {
         match self {
             Self::SessionId => "OPTION IMPORT; UPDATE model_lane_authority SET authenticated_session_id = $value WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
             Self::ContextArtifactHash => "OPTION IMPORT; UPDATE model_lane_authority SET navigation_source_input.context.artifact_sha256 = $value WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
+            Self::RecordJson => "OPTION IMPORT; UPDATE model_lane_authority SET record_json = IF $value = '' { NONE } ELSE { $value } WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
         }
     }
 }
