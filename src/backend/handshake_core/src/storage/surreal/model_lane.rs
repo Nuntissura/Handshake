@@ -2889,7 +2889,7 @@ struct GuardedMessageBindings {
 const NAVIGATION_AUTHORITY_SNAPSHOT: &str = "SELECT type::record('resource_grants', $wp012_original_grant).grant_version AS grant_version, type::record('resource_grants', $wp012_original_grant).policy_version AS grant_policy_version, type::record('protected_resources', $wp012_original_resource).policy_version AS resource_policy_version, $auth.policy_version AS session_policy_version, $auth.account_id.policy_version AS account_policy_version, $auth.principal_id.policy_version AS principal_policy_version, $auth.access_space_id.policy_version AS space_policy_version, $auth.account_id.revocation_epoch AS account_revocation_epoch, $auth.principal_id.revocation_epoch AS principal_revocation_epoch, $auth.access_space_id.revocation_epoch AS space_revocation_epoch, type::record('resource_grants', $wp012_original_grant).status AS grant_status, type::record('resource_grants', $wp012_original_grant).expires_at AS grant_expires_at, type::record('resource_grants', $wp012_original_grant).revoked_at AS grant_revoked_at, type::record('protected_resources', $wp012_original_resource).lifecycle_state AS resource_lifecycle_state, $auth.status AS session_status, $auth.expires_at AS session_expires_at, $auth.revoked_at AS session_revoked_at FROM model_lane_schema_registry WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id LIMIT 1;";
 
 // SurrealDB 3.2 rejects an ORDER BY idiom absent from the projection; grant_id is the projected key of id.
-const NAVIGATION_GRANT_SNAPSHOT: &str = "SELECT record::id(id) AS grant_id, record::id(resource_id) AS resource_id, grant_version, policy_version AS grant_policy_version, status, expires_at, revoked_at, actions, capability_ids, delegation_chain, resource_id.policy_version AS resource_policy_version, resource_id.lifecycle_state AS resource_lifecycle_state FROM resource_grants WHERE grant_version != NONE ORDER BY grant_id ASC;";
+const NAVIGATION_GRANT_SNAPSHOT: &str = "SELECT record::id(id) AS grant_id, record::id(resource_id) AS resource_id, grant_version, policy_version AS grant_policy_version, status, expires_at, revoked_at, actions, capability_ids, delegation_chain, resource_id.resource_kind AS resource_kind, resource_id.policy_version AS resource_policy_version, resource_id.lifecycle_state AS resource_lifecycle_state FROM resource_grants WHERE grant_version != NONE ORDER BY grant_id ASC;";
 
 #[derive(PartialEq, Eq, SurrealValue)]
 struct NavigationGrantSnapshot {
@@ -2903,8 +2903,16 @@ struct NavigationGrantSnapshot {
     actions: Vec<String>,
     capability_ids: Vec<String>,
     delegation_chain: Vec<String>,
+    resource_kind: String,
     resource_policy_version: i64,
     resource_lifecycle_state: String,
+}
+
+/// Whether one of the caller's visible grants is an active MemoryPack read with `memory.read`.
+fn navigation_memory_pack_grant_held(grants: &[NavigationGrantSnapshot]) -> bool {
+    grants.iter().any(|grant| grant.resource_kind == "memory_pack" && grant.status == "active"
+        && grant.revoked_at.is_none() && grant.actions.iter().any(|action| action == "read")
+        && grant.capability_ids.iter().any(|capability| capability == "memory.read"))
 }
 
 #[derive(Clone, Debug, serde::Serialize, SurrealValue)]
@@ -3367,12 +3375,18 @@ struct NavigationMemoryAuthorizationRow {
     allowed: bool,
 }
 
+/// `input` holds a pack that the store returned to the signed-in caller. The select permission of the stored
+/// pack decides `memory.read`, for the session and the principal too. The grant check here is a second barrier
+/// for a read in which that permission stays open; it alone does not prove the capabilities. A run without a
+/// readable pack never gets here and needs no such grant.
 async fn navigation_memory_pack_authorized(
     transaction: &super::SurrealTransactionContext<'_>,
     bindings: &NavigationReadBindings,
+    grants: &[NavigationGrantSnapshot],
     input: &NavigationMemoryPackInput,
     document_links: &[NavigationMemoryPackDocumentLink],
 ) -> Result<bool, SurrealStorageError> {
+    if !navigation_memory_pack_grant_held(grants) { return Ok(false); }
     let mut authority = NavigationMemoryAuthorizationBindings {
         navigation_selection: bindings.navigation_selection.clone(),
         owner_account_id: bindings.owner_account_id.clone(),
@@ -3381,11 +3395,6 @@ async fn navigation_memory_pack_authorized(
         access_space_id: bindings.access_space_id.clone(),
         workspace_id: bindings.workspace_id.clone(), document_id: String::new(),
     };
-    let own = transaction.query_first::<NavigationMemoryAuthorizationRow, _>(
-        "RETURN { allowed: fn::mt109_has_grant('memory_pack', $workspace_id, 'read', 'memory.read') };",
-        authority.clone(),
-    ).await?;
-    if !own.is_some_and(|row| row.allowed) { return Ok(false); }
     let mut documents = BTreeSet::new();
     for source in input.memory_pack.items.iter().flat_map(|item| item.source_refs.iter()) {
         if source.kind == crate::ace::FemsSourceRefKind::Artifact { continue; }
@@ -6309,7 +6318,7 @@ impl SurrealModelLaneStore {
                 let mut memory_packs = Vec::with_capacity(candidates.len());
                 let mut consulted_memory_packs = Vec::with_capacity(candidates.len());
                 for input in candidates {
-                    if navigation_memory_pack_authorized(&transaction, &bindings, &input, &before_document_links).await.map_err(E::from)? {
+                    if navigation_memory_pack_authorized(&transaction, &bindings, &before_grants, &input, &before_document_links).await.map_err(E::from)? {
                         if let Some(registrations) = navigation_memory_artifact_registrations(
                             &transaction, &bindings, association.as_ref().map(|value| &value.exact), &selection, &input,
                         ).await.map_err(E::from)? {
@@ -6347,7 +6356,7 @@ impl SurrealModelLaneStore {
                     return Err(E::from(SurrealStorageError::TransactionAuthorityRequired));
                 }
                 for (input, before_registrations) in &consulted_memory_packs {
-                    if !navigation_memory_pack_authorized(&transaction, &bindings, input, &after_document_links).await.map_err(E::from)? {
+                    if !navigation_memory_pack_authorized(&transaction, &bindings, &after_grants, input, &after_document_links).await.map_err(E::from)? {
                         return Err(E::from(SurrealStorageError::TransactionAuthorityRequired));
                     }
                     let after_registrations = navigation_memory_artifact_registrations(
@@ -13384,6 +13393,7 @@ mod order_by_projection_tests {
     #[derive(SurrealValue)]
     struct ResourceImport {
         id: RecordId,
+        resource_kind: String,
         policy_version: i64,
         lifecycle_state: String,
     }
@@ -13512,6 +13522,33 @@ mod order_by_projection_tests {
         removed.expect("remove the isolated production-schema store");
     }
 
+    #[test]
+    fn only_an_active_memory_pack_read_with_memory_read_opens_the_pack_barrier() {
+        let grant = |kind: &str, status: &str, revoked_at: Option<DateTime<Utc>>, action: &str, capability: &str|
+            NavigationGrantSnapshot {
+                grant_id: "grant".into(), resource_id: "resource".into(), grant_version: 1, grant_policy_version: 1,
+                status: status.into(), expires_at: None, revoked_at, actions: vec![action.into()],
+                capability_ids: vec![capability.into()], delegation_chain: vec!["principal".into()],
+                resource_kind: kind.into(), resource_policy_version: 1, resource_lifecycle_state: "active".into(),
+            };
+        let held = || grant("memory_pack", "active", None, "read", "memory.read");
+        assert!(navigation_memory_pack_grant_held(&[held()]));
+        assert!(!navigation_memory_pack_grant_held(&[]));
+        let refused = || vec![
+            grant("workspace", "active", None, "read", "memory.read"),
+            grant("memory_pack", "revoked", None, "read", "memory.read"),
+            grant("memory_pack", "active", Some(Utc::now()), "read", "memory.read"),
+            grant("memory_pack", "active", None, "create", "memory.read"),
+            grant("memory_pack", "active", None, "read", "fs.read"),
+        ];
+        for (case, row) in refused().into_iter().enumerate() {
+            assert!(!navigation_memory_pack_grant_held(&[row]), "case {case}");
+        }
+        // The properties count only when one grant has all of them.
+        assert!(!navigation_memory_pack_grant_held(&refused()));
+        assert!(navigation_memory_pack_grant_held(&refused().into_iter().chain([held()]).collect::<Vec<_>>()));
+    }
+
     async fn grant_snapshot_body(storage: SurrealStorage) {
         let prefix = format!("sc2-{}-", uuid::Uuid::now_v7().simple());
         let resource = RecordId::new("protected_resources", format!("{prefix}resource"));
@@ -13526,7 +13563,7 @@ mod order_by_projection_tests {
             delegation_chain: vec!["sc2-principal".into()],
         };
         let seed = GrantSeed {
-            resources: vec![ResourceImport { id: resource.clone(), policy_version: 1, lifecycle_state: "active".into() }],
+            resources: vec![ResourceImport { id: resource.clone(), resource_kind: "workspace".into(), policy_version: 1, lifecycle_state: "active".into() }],
             // Inserted c, a, b; the unversioned grant is outside the snapshot.
             grants: vec![grant("c", Some(1)), grant("a", Some(1)), grant("b", Some(1)), grant("unversioned", None)],
         };
@@ -13549,7 +13586,7 @@ mod order_by_projection_tests {
         for row in seeded {
             assert_eq!(row.resource_id, format!("{prefix}resource"));
             assert_eq!((row.grant_version, row.grant_policy_version, row.resource_policy_version), (1, 1, 1));
-            assert_eq!(row.resource_lifecycle_state, "active");
+            assert_eq!((row.resource_kind.as_str(), row.resource_lifecycle_state.as_str()), ("workspace", "active"));
         }
     }
 

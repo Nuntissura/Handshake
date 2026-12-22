@@ -626,6 +626,8 @@ async fn crdt_admission_single_defects_are_denied_by_the_database_without_rows()
 /// `memory.read`. Everything else, an ambiguity included, is the answer for an unknown value.
 #[tokio::test]
 async fn memory_pack_lookup_resolves_only_runs_with_a_pack_the_caller_may_read() {
+    use handshake_core::storage::surreal::{TestFieldMutation, TestMutationValue};
+    use handshake_core::test_harness::crdt_workspace::AUTHENTICATED_FIXTURE_OWNER_CAPABILITIES;
     let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate memory pack scope");
     let storage = isolated.storage().clone();
     let capabilities = ["model_lane.navigation.read", "memory.commit"];
@@ -716,12 +718,70 @@ async fn memory_pack_lookup_resolves_only_runs_with_a_pack_the_caller_may_read()
     for (kind, value) in both {
         assert_navigation_target_absent(memory_lookup(&owner, kind, value).await, "grant without memory.read");
     }
-    storage.grant_resource(&owner.identity.account_id, &owner.identity.access_space_id, regrant("memory.read"))
+    let memory_grant = storage.grant_resource(&owner.identity.account_id, &owner.identity.access_space_id, regrant("memory.read"))
         .await.expect("memory.read again");
     for (kind, value) in both {
         assert!(matches!(memory_lookup(&owner, kind, value).await,
             Err(lane::ModelLaneError::AmbiguousLookup(_))), "the withdrawn grant alone hid the runs: {kind}");
     }
+
+    // The holder reads the pack although the external id of the pack resource stays hidden from it.
+    let files = storage.authorize_protected_resource(AuthorizationRequest {
+        capability_id: "fs.read".into(), resource_kind: ResourceKind::Workspace, ..memory_read()
+    }).await.expect("the owner's workspace grant");
+    let external_id = || async {
+        storage.test_record_user_resource_external_id(&owner.identity.session_token, &owner.identity.channel_binding_hash,
+            &owner.identity.session_id, &files.grant_id, &owner.identity.workspace_id, &files.resource_id, &grant.resource_id)
+            .await.expect("read the pack resource as the owner")
+    };
+    let pack_shown = || async {
+        memory_lookup(&owner, "run_id", "run-memory-lookup-visible").await.expect("the run stays readable")
+            .run.expect("run").memory_pack.is_some()
+    };
+    let workspace_id = json!(owner.identity.workspace_id);
+    assert!(!external_id().await.contains(&workspace_id), "memory.read alone does not show the external id");
+    assert!(pack_shown().await, "a live memory.read grant");
+
+    // Each case takes away one condition of the same live grant and puts it back.
+    storage.test_set_grant_expiry(&memory_grant.grant_id, Some(chrono::Utc::now() - chrono::Duration::minutes(1)))
+        .await.expect("expire the grant");
+    assert!(!pack_shown().await, "an expired grant");
+    storage.test_set_grant_expiry(&memory_grant.grant_id, None).await.expect("restore the expiry");
+    assert!(pack_shown().await, "the restored expiry");
+
+    let inspector = storage.test_inspector();
+    let resources = inspector.table_selector("protected_resources").await.expect("select the resources");
+    for (version, shown) in [(2, false), (1, true)] {
+        storage.test_mutator().update_row(&resources, grant.resource_id.as_str(), &[TestFieldMutation::new(
+            resources.field("policy_version").expect("cataloged field"), TestMutationValue::i64(version))])
+            .await.expect("store the policy version of the pack resource");
+        assert_eq!(pack_shown().await, shown, "the grant has policy version 1, the resource {version}");
+    }
+
+    // The grant itself stays untouched here. The principal case is decided by the store alone.
+    for (table, id) in [("principals", &owner.identity.principal_id), ("authenticated_sessions", &owner.identity.session_id)] {
+        let selected = inspector.table_selector(table).await.expect("select the holder");
+        for shown in [false, true] {
+            let delegated = AUTHENTICATED_FIXTURE_OWNER_CAPABILITIES.into_iter().chain(capabilities)
+                .filter(|capability| shown || *capability != "memory.read").map(TestMutationValue::string);
+            storage.test_mutator().update_row(&selected, id.as_str(), &[TestFieldMutation::new(
+                selected.field("delegated_capabilities").expect("cataloged field"), TestMutationValue::array(delegated))])
+                .await.expect("store the capabilities of the holder");
+            assert_eq!(pack_shown().await, shown, "memory.read delegated to {table}: {shown}");
+        }
+    }
+    drop(inspector);
+
+    storage.revoke_grant(&memory_grant.grant_id).await.expect("withdraw memory.read again");
+    assert!(!pack_shown().await, "the withdrawn grant");
+    storage.grant_resource(&owner.identity.account_id, &owner.identity.access_space_id,
+        ResourceGrantSpec { resource_id: files.resource_id.clone(), ..regrant("memory.read") })
+        .await.expect("memory.read on the workspace");
+    assert!(!pack_shown().await, "memory.read on another resource kind");
+    storage.grant_resource(&owner.identity.account_id, &owner.identity.access_space_id, regrant("fs.read"))
+        .await.expect("fs.read on the pack");
+    assert!(external_id().await.contains(&workspace_id), "fs.read on the pack shows its external id");
+    assert!(!pack_shown().await, "fs.read on the pack");
 
     drop(owner); drop(foreign); drop(storage);
     isolated.cleanup().await.expect("cleanup memory pack scope");
