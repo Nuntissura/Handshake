@@ -38123,5 +38123,27 @@
     "effect": "By source the test already fails before the R49 to R51 changes. Not run.",
     "repair": "Expose the current production pin read-only and compare with it. Do not swap in the base pin and do not change EXPECTED_SCHEMA_INFO_SHA256.",
     "scope": "The test file is outside MT-172 allowed_paths and the cause predates this remediation. The matching false manual text is in scope and is corrected in this round."
+  },
+  "host_lead_20261222_r51_freeze": {
+    "recorded_at_utc": "2026-12-22T13:58:57.946689+00:00",
+    "status": "SOURCE_FROZEN_FOR_BUILD",
+    "base": "e801596a93a4e24dda266c98f109b00d78fa6133",
+    "candidate": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/h3",
+      "head": "ec118fb33258cb31e44659615b338c10c17c583c",
+      "tree": "0fcb43010033e000a5e787f96bbae60b831dff6a"
+    },
+    "sources": {
+      "r49": "84c8585582318eea06415ccdcd3f5426d2eb42c3",
+      "r50": "99a3685b3f17555aca18fa4c3da6c55492ff0acd"
+    },
+    "delta_from_reviewed_combination": "Only src/user_manual/seed.rs, correcting which schema constants the live check uses",
+    "independent_review": "Freeze accepted, source and projection only. Five projected pins unchanged from host_lead_20261222_r51_combination.",
+    "gates": [
+      "Schema pin cases run first; no other store case runs on an unconfirmed pin.",
+      "Build waits for C: capacity: 4529800816 bytes remain under the cap and the 17-target build is estimated at up to 26.8 GB.",
+      "The proposed removal of 21 superseded build files (Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/retired-c/proposal.json) needs Operator approval. Nothing has been removed."
+    ],
+    "limits": "Unbuilt, untested, unpublished. MT-172 stays FAIL_V1."
   }
 }
