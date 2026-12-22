@@ -551,9 +551,10 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
                 OR !fn::wp012_model_lane_original_operation($row, $operation.resource_id, $operation.grant_id, $operation.session_id,
                     $operation.workspace_id, $operation.capability, $operation.action, $operation.purpose,
                     $operation.subject_kind, $operation.subject_id) { RETURN false; };
-        } ELSE IF $write OR $operation.action != 'read'
-            OR !(($operation.purpose = 'source_read' AND $operation.capability = 'fs.read')
-                OR ($operation.purpose = 'routing_diagnostics_read' AND $operation.capability = 'diagnostics.read'))
+        } ELSE IF $write
+            OR !(($operation.purpose = 'source_read' AND $operation.action = 'read' AND $operation.capability = 'fs.read')
+                OR ($operation.purpose = 'routing_diagnostics_read' AND $operation.action = 'read' AND $operation.capability = 'diagnostics.read')
+                OR ($operation.purpose = 'routing_transition' AND $operation.action = 'update' AND $operation.capability = 'fs.write'))
             OR !fn::wp012_model_lane_original_operation($row, $operation.resource_id, $operation.grant_id, $operation.session_id, $operation.workspace_id, $operation.capability, $operation.action, $operation.purpose, $operation.subject_kind, $operation.subject_id) { RETURN false; };
         LET $prior = type::record('kernel_event_ledger', $row.causation_id);
         IF $prior.event_id != $row.causation_id OR $prior.source_component != 'model_lane' OR $prior.aggregate_type != 'lane'
@@ -2443,7 +2444,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_access($row: object, $writ
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_identity($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     IF $row.record_kind = 'lane' AND $row.event_stream_version > 1
-        AND $wp012_original_purpose IN ['source_read', 'routing_diagnostics_read'] {
+        AND $wp012_original_purpose IN ['source_read', 'routing_diagnostics_read', 'routing_transition'] {
         RETURN fn::wp012_model_lane_lane_create_projection($row, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant });
     };
     IF $row.record_kind = 'run' AND $row.event_ledger_event_id.event_type = 'MODEL_LANE_AUTHORITY_REPLACED' {
