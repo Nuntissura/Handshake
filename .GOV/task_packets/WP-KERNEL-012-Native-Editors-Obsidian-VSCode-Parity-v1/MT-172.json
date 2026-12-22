@@ -42487,5 +42487,24 @@
     "content": "Comment only, read by the host: names the library registrar the app does not call, the third branch, and the made-up values.",
     "tree_6aeda53d_plus_25_25b_26_27": "e57f2f99d5b758fa1f4e9d724ac717726b56d962",
     "decision": "25, 25b, 26 and 27 released for commit on 6aeda53d. 26 is an import line only and is proven by the compile check of the final head."
+  },
+  "host_lead_20261223_precheck_f5b860ca_result": {
+    "recorded_at_utc": "2026-12-22T23:11:34.556755+00:00",
+    "refines": "host_lead_20261222_precheck_f5b860ca",
+    "result": "FAILED with one error, exit 101, 1363 s by the validator's report: E0405 in tests/model_lane_promotion_surreal_tests.rs:174, from a30fefdd, corrected by patch 26. With --keep-going no target was left out; by the report 487 of 488 test targets, the library with test features and its unit tests compile. No new warning against b7-3b166b85.",
+    "limit": "The error can hide later ones in the same file. Everything since f5b860ca (24, 25, 25b, 26, 27, 28) is not compiled yet."
+  },
+  "host_lead_20261223_combined_head_cc4d16b4": {
+    "recorded_at_utc": "2026-12-22T23:11:34.556755+00:00",
+    "refines": "host_lead_20261223_patch_27_and_commit",
+    "head": "cc4d16b495fe9b92288fc8975bf2e3074b3828a4",
+    "tree": "e57f2f99d5b758fa1f4e9d724ac717726b56d962",
+    "content": "f5b860ca plus 24, 25, 25b, 26, 27; tests only."
+  },
+  "host_lead_20261223_b5_login_time": {
+    "recorded_at_utc": "2026-12-22T23:11:34.556755+00:00",
+    "refines": "host_lead_20261222_next_plan_draft_3",
+    "finding": "The fixture login lives 3600 s and is not renewed. The B5 case took 2854 and 3115 s in earlier runs, and patch 23 added two launches and their lookups at its end. An attention time of 6300 s, and the earlier 4500 s, suggested a pass that is not possible.",
+    "decision": "Patch 28 moves the new block into its own test with its own login; the original test returns to its form before patch 23. Attention time of B5 becomes 3600 s. No longer login."
   }
 }
