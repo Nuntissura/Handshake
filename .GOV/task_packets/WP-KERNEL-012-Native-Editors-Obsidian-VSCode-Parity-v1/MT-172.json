@@ -42211,5 +42211,19 @@
     "schema_revision171_entries": "Three added or changed entries are allowed: the promotion check, navigation_source_input.context and the helper of patch 23. The words 'the only two' in host_lead_20261222_context_input_decision are superseded by host_lead_20261222_patch_23_go.",
     "patch_19c_comment": "The move of one comment line in schema_revision171.rs was ordered by the host so that the entry above it no longer looks changed. The comment now stands above an entry it does not describe; to be worded or placed correctly with the next correction.",
     "open": "Assignment of ten commits without MT-172 in the title and of mixed commits; in preparation."
+  },
+  "host_lead_20261222_precheck_f2cb32af": {
+    "recorded_at_utc": "2026-12-22T22:15:00.469695+00:00",
+    "refines": "host_lead_20261222_patch_23_received",
+    "head": "f2cb32afabdbc89fa53eea9f43dc4e4e353714dc",
+    "tree": "4307b9fdd7e617873bfea6c1c33e5c79fef99c28",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 1",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/check-f2cb32af",
+    "target": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/t",
+    "run_folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/precheck-f2cb32af",
+    "input_sha256_prefix": "1a5c055e",
+    "start_sha256_prefix": "dd6f0c08",
+    "decision": "RELEASED, one run",
+    "scope": "Preliminary check-only compile beside the reviews of patch 23. It releases nothing, is not B7 and does not replace B7 or the production check on the final head."
   }
 }
