@@ -37611,5 +37611,35 @@
       "MT-172/r19/val/archive-r48"
     ],
     "decision": "Copy only first 12 to R12, final 18 to R19. Single link, physical paths and file IDs verified, C+D reserved and idle, exclusive streams CreateNew, double verify SHA and manifests. Separate decision required before retirement."
+  },
+  "host_lead_20261222_r47": {
+    "head": "e801596a93a4e24dda266c98f109b00d78fa6133",
+    "tree": "6771ac489dc5c04d81171d88d7482fdb7946cc01",
+    "base": "44510a11981bb38c76e98de2730de4d0ce843f4e",
+    "authority": "515d1874; host_lead_20261222_r46",
+    "report": "ea6037f120942c80728e3998ce0295b01a429cdc62d002d947625eb115059213",
+    "decision": "R45/46 private source reviewed independently by review45. R47 diff only current FINAL at schema.rs:82 per 33a74165, predicted 5579cea1, historical pins unchanged. Interim scoped warm check --lib only in MT-172/r07/t after review and release. No B7 or engine credit. Real current and upgrade catalog proof required."
+  },
+  "host_lead_20261222_r48_profile": {
+    "authority": "515d1874 plus WP012-OPERATOR-MT167-OPTIMIZE-TEST-DB-20261001",
+    "head": "e801596a93a4e24dda266c98f109b00d78fa6133",
+    "config": "WPV-backend-profile.toml",
+    "config_sha256": "304141037aa802c844b08bbcbd9798ab9297b1908020bd425f804bd1376d1729",
+    "owner": "MT-172",
+    "covered_mts": [
+      "MT-172"
+    ],
+    "targets": [
+      "handshake_core",
+      "model_lane_recovery_surreal_tests",
+      "model_lane_diagnostics_surreal_tests",
+      "operator_chat_surreal_tests",
+      "model_lane_promotion_surreal_tests",
+      "user_manual_api_tests",
+      "user_manual_content_tests",
+      "user_manual_behavior_coverage_tests"
+    ],
+    "policy": "Prospective narrow extension of R36 profile to this R48 WP_VALIDATOR batch only. Use exact eight listed database packages opt2, all others opt0 including Core. Preserve --locked -j 1, line-tables-only, original features, overflow checks and debug assertions. Verify actual inherited config and fresh dependencies via Cargo JSON and verbose log. No wildcard, deadline or assertion change. Preserve eligible prior results. No other targets.",
+    "conditions": "Affected inputs and open failures only. Live schema pin, recovery, owner projection, cloud launch and AC9 plus missing B3 .42. R44 passing replay preserved. Fresh unique WP <=200000000000 and free >=50GiB with 18.5GB reserve, alert 15GB, 1.5GB independent Portal. Reuse team-b, R40 GP131 only with exact inputs and vault. Separate launcher and runtime decisions required. No runtime approved."
   }
 }
