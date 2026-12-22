@@ -215,6 +215,14 @@ impl AuthenticatedModelLaneIdentity {
     }
 }
 
+/// A MemoryPack stored by [`AuthenticatedModelLaneFixture::record_memory_pack`]. Item `i` has one
+/// `doc_block` source, readable through the grant `source_grant_ids[i]`.
+#[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
+pub struct AuthenticatedMemoryPack {
+    pub pack: crate::ace::MemoryPack,
+    pub source_grant_ids: Vec<String>,
+}
+
 #[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
 impl AuthenticatedModelLaneFixture {
     /// Provision a real Owner session and Workspace on `storage` (base schema already bootstrapped,
@@ -654,6 +662,82 @@ impl AuthenticatedModelLaneFixture {
             actions: vec![action], capability_ids: vec![capability.to_owned()], expires_at: None,
             delegation_chain: owning.delegation_chain,
         }).await.map(|_| ()).map_err(|error| ModelLaneError::AuthorityDenied(format!("authenticated fixture grant producer: {error}")))
+    }
+
+    /// A MemoryPack with one item and one readable source document per `source_count`, stored by the
+    /// product's `upsert_memory_pack` as the signed-in owner under MemoryPack Create
+    /// (`memory.commit`, which the caller names in `extra_capabilities`).
+    ///
+    /// Navigation resolves a `doc_block` source through a `blocks` row to a `documents` row whose key
+    /// is also a readable rich document. No product writer gives both documents one key, so that one
+    /// `documents` row is written as setup; the rich document, its creator grant, the block and the
+    /// pack come from the product.
+    pub async fn record_memory_pack(
+        &self, label: &str, source_count: usize,
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<AuthenticatedMemoryPack> {
+        use crate::ace::{FemsSourceRef, FemsSourceRefKind, MemoryPack, MemoryPackBudgets,
+            MemoryPackDeterminismMode, MemoryPackItem, MemoryPolicy};
+        use crate::storage::surreal::resource_authority::{AuthorizationRequest, ResourceAction, ResourceKind};
+        use crate::storage::surreal::{TestFieldMutation, TestMutationValue};
+        use crate::storage::{NewBlock, WriteContext};
+        use crate::swarm_orchestration::model_lane::ModelLaneError;
+        let failed = |stage: &str, error: String|
+            ModelLaneError::AuthorityDenied(format!("authenticated fixture memory pack {stage}: {error}"));
+        let inspector = self.storage.test_inspector();
+        let documents = inspector.table_selector("documents").await.expect("select the documents");
+        let workspaces = inspector.table_selector("workspaces").await.expect("select the workspaces");
+        let context = WriteContext::human(Some(self.identity.actor_id.clone()));
+        let mut items = Vec::with_capacity(source_count);
+        let mut source_grant_ids = Vec::with_capacity(source_count);
+        for index in 0..source_count {
+            let title = format!("Memory source {label} {index}");
+            let content = format!("memory content {label} {index}");
+            let document_id = self.create_document(&title).await?;
+            self.storage.test_mutator().create_row(&documents, document_id.as_str(), &[
+                TestFieldMutation::new(documents.field("workspace_id").expect("cataloged field"),
+                    TestMutationValue::record(&workspaces, self.identity.workspace_id.as_str())),
+                TestFieldMutation::new(documents.field("title").expect("cataloged field"),
+                    TestMutationValue::string(&title)),
+            ]).await.expect("write the documents row of the source");
+            let block = self.storage.create_block(&context, NewBlock {
+                id: Some(document_id.clone()), document_id: document_id.clone(), kind: "paragraph".into(),
+                sequence: 0, raw_content: content.clone(), display_content: None, derived_content: None,
+                sensitivity: None, exportable: None,
+            }).await.map_err(|error| failed("source block", error.to_string()))?;
+            let grant = self.storage.authorize_protected_resource(AuthorizationRequest {
+                session_token: self.identity.session_token.clone(),
+                channel_binding_hash: Some(self.identity.channel_binding_hash.clone()),
+                capability_id: "fs.read".into(), resource_kind: ResourceKind::RichDocument,
+                external_resource_id: document_id, action: ResourceAction::Read,
+            }).await.map_err(|error| failed("source grant", error.to_string()))?;
+            source_grant_ids.push(grant.grant_id);
+            items.push(MemoryPackItem {
+                memory_id: format!("memory-{label}-{index}"), memory_class: "semantic".into(), item_type: "note".into(),
+                summary: format!("memory summary {label} {index}"), content: content.clone(), structured: None,
+                trust_level: "medium".into(), confidence: 0.5, scope_refs: Vec::new(),
+                source_refs: vec![FemsSourceRef {
+                    kind: FemsSourceRefKind::DocBlock, id: block.id,
+                    hash: Some(surreal_sha256_hex(content.as_bytes())),
+                    selector: None, created_at: None, classification: None,
+                }],
+                pinned: false, last_verified_at: None,
+            });
+        }
+        let mut pack = MemoryPack {
+            schema_version: "hsk.memory_pack@0.1".into(), pack_id: format!("PACK-{label}-{}", uuid::Uuid::now_v7()),
+            generated_at: "2026-09-02T00:00:00+00:00".into(), determinism_mode: MemoryPackDeterminismMode::Strict,
+            memory_policy: MemoryPolicy::WorkspaceScoped, scope_refs: Vec::new(),
+            budgets: MemoryPackBudgets { max_tokens: 500, max_items: 24, max_items_per_type: Default::default() },
+            items, token_estimate: 12, memory_pack_hash: String::new(), warnings: Vec::new(),
+        };
+        pack.memory_pack_hash = pack.compute_hash().map_err(|error| failed("hash", error.to_string()))?;
+        let commit = self.operation(ResourceKind::MemoryPack, &self.identity.workspace_id,
+            ResourceAction::Create, "memory.commit").await?;
+        commit.run(async {
+            crate::storage::fems_memory::upsert_memory_pack(&self.storage, &self.identity.workspace_id, "", &pack)
+                .await.map(|_| ()).map_err(|error| failed("writer", error.to_string()))
+        }).await?;
+        Ok(AuthenticatedMemoryPack { pack, source_grant_ids })
     }
 
     /// The RichDocument Update (fs.write) operation for `document_id`.
@@ -1867,7 +1951,7 @@ pub async fn build_surreal_admissible_crdt_posture_with_model(
     label: &str,
     model_id: &str,
 ) -> ModelLaneResult<SurrealAdmissibleCrdtPosture> {
-    build_surreal_admissible_crdt_posture_with_operations(store, workspace_id, label, model_id, None, None, None, None).await
+    build_surreal_admissible_crdt_posture_with_operations(store, workspace_id, label, model_id, None, None, None, None, None).await
 }
 
 /// Uses separately authorized original workspace creation and document editing operations.
@@ -1879,7 +1963,7 @@ pub async fn build_surreal_admissible_crdt_posture_authenticated(
     document_update: &AuthenticatedModelLaneTestOperation,
 ) -> ModelLaneResult<SurrealAdmissibleCrdtPosture> {
     build_surreal_admissible_crdt_posture_with_operations(store, workspace_id, label, model_id,
-        Some(document_id), Some((workspace_create, document_update)), None, None).await
+        Some(document_id), Some((workspace_create, document_update)), None, None, None).await
 }
 
 /// Initializes the canonical run with the independently computed handoff identity;
@@ -1892,7 +1976,21 @@ pub async fn build_surreal_admissible_crdt_posture_authenticated_with_context(
     document_update: &AuthenticatedModelLaneTestOperation, context_bundle_id: &str,
 ) -> ModelLaneResult<SurrealAdmissibleCrdtPosture> {
     build_surreal_admissible_crdt_posture_with_operations(store, workspace_id, label, model_id,
-        Some(document_id), Some((workspace_create, document_update)), None, Some(context_bundle_id)).await
+        Some(document_id), Some((workspace_create, document_update)), None, Some(context_bundle_id), None).await
+}
+
+/// As [`build_surreal_admissible_crdt_posture_authenticated_with_context`], with the run naming a
+/// stored MemoryPack (`(reference, hash)`) instead of the default placeholder.
+#[cfg(feature = "test-utils")]
+#[allow(clippy::too_many_arguments)]
+pub async fn build_surreal_admissible_crdt_posture_authenticated_with_context_and_memory_pack(
+    store: &ModelLaneStore, workspace_id: &str, label: &str, model_id: &str, document_id: &str,
+    workspace_create: &AuthenticatedModelLaneTestOperation,
+    document_update: &AuthenticatedModelLaneTestOperation, context_bundle_id: &str, memory_pack: (&str, &str),
+) -> ModelLaneResult<SurrealAdmissibleCrdtPosture> {
+    build_surreal_admissible_crdt_posture_with_operations(store, workspace_id, label, model_id,
+        Some(document_id), Some((workspace_create, document_update)), None, Some(context_bundle_id),
+        Some(memory_pack)).await
 }
 
 #[cfg(feature = "test-utils")]
@@ -1908,7 +2006,7 @@ pub async fn build_surreal_crdt_realization_counterfactual_authenticated(
     counterfactual: CrdtProposalRealizationCounterfactual,
 ) -> ModelLaneResult<SurrealAdmissibleCrdtPosture> {
     build_surreal_admissible_crdt_posture_with_operations(store, workspace_id, label, model_id,
-        Some(document_id), Some((workspace_create, document_update)), Some(counterfactual), None).await
+        Some(document_id), Some((workspace_create, document_update)), Some(counterfactual), None, None).await
 }
 
 #[cfg(feature = "test-utils")]
@@ -1920,12 +2018,14 @@ async fn run_crdt_fixture_operation<T>(
 }
 
 #[cfg(feature = "test-utils")]
+#[allow(clippy::too_many_arguments)]
 async fn build_surreal_admissible_crdt_posture_with_operations(
     store: &ModelLaneStore, workspace_id: &str, label: &str, model_id: &str,
     authenticated_document_id: Option<&str>,
     operations: Option<(&AuthenticatedModelLaneTestOperation, &AuthenticatedModelLaneTestOperation)>,
     realization_counterfactual: Option<CrdtProposalRealizationCounterfactual>,
     context_bundle_id: Option<&str>,
+    memory_pack: Option<(&str, &str)>,
 ) -> ModelLaneResult<SurrealAdmissibleCrdtPosture> {
     let bound_workspace_id = store
         .write_scope()
@@ -1987,8 +2087,9 @@ async fn build_surreal_admissible_crdt_posture_with_operations(
             reason_ref: None,
             recovery_hint_ref: Some("usermanual://model-lane/crdt-recovery".into()),
             locus_binding: Some(locus.clone()),
-            memory_pack_ref: format!("memory-pack://mt018/{label}"),
-            memory_pack_hash: "1".repeat(64),
+            memory_pack_ref: memory_pack.map(|(reference, _)| reference.to_owned())
+                .unwrap_or_else(|| format!("memory-pack://mt018/{label}")),
+            memory_pack_hash: memory_pack.map(|(_, hash)| hash.to_owned()).unwrap_or_else(|| "1".repeat(64)),
             determinism_mode: "strict".into(),
             budget_summary_ref: format!("budget://mt018/{label}"),
             selected_model_id: Some(model_id.into()),

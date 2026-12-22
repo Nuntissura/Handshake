@@ -109,6 +109,9 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
     let memory_pack = run_row.memory_pack.as_ref().expect("authorized MemoryPack");
     let memory_pack_ref = memory_pack.reference.clone();
     let memory_pack_hash = memory_pack.hash.clone();
+    let recorded_pack = &fx.canonical.memory_pack.pack;
+    assert_eq!(memory_pack_ref, recorded_pack.pack_id);
+    assert_eq!(memory_pack_hash, recorded_pack.memory_pack_hash);
 
     let lane = fx
         .get_projection(&format!("/swarm/model-lanes/navigation/lanes/{LANE_ID}"))
@@ -363,6 +366,40 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
             "ambiguous_lookup",
         )
         .await;
+    }
+
+    // Without read access to one of its two source documents the pack is gone from the run, which
+    // itself stays readable.
+    fx._isolated
+        .storage()
+        .revoke_grant(&fx.canonical.memory_pack.source_grant_ids[1])
+        .await
+        .expect("withdraw read access to one source document");
+    let without_source = fx
+        .get_projection(&format!("/swarm/model-lanes/navigation/runs/{RUN_ID}"))
+        .await;
+    assert_projection_header(
+        &without_source,
+        "model_lane.navigation.run",
+        "run_id",
+        RUN_ID,
+    );
+    let run_row = without_source.run.as_ref().expect("run without its pack");
+    assert_eq!(run_row.run_id, RUN_ID);
+    assert!(run_row.memory_pack.is_none());
+    let wire = serde_json::to_string(&without_source).expect("serialize projection");
+    for hidden in [&memory_pack_ref, &memory_pack_hash] {
+        assert!(!wire.contains(hidden.as_str()), "{hidden} is still visible");
+    }
+    for item in &recorded_pack.items {
+        for hidden in [
+            &item.memory_id,
+            &item.summary,
+            &item.content,
+            &item.source_refs[0].id,
+        ] {
+            assert!(!wire.contains(hidden.as_str()), "{hidden} is still visible");
+        }
     }
 }
 
@@ -879,8 +916,8 @@ use handshake_core::storage::surreal::resource_authority::{
 use handshake_core::swarm_orchestration::model_lane as lane;
 use handshake_core::swarm_orchestration::resource_scope::ResourceAccessLifecycleRegistry;
 use handshake_core::test_harness::crdt_workspace::{
-    build_surreal_admissible_crdt_posture_authenticated_with_context, AuthenticatedModelLaneFixture,
-    AuthenticatedModelLaneTestOperation,
+    build_surreal_admissible_crdt_posture_authenticated_with_context_and_memory_pack,
+    AuthenticatedMemoryPack, AuthenticatedModelLaneFixture, AuthenticatedModelLaneTestOperation,
 };
 
 struct CanonicalNavigationFixture {
@@ -894,6 +931,7 @@ struct CanonicalNavigationFixture {
     recover: AuthenticatedModelLaneTestOperation,
     document_update: AuthenticatedModelLaneTestOperation,
     document_id: String,
+    memory_pack: AuthenticatedMemoryPack,
     model_id: String,
     catalog: std::sync::Arc<handshake_core::model_runtime::ModelCatalog>,
 }
@@ -910,7 +948,11 @@ impl CanonicalNavigationFixture {
         let fixture = AuthenticatedModelLaneFixture::create_with_channel_binding(
             storage,
             &format!("navigation-{label}"),
-            &["model_lane.navigation.read", "model_lane.recovery.execute"],
+            &[
+                "model_lane.navigation.read",
+                "model_lane.recovery.execute",
+                "memory.commit",
+            ],
             Some(&binding_hash),
         )
         .await
@@ -928,6 +970,10 @@ impl CanonicalNavigationFixture {
             .create_document(&format!("Navigation {label}"))
             .await
             .expect("canonical rich document and creator grant");
+        let memory_pack = fixture
+            .record_memory_pack(label, 2)
+            .await
+            .expect("stored MemoryPack with two readable source documents");
         fixture
             .grant_workspace(ResourceAction::Read, "model_lane.navigation.read")
             .await
@@ -987,6 +1033,7 @@ impl CanonicalNavigationFixture {
             recover,
             document_update,
             document_id,
+            memory_pack,
             model_id,
             catalog,
         }
@@ -997,7 +1044,8 @@ impl CanonicalNavigationFixture {
         let draft = navigation_handoff_draft(label);
         let context_id = lane::model_lane_context_bundle_id_for_handoff(&draft)
             .expect("production context identity before run creation");
-        let mut posture = build_surreal_admissible_crdt_posture_authenticated_with_context(
+        let pack = &self.memory_pack.pack;
+        let mut posture = build_surreal_admissible_crdt_posture_authenticated_with_context_and_memory_pack(
             &self.store,
             self.scope.workspace.as_ref().expect("workspace").as_str(),
             label,
@@ -1006,6 +1054,7 @@ impl CanonicalNavigationFixture {
             &self.create,
             &self.document_update,
             &context_id,
+            (pack.pack_id.as_str(), pack.memory_pack_hash.as_str()),
         )
         .await
         .expect("actual authenticated CRDT producer chain");
