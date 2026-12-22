@@ -2647,7 +2647,22 @@ mod stage_launch {
     const OUTPUT: &str = "local routing stage output";
     const FAILURE: &str = "the local model failed";
     /// The longest wait of a grant or session change while a stage generates or waits for its authority.
-    const PUBLICATION: Duration = Duration::from_secs(5);
+    /// Shorter than the lease and longer than any storage step.
+    const PUBLICATION: Duration = Duration::from_secs(15);
+
+    /// Stops a step of the factory once: `arrived` tells the test, which then gives `release`.
+    #[derive(Clone, Default)]
+    struct Hold {
+        arrived: Arc<Notify>,
+        release: Arc<Notify>,
+    }
+
+    impl Hold {
+        async fn reached(&self, step: &str) {
+            timeout(Duration::from_secs(60), self.arrived.notified()).await
+                .unwrap_or_else(|_| panic!("the stage reaches its {step}"));
+        }
+    }
 
     /// What the in-process runtime observed.
     #[derive(Default)]
@@ -2658,6 +2673,24 @@ mod stage_launch {
         /// Unloads that succeeded.
         unloads: AtomicUsize,
         refuse_next_unload: AtomicBool,
+        hold_load: std::sync::Mutex<Option<Hold>>,
+        /// Not taken by a refused unload.
+        hold_unload: std::sync::Mutex<Option<Hold>>,
+    }
+
+    impl Probe {
+        fn hold(step: &std::sync::Mutex<Option<Hold>>) -> Hold {
+            let hold = Hold::default();
+            *step.lock().expect("hold") = Some(hold.clone());
+            hold
+        }
+        async fn wait_if_held(step: &std::sync::Mutex<Option<Hold>>) {
+            let hold = step.lock().expect("hold").take();
+            if let Some(hold) = hold {
+                hold.arrived.notify_one();
+                hold.release.notified().await;
+            }
+        }
     }
 
     /// When a generation ends.
@@ -2702,6 +2735,7 @@ mod stage_launch {
             self.ledger.record_start(start).map_err(|error| SwarmError::LedgerFailed(error.to_string()))?;
             self.probe.processes.lock().expect("process probe").push(process.as_uuid());
             self.probe.instances.lock().expect("instance probe").push(request.instance_id);
+            Probe::wait_if_held(&self.probe.hold_load).await;
             let probe = self.probe.clone();
             let teardown: SessionTeardown = Arc::new(move || {
                 let probe = probe.clone();
@@ -2709,6 +2743,7 @@ mod stage_launch {
                     if probe.refuse_next_unload.swap(false, Ordering::SeqCst) {
                         return Err(SwarmError::Internal("injected unload failure".into()));
                     }
+                    Probe::wait_if_held(&probe.hold_unload).await;
                     probe.unloads.fetch_add(1, Ordering::SeqCst);
                     Ok(())
                 })
@@ -3003,7 +3038,9 @@ mod stage_launch {
                 LedgerBatcherConfig::default());
             let probe = Arc::new(Probe::default());
             let coordinator = Arc::new(SwarmCoordinator::new_with_model_lane_store(
-                SwarmConfig::new(RunBudget::defaulted(8)),
+                // No deadline may end a held step, or a lock it holds, before the test does.
+                SwarmConfig::new(RunBudget::defaulted(8)).with_teardown_timeout(Duration::from_secs(60))
+                    .with_provider_deadlines(Duration::from_secs(300), Duration::from_secs(120)),
                 Arc::new(LocalFactory { ledger: ledger.clone(), scope: process_scope.clone(), end, probe: probe.clone() }),
                 Arc::new(RecordingSwarmSink::new()),
                 ledger.clone(),
@@ -3115,6 +3152,11 @@ mod stage_launch {
             let grant = workspace_decision(other, ResourceAction::Read).await.grant_id;
             timeout(PUBLICATION, self.seeded.authority.storage.revoke_grant(&grant)).await
                 .expect("a grant change does not wait for the stage").expect("revoke the unrelated grant");
+        }
+        /// As [`Self::revoke_grant_of`], for the session of `other`.
+        async fn revoke_session_of(&self, other: &AuthenticatedModelLaneFixture) {
+            timeout(PUBLICATION, self.seeded.authority.storage.revoke_session(&other.identity.session_id)).await
+                .expect("a session change does not wait for the stage").expect("revoke the unrelated session");
         }
         /// The statuses of all stored rows of the stage lane, read as root.
         async fn stored_lane_statuses(&self) -> Vec<ModelLaneStatus> {
@@ -3429,7 +3471,10 @@ mod stage_launch {
         let (response, records) = tokio::join!(launch.post(action, payload), revoke);
         assert_eq!(response, (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "launch_failed_closed" })));
         launch.seeded.assert_rows(&[("model_lane_authority", records)]).await;
-        assert!(launch.stored_stage_is("in_flight").await, "the stage keeps its last stored state");
+        assert!(launch.stored_stage_is("in_flight").await && !launch.stored_stage_is("failed").await,
+            "the stage keeps its last stored state");
+        // No cloud stage: neither another attempt nor another outbox entry.
+        launch.seeded.assert_rows(&[("model_lane_routing_stage_attempt", 1), ("model_lane_routing_outbox", 1)]).await;
         launch.assert_held().await;
         launch.finish_held().await;
     }
@@ -3456,6 +3501,29 @@ mod stage_launch {
                 timeout(Duration::from_secs(60), launch.probe.generating.notified()).await.expect("the model generates");
                 launch.revoke_grant_of(&other).await;
                 release.notify_one();
+            };
+            let (batch, ()) = tokio::join!(launch.dispatch(action), revoke);
+            launch.assert_output(&launch.plan, &batch, STAGE_ID).await;
+            launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
+            drop(other);
+            launch.finish().await;
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_unrelated_grant_and_session_are_revoked_while_a_stage_loads_and_unloads_its_model() {
+        for (label, action) in [("stage-load-execute", "lifecycle"), ("stage-load-recover", "recover")] {
+            let launch = StageLaunch::create(label, ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+            if action == "recover" { launch.store_revision(1).await; }
+            let other = launch.another_login().await;
+            let (load, unload) = (Probe::hold(&launch.probe.hold_load), Probe::hold(&launch.probe.hold_unload));
+            let revoke = async {
+                load.reached("model load").await;
+                launch.revoke_grant_of(&other).await;
+                load.release.notify_one();
+                unload.reached("model unload").await;
+                launch.revoke_session_of(&other).await;
+                unload.release.notify_one();
             };
             let (batch, ()) = tokio::join!(launch.dispatch(action), revoke);
             launch.assert_output(&launch.plan, &batch, STAGE_ID).await;
@@ -3511,10 +3579,10 @@ mod stage_launch {
         launch.finish().await;
     }
 
-    /// The end of the candidate session is stored under the Create of the login. Without one the recovery takes
-    /// no other authority for it, and a later recovery under a new Create stores that end.
+    /// A lane stays bound to the Create grant of its launch. After that grant is withdrawn a recovery takes no
+    /// other authority for the end of the candidate, not even a new Create grant of the same login.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_recovery_without_a_create_grant_leaves_the_lane_and_a_later_one_ends_it() {
+    async fn a_lane_does_not_end_under_another_create_grant_than_that_of_its_launch() {
         let launch = StageLaunch::create("stage-no-create", ModelLaneRoutingPolicy::OperatorLane, End::AtOnce).await;
         launch.dispatch("lifecycle").await;
         let authority = &launch.seeded.authority;
@@ -3524,29 +3592,40 @@ mod stage_launch {
         authority.storage.revoke_grant(&creator.grant_id).await.expect("withdraw the creator's grant");
 
         let payload = serde_json::to_value(&launch.plan.request).expect("routing request JSON");
-        assert_eq!(launch.post("recover", payload).await,
-            (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "launch_failed_closed" })));
+        let refused = (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "launch_failed_closed" }));
+        assert_eq!(launch.post("recover", payload.clone()).await, refused);
         launch.assert_held().await;
         assert!(!launch.stored_stage_is("awaiting_authority").await, "no request without a Create");
         assert!(!launch.stored_stage_is("failed").await && !launch.stored_stage_is("cancelled").await,
             "the decision stage stays recoverable");
 
         grant_action(authority, &creator, ResourceAction::Create).await;
-        let batch = launch.dispatch("recover").await;
-        assert!(batch.dispatched.is_empty(), "the lease of the decision stage still runs: {:?}", batch.dispatched);
-        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Cancelled, 0).await;
-        launch.finish().await;
+        assert_eq!(launch.post("recover", payload).await, refused);
+        launch.assert_held().await;
+
+        let (status, cancelled) = launch.post("cancel",
+            json!({ "execution_id": launch.plan.request.execution_id, "reason": "operator stop" })).await;
+        assert_eq!(status, StatusCode::OK, "{cancelled}");
+        let cancelled: ModelLaneRoutingExecutionState = serde_json::from_value(cancelled).expect("typed cancelled execution");
+        assert_eq!(cancelled.status, ModelLaneRoutingExecutionStatus::Cancelled);
+        assert_eq!(launch.seeded.snapshot().await.expect("the stored execution"), cancelled);
+        launch.assert_held().await;
+        launch.finish_held().await;
     }
 
     /// The approval receipt is genuine, only the selecting decision is seeded. No policy has a stage after its
-    /// authority stage, so the resumed execution ends without another launch.
+    /// authority stage, so the resumed execution ends without another launch. It retries the unload that failed
+    /// when the operator was asked, and the authority change comes while that unload is held.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn an_operator_acknowledgement_completes_the_execution_and_holds_no_publication_lock() {
         const DECISION: &str = "operator-decision";
         let launch = StageLaunch::open("stage-acknowledged", ModelLaneRoutingPolicy::OperatorLane, End::AtOnce, true).await;
         launch.dispatch("lifecycle").await;
+        launch.probe.refuse_next_unload.store(true, Ordering::SeqCst);
         let batch = launch.dispatch("recover").await;
         assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::AwaitingAuthority);
+        assert_eq!((launch.probe.unloads.load(Ordering::SeqCst), launch.coordinator.live_session_count()), (0, 1),
+            "the candidate still waits for its cleanup");
         let (run, seeded) = (&launch.plan.run, &launch.seeded);
         let waiting = &batch.execution.stages[DECISION];
         let messages = launch.plan.replay(&seeded.authority).await.messages;
@@ -3576,14 +3655,20 @@ mod stage_launch {
             execution_id: seeded.execution_id.clone(), stage_id: DECISION.into(), message_id: response.message_id.clone(),
             routing_request: launch.plan.request.clone(),
         }).expect("authority request JSON");
-        let completed = dispatched(launch.post("authority", payload).await);
+        let unload = Probe::hold(&launch.probe.hold_unload);
+        let revoke = async {
+            unload.reached("retried unload").await;
+            launch.revoke_grant_of(&other).await;
+            unload.release.notify_one();
+        };
+        let (response_body, ()) = tokio::join!(launch.post("authority", payload), revoke);
+        let completed = dispatched(response_body);
         assert!(completed.dispatched.is_empty(), "nothing is left to launch: {:?}", completed.dispatched);
         let stage = &completed.execution.stages[DECISION];
         assert_eq!((completed.execution.status, stage.state),
             (ModelLaneRoutingExecutionStatus::Succeeded, ModelLaneRoutingStageStateKind::Succeeded));
         assert_eq!(stage.output_message_ref.as_deref(), Some(response.message_id.as_str()));
         assert_eq!(seeded.snapshot().await.expect("the stored execution"), completed.execution);
-        launch.revoke_grant_of(&other).await;
 
         let (receipt, _) = signed_in(&seeded.authority, ResourceAction::Read,
             seeded.store.test_routing_authority_ack_receipt(&seeded.execution_id, DECISION)).await

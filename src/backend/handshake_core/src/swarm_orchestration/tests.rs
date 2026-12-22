@@ -5753,6 +5753,7 @@ mod stage_enrollment {
         run: ModelLaneRunRecord,
         request: SpawnRequest,
         live: LiveSession,
+        factory: ControllableFactory,
         _drain: PumpedProcessLedgerDrain,
     }
 
@@ -5765,16 +5766,22 @@ mod stage_enrollment {
             let (ledger, drain) = ledger_pair();
             let request = DexterityLaunchContract::attach_to_spawn_request(spawn_req(instance(41)),
                 "WP-KERNEL-012", "MT-172").expect("local launch contract");
-            let live = ControllableFactory::new(FactoryBehavior::Succeed, Duration::from_millis(1), ledger)
-                .create(&request).await.expect("in-process runtime");
+            let factory = ControllableFactory::new(FactoryBehavior::Succeed, Duration::from_millis(1), ledger);
+            let live = factory.create(&request).await.expect("in-process runtime");
             let (run, _) = build_successful_launch_records(&request, &live).expect("launch records");
             let run = signed_in(&authority, ResourceAction::Create, store.record_run(run)).await.expect("store the run");
-            Self { isolated, authority, store, run, request, live, _drain: drain }
+            Self { isolated, authority, store, run, request, live, factory, _drain: drain }
         }
-        fn records(&self, generation: i64) -> (NewModelLaneRun, NewModelLane) {
+        fn records(&self) -> (NewModelLaneRun, NewModelLane) {
+            build_successful_launch_records(&self.request, &self.live).expect("launch records")
+        }
+        /// The same launch as the next instance of the planned model, with its own process and model load.
+        async fn restart_records(&self) -> (NewModelLaneRun, NewModelLane) {
             let mut request = self.request.clone();
-            request.dexterity_launch.as_mut().expect("launch contract").restart_generation = generation;
-            build_successful_launch_records(&request, &self.live).expect("launch records")
+            request.instance_id.instance += 1;
+            request.dexterity_launch.as_mut().expect("launch contract").restart_generation = 1;
+            let live = self.factory.create(&request).await.expect("in-process runtime of the restart");
+            build_successful_launch_records(&request, &live).expect("restart records")
         }
         async fn enroll(&self, expected: &ModelLaneRunRecord, records: (NewModelLaneRun, NewModelLane))
             -> ModelLaneResult<(ModelLaneRunRecord, ModelLaneRecord)> {
@@ -5808,7 +5815,7 @@ mod stage_enrollment {
         /// of `policy` gets the lane of this run. Returns the decision, the authority and the context.
         async fn select_routing(&self, policy: ModelLaneRoutingPolicy) -> (String, ModelLaneRoutingAuthority, ModelLaneRoutingExecutionContext) {
             let run = &self.run;
-            let lane = self.records(0).1;
+            let lane = self.records().1;
             let locus = run.locus_binding.clone().expect("run locus");
             let payload = json!({ "schema_id": "hsk.model_lane_promoted_artifact@1", "artifact_version": "1",
                 "body": "routing input" });
@@ -5925,14 +5932,19 @@ mod stage_enrollment {
     #[tokio::test]
     async fn an_update_stores_the_first_lane_and_its_restart_on_the_existing_run() {
         let enrollment = Enrollment::create("enroll-restart").await;
-        let first = enrollment.records(0);
+        let first = enrollment.records();
         let (run, lane) = enrollment.enroll(&enrollment.run, first.clone()).await.expect("enroll the first lane under Update");
         assert_eq!((&run, &lane.inner), (&enrollment.run, &first.1));
         assert_eq!(enrollment.lanes().await, [lane]);
 
         signed_in(&enrollment.authority, ResourceAction::Create, enrollment.store.record_lane_terminal_status(
             &first.1.lane_id, ModelLaneStatus::Cancelled, "worker stopped")).await.expect("end the first generation");
-        let restart = enrollment.records(1);
+        let restart = enrollment.restart_records().await;
+        let planned = format!("swarm-session:{}#", enrollment.request.instance_id.model_id);
+        assert!(first.1.session_id.starts_with(&planned) && restart.1.session_id.starts_with(&planned));
+        assert_ne!(first.1.session_id, restart.1.session_id);
+        assert_ne!(first.1.model_id, restart.1.model_id, "every load has its own id");
+        assert_ne!(first.1.process_ownership_ref, restart.1.process_ownership_ref);
         let (run, lane) = enrollment.enroll(&enrollment.run, restart.clone()).await.expect("enroll the restart under Update");
         assert_eq!((&run, &lane.inner), (&enrollment.run, &restart.1));
         assert_eq!((lane.restart_generation, lane.status.clone()), (1, ModelLaneStatus::Ready));
@@ -5945,7 +5957,7 @@ mod stage_enrollment {
         let enrollment = Enrollment::create("enroll-refused").await;
         let mut changed = enrollment.run.clone();
         changed.inner.context_bundle_id.push_str("-changed");
-        let refused = enrollment.enroll(&changed, enrollment.records(0)).await.expect_err("a changed run");
+        let refused = enrollment.enroll(&changed, enrollment.records()).await.expect_err("a changed run");
         assert!(matches!(&refused, ModelLaneError::AuthorityDenied(detail)
             if detail == "existing-run runtime enrollment identity differs"), "{refused}");
 
@@ -5953,7 +5965,7 @@ mod stage_enrollment {
             .expect("another authenticated account");
         let foreign_store = foreign.store();
         let refused = signed_in(&foreign, ResourceAction::Update,
-            foreign_store.record_existing_run_launch(&enrollment.run, enrollment.records(0))).await
+            foreign_store.record_existing_run_launch(&enrollment.run, enrollment.records())).await
             .expect_err("a run of another account");
         assert!(matches!(&refused, ModelLaneError::NotFound(detail)
             if detail == "runtime enrollment canonical run"), "{refused}");
@@ -6004,7 +6016,7 @@ mod stage_enrollment {
     }
 
     /// The launch of a recovery stores its lane under the Create of the login itself. No other authority
-    /// takes its place, whether the login never held a grant of its own for it or lost it before the launch.
+    /// takes its place, whether the login lost the grant of its creator or, after that, one for Create alone.
     #[tokio::test]
     async fn an_update_without_a_live_create_grant_stores_no_lane() {
         for (label, revoked) in [("enroll-no-create", false), ("enroll-lost-create", true)] {
@@ -6021,13 +6033,13 @@ mod stage_enrollment {
             let rows = || async { (enrollment.stored("model_lane_authority", &["record_kind"]).await.len(),
                 enrollment.stored("kernel_event_ledger", &["event_id"]).await.len()) };
             let before = rows().await;
-            let refused = enrollment.enroll(&enrollment.run, enrollment.records(0)).await.expect_err(label);
+            let refused = enrollment.enroll(&enrollment.run, enrollment.records()).await.expect_err(label);
             assert!(matches!(&refused, ModelLaneError::AuthorityDenied(detail) if detail == "resource authority denied"),
                 "{label}: {refused}");
             assert_eq!(rows().await, before, "{label}");
 
             enrollment.grant(&creator, ResourceAction::Create).await;
-            let (_, lane) = enrollment.enroll(&enrollment.run, enrollment.records(0)).await
+            let (_, lane) = enrollment.enroll(&enrollment.run, enrollment.records()).await
                 .expect("the same launch with a Create grant");
             assert_eq!(enrollment.lanes().await, [lane], "{label}");
             enrollment.cleanup().await;
