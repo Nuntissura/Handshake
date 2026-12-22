@@ -42023,5 +42023,21 @@
       "A handoff stored without a loom_refs list, the second block read and the read order are checked by reading only.",
       "The new test makes over 50 lookups on a run with many handoffs; its duration is unmeasured. A timeout is first a cost finding."
     ]
+  },
+  "host_lead_20261222_patch_21_security_review": {
+    "recorded_at_utc": "2026-12-22T21:35:05.294789+00:00",
+    "refines": "host_lead_20261222_patch_21_test_review",
+    "reviewer": "Independent security reviewer, reading only; nothing compiled or run",
+    "patch": "790b93143c21189eef5f8b12b3eb43a3763807b956e01260f341d6377e3296c1",
+    "verdict": "ACCEPT on source, no must-fix",
+    "settled": [
+      "The filter with outer variables and the plain block read are settled from the engine source; no probe. The positive store test stays the runtime proof.",
+      "Three function texts change: navigation_child_match, navigation_match, navigation_selector. Their Previous entries exist; only pins move."
+    ],
+    "manual_for_patch_23": [
+      "Which handoffs count (test review).",
+      "Replace the statement that fs.read for the workspace is needed: the existing table permission also accepts memory rights. Say: needs the right to read the block."
+    ],
+    "known_limit": "No test makes the closing block read refuse on its own; proven by reading only."
   }
 }
