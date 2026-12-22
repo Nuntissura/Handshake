@@ -264,6 +264,22 @@ impl Harness {
         AuthenticatedPromotionStore { authorization, ..self.store_for(scope) }
     }
 
+    /// The owner's own user in a second session. It relies on the grant the owner already holds.
+    async fn second_owner_session(&self) -> AuthenticatedPromotionStore {
+        let owner = self.store.store.access().exact_read_scope().expect("complete owner scope");
+        let mut authorization = self.fixture.authorization();
+        let session = self.storage.issue_authenticated_session(&owner.owner_account_id.to_string(),
+            &owner.actor_principal_id.to_string(), &owner.access_space_id.to_string(),
+            authorization.channel_binding_hash.as_deref(), std::time::Duration::from_secs(3600)).await
+            .expect("issue a second session");
+        let mut scope = self.scope.clone();
+        scope.authenticated_session = Some(AuthenticatedSessionRef::from_uuid(
+            Uuid::parse_str(&session.session_id).expect("canonical session")));
+        authenticated_promotion_fixture::PublicPromotionFixture::register_active_scope(&self.storage, &scope).await;
+        authorization.session_token = session.token;
+        AuthenticatedPromotionStore { authorization, ..self.store_for(scope) }
+    }
+
     fn store_for(&self, scope: ResourceScope) -> AuthenticatedPromotionStore {
         AuthenticatedPromotionStore {
             store: ModelLaneStore::new_scoped_with_lifecycle(self.storage.clone(), scope,
@@ -1508,16 +1524,23 @@ async fn source_read_hides_unnamed_denied_and_foreign_promotion_decisions() {
         assert_eq!(store.decisions_readable_for_a_new_message(&run_id).await.expect("read for a new message"),
             ["decision-approved"], "a new message may name an approved decision, never a denied one");
 
+        // These readers prepare the schema, so they come before the first rewrite, which redefines a field.
+        let foreign = harness.iteration("decision-source-foreign").await;
+        let reader = harness.other_reader("decision-source-reader").await;
+        let second_session = harness.second_owner_session().await;
+
         // The product never stores a promoted message for a denied decision, so the store owner writes the name.
         // The approved decision proves first that such a name opens the read.
         name_decision_in_critique(&harness.storage, label, "decision-approved").await;
         assert_eq!(store.decisions_readable_as_source(&run_id).await.expect("read as source"), ["decision-approved"]);
-        let foreign = harness.iteration("decision-source-foreign").await;
         assert!(foreign.decisions_readable_as_source(&run_id).await.expect("read from another workspace").is_empty(),
             "another workspace of the same user reads no decision");
-        let reader = harness.other_reader("decision-source-reader").await;
         assert!(reader.decisions_readable_as_source(&run_id).await.expect("read as another user").is_empty(),
             "another user with a read grant on the same workspace reads no decision");
+        // The first `expect` proves that the owner's grant admits this session, so an empty result is no refusal.
+        second_session.operation(ResourceAction::Read).await.expect("the owner's grant admits the second session");
+        assert!(second_session.decisions_readable_as_source(&run_id).await.expect("read in a second session").is_empty(),
+            "a second session of the owner reads no decision of the first session");
 
         name_decision_in_critique(&harness.storage, label, "decision-denied").await;
         assert!(store.decisions_readable_as_source(&run_id).await.expect("read as source").is_empty(),
