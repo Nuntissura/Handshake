@@ -42245,5 +42245,29 @@
       "nesting calculated by hand only: at most about 50 of 120 in production, roughly 90 to 110 under the test-only compute-only planner",
       "cost grows with artifacts times messages and handoffs of the run"
     ]
+  },
+  "host_lead_20261222_patch_23_test_review": {
+    "recorded_at_utc": "2026-12-22T22:18:01.042096+00:00",
+    "refines": "host_lead_20261222_patch_23_received",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": "NO GO, three must-fix; no acceptance case of host_lead_20261222_patch_23_go is missing",
+    "must_fix": [
+      "compile fault: scalar_ids used for projection.artifacts at seven places of model_lane_navigation_surreal_tests.rs",
+      "original route of 34fb6f34 (context route with the run's own bundle id and no handoff) not covered in its original form",
+      "manual: the loom_refs entry must also name the workspace of the request"
+    ],
+    "taken_along": [
+      "negative 3 also with an artifact refused through message or handoff",
+      "lookup kind and value for the operator chat prompt",
+      "manual sentence on a damaged own message hiding an unnamed artifact",
+      "owner filter test through a test-utils seam"
+    ],
+    "limits": [
+      "foreign lane tested as another session, not another account",
+      "for negatives 8 to 10 schema and Rust overlap in part, removing one layer can stay green",
+      "launch test holds a sixth live session: budget is the smaller of 8 and the processor count",
+      "operator chat proof covers the subagent kind only, not local, cloud or CLI chat"
+    ],
+    "next": "Correction 23b by aae5c5a0251ecda21, then a delta check by both reviewers."
   }
 }
