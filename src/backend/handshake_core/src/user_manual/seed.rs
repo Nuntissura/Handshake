@@ -5190,7 +5190,10 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  saved, no cleanup receipt is written, but the runtime is still stopped. A cancel \
                  during the save waits for it for a bounded time, and a save that timed out but was \
                  applied is closed like any other lane, unless it was applied only after the final \
-                 lookup; such a lane keeps its last recorded status. Terminal writes serialize \
+                 lookup; such a lane keeps its last recorded status. \
+                 A failed or cancelled cloud session cannot end yet: its terminal status is refused, \
+                 so it stays `Cancelling` and keeps its slot. \
+                 Terminal writes serialize \
                  per lane before any competing completed/failed/cancelled status can append. A \
                  concurrent terminal caller waits on the cleanup owner's observable progress; \
                  if that owner finishes, the waiter observes completion, and if it drops, the \
