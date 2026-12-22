@@ -5790,7 +5790,7 @@ mod stage_enrollment {
         }
         async fn enroll(&self, expected: &ModelLaneRunRecord, records: (NewModelLaneRun, NewModelLane))
             -> ModelLaneResult<(ModelLaneRunRecord, ModelLaneRecord)> {
-            signed_in(&self.authority, ResourceAction::Update, self.store.record_existing_run_launch(expected, records)).await
+            signed_in(&self.authority, ResourceAction::Update, self.store.record_existing_run_launch(expected, records, None)).await
         }
         async fn lanes(&self) -> Vec<ModelLaneRecord> {
             signed_in(&self.authority, ResourceAction::Read, self.store.replay_run(&self.run.run_id)).await
@@ -6001,7 +6001,7 @@ mod stage_enrollment {
             .expect("another authenticated account");
         let foreign_store = foreign.store();
         let refused = signed_in(&foreign, ResourceAction::Update,
-            foreign_store.record_existing_run_launch(&enrollment.run, enrollment.records())).await
+            foreign_store.record_existing_run_launch(&enrollment.run, enrollment.records(), None)).await
             .expect_err("a run of another account");
         assert!(matches!(&refused, ModelLaneError::NotFound(detail)
             if detail == "runtime enrollment canonical run"), "{refused}");
