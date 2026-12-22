@@ -1449,6 +1449,20 @@ const CLOUD_CONSENT_EXPIRED_CODE: &str = "HSK-CLOUD-CONSENT-EXPIRED";
 /// Reason of a cloud session whose completion was refused because its consent had run out.
 const CLOUD_CONSENT_EXPIRED_BEFORE_COMPLETION: &str = "cloud_consent_expired_before_completion";
 
+/// Added to the detail of a routing stage whose stored outcome stands while its session still has a
+/// cleanup to finish.
+const SESSION_CLEANUP_PENDING: &str = "session cleanup pending";
+
+/// A session cleanup that a retry pass found unfinished.
+struct UnfinishedSessionCleanup {
+    instance_id: ModelInstanceId,
+    spawn_generation: u64,
+    routing_execution_id: Option<String>,
+    terminal: ModelSessionState,
+    reason: String,
+    exit_code: i32,
+}
+
 /// How a cleanup that succeeded closed its session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SessionEnd {
@@ -1517,6 +1531,22 @@ struct CleanupOwnershipGuard {
     instance_id: ModelInstanceId,
     spawn_generation: u64,
     generation: u64,
+}
+
+impl CleanupOwnershipGuard {
+    /// Gives the ownership up before its outcome is published. A waiter that saw the failure can then
+    /// claim the cleanup at once instead of reading the same outcome again.
+    fn release(&self) {
+        let mut registry = self.inner.registry.lock().expect("registry poisoned");
+        if let Some(cleanup) = registry
+            .get_mut(&self.instance_id)
+            .filter(|handle| handle.spawn_generation == self.spawn_generation)
+            .and_then(|handle| handle.cleanup.as_mut())
+            .filter(|cleanup| cleanup.owner_generation == self.generation)
+        {
+            cleanup.in_progress = false;
+        }
+    }
 }
 
 impl Drop for CleanupOwnershipGuard {
@@ -5658,10 +5688,12 @@ impl SwarmCoordinator {
                     }
                     None => Ok(()),
                 };
-                match completion {
-                    Ok(()) | Err(SwarmError::UnknownInstance(_)) => {}
-                    Err(err) => return Err(err),
-                }
+                // The request is stored, so the stage waits for its authority whatever this gives.
+                let source_cleanup_pending = log_cleanup_after_stored_stage(
+                    execution_id,
+                    source_instance_id,
+                    completion,
+                );
                 let heartbeat_storage = model_lane_store.surreal_storage().clone();
                 let heartbeat_authority = crate::storage::surreal::capture_model_lane_operation();
                 let heartbeat_store = (*execution_store).clone();
@@ -5697,7 +5729,11 @@ impl SwarmCoordinator {
                     dispatch_target: claim.dispatch_target,
                     state: ModelLaneRoutingStageStateKind::AwaitingAuthority,
                     instance_id: None,
-                    detail: Some("awaiting typed authority ModelLaneMessage".into()),
+                    detail: Some(if source_cleanup_pending {
+                        format!("awaiting typed authority ModelLaneMessage; source {SESSION_CLEANUP_PENDING}")
+                    } else {
+                        "awaiting typed authority ModelLaneMessage".into()
+                    }),
                 });
             }
 
@@ -5961,32 +5997,29 @@ impl SwarmCoordinator {
                         "routing in-flight persistence rejected after spawn",
                     )
                     .await;
-                match cleanup {
-                    Ok(()) => {
-                        let cancelled = canonical_cancelled_routing_dispatch(
-                            execution_store,
-                            &claim,
-                            Some(&persisted_instance_id),
-                        )
-                        .await
-                        .map_err(|snapshot_err| {
-                            SwarmError::LedgerFailed(format!(
-                                "routing in-flight transition failed after spawned session cleanup ({err}); canonical cancellation reconciliation also failed: {snapshot_err}"
-                            ))
-                        })?;
-                        if let Some(cancelled) = cancelled {
-                            return Ok(cancelled);
-                        }
-                        return Err(SwarmError::LedgerFailed(format!(
-                            "routing in-flight transition failed after spawned session cleanup: {err}"
-                        )));
-                    }
-                    Err(cleanup_err) => {
-                        return Err(SwarmError::LedgerFailed(format!(
-                            "routing in-flight transition failed ({err}); spawned session cleanup also failed: {cleanup_err}"
-                        )));
-                    }
+                let cancelled = canonical_cancelled_routing_dispatch(
+                    execution_store,
+                    &claim,
+                    Some(&persisted_instance_id),
+                )
+                .await
+                .map_err(|snapshot_err| {
+                    SwarmError::LedgerFailed(format!(
+                        "routing in-flight transition failed after spawned session cleanup ({err}); canonical cancellation reconciliation also failed: {snapshot_err}"
+                    ))
+                })?;
+                if let Some(cancelled) = cancelled {
+                    log_cleanup_after_stored_stage(execution_id, instance_id, cleanup);
+                    return Ok(cancelled);
                 }
+                return Err(SwarmError::LedgerFailed(match cleanup {
+                    Ok(()) => format!(
+                        "routing in-flight transition failed after spawned session cleanup: {err}"
+                    ),
+                    Err(cleanup_err) => format!(
+                        "routing in-flight transition failed ({err}); spawned session cleanup also failed: {cleanup_err}"
+                    ),
+                }));
             }
             let mut stream = self.generate_session_managed_generation(
                 instance_id,
@@ -6085,13 +6118,10 @@ impl SwarmCoordinator {
                                 "routing generation failed ({detail}) and persistence failed: {persist_err}"
                             )));
                         }
-                        self.cancel_session_generation(instance_id, spawn_generation, &detail)
-                            .await
-                            .map_err(|cleanup_err| {
-                                SwarmError::LedgerFailed(format!(
-                                    "routing generation failed ({detail}); stage failure persisted but session cleanup failed: {cleanup_err}"
-                                ))
-                            })?;
+                        let cleanup = self
+                            .cancel_session_generation(instance_id, spawn_generation, &detail)
+                            .await;
+                        log_cleanup_after_stored_stage(execution_id, instance_id, cleanup);
                         return Ok(ModelLaneRoutingStageDispatch {
                             stage_id: claim.stage_id,
                             dispatch_target: claim.dispatch_target,
@@ -6145,11 +6175,7 @@ impl SwarmCoordinator {
                         ))
                     })?;
                     if let Some(cancelled) = cancelled {
-                        cleanup.map_err(|cleanup_err| {
-                            SwarmError::LedgerFailed(format!(
-                                "routing output persistence was cancelled canonically, but exact spawned-session cleanup failed: {cleanup_err}"
-                            ))
-                        })?;
+                        log_cleanup_after_stored_stage(execution_id, instance_id, cleanup);
                         return Ok(cancelled);
                     }
                     cleanup.map_err(|cleanup_err| {
@@ -6182,8 +6208,10 @@ impl SwarmCoordinator {
                     })
                 });
             if !has_authority_successor {
-                self.complete_session_generation(instance_id, spawn_generation)
-                    .await?;
+                let completion = self
+                    .complete_session_generation(instance_id, spawn_generation)
+                    .await;
+                log_cleanup_after_stored_stage(execution_id, instance_id, completion);
             }
             Ok(ModelLaneRoutingStageDispatch {
                 stage_id: claim.stage_id,
@@ -6281,10 +6309,37 @@ impl SwarmCoordinator {
                     "routing execution {execution_id} disappeared after dispatch"
                 ))
             })?;
+        self.mark_pending_stage_cleanups(execution_id, &mut dispatched);
         Ok(super::routing_execution::ModelLaneRoutingDispatchBatch {
             execution,
             dispatched,
         })
+    }
+
+    /// Notes in the detail of every returned stage whose session has a cleanup that failed and waits
+    /// for a retry. The stage outcome is stored and stays.
+    fn mark_pending_stage_cleanups(
+        &self,
+        execution_id: &str,
+        dispatched: &mut [super::routing_execution::ModelLaneRoutingStageDispatch],
+    ) {
+        let registry = self.inner.registry.lock().expect("registry poisoned");
+        for dispatch in dispatched {
+            let pending = registry.values().any(|handle| {
+                handle.routing_attempt.as_ref().is_some_and(|attempt| {
+                    attempt.execution_id == execution_id && attempt.stage_id == dispatch.stage_id
+                }) && handle
+                    .cleanup
+                    .as_ref()
+                    .is_some_and(|cleanup| !cleanup.in_progress)
+            });
+            if pending {
+                dispatch.detail = Some(match dispatch.detail.take() {
+                    Some(detail) => format!("{detail}; {SESSION_CLEANUP_PENDING}"),
+                    None => SESSION_CLEANUP_PENDING.to_owned(),
+                });
+            }
+        }
     }
 
     /// The run that `execution_id` was selected for, read under the caller's own operation.
@@ -6548,16 +6603,10 @@ impl SwarmCoordinator {
             cancel.cancel();
         }
         for (instance_id, generation, _, _) in live_targets {
-            match self
+            let cleanup = self
                 .cancel_session_generation(instance_id, generation, reason)
-                .await
-            {
-                Ok(()) => {}
-                Err(SwarmError::UnknownInstance(missing)) if missing == instance_id => {}
-                Err(error) => errors.push(format!(
-                    "routing sibling exact cleanup failed for {instance_id} generation {generation}: {error}"
-                )),
-            }
+                .await;
+            log_cleanup_after_stored_stage(execution_id, instance_id, cleanup);
         }
         if !errors.is_empty() {
             return Err(SwarmError::LedgerFailed(errors.join(" | ")));
@@ -6621,7 +6670,8 @@ impl SwarmCoordinator {
         launches: Vec<super::routing_execution::ModelLaneRoutingStageLaunch>,
     ) -> SwarmResult<super::routing_execution::ModelLaneRoutingDispatchBatch> {
         use super::routing_execution::ModelLaneRoutingExecutionStatus;
-        self.retry_pending_session_cleanups().await?;
+        self.retry_session_cleanups_for_routing(execution_id, &launches)
+            .await?;
         let mut dispatched = Vec::new();
         loop {
             let batch = self
@@ -6731,7 +6781,8 @@ impl SwarmCoordinator {
         execution_id: &str,
         launches: Vec<super::routing_execution::ModelLaneRoutingStageLaunch>,
     ) -> SwarmResult<super::routing_execution::ModelLaneRoutingDispatchBatch> {
-        self.retry_pending_session_cleanups().await?;
+        self.retry_session_cleanups_for_routing(execution_id, &launches)
+            .await?;
         let store = self.inner.routing_execution_store.as_ref().ok_or_else(|| {
             SwarmError::LedgerFailed(
                 "production routing requires a scoped ModelLane routing executor".into(),
@@ -6906,7 +6957,6 @@ impl SwarmCoordinator {
             std::collections::BTreeSet::new();
         let mut fenced_pending: std::collections::BTreeSet<(String, u64)> =
             std::collections::BTreeSet::new();
-        let mut cleanup_errors = Vec::new();
         for pass in 0..Self::CANCELLATION_SETTLE_PASSES {
             let live_targets: Vec<(
                 ModelInstanceId,
@@ -6981,27 +7031,18 @@ impl SwarmCoordinator {
                 if !cleaned_live.insert((instance_id.to_string(), generation)) {
                     continue;
                 }
-                match self
+                let cleanup = self
                     .cancel_session_generation(
                         instance_id,
                         generation,
                         "routing execution cancelled",
                     )
-                    .await
-                {
-                    Ok(()) => {}
-                    Err(SwarmError::UnknownInstance(missing)) if missing == instance_id => {}
-                    Err(error) => cleanup_errors.push(format!(
-                        "routing execution cancellation cleanup failed for {instance_id} generation {generation}: {error}"
-                    )),
-                }
+                    .await;
+                log_cleanup_after_stored_stage(execution_id, instance_id, cleanup);
             }
             if pass + 1 < Self::CANCELLATION_SETTLE_PASSES {
                 tokio::task::yield_now().await;
             }
-        }
-        if !cleanup_errors.is_empty() {
-            return Err(SwarmError::LedgerFailed(cleanup_errors.join(" | ")));
         }
         Ok(cancelled)
     }
@@ -7559,7 +7600,6 @@ impl SwarmCoordinator {
                         generation: claim.generation,
                     };
                     return tokio::spawn(async move {
-                        let _cleanup_owner = cleanup_owner;
                         let result = coordinator
                             .terminate_claimed(
                                 instance_id,
@@ -7574,7 +7614,9 @@ impl SwarmCoordinator {
                             Ok(end) => CleanupOwnerOutcome::Succeeded(*end),
                             Err(error) => CleanupOwnerOutcome::Failed(error.to_string()),
                         };
+                        cleanup_owner.release();
                         outcome_tx.send_replace(outcome);
+                        drop(cleanup_owner);
                         result
                     })
                     .await
@@ -8843,21 +8885,128 @@ impl SwarmCoordinator {
         if let Err(error) = self.retry_pending_orphan_cleanups().await {
             errors.push(format!("orphan cleanup class: {error}"));
         }
-        let pending: Vec<_> = self
+        for cleanup in self.unfinished_session_cleanups().await {
+            if let Err(error) = self.retry_session_cleanup(&cleanup).await {
+                errors.push(format!("{}: {error}", cleanup.instance_id));
+            }
+        }
+        if !errors.is_empty() {
+            return Err(SwarmError::LedgerFailed(format!(
+                "session cleanup retry batch left failures: {}",
+                errors.join(" | ")
+            )));
+        }
+        Ok(())
+    }
+
+    /// The retry pass before a routing execution goes on. Only a cleanup of the same execution, or of
+    /// an instance that a launch is about to reuse, can hold it up. Every other cleanup is offered the
+    /// caller's operation as well, for a bounded time, and its failure is only logged.
+    async fn retry_session_cleanups_for_routing(
+        &self,
+        execution_id: &str,
+        launches: &[super::routing_execution::ModelLaneRoutingStageLaunch],
+    ) -> SwarmResult<()> {
+        let reused: std::collections::HashSet<ModelInstanceId> = launches
+            .iter()
+            .filter_map(|launch| launch.request.as_ref())
+            .map(|request| request.instance_id)
+            .collect();
+        let (blocking_orphans, other_orphans): (Vec<_>, Vec<_>) = self
+            .inner
+            .orphan_cleanups
+            .lock()
+            .expect("orphan cleanups poisoned")
+            .iter()
+            .map(|(cleanup_id, cleanup)| (*cleanup_id, cleanup.instance_id))
+            .partition(|(_, instance_id)| reused.contains(instance_id));
+        let (blocking, other): (Vec<_>, Vec<_>) = self
+            .unfinished_session_cleanups()
+            .await
+            .into_iter()
+            .partition(|cleanup| {
+                cleanup.routing_execution_id.as_deref() == Some(execution_id)
+                    || reused.contains(&cleanup.instance_id)
+            });
+
+        let mut errors = Vec::new();
+        for (cleanup_id, instance_id) in blocking_orphans {
+            if let Err(error) = retry_orphan_cleanup(&self.inner, cleanup_id).await {
+                errors.push(format!("orphan {instance_id}: {error}"));
+            }
+        }
+        for cleanup in &blocking {
+            if let Err(error) = self.retry_session_cleanup(cleanup).await {
+                errors.push(format!("{}: {error}", cleanup.instance_id));
+            }
+        }
+        if !errors.is_empty() {
+            return Err(SwarmError::LedgerFailed(format!(
+                "session cleanup retry batch left failures: {}",
+                errors.join(" | ")
+            )));
+        }
+
+        let log = |instance_id: ModelInstanceId, error: SwarmError| {
+            tracing::warn!(
+                target: "handshake_core::swarm_orchestration",
+                %instance_id,
+                %execution_id,
+                %error,
+                "a cleanup that does not belong to this routing execution remains pending"
+            );
+        };
+        // Leaving the wait early loses nothing: a session cleanup runs in a task of its own, and an
+        // orphan that is given up here is free for the next pass.
+        let others = futures::future::join(
+            futures::future::join_all(other_orphans.into_iter().map(
+                |(cleanup_id, instance_id)| async move {
+                    if let Err(error) = retry_orphan_cleanup(&self.inner, cleanup_id).await {
+                        log(instance_id, error);
+                    }
+                },
+            )),
+            futures::future::join_all(other.into_iter().map(|cleanup| async move {
+                if let Err(error) = self.retry_session_cleanup(&cleanup).await {
+                    log(cleanup.instance_id, error);
+                }
+            })),
+        );
+        let bound = self.inner.config.teardown_timeout;
+        if tokio::time::timeout(bound, others).await.is_err() {
+            tracing::warn!(
+                target: "handshake_core::swarm_orchestration",
+                %execution_id,
+                ?bound,
+                "cleanups that do not belong to this routing execution are still running"
+            );
+        }
+        Ok(())
+    }
+
+    /// The ordinary cleanups that have not finished yet. A revocation retries its own.
+    async fn unfinished_session_cleanups(&self) -> Vec<UnfinishedSessionCleanup> {
+        let unfinished = self
             .inner
             .registry
             .lock()
             .expect("registry poisoned")
             .iter()
             .filter_map(|(instance_id, handle)| {
-                handle.cleanup.as_ref().filter(|cleanup| cleanup.cloud_revocation.is_none()).map(|cleanup| {
-                    (
-                        *instance_id,
-                        handle.spawn_generation,
-                        cleanup.terminal,
-                        cleanup.reason.clone(),
-                        cleanup.exit_code,
-                    )
+                let cleanup = handle
+                    .cleanup
+                    .as_ref()
+                    .filter(|cleanup| cleanup.cloud_revocation.is_none())?;
+                Some(UnfinishedSessionCleanup {
+                    instance_id: *instance_id,
+                    spawn_generation: handle.spawn_generation,
+                    routing_execution_id: handle
+                        .routing_attempt
+                        .as_ref()
+                        .map(|attempt| attempt.execution_id.clone()),
+                    terminal: cleanup.terminal,
+                    reason: cleanup.reason.clone(),
+                    exit_code: cleanup.exit_code,
                 })
             })
             .collect();
@@ -8875,31 +9024,25 @@ impl SwarmCoordinator {
             arrived.notify_one();
             release.notified().await;
         }
+        unfinished
+    }
 
-        for (instance_id, spawn_generation, terminal, reason, exit_code) in pending {
-            match self
-                .terminate_with_contention(
-                    instance_id,
-                    terminal,
-                    &reason,
-                    exit_code,
-                    Some(spawn_generation),
-                    CleanupContentionPolicy::SkipIfOwned,
-                    None,
-                )
-                .await
-            {
-                Ok(_) | Err(SwarmError::UnknownInstance(_)) => {}
-                Err(error) => errors.push(format!("{instance_id}: {error}")),
-            }
+    async fn retry_session_cleanup(&self, cleanup: &UnfinishedSessionCleanup) -> SwarmResult<()> {
+        match self
+            .terminate_with_contention(
+                cleanup.instance_id,
+                cleanup.terminal,
+                &cleanup.reason,
+                cleanup.exit_code,
+                Some(cleanup.spawn_generation),
+                CleanupContentionPolicy::SkipIfOwned,
+                None,
+            )
+            .await
+        {
+            Ok(_) | Err(SwarmError::UnknownInstance(_)) => Ok(()),
+            Err(error) => Err(error),
         }
-        if !errors.is_empty() {
-            return Err(SwarmError::LedgerFailed(format!(
-                "session cleanup retry batch left failures: {}",
-                errors.join(" | ")
-            )));
-        }
-        Ok(())
     }
 
     pub async fn reconcile_durable_cleanup_receipts_after_boot(&self) -> SwarmResult<()> {
@@ -9042,6 +9185,28 @@ impl SwarmCoordinator {
 }
 
 
+
+/// A stored stage outcome stands whatever becomes of the session behind it. Logs a cleanup that failed
+/// after it, which stays pending and retryable, and says whether there was one.
+fn log_cleanup_after_stored_stage(
+    execution_id: &str,
+    instance_id: ModelInstanceId,
+    cleanup: SwarmResult<()>,
+) -> bool {
+    match cleanup {
+        Ok(()) | Err(SwarmError::UnknownInstance(_)) => false,
+        Err(error) => {
+            tracing::warn!(
+                target: "handshake_core::swarm_orchestration",
+                %execution_id,
+                %instance_id,
+                %error,
+                "the routing stage outcome is stored; its session cleanup remains pending"
+            );
+            true
+        }
+    }
+}
 
 fn process_engine_kind_for_request(request: &SpawnRequest) -> ProcessEngineKind {
     match request.provider {
