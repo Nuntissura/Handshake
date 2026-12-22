@@ -203,7 +203,7 @@ async fn context_rows_are_found_when_recorded_and_hidden_with_the_rows_they_depe
     let by_artifact = fixture.by_context(Some(&first.artifact_ref), None).await.expect("the recorded artifact is found");
     assert_eq!((by_artifact.context_handoffs.len(), by_artifact.artifacts.len()), (1, 1));
 
-    // A changed stored value hides the handoff and the artifact that depends on it; the bootstrap's refresh repairs it.
+    // A changed stored value hides the handoff and the artifact that depends on it; the refresh of the upgrade repairs it.
     let wrong_hash = "0".repeat(64);
     let hash = storage.test_swap_model_lane_field(TestModelLaneField::ContextArtifactHash, "context_handoff", &first.handoff_id, &wrong_hash)
         .await.expect("change the stored handoff input");
@@ -211,6 +211,15 @@ async fn context_rows_are_found_when_recorded_and_hidden_with_the_rows_they_depe
     fixture.assert_context_hidden(&first).await;
     refresh_model_lane_derived_inputs_for_test(&storage).await.expect("refresh the derived inputs");
     assert_eq!(fixture.by_context(None, Some(&first.context_bundle_id)).await.expect("repaired bundle"), by_bundle);
+
+    // The stored input of the message itself was changed. The context rows are unchanged and stay readable; only
+    // the reader, which needs the input of every message they depend on, hides them. The refresh repairs it too.
+    let sender = storage.test_swap_model_lane_field(TestModelLaneField::MessageSenderLane, "message", &message.message_id, "another-lane")
+        .await.expect("change the stored message input");
+    assert_eq!(sender, message.from_lane_id, "the message stores its own sending lane");
+    fixture.assert_context_hidden(&first).await;
+    refresh_model_lane_derived_inputs_for_test(&storage).await.expect("refresh the derived message input");
+    assert_eq!(fixture.by_context(None, Some(&first.context_bundle_id)).await.expect("repaired message"), by_bundle);
 
     // A message the reader may not see hides both context rows; the run itself stays visible.
     let other_session = uuid::Uuid::now_v7().to_string();

@@ -3989,9 +3989,22 @@ impl From<StoredSchemaRow> for SurrealModelLaneSchemaRow {
     }
 }
 
-macro_rules! model_lane_derived_schema_refresh {
-    () => { "UPDATE model_lane_authority SET navigation_source_input = fn::wp012_model_lane_navigation_source_input($this, $wp012_recovery_discovery_only) WHERE navigation_source_input != fn::wp012_model_lane_navigation_source_input($this, $wp012_recovery_discovery_only); UPDATE kernel_event_ledger SET navigation_semantic_input = fn::wp012_navigation_receipt_semantics($this, $wp012_recovery_discovery_only) WHERE navigation_semantic_input != fn::wp012_navigation_receipt_semantics($this, $wp012_recovery_discovery_only);" };
+/// Derives `navigation_source_input` again on the retained rows that `$rows` selects and whose stored value
+/// is no longer the derived one. No other field of the row is written.
+macro_rules! model_lane_source_input_refresh {
+    ($rows:literal, $output:literal) => { concat!("UPDATE model_lane_authority SET navigation_source_input = fn::wp012_model_lane_navigation_source_input($this, $wp012_recovery_discovery_only) WHERE ", $rows, "navigation_source_input != fn::wp012_model_lane_navigation_source_input($this, $wp012_recovery_discovery_only)", $output, ";") };
 }
+
+macro_rules! model_lane_derived_schema_refresh {
+    () => { concat!(model_lane_source_input_refresh!("", ""), " UPDATE kernel_event_ledger SET navigation_semantic_input = fn::wp012_navigation_receipt_semantics($this, $wp012_recovery_discovery_only) WHERE navigation_semantic_input != fn::wp012_navigation_receipt_semantics($this, $wp012_recovery_discovery_only);") };
+}
+
+/// Revision 172 derives another stored input for messages, context handoffs and context artifacts only.
+/// The upgrade from revisions 167 to 171 runs this in its own transaction. Every other kind derives the same
+/// value as before; runs and lanes are left out by name because `wp012_run_attachment_update` refuses any
+/// update of them outside its own operation. `kernel_event_ledger` derives the same value and is not touched.
+pub(super) const REVISION_172_SOURCE_INPUT_REFRESH: &str = model_lane_source_input_refresh!(
+    "record_kind IN ['message', 'context_handoff', 'context_artifact'] AND ", " RETURN NONE");
 
 /// A CRDT row statement whose second literal follows the EventLedger payload members.
 /// `navigation_read` never sees `payload`, so there the members are projected as values no canonical
@@ -4119,13 +4132,13 @@ pub async fn reconcile_model_lane_schema_registry_for_test(storage: &SurrealStor
         .await
 }
 
-/// Runs the bootstrap's own refresh of the derived navigation inputs, which an exact-current
-/// bootstrap does not reach, so a test can show that it repairs a stored value.
+/// Runs the statement with which the upgrade to revision 172 refreshes the stored navigation inputs. A
+/// store that is already current never reaches it, so a test can show here that it repairs a stored value.
 #[cfg(feature = "surreal-test-support")]
 pub async fn refresh_model_lane_derived_inputs_for_test(storage: &SurrealStorage) -> Result<(), SurrealStorageError> {
     storage
         .with_admin_operation(|database| Box::pin(async move {
-            database.query(model_lane_derived_schema_refresh!()).await.map(|_| ())
+            database.query(REVISION_172_SOURCE_INPUT_REFRESH).await.map(|_| ())
         }))
         .await
 }

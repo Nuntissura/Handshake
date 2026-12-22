@@ -9860,6 +9860,11 @@ async fn upgrade_workspace_claim_predecessor(
         }
     }
     schema_delta.push_str(&revision171::upgrade_statements(production));
+    if production {
+        // This path never reaches the ModelLane bootstrap and its refresh. Rows recorded before revision 172
+        // would stay hidden, so their inputs are derived again here, or the whole upgrade is rolled back.
+        schema_delta.push_str(super::model_lane::REVISION_172_SOURCE_INPUT_REFRESH);
+    }
     let upgrade = format!(r#"
 BEGIN TRANSACTION;
 LET $current = SELECT * FROM ONLY handshake_schema_state:primary;
@@ -13437,6 +13442,191 @@ mod tests {
         })).await?;
         assert_eq!(retained, original);
         storage.shutdown().await?;
+        Ok(())
+    }
+
+    /// Rows recorded under revision 171 hold a navigation input that revision 172 derives differently. The
+    /// upgrade derives it again in its own transaction: afterwards every row holds exactly the current
+    /// derivation, nothing else changed, and a row that cannot be derived rolls the whole upgrade back.
+    #[tokio::test]
+    async fn revision_171_upgrade_refreshes_retained_navigation_inputs_atomically() -> Result<(), SurrealStorageError> {
+        use serde_json::{json, Value as Json};
+
+        #[derive(SurrealValue)]
+        struct RetainedRow {
+            event_id: String,
+            event_seq: i64,
+            record_kind: String,
+            aggregate_id: String,
+            record_json: String,
+        }
+        #[derive(SurrealValue)]
+        struct Record { event_id: String, record_json: String }
+
+        // The record of the message; `kind` must be a string to be derivable.
+        fn message(kind: Json) -> String {
+            json!({
+                "inner": {
+                    "message_id": "message-1", "run_id": "run-1", "from_lane_id": "lane-1",
+                    "to_lane": { "target_kind": "lane", "target_id": "lane-2" }, "kind": kind,
+                    "crdt_update_ref": "update-1", "crdt_base_snapshot_ref": null
+                },
+                "crdt_authority_binding": { "workspace_id": "workspace-1", "document_id": "document-1" }
+            }).to_string()
+        }
+
+        async fn import_row(storage: &SurrealStorage, row: RetainedRow) -> Result<(), SurrealStorageError> {
+            storage.with_admin_operation(move |database| Box::pin(async move {
+                database.query_bound(
+                    "OPTION IMPORT;\
+                     CREATE type::record('kernel_event_ledger', $event_id) CONTENT {\
+                        event_id: $event_id, event_sequence: $event_seq, event_version: 'kernel_event_v1',\
+                        kernel_task_run_id: 'run-1', session_run_id: 'run-1', aggregate_type: $record_kind,\
+                        aggregate_id: $aggregate_id, idempotency_key: $event_id, event_type: 'MODEL_LANE_RECORDED',\
+                        actor_kind: 'system', actor_id: 'revision-171', payload_hash: crypto::sha256($record_json),\
+                        source_component: 'model_lane', payload: {}, wsids: [], created_at: d'2026-09-01T00:00:00Z' };\
+                     CREATE type::record('model_lane_authority', $event_id) CONTENT {\
+                        record_kind: $record_kind, aggregate_id: $aggregate_id, run_id: 'run-1',\
+                        idempotency_key: $event_id, record_json: $record_json, search_terms: [$aggregate_id],\
+                        event_id: $event_id, event_ledger_event_id: type::record('kernel_event_ledger', $event_id),\
+                        event_seq: $event_seq, event_stream_version: 1, transaction_seq: $event_seq,\
+                        owner_account_id: 'account-1', actor_principal_id: 'principal-1',\
+                        authenticated_session_id: 'login-1', access_space_id: 'space-1', workspace_id: 'workspace-1',\
+                        created_at: d'2026-09-01T00:00:00Z' };",
+                    row,
+                ).await?;
+                Ok(())
+            })).await
+        }
+
+        // Stores what the revision 171 functions, still installed, derive for every row.
+        async fn derive_under_171(storage: &SurrealStorage) -> Result<(), SurrealStorageError> {
+            storage.with_admin_operation(|database| Box::pin(async move {
+                database.query(
+                    "OPTION IMPORT; UPDATE model_lane_authority SET navigation_source_input = fn::wp012_model_lane_navigation_source_input($this);",
+                ).await?;
+                Ok(())
+            })).await
+        }
+
+        async fn store_record(storage: &SurrealStorage, record: Record) -> Result<(), SurrealStorageError> {
+            storage.with_admin_operation(move |database| Box::pin(async move {
+                database.query_bound(
+                    "OPTION IMPORT; UPDATE type::record('model_lane_authority', $event_id) SET record_json = $record_json;", record,
+                ).await?;
+                Ok(())
+            })).await
+        }
+
+        // Every stored field except the derived input, and the whole EventLedger.
+        async fn canonical(storage: &SurrealStorage) -> Result<(Vec<SurrealValueData>, Vec<SurrealValueData>), SurrealStorageError> {
+            storage.with_admin_operation(|database| Box::pin(async move {
+                let mut response = database.query(
+                    "SELECT * OMIT navigation_source_input FROM model_lane_authority ORDER BY id;\
+                     SELECT * FROM kernel_event_ledger ORDER BY id;",
+                ).await?;
+                Ok((response.take(0)?, response.take(1)?))
+            })).await
+        }
+
+        async fn inputs(storage: &SurrealStorage) -> Result<BTreeMap<String, Json>, SurrealStorageError> {
+            let rows: Vec<Json> = storage.with_admin_operation(|database| Box::pin(async move {
+                let mut response = database.query(
+                    "SELECT record_kind, navigation_source_input AS input FROM model_lane_authority;",
+                ).await?;
+                Ok(response.take(0)?)
+            })).await?;
+            Ok(rows.into_iter().map(|row| (
+                row["record_kind"].as_str().expect("record kind").to_owned(), row["input"].clone(),
+            )).collect())
+        }
+
+        async fn receipt(storage: &SurrealStorage) -> Result<(SchemaState, String), SurrealStorageError> {
+            storage.with_admin_operation(|database| Box::pin(async move {
+                let state = read_context_and_state(&database).await?.expect("durable schema receipt");
+                Ok((state, read_schema_catalog(&database).await?.info_fingerprint_sha256))
+            })).await
+        }
+
+        let directory = tempfile::Builder::new().prefix("wp012-rev172-navigation-")
+            .tempdir().expect("isolated navigation predecessor store");
+        let storage = open_test_storage(&directory).await?;
+        install_workspace_claim_predecessor(&storage, true, revision171::REVISION).await?;
+        let context = json!({ "source_message_id": "message-1", "artifact_ref": "artifact-1",
+            "artifact_sha256": "a".repeat(64), "content_hash": "b".repeat(64) });
+        let mut artifact = context.clone();
+        let fields = artifact.as_object_mut().expect("artifact record");
+        fields.remove("source_message_id");
+        fields.extend([
+            ("run_id", json!("run-1")), ("artifact_binding_id", json!("binding-1")),
+            ("artifact_manifest_ref", json!("manifest-1")), ("artifact_payload_ref", json!("payload-1")),
+            ("payload_json", json!({ "summary": "retained" })),
+        ].map(|(name, value)| (name.to_owned(), value)));
+        for (index, (record_kind, aggregate_id, record_json)) in [
+            ("run", "run-1", json!({ "run_id": "run-1", "memory_pack_ref": "pack-1", "memory_pack_hash": "c".repeat(64) }).to_string()),
+            ("lane", "lane-1", json!({ "lane_id": "lane-1", "run_id": "run-1", "session_id": "session-1",
+                "model_session_id": "model-1", "trace_id": "trace-1", "kind": "local", "failstate_code": null }).to_string()),
+            // First with a record that revision 172 cannot derive.
+            ("message", "message-1", message(json!(5))),
+            ("context_handoff", "handoff-1", context.to_string()),
+            ("context_artifact", "binding-1", artifact.to_string()),
+            ("recovery_event", "recovery-1", json!({ "error_code": "HSK-1" }).to_string()),
+        ].into_iter().enumerate() {
+            let event_seq = i64::try_from(index).expect("small index") + 1;
+            import_row(&storage, RetainedRow {
+                event_id: format!("retained-{event_seq}"), event_seq, record_kind: record_kind.to_owned(),
+                aggregate_id: aggregate_id.to_owned(), record_json,
+            }).await?;
+        }
+        derive_under_171(&storage).await?;
+
+        // The refresh of the message fails: revision 171 stays complete, with its rows.
+        let before = (receipt(&storage).await?, canonical(&storage).await?, inputs(&storage).await?);
+        assert!(before.2["message"]["source_lane"].is_object(), "revision 171 stores the sender lane");
+        super::super::bootstrap_production_schemas(&storage).await
+            .expect_err("a retained row that cannot be derived refuses the upgrade");
+        assert_eq!((receipt(&storage).await?, canonical(&storage).await?, inputs(&storage).await?), before);
+        storage.with_admin_operation(|database| Box::pin(async move {
+            let state = read_context_and_state(&database).await?.expect("revision 171 receipt");
+            assert!(revision171::recognizes(&state, true, &database.config));
+            assert!(revision171::matches_observed_catalog(&read_schema_catalog(&database).await?, true));
+            Ok(())
+        })).await?;
+
+        store_record(&storage, Record { event_id: "retained-3".to_owned(), record_json: message(json!("handoff")) }).await?;
+        derive_under_171(&storage).await?;
+        let (rows, ledger) = canonical(&storage).await?;
+        let stored = inputs(&storage).await?;
+        assert_eq!((rows.len(), ledger.len(), stored.len()), (6, 6, 6));
+        for kind in ["context_handoff", "context_artifact"] {
+            assert_eq!(stored[kind]["inputs"].as_array().map(Vec::len), Some(1), "revision 171 shape of {kind}");
+        }
+
+        let report = super::super::bootstrap_production_schemas(&storage).await?;
+        assert_eq!(report.outcome, SchemaBootstrapOutcome::UpgradedSupportedPredecessor);
+        assert_eq!(canonical(&storage).await?, (rows.clone(), ledger.clone()), "only the derived input may change");
+        let refreshed = inputs(&storage).await?;
+        let mut expected = stored.clone();
+        expected.get_mut("message").and_then(Json::as_object_mut).expect("message input").remove("source_lane");
+        expected.insert("context_handoff".to_owned(), json!({
+            "source_kind": "context_sources", "run_id": "run-1", "kind": "context_handoff", "context": context }));
+        expected.get_mut("context_artifact").and_then(Json::as_object_mut).expect("artifact input").remove("inputs");
+        assert_eq!(refreshed, expected);
+        let underived: Vec<String> = storage.with_admin_operation(|database| Box::pin(async move {
+            let mut response = database.query(
+                "SELECT VALUE event_id FROM model_lane_authority WHERE navigation_source_input != fn::wp012_model_lane_navigation_source_input($this, NONE);",
+            ).await?;
+            Ok(response.take(0)?)
+        })).await?;
+        assert!(underived.is_empty(), "every row holds the current derivation: {underived:?}");
+        storage.shutdown().await?;
+        drop(storage);
+
+        let reopened = open_test_storage(&directory).await?;
+        let repeated = super::super::bootstrap_production_schemas(&reopened).await?;
+        assert_eq!(repeated.outcome, SchemaBootstrapOutcome::ReusedExactCurrent);
+        assert_eq!((canonical(&reopened).await?, inputs(&reopened).await?), ((rows, ledger), refreshed));
+        reopened.shutdown().await?;
         Ok(())
     }
 
