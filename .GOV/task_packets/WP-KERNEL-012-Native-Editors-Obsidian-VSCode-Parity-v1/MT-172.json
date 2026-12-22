@@ -41743,5 +41743,27 @@
     "checked_by_host": "The array-first form in 167ae6a9 and in the frozen 164 schema, and fnc/string.rs of surrealdb-core 3.2.0. The path from the create permission to the check, and whether other write paths existed, were not checked by the host.",
     "effect": "The upgrade faults repaired by patches 16 and 20b may concern no store that arose from normal use. Severity is lowered, not the finding withdrawn: rows could exist through another path.",
     "decision": "Patches 16 and 20b stay if the review accepts them; they are written and small. Patch 16b stays one test and says that its bundle was written by current code. No further work on old stores unless a reviewer names a real path."
+  },
+  "host_lead_20261222_loom_fems_design_go": {
+    "recorded_at_utc": "2026-12-22T21:19:24.624118+00:00",
+    "refines": "host_lead_20261222_loom_fems_design",
+    "reviewer": "Independent security reviewer, source reading only",
+    "verdict": "GO WITH CONDITIONS; implementation ordered as patch 21",
+    "conditions": [
+      "Only context_handoff rows decide run and ambiguity for the Loom lookups.",
+      "One normalised block id for the read check and the match.",
+      "Missing loom_refs list treated as empty.",
+      "fems_ref takes the reference branch in both places.",
+      "Named positive and negative tests with handoffs written by the real writer."
+    ],
+    "host_decision": "The block is read only after an own handoff matches, before counting and before any answer, so that ids the caller never referenced trigger no block read.",
+    "limits": [
+      "Response time is not proven equal; a caller who stores a reference himself could still measure whether a foreign block exists.",
+      "A change by another connection during the read is noticed at the next request.",
+      "A hit means a handoff names the block, not that its content was used.",
+      "fems_ref finds only the pack stored on the run.",
+      "No product path writes handoffs (being investigated).",
+      "A handoff without crdt_payload is never found; origin asked."
+    ]
   }
 }
