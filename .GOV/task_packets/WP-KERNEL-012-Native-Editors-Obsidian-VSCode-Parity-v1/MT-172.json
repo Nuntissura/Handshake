@@ -39989,5 +39989,17 @@
       "A withdrawal that commits while the write transaction is open was not examined; that window existed before.",
       "The comment on login_holds_live_create is not exact: the live session check comes from the table permission, and the grant belongs to the principal and chain."
     ]
+  },
+  "host_lead_20261222_restart_grant_review": {
+    "recorded_at_utc": "2026-12-22T17:38:26.675657+00:00",
+    "refines": "host_lead_20261222_restart_grant_candidate",
+    "verdicts": {
+      "1af130e4": "ACCEPT, function and interplay",
+      "d945eeb5": "REJECT, H1 and H2"
+    },
+    "corrected_acceptance": "90f6cac6 holds only together with 1af130e4: without it an ending was refused when the lookup returned the other grant.",
+    "h1": "The reviewer found that the Update read cannot see an ended or restarted lane. Judged against the schema of r52/h; the read rule is in r52/cloud e77f9ca5, which the combination uses. The host lead saw it there; the reviewer judges again.",
+    "h2": "Confirmed: a refused launch grant stores the stage as Cancelled, and a LocalFirst execution then stays Running for good. Required repair: end the execution as Cancelled with the real reason, and let a cancel end an execution whose stages are all terminal.",
+    "state": "H2 with the author. Source only, nothing compiled or run."
   }
 }
