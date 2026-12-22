@@ -37822,5 +37822,15 @@
     "preserved": "76011b5ebef2d9670773869d24b3b784bb24fbe4fe586e7e51e4f1d4aad694ef",
     "allocation": "0e698e047ef94b7e83054b0806d8b64532b4c074c933501acd02620667aa1dc0",
     "unique": 199569461964
+  },
+  "host_lead_20261222_r48_admission": {
+    "authority": "259bd265 host_lead_20261222_r48_profile",
+    "head": "e801596a93a4e24dda266c98f109b00d78fa6133",
+    "observer": "5ccc94ac6c9434016ad1802d474eaaaee42dfd5bb31fd1daa2ff8dcf179e9fc7",
+    "pid": 142956,
+    "filetime": "134423783611883769",
+    "allocation": "0e698e047ef94b7e83054b0806d8b64532b4c074c933501acd02620667aa1dc0",
+    "preserved": "76011b5ebef2d9670773869d24b3b784bb24fbe4fe586e7e51e4f1d4aad694ef",
+    "decision": "Binding WP_VALIDATOR one MT172 warm no-run batch only under confirmed profile. No tests until separate review."
   }
 }
