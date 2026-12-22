@@ -220,6 +220,8 @@ async fn initial_creation_retry_extra_event_and_restart_share_one_event_authorit
         }),
     );
     let context_idempotency = context_handoff.idempotency_key.clone();
+    let (scoped_key, scoped_event_id) = scoped_event_identity(&fixture.scope, &context_idempotency,
+        "model_lane_context_handoff", &format!("{}:context-handoff-a", fixture.execution_id));
     events.push(context_handoff);
 
     let committed = fixture
@@ -278,15 +280,7 @@ async fn initial_creation_retry_extra_event_and_restart_share_one_event_authorit
         table_count(&inspector, "model_lane_routing_extra_event_link").await,
         1
     );
-    assert!(
-        field_value_exists(
-            &inspector,
-            "kernel_event_ledger",
-            "idempotency_key",
-            &context_idempotency,
-        )
-        .await
-    );
+    assert_one_scoped_extra_event(&inspector, &context_idempotency, &scoped_key, &scoped_event_id).await;
     let ledger_count = table_count(&inspector, "kernel_event_ledger").await;
 
     let retried = fixture
@@ -303,6 +297,7 @@ async fn initial_creation_retry_extra_event_and_restart_share_one_event_authorit
         table_count(&inspector, "model_lane_routing_extra_event_link").await,
         1
     );
+    assert_one_scoped_extra_event(&inspector, &context_idempotency, &scoped_key, &scoped_event_id).await;
 
     drop(inspector);
     fixture.reopen().await;
@@ -867,8 +862,8 @@ async fn preexisting_canonical_receipt_without_routing_projection_is_rejected_as
 
 
     let (initial, attempt) = fixture.initial_projection();
-    let mut events = required_events(&initial, &attempt, "initial", "pending");
-    events[0].idempotency_key = fixture.run.event_ledger_event_id.clone();
+    let events = required_events(&initial, &attempt, "initial", "pending");
+    seed_orphan_execution_receipt(fixture, &events[0]).await;
     let inspector = fixture.storage.test_inspector();
     let event_rows = table_count(&inspector, "kernel_event_ledger").await;
 
@@ -1452,6 +1447,109 @@ fn stage_claim(
         expected_model_id: attempt.expected_model_id.clone(),
         expected_provider: attempt.expected_provider.clone(),
     }
+}
+
+/// The five scope values in the order the production identities hash them.
+fn scope_fields(scope: &ResourceScope) -> [(&'static str, String); 5] {
+    let exact = ExactResourceScopeAttribution::try_from_resource_scope(scope).expect("complete exact scope");
+    [
+        ("owner_account_id", exact.owner_account_id.to_string()),
+        ("actor_principal_id", exact.actor_principal_id.to_string()),
+        ("authenticated_session_id", exact.authenticated_session_id.to_string()),
+        ("access_space_id", exact.access_space_id.to_string()),
+        ("workspace_id", exact.workspace_id.as_str().to_owned()),
+    ]
+}
+
+/// The `(idempotency_key, event_id)` a routing event is stored under. The ledger holds one global UNIQUE
+/// index on the key, so production stores a scoped hash of it. Written out here, never taken from the
+/// production helper, so that a change of the stored identity fails these tests.
+fn scoped_event_identity(scope: &ResourceScope, key: &str, aggregate_type: &str, aggregate_id: &str) -> (String, String) {
+    let logical = format!("{key}\u{1f}{aggregate_type}\u{1f}{aggregate_id}");
+    let scope = scope_fields(scope);
+    let hash = |kind: &str| {
+        let parts = ["handshake.model-lane.authority.v1", kind, logical.as_str()].into_iter()
+            .chain(scope.iter().map(|(_, value)| value.as_str())).collect::<Vec<_>>();
+        hex::encode(Sha256::digest(parts.join("\0")))
+    };
+    (format!("routing-idempotency-{}", hash("routing_event_idempotency")),
+        format!("routing-event-{}", hash("routing_event")))
+}
+
+/// Exactly one receipt and one link carry the scoped key, the link points to that receipt, and nothing
+/// is stored under the raw key.
+async fn assert_one_scoped_extra_event(
+    inspector: &handshake_core::storage::surreal::SurrealTestInspector,
+    raw_key: &str,
+    scoped_key: &str,
+    scoped_event_id: &str,
+) {
+    let ledger = inspector.table_selector("kernel_event_ledger").await.expect("select the EventLedger");
+    let links = inspector.table_selector("model_lane_routing_extra_event_link").await.expect("select the event links");
+    let with_key = |table: &TableSelector, key: &str| RowFilter::FieldEquals {
+        field: table.field("idempotency_key").expect("cataloged field"),
+        value: key.into(),
+    };
+    assert_eq!(inspector.row_count(&ledger, with_key(&ledger, raw_key)).await.expect("count the raw key"), 0,
+        "the raw idempotency key is never stored");
+    let receipts = inspector.project(&ledger, &[ledger.field("event_id").expect("cataloged field"),
+        ledger.field("event_sequence").expect("cataloged field")], with_key(&ledger, scoped_key))
+        .await.expect("read the scoped receipt");
+    assert_eq!(receipts.len(), 1, "one receipt carries the scoped key");
+    assert_eq!(receipts[0].values["event_id"].as_str(), Some(scoped_event_id));
+    let linked = inspector.project(&links, &[links.field("event_ledger_event_id").expect("cataloged field"),
+        links.field("event_ledger_seq").expect("cataloged field")], with_key(&links, scoped_key))
+        .await.expect("read the scoped link");
+    assert_eq!(linked.len(), 1, "one link carries the scoped key");
+    let target = linked[0].values["event_ledger_event_id"].as_str().expect("record link as text");
+    assert!(target.starts_with("kernel_event_ledger:") && target.contains(scoped_event_id),
+        "the link points to the scoped receipt: {target}");
+    assert_eq!(linked[0].values["event_ledger_seq"], receipts[0].values["event_sequence"]);
+}
+
+/// Stores, as root, a readable execution receipt that holds the key `event` will be committed under but
+/// belongs to no routing projection. Its event id differs, so only the key can reveal it.
+async fn seed_orphan_execution_receipt(fixture: &Fixture, event: &NewKernelEvent) {
+    let (scoped_key, scoped_event_id) = scoped_event_identity(&fixture.scope, &event.idempotency_key,
+        "model_lane_routing_execution", &fixture.execution_id);
+    let event_id = format!("routing-event-orphan-{}", Uuid::now_v7().simple());
+    assert_ne!(event_id, scoped_event_id);
+    let decision = fixture.storage.authorize_protected_resource(fixture.store.authorization.clone()).await
+        .expect("the Create authority a genuine receipt records");
+    let inspector = fixture.storage.test_inspector();
+    let ledger = inspector.table_selector("kernel_event_ledger").await.expect("select the EventLedger");
+    let sessions = inspector.table_selector("authenticated_sessions").await.expect("select the sessions");
+    let resources = inspector.table_selector("protected_resources").await.expect("select the resources");
+    let grants = inspector.table_selector("resource_grants").await.expect("select the grants");
+    let scope = scope_fields(&fixture.scope);
+    let text = |value: &str| TestMutationValue::string(value);
+    let mut receipt = vec![
+        ("event_id", text(&event_id)),
+        ("event_version", text(&event.event_version)),
+        ("kernel_task_run_id", text(&fixture.run.run_id)),
+        ("session_run_id", text(&fixture.execution_id)),
+        ("aggregate_type", text("model_lane_routing_execution")),
+        ("aggregate_id", text(&fixture.execution_id)),
+        ("idempotency_key", text(&scoped_key)),
+        ("event_type", text(event.event_type.as_str())),
+        ("actor_kind", text(event.actor.actor_kind())),
+        ("actor_id", text(event.actor.actor_id())),
+        ("payload_hash", text(&canonical_sha256(&event.payload))),
+        ("source_component", text("model_lane_routing_executor")),
+        ("payload", TestMutationValue::json(event.payload.clone())),
+        ("authority_resource_id", TestMutationValue::record(&resources, decision.resource_id.as_str())),
+        ("authority_grant_id", TestMutationValue::record(&grants, decision.grant_id.as_str())),
+        ("authority_session_id", TestMutationValue::record(&sessions, decision.session_id.as_str())),
+        ("authority_capability_id", text("fs.write")),
+        ("authority_action", text("create")),
+        ("wsids", TestMutationValue::array([text(&scope[4].1)])),
+    ];
+    receipt.extend(scope.iter().map(|(field, value)| (*field, text(value))));
+    let mutations = receipt.into_iter()
+        .map(|(field, value)| TestFieldMutation::new(ledger.field(field).expect("cataloged field"), value))
+        .collect::<Vec<_>>();
+    fixture.storage.test_mutator().create_row(&ledger, event_id.as_str(), &mutations).await
+        .expect("seed the orphan execution receipt as root");
 }
 
 async fn table_count(
