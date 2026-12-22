@@ -41892,5 +41892,17 @@
     },
     "fit": "01, 02, 03, 10, 11, 12, 13, 15, 16, 17, 18, 19, 19b, 20a v2, 22 v2 apply in this order on a41411f2 (checked in a scratch repository).",
     "state": "Short confirmation by the acceptance reviewer pending. Not compiled, not run."
+  },
+  "host_lead_20261222_patch_22_v2_accepted": {
+    "recorded_at_utc": "2026-12-22T21:29:09.570166+00:00",
+    "refines": "host_lead_20261222_patch_22_v2",
+    "reviewer": "Independent acceptance reviewer, reading only; nothing compiled or run",
+    "patch": "2b665b63e537bbdc39da4ec7b81a8de294843b5c9ef2df050509a39ae8fd02aa",
+    "verdict": "GO by reading, no must-fix",
+    "remarks_left": [
+      "The general failure page can be read as if a CRDT push also answered with the code conflict; it answers stale_base.",
+      "The short error list says 500 or 403 without excluding the early 403, which leaves no receipt; the page itself is precise."
+    ],
+    "decision": "No further change to this patch; the two remarks are taken along only if a later patch touches those lines."
   }
 }
