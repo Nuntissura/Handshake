@@ -39669,5 +39669,29 @@
       "The tests use a real CLI request with an in-process runtime behind it.",
       "The engine profile test stores a CLI lane with a profile, which production does not create."
     ]
+  },
+  "host_lead_20261222_lane_restart_review": {
+    "recorded_at_utc": "2026-12-22T17:16:20.800990+00:00",
+    "refines": "host_lead_20261222_lane_restart_candidate",
+    "range": "fd3a8a31..81090fbb",
+    "verdict": "ACCEPT WITH CONDITIONS, source only, reviewer other than the author",
+    "sound": [
+      "restart clause for local lanes without an engine profile",
+      "read under routing_transition, read only and same owner",
+      "join over an ended lane, by source trace",
+      "search terms event"
+    ],
+    "conditions": [
+      "CLI rule in SQL and Rust: written in a2ff8627, in review.",
+      "Six refusals must also be proven below the Rust writer.",
+      "An engine profile lane whose first launch failed must be proven unreachable in routing, or be admitted.",
+      "The pin projection needs a reviewed rule for a changed event."
+    ],
+    "decision": "A CLI restart is intended although routing copies the cloud consent reference into its contract: the CLI adapter requires no projection plan or consent, so the rule of one launch per consent covers BYOK lanes only. The final validator may overrule this.",
+    "limits": [
+      "After the clock was set back, a restart is refused and a restarted lane may be unreadable until the clock catches up.",
+      "The process id of a launch is not checked against the process ledger, as before for a first launch."
+    ],
+    "state": "Schema not frozen and not projected."
   }
 }
