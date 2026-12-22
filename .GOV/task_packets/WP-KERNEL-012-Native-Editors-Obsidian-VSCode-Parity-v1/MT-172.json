@@ -40868,5 +40868,30 @@
     "scope": "Not in scope.allowed_paths, but in execution.allowed_write_paths. Allowed here: exactly one new Previous entry for fn::wp012_model_lane_promotion_identity with its present text, committed together with the function change.",
     "why": "Without it the restored revision 171 would contain the new text and break its pins, and stores upgraded from 171 would never get the repair.",
     "limits": "Any further entry needs its own record. Listed for the Operator with the other out-of-scope files at the end of MT-172."
+  },
+  "host_lead_20261222_promotion_repairs_review": {
+    "recorded_at_utc": "2026-12-22T20:03:16.921261+00:00",
+    "refines": "host_lead_20261222_promotion_repairs_draft",
+    "reviewer": "Independent reviewer, source, engine source and Python ports; no build, no test",
+    "patch_sha256": {
+      "A decision replay": "9f676a41bced552968097a65ca3e23b7ce3d9b94b97f76f677109864cce6cb7f",
+      "B message replay": "a5b79510e2d20e25dd10ed83c64518927482bd0aa47aff5bfc2d601d2ed0ae75",
+      "C promoted message": "6be84282a04001a927cf62a783c8fa0f457fc47a247020d0aa355fed6215660e",
+      "D manual": "df855742ed003cd1cd609ed705ea03c50c80797d3e99a4b0022efc0177c515b8",
+      "T tests": "0cecae982c2ee6fd4a49123adb28893d81f619649e222e65bfccaa485768c1ea",
+      "promoted proposal, all": "4dfc00c8be33307403e5442c96004d14203bccde1bbaac7426881f878afc95d7"
+    },
+    "verdict": "A and the promoted proposal repair with its inverse: ACCEPT. B, C, D and one test patch: CONDITIONS. T: REJECT as written, small correction. Nothing found that opens rows beyond the user's own five-field scope or allows a write.",
+    "corrections_ordered": [
+      "T does not compile (missing import) and expects a gap where the replay is refused.",
+      "The open gap is a message whose receipt lost its scope or identity, not every changed receipt. This corrects decision_receipt_gap in host_lead_20261222_promotion_repairs_draft.",
+      "schema.rs:15224: the production count 354 has been wrong since b60cc77a (357) and becomes 358. Two planned tests reach it; the earlier forecast that they pass was wrong.",
+      "A negative test for the new reading right."
+    ],
+    "decision": "One damaged message refuses the whole signed-in replay, also for callers that mainly need run and lane. Intended: damaged evidence is refused. A user cannot cause it with their own rights. Shown to the final validator.",
+    "limits": [
+      "Permission nesting: static bound 112 of 120 for model_lane_authority, 120 for proposal_access already before these repairs. Not measured.",
+      "replay_run under Create, routing replay and recovery do not have the new message check."
+    ]
   }
 }
