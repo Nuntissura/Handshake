@@ -614,11 +614,17 @@ impl ProposalLedgerCase {
     }
 
     async fn approve(&self) -> ModelLaneResult<Option<ModelLaneCrdtProposalRecord>> {
+        self.decide(ModelLaneCrdtProposalDecision::Approved).await
+    }
+
+    async fn decide(
+        &self, decision: ModelLaneCrdtProposalDecision,
+    ) -> ModelLaneResult<Option<ModelLaneCrdtProposalRecord>> {
         let (reviewer, session) = self.update.run(self.store.authenticated_crdt_proposal_reviewer()).await
             .expect("authenticated reviewer");
         self.update.run(self.store.decide_crdt_proposal(&self.input.proposal_id,
-            ModelLaneCrdtProposalDecision::Approved, &reviewer, Some("N6 review".into()), &self.posture.run_id,
-            &session, &format!("{}-approve", self.input.idempotency_key))).await
+            decision, &reviewer, Some("N6 review".into()), &self.posture.run_id,
+            &session, &format!("{}-{}", self.input.idempotency_key, decision.as_str()))).await
     }
 
     async fn apply(&self, update_id: &str) -> ModelLaneResult<Option<ModelLaneCrdtProposalRecord>> {
@@ -795,4 +801,79 @@ async fn mt172_proposal_application_without_its_ledger_row_is_refused() {
     assert_ne!(rows, before.0, "the application is stored");
     case.cleanup().await;
     assert_proposal_write_refused(refused, "apply");
+}
+
+/// The receipt is written and the proposal is not: the refusal must take the receipt back with it.
+#[tokio::test]
+async fn mt172_unstored_proposal_transition_is_refused_and_rolls_back_its_ledger_row() {
+    let case = ProposalLedgerCase::create("n6-rollback").await;
+    case.record().await.expect("record the proposal");
+
+    let before = case.stored().await;
+    let tamper = CrdtProposalLedgerTamper::arm_without_transition(&case.input.proposal_id);
+    let decision = case.approve().await;
+    assert_eq!(tamper.applied(), 1, "the decide statement ran without its proposal UPDATE");
+    drop(tamper);
+    assert_proposal_write_refused(decision, "decide");
+    assert_eq!(case.stored().await, before, "the decision receipt was rolled back");
+    case.approve().await.expect("positive control: the same decision").expect("proposal present");
+
+    let update_id = case.append_realizing_update().await;
+    let before = case.stored().await;
+    let tamper = CrdtProposalLedgerTamper::arm_without_transition(&case.input.proposal_id);
+    let application = case.apply(&update_id).await;
+    assert_eq!(tamper.applied(), 1, "the apply statement ran without its proposal UPDATE");
+    drop(tamper);
+    assert_proposal_write_refused(application, "apply");
+    assert_eq!(case.stored().await, before, "the application receipt was rolled back");
+    case.apply(&update_id).await.expect("positive control: the same application").expect("proposal present");
+
+    let before = case.stored().await;
+    let tamper = CrdtProposalLedgerTamper::arm_without_transition(&case.input.proposal_id);
+    let promotion = case.decide(ModelLaneCrdtProposalDecision::Promoted).await;
+    assert_eq!(tamper.applied(), 1, "the promotion statement ran without its proposal UPDATE");
+    drop(tamper);
+    assert_proposal_write_refused(promotion, "promote");
+    assert_eq!(case.stored().await, before, "both promotion receipts were rolled back");
+    case.decide(ModelLaneCrdtProposalDecision::Promoted).await
+        .expect("positive control: the same promotion").expect("proposal present");
+    assert_eq!(case.stored().await.1, before.1 + 2, "the promotion stores its receipt pair");
+    case.cleanup().await;
+}
+
+/// Replays around later transitions. An identical retry of the latest transition returns the stored
+/// row; a decision that a later transition has overtaken is refused; nothing is written by either.
+#[tokio::test]
+async fn mt172_proposal_replays_after_later_transitions_never_write() {
+    let case = ProposalLedgerCase::create("n6-replay").await;
+    let overtaken = |outcome: ModelLaneResult<Option<ModelLaneCrdtProposalRecord>>, after: &str| {
+        let error = outcome.expect_err("an overtaken decision is not a stored transition");
+        assert!(error.to_string().contains("model-lane CRDT proposal transition is not allowed"),
+            "approval replayed after {after}: {error}");
+    };
+    case.record().await.expect("record the proposal");
+
+    let approved = case.approve().await.expect("approve").expect("proposal present");
+    let stored = case.stored().await;
+    assert_eq!(case.approve().await.expect("identical approval").expect("proposal present"), approved);
+    assert_eq!(case.stored().await, stored);
+
+    let update_id = case.append_realizing_update().await;
+    let applied = case.apply(&update_id).await.expect("apply").expect("proposal present");
+    assert_ne!(applied.last_transition_event_id, approved.last_transition_event_id);
+    let stored = case.stored().await;
+    assert_eq!(case.apply(&update_id).await.expect("identical application").expect("proposal present"), applied);
+    overtaken(case.approve().await, "application");
+    assert_eq!(case.stored().await, stored);
+
+    let promoted = case.decide(ModelLaneCrdtProposalDecision::Promoted).await.expect("promote").expect("proposal present");
+    assert_eq!(Some(&promoted.last_transition_event_id), promoted.promotion_accepted_event_id.as_ref());
+    let stored = case.stored().await;
+    assert_eq!(case.decide(ModelLaneCrdtProposalDecision::Promoted).await.expect("identical promotion")
+        .expect("proposal present"), promoted);
+    assert_eq!(case.apply(&update_id).await.expect("application replayed after promotion")
+        .expect("proposal present"), promoted);
+    overtaken(case.approve().await, "promotion");
+    assert_eq!(case.stored().await, stored);
+    case.cleanup().await;
 }

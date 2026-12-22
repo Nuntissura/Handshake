@@ -1917,51 +1917,64 @@ pub(crate) fn message_admission_tamper(message_id: &str) -> Option<MessageAdmiss
         .iter().find(|(id, _)| id == message_id).map(|(_, tamper)| *tamper)
 }
 #[cfg(feature = "test-utils")]
-static PROPOSAL_LEDGER_TAMPERS: std::sync::Mutex<Vec<(String, usize)>> = std::sync::Mutex::new(Vec::new());
+struct ArmedProposalTamper { proposal_id: String, line_start: &'static str, replacement: &'static str, applied: usize }
+#[cfg(feature = "test-utils")]
+static PROPOSAL_LEDGER_TAMPERS: std::sync::Mutex<Vec<ArmedProposalTamper>> = std::sync::Mutex::new(Vec::new());
 /// Test-only (MT-172 N6): while this value lives, the record, decide and apply statements of one
-/// proposal id skip the CREATE of their EventLedger receipt, so the proposal links a row that does
-/// not exist. All Rust validation has already run on the unchanged input. Dropping it disarms.
+/// proposal id skip one of their two writes: the CREATE of the EventLedger receipt, so the proposal
+/// links a row that does not exist, or the UPDATE of the proposal, so the receipt has no transition.
+/// All Rust validation has already run on the unchanged input. Dropping it disarms.
 #[cfg(feature = "test-utils")]
 #[derive(Debug)]
 pub struct CrdtProposalLedgerTamper { proposal_id: String }
 #[cfg(feature = "test-utils")]
 impl CrdtProposalLedgerTamper {
     pub fn arm(proposal_id: &str) -> Self {
+        Self::arm_line(proposal_id, "    LET $ledger = CREATE type::record('kernel_event_ledger', $event.event_id) CONTENT {",
+            "    LET $ledger = [];")
+    }
+
+    /// Decide and apply only: the receipt is written and the proposal is not.
+    pub fn arm_without_transition(proposal_id: &str) -> Self {
+        Self::arm_line(proposal_id, "    LET $updated = UPDATE knowledge_crdt_ai_edit_proposals SET ",
+            "    LET $updated = [];")
+    }
+
+    fn arm_line(proposal_id: &str, line_start: &'static str, replacement: &'static str) -> Self {
         let mut tampers = PROPOSAL_LEDGER_TAMPERS.lock().expect("proposal ledger tamper registry poisoned");
-        assert!(tampers.iter().all(|(id, _)| id != proposal_id), "proposal ledger tamper is already armed");
-        tampers.push((proposal_id.to_owned(), 0));
+        assert!(tampers.iter().all(|armed| armed.proposal_id != proposal_id), "proposal ledger tamper is already armed");
+        tampers.push(ArmedProposalTamper { proposal_id: proposal_id.to_owned(), line_start, replacement, applied: 0 });
         Self { proposal_id: proposal_id.to_owned() }
     }
 
     /// How many statements were tampered since arming; zero means the test proved nothing.
     pub fn applied(&self) -> usize {
         PROPOSAL_LEDGER_TAMPERS.lock().expect("proposal ledger tamper registry poisoned")
-            .iter().find(|(id, _)| *id == self.proposal_id).map_or(0, |(_, applied)| *applied)
+            .iter().find(|armed| armed.proposal_id == self.proposal_id).map_or(0, |armed| armed.applied)
     }
 }
 #[cfg(feature = "test-utils")]
 impl Drop for CrdtProposalLedgerTamper {
     fn drop(&mut self) {
         PROPOSAL_LEDGER_TAMPERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|(id, _)| *id != self.proposal_id);
+            .retain(|armed| armed.proposal_id != self.proposal_id);
     }
 }
 /// Returns `statement` itself unless a [`CrdtProposalLedgerTamper`] is armed for `proposal_id`. The
 /// replacement is one LET for one LET, so every statement keeps its position.
 #[cfg(feature = "test-utils")]
 fn tampered_crdt_proposal_statement(proposal_id: &str, statement: &'static str) -> &'static str {
-    const LEDGER_CREATE: &str =
-        "    LET $ledger = CREATE type::record('kernel_event_ledger', $event.event_id) CONTENT {";
-    {
+    let (line_start, replacement) = {
         let mut tampers = PROPOSAL_LEDGER_TAMPERS.lock().expect("proposal ledger tamper registry poisoned");
-        let Some((_, applied)) = tampers.iter_mut().find(|(id, _)| id == proposal_id) else { return statement; };
-        *applied += 1;
-    }
-    let is_ledger_create = |line: &str| line.starts_with(LEDGER_CREATE) && line.ends_with("};");
-    assert_eq!(statement.split('\n').filter(|line| is_ledger_create(line)).count(), 1,
-        "a CRDT proposal statement must create its ledger receipt on exactly one line");
+        let Some(armed) = tampers.iter_mut().find(|armed| armed.proposal_id == proposal_id) else { return statement; };
+        armed.applied += 1;
+        (armed.line_start, armed.replacement)
+    };
+    let is_target = |line: &str| line.starts_with(line_start) && line.ends_with(';');
+    assert_eq!(statement.split('\n').filter(|line| is_target(line)).count(), 1,
+        "a CRDT proposal statement must hold the tampered write on exactly one line");
     let tampered = statement.split('\n')
-        .map(|line| if is_ledger_create(line) { "    LET $ledger = [];" } else { line })
+        .map(|line| if is_target(line) { replacement } else { line })
         .collect::<Vec<_>>().join("\n");
     Box::leak(tampered.into_boxed_str())
 }
