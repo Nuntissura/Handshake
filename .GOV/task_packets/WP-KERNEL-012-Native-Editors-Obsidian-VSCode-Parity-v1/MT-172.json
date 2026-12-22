@@ -38092,5 +38092,36 @@
     "suspected": "The update event does not check that the new receipt is newer than the previous one. Not confirmed.",
     "scope": "Pre-existing and unchanged by R49 and R50, so not repaired inside this remediation. The final MT-172 validator is told of it and may rule otherwise.",
     "basis": "Source reading by the R50 author and an independent reviewer. No runtime reproduction."
+  },
+  "host_lead_20261222_r51_combination": {
+    "recorded_at_utc": "2026-12-22T13:56:25.920774+00:00",
+    "base": "e801596a93a4e24dda266c98f109b00d78fa6133",
+    "sources": {
+      "r49": "5efd5d84aca6e9a0ddf7c4212c31bbb41e934521",
+      "r50": "99a3685b3f17555aca18fa4c3da6c55492ff0acd"
+    },
+    "combined": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/h2",
+      "head": "5f54839c6f1bdf5e5ae08282a56df892fd143ec0",
+      "tree": "5761919afafccf69855900ed801d1fab3967f739"
+    },
+    "independent_review": "ACCEPT WITH CONDITIONS on the combination and pin projection at bd2516a6 (same procedure, before the last R50 delta); ACCEPT on the R50 delta e2bc9ed6..99a3685b. Source and projection only. The reviewer reproduced all five old and new values separately.",
+    "projected_pins": {
+      "base": "650260ea958d4a4f6758f1776636b48bf50c442d41923256486e44fbee7d7c7b",
+      "final": "eb59ac2223b862fb8a76d540cc439286e718b653cd0be77a43b684db6827645b",
+      "bounded_atelier": "38558bd763c3ff7d879c91ff1ce4f8f8815f84ae0adbf05354f265c49f05f6d0",
+      "production_atelier": "d5c6ca08a4c2a74e3d900e29eb6d08545d38571fdd662c7643043fc97b5d8565",
+      "loom_receipt": "44afbcaeca8bb7d024b9d57544a9b4b2cce8baa3bd4b09160f96398f44e48968"
+    },
+    "limits": "Projected, not measured. The engine confirms all five before any other store case runs. One manual text correction follows, so this head is not the frozen candidate. Unbuilt, untested, unpublished."
+  },
+  "host_lead_20261222_migration_test_stale_pin_defect": {
+    "recorded_at_utc": "2026-12-22T13:56:25.920774+00:00",
+    "status": "OPEN_SEPARATE_DEFECT",
+    "owner": "UNASSIGNED",
+    "defect": "tests/knowledge_migration_tests.rs:75 compares the reopen report with EXPECTED_SCHEMA_INFO_SHA256, the revision 166 predecessor pin. The live check uses the ROUTING_SUCCESSOR constants, and this report carries the production value.",
+    "effect": "By source the test already fails before the R49 to R51 changes. Not run.",
+    "repair": "Expose the current production pin read-only and compare with it. Do not swap in the base pin and do not change EXPECTED_SCHEMA_INFO_SHA256.",
+    "scope": "The test file is outside MT-172 allowed_paths and the cause predates this remediation. The matching false manual text is in scope and is corrected in this round."
   }
 }
