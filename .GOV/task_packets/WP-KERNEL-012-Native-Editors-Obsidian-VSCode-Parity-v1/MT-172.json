@@ -40001,5 +40001,17 @@
     "h1": "The reviewer found that the Update read cannot see an ended or restarted lane. Judged against the schema of r52/h; the read rule is in r52/cloud e77f9ca5, which the combination uses. The host lead saw it there; the reviewer judges again.",
     "h2": "Confirmed: a refused launch grant stores the stage as Cancelled, and a LocalFirst execution then stays Running for good. Required repair: end the execution as Cancelled with the real reason, and let a cancel end an execution whose stages are all terminal.",
     "state": "H2 with the author. Source only, nothing compiled or run."
+  },
+  "host_lead_20261222_cloud_frozen_2": {
+    "recorded_at_utc": "2026-12-22T17:39:02.826500+00:00",
+    "refines": "host_lead_20261222_schema_pins_update",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/cloud",
+    "head": "71a088a6cc3bfe525ba2385c2239e5dc3701586b",
+    "tree": "62036ff51aff6aefc9f49b035e6f1cd4c032e220",
+    "parent": "9cfd393f32a8347161c05355cad1e0635ecf7881",
+    "change": "GENERATED_SURREALQL_SHA256 set to 79d58de470737dffc5054270e6aa5a2164951d46376f8111bad857fe77c5b3ee, one comment line. The host lead recomputed the value and read the diff.",
+    "stores": "By reading, a store of revision 172 stamped before this change is refused before any schema change, as after each earlier MT-172 re-pin. It must be recreated. Whether one with data worth keeping exists was not checked.",
+    "other_pins": "The author found no other outdated pin of the two schema files; the independent check is with the projection reviewer.",
+    "state": "Frozen again. Not compiled, not run, not pushed."
   }
 }
