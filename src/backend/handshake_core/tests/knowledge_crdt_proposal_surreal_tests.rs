@@ -8,58 +8,127 @@ use handshake_core::swarm_orchestration::model_lane::{
     ModelLaneCrdtProposalRecord, ModelLaneCrdtTestCorruption, ModelLaneError, ModelLaneResult,
     ModelLaneStore, NewModelLaneCrdtLease, NewModelLaneCrdtProposal,
 };
-use handshake_core::swarm_orchestration::resource_scope::{
-    AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId, ResourceScope,
-    WorkspaceScopeRef,
-};
 use handshake_core::test_harness::crdt_workspace::{
-    build_surreal_admissible_crdt_posture, SurrealAdmissibleCrdtPosture,
+    build_surreal_admissible_crdt_posture_authenticated, AuthenticatedModelLaneFixture,
+    AuthenticatedModelLaneTestOperation, SurrealAdmissibleCrdtPosture,
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use surreal_test_store_support::IsolatedSurrealTestStore;
 
+/// Every write runs signed in under its own current operation: a message under the Workspace Create, a
+/// proposal and its decision under the Update of the document. A read without an operation runs as the
+/// store owner, so it also sees a row that the table permissions hide.
 struct Harness {
     isolated: IsolatedSurrealTestStore,
     storage: SurrealStorage,
-    scope: ResourceScope,
+    fixture: AuthenticatedModelLaneFixture,
     store: ModelLaneStore,
+    create: AuthenticatedModelLaneTestOperation,
 }
 
 impl Harness {
     async fn create(label: &str) -> Self {
-        let mut isolated = IsolatedSurrealTestStore::create()
+        let isolated = IsolatedSurrealTestStore::create()
             .await
             .expect("allocate exact MT-018 embedded scope");
         let storage = isolated.storage().clone();
-        let scope = exact_scope(label);
-        let store = ModelLaneStore::new_scoped(storage.clone(), scope.clone());
+        let fixture = AuthenticatedModelLaneFixture::create(&storage, label, &[])
+            .await
+            .expect("authenticated MT-018 fixture");
+        let store = fixture.store();
+        let create = fixture.workspace_create().await.expect("workspace Create");
         Self {
             isolated,
             storage,
-            scope,
+            fixture,
             store,
+            create,
         }
     }
 
-    async fn posture(&self, label: &str) -> SurrealAdmissibleCrdtPosture {
-        build_surreal_admissible_crdt_posture(
+    /// An admissible posture on a document of its own, with the Update operation of that document.
+    async fn posture(&self, label: &str) -> (SurrealAdmissibleCrdtPosture, AuthenticatedModelLaneTestOperation) {
+        let document = self.fixture.create_document(label).await.expect("canonical document");
+        let update = self.fixture.document_update(&document).await.expect("document Update");
+        let posture = build_surreal_admissible_crdt_posture_authenticated(
             &self.store,
-            self.scope
-                .workspace
-                .as_ref()
-                .expect("exact workspace")
-                .as_str(),
+            &self.fixture.identity.workspace_id,
             label,
+            "model://local/mt018",
+            &document,
+            &self.create,
+            &update,
         )
         .await
-        .expect("build production-only admissible CRDT posture")
+        .expect("build production-only admissible CRDT posture");
+        (posture, update)
     }
 
-    async fn cleanup(mut self) {
-        drop(self.store);
-        drop(self.storage);
-        self.isolated
+    /// The signed-in reviewer decides under the document Update.
+    async fn decide(
+        &self,
+        update: &AuthenticatedModelLaneTestOperation,
+        proposal_id: &str,
+        decision: ModelLaneCrdtProposalDecision,
+        reason: &str,
+        run_id: &str,
+        idempotency_key: &str,
+    ) -> ModelLaneResult<Option<ModelLaneCrdtProposalRecord>> {
+        let (reviewer, session) = update
+            .run(self.store.authenticated_crdt_proposal_reviewer())
+            .await
+            .expect("authenticated reviewer");
+        update
+            .run(self.store.decide_crdt_proposal(
+                proposal_id,
+                decision,
+                &reviewer,
+                Some(reason.into()),
+                run_id,
+                &session,
+                idempotency_key,
+            ))
+            .await
+    }
+
+    /// `test_crdt_authority_counts` counts the CRDT receipts only. The requested and the accepted receipt
+    /// of a promotion carry their own source component, so they are counted here.
+    async fn promotion_receipts(&self) -> u64 {
+        use handshake_core::storage::surreal::{RowFilter, ScalarValue};
+        let inspector = self.storage.test_inspector();
+        let ledger = inspector.table_selector("kernel_event_ledger").await.expect("ledger table");
+        inspector
+            .row_count(&ledger, RowFilter::FieldEquals {
+                field: ledger.field("aggregate_type").expect("ledger field"),
+                value: ScalarValue::String("knowledge_ai_edit_promotion".into()),
+            })
+            .await
+            .expect("count promotion receipts")
+    }
+
+    /// Closes every handle, opens the same store again and signs the same login in.
+    async fn reopen(self) -> Self {
+        let Self { mut isolated, storage, fixture, store, create } = self;
+        let identity = fixture.identity.clone();
+        drop((create, store, fixture, storage));
+        isolated
+            .reopen()
+            .await
+            .expect("reopen exact namespace/database");
+        let storage = isolated.storage().clone();
+        let fixture = AuthenticatedModelLaneFixture::attach(identity, &storage)
+            .await
+            .expect("attach the original login");
+        let store = fixture.store();
+        let create = fixture.workspace_create().await.expect("workspace Create after restart");
+        Self { isolated, storage, fixture, store, create }
+    }
+
+    async fn cleanup(self) {
+        let Self { mut isolated, storage, fixture, store, create } = self;
+        drop((create, store, fixture, storage));
+        isolated
             .cleanup()
             .await
             .expect("clean exact MT-018 embedded scope");
@@ -68,8 +137,8 @@ impl Harness {
 
 #[tokio::test]
 async fn mt018_proposal_kind_crdt_message_with_approved_applied_proposal_is_admitted() {
-    let mut harness = Harness::create("positive-replay").await;
-    let posture = harness.posture("positive-replay").await;
+    let harness = Harness::create("positive-replay").await;
+    let (posture, update) = harness.posture("positive-replay").await;
 
     assert_eq!(
         posture.approved_diff_sha256,
@@ -90,14 +159,14 @@ async fn mt018_proposal_kind_crdt_message_with_approved_applied_proposal_is_admi
     );
 
     let stored = harness
-        .store
-        .record_message(posture.message.clone())
+        .create
+        .run(harness.store.record_message(posture.message.clone()))
         .await
         .expect("admit Proposal-kind message through production authority path");
     assert!(stored.crdt_authority_binding.is_some());
     let replay = harness
-        .store
-        .record_message(posture.message.clone())
+        .create
+        .run(harness.store.record_message(posture.message.clone()))
         .await
         .expect("identical message retry is stable");
     assert_eq!(stored, replay);
@@ -107,15 +176,14 @@ async fn mt018_proposal_kind_crdt_message_with_approved_applied_proposal_is_admi
         .test_crdt_authority_counts()
         .await
         .expect("count exact authority before atomic promotion");
+    assert_eq!(harness.promotion_receipts().await, 0);
     let promoted = harness
-        .store
-        .decide_crdt_proposal(
+        .decide(
+            &update,
             &posture.proposal.proposal_id,
             ModelLaneCrdtProposalDecision::Promoted,
-            "promotion-gate-mt018",
-            Some("accepted after approved Yjs binding".into()),
+            "accepted after approved Yjs binding",
             &posture.run_id,
-            "promotion-session-mt018",
             "mt018-positive-promotion",
         )
         .await
@@ -142,20 +210,15 @@ async fn mt018_proposal_kind_crdt_message_with_approved_applied_proposal_is_admi
         .test_crdt_authority_counts()
         .await
         .expect("count exact authority after atomic promotion");
-    assert_eq!(
-        after_promotion.proposal_rows,
-        before_promotion.proposal_rows
-    );
-    assert_eq!(after_promotion.event_rows, before_promotion.event_rows + 2);
+    assert_eq!(after_promotion, before_promotion, "a promotion adds no proposal, update or CRDT receipt");
+    assert_eq!(harness.promotion_receipts().await, 2, "one requested and one accepted receipt");
     let promotion_retry = harness
-        .store
-        .decide_crdt_proposal(
+        .decide(
+            &update,
             &posture.proposal.proposal_id,
             ModelLaneCrdtProposalDecision::Promoted,
-            "promotion-gate-mt018",
-            Some("accepted after approved Yjs binding".into()),
+            "accepted after approved Yjs binding",
             &posture.run_id,
-            "promotion-session-mt018",
             "mt018-positive-promotion",
         )
         .await
@@ -170,17 +233,12 @@ async fn mt018_proposal_kind_crdt_message_with_approved_applied_proposal_is_admi
             .expect("count exact authority after promotion retry"),
         after_promotion
     );
+    assert_eq!(harness.promotion_receipts().await, 2, "the retry adds no receipt");
 
-    drop(harness.store);
-    drop(harness.storage);
-harness
-        .isolated
-        .reopen()
-        .await
-        .expect("reopen exact namespace/database");
-    let reopened_storage = harness.isolated.storage().clone();
-    let reopened = ModelLaneStore::new_scoped(reopened_storage.clone(), harness.scope.clone());
-    let replayed = reopened
+    drop(update);
+    let harness = harness.reopen().await;
+    let replayed = harness
+        .store
         .crdt_proposal(&posture.proposal.proposal_id)
         .await
         .expect("read proposal after restart")
@@ -195,21 +253,20 @@ harness
         promoted.promotion_accepted_event_id
     );
     assert_eq!(
-        reopened
-            .record_message(posture.message)
+        harness
+            .create
+            .run(harness.store.record_message(posture.message))
             .await
             .expect("message idempotency survives restart"),
         stored
     );
-    harness.store = reopened;
-    harness.storage = reopened_storage;
     harness.cleanup().await;
 }
 
 #[tokio::test]
 async fn mt018_proposal_admission_denies_missing_fabricated_stale_foreign_and_rejected_authority() {
     let harness = Harness::create("admission-negatives").await;
-    let posture = harness.posture("admission-negatives").await;
+    let (posture, update) = harness.posture("admission-negatives").await;
     let baseline = harness
         .store
         .test_crdt_authority_counts()
@@ -220,54 +277,67 @@ async fn mt018_proposal_admission_denies_missing_fabricated_stale_foreign_and_re
     missing.message_id.push_str("-missing");
     missing.idempotency_key.push_str("-missing");
     missing.crdt_proposal_ref = None;
-    assert_denied(&harness.store, missing, "missing proposal binding").await;
+    assert_denied(&harness, missing, "missing proposal binding",
+        "requires a persisted crdt_proposal_ref").await;
 
     let mut fabricated = posture.message.clone();
     fabricated.message_id.push_str("-fabricated");
     fabricated.idempotency_key.push_str("-fabricated");
     fabricated.crdt_proposal_ref = Some("crdt-proposal://fabricated-mt018".into());
-    assert_denied(&harness.store, fabricated, "fabricated proposal ref").await;
+    assert_denied(&harness, fabricated, "fabricated proposal ref",
+        "does not resolve to scoped embedded SurrealDB authority").await;
 
     let mut stale_vector = posture.message.clone();
     stale_vector.message_id.push_str("-stale-vector");
     stale_vector.idempotency_key.push_str("-stale-vector");
     stale_vector.crdt_state_vector = Some("hsk-sv1:stale-site=99".into());
-    assert_denied(&harness.store, stale_vector, "stale state vector").await;
+    assert_denied(&harness, stale_vector, "stale state vector",
+        "does not match persisted state_vector_after").await;
 
-    let foreign = harness.posture("admission-foreign").await;
+    let (foreign, foreign_operation) = harness.posture("admission-foreign").await;
+    drop(foreign_operation);
     let mut unrelated_snapshot = posture.message.clone();
     unrelated_snapshot.message_id.push_str("-snapshot");
     unrelated_snapshot.idempotency_key.push_str("-snapshot");
     unrelated_snapshot.crdt_base_snapshot_ref = foreign.message.crdt_base_snapshot_ref.clone();
-    assert_denied(&harness.store, unrelated_snapshot, "unrelated snapshot").await;
+    assert_denied(&harness, unrelated_snapshot, "unrelated snapshot",
+        "is not causally before update").await;
 
     let mut foreign_update = posture.message.clone();
     foreign_update.message_id.push_str("-foreign-update");
     foreign_update.idempotency_key.push_str("-foreign-update");
     foreign_update.crdt_update_ref = foreign.message.crdt_update_ref.clone();
-    assert_denied(
-        &harness.store,
-        foreign_update,
-        "wrong actor/session/trace/document update",
-    )
-    .await;
+    assert_denied(&harness, foreign_update.clone(), "update of another document",
+        "does not match persisted state_vector_after").await;
+    // With its own snapshot and state vector the other update is whole, so its owner decides.
+    foreign_update.message_id.push_str("-whole");
+    foreign_update.idempotency_key.push_str("-whole");
+    foreign_update.crdt_base_snapshot_ref = foreign.message.crdt_base_snapshot_ref.clone();
+    foreign_update.crdt_state_vector = foreign.message.crdt_state_vector.clone();
+    assert_denied(&harness, foreign_update, "wrong actor/session/trace/document update",
+        "is not uniquely owned by source lane").await;
 
     let mut wrong_trace = posture.message.clone();
     wrong_trace.message_id.push_str("-trace");
     wrong_trace.idempotency_key.push_str("-trace");
     wrong_trace.linked_span_contexts.clear();
-    assert_denied(&harness.store, wrong_trace, "missing linked trace").await;
+    assert_denied(&harness, wrong_trace.clone(), "missing linked trace",
+        "linked_span_contexts must include at least one span").await;
+    // A span is linked, but not the trace of the CRDT update.
+    wrong_trace.message_id.push_str("-other");
+    wrong_trace.idempotency_key.push_str("-other");
+    wrong_trace.linked_span_contexts = vec!["trace-mt018-not-the-crdt-trace".into()];
+    assert_denied(&harness, wrong_trace, "wrong linked trace", "does not link the CRDT trace").await;
 
     let pending_id = "proposal-mt018-pending-negative";
-    let pending = harness
-        .store
-        .record_crdt_proposal(NewModelLaneCrdtProposal {
+    let pending = update
+        .run(harness.store.record_crdt_proposal(NewModelLaneCrdtProposal {
             proposal_id: pending_id.into(),
             document_id: posture.document_id.clone(),
             crdt_document_id: posture.crdt_document_id.clone(),
-            base_update_seq: 1,
-            base_state_vector: posture.update.state_vector_before.clone(),
-            proposed_diff: json!({"op": "replace", "value": "pending"}),
+            base_update_seq: 2,
+            base_state_vector: posture.update.state_vector_after.clone(),
+            proposed_diff: json!({"op": "append_text", "path": ["mt018-shared-document"], "value": "[pending]"}),
             source_span_citations: vec!["span://mt018/pending".into()],
             actor_id: posture.actor_id.clone(),
             actor_kind: posture.actor_kind.clone(),
@@ -276,35 +346,32 @@ async fn mt018_proposal_admission_denies_missing_fabricated_stale_foreign_and_re
             lease_id: posture.lease.lease_id.clone(),
             kernel_task_run_id: posture.run_id.clone(),
             idempotency_key: "mt018-pending-record".into(),
-        })
+        }))
         .await
         .expect("record pending proposal through production API");
     let mut pending_message = posture.message.clone();
     pending_message.message_id.push_str("-pending");
     pending_message.idempotency_key.push_str("-pending");
     pending_message.crdt_proposal_ref = Some(format!("crdt-proposal://{}", pending.proposal_id));
-    assert_denied(
-        &harness.store,
-        pending_message.clone(),
-        "unapproved proposal",
-    )
-    .await;
-    harness
-        .store
-        .decide_crdt_proposal(
+    assert_denied(&harness, pending_message.clone(), "unapproved proposal",
+        "proposal application requires canonical approval").await;
+    let rejected = harness
+        .decide(
+            &update,
             &pending.proposal_id,
             ModelLaneCrdtProposalDecision::Rejected,
-            "reviewer-mt018-negative",
-            Some("counterfactual rejection".into()),
+            "counterfactual rejection",
             &posture.run_id,
-            "review-session-mt018-negative",
             "mt018-pending-reject",
         )
         .await
-        .expect("reject proposal through production API");
+        .expect("reject proposal through production API")
+        .expect("rejected proposal remains present");
+    assert_eq!(rejected.review_state, "rejected");
     pending_message.message_id.push_str("-rejected");
     pending_message.idempotency_key.push_str("-rejected");
-    assert_denied(&harness.store, pending_message, "rejected proposal").await;
+    assert_denied(&harness, pending_message, "rejected proposal",
+        "proposal application requires canonical approval").await;
 
     let after = harness
         .store
@@ -315,67 +382,109 @@ async fn mt018_proposal_admission_denies_missing_fabricated_stale_foreign_and_re
     assert_eq!(after.snapshot_rows, baseline.snapshot_rows + 1);
     assert_eq!(after.lease_rows, baseline.lease_rows + 1);
     assert_eq!(after.proposal_rows, baseline.proposal_rows + 2);
+    // Positive control: the message all denied ones were copied from is admitted under the same operation.
+    harness
+        .create
+        .run(harness.store.record_message(posture.message))
+        .await
+        .expect("the unchanged message is admitted");
+    drop(update);
     harness.cleanup().await;
 }
 
 #[tokio::test]
 async fn mt018_hash_and_receipt_tampering_fail_closed_without_denied_write() {
-    for (suffix, corruption) in [
+    // A stored proposal row cannot be changed at all, not even by the store owner: a field check or the
+    // transition event refuses it, and the untouched message is then admitted, which is the positive control.
+    // A receipt or an update row can be changed by the store owner; there admission itself must refuse.
+    const EVENT: &str = "HSK-403-MODEL-LANE-PROPOSAL";
+    for (suffix, corruption, row_refusal) in [
         (
             "recorded-receipt",
             ModelLaneCrdtTestCorruption::RecordedReceiptAggregate,
+            None,
         ),
         (
             "applied-receipt",
             ModelLaneCrdtTestCorruption::AppliedReceiptPayloadHash,
+            None,
         ),
-        ("diff-hash", ModelLaneCrdtTestCorruption::ProposalDiffHash),
-        ("yjs-hash", ModelLaneCrdtTestCorruption::UpdateContentHash),
+        // The applied hash must equal the approved-diff hash of the same row.
+        ("diff-hash", ModelLaneCrdtTestCorruption::ProposalDiffHash, Some("for field `applied_update_sha256`")),
+        ("yjs-hash", ModelLaneCrdtTestCorruption::UpdateContentHash, None),
+        // The row id is the hash of the proposal id and all five scope fields.
         (
             "incomplete",
             ModelLaneCrdtTestCorruption::ProposalIncompleteAttribution,
+            Some("for field `proposal_id`"),
         ),
         (
             "mixed",
             ModelLaneCrdtTestCorruption::AppliedReceiptMixedScope,
+            None,
         ),
-        ("actor", ModelLaneCrdtTestCorruption::ProposalActorIdentity),
+        ("actor", ModelLaneCrdtTestCorruption::ProposalActorIdentity, Some(EVENT)),
         (
             "session",
             ModelLaneCrdtTestCorruption::ProposalSessionIdentity,
+            Some(EVENT),
         ),
-        ("trace", ModelLaneCrdtTestCorruption::ProposalTraceIdentity),
+        ("trace", ModelLaneCrdtTestCorruption::ProposalTraceIdentity, Some(EVENT)),
         (
             "document",
             ModelLaneCrdtTestCorruption::ProposalDocumentIdentity,
+            Some(EVENT),
         ),
     ] {
         let harness = Harness::create(suffix).await;
-        let posture = harness.posture(suffix).await;
-        harness
+        let (posture, update) = harness.posture(suffix).await;
+        let intact = harness
+            .store
+            .crdt_proposal(&posture.proposal.proposal_id)
+            .await
+            .expect("read the intact proposal");
+        assert!(intact.is_some(), "{suffix}: the proposal is stored");
+        let corrupted = harness
             .store
             .test_corrupt_crdt_proposal_authority(
                 &posture.proposal.proposal_id,
                 &posture.update.update_id,
                 corruption,
             )
-            .await
-            .expect("apply enumerated corruption through narrow test seam");
+            .await;
         let before = harness
             .store
             .test_crdt_authority_counts()
             .await
             .expect("count rows after deliberate corruption");
-        assert!(
-            harness.store.record_message(posture.message).await.is_err(),
-            "{suffix} corruption must deny admission"
-        );
+        let admitted = harness.create.run(harness.store.record_message(posture.message)).await;
+        match row_refusal {
+            Some(expected) => {
+                let refused = corrupted.expect_err("a stored proposal row must not change");
+                assert!(refused.to_string().contains(expected), "{suffix}: {refused}");
+                assert_eq!(
+                    harness
+                        .store
+                        .crdt_proposal(&posture.proposal.proposal_id)
+                        .await
+                        .expect("read the proposal after the refused change"),
+                    intact,
+                    "{suffix}: the refused change leaves the proposal as it was"
+                );
+                admitted.unwrap_or_else(|error| panic!("{suffix}: the untouched proposal still admits: {error}"));
+            }
+            None => {
+                corrupted.expect("apply enumerated corruption through narrow test seam");
+                assert_crdt_authority_refused(admitted, suffix);
+            }
+        }
         let after = harness
             .store
             .test_crdt_authority_counts()
             .await
             .expect("count rows after denied admission");
-        assert_eq!(before, after, "{suffix} denial must be non-mutating");
+        assert_eq!(before, after, "{suffix} must not mutate CRDT authority");
+        drop(update);
         harness.cleanup().await;
     }
 }
@@ -383,20 +492,24 @@ async fn mt018_hash_and_receipt_tampering_fail_closed_without_denied_write() {
 #[tokio::test]
 async fn mt018_promotion_receipt_pair_rejects_broken_causation_without_mutation() {
     let harness = Harness::create("promotion-causation").await;
-    let posture = harness.posture("promotion-causation").await;
+    let (posture, update) = harness.posture("promotion-causation").await;
     harness
-        .store
-        .decide_crdt_proposal(
+        .decide(
+            &update,
             &posture.proposal.proposal_id,
             ModelLaneCrdtProposalDecision::Promoted,
-            "promotion-gate-mt018-causation",
-            Some("counterfactual receipt proof".into()),
+            "counterfactual receipt proof",
             &posture.run_id,
-            "promotion-session-mt018-causation",
             "mt018-promotion-causation",
         )
         .await
         .expect("promote proposal before receipt counterfactual")
+        .expect("promoted proposal remains present");
+    harness
+        .store
+        .crdt_proposal(&posture.proposal.proposal_id)
+        .await
+        .expect("the intact receipt pair is read")
         .expect("promoted proposal remains present");
     harness
         .store
@@ -412,17 +525,13 @@ async fn mt018_promotion_receipt_pair_rejects_broken_causation_without_mutation(
         .test_crdt_authority_counts()
         .await
         .expect("count authority after deliberate receipt corruption");
-    assert!(
-        harness
-            .store
-            .crdt_proposal(&posture.proposal.proposal_id)
-            .await
-            .is_err(),
-        "broken promotion causation must fail closed"
+    assert_crdt_authority_refused(
+        harness.store.crdt_proposal(&posture.proposal.proposal_id).await,
+        "broken promotion causation",
     );
-    assert!(
-        harness.store.record_message(posture.message).await.is_err(),
-        "broken promotion causation must deny Proposal-kind admission"
+    assert_crdt_authority_refused(
+        harness.create.run(harness.store.record_message(posture.message)).await,
+        "Proposal-kind admission over broken promotion causation",
     );
     assert_eq!(
         harness
@@ -432,23 +541,28 @@ async fn mt018_promotion_receipt_pair_rejects_broken_causation_without_mutation(
             .expect("count authority after denied corrupt receipt reads"),
         before
     );
+    drop(update);
     harness.cleanup().await;
 }
 
+/// The message must be refused for exactly the reason of its case, under a current Workspace Create.
 async fn assert_denied(
-    store: &ModelLaneStore,
+    harness: &Harness,
     message: handshake_core::swarm_orchestration::model_lane::NewModelLaneMessage,
     case: &str,
+    reason: &str,
 ) {
-    let before = store
+    let before = harness
+        .store
         .test_crdt_authority_counts()
         .await
         .expect("count exact authority before denied admission");
-    assert!(
-        store.record_message(message).await.is_err(),
-        "{case} must fail closed"
-    );
-    let after = store
+    match harness.create.run(harness.store.record_message(message)).await {
+        Err(error) => assert!(error.to_string().contains(reason), "{case} refused for another reason: {error}"),
+        Ok(_) => panic!("{case} must fail closed"),
+    }
+    let after = harness
+        .store
         .test_crdt_authority_counts()
         .await
         .expect("count exact authority after denied admission");
@@ -458,14 +572,17 @@ async fn assert_denied(
     );
 }
 
-fn exact_scope(label: &str) -> ResourceScope {
-    ResourceScope::new(OwnerAccountId::mint(), ActorPrincipalId::mint())
-        .with_session(AuthenticatedSessionRef::mint())
-        .with_access_space(AccessSpaceRef::mint())
-        .with_workspace(
-            WorkspaceScopeRef::new(format!("workspace-mt018-{label}"))
-                .expect("nonblank exact workspace"),
-        )
+/// Only a refusal by the CRDT authority itself counts. The table permission may hide the corrupted row, so
+/// that it does not resolve, or a check may refuse the row that is read. A missing operation is neither.
+fn assert_crdt_authority_refused<T: std::fmt::Debug>(outcome: ModelLaneResult<T>, case: &str) {
+    match outcome {
+        Err(ModelLaneError::AuthorityDenied(detail)) => assert!(
+            detail.starts_with("CX-MM-006 ModelLane CRDT authority resolution failed: "),
+            "{case} refused for another reason: {detail}"
+        ),
+        Err(ModelLaneError::Surreal(SurrealStorageError::InvalidModelLaneRecord { .. })) => {}
+        other => panic!("{case} must be refused by the CRDT authority, got {other:?}"),
+    }
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -480,9 +597,6 @@ async fn mt172_foreign_receipt_inside_a_replay_chain_is_non_contiguous_and_unsee
     use handshake_core::storage::surreal::TestReceiptLink;
     use handshake_core::swarm_orchestration::model_lane::{
         ModelLaneCrdtUpdateAppendOutcome, NewModelLaneCrdtUpdate,
-    };
-    use handshake_core::test_harness::crdt_workspace::{
-        build_surreal_admissible_crdt_posture_authenticated, AuthenticatedModelLaneFixture,
     };
     let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate replay chain scope");
     let storage = isolated.storage().clone();
@@ -572,18 +686,15 @@ struct ProposalLedgerCase {
     label: String,
     isolated: IsolatedSurrealTestStore,
     storage: SurrealStorage,
-    fixture: handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture,
+    fixture: AuthenticatedModelLaneFixture,
     store: ModelLaneStore,
-    update: handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation,
+    update: AuthenticatedModelLaneTestOperation,
     posture: SurrealAdmissibleCrdtPosture,
     input: NewModelLaneCrdtProposal,
 }
 
 impl ProposalLedgerCase {
     async fn create(label: &str) -> Self {
-        use handshake_core::test_harness::crdt_workspace::{
-            build_surreal_admissible_crdt_posture_authenticated, AuthenticatedModelLaneFixture,
-        };
         let isolated = IsolatedSurrealTestStore::create().await.expect("allocate N6 scope");
         let storage = isolated.storage().clone();
         let fixture = AuthenticatedModelLaneFixture::create(&storage, label, &[]).await.expect("authenticated fixture");

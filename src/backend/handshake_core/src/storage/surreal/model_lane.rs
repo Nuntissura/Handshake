@@ -5057,6 +5057,11 @@ impl SurrealModelLaneStore {
                 | "update_content_hash"
                 | "proposal_incomplete_attribution"
                 | "applied_receipt_mixed_scope"
+                | "proposal_actor_identity"
+                | "proposal_session_identity"
+                | "proposal_trace_identity"
+                | "proposal_document_identity"
+                | "promotion_accepted_causation"
         ) {
             return Err(SurrealStorageError::InvalidModelLaneRecord {
                 reason: "CRDT proposal test corruption selector is invalid",
