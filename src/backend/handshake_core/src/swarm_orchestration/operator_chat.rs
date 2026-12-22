@@ -3725,6 +3725,7 @@ impl OperatorChatLaunchService {
             }
         }
         let original = self.capture_original_launch(selection, &request, request_scope)?;
+        let model_session_id = dexterity_spawn_model_session_id(&request);
         let instance_id = self.coordinator
             .spawn_session_with_original_operator_chat_launch(request, None, original)
             .await?;
@@ -3757,14 +3758,38 @@ impl OperatorChatLaunchService {
         // its stdout is captured, so complete the session to free its concurrency
         // permit + write the ledger STOP. Terminal ledger failure is part of the
         // runtime contract, so it is returned instead of hidden as a partial success.
+        // A profile's model session is closed first: the database accepts that write only
+        // while the lane still has its launch event, and ending the session replaces it.
+        // A failed close never keeps the session from ending.
         let captured_message_count = match captured_result {
             Ok(count) => {
-                self.coordinator.complete_session(instance_id).await?;
-                self.close_profile_session(selection, &contract.run_id, crate::storage::ModelSessionState::Completed, "completed").await?;
+                let closed = self.close_profile_session(selection, &model_session_id,
+                    crate::storage::ModelSessionState::Completed, "completed").await;
+                let ended = self.coordinator.complete_session(instance_id).await;
+                if let (Err(_), Err(close_err)) = (&ended, &closed) {
+                    tracing::warn!(%model_session_id, error = %close_err,
+                        "profile model session was not closed after its turn completed");
+                }
+                ended?;
+                if !closed? {
+                    return Err(OperatorChatError::Invalid(format!(
+                        "profile model session {model_session_id} was not found when its turn completed"
+                    )));
+                }
                 count
             }
             Err(err) => {
                 let err_text = err.to_string();
+                match self.close_profile_session(selection, &model_session_id,
+                    crate::storage::ModelSessionState::Failed, "ordinary profile invocation failed").await
+                {
+                    Ok(true) => {},
+                    // The turn can fail before it creates its model session.
+                    Ok(false) => tracing::debug!(%model_session_id,
+                        "failed profile turn has no model session to close"),
+                    Err(close_err) => tracing::warn!(%model_session_id, error = %close_err,
+                        turn_error = %err_text, "profile model session was not closed after its turn failed"),
+                }
                 match self
                     .coordinator
                     .cancel_session(
@@ -3781,8 +3806,6 @@ impl OperatorChatLaunchService {
                         )));
                     }
                 }
-                self.close_profile_session(selection, &contract.run_id, crate::storage::ModelSessionState::Failed,
-                    "ordinary profile invocation failed after owned cleanup").await?;
                 return Err(err);
             }
         };
@@ -3853,30 +3876,28 @@ impl OperatorChatLaunchService {
         })
     }
 
-    /// Drive the just-spawned runtime with the operator prompt and persist its
-    /// real stdout as ModelLaneMessage rows under the launched run. Returns the
-    /// number of captured model messages. A coordinator without a `ModelLaneStore`,
-    /// or a session that is not runnable, fails closed instead of returning a
-    /// partial launch without capture authority.
+    /// Close the model session of a profile turn. Must run before the coordinator ends the
+    /// session. Returns `false` when no such model session is visible to the caller, and
+    /// `true` when it was closed or the turn has no engine profile.
     async fn close_profile_session(
-        &self, selection: &OperatorChatSelection, run_id: &str,
+        &self, selection: &OperatorChatSelection, model_session_id: &str,
         state: crate::storage::ModelSessionState, reason: &str,
-    ) -> Result<(), OperatorChatError> {
-        if selection.engine_profile.is_none() { return Ok(()); }
+    ) -> Result<bool, OperatorChatError> {
+        if selection.engine_profile.is_none() { return Ok(true); }
         let store = self.coordinator.model_lane_store()
             .ok_or_else(|| OperatorChatError::Invalid("profile session store unavailable".into()))?;
-        let replay = store.replay_run(run_id).await?;
-        let lane = replay.lanes.iter().find(|lane| lane.engine_profile == selection.engine_profile)
-            .ok_or_else(|| OperatorChatError::Invalid("profile session canonical lane absent".into()))?;
         let database = crate::storage::surreal::SurrealDatabase::new(store.surreal_storage().clone());
         store.access().require_lifecycle_active()
             .map_err(|error| OperatorChatError::Invalid(error.to_string()))?;
         let authority = store.access().exact_read_scope()
             .ok_or_else(|| OperatorChatError::Invalid("profile session current authority absent".into()))?;
-        crate::storage::Database::close_model_session(&database, &lane.model_session_id,
-            state, reason, &format!("principal://{}", authority.actor_principal_id.as_uuid()))
-            .await.map_err(|error| OperatorChatError::Invalid(error.to_string()))?;
-        Ok(())
+        match crate::storage::Database::close_model_session(&database, model_session_id,
+            state, reason, &format!("principal://{}", authority.actor_principal_id.as_uuid())).await
+        {
+            Ok(_) => Ok(true),
+            Err(crate::storage::StorageError::NotFound(_)) => Ok(false),
+            Err(error) => Err(OperatorChatError::Invalid(error.to_string())),
+        }
     }
 
     async fn drive_profile_completion(
@@ -3947,6 +3968,11 @@ impl OperatorChatLaunchService {
         Ok(1)
     }
 
+    /// Drive the just-spawned runtime with the operator prompt and persist its
+    /// real stdout as ModelLaneMessage rows under the launched run. Returns the
+    /// number of captured model messages. A coordinator without a `ModelLaneStore`,
+    /// or a session that is not runnable, fails closed instead of returning a
+    /// partial launch without capture authority.
     async fn drive_and_capture(
         &self,
         selection: &OperatorChatSelection,
