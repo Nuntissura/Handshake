@@ -38903,5 +38903,29 @@
       "A second cloud lane on an existing run through this path.",
       "The profile launch path through this function."
     ]
+  },
+  "host_lead_20261222_generation_lock_release": {
+    "recorded_at_utc": "2026-12-22T16:17:45.150690+00:00",
+    "refines": "host_lead_20261222_routing_coordinator_review",
+    "finding": "Routing execute (f96d076e) and recover (65383e2f) hold the read side of the process-wide authority publication lock while a model loads and generates. Logout, revocation and account changes of every user wait up to 300 s and then fail; logout reports a denial and the user stays logged in. From source, not reproduced.",
+    "intent": "The reviewer found no statement that the hold is intended; packet, MT-173 and MT-174 describe a short hold.",
+    "classification": "Blocker for MT-172: own commits, AC1 authentication protection.",
+    "released": [
+      "Execute and recover drop every routing source before dispatch and run under the plain Update scope.",
+      "The authority stage reads snapshot and run replay in one guarded transition.",
+      "A launch under held routing sources is refused.",
+      "A withdrawn login cancels its exact generation before the error returns.",
+      "The authority heartbeat retries until shortly before its lease ends."
+    ],
+    "limits": [
+      "After a real logout or withdrawn grant during generation the session can hold its slot until the process ends.",
+      "The stage stays in flight until its lease ends and an authorized recover reschedules it.",
+      "An authority change on the same grant during generation is accepted at the next commit if it is still valid."
+    ],
+    "accepted_deltas": [
+      "M/r52/setup 0afe0439..3daac6a26e66960c1fc913a49639e2ebfdcb7ebd",
+      "M/r52/pclose bca36ee1..cfee672b53689588a356142592eb589be5ebe342, now complete and frozen"
+    ],
+    "sql_detail": "The stored row in the update repair is read through a LET inside its IF branch, because an existing test forbids a branch that holds only a SELECT. Same meaning."
   }
 }
