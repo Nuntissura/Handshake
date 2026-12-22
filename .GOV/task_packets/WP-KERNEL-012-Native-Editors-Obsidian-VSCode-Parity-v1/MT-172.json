@@ -38865,5 +38865,24 @@
       "The missing log text 'recovery pending run/lane commit_conflict' no longer means that no conflict occurred.",
       "The retry depends on the exact engine text of the pinned version. The two-run conflict test must run on every engine upgrade."
     ]
+  },
+  "host_lead_20261222_routing_update_release": {
+    "recorded_at_utc": "2026-12-22T16:14:49.654195+00:00",
+    "refines": "host_lead_20261222_routing_update_permission",
+    "confirmed": "Independent source review: every signed-in routing commit that changes an existing execution is refused. UPDATE checks the old row, then the edited row before it is stored. Origin f96d076e.",
+    "released": "Only the body of fn::wp012_routing_record_access changes. A row exactly equal to the stored one may keep its earlier receipt, bound to the expected revision and the new execution head. Every changed row still needs the full write check. No event, no new parameters.",
+    "rejected": [
+      "Read check instead of equality (host proposal): it leaves execution context_hash and the outbox lease owner, token and expiry open.",
+      "UPDATE event (coder proposal): it runs after the store and duplicates the recheck."
+    ],
+    "open_assumption": "That $this equals SELECT * FROM ONLY id for all three tables is unverified at runtime. If wrong, updates stay refused; authority is never widened. Its test runs first.",
+    "review": "Implementation is reviewed by a reviewer other than the designer.",
+    "to_trace": "What happens to a database already stamped revision 172 with the old function body.",
+    "coordinator_followups": {
+      "head": "3daac6a26e66960c1fc913a49639e2ebfdcb7ebd",
+      "tree": "9f4ac39aaa0d2eee74931027a1efdf57df450f42",
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "state": "M1 and M2 implemented, in delta review; their tests are assigned to the routing test file."
+    }
   }
 }
