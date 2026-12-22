@@ -18023,5 +18023,26 @@
       }
     ],
     "limits": "Only these items move. Every other MT-172 criterion, finding B1 to B7, applicable build rule, runtime case and the independent verdict still apply. MT-172 PASS claims no registry, navigation Flight Recorder or SDK acceptance. No fabricated reference. Whole-WP acceptance stays blocked while any condition is OPEN."
+  },
+  "host_lead_20261222_whole_wp_condition_watcher_lock": {
+    "recorded_at_utc": "2026-12-22T16:28:16.865677+00:00",
+    "decided_by": "host lead, not an Operator decision",
+    "state": "OPEN",
+    "owner": "UNASSIGNED, required before any code registers a watcher resource and before whole-WP acceptance",
+    "requirement": "No code, migration, script or import may create an active palmistry_watcher resource until the authority publication lock is released after successful, failed and uncertain watcher adoptions, and after a panic or cancellation of the worker.",
+    "reason": "An adoption keeps the process-wide lock until the backend exits. After that no user can log out, withdraw a permission or have an account disabled. Not reachable today, because nothing registers such a resource. Origin 9044e6fc.",
+    "proof": "For each outcome a logout or revocation completes while the operation entry still exists.",
+    "design": [
+      "api/palmistry.rs: put the adoption authority in a releasable slot and empty all five holders through a guard that is created before the worker is spawned. Later reads authorize freshly with the caller's own credentials.",
+      "storage/surreal.rs watcher_admissions: replace a settled controller by an entry without the lock.",
+      "Uncertain outcomes keep the lock until a canonical readback finds the receipt. An absent row does not prove that a write can no longer commit."
+    ],
+    "design_state": "Written by the coder, not reviewed, not implemented.",
+    "open_points": [
+      "Reads after the release also need the Reconcile action.",
+      "The working phase is not bounded below 300 s.",
+      "A successful adoption can only be tested with a real watcher executable."
+    ],
+    "ref": "MT-172.json#/host_lead_20261222_watcher_lock_reclassified"
   }
 }

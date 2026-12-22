@@ -39059,5 +39059,27 @@
     ],
     "migration_note": "A future logical import must advance kernel_event_sequence past the highest stored number, or legitimate updates are refused.",
     "still_to_prove": "Signed-in runtime tests, first the update from revision 1 to 2."
+  },
+  "host_lead_20261222_schema_frozen": {
+    "recorded_at_utc": "2026-12-22T16:28:16.717818+00:00",
+    "refines": "host_lead_20261222_routing_update_accepted",
+    "routing_head": "cccea16a9e9ae996a0b21ccf08fe7e3a690e41a1",
+    "cloud_head": "fd3a8a314e9deaf27b2c3861ecc52d62c2d7948b",
+    "schema_file": {
+      "path": "src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql",
+      "git_blob": "b6f9c789acc7fb0a13a1473e50a471a75335128d",
+      "sha256": "87d5714ec8de9a85b69c048b594d694b986de29ed2e6713363ec30af7b3c44f6",
+      "merge": "no conflicts"
+    },
+    "effect": "Final input for the pin projection. Any further change to this file needs a host decision and a new projection.",
+    "limit_widened": "With a fresh receipt at the current head a signed-in SQL author can rewrite the outbox lease as well as its status, within the own scope. Owner: WP-KERNEL-012 level."
+  },
+  "host_lead_20261222_watcher_lock_reclassified": {
+    "recorded_at_utc": "2026-12-22T16:28:16.717818+00:00",
+    "refines": "host_lead_20261222_publication_lock_inventory",
+    "supersedes": "The classification of OwnedWatcherAdoption as an MT-172 blocker in that record.",
+    "reason": "The premise fell. The coder, the host lead and an independent reviewer who tried to refute it found no code that creates a palmistry_watcher resource, so a request is refused before it takes the lock. No protection is broken today.",
+    "decision": "No code change in MT-172. Recorded as an open whole-WP condition in packet.json#/host_lead_20261222_whole_wp_condition_watcher_lock.",
+    "basis": "Source search of tracked files at ec118fb3. The final validator may overrule."
   }
 }
