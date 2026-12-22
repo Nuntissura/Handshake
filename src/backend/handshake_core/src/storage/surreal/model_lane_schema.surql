@@ -575,10 +575,12 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
         LET $previous = $old.record;
         LET $next = $payload.record;
         LET $lane = $row.aggregate_id;
-        -- The model id of a local lane without an engine profile names one load, so its restart has a new one.
-        LET $load = $payload.schema_id = 'hsk.model_lane@1' AND $previous.kind = 'local_model'
-            AND $previous.runtime_binding = 'local' AND $previous.launch_authority = 'model_runtime'
-            AND $previous.provider_kind = 'local_runtime' AND ($previous.engine_profile = NONE OR $previous.engine_profile = NULL);
+        -- The model id of a local or official CLI lane without an engine profile names one load, so its restart has a new one.
+        LET $load = $payload.schema_id = 'hsk.model_lane@1' AND ($previous.engine_profile = NONE OR $previous.engine_profile = NULL)
+            AND (($previous.kind = 'local_model' AND $previous.runtime_binding = 'local'
+                    AND $previous.launch_authority = 'model_runtime' AND $previous.provider_kind = 'local_runtime')
+                OR ($previous.kind = 'cli_model' AND $previous.runtime_binding = 'cli_bridge'
+                    AND $previous.launch_authority = 'cli_bridge' AND $previous.provider_kind = 'official_cli'));
         IF $previous.lane_id != $lane OR $previous.run_id != $row.kernel_task_run_id
             OR $previous.event_ledger_stream_id != $row.session_run_id
             OR ($operation.purpose = 'cloud_consent_revocation' AND $previous.runtime_binding != 'cloud')
@@ -693,7 +695,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
                 last_recovery_event_ref: $row.event_id
             });
         };
-        -- A restart is a new launch of the same local lane. $launch is the launch of the generation before: the
+        -- A restart is a new launch of the same lane, never of a cloud lane. $launch is the launch of the generation before: the
         -- event that its ending names, or $prior itself when that launch failed and therefore has no ending.
         IF $payload != object::extend($common, { schema_id: 'hsk.model_lane@1' }) { RETURN false; };
         LET $unstarted = $old.schema_id = 'hsk.model_lane@1';

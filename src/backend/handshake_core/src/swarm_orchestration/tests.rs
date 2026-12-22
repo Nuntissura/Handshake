@@ -4732,7 +4732,7 @@ async fn fail_scenario_lease_reaper_mass_reclaim_start_count_equals_stop_count()
     );
 }
 
-/// The restart of an ended local lane, signed in: what a relaunch may change, and who reads it afterwards.
+/// The restart of an ended local or official CLI lane, signed in: what a relaunch may change, and who reads it afterwards.
 #[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
 mod lane_restart {
     use super::*;
@@ -4741,10 +4741,11 @@ mod lane_restart {
         ModelLaneRecordKind, ModelLaneScope, SurrealModelLaneStore, TestFieldMutation, TestMutationValue,
     };
     use crate::swarm_orchestration::model_lane::{
-        build_failed_launch_records, build_successful_launch_records, DexterityLaunchContract, ModelLaneError,
+        build_failed_launch_records, build_successful_launch_records, lane_restart_model_tests::engine_profile,
+        DexterityLaunchContract, LaunchAuthority, ModelLaneError, ModelLaneKind, ModelLaneProviderKind,
         ModelLaneRecord, ModelLaneResult, ModelLaneRoutingPolicy, ModelLaneRunRecord, ModelLaneStatus,
         ModelLaneStore, NewModelLane, NewModelLaneContextBundleArtifactBinding, NewModelLaneMessage,
-        NewModelLanePromotionDecision,
+        NewModelLanePromotionDecision, RuntimeBinding as LaneBinding,
     };
     use crate::swarm_orchestration::routing::{
         ModelLaneRoutingAuthority, ModelLaneRoutingDispatchTarget, ModelLaneRoutingGraph, ModelLaneRoutingStageLaunchPlan,
@@ -4779,13 +4780,17 @@ mod lane_restart {
 
     impl Launches {
         async fn create(label: &str) -> Self {
+            Self::of(label, spawn_req(instance(51))).await
+        }
+        /// `request` is a launch without its contract.
+        async fn of(label: &str, request: SpawnRequest) -> Self {
             let isolated = IsolatedSurrealTestStore::create().await.expect("isolated restart database");
             let authority = AuthenticatedModelLaneFixture::create(isolated.storage(), label, &[]).await
                 .expect("canonical authenticated ModelLane fixture");
             let store = authority.store();
             let (ledger, drain) = ledger_pair();
-            let request = DexterityLaunchContract::attach_to_spawn_request(spawn_req(instance(51)),
-                "WP-KERNEL-012", "MT-172").expect("local launch contract");
+            let request = DexterityLaunchContract::attach_to_spawn_request(request,
+                "WP-KERNEL-012", "MT-172").expect("launch contract");
             let live = ControllableFactory::new(FactoryBehavior::Succeed, Duration::from_millis(1), ledger)
                 .create(&request).await.expect("in-process runtime");
             assert_ne!(live.model_id, request.instance_id.model_id, "a load names itself, as in production");
@@ -4812,12 +4817,49 @@ mod lane_restart {
             signed_in(&self.authority, ResourceAction::Read, self.store.replay_run(&self.run.run_id)).await
                 .expect("signed-in replay").lanes
         }
+        /// Whether the database takes `lane` as the successor of version `version`, without the checks of the writer.
+        async fn database_accepts(&self, version: i64, lane: &NewModelLane, terms: Vec<String>) -> bool {
+            let identity = &self.authority.identity;
+            let scope = ModelLaneScope {
+                owner_account_id: identity.account_id.clone(), actor_principal_id: identity.principal_id.clone(),
+                authenticated_session_id: identity.session_id.clone(), access_space_id: identity.access_space_id.clone(),
+                workspace_id: identity.workspace_id.clone(),
+            };
+            let payload = json!({ "schema_id": "hsk.model_lane@1", "dexterity_kernel": "Dexterity",
+                "owner_account_id": &scope.owner_account_id, "actor_principal_id": &scope.actor_principal_id,
+                "authenticated_session_id": &scope.authenticated_session_id, "access_space_id": &scope.access_space_id,
+                "workspace_id": &scope.workspace_id, "record": lane }).to_string();
+            let provider = SurrealModelLaneStore::initialize(self.authority.storage.clone()).await.expect("lane storage");
+            let (worker, target, record) = (provider.clone(), scope.clone(), serde_json::to_string(lane).expect("lane JSON"));
+            let lane_id = lane.lane_id.clone();
+            let written = signed_in(&self.authority, ResourceAction::Create, provider.with_lane_replacement_transaction(
+                lane.run_id.clone(), lane.lane_id.clone(), scope, false, move || async move {
+                    worker.replace_if_version_with_event_id(ModelLaneRecordKind::Lane, &lane_id, version, record, terms, payload,
+                        format!("evt-model-lane-{}", uuid::Uuid::now_v7()), &target).await.map_err(ModelLaneError::from)
+                })).await;
+            matches!(written, Ok(Some(_)))
+        }
         async fn cleanup(self) {
             let Self { mut isolated, authority, store, .. } = self;
             drop(store);
             drop(authority);
             isolated.cleanup().await.expect("close and clean the restart database");
         }
+    }
+
+    /// An official CLI launch as the operator chat requests it. The runtime behind it is the in-process one.
+    fn cli_request() -> SpawnRequest {
+        spawn_req(instance(51))
+            .with_cloud_provider(ProviderKind::OfficialCli, "claude-sonnet")
+            .with_official_cli_provider("claude_code")
+            .with_sandbox_posture(crate::sandbox::TrustClass::Trusted, crate::sandbox::IsolationTier::Tier1Container,
+                std::collections::BTreeSet::from([crate::sandbox::RequiredCapability::HighStdioThroughput]),
+                crate::sandbox::NetPolicy::HostInherited, crate::sandbox::CLI_BRIDGE_REQUESTED_EXECUTION_POLICY_REF)
+    }
+
+    fn search_terms(lane: &NewModelLane) -> Vec<String> {
+        vec![format!("lane_id={}", lane.lane_id), format!("run_id={}", lane.run_id), format!("trace_id={}", lane.trace_id),
+            format!("session_id={}", lane.session_id), format!("model_session_id={}", lane.model_session_id)]
     }
 
     fn altered(lane: &NewModelLane, change: impl FnOnce(&mut NewModelLane)) -> NewModelLane {
@@ -4894,7 +4936,16 @@ mod lane_restart {
 
     #[tokio::test]
     async fn a_lane_whose_first_launch_failed_restarts_without_an_ending() {
-        let mut launches = Launches::create("restart-unstarted").await;
+        restart_a_failed_launch("restart-unstarted", spawn_req(instance(51))).await;
+    }
+
+    #[tokio::test]
+    async fn a_cli_lane_whose_first_launch_failed_restarts_without_an_ending() {
+        restart_a_failed_launch("restart-cli-unstarted", cli_request()).await;
+    }
+
+    async fn restart_a_failed_launch(label: &str, request: SpawnRequest) {
+        let mut launches = Launches::of(label, request).await;
         let failed = build_failed_launch_records(&launches.request, &SwarmError::FactoryFailed("no runtime".into()))
             .expect("failed launch records").1;
         assert!(failed.model_session_id.starts_with("failed-model-session:"));
@@ -4924,40 +4975,76 @@ mod lane_restart {
         launches.record(first.clone()).await.expect("launch generation 0");
         let ended = launches.end(&first, ModelLaneStatus::Failed).await;
         let restart = launches.launch(1);
-        let identity = &launches.authority.identity;
-        let scope = ModelLaneScope {
-            owner_account_id: identity.account_id.clone(), actor_principal_id: identity.principal_id.clone(),
-            authenticated_session_id: identity.session_id.clone(), access_space_id: identity.access_space_id.clone(),
-            workspace_id: identity.workspace_id.clone(),
-        };
-        let payload = json!({ "schema_id": "hsk.model_lane@1", "dexterity_kernel": "Dexterity",
-            "owner_account_id": &scope.owner_account_id, "actor_principal_id": &scope.actor_principal_id,
-            "authenticated_session_id": &scope.authenticated_session_id, "access_space_id": &scope.access_space_id,
-            "workspace_id": &scope.workspace_id, "record": &restart }).to_string();
-        let terms = |lane: &NewModelLane| vec![format!("lane_id={}", lane.lane_id), format!("run_id={}", lane.run_id),
-            format!("trace_id={}", lane.trace_id), format!("session_id={}", lane.session_id),
-            format!("model_session_id={}", lane.model_session_id)];
-        let mut additional = terms(&restart);
+        let mut additional = search_terms(&restart);
         additional.push("session_id=added".into());
-        let mut reordered = terms(&restart);
+        let mut reordered = search_terms(&restart);
         reordered.swap(0, 1);
-        let provider = SurrealModelLaneStore::initialize(launches.authority.storage.clone()).await.expect("lane storage");
         for (label, terms, accepted) in [
-            ("the terms of the ended session", terms(&first), false), ("an additional term", additional, false),
-            ("another order", reordered, false), ("the terms of the new session", terms(&restart), true),
+            ("the terms of the ended session", search_terms(&first), false), ("an additional term", additional, false),
+            ("another order", reordered, false), ("the terms of the new session", search_terms(&restart), true),
         ] {
-            let (worker, target, record) = (provider.clone(), scope.clone(), serde_json::to_string(&restart).expect("lane JSON"));
-            let (payload, lane_id) = (payload.clone(), restart.lane_id.clone());
-            let written = signed_in(&launches.authority, ResourceAction::Create, provider.with_lane_replacement_transaction(
-                restart.run_id.clone(), restart.lane_id.clone(), scope.clone(), false, move || async move {
-                    worker.replace_if_version_with_event_id(ModelLaneRecordKind::Lane, &lane_id, 2, record, terms, payload,
-                        format!("evt-model-lane-{}", uuid::Uuid::now_v7()), &target).await.map_err(ModelLaneError::from)
-                })).await;
-            assert_eq!(matches!(written, Ok(Some(_))), accepted, "{label}");
+            assert_eq!(launches.database_accepts(2, &restart, terms).await, accepted, "{label}");
             if !accepted { assert_eq!(launches.lanes().await, [ended.clone()], "{label}"); }
         }
         assert_eq!(launches.lanes().await[0].inner, restart);
-        drop(provider);
+        launches.cleanup().await;
+    }
+
+    #[tokio::test]
+    async fn an_ended_cli_lane_restarts_with_a_new_load_id_and_nothing_else() {
+        let mut launches = Launches::of("restart-cli", cli_request()).await;
+        let first = launches.launch(0);
+        assert_eq!((&first.kind, &first.runtime_binding, &first.launch_authority, &first.provider_kind),
+            (&ModelLaneKind::CliModel, &LaneBinding::CliBridge, &LaunchAuthority::CliBridge, &ModelLaneProviderKind::OfficialCli));
+        launches.record(first.clone()).await.expect("launch generation 0");
+        let ended = launches.end(&first, ModelLaneStatus::Failed).await;
+        let second = launches.launch(1);
+        assert_ne!(first.model_id, second.model_id, "every registration of the CLI model has its own id");
+
+        let refused: Vec<(&str, NewModelLane)> = vec![
+            ("another planned model", altered(&second, |lane| set_session(lane, &format!("swarm-session:{}#9", ModelId::new_v7())))),
+            ("a load id that is no UUID", altered(&second, |lane| lane.model_id = Some("claude-sonnet".into()))),
+            ("an added engine profile", altered(&second, |lane| lane.engine_profile = Some(engine_profile()))),
+            ("a local lane", altered(&second, |lane| {
+                lane.kind = ModelLaneKind::LocalModel;
+                lane.runtime_binding = LaneBinding::Local;
+                lane.launch_authority = LaunchAuthority::ModelRuntime;
+                lane.provider_kind = ModelLaneProviderKind::LocalRuntime;
+            })),
+            ("a local kind", altered(&second, |lane| lane.kind = ModelLaneKind::LocalModel)),
+            ("a local runtime", altered(&second, |lane| lane.runtime_binding = LaneBinding::Local)),
+            ("a local launch authority", altered(&second, |lane| lane.launch_authority = LaunchAuthority::ModelRuntime)),
+            ("a local provider", altered(&second, |lane| lane.provider_kind = ModelLaneProviderKind::LocalRuntime)),
+        ];
+        for (label, lane) in refused {
+            assert!(!launches.database_accepts(2, &lane, search_terms(&lane)).await, "{label}: the database");
+            assert!(launches.record(lane).await.is_err(), "{label}: the writer");
+            assert_eq!(launches.lanes().await, [ended.clone()], "{label}");
+        }
+        let stored = launches.record(second.clone()).await.expect("restart as generation 1");
+        assert_eq!((&stored.inner, launches.lanes().await), (&second, vec![stored.clone()]));
+        launches.cleanup().await;
+    }
+
+    /// The model id of a lane with an engine profile is the name in that profile, whatever launched the lane.
+    #[tokio::test]
+    async fn an_ended_cli_lane_with_an_engine_profile_keeps_its_model_name() {
+        let mut launches = Launches::of("restart-cli-profile", cli_request()).await;
+        let named = |lane: &NewModelLane, name: &str| altered(lane, |lane| {
+            lane.engine_profile = Some(engine_profile());
+            lane.model_id = Some(name.into());
+        });
+        let first = named(&launches.launch(0), "profile-model");
+        launches.record(first.clone()).await.expect("launch generation 0");
+        launches.end(&first, ModelLaneStatus::Failed).await;
+        let second = launches.launch(1);
+        for name in ["other-model".to_owned(), ModelId::new_v7().to_string()] {
+            let lane = named(&second, &name);
+            assert!(!launches.database_accepts(2, &lane, search_terms(&lane)).await, "{name}: the database");
+            assert!(launches.record(lane).await.is_err(), "{name}: the writer");
+        }
+        let second = named(&second, "profile-model");
+        assert_eq!(launches.record(second.clone()).await.expect("restart under the same name").inner, second);
         launches.cleanup().await;
     }
 

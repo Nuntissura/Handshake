@@ -10482,8 +10482,8 @@ fn cloud_launch_check_from_lane(lane: &NewModelLane) -> CloudLaunchAuthorityChec
     }
 }
 
-/// The `model_id` of a local lane without an engine profile names one load of the model, so a restart brings a
-/// new one. The planned model is then the one inside the session id. Every other lane keeps its `model_id`.
+/// The `model_id` of a local or official CLI lane without an engine profile names one load of the model, so a
+/// restart brings a new one. The planned model is then the one inside the session id. Every other lane keeps its `model_id`.
 fn lane_restart_keeps_model(existing: &NewModelLane, restart: &NewModelLane) -> bool {
     fn planned_model(session_id: &str) -> Option<Uuid> {
         let (model_id, instance) = session_id.strip_prefix("swarm-session:")?.rsplit_once('#')?;
@@ -10491,13 +10491,23 @@ fn lane_restart_keeps_model(existing: &NewModelLane, restart: &NewModelLane) -> 
         Uuid::parse_str(model_id).ok()
     }
     let names_a_load = |lane: &NewModelLane| {
-        lane.kind == ModelLaneKind::LocalModel
-            && lane.runtime_binding == RuntimeBinding::Local
-            && lane.launch_authority == LaunchAuthority::ModelRuntime
-            && lane.provider_kind == ModelLaneProviderKind::LocalRuntime
-            && lane.engine_profile.is_none()
+        lane.engine_profile.is_none()
+            && matches!(
+                (&lane.kind, &lane.runtime_binding, &lane.launch_authority, &lane.provider_kind),
+                (
+                    ModelLaneKind::LocalModel,
+                    RuntimeBinding::Local,
+                    LaunchAuthority::ModelRuntime,
+                    ModelLaneProviderKind::LocalRuntime,
+                ) | (
+                    ModelLaneKind::CliModel,
+                    RuntimeBinding::CliBridge,
+                    LaunchAuthority::CliBridge,
+                    ModelLaneProviderKind::OfficialCli,
+                )
+            )
     };
-    if !names_a_load(existing) || !names_a_load(restart) {
+    if !names_a_load(existing) || !names_a_load(restart) || existing.kind != restart.kind {
         return existing.model_id == restart.model_id;
     }
     let planned = planned_model(&restart.session_id);
@@ -20215,10 +20225,25 @@ mod exact_scope_denial_tests {
 }
 
 #[cfg(test)]
-mod lane_restart_model_tests {
+pub(super) mod lane_restart_model_tests {
     use super::*;
     use crate::model_runtime::{registry::RuntimeBinding as Adapter, EngineProfileSnapshotV1, ModelId};
     use crate::swarm_orchestration::ids::ModelInstanceId;
+
+    pub(crate) fn engine_profile() -> EngineProfileSnapshotV1 {
+        EngineProfileSnapshotV1::new(handshake_dexterity::EngineProfile {
+            id: "restart-profile".into(), revision: 1,
+            model: handshake_dexterity::Model {
+                id: "profile-model".into(), format: handshake_dexterity::ModelFormat::GgufQ4_0,
+                content_sha256: "1".repeat(64), compiled_context: None,
+            },
+            engine: handshake_dexterity::Engine::GenieXLlamaCpp, device: handshake_dexterity::Device::Cpu,
+            preset: handshake_dexterity::Preset {
+                name: "restart".into(), context_limit: 2048, max_tokens: 128,
+                sampling: handshake_dexterity::Sampling::LlamaCpp { temperature: 0.7, top_k: 40, top_p: 0.95, min_p: 0.05 },
+            },
+        }).expect("valid engine profile")
+    }
 
     #[test]
     fn only_a_load_id_changes_and_only_for_the_same_planned_model() {
@@ -20236,23 +20261,7 @@ mod lane_restart_model_tests {
             next
         };
         let (planned, load) = (request.instance_id.model_id.to_string(), ModelId::new_v7().to_string());
-        assert!(lane_restart_keeps_model(&lane, &relaunched(&load, &planned)));
-        assert!(!lane_restart_keeps_model(&lane, &relaunched(&load, &load)), "another planned model");
-        assert!(!lane_restart_keeps_model(&lane, &relaunched("model-by-name", &planned)), "no load id");
-
-        // The id of a profile, a CLI model or a provider model is a stable name.
-        let snapshot = EngineProfileSnapshotV1::new(handshake_dexterity::EngineProfile {
-            id: "restart-profile".into(), revision: 1,
-            model: handshake_dexterity::Model {
-                id: "profile-model".into(), format: handshake_dexterity::ModelFormat::GgufQ4_0,
-                content_sha256: "1".repeat(64), compiled_context: None,
-            },
-            engine: handshake_dexterity::Engine::GenieXLlamaCpp, device: handshake_dexterity::Device::Cpu,
-            preset: handshake_dexterity::Preset {
-                name: "restart".into(), context_limit: 2048, max_tokens: 128,
-                sampling: handshake_dexterity::Sampling::LlamaCpp { temperature: 0.7, top_k: 40, top_p: 0.95, min_p: 0.05 },
-            },
-        }).expect("valid engine profile");
+        let snapshot = engine_profile();
         let with_profile = |mut next: NewModelLane| { next.engine_profile = Some(snapshot.clone()); next };
         let as_cli = |mut next: NewModelLane| {
             next.kind = ModelLaneKind::CliModel;
@@ -20261,7 +20270,40 @@ mod lane_restart_model_tests {
             next.provider_kind = ModelLaneProviderKind::OfficialCli;
             next
         };
-        let named: [&dyn Fn(NewModelLane) -> NewModelLane; 2] = [&with_profile, &as_cli];
+        let as_byok = |mut next: NewModelLane| {
+            next.kind = ModelLaneKind::CloudModel;
+            next.runtime_binding = RuntimeBinding::Cloud;
+            next.launch_authority = LaunchAuthority::CloudLane;
+            next.provider_kind = ModelLaneProviderKind::Anthropic;
+            next
+        };
+        // A local and an official CLI launch register their model anew.
+        let as_local = |next: NewModelLane| next;
+        let loads: [&dyn Fn(NewModelLane) -> NewModelLane; 2] = [&as_local, &as_cli];
+        for loads in loads {
+            let existing = loads(lane.clone());
+            assert!(lane_restart_keeps_model(&existing, &loads(relaunched(&load, &planned))));
+            assert!(!lane_restart_keeps_model(&existing, &loads(relaunched(&load, &load))), "another planned model");
+            assert!(!lane_restart_keeps_model(&existing, &loads(relaunched("model-by-name", &planned))), "no load id");
+        }
+        assert!(!lane_restart_keeps_model(&lane, &as_cli(relaunched(&load, &planned))), "a local lane as CLI lane");
+        assert!(!lane_restart_keeps_model(&as_cli(lane.clone()), &relaunched(&load, &planned)), "a CLI lane as local lane");
+        let mixtures: [fn(&mut NewModelLane); 4] = [
+            |lane| lane.kind = ModelLaneKind::LocalModel,
+            |lane| lane.runtime_binding = RuntimeBinding::Local,
+            |lane| lane.launch_authority = LaunchAuthority::ModelRuntime,
+            |lane| lane.provider_kind = ModelLaneProviderKind::LocalRuntime,
+        ];
+        for (index, mix) in mixtures.into_iter().enumerate() {
+            let (mut existing, mut next) = (as_cli(lane.clone()), as_cli(relaunched(&load, &planned)));
+            mix(&mut existing);
+            mix(&mut next);
+            assert!(!lane_restart_keeps_model(&existing, &next), "local value {index} in a CLI lane");
+        }
+
+        // The id of a profile or a provider model is a stable name.
+        let cli_with_profile = |next: NewModelLane| with_profile(as_cli(next));
+        let named: [&dyn Fn(NewModelLane) -> NewModelLane; 3] = [&with_profile, &cli_with_profile, &as_byok];
         for named in named {
             let existing = named(relaunched("profile-model", &planned));
             assert!(lane_restart_keeps_model(&existing, &existing));
