@@ -41457,5 +41457,23 @@
     "cost_of_patch_14": "The function lies in the shared schema: BASE and GENERATED_SURREALQL_SHA256 would move. GENERATED is a sixth pin that the prepared scripts do not set.",
     "decision": "Patch 14 on hold. Preferred is a repair in Rust only: count a pack if its pack field is visible to the user, because that field's permission already makes the memory.read check. Goes in only after a security verdict and a small probe of the nested case.",
     "stamped_172_stores": "A store already stamped 172 with other schema hashes does not open; known limit, must be recreated."
+  },
+  "host_lead_20261222_navigation_patches_15_and_17_review": {
+    "recorded_at_utc": "2026-12-22T20:56:04.382531+00:00",
+    "refines": "host_lead_20261222_memory_pack_grant_result",
+    "reviewer": "Independent acceptance reviewer, reading only; nothing compiled or run",
+    "patch_15": {
+      "sha256": "f9861199689d2923461f1b9b9bfe3a910a770ebb791c23d31899a0e332cee678",
+      "verdict": "ACCEPT WITH ONE CONDITION: the step without a stored record must rule out NotFound"
+    },
+    "patch_17": {
+      "sha256": "bd04a98f1b8e6ddfca61f587ef4725bcb3fa837bd392d4192fd813a0de340b10",
+      "verdict": "ACCEPT; both manual corrections met"
+    },
+    "patch_14_tests": "ACCEPT, but patch 14 is on hold; the checks that still fit move into the lookup test of patch 11, without a store of their own.",
+    "limits": [
+      "Only the first pack assertion of patch 15 proves the memory_runs change.",
+      "UNVERIFIED: whether record_lane accepts the cloned lane in the locus test of patch 17."
+    ]
   }
 }
