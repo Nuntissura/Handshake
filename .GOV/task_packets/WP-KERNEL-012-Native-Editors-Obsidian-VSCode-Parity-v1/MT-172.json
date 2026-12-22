@@ -41703,5 +41703,32 @@
       "model_lane_recovery_surreal_tests": "6 unplanned tests, pass expected by reading; go into the plan",
       "model_registry_reads_are_exact_five_scoped_for_every_field": "pass expected by reading; moves with patch 18"
     }
+  },
+  "host_lead_20261222_patches_18_and_20": {
+    "recorded_at_utc": "2026-12-22T21:18:25.622813+00:00",
+    "refines": "host_lead_20261222_old_store_upgrade_regression",
+    "patch_18": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/18-removed-postgres-proof-gaps.patch",
+      "sha256": "0510c1700dab6694401272926fa2df76e49f193114528e62418713e84f97783e",
+      "content": "Tests for the four protections without any test, and the registry test in a planned target. No product behaviour change."
+    },
+    "patch_20a": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/20a-masked-transaction-cause.patch",
+      "sha256": "e9a1683b8508772814ed7eb74dacb376ab1aff3eb624108f68899324a8b7d703",
+      "content": "Logs the real cause of a refused transaction without the engine message, because that can contain stored values."
+    },
+    "patch_20b": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/20b-retained-run-lane-upgrade.patch",
+      "sha256": "684b4c2c81f13a926b105a0aa842b8542394af624f2eedae5e1ea48c9dd89b04",
+      "content": "Upgrade of revision 164 and 165 stores that hold runs or lanes: event removed, refresh, event defined again, in the upgrade transaction."
+    },
+    "author_finding": "By reading, the ModelLane v3 to v8 path of bootstrap_model_lane_schema with rows is not reachable from a production caller. To be confirmed in review; if confirmed, that part may be dropped.",
+    "fit": "01, 02, 03, 10, 11, 12, 13, 15, 16, 17, 18, 19, 19b, 20a, 20b apply in this order on a41411f2 (checked in a scratch repository).",
+    "still_to_come": [
+      "16b",
+      "19c",
+      "Loom and FEMS lookups"
+    ],
+    "state": "In review. Not compiled, not run."
   }
 }
