@@ -117,6 +117,9 @@ pub enum ModelLaneError {
     Json(#[from] serde_json::Error),
 }
 
+#[cfg(feature = "test-utils")]
+use crate::storage::surreal::resource_authority::diagnostics_projection_probe;
+
 pub type ModelLaneResult<T> = Result<T, ModelLaneError>;
 
 impl From<crate::storage::surreal::resource_authority::ResourceAuthorityError> for ModelLaneError {
@@ -1079,10 +1082,29 @@ impl ModelLaneStore {
     {
         use crate::storage::surreal::resource_authority::{ResourceAction, with_routing_original_sources};
         self.surreal_read_scope("routing selected read")?;
-        let authority_error = move |error| {
+        let authority_error = move |_phase: &'static str, error: crate::storage::surreal::resource_authority::ResourceAuthorityError| {
             use crate::storage::surreal::resource_authority::ResourceAuthorityError;
             use crate::storage::surreal::ContextCoordinationPurpose::RoutingDiagnosticsRead;
 
+            #[cfg(feature = "test-utils")]
+            if purpose == RoutingDiagnosticsRead {
+                let class = match &error {
+                    ResourceAuthorityError::InvalidInput(reason) => match *reason {
+                        "routing captured scope differs" => "scope",
+                        "routing original operation differs" => "operation",
+                        "routing configured profile changed" => "profile",
+                        "routing original authority changed" => "original",
+                        "producer source session changed" => "session",
+                        "producer source authority changed" => "authority",
+                        "navigation publication authority expired" => "expiry",
+                        _ => "invalid",
+                    },
+                    ResourceAuthorityError::Denied { .. } => "denied",
+                    ResourceAuthorityError::Storage(_) => "storage",
+                    ResourceAuthorityError::Entropy(_) => "entropy",
+                };
+                diagnostics_projection_probe(_phase, class);
+            }
             match error {
                 ResourceAuthorityError::InvalidInput("routing captured scope differs")
                     if purpose == RoutingDiagnosticsRead =>
@@ -1108,7 +1130,7 @@ impl ModelLaneStore {
                 false,
             )
             .await
-            .map_err(authority_error)?;
+            .map_err(|e| authority_error("projection_capture", e))?;
         let worker = sources.clone();
         let read = self
             .storage
@@ -1116,9 +1138,9 @@ impl ModelLaneStore {
                 Box::pin(async move {
                     let sources = worker.clone();
                     let work = async move {
-                        worker.revalidate().await.map_err(authority_error)?;
+                        worker.revalidate().await.map_err(|e| authority_error("projection_before", e))?;
                         let value = operation().await?;
-                        worker.revalidate().await.map_err(authority_error)?;
+                        worker.revalidate().await.map_err(|e| authority_error("projection_after", e))?;
                         Ok::<_, ModelLaneError>((value, worker))
                     };
                     crate::storage::surreal::with_configured_capability_registry(
@@ -1129,7 +1151,7 @@ impl ModelLaneStore {
                 })
             });
         let (value, owner) = crate::storage::surreal::with_model_lane_operation(purpose, read).await?;
-        owner.revalidate().await.map_err(authority_error)?;
+        owner.revalidate().await.map_err(|e| authority_error("projection_final", e))?;
         Ok(value)
     }
 
@@ -7288,6 +7310,15 @@ impl ModelLaneStore {
     }
 
     fn diagnostics_read_error(error: ModelLaneError) -> ModelLaneError {
+        #[cfg(feature = "test-utils")]
+        diagnostics_projection_probe("projection_error", match &error {
+            ModelLaneError::AuthorityDenied(_) => "authority",
+            ModelLaneError::Surreal(SurrealStorageError::TransactionAuthorityRequired) => "transaction",
+            ModelLaneError::Surreal(SurrealStorageError::Database(_)) => "database",
+            ModelLaneError::ScopeDenied(_) => "scope",
+            ModelLaneError::NotFound(_) => "absent",
+            _ => "other",
+        });
         match error {
             ModelLaneError::AuthorityDenied(_)
             | ModelLaneError::Surreal(SurrealStorageError::TransactionAuthorityRequired) => {
@@ -7332,7 +7363,15 @@ impl ModelLaneStore {
     async fn diagnostics_projection_source(
         &self, run_id: &str, expected_seq: Option<i64>,
     ) -> ModelLaneResult<ModelLaneDiagnosticsProjection> {
-        let replay = self.replay_run_source(run_id).await?;
+        macro_rules! step {
+            ($phase:literal, $result:expr) => {{
+                let result = $result;
+                #[cfg(feature = "test-utils")]
+                if result.is_err() { diagnostics_projection_probe($phase, "error"); }
+                result
+            }};
+        }
+        let replay = step!("projection_replay", self.replay_run_source(run_id).await)?;
         if replay.run.run_id != run_id || expected_seq.is_some_and(|seq| replay.run.event_ledger_seq != seq) {
             return Err(ModelLaneError::IntegrityViolation("diagnostics run identity changed".into()));
         }
@@ -7340,27 +7379,26 @@ impl ModelLaneStore {
         let provider = self.provider().await?;
         // This projection already owns the revalidated RoutingDiagnosticsRead transaction.
         let tier_posture = Self::validate_diagnostic_tiers(
-            self.diagnostic_tier_posture_source(run_id, "HBR-INT-009")
-                .await?,
+            step!("projection_tiers", self.diagnostic_tier_posture_source(run_id, "HBR-INT-009").await)?,
         )?;
         let mut mt_runtime_statuses = Vec::new();
-        for stored in provider
+        for stored in step!("projection_status", provider
             .list_run(SurrealRecordKind::MtRuntimeStatus, run_id, &scope)
-            .await?
+            .await)?
         {
-            provider
+            step!("projection_status_link", provider
                 .validate_event_link(SurrealRecordKind::MtRuntimeStatus, &stored, &scope)
-                .await?;
+                .await)?;
             mt_runtime_statuses.push(surreal_mt_runtime_status_record(stored)?);
         }
         let mut leases = Vec::new();
-        for stored in provider
+        for stored in step!("projection_leases", provider
             .list_run(SurrealRecordKind::Lease, run_id, &scope)
-            .await?
+            .await)?
         {
-            provider
+            step!("projection_leases_link", provider
                 .validate_event_link(SurrealRecordKind::Lease, &stored, &scope)
-                .await?;
+                .await)?;
             leases.push(surreal_lease_record(stored)?);
         }
         let active_lease_count = leases
@@ -7385,7 +7423,7 @@ impl ModelLaneStore {
             .iter()
             .map(|lease| lease.lease_id.clone())
             .collect::<Vec<_>>();
-        let routing_executions = self.routing_execution_diagnostics_source(run_id).await?;
+        let routing_executions = step!("projection_routing", self.routing_execution_diagnostics_source(run_id).await)?;
         let messages_by_lane = replay.messages.iter().fold(
             BTreeMap::<String, Vec<&ModelLaneMessageRecord>>::new(),
             |mut acc, msg| {
@@ -7394,9 +7432,9 @@ impl ModelLaneStore {
             },
         );
         let mut lane_anchors = BTreeMap::new();
-        for stored in provider
+        for stored in step!("projection_lanes", provider
             .list_run(SurrealRecordKind::Lane, run_id, &scope)
-            .await?
+            .await)?
         {
             let value: Value = serde_json::from_str(&stored.record_json)?;
             let anchor = value

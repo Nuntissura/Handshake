@@ -294,6 +294,13 @@ struct ProducerSourceFacts {
     authority: RegistryPublicationAuthority,
 }
 
+#[cfg(feature = "test-utils")]
+pub(crate) fn diagnostics_projection_probe(phase: &'static str, class: &'static str) {
+    if std::env::var("HANDSHAKE_MT172_DIAGNOSTICS_PROBE").as_deref() == Ok("1") {
+        eprintln!("HSK_MT172_DIAGNOSTICS phase={phase} class={class}");
+    }
+}
+
 impl ProducerSourceFacts {
     // Called only on the canonical record-user result or after re-reading it.
     fn configured_for(&self, registry: &crate::capabilities::CapabilityRegistry) -> bool {
@@ -1775,6 +1782,13 @@ impl SurrealStorage {
                 if capability != "diagnostics.read" {
                     return absent;
                 }
+                #[cfg(feature = "test-utils")]
+                diagnostics_projection_probe("projection_run", match &error {
+                    ModelLaneError::ScopeDenied(ScopeDenied::ExactAttributionMismatch) => "scope",
+                    ModelLaneError::Surreal(_) => "storage",
+                    ModelLaneError::AuthorityDenied(_) => "authority",
+                    _ => "other",
+                });
                 match error {
                     ModelLaneError::ScopeDenied(ScopeDenied::ExactAttributionMismatch) => absent,
                     ModelLaneError::Surreal(error) => ResourceAuthorityError::Storage(error),
@@ -1921,7 +1935,16 @@ impl SurrealStorage {
         session: &super::local_accounts::LocalSessionContext,
         registry: &crate::capabilities::CapabilityRegistry,
     ) -> Result<ProducerSourceFacts, ResourceAuthorityError> {
-        let decision = self.authorize_profiled_resource(registry, request.clone()).await?;
+        #[cfg(feature = "test-utils")]
+        let probe = |class: &'static str| {
+            if request.capability_id == "diagnostics.read" {
+                diagnostics_projection_probe("projection_source", class);
+            }
+        };
+        let decision = self.authorize_profiled_resource(registry, request.clone()).await;
+        #[cfg(feature = "test-utils")]
+        if decision.is_err() { probe("decision"); }
+        let decision = decision?;
         let denied = || ResourceAuthorityError::Denied { decision_id: decision.decision_id.clone() };
         if session.session_id != decision.session_id
             || session.identity.account_id != decision.account_id
@@ -1929,6 +1952,8 @@ impl SurrealStorage {
             || session.identity.access_space_id != decision.access_space_id
             || session.delegation_chain != decision.delegation_chain
         {
+            #[cfg(feature = "test-utils")]
+            probe("session");
             return Err(denied());
         }
         let scope = RecordUserScope {
@@ -1946,12 +1971,19 @@ impl SurrealStorage {
             kind: request.resource_kind.as_str().to_owned(),
             action: request.action.as_str().to_owned(), capability: request.capability_id.clone(),
         };
-        let rows: Vec<RegistryPublicationAuthority> = self.with_record_user_scope(
+        let rows = self.with_record_user_scope(
             scope, self.with_data_operation(move |database| {
                 Box::pin(async move { database.query_values(REGISTRY_PUBLICATION_AUTHORITY, bindings).await })
             }),
-        ).await?;
-        let [authority] = rows.as_slice() else { return Err(denied()); };
+        ).await;
+        #[cfg(feature = "test-utils")]
+        if rows.is_err() { probe("query"); }
+        let rows: Vec<RegistryPublicationAuthority> = rows?;
+        let [authority] = rows.as_slice() else {
+            #[cfg(feature = "test-utils")]
+            probe("row_count");
+            return Err(denied());
+        };
         if authority.account_id != RecordId::new("local_accounts", decision.account_id.clone())
             || authority.principal_id != RecordId::new("principals", decision.principal_id.clone())
             || authority.session_id != RecordId::new("authenticated_sessions", decision.session_id.clone())
@@ -1963,14 +1995,23 @@ impl SurrealStorage {
             || authority.delegation_chain != decision.delegation_chain
             || authority.actor_id != session.actor_id || authority.actor_kind != session.actor_kind
         {
+            #[cfg(feature = "test-utils")]
+            probe("claims");
             return Err(denied());
         }
-        CanonicalNavigationPublicationAuthority {
+        let expiry = CanonicalNavigationPublicationAuthority {
             grant_expires_at: authority.grant_expires_at.clone(),
             session_expires_at: authority.session_expires_at.clone(),
-        }.require_unexpired()?;
+        }.require_unexpired();
+        #[cfg(feature = "test-utils")]
+        if expiry.is_err() { probe("expiry"); }
+        expiry?;
         let source = ProducerSourceFacts { request, decision, authority: authority.clone() };
         if !source.configured_for(registry) {
+            #[cfg(feature = "test-utils")]
+            if source.request.capability_id == "diagnostics.read" {
+                diagnostics_projection_probe("projection_source", "configured");
+            }
             return Err(ResourceAuthorityError::Denied { decision_id: source.decision.decision_id });
         }
         Ok(source)
