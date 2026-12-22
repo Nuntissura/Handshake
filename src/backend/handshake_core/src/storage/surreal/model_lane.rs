@@ -469,7 +469,7 @@ struct RecoveryDiscoveryNativeReadProof {
     fields_denied: bool,
 }
 
-const RECOVERY_MESSAGE_MEMBERSHIP_QUERY: &str = r####"IF true {
+const RECOVERY_RUN_PROOF_QUERY: &str = r####"IF true {
     -- Statement-context run fence removed (MT-172.json#host_lead_decision_20261216_statement_context_fence,
     -- amendment membership_fence_relocation): token_hash is SELECT-masked, so it could never pass here.
     -- The held run fence still gates every row read below, in permission context: kernel_event_ledger rows
@@ -481,11 +481,13 @@ const RECOVERY_MESSAGE_MEMBERSHIP_QUERY: &str = r####"IF true {
         OR !fn::wp012_model_lane_original_operation($head_scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
         OR !fn::wp012_profile_checkpoint_runtime($head_scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { THROW 'model-lane recovery membership authority denied'; };
     LET $wp012_recovery_head_only = true;
-    LET $run_receipts = SELECT VALUE id FROM kernel_event_ledger WHERE source_component = 'model_lane' AND aggregate_type = 'run' AND aggregate_id = $run_id AND kernel_task_run_id = $run_id AND session_run_id = $event_ledger_stream_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id;
-    LET $expected = SELECT record::id(id) AS physical_id, event_id, aggregate_id, kernel_task_run_id, session_run_id, event_sequence, event_version, event_type, source_component, aggregate_type, actor_kind, actor_id, wsids FROM kernel_event_ledger WHERE source_component = 'model_lane'
-        AND aggregate_type = 'message' AND kernel_task_run_id = $run_id AND session_run_id = $event_ledger_stream_id
-        AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id;
+    -- One read of the run stream. Membership, checkpoint bounds and the high watermark are all derived
+    -- from these rows, each admitted by the same head-only permission as the separate reads it replaces.
+    LET $run_events = SELECT record::id(id) AS physical_id, event_id, aggregate_id, kernel_task_run_id, session_run_id, event_sequence, event_version, event_type, source_component, aggregate_type, actor_kind, actor_id, wsids FROM kernel_event_ledger WHERE kernel_task_run_id = $run_id AND session_run_id = $event_ledger_stream_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id;
     LET $wp012_recovery_head_only = false;
+    LET $run_receipts = array::filter($run_events, |$event| $event.source_component = 'model_lane' AND $event.aggregate_type = 'run' AND $event.aggregate_id = $run_id);
+    LET $expected = array::filter($run_events, |$event| $event.source_component = 'model_lane' AND $event.aggregate_type = 'message');
+    LET $expected_checkpoints = array::filter($run_events, |$event| $event.source_component = 'model_lane' AND $event.aggregate_type = 'recovery_checkpoint');
     -- Fail closed: rows filtered by permission (run fence not held) must never read as "no members".
     -- Every admitted run has its own canonical run receipt (aggregate_type 'run'), so an empty result here
     -- means the head-only read was not admitted, never an empty membership.
@@ -514,34 +516,9 @@ const RECOVERY_MESSAGE_MEMBERSHIP_QUERY: &str = r####"IF true {
             AND $row.transaction_seq = $event.event_sequence AND $row.event_stream_version = 1);
         IF array::len($rows) != 1 { THROW 'model-lane recovery required message membership denied'; };
     };
-    RETURN true;
-};
-"####;
-
-const RECOVERY_CHECKPOINT_MEMBERSHIP_QUERY: &str = r####"IF true {
-    -- Statement-context run fence removed (MT-172.json#host_lead_decision_20261216_statement_context_fence,
-    -- amendment membership_fence_relocation): token_hash is SELECT-masked, so it could never pass here.
-    -- The held run fence still gates every row read below, in permission context: kernel_event_ledger rows
-    -- via the recovery head-only branch of fn::wp012_model_lane_receipt (schema.surql,
-    -- `IF !$write AND $wp012_recovery_head_only = true`), model_lane_authority rows via the recovery_execute
-    -- block of fn::wp012_model_lane_source_access (model_lane_schema.surql:2063-2067).
-    LET $head_scope = { run_id: $run_id, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
-    IF $wp012_original_purpose != 'recovery_execute'
-        OR !fn::wp012_model_lane_original_operation($head_scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
-        OR !fn::wp012_profile_checkpoint_runtime($head_scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { THROW 'model-lane recovery membership authority denied'; };
-    LET $wp012_recovery_head_only = true;
-    LET $run_receipts = SELECT VALUE id FROM kernel_event_ledger WHERE source_component = 'model_lane' AND aggregate_type = 'run' AND aggregate_id = $run_id AND kernel_task_run_id = $run_id AND session_run_id = $event_ledger_stream_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id;
-    LET $expected = SELECT record::id(id) AS physical_id, event_id, aggregate_id, kernel_task_run_id, session_run_id, event_sequence, event_version, event_type, source_component, aggregate_type, actor_kind, actor_id, wsids FROM kernel_event_ledger WHERE source_component = 'model_lane'
-        AND aggregate_type = 'recovery_checkpoint' AND kernel_task_run_id = $run_id AND session_run_id = $event_ledger_stream_id
-        AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id;
-    LET $wp012_recovery_head_only = false;
-    -- Fail closed: rows filtered by permission (run fence not held) must never read as "no members".
-    -- Every admitted run has its own canonical run receipt (aggregate_type 'run'), so an empty result here
-    -- means the head-only read was not admitted, never an empty membership.
-    IF array::len($run_receipts) < 1 { THROW 'model-lane recovery membership denied'; };
-    IF array::len(array::distinct(array::map($expected, |$event| $event.event_id))) != array::len($expected)
-        OR array::len(array::distinct(array::map($expected, |$event| $event.aggregate_id))) != array::len($expected) { THROW 'model-lane recovery membership denied'; };
-    FOR $event IN $expected {
+    IF array::len(array::distinct(array::map($expected_checkpoints, |$event| $event.event_id))) != array::len($expected_checkpoints)
+        OR array::len(array::distinct(array::map($expected_checkpoints, |$event| $event.aggregate_id))) != array::len($expected_checkpoints) { THROW 'model-lane recovery membership denied'; };
+    FOR $event IN $expected_checkpoints {
         IF !type::is_string($event.physical_id) OR !type::is_string($event.event_id)
             OR string::trim($event.event_id) = '' OR $event.physical_id != $event.event_id
             OR !type::is_string($event.aggregate_id) OR string::trim($event.aggregate_id) = ''
@@ -550,7 +527,9 @@ const RECOVERY_CHECKPOINT_MEMBERSHIP_QUERY: &str = r####"IF true {
             OR $event.event_type NOT IN ['MODEL_LANE_RECOVERY_CHECKPOINT_RECORDED'] OR $event.source_component != 'model_lane' OR $event.aggregate_type != 'recovery_checkpoint'
             OR $event.actor_kind != 'principal' OR $event.actor_id != $actor_principal_id OR $event.wsids != [$workspace_id] { THROW 'model-lane recovery membership denied'; };
     };
-    RETURN SELECT physical_id, event_id, aggregate_id, event_sequence FROM $expected;
+    LET $proof = { checkpoints: (SELECT physical_id, event_id, aggregate_id, event_sequence FROM $expected_checkpoints),
+        event_sequences: array::map($run_events, |$event| $event.event_sequence) };
+    RETURN $proof;
 };
 "####;
 
@@ -560,6 +539,27 @@ struct RecoveryCheckpointReceiptMembership {
     event_id: String,
     aggregate_id: String,
     event_sequence: i64,
+}
+
+/// One authorized read of a run's EventLedger stream inside the recovery transaction. It describes
+/// the stream before this operation writes: drop it before the first write and read the head afresh
+/// (`run_event_high_watermark`) if one is needed afterwards. It carries no authority: every later read and the
+/// final fences still evaluate their own.
+#[derive(SurrealValue)]
+pub(crate) struct RecoveryRunProof {
+    checkpoints: Vec<RecoveryCheckpointReceiptMembership>,
+    event_sequences: Vec<i64>,
+}
+
+impl RecoveryRunProof {
+    /// Exactly one admitted row of the run stream carries this sequence.
+    pub(crate) fn contains_event_sequence(&self, event_seq: i64) -> bool {
+        self.event_sequences.iter().filter(|sequence| **sequence == event_seq).count() == 1
+    }
+
+    pub(crate) fn high_watermark(&self) -> Option<i64> {
+        self.event_sequences.iter().copied().max()
+    }
 }
 
 const RECOVERY_RUN_IDENTITY_DISCOVERY_QUERY: &str = r####"BEGIN TRANSACTION;
@@ -9843,47 +9843,48 @@ COMMIT TRANSACTION;
             ).await
     }
 
-    pub(crate) async fn require_recovery_message_membership(
+    /// Message membership, checkpoint membership, stream containment and the high watermark of one
+    /// run, proven by one statement. `run` is the canonical row the caller read and link-validated in
+    /// this same transaction. The held run fence gates every row in permission context, as documented
+    /// on the statement; a filtered read is denied, never read as an empty stream.
+    pub(crate) async fn recovery_run_proof(
         &self,
-        run_id: &str,
+        run: &SurrealModelLaneRecord,
         event_ledger_stream_id: &str,
         scope: &ModelLaneScope,
-    ) -> Result<(), SurrealStorageError> {
+    ) -> Result<RecoveryRunProof, SurrealStorageError> {
+        let run_id = run.aggregate_id.as_str();
         validate_scope(scope)?;
         validate_identity(run_id, run_id)?;
         validate_identity(event_ledger_stream_id, event_ledger_stream_id)?;
         if self.require_recovery_head_authority()? != ContextCoordinationPurpose::RecoveryExecute {
             return Err(SurrealStorageError::TransactionAuthorityRequired);
         }
-        let run = self.get(ModelLaneRecordKind::Run, run_id, scope).await?
-            .ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
-        self.validate_event_link(ModelLaneRecordKind::Run, &run, scope).await?;
-        if declared_event_stream(ModelLaneRecordKind::Run, &run.record_json)?.as_deref() != Some(event_ledger_stream_id) {
+        if run.run_id != run.aggregate_id
+            || declared_event_stream(ModelLaneRecordKind::Run, &run.record_json)?.as_deref() != Some(event_ledger_stream_id) {
             return Err(SurrealStorageError::TransactionAuthorityRequired);
         }
         let bindings = run_event_bindings(run_id, Some(event_ledger_stream_id), 0, scope);
         #[cfg(feature = "test-utils")]
         let bindings = tamper_membership_bindings(bindings);
         let query = self.storage.with_data_operation(|database| Box::pin(async move {
-            database.query_first::<bool, _>(RECOVERY_MESSAGE_MEMBERSHIP_QUERY, bindings).await
+            database.query_first::<RecoveryRunProof, _>(RECOVERY_RUN_PROOF_QUERY, bindings).await
         }));
         #[cfg(feature = "test-utils")]
-        let complete = match membership_read_tamper(run_id) {
+        let proof = match membership_read_tamper(run_id) {
             Some(MembershipReadTamper::DropRunProof) => CHECKPOINT_FENCE_TAMPER.scope(CheckpointFenceTamper::DropRunProof, query).await?,
             _ => query.await?,
         };
         #[cfg(not(feature = "test-utils"))]
-        let complete = query.await?;
-        if complete != Some(true) {
-            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "model-lane recovery required message membership denied" });
-        }
-        Ok(())
+        let proof = query.await?;
+        proof.ok_or(SurrealStorageError::InvalidModelLaneRecord { reason: "model-lane recovery required message membership denied" })
     }
 
     pub(crate) async fn recovery_checkpoints_from_ledger(
         &self,
         run_id: &str,
         event_ledger_stream_id: &str,
+        proof: &RecoveryRunProof,
         scope: &ModelLaneScope,
     ) -> Result<Vec<SurrealModelLaneRecord>, SurrealStorageError> {
         validate_scope(scope)?;
@@ -9902,27 +9903,6 @@ COMMIT TRANSACTION;
             for guard in guards.iter() { guard.require_original_envelope()?; }
             Ok(())
         }).map_err(|_| SurrealStorageError::TransactionAuthorityRequired)??;
-        let run = self.get(ModelLaneRecordKind::Run, run_id, scope).await?.ok_or(
-            SurrealStorageError::InvalidModelLaneRecord { reason: "checkpoint reconstruction requires its admitted run" },
-        )?;
-        self.validate_event_link(ModelLaneRecordKind::Run, &run, scope).await?;
-        if declared_event_stream(ModelLaneRecordKind::Run, &run.record_json)?.as_deref()
-            != Some(event_ledger_stream_id) {
-            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "checkpoint reconstruction stream differs from its canonical run" });
-        }
-        let receipt_bindings = run_event_bindings(run_id, Some(event_ledger_stream_id), 0, scope);
-        #[cfg(feature = "test-utils")]
-        let receipt_bindings = tamper_membership_bindings(receipt_bindings);
-        let query = self.storage.with_data_operation(|database| Box::pin(async move {
-            database.query_values::<RecoveryCheckpointReceiptMembership, _>(RECOVERY_CHECKPOINT_MEMBERSHIP_QUERY, receipt_bindings).await
-        }));
-        #[cfg(feature = "test-utils")]
-        let expected = match membership_read_tamper(run_id) {
-            Some(MembershipReadTamper::DropRunProof) => CHECKPOINT_FENCE_TAMPER.scope(CheckpointFenceTamper::DropRunProof, query).await?,
-            _ => query.await?,
-        };
-        #[cfg(not(feature = "test-utils"))]
-        let expected = query.await?;
         let bindings = scoped_bindings(ModelLaneRecordKind::RecoveryCheckpoint, "", run_id, "", scope);
         let envelopes = self.storage.with_data_operation(|database| Box::pin(async move {
             database.query_values::<RecoveryCheckpointEnvelope, _>("SELECT physical_id, record_kind, aggregate_id, run_id, idempotency_key, event_id, receipt_pointer_table, receipt_pointer_id, e.event_id AS receipt_event_id, e.event_sequence AS receipt_event_seq, e.payload.event_stream_version AS receipt_event_stream_version, e.aggregate_id AS receipt_aggregate_id, e.payload.run_id AS receipt_run_id, e.session_run_id AS receipt_session_run_id, e.kernel_task_run_id AS receipt_kernel_task_run_id, e.payload_hash AS receipt_payload_hash, e.payload.event_payload_json AS receipt_event_payload_json, e.event_version AS receipt_event_version, e.event_type AS receipt_event_type, e.source_component AS receipt_source_component, e.payload.record_kind AS receipt_record_kind, e.aggregate_type AS receipt_aggregate_type, e.idempotency_key AS receipt_idempotency_key, e.actor_kind AS receipt_actor_kind, e.actor_id AS receipt_actor_id, e.owner_account_id AS receipt_owner_account_id, e.actor_principal_id AS receipt_actor_principal_id, e.authenticated_session_id AS receipt_authenticated_session_id, e.access_space_id AS receipt_access_space_id, e.workspace_id AS receipt_workspace_id, record::id(e.authority_session_id) AS receipt_authority_session_id, array::len(e.wsids) AS receipt_workspace_count, e.wsids[0] AS receipt_workspace FROM (SELECT record::id(id) AS physical_id, record_kind, aggregate_id, run_id, idempotency_key, event_id, record::tb(event_ledger_event_id) AS receipt_pointer_table, record::id(event_ledger_event_id) AS receipt_pointer_id, event_ledger_event_id.* AS e FROM model_lane_authority WHERE record_kind = $record_kind AND run_id = $run_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id);", bindings).await
@@ -9932,8 +9912,8 @@ COMMIT TRANSACTION;
             records.push(reconstruct_recovery_checkpoint(envelope, run_id, scope)?);
         }
         let mut remaining = std::collections::BTreeMap::new();
-        for receipt in expected {
-            if receipt.physical_id != receipt.event_id || remaining.insert(receipt.event_id.clone(), receipt).is_some() {
+        for receipt in &proof.checkpoints {
+            if receipt.physical_id != receipt.event_id || remaining.insert(receipt.event_id.as_str(), receipt).is_some() {
                 return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "model-lane recovery checkpoint membership denied" });
             }
         }
@@ -9943,7 +9923,7 @@ COMMIT TRANSACTION;
             if declared_event_stream(ModelLaneRecordKind::RecoveryCheckpoint, &record.record_json)?.as_deref() != Some(event_ledger_stream_id) {
                 continue;
             }
-            let receipt = remaining.remove(&record.event_id).ok_or(SurrealStorageError::InvalidModelLaneRecord {
+            let receipt = remaining.remove(record.event_id.as_str()).ok_or(SurrealStorageError::InvalidModelLaneRecord {
                 reason: "model-lane recovery checkpoint membership denied",
             })?;
             if receipt.aggregate_id != record.aggregate_id || receipt.event_sequence != record.event_seq {
@@ -10183,41 +10163,6 @@ COMMIT TRANSACTION;
         })).await?;
         if rows.len() > 1 { return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "recovery stream head is ambiguous" }); }
         Ok(rows.pop().map(|row| row.event_seq))
-    }
-
-    /// MT-172.json#host_lead_decision_20261216_statement_context_fence (amendment
-    /// membership_fence_relocation, site run_contains_event_sequence): the statement-context run fence
-    /// conjunct is removed from the head query (masked token_hash, never satisfiable). The held run fence
-    /// gates the kernel_event_ledger rows read here in permission context (recovery head-only branch of
-    /// fn::wp012_model_lane_receipt), and profile_checkpoint_runtime reads the run through the
-    /// recovery_execute SELECT permission (model_lane_schema.surql:2063-2067). Fail closed: a filtered or
-    /// missing row returns false, which both callers reject as an IntegrityViolation.
-    pub(crate) async fn run_contains_event_sequence(
-        &self,
-        run_id: &str,
-        event_ledger_stream_id: &str,
-        event_seq: i64,
-        scope: &ModelLaneScope,
-    ) -> Result<bool, SurrealStorageError> {
-        validate_scope(scope)?;
-        validate_identity(run_id, run_id)?;
-        validate_identity(event_ledger_stream_id, event_ledger_stream_id)?;
-        if self.require_recovery_head_authority()? != ContextCoordinationPurpose::RecoveryExecute {
-            return Err(SurrealStorageError::TransactionAuthorityRequired);
-        }
-        let run = self.get(ModelLaneRecordKind::Run, run_id, scope).await?
-            .ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
-        self.validate_event_link(ModelLaneRecordKind::Run, &run, scope).await?;
-        if declared_event_stream(ModelLaneRecordKind::Run, &run.record_json)?.as_deref() != Some(event_ledger_stream_id) {
-            return Err(SurrealStorageError::TransactionAuthorityRequired);
-        }
-        let bindings = run_event_bindings(run_id, Some(event_ledger_stream_id), event_seq, scope);
-        let rows = self.storage.with_data_operation(|database| Box::pin(async move {
-            database.query_values_at::<StoredEventSequence, _>(
-                "LET $head_scope = { run_id: $run_id, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id }; IF !fn::wp012_model_lane_original_operation($head_scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) OR !fn::wp012_profile_checkpoint_runtime($head_scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { THROW 'model-lane recovery membership authority or profile is not current'; }; LET $wp012_recovery_head_only = true; SELECT event_sequence AS event_seq FROM kernel_event_ledger WHERE kernel_task_run_id = $run_id AND session_run_id = $event_ledger_stream_id AND event_sequence = $event_seq AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id LIMIT 2;", bindings, 3,
-            ).await
-        })).await?;
-        Ok(rows.len() == 1)
     }
 
     pub(crate) async fn process_is_durably_closed(

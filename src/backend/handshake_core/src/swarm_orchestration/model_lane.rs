@@ -8949,15 +8949,15 @@ impl ModelLaneStore {
                             "boot recovery authority is unavailable".into(),
                         ))?;
                     reader.validate_event_link(SurrealRecordKind::Run, &row, &checkpoint_scope).await?;
-                    let run = surreal_run_record(row)?;
+                    let run = surreal_run_record(row.clone())?;
                     reader.run_event_high_watermark(&selected_run, &run.event_ledger_stream_id, &checkpoint_scope)
                         .await?.ok_or_else(|| ModelLaneError::IntegrityViolation(
                             "boot recovery run has no exact-scope EventLedger high watermark".into(),
                         ))?;
-                    reader.require_recovery_message_membership(
-                        &selected_run, &run.event_ledger_stream_id, &checkpoint_scope).await?;
+                    let proof = reader.recovery_run_proof(
+                        &row, &run.event_ledger_stream_id, &checkpoint_scope).await?;
                     let rows = reader.recovery_checkpoints_from_ledger(
-                        &selected_run, &run.event_ledger_stream_id, &checkpoint_scope).await?;
+                        &selected_run, &run.event_ledger_stream_id, &proof, &checkpoint_scope).await?;
                     let mut checkpoints = Vec::with_capacity(rows.len());
                     for row in rows {
                         let checkpoint = surreal_recovery_checkpoint_record(row)?;
@@ -9070,11 +9070,12 @@ impl ModelLaneStore {
         provider
             .validate_event_link(SurrealRecordKind::Run, &run_row, &scope)
             .await?;
-        let canonical_run = surreal_run_record(run_row)?;
-        provider.require_recovery_message_membership(
-            run_id, &canonical_run.event_ledger_stream_id, &scope).await?;
+        let canonical_run = surreal_run_record(run_row.clone())?;
+        let run_proof = provider
+            .recovery_run_proof(&run_row, &canonical_run.event_ledger_stream_id, &scope)
+            .await?;
         let checkpoint_rows = provider
-            .recovery_checkpoints_from_ledger(run_id, &canonical_run.event_ledger_stream_id, &scope)
+            .recovery_checkpoints_from_ledger(run_id, &canonical_run.event_ledger_stream_id, &run_proof, &scope)
             .await?;
         let mut checkpoints = Vec::with_capacity(checkpoint_rows.len());
         for row in checkpoint_rows {
@@ -9101,10 +9102,7 @@ impl ModelLaneStore {
             &canonical_run.event_ledger_stream_id,
         )?;
         let checkpoint_bound_event_ledger_seq = checkpoint.last_event_ledger_seq;
-        if !provider
-            .run_contains_event_sequence(run_id, &canonical_run.event_ledger_stream_id, checkpoint_bound_event_ledger_seq, &scope)
-            .await?
-        {
+        if !run_proof.contains_event_sequence(checkpoint_bound_event_ledger_seq) {
             let failure = ModelLaneRecoveryFailureKind::CorruptCheckpoint;
             return Err(ModelLaneError::IntegrityViolation(format!(
                 "{} {} checkpoint {} references an event outside its exact scoped run stream",
@@ -9117,9 +9115,9 @@ impl ModelLaneStore {
         // Replay validates the stored CRDT binding of every message it returns, on this transaction.
         // Calling the source directly keeps those reads under this operation's recovery purpose.
         let mut replay = self.replay_run_source(run_id).await?;
-        let high_watermark = provider
-            .run_event_high_watermark(run_id, &canonical_run.event_ledger_stream_id, &scope)
-            .await?
+        // Nothing has been written in this transaction yet, so the proof still names the stream head.
+        let high_watermark = run_proof
+            .high_watermark()
             .ok_or_else(|| {
                 ModelLaneError::IntegrityViolation(format!(
                     "run {run_id} has no exact-scope EventLedger high watermark"
@@ -9152,10 +9150,7 @@ impl ModelLaneStore {
                 &checkpoint.event_ledger_stream_id,
             )?;
             if let Some(source_seq) = event.source_event_ledger_seq {
-                if !provider
-                    .run_contains_event_sequence(run_id, &canonical_run.event_ledger_stream_id, source_seq, &scope)
-                    .await?
-                {
+                if !run_proof.contains_event_sequence(source_seq) {
                     return Err(ModelLaneError::IntegrityViolation(format!(
                         "recovery event {} references an event outside its exact scoped run stream",
                         event.recovery_event_id
@@ -9164,6 +9159,8 @@ impl ModelLaneStore {
             }
             canonical_recovery_events.push(event);
         }
+        // Orphan writes below advance the stream; the pre-write proof must not be consulted after them.
+        drop(run_proof);
         validate_contiguous_recovery_order(run_id, &canonical_recovery_events)?;
         let mut recovery_events: Vec<_> = canonical_recovery_events.iter()
             .filter(|event| event.event_ledger_seq <= forward_bound_event_ledger_seq
