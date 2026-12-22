@@ -109,7 +109,7 @@ pub use loom_search::{
     SurrealLoomSearchEvidence, SurrealLoomSearchStore,
 };
 #[cfg(feature = "test-utils")]
-pub use model_lane::{ContextCompletionTestControl, ContextCoordinationBusy, ContextCoordinationTestHolder, ContextAdmissionTestControl, ContextAdmissionTestObservation, MessageAdmissionTamper, observe_context_coordination_busy_for_test};
+pub use model_lane::{ContextCompletionTestControl, ContextCoordinationBusy, ContextCoordinationTestHolder, ContextAdmissionTestControl, ContextAdmissionTestObservation, CrdtProposalLedgerTamper, MessageAdmissionTamper, observe_context_coordination_busy_for_test};
 #[cfg(feature = "test-utils")]
 pub(crate) use model_lane::{install_message_admission_tamper, message_admission_tamper};
 #[cfg(feature = "surreal-test-support")]

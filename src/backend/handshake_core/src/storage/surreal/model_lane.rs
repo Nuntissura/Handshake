@@ -1916,6 +1916,55 @@ pub(crate) fn message_admission_tamper(message_id: &str) -> Option<MessageAdmiss
     MESSAGE_ADMISSION_TAMPERS.lock().expect("admission tamper registry poisoned")
         .iter().find(|(id, _)| id == message_id).map(|(_, tamper)| *tamper)
 }
+#[cfg(feature = "test-utils")]
+static PROPOSAL_LEDGER_TAMPERS: std::sync::Mutex<Vec<(String, usize)>> = std::sync::Mutex::new(Vec::new());
+/// Test-only (MT-172 N6): while this value lives, the record, decide and apply statements of one
+/// proposal id skip the CREATE of their EventLedger receipt, so the proposal links a row that does
+/// not exist. All Rust validation has already run on the unchanged input. Dropping it disarms.
+#[cfg(feature = "test-utils")]
+#[derive(Debug)]
+pub struct CrdtProposalLedgerTamper { proposal_id: String }
+#[cfg(feature = "test-utils")]
+impl CrdtProposalLedgerTamper {
+    pub fn arm(proposal_id: &str) -> Self {
+        let mut tampers = PROPOSAL_LEDGER_TAMPERS.lock().expect("proposal ledger tamper registry poisoned");
+        assert!(tampers.iter().all(|(id, _)| id != proposal_id), "proposal ledger tamper is already armed");
+        tampers.push((proposal_id.to_owned(), 0));
+        Self { proposal_id: proposal_id.to_owned() }
+    }
+
+    /// How many statements were tampered since arming; zero means the test proved nothing.
+    pub fn applied(&self) -> usize {
+        PROPOSAL_LEDGER_TAMPERS.lock().expect("proposal ledger tamper registry poisoned")
+            .iter().find(|(id, _)| *id == self.proposal_id).map_or(0, |(_, applied)| *applied)
+    }
+}
+#[cfg(feature = "test-utils")]
+impl Drop for CrdtProposalLedgerTamper {
+    fn drop(&mut self) {
+        PROPOSAL_LEDGER_TAMPERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|(id, _)| *id != self.proposal_id);
+    }
+}
+/// Returns `statement` itself unless a [`CrdtProposalLedgerTamper`] is armed for `proposal_id`. The
+/// replacement is one LET for one LET, so every statement keeps its position.
+#[cfg(feature = "test-utils")]
+fn tampered_crdt_proposal_statement(proposal_id: &str, statement: &'static str) -> &'static str {
+    const LEDGER_CREATE: &str =
+        "    LET $ledger = CREATE type::record('kernel_event_ledger', $event.event_id) CONTENT {";
+    {
+        let mut tampers = PROPOSAL_LEDGER_TAMPERS.lock().expect("proposal ledger tamper registry poisoned");
+        let Some((_, applied)) = tampers.iter_mut().find(|(id, _)| id == proposal_id) else { return statement; };
+        *applied += 1;
+    }
+    let is_ledger_create = |line: &str| line.starts_with(LEDGER_CREATE) && line.ends_with("};");
+    assert_eq!(statement.split('\n').filter(|line| is_ledger_create(line)).count(), 1,
+        "a CRDT proposal statement must create its ledger receipt on exactly one line");
+    let tampered = statement.split('\n')
+        .map(|line| if is_ledger_create(line) { "    LET $ledger = [];" } else { line })
+        .collect::<Vec<_>>().join("\n");
+    Box::leak(tampered.into_boxed_str())
+}
 /// Test-only (test-utils) checkpoint-write fence defects (MT-172 batch-14 checkpoint fence
 /// relocation negatives). Proofs of a recovery checkpoint operation are ordered run first,
 /// then the discovered lanes (supervise_context_operation).
@@ -5285,13 +5334,15 @@ impl SurrealModelLaneStore {
     ) -> Result<SurrealModelLaneCrdtProposalRecord, SurrealStorageError> {
         self.require_proposal_operation(ContextCoordinationPurpose::ProposalRecord, scope, Some(&row.document_id)).await?;
         validate_crdt_proposal_write(&row, &event, scope)?;
+        #[cfg(feature = "test-utils")]
+        let proposal_id = row.proposal_id.clone();
         let bindings = CrdtProposalWriteBindings {
             record_id: stable_record_id("crdt_proposal", &row.proposal_id, scope),
             row,
             event,
         };
         let stored = self
-            .query_crdt_proposal_mutation(RECORD_CRDT_PROPOSAL_QUERY, bindings, 3)
+            .query_crdt_proposal_mutation(RECORD_CRDT_PROPOSAL_QUERY, bindings, 3, #[cfg(feature = "test-utils")] &proposal_id)
             .await?;
         self.validate_crdt_proposal_receipts(&stored, scope).await?;
         Ok(stored)
@@ -5390,6 +5441,8 @@ impl SurrealModelLaneStore {
             .ok_or(SurrealStorageError::InvalidModelLaneRecord {
                 reason: "CRDT proposal decision transaction delimiters are invalid",
             })?;
+        #[cfg(feature = "test-utils")]
+        let statement = tampered_crdt_proposal_statement(proposal_id, statement);
         let mut rows = self
             .storage
             .with_data_operation(|database| {
@@ -5467,13 +5520,16 @@ impl SurrealModelLaneStore {
             workspace_id: scope.workspace_id.clone(),
             event,
         };
+        let statement = BIND_CRDT_PROPOSAL_UPDATE_QUERY;
+        #[cfg(feature = "test-utils")]
+        let statement = tampered_crdt_proposal_statement(proposal_id, statement);
         let mut rows = self
             .storage
             .with_data_operation(|database| {
                 Box::pin(async move {
                     database
                         .query_values_at::<SurrealModelLaneCrdtProposalRecord, _>(
-                            BIND_CRDT_PROPOSAL_UPDATE_QUERY,
+                            statement,
                             bindings,
                             3,
                         )
@@ -5493,7 +5549,10 @@ impl SurrealModelLaneStore {
         statement: &'static str,
         bindings: B,
         statement_index: usize,
+        #[cfg(feature = "test-utils")] proposal_id: &str,
     ) -> Result<SurrealModelLaneCrdtProposalRecord, SurrealStorageError> {
+        #[cfg(feature = "test-utils")]
+        let statement = tampered_crdt_proposal_statement(proposal_id, statement);
         let mut rows = self
             .storage
             .with_data_operation(|database| {
