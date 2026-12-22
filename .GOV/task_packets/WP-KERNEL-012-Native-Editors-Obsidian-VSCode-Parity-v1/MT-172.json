@@ -38687,5 +38687,22 @@
       "reachability": "The reviewer found no product path that reaches the third item today."
     },
     "limits": "Design and source only. Not compiled or run."
+  },
+  "host_lead_20261222_cloud_coordinator_candidate": {
+    "recorded_at_utc": "2026-12-22T15:54:05.432814+00:00",
+    "refines": "host_lead_20261222_cloud_terminal_release",
+    "candidate": {
+      "head": "a957dc099cc5b46c9fc53b6759f8c6278173d4b6",
+      "tree": "2af2f8895f7a3dfd13f1729467e65070518282b1",
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "range_base": "2cd5ec7a2464d82f3a12339a6054bfb8326f7b42"
+    },
+    "state": "Expired completion ends as failed; revocation commits its fence first and takes over a pending cleanup. In independent review. Not compiled or run.",
+    "depends_on": "The store change in Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/cloud. Its tests must fail on this clone alone.",
+    "on_combination": "Revert 2cd5ec7a, whose manual sentence says that failed or cancelled cloud sessions cannot end.",
+    "only_a_run_can_settle": [
+      "Whether the database accepts a completed ordinary receipt after a revocation takeover.",
+      "A sibling lane's own CX-MM-007 row, which is unproven because SingleRun consent is refused."
+    ]
   }
 }
