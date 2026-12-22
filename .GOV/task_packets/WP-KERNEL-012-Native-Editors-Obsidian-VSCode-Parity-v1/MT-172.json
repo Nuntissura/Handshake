@@ -41069,5 +41069,22 @@
     ],
     "conditions": "As in the first two releases. Source read by the host: in memory, made-up data, no file, network, environment or process access.",
     "limits": "Small model of the product functions, no proof of a product repair."
+  },
+  "host_lead_20261222_engine_probe_release_4": {
+    "recorded_at_utc": "2026-12-22T20:30:50.638564+00:00",
+    "refines": "host_lead_20261222_engine_probe_release_3",
+    "run_3": {
+      "result": "SAME 47, DIFFERENT 0, OPEN 5; all four controls as expected",
+      "run_log_sha256": "b6f3b26adec8b0cc32f3314665ed9fc7067fd1228742e8d34f1d06ef841f9648",
+      "receipt_sha256": "6548db7d2724314ef0f892b97b6a337c70a9abe2e3839c9e1067835d08b4ee33",
+      "standing": "SUPPORTING ONLY. The author overwrote the released source file about two seconds after the hash check, while the compiler was running, and reported it. The log holds only the released cases, but the identity of the compiled source rests on timestamps."
+    },
+    "decision": "RELEASE, one compile and one run. The source holds all cases of run 3, the memory_runs selection in the exact form of the planned patch, and one new question on optional keys.",
+    "source": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/released/main-3.rs, copied and write-protected by the host",
+    "source_sha256": "b9292d42ee7f513f320e683b211a99a5d625a21f8e8f5d4cea9c5372dc8f1a49",
+    "script_sha256": "2441211f4d886d36bb9eba023749e6669ad214fa0fc45328bdc139c4aa7df169",
+    "output": "scratchpad/engine-probe/out-4",
+    "rule": "From now on a released source is run from a write-protected copy, and its hash is checked again after the run.",
+    "conditions": "As in the earlier releases."
   }
 }
