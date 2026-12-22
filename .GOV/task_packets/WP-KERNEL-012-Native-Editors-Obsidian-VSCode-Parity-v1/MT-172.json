@@ -38480,5 +38480,24 @@
       }
     ],
     "limits": "Source reading only. Other app files were not checked by the reviewer."
+  },
+  "host_lead_20261222_cloud_terminal_release": {
+    "recorded_at_utc": "2026-12-22T15:39:02.791688+00:00",
+    "refines": "host_lead_20261222_cloud_terminal_design",
+    "design_review": "APPROVE WITH CORRECTIONS, independent, source only. No new write access, no revival and no second ending. The same owner can also read verified failed and cancelled endings, as for completed ones.",
+    "released_sql": [
+      "A cloud lane may end as failed or cancelled; completed still needs reason completed.",
+      "Revocation skips a lane only when its ending is verified. An unverifiable failed or cancelled head stays a cancellation target.",
+      "Consent expiry blocks completion only.",
+      "Restart generation may be any value from 0."
+    ],
+    "released_coordinator": [
+      "A completion refused after consent expiry ends once as failed with its own reason.",
+      "Revocation commits its fence first, cancels providers, then takes over a pending ordinary cleanup with a bounded wait."
+    ],
+    "not_built": "No authority capture when a stream finalizer is built; the reviewer found no production caller that drops the stream outside its scope.",
+    "pins": "Expected: only the FINAL hash changes, counts stay 4632 and 940. The coders change no pin. One reviewed projection follows for the combined candidate.",
+    "tests": "Fourteen required cases from the review are assigned to the store and coordinator coders.",
+    "limits": "Not implemented, compiled or run yet."
   }
 }
