@@ -37417,5 +37417,74 @@
       "runtime": "Flight Recorder, Internal Diagnostics and Palmistry DEFERRED for affected behavior awaiting R44 foreign and gated posture, row10 and dependent recovery. Manual text does not prove runtime wiring."
     },
     "remaining": "Current version API, content and behavior checks pending. No verdict."
+  },
+  "host_lead_20261222_r44_foreign": {
+    "approval": "host_lead_20261221_r38",
+    "actor": "focus172",
+    "head": "44510a11981bb38c76e98de2730de4d0ce843f4e",
+    "selector": "diagnostics_by_id_and_latest_are_absent_shaped_for_every_foreign_scope_field",
+    "path": "MT-172/r44/val/focused/logs",
+    "receipts": {
+      "foreign.json": "c3a16ccb003550519bd564721d10ddda266de4b6b8f4702e8ab8d462e90e04e8",
+      "foreign.log": "4e7a648a711c2f1f3ad4fc55845fd07ef32167d0660370de66b3281d67f50b73",
+      "observer-foreign/outer-exit.json": "7c829906fa834fc619c0c8e28ec5a58a04000f43e448f3a0ca75bb4451bd59bf"
+    },
+    "result": "Post-fix confirmation spent. FAIL 101 after 96.58s at tests/model_lane_diagnostics_surreal_tests.rs:785. Previous workspace creation 403 passed; all three tier writes completed. ScopeDenied at positive owner projection. No foreign loop reached. Store empty, protected complement unchanged, all children retired.",
+    "next": "projection172 investigate. Hold dependent checks and any unchanged retry."
+  },
+  "host_lead_20261222_r45": {
+    "actor": "race_fix",
+    "authority": "515d1874 delegated GLOBAL-SCOPE-005",
+    "head": "b60cc77ae44b9029ec701d065539a9e05db2e9fa",
+    "tree": "c84e89bd32ae584b4c5f6b1259c932ca13a14219",
+    "paths": [
+      "src/backend/handshake_core/src/storage/surreal/model_lane_schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs"
+    ],
+    "report": "MT-172/r45/report.json",
+    "sha256": "721ef5c063e8759f79f2efcb47290fe9802b13c25ed381298d4306bafcb818a3",
+    "decision": "Private only. R44 15s failure. Reuse linked records only inside the same function evaluation to reduce redundant loads. Preserve original IDs, guard checks, timing, transaction order and denial behavior. Additional scope schema_revision171.rs limited to exact three new Inverse::Previous declarations.",
+    "review": "Reconstructed previous module e31624c6 by substituting four function bodies. Original three present in inverse. Canonical record identity already mapped to prior historical body. No source outside those two files. No runtime finding or authorization to change policy.",
+    "next": "Verify normalized FINAL prediction against original, independent source review, then affected history, engine and recovery confirmations after controlled compile and publication. Keep incompatible observations separate."
+  },
+  "host_lead_20261222_r44_persists": {
+    "approval": "host_lead_20261221_r39_r40",
+    "actor": "focus172",
+    "head": "44510a11981bb38c76e98de2730de4d0ce843f4e",
+    "selector": "model_lane_context_bundle_persists_selection_state_and_replays",
+    "path": "MT-172/r44/val/focused/logs",
+    "receipts": {
+      "persists.json": "a378c95c5600ea6093e4597327d8b3ab459b4f130d50b46945f761cf3c17ee55",
+      "persists.log": "b3cfbe048355e2e38e6b61ac93b04f194edeefc7079528e418f7576b56a66736",
+      "observer-persists/outer-exit.json": "90a6d6cfce53a48afd66de9048c4c1ca6e44f1b041c2272209fff927ddc2dcde"
+    },
+    "result": "Post-fix confirmation PASS 1/1 after 155.31 seconds. R37 mutable projection mismatch repaired. Store empty, protected complement restored, no intervention. Preserve result for unchanged inputs. No claim for both-hidden projection or broader MT verdict."
+  },
+  "host_lead_20261222_r45_adapter": {
+    "authority": "515d1874",
+    "owner": "MT-172/r45/val",
+    "decision": "One standalone rustc link against retained R44 SurrealDB dependencies on C and one offline projection on D for b60cc77a. Existing catalog and four old blocks must match before deriving current pin. No product build or acceptance. Preserve historical pins.",
+    "allocation": "b01e6d13 215324994493 + 1500000000 Portal + 1500000000 adapter < 220000000000. No cleanup needed.",
+    "observer": "90000 134423761304375311 6833b3a5"
+  },
+  "host_lead_20261222_r44_chat": {
+    "head": "44510a11981bb38c76e98de2730de4d0ce843f4e",
+    "receipt": "b9900a9a0d978e14ab56788353f7dc809e411ea5a34ec8ca866e3efa8734d59c",
+    "log": "91e4685d022d681b40d886e0993deb020686bb65495e970a9e37249a930002f9",
+    "result": "FAIL 101 42.97s Cloud launch :1123 before replay :1191. NO_RESULT store nonempty; two entries retained. Vault restored 50. Single confirmation spent. No unchanged retry.",
+    "prior": "rG/C-1 8376698c; C-2 belongs to promotion",
+    "next": "Separate exact category at Cloud launch on changed path only. Preserve original deadlines and replay assertions."
+  },
+  "host_lead_20261222_r46": {
+    "authority": "515d1874 delegated GLOBAL-SCOPE-005",
+    "head": "0382a73aa5875efb669c658ac4eddf9cb8e2259e",
+    "report": "623f4cba0682c0e19ce91f4a26cd5a4f688a31d89c90d8563ad88f88144dcc43",
+    "review": "review45 PASS source only R45/R46",
+    "paths": [
+      "src/backend/handshake_core/src/storage/surreal/resource_authority.rs",
+      "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs"
+    ],
+    "decision": "Allow test-utils with explicit probe opt-in for static phase and class on foreign owner projection failure only. Preserve masked external errors. No extra access. R47 private current schema.rs:82 pin only using verified old catalog and four old engine strings matched by R45 adapter. Real engine and inverse proof required.",
+    "projection": "33a741656c1496d74fb499dd6ee5e7c8e3a528c2435aade6f150061f4b2a2782"
   }
 }
