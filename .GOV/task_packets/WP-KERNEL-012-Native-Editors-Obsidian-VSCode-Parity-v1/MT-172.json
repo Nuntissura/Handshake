@@ -41561,5 +41561,24 @@
       "change": "Comment only on 9ca5ffe9."
     },
     "patch_set": "01, 02, 03, 10, 11, 12, 13, 15, 16, 17 apply in this order on a41411f2 (checked in a scratch repository). 14 lies in patches/dropped. Still to come: 15b, 18, 19."
+  },
+  "host_lead_20261222_old_store_upgrade_regression": {
+    "recorded_at_utc": "2026-12-22T21:04:42.638868+00:00",
+    "refines": "host_lead_20261222_upgrade_refresh_patch",
+    "reviewer": "Independent security reviewer, reading only; nothing compiled or run",
+    "patch_16": {
+      "sha256": "93309ac4e73dc4d8f8b1d3091a512e9453e8bccefe6f9ab5ece093bc07aa6b67",
+      "verdict": "ACCEPT WITH CONDITIONS: a refused upgrade must leave the real cause in the local log. Delivered as patch 20a."
+    },
+    "finding": "True by reading: a store of revision 164 or 165 with one run, or one lane with a failstate code, cannot upgrade. The refresh changes those rows after the event that forbids it has been installed. The same for ModelLane v3 to v8 through bootstrap_model_lane_schema, where the first failed start also blocks every later one. Revision 166 is not affected. For 165 the evidence is indirect: no frozen source was found.",
+    "origin": "MT-172's own regression: f96d076e (2026-10-26) adds the event for runs, 232bc32e (2026-12-21) extends it to lanes.",
+    "coverage": "No existing test holds a run or lane row in such a store. The recorded pass of the 164 upgrade test does not cover this case.",
+    "decision": "Repaired in MT-172 before the build, as patch 20b: remove the event, refresh and define it again in one transaction; no schema text or pin change; support of old stores is kept.",
+    "limits": [
+      "A run or lane row in a 167 to 171 store whose stored input is already wrong stays hidden without a message.",
+      "A damaged handoff with a missing hash does not stop the upgrade; the reader refuses it later.",
+      "Invalid JSON in one row refuses the upgrade, and the engine does not name the row.",
+      "The largest store that upgrades within 900 s is not measured."
+    ]
   }
 }
