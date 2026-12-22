@@ -1150,6 +1150,8 @@ struct Inner {
     routing_ack_service_validation_failure: Mutex<Option<(String, String, String)>>,
     #[cfg(any(test, feature = "test-utils"))]
     fail_next_sibling_cancellation_persistence: AtomicBool,
+    #[cfg(any(test, feature = "test-utils"))]
+    fail_next_routing_cancellation_persistence: AtomicBool,
 }
 
 #[derive(Default)]
@@ -2451,6 +2453,8 @@ impl SwarmCoordinator {
             routing_ack_service_validation_failure: Mutex::new(None),
             #[cfg(any(test, feature = "test-utils"))]
             fail_next_sibling_cancellation_persistence: AtomicBool::new(false),
+            #[cfg(any(test, feature = "test-utils"))]
+            fail_next_routing_cancellation_persistence: AtomicBool::new(false),
             config,
             factory,
             sink,
@@ -5190,6 +5194,14 @@ impl SwarmCoordinator {
             .store(true, Ordering::SeqCst);
     }
 
+    /// The next cancel of a routing execution fails before it stores anything.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn fail_next_routing_cancellation_persistence_for_test(&self) {
+        self.inner
+            .fail_next_routing_cancellation_persistence
+            .store(true, Ordering::SeqCst);
+    }
+
     #[cfg(any(test, feature = "test-utils"))]
     pub fn fail_next_sibling_cancellation_persistence_for_test(&self) {
         self.inner
@@ -6075,6 +6087,10 @@ impl SwarmCoordinator {
             .claim_ready(execution_id, &launches)
             .await
             .map_err(|err| SwarmError::LedgerFailed(format!("routing claim failed: {err}")))?;
+        let wave: Vec<(String, u32)> = claims
+            .iter()
+            .map(|claim| (claim.stage_id.clone(), claim.attempt))
+            .collect();
         let mut launches_by_stage: std::collections::HashMap<_, _> = launches
             .into_iter()
             .map(|launch| (launch.stage_id.clone(), launch))
@@ -6791,8 +6807,8 @@ impl SwarmCoordinator {
             }
             // Ambient routing sources hold the read side of the authority publication lock, so a launch
             // under them would block every grant and session change until its generation ends. An error
-            // and not a `Failed` stage: a failed local attempt would escalate to the cloud stage. The
-            // dispatch loop then normally stores this stage and its active siblings as `Cancelled`.
+            // and not a `Failed` stage: a failed local attempt would escalate to the cloud stage. Nothing
+            // was launched and the stage stays in flight, so a recover without the sources starts it.
             if crate::storage::surreal::resource_authority::current_routing_original_sources().is_some() {
                 return Err(SwarmError::LedgerFailed(format!(
                     "routing stage {} was not launched: its caller still holds routing sources, which would block every grant and session change during generation; release them before driving the execution",
@@ -6909,7 +6925,7 @@ impl SwarmCoordinator {
             ) {
                 Ok(stream) => stream,
                 Err(error) => {
-                    // The dispatch loop ends this session only when it also cancels the stage.
+                    // Nothing else ends this session.
                     let cleanup = self
                         .cancel_session_generation(
                             instance_id,
@@ -7174,7 +7190,10 @@ impl SwarmCoordinator {
             super::routing_execution::ModelLaneRoutingStageClaim,
             SwarmResult<super::routing_execution::ModelLaneRoutingStageDispatch>,
         )> = std::collections::VecDeque::new();
-        let mut unsettled_error = None;
+        // The first error of each kind. A refusal says why the execution ends, so it is returned first.
+        let mut kept_error = None;
+        let mut refused_error = None;
+        let mut refusal_not_stored = false;
         loop {
             let (origin_claim, result) = match queued.pop_front() {
                 Some(result) => result,
@@ -7189,127 +7208,139 @@ impl SwarmCoordinator {
                 .remove(&origin_claim.stage_id);
             let dispatch = match result {
                 Ok(dispatch) => dispatch,
-                // Neither `Failed` nor `Cancelled` is stored. The other stages of this wave run on.
-                Err(err)
-                    if refused.is_none()
-                        && (routing_error_text_is_inconclusive(&err.to_string())
-                            || unsettled_stages
-                                .lock()
-                                .expect("unsettled routing stages poisoned")
-                                .contains(&origin_claim.stage_id)) =>
-                {
-                    unsettled_error.get_or_insert(err);
-                    continue;
-                }
+                // Neither `Failed` nor `Cancelled` is stored for an error that settles no stage: the stage
+                // stays in flight, and a recover can schedule it again once its lease has ended. The other
+                // stages of this wave run to their end, because a stopped one would store `Failed` itself.
                 Err(err) => {
+                    let delayed = routing_error_text_is_inconclusive(&err.to_string())
+                        || unsettled_stages
+                            .lock()
+                            .expect("unsettled routing stages poisoned")
+                            .contains(&origin_claim.stage_id);
                     #[cfg(any(test, feature = "test-utils"))]
-                    let routing_pause = {
-                        self.inner
+                    if refused.is_some() || !delayed {
+                        let routing_pause = self
+                            .inner
                             .routing_before_dispatch_error_cleanup_pause
                             .lock()
                             .expect("routing dispatch-error pause poisoned")
-                            .take()
-                    };
-                    #[cfg(any(test, feature = "test-utils"))]
-                    if let Some((arrived, release)) = routing_pause {
-                        arrived.notify_one();
-                        release.notified().await;
-                    }
-                    // The siblings keep running: this read can wait longer than their leases last.
-                    let snapshot = match drive_routing_stages_during(
-                        &mut pending,
-                        &mut queued,
-                        Box::pin(execution_store.transition_snapshot(execution_id)),
-                    )
-                    .await
-                    {
-                        Ok(snapshot) => snapshot,
-                        Err(snapshot_error) => {
-                            // Dropping the siblings here would leave their sessions running unattended.
-                            // Each one ends its own exact session once it is refused as well.
-                            while pending.next().await.is_some() {}
-                            return Err(SwarmError::LedgerFailed(format!(
-                                "routing dispatch failed ({err}); originating-claim verification failed: {snapshot_error}"
-                            )));
+                            .take();
+                        if let Some((arrived, release)) = routing_pause {
+                            arrived.notify_one();
+                            release.notified().await;
                         }
-                    };
-                    let origin = snapshot
-                        .as_ref()
-                        .and_then(|execution| execution.stages.get(&origin_claim.stage_id))
-                        .map_or(RoutingOriginClaim::Gone, |stage| {
-                            routing_origin_claim(
-                                &origin_claim,
-                                stage.attempt,
-                                stage.fencing_token.as_deref(),
-                                stage.lease_owner.as_deref(),
-                                stage.lease_expires_at_unix_ms,
-                                Utc::now().timestamp_millis(),
-                            )
-                        });
-                    // No later attempt can launch this lane either, so the execution ends with that
-                    // reason. A lease that ran out during the load does not change it, and the cancel
-                    // needs no lease.
-                    if let Some(reason) = refused.filter(|_| origin != RoutingOriginClaim::Gone) {
-                        let ended = drive_routing_stages_during(
-                            &mut pending,
-                            &mut queued,
-                            Box::pin(self.cancel_routing_execution(execution_id, reason.clone())),
-                        )
-                        .await;
+                    }
+                    if let Some(reason) = refused {
+                        // No later attempt can launch this lane either, so the execution ends with that
+                        // reason. A lease that ran out during the load does not change it, and the
+                        // cancel needs no lease. When the end cannot be stored, the next recover meets
+                        // the refusal again.
+                        let end = async {
+                            let snapshot = execution_store
+                                .transition_snapshot(execution_id)
+                                .await
+                                .map_err(|error| {
+                                    SwarmError::LedgerFailed(format!(
+                                        "originating-claim verification failed: {error}"
+                                    ))
+                                })?;
+                            let origin = snapshot
+                                .as_ref()
+                                .and_then(|execution| execution.stages.get(&origin_claim.stage_id))
+                                .map_or(RoutingOriginClaim::Gone, |stage| {
+                                    routing_origin_claim(
+                                        &origin_claim,
+                                        stage.attempt,
+                                        stage.fencing_token.as_deref(),
+                                        stage.lease_owner.as_deref(),
+                                        stage.lease_expires_at_unix_ms,
+                                        Utc::now().timestamp_millis(),
+                                    )
+                                });
+                            if origin != RoutingOriginClaim::Gone {
+                                self.cancel_routing_execution(execution_id, reason).await?;
+                            }
+                            Ok::<_, SwarmError>(())
+                        };
+                        let ended =
+                            drive_routing_stages_during(&mut pending, &mut queued, Box::pin(end))
+                                .await;
                         if let Err(error) = ended {
                             tracing::warn!(
                                 target: "handshake_core::swarm_orchestration",
                                 %execution_id,
+                                stage_id = %origin_claim.stage_id,
                                 %error,
                                 "a refused routing launch could not end its execution"
                             );
-                            // Its siblings must not run on unattended.
-                            self.cancel_siblings_while_driving(
-                                &mut pending,
-                                &mut queued,
-                                execution_id,
-                                None,
-                                &reason,
-                            )
-                            .await?;
+                            refusal_not_stored = true;
                         }
-                        return Err(err);
-                    }
-                    // Its lease ran out, for example during a slow session start. The error text does
-                    // not show that: a claim that was taken over is refused with the same one.
-                    if origin == RoutingOriginClaim::Expired {
-                        unsettled_error.get_or_insert(err);
+                        refused_error.get_or_insert(err);
                         continue;
                     }
-                    if origin == RoutingOriginClaim::Current {
-                        self.cancel_siblings_while_driving(
-                            &mut pending,
-                            &mut queued,
-                            execution_id,
-                            None,
-                            "routing dispatch error; immediate terminal cleanup",
+                    // A recover replaces the detail of the stage, so the reason is kept here.
+                    tracing::warn!(
+                        target: "handshake_core::swarm_orchestration",
+                        %execution_id,
+                        stage_id = %origin_claim.stage_id,
+                        attempt = origin_claim.attempt,
+                        error = %err,
+                        "a routing stage ended with an error that does not settle it"
+                    );
+                    if !delayed
+                        && matches!(
+                            origin_claim.dispatch_target,
+                            ModelLaneRoutingDispatchTarget::Validator
+                                | ModelLaneRoutingDispatchTarget::Operator
                         )
-                        .await?;
-                    } else {
-                        // The siblings keep their own claims, so they run to their end here as well.
-                        while pending.next().await.is_some() {}
+                    {
+                        // Only its source stage can still have a session: it has generated, and waited
+                        // for the authority request.
+                        self.end_routing_sessions_without_worker(
+                            execution_id,
+                            "the authority stage of this session ended with an error",
+                            None,
+                        )
+                        .await;
                     }
-                    return Err(err);
+                    kept_error.get_or_insert(err);
+                    continue;
                 }
             };
             if dispatch.state == ModelLaneRoutingStageStateKind::Failed {
-                self.cancel_siblings_while_driving(
-                    &mut pending,
-                    &mut queued,
-                    execution_id,
-                    Some(&dispatch.stage_id),
-                    "routing sibling failed; immediate terminal cleanup",
-                )
-                .await?;
+                let cancelled = self
+                    .cancel_siblings_while_driving(
+                        &mut pending,
+                        &mut queued,
+                        execution_id,
+                        Some(&dispatch.stage_id),
+                        "routing sibling failed; immediate terminal cleanup",
+                    )
+                    .await;
+                if let Err(error) = cancelled {
+                    tracing::warn!(
+                        target: "handshake_core::swarm_orchestration",
+                        %execution_id,
+                        stage_id = %dispatch.stage_id,
+                        %error,
+                        "the siblings of a failed routing stage were not all stored as cancelled"
+                    );
+                    kept_error.get_or_insert(error);
+                }
             }
             dispatched.push(dispatch);
         }
-        if let Some(err) = unsettled_error {
+        // The end can have been stored although it was reported as failed. A sibling that then finds
+        // itself cancelled leaves its session to the cancel. No stage of this wave runs any more here.
+        if refusal_not_stored {
+            self.end_routing_sessions_without_worker(
+                execution_id,
+                "a refused routing launch could not end its execution",
+                Some(&wave),
+            )
+            .await;
+        }
+        if let Some(err) = refused_error.or(kept_error) {
             return Err(err);
         }
         let execution = execution_store
@@ -7422,6 +7453,41 @@ impl SwarmCoordinator {
             instance_id: None,
             detail: Some(detail),
         })
+    }
+
+    /// Ends the live sessions of an execution, or only those of the given stage attempts. Only for stages
+    /// that no worker drives any more: a worker whose session is ended here would store its stage as
+    /// `Failed`.
+    async fn end_routing_sessions_without_worker(
+        &self,
+        execution_id: &str,
+        reason: &str,
+        attempts: Option<&[(String, u32)]>,
+    ) {
+        let sessions: Vec<(ModelInstanceId, u64)> = self
+            .inner
+            .registry
+            .lock()
+            .expect("registry poisoned")
+            .values()
+            .filter(|handle| {
+                handle.routing_attempt.as_ref().is_some_and(|identity| {
+                    identity.execution_id == execution_id
+                        && attempts.is_none_or(|attempts| {
+                            attempts.iter().any(|(stage_id, attempt)| {
+                                *stage_id == identity.stage_id && *attempt == identity.attempt
+                            })
+                        })
+                })
+            })
+            .map(|handle| (handle.instance_id, handle.spawn_generation))
+            .collect();
+        for (instance_id, generation) in sessions {
+            let cleanup = self
+                .cancel_session_generation(instance_id, generation, reason)
+                .await;
+            log_cleanup_after_stored_stage(execution_id, instance_id, cleanup);
+        }
     }
 
     async fn cancel_siblings_while_driving<S>(
@@ -7936,6 +8002,16 @@ impl SwarmCoordinator {
         // reclaim already owns, whereas a persistence failure after teardown
         // leaves a run whose recorded outcome contradicts the operator action
         // and cannot be repaired from state.
+        #[cfg(any(test, feature = "test-utils"))]
+        if self
+            .inner
+            .fail_next_routing_cancellation_persistence
+            .swap(false, Ordering::SeqCst)
+        {
+            return Err(SwarmError::LedgerFailed(
+                "injected routing cancellation persistence failure".into(),
+            ));
+        }
         let cancelled = store
             .cancel_execution(execution_id, reason)
             .await

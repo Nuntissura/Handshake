@@ -5237,7 +5237,9 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  Failed. When the delay of a routing step is recognised, execute or recover returns an \
                  error instead: the stage is not stored as Failed or Cancelled by itself, no cloud \
                  stage starts for it, and after its lease ends a recover from the same login session \
-                 schedules it again. If another stage of the same wave fails, the remaining stages are \
+                 schedules it again. The same holds for any other error that settles no stage, for example \
+                 output that could not be stored: the other stages of the wave run to their end, then the \
+                 first error is returned. If another stage of the same wave fails, the remaining stages are \
                  cancelled. Recovering a local or Official CLI stage whose ending was delayed generates \
                  again, within the attempt limit; a repeated Official CLI stage uses the subscription \
                  again. A cloud lane is launched only once, because one \
