@@ -39157,5 +39157,25 @@
       "The first signed-in routing update test is a library test and the first store case after the schema gate; everything later depends on it.",
       "swarm_lane_diagnostics joins model_lane_diagnostics_surreal_tests as a path module if that needs no edit of the included file."
     ]
+  },
+  "host_lead_20261222_routing_delay_candidate": {
+    "recorded_at_utc": "2026-12-22T16:34:48.938754+00:00",
+    "refines": "host_lead_20261222_generation_lock_review",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "head": "7cee35ec932748256e0a860c748f50bd6c6843c3",
+      "tree": "7dea703ed5d5f8154166e020ec850bd62d97af65",
+      "parent": "a9da6afe3972ce39786d462e37ac5442631fac60"
+    },
+    "state": "In independent review. Not compiled, not run, not pushed.",
+    "effect": "A delayed or ambiguous authority read is retried within the lease and then leaves the stage in flight for recover. It is stored neither as Failed nor as Cancelled.",
+    "decision": "The attempt limit stays: after the third expired attempt recover_expired_claims stores Failed, which activates the LocalFirst fallback. Repeated delays can therefore still lead to a cloud stage, which needs its own consent. The final validator may overrule.",
+    "limits": [
+      "Capacity limits, an open breaker and a checkout conflict still store Failed.",
+      "Store errors that arrive only as text are recognised by fixed fragments; an unrecognised delay ends as Cancelled, as before.",
+      "A delay inside the session factory counts as definite.",
+      "A failed sign-in reported as Denied cannot be told apart from a refusal and ends the generation.",
+      "The new dispatch paths have no end-to-end test yet."
+    ]
   }
 }
