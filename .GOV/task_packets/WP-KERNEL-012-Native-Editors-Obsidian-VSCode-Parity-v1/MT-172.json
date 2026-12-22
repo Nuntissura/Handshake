@@ -38778,5 +38778,33 @@
       "The race fixed in 066c8164 has no deterministic test.",
       "Stored success with a failing cleanup needs a real routing execution; assigned to the routing test file if its fixture allows it."
     ]
+  },
+  "host_lead_20261222_r52_trial_compile": {
+    "recorded_at_utc": "2026-12-22T16:09:50.983617+00:00",
+    "head": "29639f7af8da4e150f0c13a7177b675e19fbbee9",
+    "tree": "a2cc08196450a9be9e5be548577d6d2cd59501d8",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/trial",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 1",
+    "merged_heads": {
+      "h": "65383e2f2daead0141ac1fc32c431eaf8bc5b7ea",
+      "nav": "93920488bd5554d330ad5fed70d25358a2e1f076",
+      "cloud": "fd3a8a314e9deaf27b2c3861ecc52d62c2d7948b",
+      "pclose": "cfee672b53689588a356142592eb589be5ebe342",
+      "setup": "0afe0439a5da81b1855bdb30cea017b875e29670"
+    },
+    "purpose": "One early compile check of a throwaway merge, to find compile errors while the coders still work. Not a candidate, never pushed or published, and no proof for B7. B7 is repeated on the final head by the independent validator.",
+    "known_state": "Schema pins are not updated yet and h is unfinished; both are expected and do not stop compilation.",
+    "attempts": "One. A second check needs changed source."
+  },
+  "host_lead_20261222_conflict_check_scope": {
+    "recorded_at_utc": "2026-12-22T16:09:50.983617+00:00",
+    "refines": "host_lead_20261222_fence_conflict",
+    "candidate": {
+      "head": "fd3a8a314e9deaf27b2c3861ecc52d62c2d7948b",
+      "tree": "5e25c8d9a834fc94e6f69513363b559c6a82e030",
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/cloud"
+    },
+    "scope_correction": "bb9063f6 placed the conflict check in storage/surreal/retry.rs, outside allowed_paths. fd3a8a31 moves it to storage/surreal.rs; retry.rs equals its state at 99b6df24.",
+    "state": "In independent review. Not compiled or run."
   }
 }
