@@ -2475,7 +2475,6 @@ async fn operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end() {
     cleanup_scope(isolated, storage).await;
 }
 
-/// Minimal valid engine profile for the local proof artifact. No artifact is loaded.
 /// One live cloud session that has no turn yet, with a consent of its own.
 struct CloudSession {
     instance_id: ModelInstanceId,
@@ -2850,8 +2849,9 @@ async fn operator_chat_surreal_ended_cloud_sessions_free_their_slot_and_stay_rev
     cleanup_scope(isolated, storage).await;
 }
 
-/// A completion that arrives after its consent ran out ends the session as failed, and the lane, the
-/// event and the receipt say the same. Another refused completion stays a completion.
+/// A completion that arrives after its consent ran out ends the session as failed. The caller gets an
+/// error of its own, and the lane, the event and the receipt say the same. Another refused completion
+/// stays a completion.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_surreal_cloud_completion_after_consent_expiry_ends_failed() {
     let (isolated, storage, process_scope, process_store, fixture) =
@@ -2906,9 +2906,8 @@ async fn operator_chat_surreal_cloud_completion_after_consent_expiry_ends_failed
         "Completed"
     );
 
-    // A stored completion whose result was uncertain keeps the intent as well, also when the consent
-    // has run out before the retry.
-    let valid_until = Utc::now() + chrono::Duration::seconds(30);
+    // Two sessions share one expiry, so the test waits for it only once.
+    let valid_until = Utc::now() + chrono::Duration::seconds(120);
     let uncertain = spawn_cloud(
         &fixture,
         &create,
@@ -2918,6 +2917,17 @@ async fn operator_chat_surreal_cloud_completion_after_consent_expiry_ends_failed
         valid_until,
     )
     .await;
+    let expired = spawn_cloud(
+        &fixture,
+        &create,
+        &harness,
+        &store,
+        "owner-cloud-expired",
+        valid_until,
+    )
+    .await;
+    // A stored completion whose result was uncertain keeps the intent as well, also when the consent
+    // has run out before the retry.
     coordinator.set_terminal_commit_uncertain_for_test();
     complete(uncertain.instance_id)
         .await
@@ -2926,6 +2936,10 @@ async fn operator_chat_surreal_cloud_completion_after_consent_expiry_ends_failed
     let pending = cleanup_receipt(&store, uncertain.instance_id).await;
     assert_ne!(pending.status, "completed");
     assert_eq!(pending.terminal_state, "Completed");
+    assert!(
+        Utc::now() < valid_until,
+        "the setup took longer than the consent of 120 s, so the uncertain completion was not made under a valid consent"
+    );
     while Utc::now() <= valid_until {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -2933,7 +2947,7 @@ async fn operator_chat_surreal_cloud_completion_after_consent_expiry_ends_failed
         .await
         .expect("complete task joins")
         .expect("the retry finds the stored completion");
-    assert_eq!(coordinator.live_session_count(), 0);
+    assert_eq!(coordinator.live_session_count(), 1);
     assert_eq!(
         lane_status(&read, &store, &uncertain.run_id, &uncertain.lane_id).await,
         ModelLaneStatus::Completed
@@ -2952,26 +2966,20 @@ async fn operator_chat_surreal_cloud_completion_after_consent_expiry_ends_failed
         "{endings:?}"
     );
 
-    let valid_until = Utc::now() + chrono::Duration::seconds(30);
-    let expired = spawn_cloud(
-        &fixture,
-        &create,
-        &harness,
-        &store,
-        "owner-cloud-expired",
-        valid_until,
-    )
-    .await;
-    while Utc::now() <= valid_until {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    complete(expired.instance_id)
+    let reason = "cloud_consent_expired_before_completion";
+    let error = complete(expired.instance_id)
         .await
         .expect("complete task joins")
-        .expect("the session ends although its consent ran out");
-    assert_eq!(coordinator.live_session_count(), 0);
-
-    let reason = "cloud_consent_expired_before_completion";
+        .expect_err("the caller learns that the session did not complete");
+    assert!(
+        matches!(&error, SwarmError::LedgerFailed(detail) if detail.starts_with(reason)),
+        "{error}"
+    );
+    assert_eq!(
+        coordinator.live_session_count(),
+        0,
+        "the session ended and its slot is free"
+    );
     assert_eq!(
         lane_status(&read, &store, &expired.run_id, &expired.lane_id).await,
         ModelLaneStatus::Failed
@@ -3290,6 +3298,7 @@ async fn operator_chat_surreal_revocation_skips_an_ended_cloud_lane_in_teardown(
     cleanup_scope(isolated, storage).await;
 }
 
+/// Minimal valid engine profile for the local proof artifact. No artifact is loaded.
 fn proof_engine_profile() -> EngineProfileSnapshotV1 {
     EngineProfileSnapshotV1::new(handshake_dexterity::EngineProfile {
         id: "operator-chat-profile".into(),

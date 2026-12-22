@@ -1449,6 +1449,15 @@ const CLOUD_CONSENT_EXPIRED_CODE: &str = "HSK-CLOUD-CONSENT-EXPIRED";
 /// Reason of a cloud session whose completion was refused because its consent had run out.
 const CLOUD_CONSENT_EXPIRED_BEFORE_COMPLETION: &str = "cloud_consent_expired_before_completion";
 
+/// How a cleanup that succeeded closed its session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SessionEnd {
+    /// As its cleanup intent said.
+    Closed,
+    /// As failed, because the cloud consent ran out before the completion could be recorded.
+    CompletionExpired,
+}
+
 /// Outcome of one attempt to commit the terminal lane status.
 enum TerminalLaneCommit {
     /// Committed, or not due.
@@ -1478,7 +1487,7 @@ enum OwnedCleanupReceipt<'a> {
 enum CleanupOwnerOutcome {
     Idle,
     InProgress,
-    Succeeded,
+    Succeeded(SessionEnd),
     Failed(String),
 }
 
@@ -2159,9 +2168,27 @@ impl SwarmCoordinator {
 
     /// Mark a session completed: drives it to a terminal Completed state,
     /// writes the ledger stop row, evicts it, and emits the events.
+    ///
+    /// When the cloud consent ran out first, the session is closed as failed instead and its slot is
+    /// free. That is an error whose text starts with `cloud_consent_expired_before_completion`.
     pub async fn complete_session(&self, instance_id: ModelInstanceId) -> SwarmResult<()> {
-        self.terminate(instance_id, ModelSessionState::Completed, "completed", 0)
-            .await
+        let end = self
+            .terminate_with_contention(
+                instance_id,
+                ModelSessionState::Completed,
+                "completed",
+                0,
+                None,
+                CleanupContentionPolicy::WaitForOwner,
+                None,
+            )
+            .await?;
+        match end {
+            SessionEnd::Closed => Ok(()),
+            SessionEnd::CompletionExpired => Err(SwarmError::LedgerFailed(format!(
+                "{CLOUD_CONSENT_EXPIRED_BEFORE_COMPLETION}: session {instance_id} is closed as failed because its cloud consent ran out; the captured output is kept"
+            ))),
+        }
     }
 
     /// Cancel a session: cancels its token, tears down (frees) the runtime,
@@ -2650,6 +2677,7 @@ impl SwarmCoordinator {
             None,
         )
         .await
+        .map(|_| ())
     }
 
     /// Build a process-ledger STOP row for a terminating session. Shared by
@@ -4001,7 +4029,7 @@ impl SwarmCoordinator {
                     )
                     .await
                 {
-                    Ok(()) | Err(SwarmError::UnknownInstance(_)) => {}
+                    Ok(_) | Err(SwarmError::UnknownInstance(_)) => {}
                     Err(error) => errors.push(error),
                 }
             }
@@ -4123,7 +4151,8 @@ impl SwarmCoordinator {
                         CleanupContentionPolicy::WaitForOwner,
                         None,
                     )
-                    .await;
+                    .await
+                    .map(|_| ());
                 passes += 1;
                 if outcome.is_ok() || passes == 2 {
                     return outcome;
@@ -4172,19 +4201,33 @@ impl SwarmCoordinator {
         Ok(())
     }
 
+    /// Completes the session of a routing stage whose output is stored. That outcome stands: when the
+    /// cloud consent ran out, only the lane is `Failed`, and the difference is logged.
     async fn complete_session_generation(
         &self,
         instance_id: ModelInstanceId,
         spawn_generation: u64,
     ) -> SwarmResult<()> {
-        self.terminate_generation(
-            instance_id,
-            spawn_generation,
-            ModelSessionState::Completed,
-            "completed",
-            0,
-        )
-        .await
+        let end = self
+            .terminate_with_contention(
+                instance_id,
+                ModelSessionState::Completed,
+                "completed",
+                0,
+                Some(spawn_generation),
+                CleanupContentionPolicy::WaitForOwner,
+                None,
+            )
+            .await?;
+        if end == SessionEnd::CompletionExpired {
+            tracing::warn!(
+                target: "handshake_core::swarm_orchestration",
+                %instance_id,
+                reason_code = CLOUD_CONSENT_EXPIRED_BEFORE_COMPLETION,
+                "the lane is Failed although the stored output of its routing stage stays Succeeded"
+            );
+        }
+        Ok(())
     }
 
     pub async fn fail_session(
@@ -7461,6 +7504,7 @@ impl SwarmCoordinator {
             None,
         )
         .await
+        .map(|_| ())
     }
 
     async fn terminate_with_contention(
@@ -7472,7 +7516,7 @@ impl SwarmCoordinator {
         expected_spawn_generation: Option<u64>,
         contention: CleanupContentionPolicy,
         revocation: Option<(&CloudRevocationCleanupIdentity, &CloudRevocationCleanupAuthority)>,
-    ) -> SwarmResult<()> {
+    ) -> SwarmResult<SessionEnd> {
         if let Some((identity, authority)) = revocation {
             let store = self.inner.model_lane_store.as_ref().ok_or_else(|| SwarmError::LedgerFailed("CX-MM-007 cleanup has no ModelLaneStore".into()))?;
             if identity.instance_id != instance_id || expected_spawn_generation.is_none()
@@ -7527,7 +7571,7 @@ impl SwarmCoordinator {
                             )
                             .await;
                         let outcome = match &result {
-                            Ok(()) => CleanupOwnerOutcome::Succeeded,
+                            Ok(end) => CleanupOwnerOutcome::Succeeded(*end),
                             Err(error) => CleanupOwnerOutcome::Failed(error.to_string()),
                         };
                         outcome_tx.send_replace(outcome);
@@ -7543,7 +7587,7 @@ impl SwarmCoordinator {
                 CleanupClaim::Wait(mut owner_outcome) => {
                     if contention == CleanupContentionPolicy::SkipIfOwned {
                         self.trace_terminate(instance_id, || "skip_owner_in_progress".to_string());
-                        return Ok(());
+                        return Ok(SessionEnd::Closed);
                     }
                     self.trace_terminate(instance_id, || "wait_owner_in_progress".to_string());
                     // Each owner phase has its own product bound (durable writes,
@@ -7561,11 +7605,11 @@ impl SwarmCoordinator {
                         ))
                         })?;
                     match (*observed).clone() {
-                        CleanupOwnerOutcome::Succeeded => {
+                        CleanupOwnerOutcome::Succeeded(end) => {
                             self.trace_terminate(instance_id, || {
                                 "completed_by_concurrent_owner".to_string()
                             });
-                            return Ok(());
+                            return Ok(end);
                         }
                         CleanupOwnerOutcome::Failed(error) => {
                             self.trace_terminate(instance_id, || {
@@ -7589,7 +7633,7 @@ impl SwarmCoordinator {
                     self.trace_terminate(instance_id, || {
                         format!("stale_spawn_generation expected={expected_spawn_generation:?}")
                     });
-                    return Ok(());
+                    return Ok(SessionEnd::Closed);
                 }
             }
         }
@@ -8156,7 +8200,7 @@ impl SwarmCoordinator {
         reason: &str,
         exit_code: i32,
         authority: Option<CapturedModelLaneOperation>,
-    ) -> SwarmResult<()> {
+    ) -> SwarmResult<SessionEnd> {
         let receipt_owner = CleanupReceiptOwner { instance_id, spawn_generation, terminal, reason, exit_code, authority: authority.as_ref() };
         if authority.is_some() {
             self.capture_session_stop(instance_id, spawn_generation, exit_code, reason)?;
@@ -8639,8 +8683,17 @@ impl SwarmCoordinator {
         }
 
         self.trace_terminate(instance_id, || "completed_ok".to_string());
+        // Only the switch from an expired completion keeps the process exit apart from the ending.
+        let expired = handle
+            .cleanup
+            .as_ref()
+            .is_some_and(|cleanup| cleanup.process_exit.is_some());
         // The permit is released as `handle` drops at end of scope.
-        Ok(())
+        Ok(if expired {
+            SessionEnd::CompletionExpired
+        } else {
+            SessionEnd::Closed
+        })
     }
 
     async fn run_teardown_bounded(
@@ -8836,7 +8889,7 @@ impl SwarmCoordinator {
                 )
                 .await
             {
-                Ok(()) | Err(SwarmError::UnknownInstance(_)) => {}
+                Ok(_) | Err(SwarmError::UnknownInstance(_)) => {}
                 Err(error) => errors.push(format!("{instance_id}: {error}")),
             }
         }

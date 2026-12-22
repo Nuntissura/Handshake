@@ -5963,7 +5963,11 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  with the same actor and reason. A cloud session that completes after its consent \
                  ran out ends as `Failed` with the reason \
                  `cloud_consent_expired_before_completion` in its terminal event and cleanup \
-                 receipt.\n\n\
+                 receipt. The completing call then returns an error that starts with that reason; the \
+                 session is closed, its slot is free and captured output is kept. The process STOP \
+                 keeps `completed` with exit code 0, because the process ended normally. A routing \
+                 stage whose output is already stored stays `Succeeded`, and the log names the \
+                 difference with the same reason code.\n\n\
                  REVOCATION NOW READS AS REVOCATION. A revoked receipt is stored with \
                  `approved` set to false alongside its `Revoked` status, \
                  `revoked_at_utc`, `revocation_ref`, and a `revocation_input_hash`; it no longer \
