@@ -3278,12 +3278,17 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_access($row: object, $wr
     }), $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_promotion_identity($row: object) {
-    LET $requested = $row.promotion_requested_event_id;
-    LET $accepted = $row.promotion_accepted_event_id;
-    IF $requested = NONE OR $accepted = NONE OR $requested = $accepted
+    LET $requested_ref = $row.promotion_requested_event_id;
+    LET $accepted_ref = $row.promotion_accepted_event_id;
+    IF $requested_ref = NONE OR $accepted_ref = NONE OR $requested_ref = $accepted_ref
         OR $row.applied_event_id = NONE OR $row.applied_update_id = NONE
-        OR $row.last_transition_event_id != $accepted OR $requested.causation_id != NONE
-        OR $accepted.causation_id != record::id($requested)
+        OR $row.last_transition_event_id != $accepted_ref { RETURN false; };
+    -- A closure in a select permission reads record links as the signed-in user, without the operation
+    -- parameters that the receipt permission needs. Resolve both receipts here, never in the closure.
+    LET $requested = $requested_ref.*;
+    LET $accepted = $accepted_ref.*;
+    IF $requested = NONE OR $accepted = NONE OR $requested.causation_id != NONE
+        OR $accepted.causation_id != record::id($requested_ref)
         OR $requested.event_type != 'PROMOTION_REQUESTED' OR $accepted.event_type != 'PROMOTION_ACCEPTED'
         OR $requested.event_sequence <= $row.applied_event_id.event_sequence
         OR $accepted.event_sequence <= $requested.event_sequence

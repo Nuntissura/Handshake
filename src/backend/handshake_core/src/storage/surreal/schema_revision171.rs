@@ -4962,6 +4962,51 @@ THEN {
     };"#),
     ),
     (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_promotion_identity(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_promotion_identity($row: object) {
+    LET $requested = $row.promotion_requested_event_id;
+    LET $accepted = $row.promotion_accepted_event_id;
+    IF $requested = NONE OR $accepted = NONE OR $requested = $accepted
+        OR $row.applied_event_id = NONE OR $row.applied_update_id = NONE
+        OR $row.last_transition_event_id != $accepted OR $requested.causation_id != NONE
+        OR $accepted.causation_id != record::id($requested)
+        OR $requested.event_type != 'PROMOTION_REQUESTED' OR $accepted.event_type != 'PROMOTION_ACCEPTED'
+        OR $requested.event_sequence <= $row.applied_event_id.event_sequence
+        OR $accepted.event_sequence <= $requested.event_sequence
+        OR $accepted.actor_id != $requested.actor_id OR $accepted.session_run_id != $requested.session_run_id
+        OR $accepted.kernel_task_run_id != $requested.kernel_task_run_id
+        OR $accepted.payload.review_state != 'promoted'
+        OR $accepted.payload.applied_update_id != $row.applied_update_id
+        OR $accepted.payload.applied_update_sha256 != $row.diff_sha256 { RETURN false; };
+    RETURN array::len(array::filter([$requested, $accepted], |$receipt|
+        $receipt.source_component != 'knowledge_crdt_ai_edit_proposal'
+        OR $receipt.aggregate_type != 'knowledge_ai_edit_promotion' OR $receipt.aggregate_id != $row.proposal_id
+        OR $receipt.event_version != 'kernel_event_v1' OR $receipt.event_id != record::id($receipt.id)
+        OR $receipt.owner_account_id != $row.owner_account_id OR $receipt.actor_principal_id != $row.actor_principal_id
+        OR $receipt.authenticated_session_id != $row.authenticated_session_id OR $receipt.access_space_id != $row.access_space_id
+        OR $receipt.workspace_id != $row.workspace_id OR $receipt.wsids != [$row.workspace_id]
+        OR $receipt.actor_kind != 'operator' OR $receipt.session_run_id != $receipt.authenticated_session_id
+        OR $receipt.correlation_id != $row.correlation_id
+        OR $receipt.payload.proposal_id != $row.proposal_id OR $receipt.payload.document_id != $row.document_id
+        OR $receipt.payload.crdt_document_id != $row.crdt_document_id OR $receipt.payload.diff_sha256 != $row.diff_sha256
+        OR $receipt.payload.recorded_event_id != record::id($row.recorded_event_id)
+        OR $receipt.payload.decided_event_id != record::id($row.decided_event_id)
+        OR $receipt.payload.applied_event_id != record::id($row.applied_event_id)
+        OR $receipt.payload.application_update_id != $row.applied_update_id
+        OR $receipt.payload.decided_by != $receipt.actor_id
+        OR $receipt.payload.reviewer_principal_id != $receipt.actor_principal_id
+        OR $receipt.payload.reviewer_authenticated_session_id != $receipt.authenticated_session_id
+        OR $receipt.payload.reviewer_resource_id != record::id($receipt.authority_resource_id)
+        OR $receipt.payload.reviewer_grant_id != record::id($receipt.authority_grant_id)
+        OR $receipt.payload.reviewer_action != 'update' OR $receipt.authority_action != 'update'
+        OR $receipt.payload.reviewer_capability_id != 'fs.write' OR $receipt.authority_capability_id != 'fs.write'
+        OR $receipt.authority_session_id != type::record('authenticated_sessions', $receipt.authenticated_session_id)
+        OR crypto::sha256(encoding::json::encode($receipt.payload)) != $receipt.payload_hash
+    )) = 0 AND $requested.payload.base_update_seq = $row.base_update_seq
+        AND $requested.payload.base_state_vector = $row.base_state_vector;
+};"#),
+    ),
+    (
         "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_identity(",
         Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_identity($row: object) {
     LET $key = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'crdt_proposal', $row.proposal_id,
