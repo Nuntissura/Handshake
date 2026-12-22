@@ -38237,5 +38237,17 @@
     ],
     "runner_review": "ACCEPT WITH CONDITIONS by an independent reviewer: no path to a false PASS found. Required before the first test: keep raw schema rows, a recorded retry after a refused queue guard, readable failure names, and technical holds on race and manual-router. Changed runners get a delta review.",
     "limits": "Unbuilt and unproven. MT-172 stays FAIL_V1."
+  },
+  "host_lead_20261222_r51_stage_a_stopped": {
+    "recorded_at_utc": "2026-12-22T14:39:52.081328+00:00",
+    "status": "NOT_LAUNCHED",
+    "correction": "host_lead_20261222_r51_staged_build counted only the finished executable and debug file. The validator measured the R48 build: 2.36 GB of object files at link time and 4.63 GB above the unit start, plus about 0.05 GB before it. The peak is about 4.7 GB or more, so the 4500000000 cap in host_lead_20261222_r51_stage_a_profile does not fit and that profile must not be used as written.",
+    "confirmed": "--lib builds one root, no core rlib and no bin; its 892 units are identical in the 17-target graph of 928.",
+    "decision": "The 1.5 GB Portal reserve stays untouched. Stage order stays: library tests and the schema gate first.",
+    "options": [
+      "Operator approval of r51/retired-c/proposal.json; its first group alone would be enough for this stage.",
+      "Build on D: with copied warm dependencies, under read-only assessment."
+    ],
+    "limits": "Nothing built, copied to a new target or removed."
   }
 }
