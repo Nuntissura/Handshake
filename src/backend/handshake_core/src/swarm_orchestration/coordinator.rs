@@ -5616,7 +5616,7 @@ impl SwarmCoordinator {
                             .err()
                             .map(|terminal_error| {
                                 crate::model_runtime::ModelRuntimeError::GenerateError(format!(
-                                    "terminal event persistence rejected: {terminal_error}; provider result: {error}"
+                                    "{TERMINAL_EVENT_REJECTED}{terminal_error}; provider result: {error}"
                                 ))
                             })
                             .unwrap_or(error);
@@ -7037,6 +7037,9 @@ impl SwarmCoordinator {
                             "routing dispatch error; immediate terminal cleanup",
                         )
                         .await?;
+                    } else {
+                        // The siblings keep their own claims, so they run to their end here as well.
+                        while pending.next().await.is_some() {}
                     }
                     return Err(err);
                 }
