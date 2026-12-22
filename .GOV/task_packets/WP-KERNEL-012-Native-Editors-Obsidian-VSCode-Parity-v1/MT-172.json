@@ -40694,5 +40694,14 @@
     "verdict": "ACCEPT, one changed line (391). Not applied yet; the script in use is unchanged.",
     "condition": "The final plan holds only one lib_sources key without a trailing '::', the first-pin test. Each further one needs its own review.",
     "limit": "For that key the script no longer proves the module path. The runner does, by listing the exact name before it runs; a wrong path costs an attempt, not a false PASS. Check the include in schema.rs again on the new head."
+  },
+  "host_lead_20261222_crash_chat_forecast": {
+    "recorded_at_utc": "2026-12-22T19:29:33.048764+00:00",
+    "refines": "host_lead_20261222_acceptance_audit",
+    "by": "CODER forecast by reading at 3b166b85 and older logs; no run at this head",
+    "result": "14 tests read: 13 expected to pass, one expected to fail (arbitrary_outside_root_is_rejected_without_touching_a_sentinel).",
+    "cause": "The test takes the crate folder as a place outside the artifacts root. The build clone lies inside that root. The product rule is right.",
+    "decision": "No source change. HANDSHAKE_ARTIFACTS_ROOT points to a private folder of the case for this executable only, and the receipt shows it.",
+    "limits": "The test's 120 s limits on opening cannot be judged by reading. A hard kill can leave a helper process, a store folder or credential entries of member_redemption_permit_preserves_four_nested_objects; left-overs are reported, not deleted."
   }
 }
