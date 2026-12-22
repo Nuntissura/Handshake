@@ -39971,5 +39971,23 @@
     },
     "correction": "BASE changes too, because fn::wp012_model_lane_receipt is in the shared schema.surql. The earlier statement that only FINAL changes no longer holds.",
     "state": "Projected, not measured. pin-base-final must confirm both. Tools and projection await independent review."
+  },
+  "host_lead_20261222_lane_grant_security_review": {
+    "recorded_at_utc": "2026-12-22T17:37:22.185181+00:00",
+    "refines": "host_lead_20261222_restart_grant_candidate",
+    "commit": "1af130e4",
+    "verdict": "ACCEPT for source, reviewer other than the author. Not a runtime verdict. d945eeb5 is not covered.",
+    "basis": "No write was found that was refused legitimately before and is possible now. The query runs as the signed-in record user and fails closed; the database checks the named grant again on the coordination rows, the ledger event and the lane row.",
+    "runtime_proof_required": [
+      "Two live Creates, lookup returns the other: ending and restart succeed under the launch grant, with the lookup's answer asserted",
+      "Launch grant withdrawn or expired: refused, lane and ledger unchanged",
+      "The other live Create can neither end nor restart the lane",
+      "Another purpose with a grant other than the lookup's is still refused"
+    ],
+    "limits": [
+      "The grant conditions exist twice, in the query and in the schema function, and can drift; a looser query is still stopped by the database.",
+      "A withdrawal that commits while the write transaction is open was not examined; that window existed before.",
+      "The comment on login_holds_live_create is not exact: the live session check comes from the table permission, and the grant belongs to the principal and chain."
+    ]
   }
 }
