@@ -5416,6 +5416,8 @@ impl SurrealModelLaneStore {
         {
             return Ok(None);
         }
+        // A promotion ends on its accepted receipt, every other decision on its only one.
+        let transition_event_id = promotion_accepted_event.as_ref().unwrap_or(&event).event_id.clone();
         let bindings = CrdtProposalDecisionBindings {
             proposal_id: proposal_id.to_owned(),
             review_state: review_state.to_owned(),
@@ -5457,11 +5459,9 @@ impl SurrealModelLaneStore {
                 })
             })
             .await?;
-        let row = rows.pop();
-        if let Some(row) = row.as_ref() {
-            self.validate_crdt_proposal_receipts(row, scope).await?;
-        }
-        Ok(row)
+        let row = require_stored_crdt_proposal_transition(rows.pop(), &transition_event_id)?;
+        self.validate_crdt_proposal_receipts(&row, scope).await?;
+        Ok(Some(row))
     }
 
     pub(crate) async fn bind_crdt_proposal_update_atomic(
@@ -5508,6 +5508,7 @@ impl SurrealModelLaneStore {
         {
             return Ok(None);
         }
+        let transition_event_id = event.event_id.clone();
         let bindings = CrdtProposalApplyBindings {
             proposal_id: proposal_id.to_owned(),
             expected_actor_id: actor_id.to_owned(),
@@ -5537,11 +5538,9 @@ impl SurrealModelLaneStore {
                 })
             })
             .await?;
-        let row = rows.pop();
-        if let Some(row) = row.as_ref() {
-            self.validate_crdt_proposal_receipts(row, scope).await?;
-        }
-        Ok(row)
+        let row = require_stored_crdt_proposal_transition(rows.pop(), &transition_event_id)?;
+        self.validate_crdt_proposal_receipts(&row, scope).await?;
+        Ok(Some(row))
     }
 
     async fn query_crdt_proposal_mutation<B: SurrealValue + Send + 'static>(
@@ -11647,6 +11646,20 @@ fn validate_crdt_lease_write(
         });
     }
     Ok(())
+}
+
+/// The decide and apply statements end by reading the proposal back. A write that a table permission
+/// refuses raises no error, so that read then returns the previous row. Only a row whose last
+/// transition is the requested event proves the write, now or by an identical earlier request.
+/// The caller runs inside the covering transaction, which this error rolls back.
+fn require_stored_crdt_proposal_transition(
+    row: Option<SurrealModelLaneCrdtProposalRecord>,
+    transition_event_id: &str,
+) -> Result<SurrealModelLaneCrdtProposalRecord, SurrealStorageError> {
+    row.filter(|row| row.last_transition_event_id == transition_event_id)
+        .ok_or(SurrealStorageError::InvalidModelLaneRecord {
+            reason: "atomic CRDT proposal transaction returned no row",
+        })
 }
 
 fn validate_crdt_transition_event(
