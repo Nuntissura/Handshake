@@ -140,6 +140,7 @@ LET $result = IF array::len($current) > 1 OR array::len($attempt_existing) > 1 O
         IF array::len($event_existing) != 0 { THROW 'model-lane routing extra event exists without its complete projection'; };
         LET $extra_ledger = CREATE type::record('kernel_event_ledger', $event.event_id) CONTENT { event_id: $event.event_id, event_version: $event.event_version, kernel_task_run_id: $event.kernel_task_run_id, session_run_id: $event.session_run_id, aggregate_type: $event.aggregate_type, aggregate_id: $event.aggregate_id, idempotency_key: $event.idempotency_key, event_type: $event.event_type, actor_kind: $event.actor_kind, actor_id: $event.actor_id, causation_id: $event.causation_id, correlation_id: $event.correlation_id, payload_hash: $event.payload_hash, source_component: $event.source_component, payload: $event.payload, authority_resource_id: type::record('protected_resources', $wp012_original_resource), authority_grant_id: type::record('resource_grants', $wp012_original_grant), authority_session_id: $auth.id, authority_capability_id: $wp012_original_capability, authority_action: $wp012_original_action, wsids: [$workspace_id], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id, created_at: $event.created_at };
         LET $extra_link = CREATE type::record('model_lane_routing_extra_event_link', $event.idempotency_key) CONTENT { execution_id: $execution.execution_id, run_id: $execution.run_id, revision: $execution.revision, idempotency_key: $event.idempotency_key, event_ledger_event_id: type::record('kernel_event_ledger', $event.event_id), event_ledger_seq: $extra_ledger[0].event_sequence, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
+        IF array::len($extra_link) != 1 { THROW 'atomic routing commit returned no row for an extra event link'; };
     };
     LET $stored_execution = IF array::len($current) = 0 { CREATE type::record('model_lane_routing_execution', $execution_record_id) CONTENT { execution_id: $execution.execution_id, run_id: $execution.run_id, revision: $execution.revision, context_hash: $execution.context_hash, record_json: $execution.record_json, event_ledger_event_id: type::record('kernel_event_ledger', $execution_event.event_id), event_ledger_seq: $execution_ledger[0].event_sequence, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } } ELSE { UPDATE type::record('model_lane_routing_execution', $execution_record_id) CONTENT { execution_id: $execution.execution_id, run_id: $execution.run_id, revision: $execution.revision, context_hash: $execution.context_hash, record_json: $execution.record_json, event_ledger_event_id: type::record('kernel_event_ledger', $execution_event.event_id), event_ledger_seq: $execution_ledger[0].event_sequence, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } };
     LET $stored_attempt = IF array::len($current) = 0 { CREATE type::record('model_lane_routing_stage_attempt', $attempt_record_id) CONTENT { attempt_id: $attempt.attempt_id, execution_id: $attempt.execution_id, run_id: $attempt.run_id, stage_id: $attempt.stage_id, attempt: $attempt.attempt, state: $attempt.state, lease_owner: $attempt.lease_owner, fencing_token: $attempt.fencing_token, lease_expires_at_unix_ms: $attempt.lease_expires_at_unix_ms, record_json: $attempt.record_json, event_ledger_event_id: type::record('kernel_event_ledger', $attempt_event.event_id), event_ledger_seq: $attempt_ledger[0].event_sequence, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } } ELSE { UPSERT type::record('model_lane_routing_stage_attempt', $attempt_record_id) CONTENT { attempt_id: $attempt.attempt_id, execution_id: $attempt.execution_id, run_id: $attempt.run_id, stage_id: $attempt.stage_id, attempt: $attempt.attempt, state: $attempt.state, lease_owner: $attempt.lease_owner, fencing_token: $attempt.fencing_token, lease_expires_at_unix_ms: $attempt.lease_expires_at_unix_ms, record_json: $attempt.record_json, event_ledger_event_id: type::record('kernel_event_ledger', $attempt_event.event_id), event_ledger_seq: $attempt_ledger[0].event_sequence, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } };
@@ -827,7 +828,9 @@ IF array::len($current) > 1 { THROW 'model-lane CRDT lease identity is ambiguous
     IF array::len($event_existing) != 0 { THROW 'model-lane CRDT renewal event exists without lease transition'; };
     LET $ledger = CREATE type::record('kernel_event_ledger', $event.event_id) CONTENT { event_id: $event.event_id, event_version: $event.event_version, kernel_task_run_id: $event.kernel_task_run_id, session_run_id: $event.session_run_id, aggregate_type: $event.aggregate_type, aggregate_id: $event.aggregate_id, idempotency_key: $event.idempotency_key, event_type: $event.event_type, actor_kind: $event.actor_kind, actor_id: $event.actor_id, causation_id: $event.causation_id, correlation_id: $event.correlation_id, payload_hash: $event.payload_hash, source_component: $event.source_component, payload: $event.payload, authority_resource_id: type::record('protected_resources', $wp012_original_resource), authority_grant_id: type::record('resource_grants', $wp012_original_grant), authority_session_id: $auth.id, authority_capability_id: $wp012_original_capability, authority_action: $wp012_original_action, wsids: [$workspace_id], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
     LET $updated = UPDATE knowledge_crdt_agent_lane_leases SET transition_revision += 1, expires_at_utc = $transition_at + duration::from_secs($ttl_seconds), renewal_count += 1, last_transition_event_id = type::record('kernel_event_ledger', $event.event_id) WHERE lease_id = $lease_id AND actor_id = $actor_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id;
-    RETURN SELECT lease_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, lane_id, actor_id, actor_kind, session_id, correlation_id, scope_kind, scope_id, claimed_at_utc, expires_at_utc, renewal_count, released_at_utc, expired_at_utc, (IF takeover_of = NONE { NONE } ELSE { record::id(takeover_of) }) AS takeover_of, record::id(recorded_event_id) AS recorded_event_id, record::id(last_transition_event_id) AS last_transition_event_id FROM knowledge_crdt_agent_lane_leases WHERE lease_id = $lease_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND last_transition_event_id.owner_account_id = $owner_account_id AND last_transition_event_id.actor_principal_id = $actor_principal_id AND last_transition_event_id.authenticated_session_id = $authenticated_session_id AND last_transition_event_id.access_space_id = $access_space_id AND last_transition_event_id.workspace_id = $workspace_id LIMIT 1;
+    LET $stored = (SELECT lease_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, lane_id, actor_id, actor_kind, session_id, correlation_id, scope_kind, scope_id, claimed_at_utc, expires_at_utc, renewal_count, released_at_utc, expired_at_utc, (IF takeover_of = NONE { NONE } ELSE { record::id(takeover_of) }) AS takeover_of, record::id(recorded_event_id) AS recorded_event_id, record::id(last_transition_event_id) AS last_transition_event_id FROM knowledge_crdt_agent_lane_leases WHERE lease_id = $lease_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND last_transition_event_id.owner_account_id = $owner_account_id AND last_transition_event_id.actor_principal_id = $actor_principal_id AND last_transition_event_id.authenticated_session_id = $authenticated_session_id AND last_transition_event_id.access_space_id = $access_space_id AND last_transition_event_id.workspace_id = $workspace_id LIMIT 1);
+    IF array::len($stored) != 1 { THROW 'atomic CRDT lease transaction returned no row for the requested transition'; };
+    RETURN $stored;
 };
 COMMIT TRANSACTION;
 "#;
@@ -840,7 +843,9 @@ IF array::len($current) > 1 { THROW 'model-lane CRDT lease identity is ambiguous
     IF array::len($event_existing) != 0 { THROW 'model-lane CRDT release event exists without lease transition'; };
     LET $ledger = CREATE type::record('kernel_event_ledger', $event.event_id) CONTENT { event_id: $event.event_id, event_version: $event.event_version, kernel_task_run_id: $event.kernel_task_run_id, session_run_id: $event.session_run_id, aggregate_type: $event.aggregate_type, aggregate_id: $event.aggregate_id, idempotency_key: $event.idempotency_key, event_type: $event.event_type, actor_kind: $event.actor_kind, actor_id: $event.actor_id, causation_id: $event.causation_id, correlation_id: $event.correlation_id, payload_hash: $event.payload_hash, source_component: $event.source_component, payload: $event.payload, authority_resource_id: type::record('protected_resources', $wp012_original_resource), authority_grant_id: type::record('resource_grants', $wp012_original_grant), authority_session_id: $auth.id, authority_capability_id: $wp012_original_capability, authority_action: $wp012_original_action, wsids: [$workspace_id], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
     LET $updated = UPDATE knowledge_crdt_agent_lane_leases SET transition_revision += 1, released_at_utc = $transition_at, last_transition_event_id = type::record('kernel_event_ledger', $event.event_id) WHERE lease_id = $lease_id AND actor_id = $actor_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id;
-    RETURN SELECT lease_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, lane_id, actor_id, actor_kind, session_id, correlation_id, scope_kind, scope_id, claimed_at_utc, expires_at_utc, renewal_count, released_at_utc, expired_at_utc, (IF takeover_of = NONE { NONE } ELSE { record::id(takeover_of) }) AS takeover_of, record::id(recorded_event_id) AS recorded_event_id, record::id(last_transition_event_id) AS last_transition_event_id FROM knowledge_crdt_agent_lane_leases WHERE lease_id = $lease_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND last_transition_event_id.owner_account_id = $owner_account_id AND last_transition_event_id.actor_principal_id = $actor_principal_id AND last_transition_event_id.authenticated_session_id = $authenticated_session_id AND last_transition_event_id.access_space_id = $access_space_id AND last_transition_event_id.workspace_id = $workspace_id LIMIT 1;
+    LET $stored = (SELECT lease_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, lane_id, actor_id, actor_kind, session_id, correlation_id, scope_kind, scope_id, claimed_at_utc, expires_at_utc, renewal_count, released_at_utc, expired_at_utc, (IF takeover_of = NONE { NONE } ELSE { record::id(takeover_of) }) AS takeover_of, record::id(recorded_event_id) AS recorded_event_id, record::id(last_transition_event_id) AS last_transition_event_id FROM knowledge_crdt_agent_lane_leases WHERE lease_id = $lease_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND last_transition_event_id.owner_account_id = $owner_account_id AND last_transition_event_id.actor_principal_id = $actor_principal_id AND last_transition_event_id.authenticated_session_id = $authenticated_session_id AND last_transition_event_id.access_space_id = $access_space_id AND last_transition_event_id.workspace_id = $workspace_id LIMIT 1);
+    IF array::len($stored) != 1 { THROW 'atomic CRDT lease transaction returned no row for the requested transition'; };
+    RETURN $stored;
 };
 COMMIT TRANSACTION;
 "#;
@@ -853,7 +858,9 @@ IF array::len($current) > 1 { THROW 'model-lane CRDT lease identity is ambiguous
     IF array::len($event_existing) != 0 { THROW 'model-lane CRDT expiry event exists without lease transition'; };
     LET $ledger = CREATE type::record('kernel_event_ledger', $event.event_id) CONTENT { event_id: $event.event_id, event_version: $event.event_version, kernel_task_run_id: $event.kernel_task_run_id, session_run_id: $event.session_run_id, aggregate_type: $event.aggregate_type, aggregate_id: $event.aggregate_id, idempotency_key: $event.idempotency_key, event_type: $event.event_type, actor_kind: $event.actor_kind, actor_id: $event.actor_id, causation_id: $event.causation_id, correlation_id: $event.correlation_id, payload_hash: $event.payload_hash, source_component: $event.source_component, payload: $event.payload, authority_resource_id: type::record('protected_resources', $wp012_original_resource), authority_grant_id: type::record('resource_grants', $wp012_original_grant), authority_session_id: $auth.id, authority_capability_id: $wp012_original_capability, authority_action: $wp012_original_action, wsids: [$workspace_id], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
     LET $updated = UPDATE knowledge_crdt_agent_lane_leases SET transition_revision += 1, expired_at_utc = $transition_at, last_transition_event_id = type::record('kernel_event_ledger', $event.event_id) WHERE lease_id = $lease_id AND actor_id = $actor_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id;
-    RETURN SELECT lease_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, lane_id, actor_id, actor_kind, session_id, correlation_id, scope_kind, scope_id, claimed_at_utc, expires_at_utc, renewal_count, released_at_utc, expired_at_utc, (IF takeover_of = NONE { NONE } ELSE { record::id(takeover_of) }) AS takeover_of, record::id(recorded_event_id) AS recorded_event_id, record::id(last_transition_event_id) AS last_transition_event_id FROM knowledge_crdt_agent_lane_leases WHERE lease_id = $lease_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND last_transition_event_id.owner_account_id = $owner_account_id AND last_transition_event_id.actor_principal_id = $actor_principal_id AND last_transition_event_id.authenticated_session_id = $authenticated_session_id AND last_transition_event_id.access_space_id = $access_space_id AND last_transition_event_id.workspace_id = $workspace_id LIMIT 1;
+    LET $stored = (SELECT lease_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, lane_id, actor_id, actor_kind, session_id, correlation_id, scope_kind, scope_id, claimed_at_utc, expires_at_utc, renewal_count, released_at_utc, expired_at_utc, (IF takeover_of = NONE { NONE } ELSE { record::id(takeover_of) }) AS takeover_of, record::id(recorded_event_id) AS recorded_event_id, record::id(last_transition_event_id) AS last_transition_event_id FROM knowledge_crdt_agent_lane_leases WHERE lease_id = $lease_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND last_transition_event_id.owner_account_id = $owner_account_id AND last_transition_event_id.actor_principal_id = $actor_principal_id AND last_transition_event_id.authenticated_session_id = $authenticated_session_id AND last_transition_event_id.access_space_id = $access_space_id AND last_transition_event_id.workspace_id = $workspace_id LIMIT 1);
+    IF array::len($stored) != 1 { THROW 'atomic CRDT lease transaction returned no row for the requested transition'; };
+    RETURN $stored;
 };
 COMMIT TRANSACTION;
 "#;
@@ -1917,62 +1924,74 @@ pub(crate) fn message_admission_tamper(message_id: &str) -> Option<MessageAdmiss
         .iter().find(|(id, _)| id == message_id).map(|(_, tamper)| *tamper)
 }
 #[cfg(feature = "test-utils")]
-struct ArmedProposalTamper { proposal_id: String, line_start: &'static str, replacement: &'static str, applied: usize }
+struct ArmedProposalTamper { record_id: String, line_start: &'static str, replacement: &'static str, applied: usize }
 #[cfg(feature = "test-utils")]
 static PROPOSAL_LEDGER_TAMPERS: std::sync::Mutex<Vec<ArmedProposalTamper>> = std::sync::Mutex::new(Vec::new());
 /// Test-only (MT-172 N6): while this value lives, the record, decide and apply statements of one
-/// proposal id skip one of their two writes: the CREATE of the EventLedger receipt, so the proposal
-/// links a row that does not exist, or the UPDATE of the proposal, so the receipt has no transition.
+/// proposal id, or the renew, release and expire statements of one lease id, skip one of their two
+/// writes: the CREATE of the EventLedger receipt, so the row links a receipt that does not exist, or
+/// the UPDATE of the row, so the receipt has no transition.
 /// All Rust validation has already run on the unchanged input. Dropping it disarms.
 #[cfg(feature = "test-utils")]
 #[derive(Debug)]
-pub struct CrdtProposalLedgerTamper { proposal_id: String }
+pub struct CrdtProposalLedgerTamper { record_id: String }
 #[cfg(feature = "test-utils")]
 impl CrdtProposalLedgerTamper {
-    pub fn arm(proposal_id: &str) -> Self {
-        Self::arm_line(proposal_id, "    LET $ledger = CREATE type::record('kernel_event_ledger', $event.event_id) CONTENT {",
+    pub fn arm(record_id: &str) -> Self {
+        Self::arm_line(record_id, "    LET $ledger = CREATE type::record('kernel_event_ledger', $event.event_id) CONTENT {",
             "    LET $ledger = [];")
     }
 
     /// Decide and apply only: the receipt is written and the proposal is not.
-    pub fn arm_without_transition(proposal_id: &str) -> Self {
-        Self::arm_line(proposal_id, "    LET $updated = UPDATE knowledge_crdt_ai_edit_proposals SET ",
+    pub fn arm_without_transition(record_id: &str) -> Self {
+        Self::arm_line(record_id, "    LET $updated = UPDATE knowledge_crdt_ai_edit_proposals SET ",
             "    LET $updated = [];")
     }
 
-    fn arm_line(proposal_id: &str, line_start: &'static str, replacement: &'static str) -> Self {
+    /// Lease renew, release and expire: the receipt is written and the lease is not.
+    pub fn arm_without_lease_transition(lease_id: &str) -> Self {
+        Self::arm_line(lease_id, "    LET $updated = UPDATE knowledge_crdt_agent_lane_leases SET ",
+            "    LET $updated = [];")
+    }
+
+    fn arm_line(record_id: &str, line_start: &'static str, replacement: &'static str) -> Self {
         let mut tampers = PROPOSAL_LEDGER_TAMPERS.lock().expect("proposal ledger tamper registry poisoned");
-        assert!(tampers.iter().all(|armed| armed.proposal_id != proposal_id), "proposal ledger tamper is already armed");
-        tampers.push(ArmedProposalTamper { proposal_id: proposal_id.to_owned(), line_start, replacement, applied: 0 });
-        Self { proposal_id: proposal_id.to_owned() }
+        assert!(tampers.iter().all(|armed| armed.record_id != record_id), "proposal ledger tamper is already armed");
+        tampers.push(ArmedProposalTamper { record_id: record_id.to_owned(), line_start, replacement, applied: 0 });
+        Self { record_id: record_id.to_owned() }
     }
 
     /// How many statements were tampered since arming; zero means the test proved nothing.
     pub fn applied(&self) -> usize {
         PROPOSAL_LEDGER_TAMPERS.lock().expect("proposal ledger tamper registry poisoned")
-            .iter().find(|armed| armed.proposal_id == self.proposal_id).map_or(0, |armed| armed.applied)
+            .iter().find(|armed| armed.record_id == self.record_id).map_or(0, |armed| armed.applied)
     }
 }
 #[cfg(feature = "test-utils")]
 impl Drop for CrdtProposalLedgerTamper {
     fn drop(&mut self) {
         PROPOSAL_LEDGER_TAMPERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|armed| armed.proposal_id != self.proposal_id);
+            .retain(|armed| armed.record_id != self.record_id);
     }
 }
-/// Returns `statement` itself unless a [`CrdtProposalLedgerTamper`] is armed for `proposal_id`. The
-/// replacement is one LET for one LET, so every statement keeps its position.
+/// Returns `statement` itself unless a [`CrdtProposalLedgerTamper`] is armed for `record_id`.
 #[cfg(feature = "test-utils")]
-fn tampered_crdt_proposal_statement(proposal_id: &str, statement: &'static str) -> &'static str {
+fn tampered_crdt_statement(record_id: &str, statement: &'static str) -> &'static str {
     let (line_start, replacement) = {
         let mut tampers = PROPOSAL_LEDGER_TAMPERS.lock().expect("proposal ledger tamper registry poisoned");
-        let Some(armed) = tampers.iter_mut().find(|armed| armed.proposal_id == proposal_id) else { return statement; };
+        let Some(armed) = tampers.iter_mut().find(|armed| armed.record_id == record_id) else { return statement; };
         armed.applied += 1;
         (armed.line_start, armed.replacement)
     };
+    statement_without_write(statement, line_start, replacement)
+}
+/// Replaces the one line that starts with `line_start`. The replacement is one statement for one
+/// statement, so every statement keeps its position.
+#[cfg(any(test, feature = "test-utils"))]
+fn statement_without_write(statement: &'static str, line_start: &str, replacement: &str) -> &'static str {
     let is_target = |line: &str| line.starts_with(line_start) && line.ends_with(';');
     assert_eq!(statement.split('\n').filter(|line| is_target(line)).count(), 1,
-        "a CRDT proposal statement must hold the tampered write on exactly one line");
+        "the statement must hold the omitted write on exactly one line");
     let tampered = statement.split('\n')
         .map(|line| if is_target(line) { replacement } else { line })
         .collect::<Vec<_>>().join("\n");
@@ -5272,6 +5291,9 @@ impl SurrealModelLaneStore {
             .ok_or(SurrealStorageError::InvalidModelLaneRecord {
                 reason: "CRDT lease transaction delimiters are invalid",
             })?;
+        #[cfg(feature = "test-utils")]
+        let statement = tampered_crdt_statement(lease_id, statement);
+        let transition_event_id = event.event_id.clone();
         let bindings = CrdtLeaseMutationBindings {
             lease_id: lease_id.to_owned(),
             actor_id: actor_id.to_owned(),
@@ -5296,7 +5318,7 @@ impl SurrealModelLaneStore {
                 })
             })
             .await?;
-        Ok(rows.pop())
+        require_stored_crdt_lease_transition(rows.pop(), &transition_event_id)
     }
 
     async fn require_proposal_operation(
@@ -5457,7 +5479,7 @@ impl SurrealModelLaneStore {
                 reason: "CRDT proposal decision transaction delimiters are invalid",
             })?;
         #[cfg(feature = "test-utils")]
-        let statement = tampered_crdt_proposal_statement(proposal_id, statement);
+        let statement = tampered_crdt_statement(proposal_id, statement);
         let mut rows = self
             .storage
             .with_data_operation(|database| {
@@ -5536,7 +5558,7 @@ impl SurrealModelLaneStore {
         };
         let statement = BIND_CRDT_PROPOSAL_UPDATE_QUERY;
         #[cfg(feature = "test-utils")]
-        let statement = tampered_crdt_proposal_statement(proposal_id, statement);
+        let statement = tampered_crdt_statement(proposal_id, statement);
         let mut rows = self
             .storage
             .with_data_operation(|database| {
@@ -5564,7 +5586,7 @@ impl SurrealModelLaneStore {
         #[cfg(feature = "test-utils")] proposal_id: &str,
     ) -> Result<SurrealModelLaneCrdtProposalRecord, SurrealStorageError> {
         #[cfg(feature = "test-utils")]
-        let statement = tampered_crdt_proposal_statement(proposal_id, statement);
+        let statement = tampered_crdt_statement(proposal_id, statement);
         let mut rows = self
             .storage
             .with_data_operation(|database| {
@@ -11671,8 +11693,25 @@ fn require_stored_crdt_proposal_transition(
 ) -> Result<SurrealModelLaneCrdtProposalRecord, SurrealStorageError> {
     row.filter(|row| row.last_transition_event_id == transition_event_id)
         .ok_or(SurrealStorageError::InvalidModelLaneRecord {
-            reason: "atomic CRDT proposal transaction returned no row",
+            reason: "atomic CRDT proposal transaction returned no row for the requested transition",
         })
+}
+
+/// The lease counterpart. The renew, release and expire statements return no row only when the lease
+/// is not open to that transition, before any write; once they write, a missing row is an error in
+/// the statement itself. A returned row must therefore carry the requested event.
+fn require_stored_crdt_lease_transition(
+    row: Option<SurrealModelLaneCrdtLeaseHistory>,
+    transition_event_id: &str,
+) -> Result<Option<SurrealModelLaneCrdtLeaseHistory>, SurrealStorageError> {
+    match row {
+        Some(row) if row.last_transition_event_id != transition_event_id => {
+            Err(SurrealStorageError::InvalidModelLaneRecord {
+                reason: "atomic CRDT lease transaction returned no row for the requested transition",
+            })
+        }
+        row => Ok(row),
+    }
 }
 
 fn validate_crdt_transition_event(
@@ -12732,10 +12771,10 @@ impl SurrealModelLaneStore {
                     { return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "profile admission immutable origin or idempotency conflict" }); }
                     result.push(SurrealModelLaneRecord::from(rows.into_iter().next().expect("one row checked")));
                 }
-                transaction.query_values_at::<StoredRow, _>(
-                    "LET $origin = SELECT * FROM type::record('model_lane_authority', $record_id); IF array::len($origin) != 1 { THROW 'PROFILE_ADMISSION_ORIGIN_MISSING'; }; LET $existing = SELECT * FROM type::record('model_lane_profile_admission_state', $record_id); IF array::len($existing) = 0 { CREATE type::record('model_lane_profile_admission_state', $record_id) CONTENT { origin_id: type::record('model_lane_authority', $record_id), generation: 1, status: 'staged', receipt_id: $origin[0].event_ledger_event_id }; }; RETURN [];",
-                    ProfileAdmissionRecordBinding { record_id: origin_record }, 4,
+                let states = transaction.query_values_at::<ProfileAdmissionGenerationRow, _>(
+                    PROFILE_ADMISSION_STATE_STAGE, ProfileAdmissionRecordBinding { record_id: origin_record }, 4,
                 ).await?;
+                require_profile_admission_state(&states)?;
                 Ok::<_, SurrealStorageError>(result)
             }),
         ).await;
@@ -12809,6 +12848,27 @@ impl SurrealModelLaneStore {
 struct ProfileAdmissionRecordBinding { record_id: String }
 #[derive(SurrealValue)]
 struct ProfileAdmissionGenerationRow { generation: i64 }
+
+/// Creates the staged state of a new admission and reads it back: a CREATE that the table permission
+/// refuses raises no error.
+const PROFILE_ADMISSION_STATE_STAGE: &str = r#"
+LET $origin = SELECT * FROM type::record('model_lane_authority', $record_id);
+IF array::len($origin) != 1 { THROW 'PROFILE_ADMISSION_ORIGIN_MISSING'; };
+LET $existing = SELECT * FROM type::record('model_lane_profile_admission_state', $record_id);
+IF array::len($existing) = 0 {
+    CREATE type::record('model_lane_profile_admission_state', $record_id) CONTENT { origin_id: type::record('model_lane_authority', $record_id), generation: 1, status: 'staged', receipt_id: $origin[0].event_ledger_event_id };
+};
+RETURN SELECT generation FROM type::record('model_lane_profile_admission_state', $record_id);
+"#;
+
+fn require_profile_admission_state(states: &[ProfileAdmissionGenerationRow]) -> Result<(), SurrealStorageError> {
+    if states.len() != 1 {
+        return Err(SurrealStorageError::InvalidModelLaneRecord {
+            reason: "atomic profile admission transaction returned no row for the staged state",
+        });
+    }
+    Ok(())
+}
 
 const PROFILE_ADMISSION_ORIGIN_PIECE: &str = r#"
 LET $existing = SELECT aggregate_id, run_id, idempotency_key, record_json, event_id, event_seq, event_stream_version, transaction_seq
