@@ -788,7 +788,7 @@ async fn memory_pack_lookup_resolves_only_runs_with_a_pack_the_caller_may_read()
 }
 
 /// The pack of a run is shown while every source document is readable and the stored run is intact. A run row
-/// that lacks its record, or whose record names another run, is refused and not taken for a hidden one.
+/// that lacks its record is an error, not the answer for a hidden run. A record that names another run is not shown.
 #[tokio::test]
 async fn memory_pack_of_a_run_needs_an_intact_run_row_and_every_source_document() {
     use handshake_core::storage::surreal::TestModelLaneField;
@@ -802,14 +802,19 @@ async fn memory_pack_of_a_run_needs_an_intact_run_row_and_every_source_document(
     let run_id = "run-memory-lookup-intact";
     record_memory_run(&owner, "intact", reference, hash).await;
 
-    // The visible pack comes first; without it the refusals below would prove nothing.
+    // Only this pack tests the read of the run row for the pack. In the two steps with a damaged record below,
+    // the check of the run's own source input refuses first, so they say nothing about how narrow that read is.
     let intact = memory_lookup(&owner, "run_id", run_id).await.expect("the intact run");
     let pack = intact.run.as_ref().expect("run").memory_pack.as_ref().expect("both sources are readable");
     assert_eq!((pack.reference.as_str(), pack.hash.as_str()), (reference, hash));
 
     let stored = storage.test_swap_model_lane_field(TestModelLaneField::RecordJson, "run", run_id, "")
         .await.expect("remove the record of the run row");
-    assert!(memory_lookup(&owner, "run_id", run_id).await.is_err(), "a run row without its record");
+    match memory_lookup(&owner, "run_id", run_id).await {
+        Err(lane::ModelLaneError::NotFound(_)) => panic!("a run row without its record is taken for a hidden run"),
+        Err(_) => {}
+        Ok(_) => panic!("a run row without its record resolved a run"),
+    }
     let mut other: serde_json::Value = serde_json::from_str(&stored).expect("the stored record");
     assert_eq!(other["run_id"], json!(run_id));
     other["run_id"] = json!("run-memory-lookup-other");
