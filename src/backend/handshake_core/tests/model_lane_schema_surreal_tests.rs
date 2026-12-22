@@ -1203,9 +1203,14 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
 
 #[tokio::test]
 async fn model_lane_schema_isolates_all_five_scope_fields_with_equal_logical_ids() {
+    use handshake_core::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+    use handshake_core::swarm_orchestration::model_lane::{
+        ModelLaneError, ModelLaneNavigationLookup, ModelLaneNavigationProjection,
+    };
     use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneIdentity;
 
-    let harness = Harness::create("scope-owner").await;
+    const NAVIGATION: &str = "model_lane.navigation.read";
+    let harness = Harness::create_with_capabilities("scope-owner", &[NAVIGATION]).await;
     let run = sample_run("scope-collision");
     let owner_record = harness
         .as_create(harness.store.record_run(run.clone()))
@@ -1294,14 +1299,25 @@ async fn model_lane_schema_isolates_all_five_scope_fields_with_equal_logical_ids
             .unwrap_or_else(|error| panic!("{dimension}: the same logical id is independent: {error}"));
         assert_eq!(record.inner, run);
         assert_ne!(record.event_ledger_event_id, owner_record.event_ledger_event_id);
-        stored.push((*dimension, store, read, record));
+        // Navigation counts distinct run ids, so only a different run id can collide on the work packet id.
+        let collision = sample_run(&format!("scope-collision-{dimension}"));
+        assert_ne!(collision.run_id, run.run_id);
+        assert_eq!(collision.work_packet_id, run.work_packet_id);
+        create
+            .run_with_configured_registry(other.capabilities.clone(), store.record_run(collision.clone()))
+            .await
+            .unwrap_or_else(|error| panic!("{dimension}: a run on the same work packet: {error}"));
+        read.run(store.replay_run(&collision.run_id))
+            .await
+            .unwrap_or_else(|error| panic!("{dimension}: its own run is readable: {error}"));
+        stored.push((*dimension, store, read, record, collision.run_id));
         assert_eq!(
             harness.ledger_rows_where("aggregate_id", &run.run_id).await,
             1 + stored.len() as u64,
             "{dimension}: one receipt of its own"
         );
     }
-    for (dimension, store, read, record) in &stored {
+    for (dimension, store, read, record, _) in &stored {
         assert_eq!(
             &read.run(store.replay_run(&run.run_id)).await.expect("each scope replays its own run").run,
             record,
@@ -1317,7 +1333,58 @@ async fn model_lane_schema_isolates_all_five_scope_fields_with_equal_logical_ids
             .run,
         owner_record
     );
-    drop((stored, others));
+
+    // Runs of other scopes on the same work packet do not make the owner's lookup ambiguous.
+    let navigation = harness
+        .fixture
+        .operation(ResourceKind::Workspace, &identity.workspace_id, ResourceAction::Read, NAVIGATION)
+        .await
+        .expect("authorize canonical workspace navigation");
+    let registry = || harness.fixture.capabilities.clone();
+    let lookup = || {
+        navigation.run_with_configured_registry(registry(), harness.store.navigation_by_lookup(
+            ModelLaneNavigationLookup { wp_id: Some(WP_ID.into()), ..Default::default() },
+        ))
+    };
+    let assert_owner_run = |projection: ModelLaneNavigationProjection| {
+        let found = projection.run.expect("the lookup returns a run");
+        assert_eq!(found.run_id, run.run_id);
+        assert_eq!(found.source.event_ledger_event_id, owner_record.event_ledger_event_id);
+    };
+    assert_owner_run(lookup().await.expect("only the owner's run counts"));
+
+    // A foreign run looks absent, and it still does when its receipt is damaged.
+    let absent = |run_id: String| {
+        let (navigation, registry, store) = (&navigation, registry(), &harness.store);
+        async move {
+            let denied = navigation
+                .run_with_configured_registry(registry, store.navigation_by_run(&run_id))
+                .await
+                .expect_err("the owner has no such run");
+            assert!(matches!(denied, ModelLaneError::NotFound(_)), "{run_id}: {denied}");
+            denied.to_string()
+        }
+    };
+    let never_stored = absent(run_id("scope-never-stored")).await;
+    for (dimension, store, read, _, foreign_run_id) in &stored {
+        assert_eq!(absent(foreign_run_id.clone()).await, never_stored, "{dimension}: foreign");
+        store
+            .test_corrupt_scoped_authority("run", foreign_run_id, ModelLaneAuthorityTestCorruption::ReceiptScope)
+            .await
+            .expect("damage the receipt of the foreign run");
+        assert!(read.run(store.replay_run(foreign_run_id)).await.is_err(), "{dimension}: the run is damaged");
+        assert_eq!(absent(foreign_run_id.clone()).await, never_stored, "{dimension}: foreign and damaged");
+    }
+    assert_owner_run(lookup().await.expect("damaged foreign runs do not count either"));
+
+    // The same lookup is ambiguous as soon as the owner itself has a second run on the work packet.
+    harness
+        .as_create(harness.store.record_run(sample_run("scope-owner-second")))
+        .await
+        .expect("owner stores a second run on the work packet");
+    let ambiguous = lookup().await.expect_err("two runs of the owner match");
+    assert!(matches!(ambiguous, ModelLaneError::AmbiguousLookup(_)), "{ambiguous}");
+    drop((navigation, stored, others));
     harness.cleanup().await;
 }
 
