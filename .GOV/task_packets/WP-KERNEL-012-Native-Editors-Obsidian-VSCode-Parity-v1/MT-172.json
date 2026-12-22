@@ -42284,5 +42284,21 @@
       "artifact reports not searched"
     ],
     "next": "Shown to the Operator with the final list, after patch 23 and its correction are settled. Does not block builds or tests."
+  },
+  "host_lead_20261222_crdt_artifact_row_limit": {
+    "recorded_at_utc": "2026-12-22T22:20:57.122887+00:00",
+    "refines": "host_lead_20261222_patch_23_security_review",
+    "examined_by": "af19d44964f4edc04, source reading at f2cb32af, not reproduced at runtime",
+    "finding": "An artifact row can become visible again to the session that recorded it, through a new CRDT handoff on a readable document, when only a message on a now denied document names it and no handoff does.",
+    "facts": [
+      "reachable through the store API only; no product caller of record_context_bundle_handoff or append_crdt_update was found, and the product message builders found set crdt_update_ref to None",
+      "same account, Principal, session, access space and workspace only",
+      "the caller must already know run, reference and hash; new to him are binding id, manifest and payload reference, row and event identity; no payload text",
+      "34fb6f34 returned the complete records of the own session; the incomplete rule dates from fe4eb4a4 and ba895ab1 (2026-10-12), which count as MT-172 work"
+    ],
+    "decision": "RECORDED LIMIT, no change in this candidate. Not a regression against 34fb6f34, no AC1 protection found lost, no product route, nothing crosses a session.",
+    "stated_openly": "The wording of the amendment WP012-P2-NAVIGATION-TYPED-PROVENANCE-REDACTION-001 (omit denied payloads and their derived evidence) is not fully met for this artifact row. The final validator is shown this and may rule otherwise; it is also shown to the Operator with the final list.",
+    "reopens": "As soon as a product route records CRDT messages or context handoffs, or if the final validator reads the amendment strictly. Owner UNASSIGNED at WP level, together with the missing handoff writer.",
+    "sketch": "In navigation_source_input_access before its RETURN, for record_kind context_artifact: refuse the row if naming_rows finds a handoff outside the candidates or a message that is not readable. The caller's own handoff stays visible. One test: message on A, artifact, withdraw A, handoff on B; handoff visible, artifact absent. Not compiled."
   }
 }
