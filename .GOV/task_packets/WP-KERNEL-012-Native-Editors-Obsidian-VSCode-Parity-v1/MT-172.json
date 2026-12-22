@@ -38806,5 +38806,30 @@
     },
     "scope_correction": "bb9063f6 placed the conflict check in storage/surreal/retry.rs, outside allowed_paths. fd3a8a31 moves it to storage/surreal.rs; retry.rs equals its state at 99b6df24.",
     "state": "In independent review. Not compiled or run."
+  },
+  "host_lead_20261222_routing_update_permission": {
+    "recorded_at_utc": "2026-12-22T16:11:09.167712+00:00",
+    "finding": "From source, signed-in updates of existing routing execution, stage attempt and outbox rows appear to be refused. FOR update demands a receipt that matches the new record, but the engine evaluates the rule on the old row first. Affected: claim, transition, heartbeat, output, authority request, recover, cancel. Root access is not affected.",
+    "origin": "f96d076e, Integrate MT172 joined routing authority and recovery repairs",
+    "host_reading": "The schema clause and the engine's check and recheck functions were read; order and effect are not confirmed at runtime.",
+    "classification": "Blocker for MT-172: caused by its own commit, and it breaks signed-in routing.",
+    "decision": "Independent confirmation and design first, then the repair by the recovery coder and a separate review. The write check on the edited row may not be weakened.",
+    "consequence": "The schema SQL changes again, so a pin projection on 7f9e6996 is a rehearsal only."
+  },
+  "host_lead_20261222_routing_launch_candidate": {
+    "recorded_at_utc": "2026-12-22T16:11:09.167712+00:00",
+    "refines": "host_lead_20261222_routing_under_update_release",
+    "candidate": {
+      "head": "b73bec961f56396465a09b7dfbb71fd5fc87275c",
+      "tree": "23577a63cb64f4805a09bd08f6c032326b846404",
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h",
+      "range_base": "8b14e0ea92a9bbf8390cfe3434afcd0c0fdec4d3"
+    },
+    "state": "In independent review. Not compiled or run.",
+    "test_limits": [
+      "Two parallel stages of one execution need a cloud stage and are not covered; the test uses two executions on two runs.",
+      "The selecting decision is seeded as root, so these tests do not prove promotion authority.",
+      "A foreign run is covered at the store, not over HTTP."
+    ]
   }
 }
