@@ -5618,8 +5618,17 @@ impl SwarmCoordinator {
                 let model_lane_store = self.inner.model_lane_store.as_ref().ok_or_else(|| {
                     SwarmError::LedgerFailed("routing authority dispatch requires ModelLaneStore".into())
                 })?;
-                let projection = match model_lane_store.routing_source_replay(&execution_run_id).await {
-                    Ok(projection) => projection,
+                // One read for the stage, its lanes and its source message, so they cannot differ.
+                let (current_execution, projection) = match execution_store
+                    .transition_snapshot_with_replay(execution_id)
+                    .await
+                {
+                    Ok(Some(read)) => read,
+                    Ok(None) => {
+                        return Err(SwarmError::LedgerFailed(format!(
+                            "routing execution {execution_id} disappeared"
+                        )));
+                    }
                     Err(err) => {
                         let detail = format!("routing authority lane lookup failed: {err}");
                         execution_store
@@ -5654,11 +5663,6 @@ impl SwarmCoordinator {
                         detail: Some(detail),
                     });
                 }
-                let current_execution = execution_store
-                    .transition_snapshot(execution_id)
-                    .await
-                    .map_err(|err| SwarmError::LedgerFailed(format!("authority request snapshot failed: {err}")))?
-                    .ok_or_else(|| SwarmError::LedgerFailed(format!("routing execution {execution_id} disappeared")))?;
                 let authority_stage = current_execution.stages.get(&claim.stage_id).ok_or_else(|| {
                     SwarmError::LedgerFailed(format!("authority stage {} disappeared", claim.stage_id))
                 })?;
@@ -5675,11 +5679,7 @@ impl SwarmCoordinator {
                         claim.stage_id
                     )))?;
                 let source_lane_id = source_stage.lane_id.clone().expect("checked source lane");
-                let source_projection = model_lane_store
-                    .routing_source_replay(&current_execution.run_id)
-                    .await
-                    .map_err(|err| SwarmError::LedgerFailed(format!("authority source lane lookup failed: {err}")))?;
-                let source_lane = source_projection.lanes.iter().find(|lane| lane.lane_id == source_lane_id).ok_or_else(|| {
+                let source_lane = projection.lanes.iter().find(|lane| lane.lane_id == source_lane_id).ok_or_else(|| {
                     SwarmError::LedgerFailed(format!("authority source lane {source_lane_id} missing"))
                 })?;
                 let source_message_ref = source_stage.output_message_ref.as_deref().ok_or_else(|| {
@@ -5688,13 +5688,7 @@ impl SwarmCoordinator {
                         source_stage.stage_id
                     ))
                 })?;
-                let source_message_projection = model_lane_store
-                    .routing_source_replay(&current_execution.run_id)
-                    .await
-                    .map_err(|err| SwarmError::LedgerFailed(format!(
-                        "authority source message {source_message_ref} lookup failed: {err}"
-                    )))?;
-                let source_message = source_message_projection.messages.iter().find(|message| message.message_id == source_message_ref).ok_or_else(|| {
+                let source_message = projection.messages.iter().find(|message| message.message_id == source_message_ref).ok_or_else(|| {
                     SwarmError::LedgerFailed(format!(
                         "authority source message {source_message_ref} missing"
                     ))
