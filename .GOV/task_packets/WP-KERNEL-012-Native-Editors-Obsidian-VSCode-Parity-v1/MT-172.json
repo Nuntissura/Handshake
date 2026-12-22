@@ -39874,5 +39874,20 @@
     "test": "a_stored_lane_whose_save_timed_out_is_ended_and_restarted_without_the_cloud_stage, required for PASS",
     "also": "The unknown lane save test now continues with a recover at generation 0.",
     "state": "Goes to independent review. Not compiled, not run."
+  },
+  "host_lead_20261222_delay_and_join_tests_review": {
+    "recorded_at_utc": "2026-12-22T17:28:23.259607+00:00",
+    "refines": "host_lead_20261222_delay_and_join_tests_candidate",
+    "range": "1c3bd2bd..512cc3e3",
+    "verdict": "CHANGES REQUIRED, one test; everything else passes. Source only, reviewer other than the author.",
+    "required": "The seeded cloud refusal test runs two stages at once; the refused one cancels its sibling, which the test expects to succeed. It would probably fail without a product defect.",
+    "confirmed": [
+      "The store-level join would fail before r52/cloud",
+      "The unknown lane save test would fail before f78e06cc; the late start test does not prove that repair"
+    ],
+    "limits": [
+      "Two tests need the 30 s lease to outlast a launch on a slow disk; they fail loudly if not.",
+      "The coordinator join test uses the same text for both stages, so it does not prove which output is selected, unless that is changed."
+    ]
   }
 }
