@@ -39828,5 +39828,25 @@
     "limit": "When a login holds two live Create grants, a restart under an Update may use the wrong one. The lane save is then refused after the runtime was loaded.",
     "decision": "Recorded as a limit for the final validator, not repaired: the grant is stored only on the ledger event, so the repair needs a change of the storage read and of three functions. The reviewer confirms that every such path fails closed; if not, it becomes a repair.",
     "proposed_repair": "Read authority_grant_id with the lane event, return it from routing_stage_lane and use exactly that grant for the save."
+  },
+  "host_lead_20261222_setup_reopened_review": {
+    "recorded_at_utc": "2026-12-22T17:25:34.919106+00:00",
+    "refines": "host_lead_20261222_setup_reopened_candidate",
+    "range": "195d6852..d37117f4",
+    "method": "Source only, reviewer other than the author. Nothing built or run.",
+    "verdicts": {
+      "90f6cac6": "ACCEPT; the restart grant repair is required",
+      "f78e06cc": "ACCEPT WITH CONDITION: runtime test of a delayed lane save",
+      "b9959c5c": "ACCEPT",
+      "d37117f4": "ACCEPT"
+    },
+    "withdrawn_acceptance": "The reviewer withdraws the earlier acceptance that a delayed store result at launch leaves the stage unsettled, for every state before f78e06cc.",
+    "decision": "The host lead reverses host_lead_20261222_restart_grant_limit: the restart grant is repaired in MT-172, because MT-172's own grant rule causes the refusal. Its size was no reason to set it aside.",
+    "runtime_proof_required": [
+      "Delayed lane save: stage not Failed, no cloud stage started, sibling goes on, later recover works whether or not the save landed",
+      "Restart with two live Create grants",
+      "Restart after the launch grant was withdrawn is refused",
+      "Advisable: consent revocation after the launch grant was withdrawn"
+    ]
   }
 }
