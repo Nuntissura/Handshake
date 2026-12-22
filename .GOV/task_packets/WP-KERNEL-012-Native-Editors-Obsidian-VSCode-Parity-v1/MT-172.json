@@ -40327,5 +40327,22 @@
     },
     "condition": "Any later change of the manual text before the final head needs a new bump.",
     "state": "Assigned to the setup author; both commits still need independent review. Not compiled, not run, not pushed."
+  },
+  "host_lead_20261222_last_test_review": {
+    "recorded_at_utc": "2026-12-22T18:05:50.719273+00:00",
+    "refines": "host_lead_20261222_last_test_candidate",
+    "range": "81312670fe49edce4446d7806f554d4502deb0ea..a4174a6f8858ad16f8f813a6295010f1e6fc4765",
+    "verdict": "PASS on source, no must-change. Reviewer other than the author. Not a runtime verdict.",
+    "not_red_without_the_repair": [
+      "First launch whose grant ends before the lane read: probably also green on b5a948a6, because the refused insert should fail with a field error that already counted as inconclusive. No proof of the mapping of a write that returned no row",
+      "A refused restart after a cancel was stored first: a guard of the outcome only"
+    ],
+    "rule_checked": "A first launch under another live Create after the withdrawal is consistent: no lane is stored, so none is bound yet. A lane stored late would still require its first grant.",
+    "setup_last_commits": {
+      "head": "f15a8b7928b44dfb3e802487f3e67a711b59a445",
+      "tree": "a9ad935db33a2ef8efbe6b0773dc268e353a2a8d",
+      "state": "Manual text and version 2.0.44, in independent review"
+    },
+    "open": "Up to three store tests asked for after host_lead_20261222_setup_candidate_3_review are still being written on top of a4174a6f."
   }
 }
