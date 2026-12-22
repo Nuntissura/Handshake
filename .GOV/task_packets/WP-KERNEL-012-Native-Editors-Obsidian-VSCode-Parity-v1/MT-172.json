@@ -42506,5 +42506,21 @@
     "refines": "host_lead_20261222_next_plan_draft_3",
     "finding": "The fixture login lives 3600 s and is not renewed. The B5 case took 2854 and 3115 s in earlier runs, and patch 23 added two launches and their lookups at its end. An attention time of 6300 s, and the earlier 4500 s, suggested a pass that is not possible.",
     "decision": "Patch 28 moves the new block into its own test with its own login; the original test returns to its form before patch 23. Attention time of B5 becomes 3600 s. No longer login."
+  },
+  "host_lead_20261223_patch_28_received": {
+    "recorded_at_utc": "2026-12-22T23:13:07.571207+00:00",
+    "refines": "host_lead_20261223_b5_login_time",
+    "patch_28": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/28-bundle-lookup-own-test.patch",
+      "sha256": "d9378f1b6637467fd3668feba04c466609a164acff4e54706f8f51f178e4197c"
+    },
+    "base": "cc4d16b495fe9b92288fc8975bf2e3074b3828a4",
+    "tree_on_base": "8bf95caf2b884df2a73cfea1f3b68d377ff861d3",
+    "content": "Tests only: product_launched_runs_are_found_by_their_own_bundle_id_and_the_chat_prompt_by_its_artifact in tests/model_lane_launch_surreal_tests.rs takes over the block added by patch 23, with its own store and login.",
+    "to_review": [
+      "process lease of 3600 s in the new test",
+      "large-stack runner instead of a plain tokio test"
+    ],
+    "state": "In test review, not committed, not compiled, not run."
   }
 }
