@@ -9,8 +9,9 @@
 //!   navigation reachability.
 //! * Resync permission gate (cloud_model / unauthenticated write-deny).
 //! * THE doc-vs-runtime keystone: every registry surface is probed against
-//!   the REAL full product router (`api::routes`) — a documented route the
-//!   router does not serve fails the suite.
+//!   the REAL product route definitions (`api::routes` plus the model-access
+//!   and operator-chat routers production merges into it) — a documented route
+//!   the router does not serve fails the suite.
 
 #[allow(dead_code)]
 mod user_manual_support;
@@ -21,32 +22,74 @@ mod user_manual_support;
 mod account_session_support;
 
 use account_session_support::AccountFixture;
+use futures::FutureExt;
 use handshake_core::api;
+use handshake_core::api::model_access::{CloudAccessProvider, ModelAccessState};
+use handshake_core::api::operator_chat::OperatorChatState;
 use handshake_core::kernel::KernelEventType;
+use handshake_core::model_runtime::cloud::{AccessConfigError, CloudModelAccess};
 use handshake_core::storage::surreal::SurrealDatabase;
 use handshake_core::storage::Database;
 use handshake_core::user_manual::fixtures::{
     restore_page_content_hash, tamper_page_content_hash, unreachable_pages,
 };
-use handshake_core::user_manual::registry::{probe_path, wp009_surface_registry, SurfaceGroup};
+use handshake_core::user_manual::registry::{
+    probe_path, wp009_surface_registry, SurfaceDescriptor, SurfaceGroup,
+};
 use handshake_core::user_manual::seed::{ensure_seeded, QUICKSTART_AREAS};
 use handshake_core::user_manual::store::UserManualStore;
 use handshake_core::user_manual::USER_MANUAL_VERSION;
 use serde_json::Value;
 use std::collections::BTreeSet;
+use std::future::Future;
+use std::panic::AssertUnwindSafe;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use surrealdb::types::{RecordId, SurrealValue};
 use user_manual_support::{app_state_for, manual_test_backend, start_server, ManualTestBackend};
 
-struct ApiFixture {
-    backend: ManualTestBackend,
+/// Run `test` against one isolated embedded store and always close that store,
+/// including when an assertion inside `test` fails. The original failure is
+/// re-raised unchanged; a close error then only goes to stderr. Without an
+/// earlier failure a close error fails the test.
+async fn with_manual_store<T>(test: T)
+where
+    T: for<'a> FnOnce(&'a ManualTestBackend) -> Pin<Box<dyn Future<Output = ()> + 'a>>,
+{
+    let backend = manual_test_backend()
+        .await
+        .expect("open embedded UserManual backend");
+    let outcome = AssertUnwindSafe(test(&backend)).catch_unwind().await;
+    let closed = backend.close_and_remove().await;
+    if let Err(failure) = outcome {
+        if let Err(error) = closed {
+            eprintln!("embedded UserManual backend did not close after a test failure: {error}");
+        }
+        std::panic::resume_unwind(failure);
+    }
+    closed.expect("close embedded UserManual backend");
+}
+
+/// Stops the loopback API server when its fixture goes out of scope, so a failed
+/// assertion cannot leave it serving while the store closes.
+struct ServerGuard(tokio::task::JoinHandle<()>);
+
+impl Drop for ServerGuard {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+struct ApiFixture<'a> {
+    backend: &'a ManualTestBackend,
     base: String,
-    _server: tokio::task::JoinHandle<()>,
+    _server: ServerGuard,
     http: reqwest::Client,
     _account: AccountFixture,
 }
 
-async fn fixture() -> ApiFixture {
-    let backend = manual_test_backend().await.expect("open embedded backend");
+async fn fixture(backend: &ManualTestBackend) -> ApiFixture<'_> {
     ensure_seeded(&backend.db).await.expect("seed corpus");
     let account = AccountFixture::install(backend.db.storage()).await;
     let state = app_state_for(&backend.db).await;
@@ -54,7 +97,7 @@ async fn fixture() -> ApiFixture {
     ApiFixture {
         backend,
         base,
-        _server: server,
+        _server: ServerGuard(server),
         http: account.client(),
         _account: account,
     }
@@ -138,7 +181,16 @@ fn assert_internal_diagnostics_and_palmistry_wired(body: &str) {
 
 #[tokio::test]
 async fn model_lane_schema_user_manual_entry_is_current() {
-    let fx = fixture().await;
+    with_manual_store(|backend| {
+        Box::pin(model_lane_schema_user_manual_entry_is_current_proof(
+            backend,
+        ))
+    })
+    .await;
+}
+
+async fn model_lane_schema_user_manual_entry_is_current_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
     let response = fx
         .http
         .get(format!("{}/usermanual/pages/model-lane-schema", fx.base))
@@ -339,7 +391,16 @@ async fn model_lane_schema_user_manual_entry_is_current() {
 
 #[tokio::test]
 async fn model_lane_promotion_user_manual_entry_is_current() {
-    let fx = fixture().await;
+    with_manual_store(|backend| {
+        Box::pin(model_lane_promotion_user_manual_entry_is_current_proof(
+            backend,
+        ))
+    })
+    .await;
+}
+
+async fn model_lane_promotion_user_manual_entry_is_current_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
     let response = fx
         .http
         .get(format!("{}/usermanual/pages/model-lane-promotion", fx.base))
@@ -571,7 +632,14 @@ async fn model_lane_promotion_user_manual_entry_is_current() {
 
 #[tokio::test]
 async fn model_lane_context_bundle_user_manual_entry_is_current() {
-    let fx = fixture().await;
+    with_manual_store(|backend| {
+        Box::pin(model_lane_context_bundle_user_manual_entry_is_current_proof(backend))
+    })
+    .await;
+}
+
+async fn model_lane_context_bundle_user_manual_entry_is_current_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
     let response = fx
         .http
         .get(format!(
@@ -933,7 +1001,16 @@ async fn model_lane_context_bundle_user_manual_entry_is_current() {
 
 #[tokio::test]
 async fn model_lane_navigation_user_manual_entries_are_current() {
-    let fx = fixture().await;
+    with_manual_store(|backend| {
+        Box::pin(model_lane_navigation_user_manual_entries_are_current_proof(
+            backend,
+        ))
+    })
+    .await;
+}
+
+async fn model_lane_navigation_user_manual_entries_are_current_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
     let response = fx
         .http
         .get(format!(
@@ -1207,7 +1284,16 @@ fn mt027_results_manual_matches_required_json_extractor_contract() {
 /// RETURNS a real, persisted bootstrap receipt.
 #[tokio::test]
 async fn mt201_pages_list_and_read_with_bootstrap_receipt() {
-    let fx = fixture().await;
+    with_manual_store(|backend| {
+        Box::pin(mt201_pages_list_and_read_with_bootstrap_receipt_proof(
+            backend,
+        ))
+    })
+    .await;
+}
+
+async fn mt201_pages_list_and_read_with_bootstrap_receipt_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
     let list: Value = fx
         .http
         .get(format!("{}/usermanual/pages", fx.base))
@@ -1257,7 +1343,18 @@ async fn mt201_pages_list_and_read_with_bootstrap_receipt() {
 
 #[tokio::test]
 async fn mt027_notes_manual_seeds_block_collection_workflow_in_embedded_surrealdb() {
-    let fx = fixture().await;
+    with_manual_store(|backend| {
+        Box::pin(
+            mt027_notes_manual_seeds_block_collection_workflow_in_embedded_surrealdb_proof(backend),
+        )
+    })
+    .await;
+}
+
+async fn mt027_notes_manual_seeds_block_collection_workflow_in_embedded_surrealdb_proof(
+    backend: &ManualTestBackend,
+) {
+    let fx = fixture(backend).await;
     let response = fx
         .http
         .get(format!("{}/usermanual/pages/notes-loom-surface", fx.base))
@@ -1302,7 +1399,11 @@ async fn mt027_notes_manual_seeds_block_collection_workflow_in_embedded_surreald
 /// MT-201: search hits pages/sections/tools; an empty query is a typed 400.
 #[tokio::test]
 async fn mt201_search_finds_pages_and_tools() {
-    let fx = fixture().await;
+    with_manual_store(|backend| Box::pin(mt201_search_finds_pages_and_tools_proof(backend))).await;
+}
+
+async fn mt201_search_finds_pages_and_tools_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
     let found: Value = fx
         .http
         .get(format!("{}/usermanual/search?q=backlinks", fx.base))
@@ -1333,7 +1434,11 @@ async fn mt201_search_finds_pages_and_tools() {
 /// routes are manual-registered and readable.
 #[tokio::test]
 async fn mt201_tools_list_and_read_resolve() {
-    let fx = fixture().await;
+    with_manual_store(|backend| Box::pin(mt201_tools_list_and_read_resolve_proof(backend))).await;
+}
+
+async fn mt201_tools_list_and_read_resolve_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
     let tools: Value = fx
         .http
         .get(format!("{}/usermanual/tools?origin=wp009_surface", fx.base))
@@ -1406,7 +1511,11 @@ async fn mt201_tools_list_and_read_resolve() {
 /// MT-201: page linking — outbound page links and inbound backlinks resolve.
 #[tokio::test]
 async fn mt201_page_links_resolve() {
-    let fx = fixture().await;
+    with_manual_store(|backend| Box::pin(mt201_page_links_resolve_proof(backend))).await;
+}
+
+async fn mt201_page_links_resolve_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
     let links: Value = fx
         .http
         .get(format!("{}/usermanual/pages/manual-toc/links", fx.base))
@@ -1453,7 +1562,14 @@ async fn mt201_page_links_resolve() {
 /// pages inlined; an unknown area is a typed 404.
 #[tokio::test]
 async fn mt199_quickstart_bundles_resolve_all_areas() {
-    let fx = fixture().await;
+    with_manual_store(|backend| {
+        Box::pin(mt199_quickstart_bundles_resolve_all_areas_proof(backend))
+    })
+    .await;
+}
+
+async fn mt199_quickstart_bundles_resolve_all_areas_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
     for area in QUICKSTART_AREAS {
         let bundle: Value = fx
             .http
@@ -1494,7 +1610,16 @@ async fn mt199_quickstart_bundles_resolve_all_areas() {
 /// page would hand a no-context model an incomplete bootstrap bundle.
 #[tokio::test]
 async fn mt199_quickstart_fails_when_linked_page_is_missing() {
-    let fx = fixture().await;
+    with_manual_store(|backend| {
+        Box::pin(mt199_quickstart_fails_when_linked_page_is_missing_proof(
+            backend,
+        ))
+    })
+    .await;
+}
+
+async fn mt199_quickstart_fails_when_linked_page_is_missing_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
     let changed_anchor = tamper_quickstart_page_link(&fx.backend.db).await;
 
     let response = fx
@@ -1523,7 +1648,11 @@ async fn mt199_quickstart_fails_when_linked_page_is_missing() {
 /// target slug resolves against the LIVE database.
 #[tokio::test]
 async fn mt200_access_points_resolve() {
-    let fx = fixture().await;
+    with_manual_store(|backend| Box::pin(mt200_access_points_resolve_proof(backend))).await;
+}
+
+async fn mt200_access_points_resolve_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
     let payload: Value = fx
         .http
         .get(format!("{}/usermanual/access-points", fx.base))
@@ -1563,7 +1692,16 @@ async fn mt200_access_points_resolve() {
 /// persisted compatibility receipt (spec 10.15.8 bridge law).
 #[tokio::test]
 async fn mt203_legacy_bridge_route_maps_and_emits_compat_receipt() {
-    let fx = fixture().await;
+    with_manual_store(|backend| {
+        Box::pin(mt203_legacy_bridge_route_maps_and_emits_compat_receipt_proof(backend))
+    })
+    .await;
+}
+
+async fn mt203_legacy_bridge_route_maps_and_emits_compat_receipt_proof(
+    backend: &ManualTestBackend,
+) {
+    let fx = fixture(backend).await;
     let bridge: Value = fx
         .http
         .get(format!("{}/usermanual/legacy/model-manual", fx.base))
@@ -1610,7 +1748,14 @@ async fn mt203_legacy_bridge_route_maps_and_emits_compat_receipt() {
 /// stale_content; restoring heals. The check itself is receipted.
 #[tokio::test]
 async fn mt204_freshness_current_then_stale_fixture() {
-    let fx = fixture().await;
+    with_manual_store(|backend| {
+        Box::pin(mt204_freshness_current_then_stale_fixture_proof(backend))
+    })
+    .await;
+}
+
+async fn mt204_freshness_current_then_stale_fixture_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
     let fresh: Value = fx
         .http
         .get(format!("{}/usermanual/freshness", fx.base))
@@ -1675,7 +1820,16 @@ async fn mt204_freshness_current_then_stale_fixture() {
 /// reachable from the TOC.
 #[tokio::test]
 async fn mt205_projection_renders_readable_navigable_html() {
-    let fx = fixture().await;
+    with_manual_store(|backend| {
+        Box::pin(mt205_projection_renders_readable_navigable_html_proof(
+            backend,
+        ))
+    })
+    .await;
+}
+
+async fn mt205_projection_renders_readable_navigable_html_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
     let projection: Value = fx
         .http
         .get(format!(
@@ -1735,7 +1889,12 @@ async fn mt205_projection_renders_readable_navigable_html() {
 /// with stable reasons; unknown tokens are 400; local_model succeeds.
 #[tokio::test]
 async fn mt201_resync_permission_gate_fails_closed() {
-    let fx = fixture().await;
+    with_manual_store(|backend| Box::pin(mt201_resync_permission_gate_fails_closed_proof(backend)))
+        .await;
+}
+
+async fn mt201_resync_permission_gate_fails_closed_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
 
     let anonymous = fx
         .http
@@ -1786,25 +1945,114 @@ async fn mt201_resync_permission_gate_fails_closed() {
     );
 }
 
+/// Counts credential-provider use and refuses it, so the mounted model-access
+/// routes can reach neither the OS keychain nor a cloud account.
+#[derive(Default)]
+struct RefusingCloudAccess {
+    calls: AtomicUsize,
+}
+
+impl CloudAccessProvider for RefusingCloudAccess {
+    fn access(&self) -> Result<CloudModelAccess, AccessConfigError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Err(AccessConfigError::KeychainUnavailable)
+    }
+}
+
+/// Surfaces whose handler can touch a credential vault, a process, a model or
+/// the network. They are proven from their mounted route definition only.
+fn is_definition_only(surface: &SurfaceDescriptor) -> bool {
+    matches!(
+        surface.group,
+        SurfaceGroup::ModelAccess
+            | SurfaceGroup::OperatorChat
+            | SurfaceGroup::ModelLaneCloudConsent
+            | SurfaceGroup::ProductScreenshotCapture
+    ) || (surface.method != "GET"
+        && (surface.group == SurfaceGroup::Jobs || surface.route.starts_with("/model-runtime/")))
+}
+
 /// THE doc-vs-runtime keystone: every surface the manual declares is probed
-/// against the REAL full product router. A documented route the router does
-/// not mount (router-level 404: empty body) or a wrong documented method
+/// against the REAL product route definitions. A documented route the router
+/// does not mount (router-level 404: empty body) or a wrong documented method
 /// (405) fails the suite — the manual cannot describe surfaces the product
 /// does not serve (spec 10.15.8: stale docs are a build defect).
+///
+/// Production mounts `/model-access/*` and `/operator-chat/*` next to
+/// `api::routes`, through `api::routes_with_scoped_operator_chat`. That full
+/// composition owns a process-reclaim runtime and a launch service, so this
+/// test merges the same two routers with refusing dependencies instead.
+/// Definition-only surfaces get a request with a method no route registers:
+/// axum answers 405 and lists the registered methods in `Allow` without running
+/// a handler.
 #[tokio::test]
 async fn mtdoc_every_registry_surface_exists_on_the_real_router() {
-    let backend = manual_test_backend()
-        .await
-        .expect("open embedded backend for router probe");
+    with_manual_store(|backend| {
+        Box::pin(mtdoc_every_registry_surface_exists_on_the_real_router_proof(backend))
+    })
+    .await;
+}
+
+async fn mtdoc_every_registry_surface_exists_on_the_real_router_proof(backend: &ManualTestBackend) {
     ensure_seeded(&backend.db).await.expect("seed");
     let account = AccountFixture::install(backend.db.storage()).await;
     let state = app_state_for(&backend.db).await;
-    let (base, _server) = start_server(api::routes(state)).await;
+    let cloud_access = Arc::new(RefusingCloudAccess::default());
+    let router = api::routes(state.clone())
+        .merge(api::model_access::authenticated_routes(
+            ModelAccessState::with_provider(cloud_access.clone()),
+            state,
+        ))
+        .merge(api::operator_chat::scoped_routes(
+            OperatorChatState::production(),
+        ));
+    let (base, server) = start_server(router).await;
+    let _server = ServerGuard(server);
     let http = account.client();
 
+    // The two merged routers are the ones the shipped backend mounts.
+    let api_mod = include_str!("../src/api/mod.rs");
+    assert!(api_mod
+        .contains(".merge(model_access::authenticated_routes(model_access_state, state.clone()))"));
+    assert!(api_mod.contains("operator_chat::scoped_routes(operator_chat_state)"));
+    assert!(api_mod.contains("routes.router = routes.router.merge(operator_routes);"));
+    assert!(include_str!("../src/backend_runtime/mod.rs")
+        .contains("api::routes_with_scoped_operator_chat("));
+
+    let unregistered = reqwest::Method::from_bytes(b"HSKPROBE").expect("extension method");
+    let mut definition_only = 0usize;
     for surface in wp009_surface_registry() {
         let path = probe_path(surface.route);
         let url = format!("{base}{path}");
+        if is_definition_only(surface) {
+            definition_only += 1;
+            let response = http
+                .request(unregistered.clone(), &url)
+                .send()
+                .await
+                .unwrap_or_else(|err| panic!("definition probe {url} failed to send: {err}"));
+            assert_eq!(
+                response.status(),
+                reqwest::StatusCode::METHOD_NOT_ALLOWED,
+                "manual documents {} {} but the router has no such route",
+                surface.method,
+                surface.route
+            );
+            let allow = response
+                .headers()
+                .get(reqwest::header::ALLOW)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default();
+            assert!(
+                allow
+                    .split(',')
+                    .any(|method| method.trim() == surface.method),
+                "manual documents {} {} but the route registers only `{allow}`",
+                surface.method,
+                surface.route
+            );
+            continue;
+        }
         let request = match surface.method {
             "GET" => http.get(&url),
             "POST" => http.post(&url),
@@ -1837,4 +2085,13 @@ async fn mtdoc_every_registry_surface_exists_on_the_real_router() {
             );
         }
     }
+    assert!(
+        definition_only > 0,
+        "the credential, process and model surfaces must be covered"
+    );
+    assert_eq!(
+        cloud_access.calls.load(Ordering::SeqCst),
+        0,
+        "the router proof must not reach a credential provider"
+    );
 }

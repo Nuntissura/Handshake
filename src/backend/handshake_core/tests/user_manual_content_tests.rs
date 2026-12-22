@@ -25,6 +25,7 @@ mod user_manual_support;
 mod account_session_support;
 
 use account_session_support::AccountFixture;
+use futures::FutureExt;
 use handshake_core::api;
 use handshake_core::kernel::model_manual::kernel002_no_context_model_manual;
 use handshake_core::knowledge_document::embed::{BrokenEmbedRepair, EmbedRefKind, EmbedTarget};
@@ -47,8 +48,43 @@ use handshake_core::user_manual::seed::{ensure_seeded, seed_corpus};
 use handshake_core::user_manual::spec_seed::spec_enrichment_seed;
 use handshake_core::user_manual::store::UserManualStore;
 use serde_json::{json, Value};
+use std::future::Future;
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
+use std::pin::Pin;
 use user_manual_support::{app_state_for, manual_test_backend, start_server, ManualTestBackend};
+
+/// Run `test` against one isolated embedded store and always close that store,
+/// including when an assertion inside `test` fails. The original failure is
+/// re-raised unchanged; a close error then only goes to stderr. Without an
+/// earlier failure a close error fails the test.
+async fn with_manual_store<T>(test: T)
+where
+    T: for<'a> FnOnce(&'a ManualTestBackend) -> Pin<Box<dyn Future<Output = ()> + 'a>>,
+{
+    let backend = manual_test_backend()
+        .await
+        .expect("open embedded UserManual backend");
+    let outcome = AssertUnwindSafe(test(&backend)).catch_unwind().await;
+    let closed = backend.close_and_remove().await;
+    if let Err(failure) = outcome {
+        if let Err(error) = closed {
+            eprintln!("embedded UserManual backend did not close after a test failure: {error}");
+        }
+        std::panic::resume_unwind(failure);
+    }
+    closed.expect("close embedded UserManual backend");
+}
+
+/// Stops the loopback API server when its fixture goes out of scope, so a failed
+/// assertion cannot leave it serving while the store closes.
+struct ServerGuard(tokio::task::JoinHandle<()>);
+
+impl Drop for ServerGuard {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
 
 // ---------------------------------------------------------------------------
 // MT-196.
@@ -60,9 +96,11 @@ use user_manual_support::{app_state_for, manual_test_backend, start_server, Manu
 /// into UserManual authority.
 #[tokio::test]
 async fn mt196_kernel002_manual_topics_are_seeded_as_pages() {
-    let kpg = manual_test_backend()
-        .await
-        .expect("open embedded backend for mt196_kernel002_import");
+    with_manual_store(|kpg| Box::pin(mt196_kernel002_manual_topics_are_seeded_as_pages_proof(kpg)))
+        .await;
+}
+
+async fn mt196_kernel002_manual_topics_are_seeded_as_pages_proof(kpg: &ManualTestBackend) {
     ensure_seeded(&kpg.db).await.expect("seed");
     let store = UserManualStore::new(&kpg.db);
     let (_, sections, _) = store
@@ -85,22 +123,23 @@ async fn mt196_kernel002_manual_topics_are_seeded_as_pages() {
             );
         }
     }
-    drop(store);
-    kpg.close_and_remove()
-        .await
-        .expect("close embedded backend");
 }
 
 /// MT-196: the documented startup constants (bind address and embedded-store
-/// data directory) match the product. Runtime introspection of `main`'s
-/// hardcoded bind is impossible from a test, so that consistency check pins
-/// the documented value against `src/main.rs`; the data-directory contract is
-/// checked directly through [`SurrealStorageConfig`].
+/// data directory) match the product. The default bind address is private to
+/// `backend_runtime/configuration.rs` and the `/api` mounts to
+/// `backend_runtime/mod.rs`, so the documented values are pinned against those
+/// owners; the data-directory contract is checked directly through
+/// [`SurrealStorageConfig`].
 #[tokio::test]
 async fn mt196_documented_startup_constants_match_product_source() {
-    let kpg = manual_test_backend()
-        .await
-        .expect("open embedded backend for mt196_startup_constants");
+    with_manual_store(|kpg| {
+        Box::pin(mt196_documented_startup_constants_match_product_source_proof(kpg))
+    })
+    .await;
+}
+
+async fn mt196_documented_startup_constants_match_product_source_proof(kpg: &ManualTestBackend) {
     ensure_seeded(&kpg.db).await.expect("seed");
     let store = UserManualStore::new(&kpg.db);
     let (_, sections, _) = store
@@ -115,14 +154,20 @@ async fn mt196_documented_startup_constants_match_product_source() {
         .join("\n");
 
     let crate_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let main_rs = std::fs::read_to_string(crate_root.join("src/main.rs")).expect("read main.rs");
+    let configuration_rs =
+        std::fs::read_to_string(crate_root.join("src/backend_runtime/configuration.rs"))
+            .expect("read backend_runtime/configuration.rs");
+    let runtime_rs = std::fs::read_to_string(crate_root.join("src/backend_runtime/mod.rs"))
+        .expect("read backend_runtime/mod.rs");
     let configured = SurrealStorageConfig::for_data_dir("mt196-proof-data")
         .expect("construct embedded SurrealDB config");
 
     assert!(page_text.contains("127.0.0.1:37501"));
     assert!(
-        main_rs.contains("37501"),
-        "main.rs no longer binds 37501 — update startup-and-run-commands"
+        configuration_rs.contains("std::env::var(\"HANDSHAKE_BACKEND_LISTEN_ADDR\")")
+            && configuration_rs.contains("\"127.0.0.1:37501\""),
+        "backend_runtime/configuration.rs no longer defaults the backend listener to \
+         127.0.0.1:37501 — update startup-and-run-commands"
     );
     assert!(page_text.contains(HANDSHAKE_DATA_DIR_ENV));
     assert!(page_text.contains("embedded SurrealDB"));
@@ -131,30 +176,24 @@ async fn mt196_documented_startup_constants_match_product_source() {
     assert!(!page_text.contains("5544"));
     assert!(!page_text.contains("managed_pgdata"));
     assert!(configured.path().ends_with(DEFAULT_STORE_DIRECTORY));
-    // The documented mounts exist in main.rs (`/api` nest + merge at root).
-    assert!(main_rs.contains(".nest(\"/api\", api_routes)"));
-    drop(store);
-    kpg.close_and_remove()
-        .await
-        .expect("close embedded backend");
+    // The documented mounts exist in the runtime (`/api` nest + merge at root).
+    assert!(runtime_rs.contains(".merge(api_routes.clone())"));
+    assert!(runtime_rs.contains(".nest(\"/api\", api_routes)"));
 }
 
 // ---------------------------------------------------------------------------
 // MT-197 / MT-198: documented failure modes triggered at runtime.
 // ---------------------------------------------------------------------------
 
-struct RouterFixture {
-    kpg: ManualTestBackend,
+struct RouterFixture<'a> {
+    kpg: &'a ManualTestBackend,
     base: String,
-    _server: tokio::task::JoinHandle<()>,
+    _server: ServerGuard,
     http: reqwest::Client,
     account: AccountFixture,
 }
 
-async fn router_fixture() -> RouterFixture {
-    let kpg = manual_test_backend()
-        .await
-        .expect("open embedded backend for UserManual router fixture");
+async fn router_fixture(kpg: &ManualTestBackend) -> RouterFixture<'_> {
     ensure_seeded(&kpg.db).await.expect("seed");
     let account = AccountFixture::install(kpg.db.storage()).await;
     let state = app_state_for(&kpg.db).await;
@@ -162,26 +201,9 @@ async fn router_fixture() -> RouterFixture {
     RouterFixture {
         kpg,
         base,
-        _server: server,
+        _server: ServerGuard(server),
         http: account.client(),
         account,
-    }
-}
-
-impl RouterFixture {
-    async fn close_and_remove(self) {
-        let RouterFixture {
-            kpg,
-            base: _,
-            _server,
-            http: _,
-            account: _account,
-        } = self;
-        _server.abort();
-        let _ = _server.await;
-        kpg.close_and_remove()
-            .await
-            .expect("close router fixture embedded backend");
     }
 }
 
@@ -198,7 +220,12 @@ fn doc_headers(req: reqwest::RequestBuilder, actor_kind: &str) -> reqwest::Reque
 /// matters: observed behavior ∈ documented vocabulary).
 #[tokio::test]
 async fn mt198_documented_failure_modes_match_runtime() {
-    let fx = router_fixture().await;
+    with_manual_store(|kpg| Box::pin(mt198_documented_failure_modes_match_runtime_proof(kpg)))
+        .await;
+}
+
+async fn mt198_documented_failure_modes_match_runtime_proof(kpg: &ManualTestBackend) {
+    let fx = router_fixture(kpg).await;
     let store = UserManualStore::new(&fx.kpg.db);
     let (_, sections, _) = store
         .get_page_by_slug("failure-modes-and-recovery")
@@ -216,8 +243,11 @@ async fn mt198_documented_failure_modes_match_runtime() {
             .unwrap_or(false)
     };
 
-    // 1) Identity law (code-nav): missing headers -> 400 bad_request.
-    let nav = fx
+    // 1a) Authority law (code-nav): the account session and its workspace grant
+    //     are decided before the request is validated, so a workspace the account
+    //     cannot read answers the constant 403 although the identity headers are
+    //     missing too.
+    let ungranted = fx
         .http
         .get(format!(
             "{}/knowledge/code/symbols?workspace_id=x&name=y",
@@ -225,21 +255,50 @@ async fn mt198_documented_failure_modes_match_runtime() {
         ))
         .send()
         .await
-        .expect("nav probe");
-    assert_eq!(nav.status(), 400);
-    let nav_body: Value = nav.json().await.expect("nav json");
-    let nav_code = nav_body["error"].as_str().unwrap();
-    assert!(
-        documented("code_nav", nav_code),
-        "code-nav answered '{nav_code}' which the failure page does not document"
-    );
+        .expect("ungranted nav probe");
+    assert_eq!(ungranted.status(), 403);
+    let ungranted_body: Value = ungranted.json().await.expect("ungranted nav json");
+    assert_eq!(ungranted_body["error"], "HSK-403-PROTECTED-RESOURCE");
+    for family in [
+        "documents",
+        "ingestion",
+        "code_nav",
+        "retrieval",
+        "memory",
+        "loom",
+        "crdt",
+    ] {
+        assert!(
+            documented(family, "HSK-403-PROTECTED-RESOURCE"),
+            "the failure page must document the constant authority denial for {family}"
+        );
+    }
 
-    // 2) Permission law (documents): cloud_model write -> 403 forbidden with
-    //    the documented stable reason.
+    // 1b) Identity law (code-nav): a readable workspace with missing identity
+    //     headers -> 400 bad_request.
     let workspace_id = fx
         .account
         .create_workspace(&app_state_for(&fx.kpg.db).await)
         .await;
+    let nav = fx
+        .http
+        .get(format!(
+            "{}/knowledge/code/symbols?workspace_id={workspace_id}&name=y",
+            fx.base
+        ))
+        .send()
+        .await
+        .expect("nav probe");
+    assert_eq!(nav.status(), 400);
+    let nav_body: Value = nav.json().await.expect("nav json");
+    assert_eq!(nav_body["error"], "bad_request");
+    assert!(
+        documented("code_nav", "bad_request"),
+        "code-nav answered 'bad_request' which the failure page does not document"
+    );
+
+    // 2) Permission law (documents): cloud_model write -> 403 forbidden with
+    //    the documented stable reason.
     let create = doc_headers(
         fx.http.post(format!("{}/knowledge/documents", fx.base)),
         "operator",
@@ -318,17 +377,17 @@ async fn mt198_documented_failure_modes_match_runtime() {
         "usermanual",
         manual_body["error"].as_str().unwrap()
     ));
-    drop(store);
-    fx.close_and_remove().await;
 }
 
 /// MT-198: the documented embed law and repair-action vocabulary match the
 /// live types exactly (4 typed constructor errors; relink|reresolve|remove).
 #[tokio::test]
 async fn mt198_embed_law_and_repair_vocabulary_match_types() {
-    let kpg = manual_test_backend()
-        .await
-        .expect("open embedded backend for mt198_embed_vocab");
+    with_manual_store(|kpg| Box::pin(mt198_embed_law_and_repair_vocabulary_match_types_proof(kpg)))
+        .await;
+}
+
+async fn mt198_embed_law_and_repair_vocabulary_match_types_proof(kpg: &ManualTestBackend) {
     ensure_seeded(&kpg.db).await.expect("seed");
     let store = UserManualStore::new(&kpg.db);
     let (_, sections, _) = store
@@ -380,10 +439,6 @@ async fn mt198_embed_law_and_repair_vocabulary_match_types() {
             "embed rejection reason '{documented_reason}' undocumented"
         );
     }
-    drop(store);
-    kpg.close_and_remove()
-        .await
-        .expect("close embedded backend");
 }
 
 // ---------------------------------------------------------------------------
@@ -396,9 +451,13 @@ async fn mt198_embed_law_and_repair_vocabulary_match_types() {
 /// bundle target kind is user_manual_page.
 #[tokio::test]
 async fn mt202_bundle_cites_manual_page_with_version_and_anchor() {
-    let kpg = manual_test_backend()
-        .await
-        .expect("open embedded backend for mt202_bundle");
+    with_manual_store(|kpg| {
+        Box::pin(mt202_bundle_cites_manual_page_with_version_and_anchor_proof(kpg))
+    })
+    .await;
+}
+
+async fn mt202_bundle_cites_manual_page_with_version_and_anchor_proof(kpg: &ManualTestBackend) {
     ensure_seeded(&kpg.db).await.expect("seed");
     let workspace_id = kpg.create_workspace().await;
     let store = UserManualStore::new(&kpg.db);
@@ -482,11 +541,6 @@ async fn mt202_bundle_cites_manual_page_with_version_and_anchor() {
         .allowed_context
         .to_string()
         .contains("user_manual_page"));
-    drop(planner);
-    drop(store);
-    kpg.close_and_remove()
-        .await
-        .expect("close embedded backend");
 }
 
 // ---------------------------------------------------------------------------
@@ -496,9 +550,15 @@ async fn mt202_bundle_cites_manual_page_with_version_and_anchor() {
 /// MT-206: the state-recovery guide covers all four contract scenarios.
 #[tokio::test]
 async fn mt206_state_recovery_guide_covers_contract_scenarios() {
-    let kpg = manual_test_backend()
-        .await
-        .expect("open embedded backend for mt206_state_recovery");
+    with_manual_store(|kpg| {
+        Box::pin(mt206_state_recovery_guide_covers_contract_scenarios_proof(
+            kpg,
+        ))
+    })
+    .await;
+}
+
+async fn mt206_state_recovery_guide_covers_contract_scenarios_proof(kpg: &ManualTestBackend) {
     ensure_seeded(&kpg.db).await.expect("seed");
     let store = UserManualStore::new(&kpg.db);
     let (page, sections, _) = store
@@ -528,10 +588,6 @@ async fn mt206_state_recovery_guide_covers_contract_scenarios() {
     for section in &sections {
         assert_eq!(section.section_kind, "recovery");
     }
-    drop(store);
-    kpg.close_and_remove()
-        .await
-        .expect("close embedded backend");
 }
 
 /// MT-224: the state-recovery guide must cover the live parallel-swarm
@@ -539,9 +595,15 @@ async fn mt206_state_recovery_guide_covers_contract_scenarios() {
 /// keeps the page tied to runtime code instead of an invented manual.
 #[tokio::test]
 async fn mt224_parallel_swarm_manual_patch_covers_live_runtime_symbols() {
-    let kpg = manual_test_backend()
-        .await
-        .expect("open embedded backend for mt224_parallel_swarm_manual");
+    with_manual_store(|kpg| {
+        Box::pin(mt224_parallel_swarm_manual_patch_covers_live_runtime_symbols_proof(kpg))
+    })
+    .await;
+}
+
+async fn mt224_parallel_swarm_manual_patch_covers_live_runtime_symbols_proof(
+    kpg: &ManualTestBackend,
+) {
     ensure_seeded(&kpg.db).await.expect("seed");
     let store = UserManualStore::new(&kpg.db);
     let (_, sections, anchors) = store
@@ -625,10 +687,6 @@ async fn mt224_parallel_swarm_manual_patch_covers_live_runtime_symbols() {
             "state-recovery-guide missing page link to {target}"
         );
     }
-    drop(store);
-    kpg.close_and_remove()
-        .await
-        .expect("close embedded backend");
 }
 
 /// MT-207: every spec-enrichment seed row targets an anchor that EXISTS in
@@ -732,9 +790,11 @@ fn mt204_freshness_docs_name_every_verdict_kind() {
 /// missing_page freshness verdict, and reseeding restores it.
 #[tokio::test]
 async fn mt208_missing_page_fixture_detected_and_healed() {
-    let kpg = manual_test_backend()
-        .await
-        .expect("open embedded backend for mt208_missing_page");
+    with_manual_store(|kpg| Box::pin(mt208_missing_page_fixture_detected_and_healed_proof(kpg)))
+        .await;
+}
+
+async fn mt208_missing_page_fixture_detected_and_healed_proof(kpg: &ManualTestBackend) {
     ensure_seeded(&kpg.db).await.expect("seed");
     assert_eq!(
         delete_page(&kpg.db, "quickstart-editor")
@@ -762,19 +822,16 @@ async fn mt208_missing_page_fixture_detected_and_healed() {
             .is_some(),
         "reseed restores the deleted page"
     );
-    drop(store);
-    kpg.close_and_remove()
-        .await
-        .expect("close embedded backend");
 }
 
 /// MT-208: legacy redirect fixture — known aliases resolve, unknown aliases
 /// do not (no fuzzy/implicit resolution).
 #[tokio::test]
 async fn mt208_legacy_redirect_fixture() {
-    let kpg = manual_test_backend()
-        .await
-        .expect("open embedded backend for mt208_legacy_redirect");
+    with_manual_store(|kpg| Box::pin(mt208_legacy_redirect_fixture_proof(kpg))).await;
+}
+
+async fn mt208_legacy_redirect_fixture_proof(kpg: &ManualTestBackend) {
     ensure_seeded(&kpg.db).await.expect("seed");
     let store = UserManualStore::new(&kpg.db);
     let alias = store
@@ -789,10 +846,6 @@ async fn mt208_legacy_redirect_fixture() {
         .await
         .expect("unknown alias query")
         .is_none());
-    drop(store);
-    kpg.close_and_remove()
-        .await
-        .expect("close embedded backend");
 }
 
 /// MT-208: visual-navigation fixture — an orphan page (nothing links to it)
@@ -800,9 +853,10 @@ async fn mt208_legacy_redirect_fixture() {
 /// orphans.
 #[tokio::test]
 async fn mt208_orphan_page_fixture_detected() {
-    let kpg = manual_test_backend()
-        .await
-        .expect("open embedded backend for mt208_orphan");
+    with_manual_store(|kpg| Box::pin(mt208_orphan_page_fixture_detected_proof(kpg))).await;
+}
+
+async fn mt208_orphan_page_fixture_detected_proof(kpg: &ManualTestBackend) {
     ensure_seeded(&kpg.db).await.expect("seed");
     assert!(
         unreachable_pages(&kpg.db).await.expect("audit").is_empty(),
@@ -814,7 +868,4 @@ async fn mt208_orphan_page_fixture_detected() {
         orphans.contains(&orphan_slug),
         "navigation audit must flag the orphan (got {orphans:?})"
     );
-    kpg.close_and_remove()
-        .await
-        .expect("close embedded backend");
 }
