@@ -38848,5 +38848,22 @@
       "The takeover race repair has no deterministic test."
     ],
     "undecided": "HTTP execute and recover hold the same lock while a model generates (f96d076e). Design requested; a blocker unless intent is proven."
+  },
+  "host_lead_20261222_cloud_accepted": {
+    "recorded_at_utc": "2026-12-22T16:11:58.656040+00:00",
+    "refines": "host_lead_20261222_conflict_check_scope",
+    "accepted": {
+      "head": "fd3a8a314e9deaf27b2c3861ecc52d62c2d7948b",
+      "tree": "5e25c8d9a834fc94e6f69513363b559c6a82e030",
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/cloud",
+      "range_base": "1bec3e6a"
+    },
+    "verdict": "ACCEPT for the whole range, source only, no must-change items. Independent reviewer. Not compiled or run at the time of review.",
+    "frozen": "No further change to this clone unless a compile, test or combination requires it.",
+    "limits": [
+      "A handled conflict is logged as an error twice per attempt, with a misleading custody text.",
+      "The missing log text 'recovery pending run/lane commit_conflict' no longer means that no conflict occurred.",
+      "The retry depends on the exact engine text of the pinned version. The two-run conflict test must run on every engine upgrade."
+    ]
   }
 }
