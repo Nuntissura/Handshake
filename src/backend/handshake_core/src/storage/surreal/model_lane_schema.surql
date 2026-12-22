@@ -721,13 +721,15 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
         LET $base = $start.record;
         LET $process = $next.process_ownership_ref;
         LET $instance = $next.session_id;
+        -- 'swarm-session:', the planned model of the stage, '#' and the number of the instance.
+        LET $worker = /^swarm-session:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}#[0-9]{1,10}$/;
         LET $time = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+]00:00)$/;
         IF !type::is_string($process) OR !string::starts_with($process, 'process-ledger://')
             OR !string::matches(string::slice($process, 17), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
             OR $process = $base.process_ownership_ref
-            OR !type::is_string($next.model_id) OR !type::is_string($instance)
-            OR !string::starts_with($instance, 'swarm-session:' + $next.model_id + '#')
-            OR !string::matches(string::slice($instance, string::len('swarm-session:' + $next.model_id + '#')), /^[0-9]{1,10}$/)
+            OR !type::is_string($instance) OR !string::matches($instance, $worker)
+            OR !type::is_string($base.session_id) OR !string::matches($base.session_id, $worker)
+            OR string::slice($instance, 0, 51) != string::slice($base.session_id, 0, 51)
             OR !type::is_object($base.locus_binding) OR !type::is_string($base.heartbeat_at_utc)
             OR !type::is_string($next.heartbeat_at_utc) OR !string::matches($next.heartbeat_at_utc, $time)
             OR !type::is_string($next.lease_expires_at_utc) OR !string::matches($next.lease_expires_at_utc, $time)
