@@ -6970,17 +6970,21 @@ impl ModelLaneStore {
         let existing_event_stream_version = existing_row.event_stream_version;
         let original: SurrealStoredModelLane = serde_json::from_str(&existing_row.record_json)?;
         let existing = surreal_lane_record(existing_row)?;
-        if is_cloud_lane(&original.inner)
-            && (status != ModelLaneStatus::Completed
-                || reason != "completed"
-                || original.inner.restart_generation != 0
+        let cloud = is_cloud_lane(&original.inner);
+        if cloud
+            && ((status == ModelLaneStatus::Completed && reason != "completed")
+                || original.inner.restart_generation < 0
                 || !matches!(
                     existing.status,
-                    ModelLaneStatus::Ready | ModelLaneStatus::Completed
+                    ModelLaneStatus::Ready
+                        | ModelLaneStatus::Completed
+                        | ModelLaneStatus::Failed
+                        | ModelLaneStatus::Cancelled
                 ))
         {
             return Err(ModelLaneError::AuthorityDenied(
-                "Cloud terminal status requires ordinary completion".into(),
+                "Cloud terminal status requires a ready or ended lane, and completion its ordinary reason"
+                    .into(),
             ));
         }
         if matches!(
@@ -7035,7 +7039,8 @@ impl ModelLaneStore {
             "lane_id": &lane.lane_id,
             "run_id": &lane.run_id,
             "status": status.as_str(),
-            "reason": reason,
+            // A cloud reason can carry raw provider text, so the ledger keeps only the ending itself.
+            "reason": if cloud { status.as_str() } else { reason },
             "previous_event_ledger_event_id": &existing.event_ledger_event_id,
             "previous_event_ledger_seq": existing.event_ledger_seq,
             "record": &stored_lane,
@@ -7043,9 +7048,45 @@ impl ModelLaneStore {
         #[cfg(feature = "surreal-test-support")]
         self.terminal_commit_test_control.before_commit().await?;
         self.access.require_lifecycle_active()?;
-        self.replace_lane_generation(
+        let stored = self.replace_lane_generation(
             stored_lane, existing_event_stream_version, serde_json::to_string(&payload)?, event_id, scope,
-        ).await
+        ).await;
+        if cloud && status == ModelLaneStatus::Completed && stored.is_err() {
+            // The database refuses the write without a cause. Name an expired consent exactly, so the
+            // caller can end the lane as failed instead; every other refusal keeps its own error.
+            let expired = crate::storage::surreal::with_model_lane_operation(
+                crate::storage::surreal::ContextCoordinationPurpose::CloudLane,
+                async {
+                    let exact_scope = require_exact_cloud_launch_scope(&self.access)?;
+                    let consent_ref =
+                        require_optional_token("consent_receipt_ref", lane.consent_receipt_ref.as_deref())?;
+                    let authority = self.cloud_authority().await?;
+                    let Some(row) = authority
+                        .get(
+                            CloudModelLaneRecordKind::ConsentReceipt,
+                            &consent_ref,
+                            &cloud_model_lane_scope(&exact_scope),
+                        )
+                        .await?
+                    else {
+                        return Ok(false);
+                    };
+                    let consent: ModelLaneCloudConsentReceiptRecord =
+                        serde_json::from_str(&row.record_json)?;
+                    validate_cloud_consent_authority_surreal(&consent, &row)?;
+                    Ok::<_, ModelLaneError>(
+                        consent.status == ModelLaneCloudConsentReceiptStatus::Approved
+                            && parse_utc("ConsentReceipt.valid_until_utc", &consent.valid_until_utc)?
+                                <= Utc::now(),
+                    )
+                },
+            )
+            .await;
+            if matches!(expired, Ok(true)) {
+                return Err(ModelLaneError::AuthorityDenied("HSK-CLOUD-CONSENT-EXPIRED".into()));
+            }
+        }
+        stored
     }
 
     async fn replace_lane_generation(
@@ -7066,9 +7107,15 @@ impl ModelLaneStore {
         let worker = provider.clone();
         let store = self.clone();
         let cloud = is_cloud_lane(&next.inner);
-        if cloud && (expected_version != 1 || next.inner.status != ModelLaneStatus::Completed) {
+        if cloud
+            && (expected_version != 1
+                || !matches!(
+                    next.inner.status,
+                    ModelLaneStatus::Completed | ModelLaneStatus::Failed | ModelLaneStatus::Cancelled
+                ))
+        {
             return Err(ModelLaneError::AuthorityDenied(
-                "Cloud replacement requires the initial completed transition".into(),
+                "Cloud replacement requires the first ending of a launched lane".into(),
             ));
         }
         #[cfg(feature = "test-utils")]
