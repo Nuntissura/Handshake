@@ -1046,10 +1046,8 @@ impl CanonicalNavigationFixture {
             .record_memory_pack(label, 2)
             .await
             .expect("stored MemoryPack with two readable source documents");
-        fixture
-            .grant_workspace(ResourceAction::Read, "model_lane.navigation.read")
-            .await
-            .expect("canonical exact navigation grant producer");
+        // The workspace producer already puts the delegated navigation capability in the creator grant.
+        // A second navigation grant would be ambiguous, and the routes refuse that with 403.
         let workspace_id = fixture.identity.workspace_id.clone();
         let scope = fixture.identity.scope.clone();
         let lifecycle = fixture.lifecycle.clone();
