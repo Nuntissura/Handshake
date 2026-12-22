@@ -39567,5 +39567,19 @@
     },
     "effect": "The nested futures are boxed; no recursion limit is raised.",
     "proof": "The third trial compile."
+  },
+  "host_lead_20261222_launch_create_rule": {
+    "recorded_at_utc": "2026-12-22T17:09:29.017702+00:00",
+    "refines": "host_lead_20261222_lock_tests_review",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "head": "195d6852f2d84e483fe428b05f2dc66aa443a13f",
+      "tree": "c4c676220296eccdbf634a95feb57d61056537db",
+      "parent": "b9884e418a82207eb20aac91cd8887d756a8c48b"
+    },
+    "scope": "One test and the manual. In review.",
+    "finding": "A pending cleanup can retain a Create grant of the same login that is not the one of the launch. It is never replaced, so a later cancel under the right grant is ignored and the slot stays held until the process ends. It needs two live Create grants in one session.",
+    "decision": "Repaired in MT-172, because MT-172's own retention code causes it: only the Create grant of the launch is retained.",
+    "proof_to_restore": "A revocation of the launch grant refuses a pending ending; the changed test proves that less clearly."
   }
 }
