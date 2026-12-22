@@ -38735,5 +38735,18 @@
         "note": "The reviewer found no production caller of the boot function concerned."
       }
     ]
+  },
+  "host_lead_20261222_profile_close_review": {
+    "recorded_at_utc": "2026-12-22T16:00:36.958508+00:00",
+    "refines": "host_lead_20261222_routing_under_update_release",
+    "reviewed_range": "2cd5ec7a2464d82f3a12339a6054bfb8326f7b42..bca36ee1ec7ae3cd0c48a55fc65c63ac1d3b5e0a in Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/pclose, tree 9e293ee54d9c0e4d4aa8e052b98fd8daa526f573",
+    "independent_review": "ACCEPT, no must-change, source only. An engine profile launch is always local, so it cannot meet the cloud consent expiry error.",
+    "follow_up": "Log a missing or inaccessible model session as a warning.",
+    "closure_condition": "Every test in tests/operator_chat_surreal_tests.rs runs green on the final head, because the shared runtime helper changed.",
+    "limits": [
+      "The tests do not prove that the real GenieX worker settles.",
+      "A parent session whose job names no workspace is refused; whether production creates such parents is unverified.",
+      "A model session can stay active when its close fails or another caller ended the lane first."
+    ]
   }
 }
