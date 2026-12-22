@@ -5154,12 +5154,15 @@ pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "6f3dfff2786829ca4c54d54680b763289
 // workspace binding and CRDT reviewer receipt branch; batch-07 f1 mt138 canonical catalog.
 // MT-172 batch-08 re-pin (previous 9b8ebf35f6f9bba81b64714ff8bed36488287c32aebc28c3b8cd42b477f27e12): reviewer
 // branch reverted, role-create readback workspace binding; batch-08 f3 mt138 canonical catalog.
+// MT-172 R51 re-pin of both values below, PROJECTED, NOT MEASURED: kernel_event_ledger recovery receipt branch. previous bounded
+// 144b327aa85f8e8841650f280428eef367a20a92dafb41a4b013099669a9b348, previous production
+// b7cf3dd4d1c246a5ff558c83b49745eb73f8a92657ed9d98233dbcee1bf66a67.
 // The complete production schema overrides the shared kernel_event_ledger payload
 // permissions. MT139 measures this projection after all production modules have loaded.
 const PRODUCTION_ATELIER_CATALOG_SHA256: &str =
-    "b7cf3dd4d1c246a5ff558c83b49745eb73f8a92657ed9d98233dbcee1bf66a67";
+    "d5c6ca08a4c2a74e3d900e29eb6d08545d38571fdd662c7643043fc97b5d8565";
 const EXPECTED_ATELIER_CATALOG_SHA256: &str =
-    "144b327aa85f8e8841650f280428eef367a20a92dafb41a4b013099669a9b348";
+    "38558bd763c3ff7d879c91ff1ce4f8f8815f84ae0adbf05354f265c49f05f6d0";
 const PENDING_SCHEMA_INFO_SHA256: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
 /// Second allowlisted lineage (MT-142): every store bootstrapped at schema revision 157 before
@@ -6062,8 +6065,10 @@ pub async fn bootstrap_loom_receipt_test_schema(
     // measured by WP validator PIN-MEASURE on e012e80d.
     // MT-168 PIN-MEASURE PENDING (also the test literal in
     // mt109_loom_catalog_dependencies_are_complete_and_deterministic): e012e80d value; re-measure.
+    // MT-172 R51 re-pin, PROJECTED, NOT MEASURED: kernel_event_ledger recovery receipt branch (previous
+    // 32042947a5e42707eb158253bd74115753a3afa479c114d4e24faeec7686dc54).
     const EXPECTED_CATALOG_SHA256: &str =
-        "32042947a5e42707eb158253bd74115753a3afa479c114d4e24faeec7686dc54";
+        "44afbcaeca8bb7d024b9d57544a9b4b2cce8baa3bd4b09160f96398f44e48968";
     let ddl = loom_receipt_test_schema_ddl();
     let expected_tables = loom_receipt_test_tables()
         .iter()
@@ -12713,9 +12718,10 @@ mod tests {
         // MT-172 batch-06 re-pin (previous fd95ea26688ee15245ee673b9252bbe6d23e6830569c1e5122f84ce249835bde): CRDT own-ledger branch; batch-06 p2.
         // MT-172 batch-07 re-pin (previous b9e34f630b7384cfb060c5eef79f242de9a792c5077e06f5a0a56bbc75155f75): own-ledger workspace binding and CRDT reviewer receipt branch; batch-07 f1.
         // MT-172 batch-08 re-pin (previous d9c00115db7512d3af564b1c8ab95c8d0dc4f4d978dbfbdbf31dae30dc6bd9d3): reviewer branch reverted, role-create readback workspace binding; batch-08 f3.
+        // MT-172 R51 re-pin, PROJECTED, NOT MEASURED (previous 32042947a5e42707eb158253bd74115753a3afa479c114d4e24faeec7686dc54): kernel_event_ledger recovery receipt branch.
         assert_eq!(
             fingerprints[0],
-            "32042947a5e42707eb158253bd74115753a3afa479c114d4e24faeec7686dc54"
+            "44afbcaeca8bb7d024b9d57544a9b4b2cce8baa3bd4b09160f96398f44e48968"
         );
     }
 
