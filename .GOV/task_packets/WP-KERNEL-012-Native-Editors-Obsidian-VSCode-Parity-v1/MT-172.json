@@ -39231,5 +39231,47 @@
     "state": "In independent review. Not compiled, not run, not pushed.",
     "effect": "The lease is renewed directly before a launch. A stage whose own lease has expired stays in flight and does not cancel its siblings; the stored snapshot decides.",
     "side_effect": "Every launch stores one more execution revision."
+  },
+  "host_lead_20261222_r52_trial_compile_2": {
+    "recorded_at_utc": "2026-12-22T16:43:35.379579+00:00",
+    "refines": "host_lead_20261222_r52_trial_compile_result",
+    "head": "a2c73853af2d089dbb2fa40113b949aa707b6455",
+    "tree": "8c46629323ec9070630d96dba8b5998a3ddfd781",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/trial",
+    "contains": {
+      "h": "717241285f685fa84d065433be46dcb72e0488c4",
+      "nav": "93920488bd5554d330ad5fed70d25358a2e1f076",
+      "cloud": "fd3a8a314e9deaf27b2c3861ecc52d62c2d7948b",
+      "pclose": "cfee672b53689588a356142592eb589be5ebe342",
+      "setup": "7f93c59832684575c507a7674d4a1e89234b8c34"
+    },
+    "schema_blob": "b6f9c789acc7fb0a13a1473e50a471a75335128d",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 1 --keep-going",
+    "release": "One attempt under slot-disk-d after six queue samples. Trial only: never B7 proof, never pushed or published."
+  },
+  "host_lead_20261222_expired_lease_review": {
+    "recorded_at_utc": "2026-12-22T16:43:35.379579+00:00",
+    "refines": "host_lead_20261222_expired_lease_candidate",
+    "verdict": "ACCEPT WITH ONE CONDITION; the expired lease condition itself is closed in source.",
+    "condition": "The restart generation must come from the stored lane, not from the attempt number. Otherwise an attempt that ended before its lane was saved makes the next attempt fail for good and can start the fallback.",
+    "runtime_proof_required": [
+      "Attempt 1 with a saved lane, attempt 2 unsettled before the launch, attempt 3 launches as generation 1"
+    ]
+  },
+  "host_lead_20261222_signed_in_routing_tests": {
+    "recorded_at_utc": "2026-12-22T16:43:35.379579+00:00",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h",
+      "head": "717241285f685fa84d065433be46dcb72e0488c4",
+      "tree": "0334c1274b6a683f87ee617620d15bf484a27c56"
+    },
+    "state": "Written, not compiled, not run, independent review pending.",
+    "first_store_case": "swarm_orchestration::tests::stage_enrollment::a_signed_in_claim_updates_the_execution_the_attempt_and_the_outbox",
+    "http_acknowledgement": {
+      "decision": "swarm_lane_diagnostics_surreal_tests stays out and is not edited; its path is not allowed.",
+      "reason": "By source its only real test blocks its own single-threaded runtime, and it needs a loaded local model and a signed-in CLI with real provider calls.",
+      "effect": "The HTTP acknowledgement is an open limit for the final validator. A store-level acknowledgement test is requested instead.",
+      "owner": "WP-KERNEL-012 level"
+    }
   }
 }
