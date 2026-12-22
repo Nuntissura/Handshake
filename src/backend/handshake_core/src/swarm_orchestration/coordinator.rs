@@ -219,6 +219,162 @@ async fn canonical_cancelled_routing_dispatch(
     ))
 }
 
+/// Longest wait for the routing sources of one heartbeat. The stream of a generating stage is not polled
+/// meanwhile, and the stage lease lasts 30 s.
+const ROUTING_HEARTBEAT_CAPTURE_LIMIT: Duration = Duration::from_secs(5);
+
+/// Pause before a heartbeat that could not be stored is tried again.
+const ROUTING_HEARTBEAT_RETRY: Duration = Duration::from_secs(1);
+
+#[derive(Debug, thiserror::Error)]
+enum RoutingHeartbeatError {
+    /// The authority could not be read in time. That says nothing about the caller's own authority.
+    #[error("the routing authority is busy: {0}")]
+    Busy(String),
+    /// The caller's own Update was refused.
+    #[error("the routing authority was refused: {0}")]
+    Refused(String),
+    /// The authority holds, but the heartbeat was not stored.
+    #[error("{0}")]
+    Rejected(String),
+}
+
+/// Whether a failed capture was only delayed. Every other failure counts as a refusal.
+fn routing_capture_was_delayed(
+    error: &crate::storage::surreal::resource_authority::ResourceAuthorityError,
+) -> bool {
+    use crate::storage::surreal::{
+        resource_authority::ResourceAuthorityError,
+        retry::{classify_surreal_storage_error, RetryClass},
+        SurrealStorageError,
+    };
+
+    let ResourceAuthorityError::Storage(error) = error else {
+        return false;
+    };
+    matches!(
+        error,
+        SurrealStorageError::TransactionSettlementPending { .. }
+            | SurrealStorageError::ResourceAuthorityUnavailable
+            | SurrealStorageError::StatementTimeout { .. }
+            | SurrealStorageError::StatementBudgetExhausted { .. }
+    ) || classify_surreal_storage_error(error) == RetryClass::RetryableTransient
+}
+
+/// Reads the caller's own Update for one step of a stage. The returned sources hold the authority
+/// publication lock, so they must not outlive that step.
+async fn capture_routing_step_sources(
+    store: &super::model_lane::ModelLaneStore,
+    execution_id: &str,
+) -> Result<
+    Arc<crate::storage::surreal::resource_authority::RoutingOriginalSources>,
+    RoutingHeartbeatError,
+> {
+    let capture = store.surreal_storage().capture_routing_original_sources(
+        store,
+        crate::storage::surreal::resource_authority::ResourceAction::Update,
+        "fs.write",
+        String::new(),
+        execution_id.to_owned(),
+        None,
+        None,
+        false,
+    );
+    match tokio::time::timeout(ROUTING_HEARTBEAT_CAPTURE_LIMIT, Box::pin(capture)).await {
+        Ok(Ok(sources)) => Ok(sources),
+        Ok(Err(error)) if routing_capture_was_delayed(&error) => {
+            Err(RoutingHeartbeatError::Busy(error.to_string()))
+        }
+        Ok(Err(error)) => Err(RoutingHeartbeatError::Refused(error.to_string())),
+        Err(_) => Err(RoutingHeartbeatError::Busy(format!(
+            "its capture exceeded {ROUTING_HEARTBEAT_CAPTURE_LIMIT:?}"
+        ))),
+    }
+}
+
+/// Renews the lease of `claim` once and returns when the new lease ends.
+async fn heartbeat_routing_stage(
+    store: &super::model_lane::ModelLaneStore,
+    execution_store: &super::routing_execution::ModelLaneRoutingExecutionStore,
+    claim: &super::routing_execution::ModelLaneRoutingStageClaim,
+    state: super::routing_execution::ModelLaneRoutingStageStateKind,
+    instance_id: Option<String>,
+    lane_id: Option<String>,
+    request_message_ref: Option<String>,
+) -> Result<Option<u64>, RoutingHeartbeatError> {
+    let sources = capture_routing_step_sources(store, &claim.execution_id).await?;
+    crate::storage::surreal::resource_authority::with_routing_original_sources(
+        sources,
+        execution_store.heartbeat_claim(claim, state, instance_id, lane_id, request_message_ref),
+    )
+    .await
+    .map(|execution| routing_lease_end(&execution, claim))
+    .map_err(RoutingHeartbeatError::Rejected)
+}
+
+/// After a failed heartbeat: the stored cancellation of this attempt, or `None` when its claim is still
+/// current. Both reads run under the same sources, so a withdrawal cannot come between them.
+async fn reconcile_failed_routing_heartbeat(
+    store: &super::model_lane::ModelLaneStore,
+    execution_store: &super::routing_execution::ModelLaneRoutingExecutionStore,
+    claim: &super::routing_execution::ModelLaneRoutingStageClaim,
+    instance_id: &str,
+) -> Result<Option<super::routing_execution::ModelLaneRoutingStageDispatch>, RoutingHeartbeatError>
+{
+    let sources = capture_routing_step_sources(store, &claim.execution_id).await?;
+    crate::storage::surreal::resource_authority::with_routing_original_sources(sources, async {
+        let cancelled =
+            canonical_cancelled_routing_dispatch(execution_store, claim, Some(instance_id)).await?;
+        if cancelled.is_none() {
+            execution_store.validate_active_claim(claim).await?;
+        }
+        Ok::<_, String>(cancelled)
+    })
+    .await
+    .map_err(RoutingHeartbeatError::Rejected)
+}
+
+/// Whether the stored stage still belongs to `claim`.
+async fn routing_claim_is_held(
+    store: &super::model_lane::ModelLaneStore,
+    execution_store: &super::routing_execution::ModelLaneRoutingExecutionStore,
+    claim: &super::routing_execution::ModelLaneRoutingStageClaim,
+) -> Result<bool, RoutingHeartbeatError> {
+    let sources = capture_routing_step_sources(store, &claim.execution_id).await?;
+    let execution = crate::storage::surreal::resource_authority::with_routing_original_sources(
+        sources,
+        execution_store.transition_snapshot(&claim.execution_id),
+    )
+    .await
+    .map_err(RoutingHeartbeatError::Rejected)?;
+    Ok(execution.is_some_and(|execution| {
+        execution.stages.get(&claim.stage_id).is_some_and(|stage| {
+            stage.attempt == claim.attempt
+                && stage.fencing_token.as_deref() == Some(claim.fencing_token.as_str())
+        })
+    }))
+}
+
+fn routing_lease_end(
+    execution: &super::routing_execution::ModelLaneRoutingExecutionState,
+    claim: &super::routing_execution::ModelLaneRoutingStageClaim,
+) -> Option<u64> {
+    execution
+        .stages
+        .get(&claim.stage_id)?
+        .lease_expires_at_unix_ms
+}
+
+/// Whether a heartbeat that starts after the pause can still be captured before the lease ends.
+fn routing_lease_allows_retry(lease_ends_at_unix_ms: Option<u64>, now_unix_ms: i64) -> bool {
+    let needed = ROUTING_HEARTBEAT_RETRY + ROUTING_HEARTBEAT_CAPTURE_LIMIT;
+    let Ok(now) = u64::try_from(now_unix_ms) else {
+        return false;
+    };
+    lease_ends_at_unix_ms
+        .is_some_and(|end| u128::from(end.saturating_sub(now)) > needed.as_millis())
+}
+
 /// Max number of times a single instance may be respawned by the reaper before
 /// it is given up on, so a flapping session cannot storm respawns.
 pub const DEFAULT_MAX_RESPAWNS_PER_INSTANCE: u32 = 3;
@@ -5347,6 +5503,9 @@ impl SwarmCoordinator {
                 "routing execution {execution_id} must be initialized from a persisted promotion decision"
             )))?;
         let authority = &execution.authority;
+        let routing_lane_store = self.inner.model_lane_store.as_ref().ok_or_else(|| {
+            SwarmError::LedgerFailed("routing dispatch requires ModelLaneStore".into())
+        })?;
 
         for launch in &launches {
             let Some(request) = launch.request.as_ref() else {
@@ -5651,11 +5810,11 @@ impl SwarmCoordinator {
                     arrived.notify_one();
                     release.notified().await;
                 }
-                let request_message = match execution_store
+                let (requested_execution, request_message) = match execution_store
                     .record_authority_request(&claim, authority_lane_id.clone(), request_message)
                     .await
                 {
-                    Ok((_execution, message)) => message,
+                    Ok(stored) => stored,
                     Err(err) => {
                         if let Some(cancelled) = canonical_cancelled_routing_dispatch(
                             execution_store,
@@ -5707,13 +5866,16 @@ impl SwarmCoordinator {
                 let heartbeat_storage = model_lane_store.surreal_storage().clone();
                 // Without the routing sources: they hold the read side of the authority publication
                 // lock, which would block every grant and session change for as long as the stage
-                // waits. Each heartbeat captures its own and releases them when it ends.
+                // waits. Each heartbeat captures its own and releases them when it ends. One that could
+                // not be stored is tried again while the lease lasts; a refused authority ends them.
                 let heartbeat_authority = capture_operation_without_routing().ok_or_else(|| {
                     SwarmError::LedgerFailed(
                         "routing authority heartbeat could not capture its operation".into(),
                     )
                 })?;
                 let heartbeat_store = (*execution_store).clone();
+                let heartbeat_lane_store = model_lane_store.clone();
+                let mut lease_ends = routing_lease_end(&requested_execution, &claim);
                 let heartbeat_claim = claim.clone();
                 let heartbeat_lane_id = authority_lane_id.clone();
                 let heartbeat_request_message_ref = request_message.message_id.clone();
@@ -5725,19 +5887,50 @@ impl SwarmCoordinator {
                     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                     loop {
                         heartbeat.tick().await;
-                        if heartbeat_store
-                            .heartbeat_claim(
-                                &heartbeat_claim,
-                                ModelLaneRoutingStageStateKind::AwaitingAuthority,
-                                None,
-                                Some(heartbeat_lane_id.clone()),
-                                Some(heartbeat_request_message_ref.clone()),
-                            )
-                            .await
-                            .is_err()
+                        let error = match heartbeat_routing_stage(
+                            &heartbeat_lane_store,
+                            &heartbeat_store,
+                            &heartbeat_claim,
+                            ModelLaneRoutingStageStateKind::AwaitingAuthority,
+                            None,
+                            Some(heartbeat_lane_id.clone()),
+                            Some(heartbeat_request_message_ref.clone()),
+                        )
+                        .await
                         {
+                            Ok(ends) => {
+                                lease_ends = ends;
+                                continue;
+                            }
+                            Err(error) => error,
+                        };
+                        let ended = match &error {
+                            RoutingHeartbeatError::Busy(_) => false,
+                            RoutingHeartbeatError::Refused(_) => true,
+                            // The normal end: the stage was acknowledged, cancelled or recovered.
+                            RoutingHeartbeatError::Rejected(_) => matches!(
+                                routing_claim_is_held(
+                                    &heartbeat_lane_store,
+                                    &heartbeat_store,
+                                    &heartbeat_claim,
+                                )
+                                .await,
+                                Ok(false) | Err(RoutingHeartbeatError::Refused(_))
+                            ),
+                        };
+                        if ended
+                            || !routing_lease_allows_retry(lease_ends, Utc::now().timestamp_millis())
+                        {
+                            tracing::info!(
+                                target: "handshake_core::swarm_orchestration",
+                                execution_id = %heartbeat_claim.execution_id,
+                                stage_id = %heartbeat_claim.stage_id,
+                                %error,
+                                "the authority heartbeat of a waiting routing stage ended"
+                            );
                             break;
                         }
+                        heartbeat.reset_after(ROUTING_HEARTBEAT_RETRY);
                     }
                     }).await;
                 });
@@ -6007,15 +6200,15 @@ impl SwarmCoordinator {
                 }
             };
             let persisted_instance_id = instance_id.to_string();
-            if let Err(err) = execution_store
+            let in_flight = execution_store
                 .record_transition(
                     &claim,
                     ModelLaneRoutingStageStateKind::InFlight,
                     Some(persisted_instance_id.clone()),
                     None,
                 )
-                .await
-            {
+                .await;
+            if let Err(err) = &in_flight {
                 let cleanup = self
                     .cancel_session_generation(
                         instance_id,
@@ -6047,6 +6240,9 @@ impl SwarmCoordinator {
                     ),
                 }));
             }
+            let mut lease_ends = in_flight
+                .ok()
+                .and_then(|execution| routing_lease_end(&execution, &claim));
             let mut stream = self.generate_session_managed_generation(
                 instance_id,
                 spawn_generation,
@@ -6060,49 +6256,60 @@ impl SwarmCoordinator {
             loop {
                 let token = tokio::select! {
                     _ = heartbeat.tick() => {
-                        if let Err(err) = execution_store
-                            .heartbeat_claim(
-                                &claim,
-                                ModelLaneRoutingStageStateKind::InFlight,
-                                Some(persisted_instance_id.clone()),
-                                None,
-                                None,
-                            )
-                            .await
+                        let error = match heartbeat_routing_stage(
+                            routing_lane_store,
+                            execution_store,
+                            &claim,
+                            ModelLaneRoutingStageStateKind::InFlight,
+                            Some(persisted_instance_id.clone()),
+                            None,
+                            None,
+                        )
+                        .await
                         {
-                            let cancelled = canonical_cancelled_routing_dispatch(
-                                execution_store,
-                                &claim,
-                                Some(&persisted_instance_id),
-                            )
-                            .await
-                            .map_err(|snapshot_err| {
-                                SwarmError::LedgerFailed(format!(
-                                    "routing heartbeat failed ({err}); canonical cancellation reconciliation also failed: {snapshot_err}"
-                                ))
-                            })?;
-                            if let Some(cancelled) = cancelled {
-                                return Ok(cancelled);
+                            Ok(ends) => {
+                                lease_ends = ends;
+                                continue;
                             }
-                            execution_store
-                                .validate_active_claim(&claim)
-                                .await
-                                .map_err(|validation_err| {
-                                    SwarmError::LedgerFailed(format!(
-                                        "routing heartbeat failed ({err}); worker claim is no longer current and its stable instance id was not cancelled: {validation_err}"
-                                    ))
-                                })?;
-                            self.cancel_session_generation(
+                            Err(RoutingHeartbeatError::Busy(_))
+                                if routing_lease_allows_retry(
+                                    lease_ends,
+                                    Utc::now().timestamp_millis(),
+                                ) =>
+                            {
+                                heartbeat.reset_after(ROUTING_HEARTBEAT_RETRY);
+                                continue;
+                            }
+                            Err(error) => error,
+                        };
+                        let reconciled = reconcile_failed_routing_heartbeat(
+                            routing_lane_store,
+                            execution_store,
+                            &claim,
+                            &persisted_instance_id,
+                        )
+                        .await;
+                        let mut detail = format!("routing heartbeat failed: {error}");
+                        match reconciled {
+                            Ok(Some(cancelled)) => return Ok(cancelled),
+                            Ok(None) => {}
+                            Err(error) => detail.push_str(&format!(
+                                "; canonical reconciliation also failed: {error}"
+                            )),
+                        }
+                        // The output of this worker can no longer be stored. The generation names its
+                        // exact session, so a replacement under the same instance id is not touched.
+                        let cleanup = self
+                            .cancel_session_generation(
                                 instance_id,
                                 spawn_generation,
                                 "routing claim heartbeat rejected for current worker",
                             )
-                            .await?;
-                            return Err(SwarmError::LedgerFailed(format!(
-                                "routing heartbeat failed: {err}"
-                            )));
+                            .await;
+                        if let Err(error) = cleanup {
+                            detail.push_str(&format!("; session cleanup also failed: {error}"));
                         }
-                        continue;
+                        return Err(SwarmError::LedgerFailed(detail));
                     }
                     token = stream.next() => token,
                 };
@@ -6131,18 +6338,25 @@ impl SwarmCoordinator {
                                 &claim,
                                 Some(&persisted_instance_id),
                             )
-                                .await
-                                .map_err(|snapshot_err| {
-                                    SwarmError::LedgerFailed(format!(
-                                        "routing generation failed ({detail}) and persistence failed: {persist_err}; canonical cancellation reconciliation also failed: {snapshot_err}"
-                                    ))
-                                })?;
-                            if let Some(cancelled) = cancelled {
-                                return Ok(cancelled);
-                            }
-                            return Err(SwarmError::LedgerFailed(format!(
+                            .await;
+                            let mut failure = format!(
                                 "routing generation failed ({detail}) and persistence failed: {persist_err}"
-                            )));
+                            );
+                            match cancelled {
+                                Ok(Some(cancelled)) => return Ok(cancelled),
+                                Ok(None) => {}
+                                Err(error) => failure.push_str(&format!(
+                                    "; canonical cancellation reconciliation also failed: {error}"
+                                )),
+                            }
+                            // Nothing else ends this session when the login was withdrawn.
+                            let cleanup = self
+                                .cancel_session_generation(instance_id, spawn_generation, &detail)
+                                .await;
+                            if let Err(error) = cleanup {
+                                failure.push_str(&format!("; session cleanup also failed: {error}"));
+                            }
+                            return Err(SwarmError::LedgerFailed(failure));
                         }
                         let cleanup = self
                             .cancel_session_generation(instance_id, spawn_generation, &detail)
@@ -6285,17 +6499,19 @@ impl SwarmCoordinator {
                         arrived.notify_one();
                         release.notified().await;
                     }
-                    let origin_still_current = execution_store
-                        .transition_snapshot(execution_id)
-                        .await
-                        .map_err(|snapshot_error| {
-                            SwarmError::LedgerFailed(format!(
+                    let snapshot = match execution_store.transition_snapshot(execution_id).await {
+                        Ok(snapshot) => snapshot,
+                        Err(snapshot_error) => {
+                            // Dropping the siblings here would leave their sessions running unattended.
+                            // Each one ends its own exact session once it is refused as well.
+                            while pending.next().await.is_some() {}
+                            return Err(SwarmError::LedgerFailed(format!(
                                 "routing dispatch failed ({err}); originating-claim verification failed: {snapshot_error}"
-                            ))
-                        })?
-                        .and_then(|execution| {
-                            execution.stages.get(&origin_claim.stage_id).cloned()
-                        })
+                            )));
+                        }
+                    };
+                    let origin_still_current = snapshot
+                        .and_then(|execution| execution.stages.get(&origin_claim.stage_id).cloned())
                         .is_some_and(|stage| {
                             stage.attempt == origin_claim.attempt
                                 && stage.fencing_token.as_deref()
@@ -9642,6 +9858,51 @@ async fn reap_expired(inner: &Arc<Inner>) {
 pub(crate) enum ValidatorProducerRegistrationFailure {
     Runtime(SwarmError),
     Authority(crate::storage::surreal::resource_authority::ResourceAuthorityError),
+}
+
+#[cfg(test)]
+mod routing_heartbeat_tests {
+    use super::*;
+    use crate::storage::surreal::{
+        resource_authority::ResourceAuthorityError, SurrealStorageError,
+    };
+
+    #[test]
+    fn heartbeat_retries_only_while_the_lease_leaves_room_for_a_capture() {
+        let now = 1_000_000;
+        assert!(routing_lease_allows_retry(Some(1_020_000), now));
+        assert!(routing_lease_allows_retry(Some(1_006_001), now));
+        assert!(!routing_lease_allows_retry(Some(1_006_000), now));
+        assert!(!routing_lease_allows_retry(Some(999_999), now));
+        assert!(!routing_lease_allows_retry(None, now));
+    }
+
+    #[test]
+    fn only_a_delayed_capture_is_tried_again() {
+        let operation_id = Uuid::now_v7();
+        for delayed in [
+            SurrealStorageError::TransactionSettlementPending { operation_id },
+            SurrealStorageError::ResourceAuthorityUnavailable,
+            SurrealStorageError::StatementTimeout { waited_ms: 1 },
+            SurrealStorageError::StatementBudgetExhausted { budget_ms: 0 },
+        ] {
+            let error = ResourceAuthorityError::Storage(delayed);
+            assert!(routing_capture_was_delayed(&error), "{error}");
+        }
+        let denied = || ResourceAuthorityError::Denied {
+            decision_id: "decision".into(),
+        };
+        for refused in [
+            denied(),
+            ResourceAuthorityError::InvalidInput("authentication denied"),
+            // How a denial arrives after it passed through the storage error.
+            ResourceAuthorityError::Storage(denied().into()),
+            ResourceAuthorityError::Storage(SurrealStorageError::TransactionAuthorityRequired),
+            ResourceAuthorityError::Storage(SurrealStorageError::Closed),
+        ] {
+            assert!(!routing_capture_was_delayed(&refused), "{refused}");
+        }
+    }
 }
 
 #[cfg(test)]
