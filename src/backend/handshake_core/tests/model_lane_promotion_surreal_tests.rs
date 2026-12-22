@@ -104,19 +104,46 @@ impl AuthenticatedPromotionStore {
     async fn replay_run(&self, run: &str) -> ModelLaneResult<ModelLaneReplay> {
         self.operation(ResourceAction::Read).await?.run(self.store.replay_run(run)).await
     }
+    /// Table permissions hide a broken row from a signed-in reader. The store owner sees it, so here
+    /// the EventLedger link check itself must refuse it.
+    async fn replay_run_as_store_owner(&self, run: &str) -> ModelLaneResult<ModelLaneReplay> {
+        self.store.replay_run(run).await
+    }
+    /// Navigation admits only its own capability: under `fs.read` it refuses every run, tampered or not.
+    async fn navigate(&self, navigation: impl std::future::Future<Output = ModelLaneResult<ModelLaneNavigationProjection>>)
+        -> ModelLaneResult<ModelLaneNavigationProjection> {
+        let mut request = self.authorization.clone();
+        request.action = ResourceAction::Read;
+        request.capability_id = "model_lane.navigation.read".into();
+        AuthenticatedModelLaneTestOperation::authorize(self.bootstrap.surreal.clone(), request,
+            self.store.access().exact_read_scope().expect("complete configured test scope").clone()).await?
+            .run_with_configured_registry(self.bootstrap.capability_registry.clone(), navigation).await
+    }
     async fn navigation_by_run(&self, run: &str) -> ModelLaneResult<ModelLaneNavigationProjection> {
-        self.operation(ResourceAction::Read).await?.run(self.store.navigation_by_run(run)).await
+        self.navigate(self.store.navigation_by_run(run)).await
     }
     async fn navigation_by_lane(&self, lane: &str) -> ModelLaneResult<ModelLaneNavigationProjection> {
-        self.operation(ResourceAction::Read).await?.run(self.store.navigation_by_lane(lane)).await
+        self.navigate(self.store.navigation_by_lane(lane)).await
     }
     async fn navigation_by_message(&self, message: &str) -> ModelLaneResult<ModelLaneNavigationProjection> {
-        self.operation(ResourceAction::Read).await?.run(self.store.navigation_by_message(message)).await
+        self.navigate(self.store.navigation_by_message(message)).await
     }
+    /// Runs as the store owner: a signed-in user may not change a stored row or its receipt.
     async fn test_corrupt_scoped_authority(&self, kind: &str, id: &str,
         corruption: ModelLaneAuthorityTestCorruption) -> ModelLaneResult<()> {
+        self.store.test_corrupt_scoped_authority(kind, id, corruption).await
+    }
+    /// The role runtimes drain inside a current Create operation. If that is refused, `Harness::cleanup`
+    /// still shuts them down.
+    async fn drain_roles(&self) -> ModelLaneResult<()> {
+        if !self.authorities.lock().await.values().any(|held| held.runtime.is_some()) {
+            return Ok(());
+        }
         self.operation(ResourceAction::Create).await?.run_with_configured_registry(
-            self.bootstrap.capability_registry.clone(), self.store.test_corrupt_scoped_authority(kind, id, corruption)).await
+            self.bootstrap.capability_registry.clone(), async {
+                Harness::shutdown_roles(&self.authorities).await;
+                Ok(())
+            }).await
     }
 }
 
@@ -585,11 +612,14 @@ async fn model_lane_promotion_preserves_exact_scope_and_denies_foreign_or_mixed_
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn promotion_same_scope_cross_run_input_is_a_durable_typed_denial() {
+    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
+
     let mut harness = Harness::create("same-scope-mixed-run").await;
     let result = std::panic::AssertUnwindSafe(async {
-        let seeded = seed_authority(&harness.store, "mixed-run-a", true).await;
+        let seeded = AC9_DESIGNATION_PROBE
+            .scope((), seed_authority(&harness.store, "mixed-run-a", true)).await;
         let operation = harness.store.operation(ResourceAction::Create).await.unwrap();
         operation.run(async {
             Ok(seed_advisory_inputs(&harness.store.store, "mixed-run-b", true).await)
@@ -637,6 +667,7 @@ async fn promotion_same_scope_cross_run_input_is_a_durable_typed_denial() {
             "canonical replay validates the decision and EventLedger link");
         assert_eq!(harness.store.replay_run("run-mt004-mixed-run-b").await.unwrap(), before_b,
             "cross-run denial must not mutate B's canonical data");
+        harness.store.drain_roles().await.expect("role runtimes drain under Create before the reopen");
         harness.reopen().await;
         assert!(Arc::ptr_eq(&original_registry, &harness.store.bootstrap.capability_registry),
             "canonical reopen retains the exact actual configured registry Arc");
@@ -752,7 +783,11 @@ async fn promotion_same_scope_cross_run_input_is_a_durable_typed_denial() {
             "revoked native session must fail SIGNIN before grant lookup, not earlier grant denial or receipt corruption");
         assert_eq!(promotion_settlement_sets(&harness.storage.test_inspector()).await, corrupt);
     }).catch_unwind().await;
-    let cleanup = std::panic::AssertUnwindSafe(harness.cleanup()).catch_unwind().await;
+    // The runtimes are gone already unless the body failed before the reopen.
+    let roles = std::panic::AssertUnwindSafe(async {
+        harness.store.drain_roles().await.expect("role runtimes drain under Create");
+    }).catch_unwind().await;
+    let cleanup = std::panic::AssertUnwindSafe(finish_cleanup(roles, harness.cleanup())).catch_unwind().await;
     if result.is_err() || cleanup.is_err() {
         std::panic::resume_unwind(Box::new(PromotionFixtureFailure {
             primary: result.err(), cleanup: cleanup.err(),
@@ -760,8 +795,10 @@ async fn promotion_same_scope_cross_run_input_is_a_durable_typed_denial() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn promotion_projection_and_event_receipt_tamper_fail_every_consumer_closed() {
+    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
+
     let mut harness = Harness::create("promotion-tamper").await;
     let result = std::panic::AssertUnwindSafe(async {
         for (index, corruption) in [
@@ -775,32 +812,45 @@ async fn promotion_projection_and_event_receipt_tamper_fail_every_consumer_close
         {
             let label = format!("promotion-tamper-{index}");
             let store = harness.iteration(&label).await;
-            let seeded = seed_authority(&store, &label, true).await;
-            let decision_id = format!("decision-tamper-{index}");
-            let decision = sample_decision(
-                &label,
-                &decision_id,
-                &format!("idem-tamper-{index}"),
-                seeded.proposal_version,
-            );
-            store
-                .record_promotion_decision(decision.clone())
-                .await
-                .expect("seed canonical promotion decision");
-            store
-                .test_corrupt_scoped_authority("promotion_decision", &decision_id, corruption)
-                .await
-                .expect("apply enumerated exact-scope corruption");
+            let result = std::panic::AssertUnwindSafe(async {
+                let seeded = AC9_DESIGNATION_PROBE.scope((), seed_authority(&store, &label, true)).await;
+                let decision_id = format!("decision-tamper-{index}");
+                let decision = sample_decision(
+                    &label,
+                    &decision_id,
+                    &format!("idem-tamper-{index}"),
+                    seeded.proposal_version,
+                );
+                let stored = store
+                    .record_promotion_decision(decision.clone())
+                    .await
+                    .expect("seed canonical promotion decision");
+                let run_id = format!("run-mt004-{label}");
+                // Each consumer reads the untouched decision or its run, so a later denial is due to the corruption.
+                assert_eq!(store.record_promotion_decision(decision.clone()).await.expect("identical retry"), stored);
+                assert_eq!(store.replay_promotion_decisions(&run_id).await.expect("replay decision"), vec![stored.clone()]);
+                store.replay_run(&run_id).await.expect("replay the untouched run");
+                store.navigation_by_run(&run_id).await.expect("navigate the untouched run");
+                store
+                    .test_corrupt_scoped_authority("promotion_decision", &decision_id, corruption)
+                    .await
+                    .expect("apply enumerated exact-scope corruption");
 
-            let run_id = format!("run-mt004-{label}");
-            assert!(store.replay_promotion_decisions(&run_id).await.is_err());
-            assert!(store.replay_run(&run_id).await.is_err());
-            assert!(store.navigation_by_run(&run_id).await.is_err());
-            assert!(store.record_promotion_decision(decision).await.is_err());
-            assert!(store
-                .record_message(sample_promoted_message(&label, &decision_id, index))
-                .await
-                .is_err());
+                assert!(store.record_promotion_decision(decision).await.is_err());
+                assert!(store
+                    .record_message(sample_promoted_message(&label, &decision_id, index))
+                    .await
+                    .is_err());
+                let replayed = store.replay_promotion_decisions(&run_id).await;
+                assert!(!replayed.as_ref().is_ok_and(|records| records.contains(&stored)),
+                    "{corruption:?}: replay returned the tampered decision");
+                assert!(replayed.is_err());
+                assert!(store.replay_run(&run_id).await.is_err());
+                assert!(store.navigation_by_run(&run_id).await.is_err());
+            }).catch_unwind().await;
+            finish_cleanup(result, async {
+                store.drain_roles().await.expect("role runtimes drain under Create");
+            }).await;
         }
     }).catch_unwind().await;
     let cleanup = std::panic::AssertUnwindSafe(harness.cleanup()).catch_unwind().await;
@@ -811,39 +861,83 @@ async fn promotion_projection_and_event_receipt_tamper_fail_every_consumer_close
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn navigation_rejects_tampered_run_lane_and_message_origins_before_redirect() {
+    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
+
     let mut harness = Harness::create("origin-matrix").await;
     let result = std::panic::AssertUnwindSafe(async {
-        for (index, origin) in ["run", "lane", "message"].into_iter().enumerate() {
+        for (index, (origin, refusal)) in [
+            ("run", Some("HSK-403-RUN-ATTACHMENT")),
+            ("lane", Some("HSK-403-LANE-TRANSITION")),
+            ("message", None),
+        ].into_iter().enumerate() {
             let label = format!("origin-{origin}-{index}");
             let store = harness.iteration(&label).await;
-            seed_authority(&store, &label, true).await;
-            let run_id = format!("run-mt004-{label}");
-            let lane_id = format!("lane-mt004-{label}");
-            let message_id = format!("message-mt004-{label}-proposal");
-            let aggregate_id = match origin {
-                "run" => run_id.as_str(),
-                "lane" => lane_id.as_str(),
-                "message" => message_id.as_str(),
-                _ => unreachable!(),
-            };
-            store
-                .test_corrupt_scoped_authority(
-                    origin,
-                    aggregate_id,
-                    ModelLaneAuthorityTestCorruption::ProjectionScope,
-                )
-                .await
-                .expect("retarget typed origin projection outside its receipt scope");
+            let result = std::panic::AssertUnwindSafe(async {
+                AC9_DESIGNATION_PROBE.scope((), seed_authority(&store, &label, true)).await;
+                let run_id = format!("run-mt004-{label}");
+                let lane_id = format!("lane-mt004-{label}");
+                let message_id = format!("message-mt004-{label}-proposal");
+                let aggregate_id = match origin {
+                    "run" => run_id.as_str(),
+                    "lane" => lane_id.as_str(),
+                    "message" => message_id.as_str(),
+                    _ => unreachable!(),
+                };
+                let navigate = || async {
+                    match origin {
+                        "run" => store.navigation_by_run(&run_id).await,
+                        "lane" => store.navigation_by_lane(&lane_id).await,
+                        "message" => store.navigation_by_message(&message_id).await,
+                        _ => unreachable!(),
+                    }
+                };
+                navigate().await.expect("an untouched origin redirects");
 
-            let denied = match origin {
-                "run" => store.navigation_by_run(&run_id).await.is_err(),
-                "lane" => store.navigation_by_lane(&lane_id).await.is_err(),
-                "message" => store.navigation_by_message(&message_id).await.is_err(),
-                _ => unreachable!(),
-            };
-            assert!(denied, "{origin} origin must validate before run redirect");
+                let inspector = harness.storage.test_inspector();
+                let before = canonical_rows(&inspector, "model_lane_authority", "aggregate_id", aggregate_id).await;
+                assert!(before.as_array().is_some_and(|rows| !rows.is_empty()), "{origin} origin is stored");
+                let projection = store
+                    .test_corrupt_scoped_authority(
+                        origin,
+                        aggregate_id,
+                        ModelLaneAuthorityTestCorruption::ProjectionScope,
+                    )
+                    .await;
+                match refusal {
+                    // The table EVENT refuses to change a stored run or lane outside its own transition, even for
+                    // the store owner. No navigation of a corrupted run or lane row can therefore be tested; its
+                    // receipt can still leave the scope.
+                    Some(code) => {
+                        let refused = projection.expect_err("a stored run or lane row must not change");
+                        assert!(refused.to_string().contains(code), "{origin}: {refused}");
+                        assert_eq!(
+                            canonical_rows(&inspector, "model_lane_authority", "aggregate_id", aggregate_id).await,
+                            before,
+                            "the refused {origin} corruption changes nothing"
+                        );
+                        store
+                            .test_corrupt_scoped_authority(
+                                origin,
+                                aggregate_id,
+                                ModelLaneAuthorityTestCorruption::ReceiptScope,
+                            )
+                            .await
+                            .expect("retarget the typed origin receipt outside its projection scope");
+                    }
+                    None => projection.expect("retarget typed origin projection outside its receipt scope"),
+                }
+
+                let denied = navigate().await.expect_err("the origin must validate before run redirect");
+                assert!(
+                    matches!(denied, handshake_core::swarm_orchestration::model_lane::ModelLaneError::NotFound(_)),
+                    "{origin} origin must validate before run redirect: {denied}"
+                );
+            }).catch_unwind().await;
+            finish_cleanup(result, async {
+                store.drain_roles().await.expect("role runtimes drain under Create");
+            }).await;
         }
     }).catch_unwind().await;
     let cleanup = std::panic::AssertUnwindSafe(harness.cleanup()).catch_unwind().await;
@@ -955,8 +1049,10 @@ async fn promotion_covers_every_routing_policy_and_denies_version_and_idempotenc
 /// scope arm of `model_lane_exact_scope_authority_rejects_message_run_lane_and_navigation_tamper`)
 /// onto the embedded substrate. A promotion decision may never be Approved from an advisory input
 /// whose durable projection or canonical EventLedger receipt has been tampered with.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn promotion_denies_tampered_advisory_input_on_projection_and_receipt_authority() {
+    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
+
     let mut harness = Harness::create("advisory-tamper").await;
     let result = std::panic::AssertUnwindSafe(async {
         for (index, corruption) in [
@@ -971,72 +1067,84 @@ async fn promotion_denies_tampered_advisory_input_on_projection_and_receipt_auth
         {
             let label = format!("advisory-tamper-{index}");
             let store = harness.iteration(&label).await;
-            let seeded = seed_authority(&store, &label, true).await;
-            let proposal_id = format!("message-mt004-{label}-proposal");
-            store
-                .test_corrupt_scoped_authority("message", &proposal_id, corruption)
-                .await
-                .expect("tamper the advisory input this decision will name");
+            let result = std::panic::AssertUnwindSafe(async {
+                let seeded = AC9_DESIGNATION_PROBE.scope((), seed_authority(&store, &label, true)).await;
+                let proposal_id = format!("message-mt004-{label}-proposal");
+                let critique_id = format!("message-mt004-{label}-critique");
+                let run_id = format!("run-mt004-{label}");
+                let holds_proposal = |replay: &ModelLaneReplay| {
+                    replay.messages.iter().any(|message| message.message_id == proposal_id)
+                };
+                assert!(holds_proposal(&store.replay_run(&run_id).await.expect("signed-in replay")));
+                assert!(holds_proposal(&store.replay_run_as_store_owner(&run_id).await.expect("owner replay")));
+                store
+                    .test_corrupt_scoped_authority("message", &proposal_id, corruption)
+                    .await
+                    .expect("tamper the advisory input this decision will name");
 
-            let run_id = format!("run-mt004-{label}");
-            // Two distinct authority failures need two distinct expectations. A corruption that
-            // rewrites the row's own scope removes it from this reader's exact scope, so replay
-            // legitimately succeeds while no longer returning the message. A corruption that breaks
-            // the projection/receipt link leaves the row in scope, so replay MUST fail closed.
-            let replay = store.replay_run(&run_id).await;
-            match corruption {
-                ModelLaneAuthorityTestCorruption::ProjectionScope
-                | ModelLaneAuthorityTestCorruption::IncompleteAttribution => {
-                    let replay = replay.unwrap_or_else(|error| {
-                        panic!("{corruption:?}: scope-removed message must not break replay: {error}")
-                    });
+                // A signed-in reader never receives the tampered message: its scope or its receipt no longer
+                // matches, so the table permission drops the row. The other messages stay readable.
+                let replay = store.replay_run(&run_id).await.unwrap_or_else(|error| {
+                    panic!("{corruption:?}: a dropped message must not break replay: {error}")
+                });
+                assert!(
+                    !holds_proposal(&replay),
+                    "{corruption:?}: replay returned the tampered message"
+                );
+                assert!(
+                    replay.messages.iter().any(|message| message.message_id == critique_id),
+                    "{corruption:?}: the untouched message must stay readable"
+                );
+                // A corruption that breaks the projection/receipt link leaves the row in scope, so the link
+                // check MUST fail replay closed for a reader that sees the row.
+                if !matches!(
+                    corruption,
+                    ModelLaneAuthorityTestCorruption::ProjectionScope
+                        | ModelLaneAuthorityTestCorruption::IncompleteAttribution
+                ) {
                     assert!(
-                        !replay
-                            .messages
-                            .iter()
-                            .any(|message| message.message_id == proposal_id),
-                        "{corruption:?}: replay returned a message outside this exact scope"
+                        store.replay_run_as_store_owner(&run_id).await.is_err(),
+                        "{corruption:?}: run replay accepted a broken advisory receipt link"
                     );
                 }
-                _ => assert!(
-                    replay.is_err(),
-                    "{corruption:?}: run replay accepted a broken advisory receipt link"
-                ),
-            }
 
-            let decision = store
-                .record_promotion_decision(sample_decision(
-                    &label,
-                    &format!("decision-advisory-{index}"),
-                    &format!("idem-advisory-{index}"),
-                    seeded.proposal_version,
-                ))
-                .await;
-            match decision {
-                Ok(record) => {
-                    assert_eq!(
-                        record.outcome,
-                        ModelLanePromotionOutcome::Denied,
-                        "{corruption:?}: tampered advisory input produced an approved promotion"
-                    );
-                    assert_eq!(
-                        record.denial_reason,
-                        Some(ModelLanePromotionDenialReason::InputRefMismatch),
-                        "{corruption:?}: tampered advisory input must deny on input-ref authority"
-                    );
+                let decision = store
+                    .record_promotion_decision(sample_decision(
+                        &label,
+                        &format!("decision-advisory-{index}"),
+                        &format!("idem-advisory-{index}"),
+                        seeded.proposal_version,
+                    ))
+                    .await;
+                match decision {
+                    Ok(record) => {
+                        assert_eq!(
+                            record.outcome,
+                            ModelLanePromotionOutcome::Denied,
+                            "{corruption:?}: tampered advisory input produced an approved promotion"
+                        );
+                        assert_eq!(
+                            record.denial_reason,
+                            Some(ModelLanePromotionDenialReason::InputRefMismatch),
+                            "{corruption:?}: tampered advisory input must deny on input-ref authority"
+                        );
+                    }
+                    Err(_) => {
+                        // A fail-closed error is also an acceptable denial of authority, provided no
+                        // approved decision became durable.
+                        assert!(store
+                            .replay_promotion_decisions(&run_id)
+                            .await
+                            .map(|records| records
+                                .iter()
+                                .all(|record| record.outcome != ModelLanePromotionOutcome::Approved))
+                            .unwrap_or(true));
+                    }
                 }
-                Err(_) => {
-                    // A fail-closed error is also an acceptable denial of authority, provided no
-                    // approved decision became durable.
-                    assert!(store
-                        .replay_promotion_decisions(&run_id)
-                        .await
-                        .map(|records| records
-                            .iter()
-                            .all(|record| record.outcome != ModelLanePromotionOutcome::Approved))
-                        .unwrap_or(true));
-                }
-            }
+            }).catch_unwind().await;
+            finish_cleanup(result, async {
+                store.drain_roles().await.expect("role runtimes drain under Create");
+            }).await;
         }
     }).catch_unwind().await;
     let cleanup = std::panic::AssertUnwindSafe(harness.cleanup()).catch_unwind().await;
@@ -1051,8 +1159,10 @@ async fn promotion_denies_tampered_advisory_input_on_projection_and_receipt_auth
 /// `model_lane_promotion_rejects_message_projection_and_scope_tamper_on_replay_and_retry`:
 /// once a promoted message is durable, tampering its projection or canonical receipt must fail
 /// both run replay and the idempotent message retry.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn promoted_message_projection_and_receipt_tamper_deny_replay_and_retry() {
+    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
+
     let mut harness = Harness::create("promoted-tamper").await;
     let result = std::panic::AssertUnwindSafe(async {
         for (index, corruption) in [
@@ -1066,54 +1176,59 @@ async fn promoted_message_projection_and_receipt_tamper_deny_replay_and_retry() 
         {
             let label = format!("promoted-tamper-{index}");
             let store = harness.iteration(&label).await;
-            let seeded = seed_authority(&store, &label, true).await;
-            let decision_id = format!("decision-promoted-{index}");
-            store
-                .record_promotion_decision(sample_decision(
-                    &label,
-                    &decision_id,
-                    &format!("idem-promoted-{index}"),
-                    seeded.proposal_version,
-                ))
-                .await
-                .expect("seed canonical promotion decision");
-            let promoted_input = sample_promoted_message(&label, &decision_id, index);
-            let promoted = store
-                .record_message(promoted_input.clone())
-                .await
-                .expect("record promoted message before tamper");
-            store
-                .test_corrupt_scoped_authority("message", &promoted.message_id, corruption)
-                .await
-                .expect("tamper the durable promoted message");
+            let result = std::panic::AssertUnwindSafe(async {
+                let seeded = AC9_DESIGNATION_PROBE.scope((), seed_authority(&store, &label, true)).await;
+                let decision_id = format!("decision-promoted-{index}");
+                store
+                    .record_promotion_decision(sample_decision(
+                        &label,
+                        &decision_id,
+                        &format!("idem-promoted-{index}"),
+                        seeded.proposal_version,
+                    ))
+                    .await
+                    .expect("seed canonical promotion decision");
+                let promoted_input = sample_promoted_message(&label, &decision_id, index);
+                let promoted = store
+                    .record_message(promoted_input.clone())
+                    .await
+                    .expect("record promoted message before tamper");
+                let run_id = format!("run-mt004-{label}");
+                let holds_promoted = |replay: &ModelLaneReplay| {
+                    replay.messages.iter().any(|message| message.message_id == promoted.message_id)
+                };
+                assert!(holds_promoted(&store.replay_run(&run_id).await.expect("signed-in replay")));
+                assert!(holds_promoted(&store.replay_run_as_store_owner(&run_id).await.expect("owner replay")));
+                store
+                    .test_corrupt_scoped_authority("message", &promoted.message_id, corruption)
+                    .await
+                    .expect("tamper the durable promoted message");
 
-            let run_id = format!("run-mt004-{label}");
-            // Same split as the advisory matrix: a rewritten row scope removes the promoted message
-            // from this reader entirely, while a broken projection/receipt link must fail replay closed.
-            let replay = store.replay_run(&run_id).await;
-            if corruption == ModelLaneAuthorityTestCorruption::ProjectionScope {
-                let replay = replay.unwrap_or_else(|error| {
-                    panic!("{corruption:?}: scope-removed promoted message broke replay: {error}")
+                // Same split as the advisory matrix: a signed-in reader never receives the tampered message, and
+                // the link check must fail replay closed for a reader that still sees the row.
+                let replay = store.replay_run(&run_id).await.unwrap_or_else(|error| {
+                    panic!("{corruption:?}: a dropped promoted message broke replay: {error}")
                 });
                 assert!(
-                    !replay
-                        .messages
-                        .iter()
-                        .any(|message| message.message_id == promoted.message_id),
-                    "{corruption:?}: replay returned a promoted message outside this exact scope"
+                    !holds_promoted(&replay),
+                    "{corruption:?}: replay returned a tampered promoted message"
                 );
-            } else {
+                if corruption != ModelLaneAuthorityTestCorruption::ProjectionScope {
+                    assert!(
+                        store.replay_run_as_store_owner(&run_id).await.is_err(),
+                        "{corruption:?}: run replay accepted a tampered promoted message"
+                    );
+                }
+                // In every class the idempotent retry must refuse: it may neither silently re-create the
+                // tampered promoted message nor return the corrupted row as a settled success.
                 assert!(
-                    replay.is_err(),
-                    "{corruption:?}: run replay accepted a tampered promoted message"
+                    store.record_message(promoted_input).await.is_err(),
+                    "{corruption:?}: idempotent retry accepted a tampered promoted message"
                 );
-            }
-            // In every class the idempotent retry must refuse: it may neither silently re-create the
-            // tampered promoted message nor return the corrupted row as a settled success.
-            assert!(
-                store.record_message(promoted_input).await.is_err(),
-                "{corruption:?}: idempotent retry accepted a tampered promoted message"
-            );
+            }).catch_unwind().await;
+            finish_cleanup(result, async {
+                store.drain_roles().await.expect("role runtimes drain under Create");
+            }).await;
         }
     }).catch_unwind().await;
     let cleanup = std::panic::AssertUnwindSafe(harness.cleanup()).catch_unwind().await;
@@ -1140,24 +1255,32 @@ async fn promotion_settlement_sets(inspector: &SurrealTestInspector) -> serde_js
     for (table_name, selector_name) in [
         ("model_lane_authority", "record_kind"), ("kernel_event_ledger", "aggregate_type"),
     ] {
-        let catalog = inspector.table_catalog(table_name).await.expect("actual canonical settlement catalog");
-        let table = inspector.table_selector(table_name).await.expect("actual canonical settlement table");
-        let fields = catalog.fields.iter().filter(|field| field.name != "id"
-            && field.name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'))
-            .map(|field| table.field(&field.name)).collect::<Result<Vec<_>, _>>()
-            .expect("all declared direct settlement fields are catalog-selected");
-        assert!(!fields.is_empty());
         for family in ["promotion_decision", "role_evidence_consumption"] {
-            let mut rows = inspector.project(&table, &fields, RowFilter::FieldEquals {
-                field: table.field(selector_name).expect("actual canonical family selector"),
-                value: ScalarValue::String(family.into()),
-            }).await.expect("independent canonical full settlement family set");
-            rows.sort_by_cached_key(|row| serde_json::to_string(&row.record_id).expect("canonical row identity"));
-            sets.insert(format!("{table_name}/{family}"), serde_json::to_value(rows).expect("actual projected canonical rows"));
+            sets.insert(format!("{table_name}/{family}"),
+                canonical_rows(inspector, table_name, selector_name, family).await);
         }
     }
     serde_json::Value::Object(sets)
 }
+
+/// Every declared direct field of the rows whose `selector_name` equals `selected`.
+async fn canonical_rows(inspector: &SurrealTestInspector, table_name: &str, selector_name: &str, selected: &str)
+    -> serde_json::Value {
+    let catalog = inspector.table_catalog(table_name).await.expect("actual canonical catalog");
+    let table = inspector.table_selector(table_name).await.expect("actual canonical table");
+    let fields = catalog.fields.iter().filter(|field| field.name != "id"
+        && field.name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'))
+        .map(|field| table.field(&field.name)).collect::<Result<Vec<_>, _>>()
+        .expect("all declared direct fields are catalog-selected");
+    assert!(!fields.is_empty());
+    let mut rows = inspector.project(&table, &fields, RowFilter::FieldEquals {
+        field: table.field(selector_name).expect("actual canonical selector"),
+        value: ScalarValue::String(selected.into()),
+    }).await.expect("independent canonical full row set");
+    rows.sort_by_cached_key(|row| serde_json::to_string(&row.record_id).expect("canonical row identity"));
+    serde_json::to_value(rows).expect("actual projected canonical rows")
+}
+
 async fn promotion_event_count(inspector: &SurrealTestInspector) -> u64 {
     let table = inspector.table_selector("kernel_event_ledger").await.unwrap();
     let field = table.field("aggregate_type").unwrap();

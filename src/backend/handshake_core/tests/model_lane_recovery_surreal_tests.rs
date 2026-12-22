@@ -555,9 +555,10 @@ async fn recovery_rejects_checkpoint_projection_and_receipt_corruption_at_boot_a
         } else {
             None
         };
-        harness.create_record(harness
+        // Only the store owner may rewrite a stored checkpoint or its receipt.
+        harness
             .store
-            .test_corrupt_scoped_authority("recovery_checkpoint", &checkpoint_id, corruption))
+            .test_corrupt_scoped_authority("recovery_checkpoint", &checkpoint_id, corruption)
             .await
             .expect("apply enumerated checkpoint corruption");
         let post_corruption = if let Some((token, baseline)) = observation.as_ref() {
@@ -1584,8 +1585,15 @@ async fn recovery_children_and_ledger_receipts_preserve_all_five_scope_fields_an
     assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
         .await.expect("foreign child attach/read attempts do not mutate"), receipts);
     harness.recover(harness.store.recover_run_after_restart(&posture.run_id)).await.expect("owner still recovers after denials");
-    harness.create_record(harness.store.test_corrupt_scoped_authority("recovery_checkpoint", "checkpoint-five-child-scopes",
-        ModelLaneAuthorityTestCorruption::ProjectionEventSequence)).await.expect("exact owned corruption counterfactual");
+    // The store owner corrupts and reads back: the receipt join holds the checkpoint before and drops it after.
+    let checkpoint_receipts = || async {
+        harness.store.test_scoped_authority_receipts(&posture.run_id, 256).await.expect("receipts as the store owner")
+            .iter().filter(|receipt| receipt.aggregate_id == "checkpoint-five-child-scopes").count()
+    };
+    assert_eq!(checkpoint_receipts().await, 1);
+    harness.store.test_corrupt_scoped_authority("recovery_checkpoint", "checkpoint-five-child-scopes",
+        ModelLaneAuthorityTestCorruption::ProjectionEventSequence).await.expect("exact owned corruption counterfactual");
+    assert_eq!(checkpoint_receipts().await, 0, "the checkpoint sequence differs from its receipt");
     for foreign_scope in one_field_recovery_scopes(&harness.scope) {
         let exact = ExactResourceScopeAttribution::try_from_resource_scope(&foreign_scope).expect("complete counterfactual");
         let lifecycle = ResourceAccessLifecycleRegistry::new();

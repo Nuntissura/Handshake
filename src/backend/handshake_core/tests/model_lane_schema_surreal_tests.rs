@@ -94,10 +94,14 @@ impl Harness {
     }
 
     async fn create_exclusive(label: &str) -> Self {
+        Self::create_with_capabilities(label, &[]).await
+    }
+
+    async fn create_with_capabilities(label: &str, extra_capabilities: &[&str]) -> Self {
         let isolated = IsolatedSurrealTestStore::create()
             .await.expect("allocate exact ModelLane embedded store");
         let storage = isolated.storage().clone();
-        let fixture = AuthenticatedModelLaneFixture::create(&storage, label, &[])
+        let fixture = AuthenticatedModelLaneFixture::create(&storage, label, extra_capabilities)
             .await
             .expect("canonical authenticated ModelLane fixture");
         let create = fixture.workspace_create().await.expect("authorize canonical workspace Create");
@@ -1225,60 +1229,40 @@ async fn model_lane_schema_isolates_all_five_scope_fields_with_equal_logical_ids
 
 #[tokio::test]
 async fn model_lane_schema_denies_incomplete_attribution_rows_without_grandfathering() {
+    use handshake_core::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneError;
+
+    const NAVIGATION: &str = "model_lane.navigation.read";
     let label = "legacy-attribution";
-    let harness = Harness::create(label).await;
+    let harness = Harness::create_with_capabilities(label, &[NAVIGATION]).await;
     let run = sample_run(label);
     let lane = sample_lane(label);
-    harness
-        .store
-        .record_prepared_launch((run.clone(), lane.clone()))
+    let message = sample_message(label);
+    harness.create.run_with_configured_registry(harness.fixture.capabilities.clone(),
+        harness.store.record_prepared_launch((run.clone(), lane.clone())))
         .await
         .expect("owner records launch pair");
-    let before = harness
-        .store
-        .replay_run(&run.run_id)
+    harness.create.run(harness.store.record_message(message.clone())).await.expect("owner records a message");
+    let before = harness.read.run(harness.store.replay_run(&run.run_id))
         .await
         .expect("owner replay before fixture");
-
-    // The SCHEMAFULL authority table refuses a blank attribution field outright:
-    // the fixture seam must fail and leave the launch pair readable unchanged.
-    let blank = harness
-        .store
-        .test_corrupt_scoped_authority(
-            "lane",
-            &lane.lane_id,
-            ModelLaneAuthorityTestCorruption::BlankAttribution,
-        )
-        .await
-        .expect_err("embedded schema must refuse a blank scope field");
-    assert!(
-        !blank.to_string().contains(&harness_scope_owner(&harness)),
-        "blank-attribution denial must not echo the owner account id"
-    );
-    assert_eq!(
-        harness
-            .store
-            .replay_run(&run.run_id)
-            .await
-            .expect("blank-attribution refusal is non-mutating"),
-        before
-    );
-
-    // Seed exactly one deliberately incomplete-attribution row in the same
-    // namespace/database: the owner's run row loses its authenticated session
-    // and AccessSpace attribution, structurally like a row that predates
-    // five-field attribution.
-    harness
-        .store
-        .test_corrupt_scoped_authority(
-            "run",
-            &run.run_id,
-            ModelLaneAuthorityTestCorruption::IncompleteAttribution,
-        )
-        .await
-        .expect("seed one incomplete-attribution run row");
-
-    // The fixture must actually be incomplete, or this proves nothing.
+    assert_eq!(before.messages.len(), 1);
+    // Navigation admits only its own capability; without it every lookup is refused, intact or not.
+    let navigation = harness.fixture.operation(ResourceKind::Workspace, &harness.fixture.identity.workspace_id,
+        ResourceAction::Read, NAVIGATION).await.expect("authorize canonical workspace navigation");
+    let registry = || harness.fixture.capabilities.clone();
+    navigation.run_with_configured_registry(registry(), harness.store.navigation_by_run(&run.run_id)).await
+        .expect("navigate the intact run");
+    navigation.run_with_configured_registry(registry(), harness.store.navigation_by_message(&message.message_id)).await
+        .expect("navigate the intact message");
+    let expected = expected_scope_fields(&harness.scope);
+    let assert_no_leak = |denied: &ModelLaneError| {
+        let denied = denied.to_string();
+        for identifier in &expected {
+            assert!(!denied.contains(identifier.as_str()), "denial must not leak scope identifier {identifier}");
+        }
+        assert!(!denied.contains("legacy-unattributed"));
+    };
     let inspector = harness.inspector();
     let authority = inspector
         .table_selector("model_lane_authority")
@@ -1294,57 +1278,116 @@ async fn model_lane_schema_denies_incomplete_attribution_rows_without_grandfathe
     .iter()
     .map(|field| authority.field(field).expect("scope field selector"))
     .collect::<Vec<_>>();
-    let rows = inspector
-        .project(
-            &authority,
-            &fields,
-            RowFilter::FieldEquals {
-                field: authority.field("aggregate_id").expect("aggregate_id"),
-                value: run.run_id.as_str().into(),
-            },
+    let stored_scope = |aggregate_id: String| {
+        let (inspector, authority, fields) = (&inspector, &authority, &fields);
+        async move {
+            let rows = inspector
+                .project(
+                    authority,
+                    fields,
+                    RowFilter::FieldEquals {
+                        field: authority.field("aggregate_id").expect("aggregate_id"),
+                        value: aggregate_id.as_str().into(),
+                    },
+                )
+                .await
+                .expect("project the stored row");
+            assert_eq!(rows.len(), 1, "exactly one {aggregate_id} row is stored");
+            ["owner_account_id", "actor_principal_id", "authenticated_session_id", "access_space_id", "workspace_id"]
+                .map(|field| rows[0].values[field].clone())
+        }
+    };
+    let intact = expected.clone().map(|value| json!(value));
+
+    // The SCHEMAFULL authority table refuses a blank attribution field outright:
+    // the fixture seam must fail and leave the launch pair readable unchanged.
+    let blank = harness
+        .store
+        .test_corrupt_scoped_authority(
+            "lane",
+            &lane.lane_id,
+            ModelLaneAuthorityTestCorruption::BlankAttribution,
         )
         .await
-        .expect("project the seeded run row");
-    assert_eq!(rows.len(), 1, "exactly one run row is seeded");
-    let expected = expected_scope_fields(&harness.scope);
-    assert_eq!(rows[0].values["owner_account_id"], json!(expected[0]));
-    assert_eq!(rows[0].values["actor_principal_id"], json!(expected[1]));
-    assert_eq!(
-        rows[0].values["authenticated_session_id"],
-        json!("legacy-unattributed")
-    );
-    assert_eq!(rows[0].values["access_space_id"], json!("legacy-unattributed"));
-    assert_eq!(rows[0].values["workspace_id"], json!(expected[4]));
-
-    // LAYER 1: the owner scope cannot see it, and the denial leaks nothing.
-    let denied = harness
-        .store
-        .replay_run(&run.run_id)
-        .await
-        .expect_err("owner replaying an incomplete-attribution run is denied");
-    for identifier in &expected {
-        assert!(
-            !denied.to_string().contains(identifier.as_str()),
-            "denial must not leak scope identifier {identifier}"
-        );
-    }
-    assert!(!denied.to_string().contains("legacy-unattributed"));
+        .expect_err("embedded schema must refuse a blank scope field");
     assert!(
-        harness.store.navigation_by_run(&run.run_id).await.is_err(),
-        "owner navigating an incomplete-attribution run is denied"
+        blank.to_string().contains("owner_account_id") && blank.to_string().contains("must conform to"),
+        "the blank field itself must be refused: {blank}"
     );
-    let receipts = harness
+    assert!(
+        !blank.to_string().contains(&harness_scope_owner(&harness)),
+        "blank-attribution denial must not echo the owner account id"
+    );
+    assert_eq!(stored_scope(lane.lane_id.clone()).await, intact);
+
+    // A stored run row cannot lose its attribution at all: the table EVENT refuses the change, even for the
+    // store owner. No consumer can therefore be tested against such a run row; the message row below
+    // carries that proof, and the run is denied through its receipt at the end.
+    let refused = harness
         .store
-        .test_scoped_authority_receipts(&run.run_id, 16)
+        .test_corrupt_scoped_authority(
+            "run",
+            &run.run_id,
+            ModelLaneAuthorityTestCorruption::IncompleteAttribution,
+        )
         .await
-        .expect("scoped receipts exclude the incomplete row");
+        .expect_err("a stored run row must keep its attribution");
+    assert!(refused.to_string().contains("HSK-403-RUN-ATTACHMENT"), "{refused}");
+    assert_no_leak(&refused);
+    assert_eq!(stored_scope(run.run_id.clone()).await, intact);
     assert_eq!(
-        receipts
-            .iter()
-            .map(|receipt| receipt.record_kind.as_str())
-            .collect::<Vec<_>>(),
-        vec!["lane"],
-        "the canonical receipt join must drop the incomplete run row and keep the intact lane row"
+        harness.read.run(harness.store.replay_run(&run.run_id))
+            .await
+            .expect("both refusals are non-mutating"),
+        before
+    );
+
+    // Seed exactly one deliberately incomplete-attribution row in the same
+    // namespace/database: the owner's message row loses its authenticated session
+    // and AccessSpace attribution, structurally like a row that predates
+    // five-field attribution.
+    harness
+        .store
+        .test_corrupt_scoped_authority(
+            "message",
+            &message.message_id,
+            ModelLaneAuthorityTestCorruption::IncompleteAttribution,
+        )
+        .await
+        .expect("seed one incomplete-attribution message row");
+
+    // The fixture must actually be incomplete, or this proves nothing.
+    let mut incomplete = intact.clone();
+    incomplete[2] = json!("legacy-unattributed");
+    incomplete[3] = json!("legacy-unattributed");
+    assert_eq!(stored_scope(message.message_id.clone()).await, incomplete);
+
+    // LAYER 1: the owner scope cannot see it, signed in or as the store owner, and the denial leaks nothing.
+    for replay in [
+        harness.read.run(harness.store.replay_run(&run.run_id)).await.expect("signed-in replay of the intact pair"),
+        harness.store.replay_run(&run.run_id).await.expect("store owner replay of the intact pair"),
+    ] {
+        assert!(replay.messages.is_empty(), "replay must not return the incomplete-attribution message");
+        assert_eq!((&replay.run, &replay.lanes), (&before.run, &before.lanes));
+    }
+    let denied = navigation.run_with_configured_registry(registry(), harness.store.navigation_by_message(&message.message_id)).await
+        .expect_err("owner navigating an incomplete-attribution message is denied");
+    assert!(matches!(denied, ModelLaneError::NotFound(_)), "{denied}");
+    assert_no_leak(&denied);
+    let receipt_kinds = || async {
+        harness
+            .store
+            .test_scoped_authority_receipts(&run.run_id, 16)
+            .await
+            .expect("scoped receipts exclude the broken row")
+            .into_iter()
+            .map(|receipt| receipt.record_kind)
+            .collect::<Vec<_>>()
+    };
+    let kinds = receipt_kinds().await;
+    assert!(
+        kinds.len() == 2 && ["run", "lane"].iter().all(|kind| kinds.iter().any(|stored| stored == kind)),
+        "the canonical receipt join must drop the incomplete message row and keep the intact pair: {kinds:?}"
     );
 
     // LAYER 2: no other exact scope can claim it either; a partial match is not
@@ -1358,6 +1401,22 @@ async fn model_lane_schema_denies_incomplete_attribution_rows_without_grandfathe
             .expect("foreign receipt scan is non-leaking")
             .is_empty());
     }
+
+    // A run whose receipt left the scope is denied to every owner path, and the denial leaks nothing.
+    harness.store.test_corrupt_scoped_authority("run", &run.run_id, ModelLaneAuthorityTestCorruption::ReceiptScope)
+        .await.expect("retarget the run receipt outside the owner scope");
+    for denied in [
+        harness.read.run(harness.store.replay_run(&run.run_id)).await.map(|_| ())
+            .expect_err("signed-in replay of a run without its own receipt is denied"),
+        harness.store.replay_run(&run.run_id).await.map(|_| ())
+            .expect_err("store owner replay of a run without its own receipt is denied"),
+        navigation.run_with_configured_registry(registry(), harness.store.navigation_by_run(&run.run_id)).await.map(|_| ())
+            .expect_err("navigating a run without its own receipt is denied"),
+    ] {
+        assert_no_leak(&denied);
+    }
+    assert_eq!(receipt_kinds().await, vec!["lane"], "the receipt join must drop the run and keep the intact lane");
+    drop((navigation, inspector));
     harness.cleanup().await;
 }
 
