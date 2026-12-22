@@ -6555,6 +6555,32 @@ impl SurrealModelLaneStore {
         Ok(ContextCoordinationTestHolder { storage: self.storage.clone(), guard: Some(guard) })
     }
 
+    /// Whether the signed-in login holds exactly this grant, live, as a `fs.write` Create on the resource.
+    /// The conditions are those of `fn::wp012_model_lane_original_grant`, which the database checks again
+    /// on every row that is read or written under the grant.
+    async fn login_holds_live_create(
+        &self,
+        resource_id: &str,
+        grant_id: &str,
+    ) -> Result<bool, SurrealStorageError> {
+        let bindings =
+            serde_json::json!({ "held_resource_id": resource_id, "held_grant_id": grant_id });
+        let grants = self
+            .storage
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .query_values::<String, _>(
+                            "SELECT VALUE record::id(id) FROM type::record('resource_grants', $held_grant_id) WHERE resource_id = type::record('protected_resources', $held_resource_id) AND account_id = $auth.account_id AND principal_id = $auth.principal_id AND access_space_id = $auth.access_space_id AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now()) AND actions CONTAINS 'create' AND capability_ids CONTAINS 'fs.write' AND ($auth.delegated_capabilities CONTAINS '*' OR $auth.delegated_capabilities CONTAINS 'fs.write') AND delegation_chain = $auth.delegation_chain AND resource_id.lifecycle_state = 'active' AND resource_id.policy_version <= policy_version AND policy_version <= $auth.policy_version;",
+                            bindings,
+                        )
+                        .await
+                })
+            })
+            .await?;
+        Ok(grants == [grant_id])
+    }
+
     pub(crate) async fn acquire_context_coordination(
         &self,
         purpose: ContextCoordinationPurpose,
@@ -6606,7 +6632,12 @@ impl SurrealModelLaneStore {
             capability_id: authority.capability_id.clone(), resource_kind: subject.kind,
             external_resource_id: subject.external_id.clone(), action: authority.action,
         }).await.map_err(SurrealStorageError::from)?;
-        if decision.resource_id != authority.resource_id || decision.grant_id != grant_id
+        // The lookup returns any one live grant of the login, but a lane stays bound to the grant of its
+        // first launch. A lane write that names another grant needs that exact one to be live as well.
+        let grant_is_live = decision.grant_id == grant_id
+            || (purpose == ContextCoordinationPurpose::LaneCreate
+                && self.login_holds_live_create(&authority.resource_id, &grant_id).await?);
+        if decision.resource_id != authority.resource_id || !grant_is_live
             || decision.account_id != scope.owner_account_id || decision.principal_id != scope.actor_principal_id
             || decision.session_id != scope.authenticated_session_id || decision.access_space_id != scope.access_space_id {
             return Err(SurrealStorageError::TransactionAuthorityRequired);
