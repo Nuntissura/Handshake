@@ -40849,5 +40849,24 @@
       "No test denies a message that brings a payload.",
       "A foreign Principal or AccessSpace alone is proven by refusal only."
     ]
+  },
+  "host_lead_20261222_promoted_proposal_read": {
+    "recorded_at_utc": "2026-12-22T19:55:04.722303+00:00",
+    "refines": "host_lead_20261222_sweep_part_1",
+    "by": "CODER, patches only, not committed; no build, no test",
+    "cause": "fn::wp012_model_lane_promotion_identity passes two record links into a closure. The engine reads links there with the table permissions on and without the operation's parameters, so every receipt field is NONE and the promoted row stays hidden. The read cycle is refuted by r07/batch-09/diag/n7-probe-b9f6.stderr.log: with the held diff both receipts were visible and the test still failed.",
+    "repair": "Resolve both receipts before the closure. No new purpose, receipt type or read branch. The held diff HOLD-B09-N7-PROMOTION-IDENTITY is not applied.",
+    "next": "Independent security review. The other closures in model_lane_schema.surql are read for the same fault."
+  },
+  "host_lead_20261222_revision171_inverse_scope": {
+    "recorded_at_utc": "2026-12-22T19:55:04.722303+00:00",
+    "refines": "host_lead_20261222_promoted_proposal_read",
+    "authority": [
+      "packet.json#/operator_delegation_20261221"
+    ],
+    "file": "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs",
+    "scope": "Not in scope.allowed_paths, but in execution.allowed_write_paths. Allowed here: exactly one new Previous entry for fn::wp012_model_lane_promotion_identity with its present text, committed together with the function change.",
+    "why": "Without it the restored revision 171 would contain the new text and break its pins, and stores upgraded from 171 would never get the repair.",
+    "limits": "Any further entry needs its own record. Listed for the Operator with the other out-of-scope files at the end of MT-172."
   }
 }
