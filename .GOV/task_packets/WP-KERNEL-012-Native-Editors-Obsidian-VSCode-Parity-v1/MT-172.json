@@ -39810,5 +39810,23 @@
     "head": "9cfd393f32a8347161c05355cad1e0635ecf7881",
     "tree": "7c5479358a5880efbc638b1f893a06ac42544732",
     "state": "Accepted up to 40cb84bb; the last commit changes two comments only, checked by the host lead. Frozen: it changes only for a compile error or a failed test. Not pushed."
+  },
+  "host_lead_20261222_restart_grant_limit": {
+    "recorded_at_utc": "2026-12-22T17:24:48.137620+00:00",
+    "refines": "host_lead_20261222_setup_reopened_candidate",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "head": "bf0b86e5c6b98c4b38d4ab10844097578eb2d759",
+      "tree": "abcfb5af98a67d378d9f2461a6ceade183939527",
+      "delta": "One unit test on d37117f4."
+    },
+    "proof_f78e06cc": [
+      "r52/h: an unknown lane save stays in flight; by reading it fails without the repair",
+      "r52/h: the third attempt test, same fault under LocalFirst",
+      "r52/setup: a note on a published launch reaches its stage"
+    ],
+    "limit": "When a login holds two live Create grants, a restart under an Update may use the wrong one. The lane save is then refused after the runtime was loaded.",
+    "decision": "Recorded as a limit for the final validator, not repaired: the grant is stored only on the ledger event, so the repair needs a change of the storage read and of three functions. The reviewer confirms that every such path fails closed; if not, it becomes a repair.",
+    "proposed_repair": "Read authority_grant_id with the lane event, return it from routing_stage_lane and use exactly that grant for the save."
   }
 }
