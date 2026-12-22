@@ -38185,5 +38185,30 @@
     "target": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/t on D:, CARGO_INCREMENTAL=0",
     "purpose": "B7 on the frozen head, and the compile proof that precedes publication of this head to feat/WP-KERNEL-012. Counts for B7 only if this head stays the final head.",
     "limits": "Compile only. Does not touch the C: capacity cap and runs no test."
+  },
+  "host_lead_20261222_r51_published": {
+    "recorded_at_utc": "2026-12-22T14:29:31.549519+00:00",
+    "base": "e801596a93a4e24dda266c98f109b00d78fa6133",
+    "head": "ec118fb33258cb31e44659615b338c10c17c583c",
+    "tree": "0fcb43010033e000a5e787f96bbae60b831dff6a",
+    "compile": {
+      "actor": "independent WP_VALIDATOR",
+      "authority": "host_lead_20261222_r51_b7_compile",
+      "result": "Exit 0, 0 errors, one attempt, 1132 s, 998 warning lines",
+      "receipt": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/val/b7/b7.json",
+      "receipt_sha256": "9a95b02530d5953c0cf97e5dd439601a1ac643199f2d3784adb68ee5b7b431fa",
+      "log_sha256": "7c5292ce2eee295e2abadfb70dd1a7ce968b3e3dc4c658b35fa37523cb9b8426"
+    },
+    "publication": "Normal fast-forward to feat/WP-KERNEL-012, 26 commits, 19 files. Local head, tracking ref, direct remote and tree match; worktree clean. No main integration.",
+    "b7": "Compile requirement met for this head. Stands only if this head stays the final head.",
+    "runtime_runner_choices": [
+      "A late pass keeps its own test result and is reported as late.",
+      "After a FAIL the other selectors of a step still run; after NO_RESULT or a stop signal they are NOT_RUN.",
+      "Foreign runs with default store sync.",
+      "The D: queue guard is enforced before every step and before every timing-sensitive selector; other selectors check the latest recorded samples.",
+      "Failure text stays limited to panic location, source literals, status codes and catalog hashes for store cases."
+    ],
+    "waiting": "Operator decision on r51/retired-c/proposal.json before the 17-target build. Nothing has been removed.",
+    "limits": "Compile only. The five schema pins and all runtime behaviour are unproven. MT-172 stays FAIL_V1."
   }
 }
