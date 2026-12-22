@@ -192,6 +192,18 @@ pub struct AuthenticatedModelLaneIdentity {
 }
 
 #[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
+impl AuthenticatedModelLaneIdentity {
+    /// The key under which [`AuthenticatedModelLaneFixture::seed_selecting_decision`] and the production writer
+    /// store a decision.
+    pub fn selecting_decision_key(&self, decision_id: &str) -> String {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(["handshake.model-lane.authority.v1", "promotion_decision", decision_id,
+            &self.account_id, &self.principal_id, &self.session_id, &self.access_space_id,
+            &self.workspace_id].join("\0")))
+    }
+}
+
+#[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
 impl AuthenticatedModelLaneFixture {
     /// Provision a real Owner session and Workspace on `storage` (base schema already bootstrapped,
     /// as by `IsolatedSurrealTestStore::create`). `extra_capabilities` are additionally delegated to
@@ -345,6 +357,146 @@ impl AuthenticatedModelLaneFixture {
                 capability_id: capability.to_owned(), resource_kind: kind,
                 external_resource_id: external_resource_id.to_owned(), action,
             }, self.identity.exact.clone()).await
+    }
+
+    /// Writes the Approved decision and its EventLedger receipt as root, with the values the production writer
+    /// (`record_promotion_decision_in_authorized_transaction`) stores and the routing read permission compares.
+    /// It needs no role producer and does NOT prove promotion authority: no role approved the decision.
+    pub async fn seed_selecting_decision(&self, mut input: crate::swarm_orchestration::model_lane::NewModelLanePromotionDecision)
+        -> crate::swarm_orchestration::model_lane::ModelLanePromotionDecisionRecord {
+        use crate::storage::surreal::{RowFilter, TableSelector, TestFieldMutation, TestMutationValue};
+        use crate::swarm_orchestration::model_lane::{
+            ModelLanePromotionDecisionRecord, ModelLanePromotionOutcome, ModelLanePromotionState,
+        };
+        use crate::swarm_orchestration::routing::ModelLaneRoutingGraph;
+        use sha2::{Digest, Sha256};
+        let identity = &self.identity;
+        input.diagnostic_payload["routing_graph"] =
+            serde_json::to_value(ModelLaneRoutingGraph::for_policy(input.routing_policy)).expect("canonical policy graph");
+        // `promotion_canonical_hash_basis`; every routing readback recomputes and compares it.
+        let basis = json!({
+            "schema_id": "hsk.model_lane_promotion_decision@1",
+            "resource_scope": &identity.exact,
+            "run_id": &input.run_id,
+            "trace_id": &input.trace_id,
+            "coordinator_session_id": &input.coordinator_session_id,
+            "routing_policy": input.routing_policy.as_str(),
+            "input_refs": &input.input_refs,
+            "selected_input_refs": &input.selected_input_refs,
+            "rejected_input_refs": &input.rejected_input_refs,
+            "validator_authority_ref": &input.validator_authority_ref,
+            "operator_authority_ref": &input.operator_authority_ref,
+            "expected_event_ledger": {
+                "aggregate_type": &input.expected_event_ledger_aggregate_type,
+                "aggregate_id": &input.expected_event_ledger_aggregate_id,
+                "version": input.expected_event_ledger_version,
+                "current_version": input.expected_event_ledger_version,
+            },
+            "crdt": {
+                "base_snapshot_ref": &input.base_snapshot_ref,
+                "current_base_snapshot_ref": &input.current_base_snapshot_ref,
+                "state_vector": &input.state_vector,
+                "current_state_vector": &input.current_state_vector,
+            },
+            "schema_guard": { "expected_schema_id": &input.schema_id, "current_schema_id": &input.schema_id },
+            "deterministic_tie_break_rule": &input.deterministic_tie_break_rule,
+            "promotion_gate_ref": &input.promotion_gate_ref,
+            "promotion_receipt_ref": &input.promotion_receipt_ref,
+            "promoted_artifact": {
+                "ref": &input.promoted_artifact_ref,
+                "sha256": &input.promoted_artifact_sha256,
+                "version": &input.promoted_artifact_version,
+            },
+            "direct_authority_mutation_attempt_ref": &input.direct_authority_mutation_attempt_ref,
+            "outcome": "approved",
+            "final_state": "executed",
+            "denial_reason": null,
+        });
+        let mut record = ModelLanePromotionDecisionRecord {
+            outcome: ModelLanePromotionOutcome::Approved,
+            final_state: ModelLanePromotionState::Executed,
+            denial_reason: None,
+            state_history: vec![ModelLanePromotionState::Advisory, ModelLanePromotionState::PromotionRequested,
+                ModelLanePromotionState::PendingPolicy, ModelLanePromotionState::PendingApproval,
+                ModelLanePromotionState::Approved, ModelLanePromotionState::Executing, ModelLanePromotionState::Executed],
+            canonical_input_refs: input.input_refs.clone(),
+            canonical_decision_hash: hex::encode(Sha256::digest(serde_json::to_vec(&basis).expect("serialize the hash basis"))),
+            canonical_hash_basis: basis,
+            current_event_ledger_version: Some(input.expected_event_ledger_version),
+            current_schema_id: Some(input.schema_id.clone()),
+            event_ledger_event_id: String::new(),
+            event_ledger_seq: 0,
+            event_stream_version: 0,
+            transaction_seq: 0,
+            inner: input,
+        };
+        let scope = [
+            ("owner_account_id", identity.account_id.as_str()),
+            ("actor_principal_id", identity.principal_id.as_str()),
+            ("authenticated_session_id", identity.session_id.as_str()),
+            ("access_space_id", identity.access_space_id.as_str()),
+            ("workspace_id", identity.workspace_id.as_str()),
+        ];
+        let mut payload = json!({ "schema_id": "hsk.model_lane_promotion_decision@1", "dexterity_kernel": "Dexterity",
+            "record": &record });
+        for (field, value) in scope { payload[field] = value.into(); }
+        let payload = payload.to_string();
+        let event_id = format!("evt-model-lane-{}", uuid::Uuid::now_v7());
+        let record_id = identity.selecting_decision_key(&record.decision_id);
+
+        let inspector = self.storage.test_inspector();
+        let ledger = inspector.table_selector("kernel_event_ledger").await.expect("select the EventLedger");
+        let decisions = inspector.table_selector("model_lane_authority").await.expect("select the ModelLane authority");
+        let sessions = inspector.table_selector("authenticated_sessions").await.expect("select the sessions");
+        let text = |value: &str| TestMutationValue::string(value);
+        let mut receipt = vec![
+            ("event_id", text(&event_id)),
+            ("event_version", text("kernel_event_v1")),
+            ("kernel_task_run_id", text(&record.run_id)),
+            ("session_run_id", text(&record.event_ledger_stream_id)),
+            ("aggregate_type", text("promotion_decision")),
+            ("aggregate_id", text(&record.decision_id)),
+            ("idempotency_key", text(&event_id)),
+            ("event_type", text("MODEL_LANE_AUTHORITY_RECORDED")),
+            ("actor_kind", text("principal")),
+            ("actor_id", text(&identity.principal_id)),
+            ("payload_hash", text(&hex::encode(Sha256::digest(payload.as_bytes())))),
+            ("source_component", text("model_lane")),
+            ("payload", TestMutationValue::json(json!({ "record_kind": "promotion_decision", "run_id": &record.run_id,
+                "event_stream_version": 1, "event_payload_json": &payload }))),
+            ("authority_session_id", TestMutationValue::record(&sessions, identity.session_id.as_str())),
+            ("wsids", TestMutationValue::array([text(&identity.workspace_id)])),
+        ];
+        receipt.extend(scope.map(|(field, value)| (field, text(value))));
+        let mutations = |table: &TableSelector, values: Vec<(&str, TestMutationValue)>| values.into_iter()
+            .map(|(field, value)| TestFieldMutation::new(table.field(field).expect("cataloged field"), value))
+            .collect::<Vec<_>>();
+        let mutator = self.storage.test_mutator();
+        mutator.create_row(&ledger, event_id.as_str(), &mutations(&ledger, receipt)).await
+            .expect("seed the decision receipt as root");
+        let sequence = inspector.project(&ledger, &[ledger.field("event_sequence").expect("cataloged field")],
+            RowFilter::FieldEquals { field: ledger.field("event_id").expect("cataloged field"), value: event_id.as_str().into() })
+            .await.expect("read the seeded receipt")[0].values["event_sequence"].as_i64().expect("allocated event sequence");
+        let mut decision = vec![
+            ("record_kind", text("promotion_decision")),
+            ("aggregate_id", text(&record.decision_id)),
+            ("run_id", text(&record.run_id)),
+            ("idempotency_key", text(&record.idempotency_key)),
+            ("record_json", text(&serde_json::to_string(&record).expect("serialize the decision"))),
+            ("event_id", text(&event_id)),
+            ("event_ledger_event_id", TestMutationValue::record(&ledger, event_id.as_str())),
+            ("event_seq", TestMutationValue::i64(sequence)),
+            ("event_stream_version", TestMutationValue::i64(1)),
+            ("transaction_seq", TestMutationValue::i64(sequence)),
+        ];
+        decision.extend(scope.map(|(field, value)| (field, text(value))));
+        mutator.create_row(&decisions, record_id.as_str(), &mutations(&decisions, decision)).await
+            .expect("seed the Approved decision as root");
+        record.event_ledger_event_id = event_id;
+        record.event_ledger_seq = sequence;
+        record.event_stream_version = 1;
+        record.transaction_seq = sequence;
+        record
     }
 
     /// Acquire diagnostics authority separately from source replay.

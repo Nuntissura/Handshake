@@ -20213,3 +20213,62 @@ mod exact_scope_denial_tests {
         )));
     }
 }
+
+#[cfg(test)]
+mod lane_restart_model_tests {
+    use super::*;
+    use crate::model_runtime::{registry::RuntimeBinding as Adapter, EngineProfileSnapshotV1, ModelId};
+    use crate::swarm_orchestration::ids::ModelInstanceId;
+
+    #[test]
+    fn only_a_load_id_changes_and_only_for_the_same_planned_model() {
+        let instance = ModelInstanceId::new(ModelId::new_v7(), 1);
+        let request = SpawnRequest::new(instance, Adapter::LlamaCpp, "lane-restart", "parent-session");
+        let request = DexterityLaunchContract::attach_to_spawn_request(request, "WP-KERNEL-012", "MT-172")
+            .expect("local launch contract");
+        let (_, lane) = build_failed_launch_records(&request, &SwarmError::FactoryFailed("no runtime".into()))
+            .expect("local launch records");
+        let relaunched = |model_id: &str, planned: &str| {
+            let mut next = lane.clone();
+            next.model_id = Some(model_id.into());
+            next.session_id = format!("swarm-session:{planned}#2");
+            next.model_session_id = next.session_id.clone();
+            next
+        };
+        let (planned, load) = (request.instance_id.model_id.to_string(), ModelId::new_v7().to_string());
+        assert!(lane_restart_keeps_model(&lane, &relaunched(&load, &planned)));
+        assert!(!lane_restart_keeps_model(&lane, &relaunched(&load, &load)), "another planned model");
+        assert!(!lane_restart_keeps_model(&lane, &relaunched("model-by-name", &planned)), "no load id");
+
+        // The id of a profile, a CLI model or a provider model is a stable name.
+        let snapshot = EngineProfileSnapshotV1::new(handshake_dexterity::EngineProfile {
+            id: "restart-profile".into(), revision: 1,
+            model: handshake_dexterity::Model {
+                id: "profile-model".into(), format: handshake_dexterity::ModelFormat::GgufQ4_0,
+                content_sha256: "1".repeat(64), compiled_context: None,
+            },
+            engine: handshake_dexterity::Engine::GenieXLlamaCpp, device: handshake_dexterity::Device::Cpu,
+            preset: handshake_dexterity::Preset {
+                name: "restart".into(), context_limit: 2048, max_tokens: 128,
+                sampling: handshake_dexterity::Sampling::LlamaCpp { temperature: 0.7, top_k: 40, top_p: 0.95, min_p: 0.05 },
+            },
+        }).expect("valid engine profile");
+        let with_profile = |mut next: NewModelLane| { next.engine_profile = Some(snapshot.clone()); next };
+        let as_cli = |mut next: NewModelLane| {
+            next.kind = ModelLaneKind::CliModel;
+            next.runtime_binding = RuntimeBinding::CliBridge;
+            next.launch_authority = LaunchAuthority::CliBridge;
+            next.provider_kind = ModelLaneProviderKind::OfficialCli;
+            next
+        };
+        let named: [&dyn Fn(NewModelLane) -> NewModelLane; 2] = [&with_profile, &as_cli];
+        for named in named {
+            let existing = named(relaunched("profile-model", &planned));
+            assert!(lane_restart_keeps_model(&existing, &existing));
+            assert!(!lane_restart_keeps_model(&existing, &named(relaunched("other-model", &planned))), "another name");
+            assert!(!lane_restart_keeps_model(&existing, &named(relaunched(&load, &planned))), "a load id");
+        }
+        assert!(!lane_restart_keeps_model(&with_profile(relaunched("profile-model", &planned)), &relaunched(&load, &planned)),
+            "a dropped profile");
+    }
+}
