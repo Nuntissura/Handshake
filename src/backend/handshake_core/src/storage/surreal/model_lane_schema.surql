@@ -3800,7 +3800,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_record_access($row: object, $write: 
         OR $ledger.access_space_id != $row.access_space_id OR $ledger.workspace_id != $row.workspace_id
         OR !fn::wp012_routing_receipt($ledger, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) { RETURN false; };
     IF $write AND !fn::wp012_routing_write_fence($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) { RETURN false; };
-    -- The receipt carries record_json, and with it the revision that the row and the fence must name.
+    -- Only $execution.record_json is compared with the receipt, so $execution.revision must be the revision inside it.
     IF $write AND $execution.record_json.revision != $execution.revision { RETURN false; };
     -- UPDATE checks the stored row and then the edited row. A row equal to the stored one may keep its earlier
     -- receipt. A changed row needs a receipt of the bound mutation that is newer than the stored one. Nothing
