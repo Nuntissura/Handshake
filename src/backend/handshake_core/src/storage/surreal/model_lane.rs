@@ -143,6 +143,7 @@ LET $result = IF array::len($current) > 1 OR array::len($attempt_existing) > 1 O
         IF array::len($extra_link) != 1 { THROW 'atomic routing commit returned no row for an extra event link'; };
     };
     LET $stored_execution = IF array::len($current) = 0 { CREATE type::record('model_lane_routing_execution', $execution_record_id) CONTENT { execution_id: $execution.execution_id, run_id: $execution.run_id, revision: $execution.revision, context_hash: $execution.context_hash, record_json: $execution.record_json, event_ledger_event_id: type::record('kernel_event_ledger', $execution_event.event_id), event_ledger_seq: $execution_ledger[0].event_sequence, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } } ELSE { UPDATE type::record('model_lane_routing_execution', $execution_record_id) CONTENT { execution_id: $execution.execution_id, run_id: $execution.run_id, revision: $execution.revision, context_hash: $execution.context_hash, record_json: $execution.record_json, event_ledger_event_id: type::record('kernel_event_ledger', $execution_event.event_id), event_ledger_seq: $execution_ledger[0].event_sequence, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } };
+    IF array::len($stored_execution) != 1 { THROW 'atomic routing commit returned no row for the execution'; };
     LET $stored_attempt = IF array::len($current) = 0 { CREATE type::record('model_lane_routing_stage_attempt', $attempt_record_id) CONTENT { attempt_id: $attempt.attempt_id, execution_id: $attempt.execution_id, run_id: $attempt.run_id, stage_id: $attempt.stage_id, attempt: $attempt.attempt, state: $attempt.state, lease_owner: $attempt.lease_owner, fencing_token: $attempt.fencing_token, lease_expires_at_unix_ms: $attempt.lease_expires_at_unix_ms, record_json: $attempt.record_json, event_ledger_event_id: type::record('kernel_event_ledger', $attempt_event.event_id), event_ledger_seq: $attempt_ledger[0].event_sequence, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } } ELSE { UPSERT type::record('model_lane_routing_stage_attempt', $attempt_record_id) CONTENT { attempt_id: $attempt.attempt_id, execution_id: $attempt.execution_id, run_id: $attempt.run_id, stage_id: $attempt.stage_id, attempt: $attempt.attempt, state: $attempt.state, lease_owner: $attempt.lease_owner, fencing_token: $attempt.fencing_token, lease_expires_at_unix_ms: $attempt.lease_expires_at_unix_ms, record_json: $attempt.record_json, event_ledger_event_id: type::record('kernel_event_ledger', $attempt_event.event_id), event_ledger_seq: $attempt_ledger[0].event_sequence, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } };
     IF array::len($stored_attempt) != 1 { THROW 'atomic routing commit returned no row for the stage attempt'; };
     LET $stored_outbox = IF array::len($current) = 0 { CREATE type::record('model_lane_routing_outbox', $outbox_record_id) CONTENT { command_id: $outbox.command_id, execution_id: $outbox.execution_id, run_id: $outbox.run_id, stage_id: $outbox.stage_id, attempt: $outbox.attempt, status: $outbox.status, lease_owner: $outbox.lease_owner, fencing_token: $outbox.fencing_token, lease_expires_at_unix_ms: $outbox.lease_expires_at_unix_ms, event_ledger_event_id: type::record('kernel_event_ledger', $outbox_event.event_id), event_ledger_seq: $outbox_ledger[0].event_sequence, created_at_unix_ms: $outbox.created_at_unix_ms, updated_at_unix_ms: $outbox.updated_at_unix_ms, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } } ELSE { UPSERT type::record('model_lane_routing_outbox', $outbox_record_id) CONTENT { command_id: $outbox.command_id, execution_id: $outbox.execution_id, run_id: $outbox.run_id, stage_id: $outbox.stage_id, attempt: $outbox.attempt, status: $outbox.status, lease_owner: $outbox.lease_owner, fencing_token: $outbox.fencing_token, lease_expires_at_unix_ms: $outbox.lease_expires_at_unix_ms, event_ledger_event_id: type::record('kernel_event_ledger', $outbox_event.event_id), event_ledger_seq: $outbox_ledger[0].event_sequence, created_at_unix_ms: IF array::len($outbox_existing) = 1 { $outbox_existing[0].created_at_unix_ms } ELSE { $outbox.created_at_unix_ms }, updated_at_unix_ms: $outbox.updated_at_unix_ms, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id } };
@@ -13705,6 +13706,18 @@ mod receipt_writer_schema_tests {
         }
     }
 
+    /// The transition that follows [`routing_commit`] on the same execution, attempt and outbox rows.
+    fn second_routing_commit() -> SurrealModelLaneRoutingCommit {
+        let mut commit = routing_commit();
+        commit.expected_revision = 1;
+        commit.execution.revision = 2;
+        commit.execution.record_json["revision"] = json!(2);
+        for event in &mut commit.events {
+            event.idempotency_key = format!("sc3-{}-2", event.aggregate_type);
+        }
+        commit
+    }
+
     fn profile_write(kind: ModelLaneRecordKind, aggregate_id: &str, event_id: &str, record_json: String, event_payload_json: String, scope: &ModelLaneScope) -> WriteBindings {
         WriteBindings {
             record_id: stable_record_id(kind.as_str(), aggregate_id, scope),
@@ -13862,6 +13875,7 @@ mod receipt_writer_schema_tests {
             + array::len(SELECT VALUE id FROM model_lane_routing_outbox);";
         let before = rows_in(&storage, ROWS).await;
         for (write, omitted, name) in [
+            ("    LET $stored_execution = ", "    LET $stored_execution = [];", "the execution"),
             ("    LET $stored_attempt = ", "    LET $stored_attempt = [];", "the stage attempt"),
             ("    LET $stored_outbox = ", "    LET $stored_outbox = [];", "the outbox"),
             ("        LET $stored_message = ", "        LET $stored_message = [];", "the message"),
@@ -13906,6 +13920,33 @@ mod receipt_writer_schema_tests {
             assert_eq!(receipt.authority_capability_id.as_deref(), Some("fs.write"));
             assert_eq!(receipt.authority_action.as_deref(), Some("create"));
         }
+
+        // From revision 2 the execution row exists, so the closing SELECT returns the old row when the
+        // UPDATE is refused; only the check inside the statement can report that.
+        const REVISION: &str = "SELECT VALUE revision FROM model_lane_routing_execution;";
+        let second = second_routing_commit();
+        let before = rows_in(&storage, ROWS).await;
+        let statement = statement_without_write(ROUTING_COMMIT_QUERY,
+            "    LET $stored_execution = ", "    LET $stored_execution = [];");
+        let bindings = routing_commit_bindings(second.clone(), &scope).expect("revision 2 routing bindings");
+        let refused = storage
+            .with_data_operation(|database| Box::pin(async move {
+                database.query_values_at::<SurrealModelLaneRoutingExecutionRow, _>(statement, bindings, 11).await
+            }))
+            .await
+            .err()
+            .expect("a revision 2 commit that does not store the execution is refused");
+        assert!(
+            matches!(&refused, SurrealStorageError::Database(error)
+                if error.message().contains("atomic routing commit returned no row for the execution")),
+            "{refused}"
+        );
+        assert_eq!(rows_in(&storage, ROWS).await, before, "every revision 2 write was rolled back");
+        assert_eq!(rows_in(&storage, REVISION).await, 1, "the stored execution is unchanged");
+
+        store.commit_routing_atomic(second, &scope).await.expect("positive control: the same revision 2 commit");
+        assert_eq!(rows_in(&storage, REVISION).await, 2);
+        assert_eq!(rows_in(&storage, ROWS).await, before + 4, "one receipt for each revision 2 routing event");
     }
 
     /// `stage_profile_admission_atomic` (live: operator chat profile launch) runs PROFILE_ADMISSION_ORIGIN_PIECE
