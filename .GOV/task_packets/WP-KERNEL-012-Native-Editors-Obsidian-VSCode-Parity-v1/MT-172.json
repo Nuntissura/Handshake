@@ -40728,5 +40728,18 @@
     "receipt_sha256": "272e3aec8ff8e244b2504c0aaad604797bfef7e5abf414fb76ceb9348a94ff1b",
     "result": "COMPILED, exit 0, no errors, 325 s, one attempt, by the independent WP_VALIDATOR. Production code without the test features.",
     "limit": "Counts for the final head only if its reviewer confirms that the code compiled here is the same there."
+  },
+  "host_lead_20261222_silent_omission": {
+    "recorded_at_utc": "2026-12-22T19:38:30.566449+00:00",
+    "supersedes": "The decision in host_lead_20261222_promoted_message_gap to leave the gap unrepaired and its test out of the plan",
+    "reviewer": "Independent reviewer, reading only at d6a6d898",
+    "findings": [
+      "Signed-in replay of promotion decisions omits a tampered decision without an error. Product defect: the original test required an error, and 259dfc0f already reports the same case for context handoffs. No tampered decision is returned or accepted.",
+      "Signed-in replay of messages omits a tampered message the same way; the operator transcript shows nothing.",
+      "A signed-in user cannot record a Promoted message, although the user manual describes it."
+    ],
+    "origin": "The table permissions behind this are not in the imported source 98efa4d0. The signed-in decision replay came with f96d076e. The records disagree on whether 34fb6f34 is MT-172's own work (reconciliation_review_20261125) or older (host_lead_20261222_authority_stage_retry_limit); the final validator settles that.",
+    "decision": "The scope boundary no longer excuses these. Repairs are designed for all three, the narrowest possible, with an independent security review before they enter the head. If one is not repaired after all, that is recorded as an open condition with an owner.",
+    "accepted_test_changes": "The assertions that run replay and navigation fail after a tampered decision were not in the original requirement and are replaced by equality checks. The assertion that decision replay fails stays."
   }
 }
