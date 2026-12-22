@@ -40937,5 +40937,26 @@
       "The complete runner and release.ps1 with the new parameters have not run for real.",
       "Not applied to r51/run or r51/stage; that follows with the final plan."
     ]
+  },
+  "host_lead_20261222_engine_probe_release": {
+    "recorded_at_utc": "2026-12-22T20:14:05.453658+00:00",
+    "refines": "host_lead_20261222_closure_review",
+    "decision": "RELEASE, one compile and one run",
+    "source": "scratchpad/engine-probe/main.rs",
+    "source_sha256": "7a1ab173a45aa6be01607828610e75cc9fea266048550ada22814b91baf3dc8f",
+    "script": "scratchpad/engine-probe/probe.py",
+    "script_sha256": "5f2a59a697a3d11bca1b4f93e4d3ba13de01389b1f6c2b899ba0038d20e7dbde",
+    "command": "python -B <scratchpad>/engine-probe/probe.py run <scratchpad>/engine-probe/main.rs 7a1ab173a45aa6be01607828610e75cc9fea266048550ada22814b91baf3dc8f <scratchpad>/engine-probe/out-1",
+    "read_by_host": "Both files. In memory, made-up data, no file, network, environment or process access in the source.",
+    "conditions": [
+      "No Cargo; the compiled files of the R48 build are only read and their file list must be unchanged afterwards.",
+      "Slot C is held during compile and run.",
+      "A compile error goes back to the author; a corrected source needs its new hash in a further record.",
+      "No product test, no attempt of any step."
+    ],
+    "limits": [
+      "Measures the engine with the in-memory store and a small schema, not the product.",
+      "A result that differs from the expectation decides the form of the navigation repairs; it is not adjusted to the expectation."
+    ]
   }
 }
