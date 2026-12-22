@@ -40314,5 +40314,18 @@
       "A rule for a request from a Completed source lane after a restart"
     ],
     "owner": "UNASSIGNED"
+  },
+  "host_lead_20261222_manual_version": {
+    "recorded_at_utc": "2026-12-22T18:05:02.359059+00:00",
+    "refines": "host_lead_20261221_b3_version",
+    "finding": "USER_MANUAL_VERSION is 2.0.43 in the published head ec118fb3 and in every candidate, while 21 commits up to r52/setup 89781713 changed the manual text after that bump. The rule in user_manual/mod.rs asks for a bump on a content change.",
+    "decision": "One bump to 2.0.44 for the combined corpus, as the last commit of r52/setup, which is picked last. It also covers the manual changes in r52/cloud and r52/pclose. No other change in that commit.",
+    "text_change": {
+      "commit": "8978171359937789fab220616c969b2e6508b021",
+      "tree": "60b2f0e7f90bdc1c9157bdf0581dfe70c19845df",
+      "content": "T1 of host_lead_20261222_setup_candidate_3_review: the manual and two comments"
+    },
+    "condition": "Any later change of the manual text before the final head needs a new bump.",
+    "state": "Assigned to the setup author; both commits still need independent review. Not compiled, not run, not pushed."
   }
 }
