@@ -38984,5 +38984,26 @@
       }
     ],
     "for_final_validator": "This split is a host decision and may be overruled."
+  },
+  "host_lead_20261222_routing_update_review": {
+    "recorded_at_utc": "2026-12-22T16:23:36.159771+00:00",
+    "refines": "host_lead_20261222_routing_update_candidate",
+    "reviewed": "534ebf0ff3cfd005badf51f2dea7bd9c8da628a1",
+    "verdict": "ACCEPT WITH CONDITIONS, source only, reviewer other than the designer",
+    "must_change": [
+      "Bind the revision inside the new execution record to the new revision. Without it a signed-in SQL author can return an execution to an older receipt without a new event."
+    ],
+    "added_by_host": [
+      "A stage attempt must equal its entry in the new execution record.",
+      "A changed existing row needs a receipt newer than the stored one."
+    ],
+    "consequences": [
+      "The combined schema file 9ab798fe is superseded; the pins wait for the follow-up commit.",
+      "A store stamped revision 172 with an older function body is refused as unsupported lineage. It is not changed and not silently kept; it has to be recreated or needs an explicit upgrade rule."
+    ],
+    "limits": [
+      "With a fresh receipt an outbox status can be rewritten at the current head, within the login's own scope, because the execution record does not hold it. Owner: WP-KERNEL-012 level.",
+      "The equality of an unchanged row is confirmed by source only."
+    ]
   }
 }
