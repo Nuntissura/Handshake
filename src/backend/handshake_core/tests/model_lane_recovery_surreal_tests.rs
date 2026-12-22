@@ -131,8 +131,7 @@ impl<I> Harness<I> {
 
     async fn diagnostics<T>(&self, future: impl std::future::Future<Output = ModelLaneResult<T>>)
         -> ModelLaneResult<T> {
-        self.operation("diagnostics.read", ResourceKind::Workspace,
-            self.scope.workspace.as_ref().expect("workspace").as_str(), ResourceAction::Read)
+        self.fixture.as_ref().expect("live owner fixture").workspace_diagnostics_read()
             .await?.run_with_configured_registry(self.capabilities.clone(), future).await
     }
 
@@ -1516,9 +1515,13 @@ async fn eight_concurrent_mt_status_children_serialize_and_recover_with_exact_re
     harness.cleanup().await;
 }
 
+/// Runs under the real Owner opt-in: only the diagnostics grant reads recovery children, a source read does not.
 #[tokio::test]
 async fn recovery_children_and_ledger_receipts_preserve_all_five_scope_fields_and_navigation() {
-    let harness = Harness::create("five-child-scopes").await;
+    with_diagnostics_owner("five-child-scopes", check_child_scopes).await;
+}
+
+async fn check_child_scopes(harness: Harness<&mut IsolatedSurrealTestStore>) {
     let posture = harness.posture("five-child-scopes").await;
     let message = harness.create_record(harness.store.record_message(posture.message.clone()))
         .await.expect("canonical source");
@@ -1540,8 +1543,7 @@ async fn recovery_children_and_ledger_receipts_preserve_all_five_scope_fields_an
     harness.create_record(harness.store.record_recovery_checkpoint(checkpoint))
         .await.expect("canonical checkpoint child");
     let exact = ExactResourceScopeAttribution::try_from_resource_scope(&harness.scope).expect("actual exact scope");
-    let receipts = harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
-        .await.expect("joined physical child and canonical EventLedger authority");
+    let receipts = harness.joined_receipts(&posture.run_id, 256).await;
     for kind in ["recovery_checkpoint", "recovery_event", "lease", "diagnostic_tier", "mt_runtime_status"] {
         let matching = receipts.iter().filter(|r| r.record_kind == kind).collect::<Vec<_>>();
         assert!(!matching.is_empty(), "{kind} exact-scope proof must be nonzero");
@@ -1567,8 +1569,8 @@ async fn recovery_children_and_ledger_receipts_preserve_all_five_scope_fields_an
     assert_eq!(navigation.recovery_events[0].event_ledger_event_id, event.event_ledger_event_id);
     assert_eq!(navigation.recovery_events[0].event_ledger_seq, event.event_ledger_seq);
     assert_eq!(navigation.recovery_events[0].ordering_seq, Some(event.replay_order_seq));
-    assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
-        .await.expect("passive diagnostics/navigation do not mutate"), receipts);
+    assert_eq!(harness.joined_receipts(&posture.run_id, 256).await, receipts,
+        "passive diagnostics/navigation do not mutate");
     for (index, foreign_scope) in one_field_recovery_scopes(&harness.scope).into_iter().enumerate() {
         let foreign_exact = ExactResourceScopeAttribution::try_from_resource_scope(&foreign_scope).expect("complete counterfactual tuple");
         let lifecycle = ResourceAccessLifecycleRegistry::new();
@@ -1582,8 +1584,8 @@ async fn recovery_children_and_ledger_receipts_preserve_all_five_scope_fields_an
         assert!(harness.read(foreign.test_scoped_authority_receipts(&posture.run_id, 256))
             .await.expect("foreign component receipt scan").is_empty());
     }
-    assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
-        .await.expect("foreign child attach/read attempts do not mutate"), receipts);
+    assert_eq!(harness.joined_receipts(&posture.run_id, 256).await, receipts,
+        "foreign child attach/read attempts do not mutate");
     harness.recover(harness.store.recover_run_after_restart(&posture.run_id)).await.expect("owner still recovers after denials");
     // The store owner corrupts and reads back: the receipt join holds the checkpoint before and drops it after.
     let checkpoint_receipts = || async {
@@ -1605,8 +1607,6 @@ async fn recovery_children_and_ledger_receipts_preserve_all_five_scope_fields_an
             | handshake_core::swarm_orchestration::model_lane::ModelLaneError::AuthorityDenied(_)),
             "authority must deny before foreign integrity inspection");
     }
-
-    harness.cleanup().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
