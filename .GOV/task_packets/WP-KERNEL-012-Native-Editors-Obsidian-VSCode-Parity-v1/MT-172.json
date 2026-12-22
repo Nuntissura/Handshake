@@ -39802,5 +39802,13 @@
       "The failed relaunch row proves only that the failed form as a whole is refused.",
       "For the cloud lane the Rust writer refuses because of the consent, not because of a restart rule; the rule is proven at the database."
     ]
+  },
+  "host_lead_20261222_cloud_frozen": {
+    "recorded_at_utc": "2026-12-22T17:24:14.669939+00:00",
+    "refines": "host_lead_20261222_restart_database_tests_accepted",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/cloud",
+    "head": "9cfd393f32a8347161c05355cad1e0635ecf7881",
+    "tree": "7c5479358a5880efbc638b1f893a06ac42544732",
+    "state": "Accepted up to 40cb84bb; the last commit changes two comments only, checked by the host lead. Frozen: it changes only for a compile error or a failed test. Not pushed."
   }
 }
