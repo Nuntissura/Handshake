@@ -42334,5 +42334,13 @@
     },
     "content": "Draft 2 unchanged under its final name; the compile check brought no error beyond M1, which it corrects.",
     "state": "Committed on top while the test reviewer checks the difference to draft 1, so that the compile check can be repeated. Accepted only with that check."
+  },
+  "host_lead_20261222_patch_23_accepted": {
+    "recorded_at_utc": "2026-12-22T22:39:54.989646+00:00",
+    "refines": "host_lead_20261222_patch_23b_final",
+    "accepted": "Patch 23 (a40b32e1...) plus 23b (a175dacc...), source reading only",
+    "security": "af19d44964f4edc04 on draft 1; the schema, product and manual parts of 23b are identical to it, the difference lies in the navigation test file only (checked by a6b0cac3c7533c6be).",
+    "tests": "a6b0cac3c7533c6be: GO, no must-fix open. Every case of host_lead_20261222_patch_23_go has a test; the original context route of 34fb6f34 is covered again.",
+    "open": "Repeat of the preliminary compile check on the head with 23b, final review of that head, pins, B7, production check and all runtime tests."
   }
 }
