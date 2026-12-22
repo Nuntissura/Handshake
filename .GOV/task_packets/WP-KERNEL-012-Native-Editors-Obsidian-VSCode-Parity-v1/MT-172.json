@@ -41404,5 +41404,43 @@
       "15-memory-runs-tests.patch": "f9861199689d2923461f1b9b9bfe3a910a770ebb791c23d31899a0e332cee678"
     },
     "fit": "01, 02, 03, 10, 11, 12, 13, 14, 15 apply in this order on 835d00b7 (checked in a scratch repository). 13 to 15 are in review; 14 also waits for the probe and the pins."
+  },
+  "host_lead_20261222_removed_tests_coverage_part_b": {
+    "recorded_at_utc": "2026-12-22T20:54:39.378768+00:00",
+    "refines": "host_lead_20261222_removed_navigation_tests_coverage",
+    "reviewer": "Independent, reading only at 835d00b7. Pairs were partly matched by test name only.",
+    "product": "No removed protection found.",
+    "no_present_test": [
+      "Malformed cloud-review output is refused",
+      "A selecting decision with a changed routing graph is refused",
+      "No session becomes Ready before its lane is stored",
+      "CRDT updates and snapshots are append-only for signed-in users"
+    ],
+    "test_exists_but_not_planned": [
+      "Terminal outbox: swarm_outbox_surreal_tests, 11 tests, recorded in MT-188 with owner MT-172",
+      "Six recovery tests in model_lane_recovery_surreal_tests",
+      "model_registry_reads_are_exact_five_scoped_for_every_field",
+      "Atomic CRDT write race with rollback: counterpart not established"
+    ],
+    "decision": "MT-172 owns the removal, so the four missing tests are written and the existing ones are added to the plan before the build, after a reading check that they fit the present product.",
+    "open_and_visible_for_the_validator": {
+      "diagnostics_500": "The 500 answer for a corrupt routing outbox row is tested only in swarm_lane_diagnostics_surreal_tests, whose harness has a known fault outside MT-172's allowed paths.",
+      "console_stream": "10 tests, not planned, owner not established.",
+      "palmistry_end_to_end": "No present end-to-end test; owner of a replacement not established.",
+      "not_established": [
+        "CRDT snapshot whose bytes do not match its hash",
+        "changed model_stable_anchor in diagnostics",
+        "failed output save reclaims the runtime",
+        "whether proof_3 and proof_6 also check the stored lane row",
+        "sub-cases of missing or extra scope keys in the advisory receipt"
+      ]
+    }
+  },
+  "host_lead_20261222_navigation_patch_17": {
+    "recorded_at_utc": "2026-12-22T20:54:39.378768+00:00",
+    "refines": "host_lead_20261222_navigation_patches_11_and_12_review",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/17-manual-and-locus-tests.patch",
+    "sha256": "bd04a98f1b8e6ddfca61f587ef4725bcb3fa837bd392d4192fd813a0de340b10",
+    "state": "In acceptance review. Corrects the UserManual text and adds small tests."
   }
 }
