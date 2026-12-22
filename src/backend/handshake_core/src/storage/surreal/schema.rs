@@ -78,13 +78,17 @@ pub const SCHEMA_REVISION: i64 = 172;
 // MT-172.json#host_lead_decision_20261216_recovery_event_ledger_branch; previous BASE
 // 6d1a79227a941f2934ecd441bf37ffc2516f62529cecdca531aab14391c7f71f, previous FINAL
 // e44177590110e2dfa996f3d11e93530cf6fe4c2abb5b750abd0be6049f783626; production Atelier catalog unchanged).
+// MT-172 R51 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine: kernel_event_ledger recovery receipt branch
+// (BASE and FINAL); fn::wp012_model_lane_original_grant and fn::wp012_model_lane_crdt_lease_access (FINAL). previous BASE
+// ce04be18e14579138bd140ef85cd495b3b6ccd373df3580d7b4e0e2b2d9f6a0e, previous FINAL
+// 5579cea1a2849e031e9fd75c471f9a16f8eab7ad0fa0956af5b45d82f48a75fd; counts unchanged.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "5579cea1a2849e031e9fd75c471f9a16f8eab7ad0fa0956af5b45d82f48a75fd",
+    "eb59ac2223b862fb8a76d540cc439286e718b653cd0be77a43b684db6827645b",
     4632,
     940,
 ));
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("ce04be18e14579138bd140ef85cd495b3b6ccd373df3580d7b4e0e2b2d9f6a0e");
+    Some("650260ea958d4a4f6758f1776636b48bf50c442d41923256486e44fbee7d7c7b");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
