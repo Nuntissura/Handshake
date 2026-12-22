@@ -1810,24 +1810,38 @@ fn page_crdt_surface() -> NewUserManualPage {
         "CRDT Draft Collaboration — Push, Pull, Conflict State",
         SurfaceGroup::CrdtCollaboration,
         "Human/AI co-editing rides on Yjs-compatible CRDT updates as DRAFT evidence: push \
-         updates, pull since a state vector, and inspect conflict/lease state. CRDT merge is \
+         updates, pull the updates after a sequence number (`since_update_seq`), and inspect \
+         conflict/lease state. CRDT merge is \
          not authority — drafts become authority only through the validated document save / \
          promotion path with EventLedger receipts.",
         vec![
             section(
                 "failure_modes",
                 "Failure modes",
-                "- 400 — malformed update payloads (`knowledge_crdt_push_failed` family \
-                 envelopes carry the reason).\n\
-                 - 409 — conflicting head / stale state vector: pull first, merge, re-push.\n\
+                "- 400 `knowledge_crdt_navigation_ids_required` — the envelope has an empty actor, \
+                 session or trace id.\n\
+                 - 409 — the push is denied and the update is not stored. `result.denial.reason.code` \
+                 names the cause: `envelope_invalid` (for example a wrong hash, site id, encoding or \
+                 state vector), `stale_base` (the update is not based on the current head: another \
+                 update came first, or an earlier push was not stored; the denial carries the head) or \
+                 `update_id_content_mismatch` (the update_id is already stored with other content).\n\
+                 - 500 `knowledge_crdt_push_failed` — storage or EventLedger failure.\n\
+                 - After a 500, or a 403 that refuses the update itself, a \
+                 `KNOWLEDGE_CRDT_UPDATE_RECORDED` receipt can remain without a stored update, because \
+                 the EventLedger receipt and the update are written one after the other. Only the pull \
+                 shows which updates are stored.\n\
                  - Expired leases — lease writes are denied \
                  (`KNOWLEDGE_CRDT_LEASE_WRITE_DENIED` receipts) until re-claimed.",
             ),
             section(
                 "recovery",
                 "Recovery",
-                "Pull the current head (`GET /knowledge/crdt/updates/pull`), merge locally, \
-                 re-push. Inspect `GET /knowledge/crdt/conflict_state` for lease holders and \
+                "After a failed or denied push, pull the current head \
+                 (`GET /knowledge/crdt/updates/pull`). If the update is not among the pulled ones, \
+                 rebase it on that head and send it with a new `update_id`. The receipt of the failed \
+                 push can remain, and a changed envelope under the old `update_id` is then refused. An \
+                 unchanged envelope may be repeated as it is, in the same login and while the head is \
+                 unchanged. Inspect `GET /knowledge/crdt/conflict_state` for lease holders and \
                  pending conflicts. Recovery receipts (`KNOWLEDGE_CRDT_RECOVERY_RECEIPT_RECORDED`) \
                  mark replays after interruption.",
             ),
@@ -1948,7 +1962,8 @@ fn page_failure_modes_and_recovery() -> NewUserManualPage {
                  403 stable-reason denials (`cloud_model_write_denied` etc.). Fix the caller, \
                  not the server: assert the correct actor kind explicitly.\n\
                  2. **Concurrency** — 409 `conflict` on stale `expected_version` (documents) or \
-                 stale state vector (CRDT). Reload/pull, merge, retry.\n\
+                 stale state vector (CRDT). Reload/pull, merge, retry; a rebased CRDT push needs a new \
+                 `update_id`.\n\
                  3. **Content law** — embed-target violations (4 typed reasons: empty, absolute \
                  path, non-http URL, scheme-bearing id), unsanitizable HTML imports (typed error, \
                  never partial silent import), `ImportedRaw` blocks for unconvertible fragments.\n\
@@ -7515,8 +7530,10 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
         SurfaceGroup::CrdtCollaboration => vec![
             "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before identity-header and field validation)".into(),
             "400 / 415 / 422 plain text (query or body cannot be parsed; may be answered before the 403)".into(),
-            "400 malformed update payload".into(),
-            "409 conflicting head / stale state vector".into(),
+            "400 knowledge_crdt_navigation_ids_required (empty actor, session or trace/correlation id)".into(),
+            "409 denied push with a typed reason (invalid envelope, not based on the current head, update_id stored with other content)".into(),
+            "500 knowledge_crdt_push_failed (storage or EventLedger failure)".into(),
+            "after a 500 or 403 on a push, the EventLedger receipt can remain without a stored update".into(),
             "lease write denied (expired/foreign lease)".into(),
         ],
         SurfaceGroup::NotesLoom => vec![
@@ -7624,7 +7641,7 @@ fn group_recovery_steps(group: SurfaceGroup) -> Vec<String> {
             "Resolve conflicts via the conflict-resolution flow (receipted)".into(),
         ],
         SurfaceGroup::CrdtCollaboration => vec![
-            "Pull current head, merge locally, re-push".into(),
+            "After a failed or denied push: pull the current head, rebase, send with a new update_id".into(),
             "Inspect conflict_state for lease holders before takeover".into(),
         ],
         SurfaceGroup::NotesLoom => vec![

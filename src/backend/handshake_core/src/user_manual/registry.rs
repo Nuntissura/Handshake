@@ -561,14 +561,14 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/knowledge/crdt/updates/push",
         "Push a Yjs-compatible CRDT update for a document draft; KNOWLEDGE_CRDT_UPDATE_RECORDED receipt.",
         "Account session + live channel binding (Update+fs.write on the RichDocument and its workspace); JSON {envelope: {workspace_id, document_id (an owned RichDocument), crdt_document_id, update_b64, state vectors, actor/session/trace ids}}.",
-        "JSON applied-update receipt; 409 on conflicting head."
+        "JSON result (stored, already_stored or denied) + navigation receipt; 409 when denied: invalid envelope, not based on the current head, or update_id stored with other content."
     ),
     surface!(
         "knowledge.crdt.pull",
         SurfaceGroup::CrdtCollaboration,
         "GET",
         "/knowledge/crdt/updates/pull",
-        "Pull CRDT updates since a state vector for draft sync.",
+        "Pull the CRDT updates after since_update_seq for draft sync.",
         "Account session + live channel binding (Read+fs.read on the RichDocument and its workspace); workspace_id, document_id, crdt_document_id, since_update_seq, document_schema_id + actor/session/correlation ids query params.",
         "JSON update batch (base64) + head state."
     ),
