@@ -4952,7 +4952,8 @@ mod lane_restart {
         restarted.push("model_id");
         restarted.sort_unstable();
         assert_eq!(changed_fields(&first, &second), restarted);
-        // Each refused lane differs from the accepted one in the named point alone.
+        // Each refused lane differs from the accepted one in the named point alone. The exception is the restart that failed
+        // to start: it differs in many fields and proves only that the failed form as a whole is refused.
         let now = chrono::Utc::now();
         set_times(&mut second, now, 6);
 
@@ -5114,6 +5115,8 @@ mod lane_restart {
         launches.cleanup().await;
     }
 
+    /// The database half proves the rule. The writer refuses earlier and for another reason: the stored consent names the
+    /// first model session, and `record_lane_authorized` checks that before any restart. It has no cloud restart rule there.
     #[tokio::test]
     async fn an_ended_cloud_lane_does_not_restart() {
         let mut launches = Launches::of("restart-cloud", cloud_request()).await;
