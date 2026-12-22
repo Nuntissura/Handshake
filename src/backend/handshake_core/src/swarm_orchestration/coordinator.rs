@@ -7473,6 +7473,26 @@ impl SwarmCoordinator {
             .store(true, Ordering::SeqCst);
     }
 
+    /// Makes a live session count as a stage of `execution_id`.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn set_session_routing_execution_for_test(
+        &self,
+        instance_id: ModelInstanceId,
+        execution_id: &str,
+    ) {
+        self.inner
+            .registry
+            .lock()
+            .expect("registry poisoned")
+            .get_mut(&instance_id)
+            .expect("live session")
+            .routing_attempt = Some(RoutingAttemptIdentity {
+            execution_id: execution_id.to_owned(),
+            stage_id: "stage".to_owned(),
+            attempt: 1,
+        });
+    }
+
     /// Makes a live session name `consent_receipt_id`, as lanes under one consent do.
     #[cfg(any(test, feature = "test-utils"))]
     pub fn set_session_consent_for_test(

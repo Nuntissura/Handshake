@@ -60,6 +60,7 @@ use handshake_core::swarm_orchestration::resource_scope::{
     ResourceAccessLifecycleRegistry, ResourceAccessLifecycleTransitionError, ResourceScope,
     ScopeDenied, WorkspaceScopeRef,
 };
+use handshake_core::swarm_orchestration::routing_execution::ModelLaneRoutingStageLaunch;
 use handshake_core::swarm_orchestration::{
     LiveSession, ModelInstanceId, ModelSessionFactory, RecordingSwarmSink, RunBudget,
     SessionTeardown, SpawnRequest, SwarmConfig, SwarmCoordinator, SwarmError, SwarmEvent,
@@ -826,6 +827,19 @@ fn spawn_launch(
     })
 }
 
+/// Waits up to 30 seconds for `condition`.
+macro_rules! wait_for {
+    ($what:literal, $condition:expr) => {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while !$condition {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect($what)
+    };
+}
+
 /// The one cleanup receipt of `instance_id`.
 async fn cleanup_receipt(
     store: &ModelLaneStore,
@@ -1236,7 +1250,8 @@ async fn operator_chat_surreal_restarted_lane_with_undecided_save_writes_no_rece
 /// The lease reaper ends a session without an operation, so nobody may close its lane yet. Only a
 /// Workspace Create of the session's own login supplies that authority later. A Read operation and
 /// another login of the same user are refused and do not take its place, and the reaper's intent stays.
-/// The same holds when an Update, as routing recovery and cancel use, ends the session first.
+/// The same holds when an Update without a configured capability registry ends the session first: the
+/// login's Create cannot be derived then.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_surreal_reaped_session_is_finished_by_its_own_login() {
     let (isolated, storage, process_scope, process_store, fixture) =
@@ -1430,7 +1445,7 @@ async fn operator_chat_surreal_reaped_session_is_finished_by_its_own_login() {
         })
         .await
         .expect("authenticate Workspace Update")
-        .expect_err("an Update operation cannot close the lane")
+        .expect_err("an Update without a configured registry cannot close the lane")
         .to_string();
     assert!(
         update_first.contains("Dexterity terminal lane state record failed"),
@@ -1467,6 +1482,453 @@ async fn operator_chat_surreal_reaped_session_is_finished_by_its_own_login() {
     drop(create);
     drop(other_create);
     drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// Starts a CLI session that has no turn yet. Gives its instance, run and lane.
+async fn spawn_idle(
+    fixture: &AuthenticatedModelLaneFixture,
+    create: &AuthenticatedModelLaneTestOperation,
+    harness: &DurableServiceHarness,
+    owner: &str,
+) -> (ModelInstanceId, String, String) {
+    let request = harness
+        .service
+        .build_spawn_request(&selection(OperatorChatLaneKind::Cli, "gpt-5-codex", owner))
+        .expect("build the launch request");
+    let contract = request
+        .dexterity_launch
+        .as_ref()
+        .expect("a launch has a Dexterity contract");
+    let (run_id, lane_id) = (contract.run_id.clone(), contract.lane_id.clone());
+    let instance_id = create
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(harness.coordinator.spawn_session(request).await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect("spawn the session");
+    (instance_id, run_id, lane_id)
+}
+
+/// Cancels a session under `operation`, with the configured capability registry as in production.
+async fn cancel_under(
+    fixture: &AuthenticatedModelLaneFixture,
+    operation: &AuthenticatedModelLaneTestOperation,
+    coordinator: &SwarmCoordinator,
+    instance_id: ModelInstanceId,
+    reason: &str,
+) -> Result<(), SwarmError> {
+    operation
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(coordinator.cancel_session(instance_id, reason).await)
+        })
+        .await
+        .expect("authenticate the cancelling operation")
+}
+
+/// An Update, as routing recovery and cancel hold, ends sessions with the Create of its own login: two
+/// at the same time, a cloud session, and through a retry that has no caller. Another login's Update
+/// cannot do it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_update_ends_sessions_with_its_logins_own_create() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("update-ending").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    let identity = &fixture.identity;
+    let update = fixture
+        .operation(
+            ResourceKind::Workspace,
+            &identity.workspace_id,
+            ResourceAction::Update,
+            "fs.write",
+        )
+        .await
+        .expect("authorize canonical workspace Update");
+    let mut harness = build_service_durable(
+        store.clone(),
+        process_scope.clone(),
+        RuntimeMode::Complete,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    let coordinator = harness.coordinator.clone();
+
+    let (first, first_run, first_lane) =
+        spawn_idle(&fixture, &create, &harness, "owner-update-one").await;
+    let (second, second_run, second_lane) =
+        spawn_idle(&fixture, &create, &harness, "owner-update-two").await;
+    let cloud = spawn_cloud(
+        &fixture,
+        &create,
+        &harness,
+        &store,
+        "owner-update-cloud",
+        Utc::now() + chrono::Duration::hours(1),
+    )
+    .await;
+    let (first_end, second_end) = update
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(tokio::join!(
+                coordinator.complete_session(first),
+                coordinator.complete_session(second),
+            ))
+        })
+        .await
+        .expect("authenticate Workspace Update");
+    first_end.expect("the first of two simultaneous endings succeeds");
+    second_end.expect("the second of two simultaneous endings succeeds");
+    update
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(coordinator.complete_session(cloud.instance_id).await)
+        })
+        .await
+        .expect("authenticate Workspace Update")
+        .expect("a cloud session ends under an Update as well");
+    assert_eq!(coordinator.live_session_count(), 0);
+    for (run_id, lane_id) in [
+        (&first_run, &first_lane),
+        (&second_run, &second_lane),
+        (&cloud.run_id, &cloud.lane_id),
+    ] {
+        assert_eq!(
+            lane_status(&read, &store, run_id, lane_id).await,
+            ModelLaneStatus::Completed
+        );
+    }
+
+    // The Create stays with the cleanup, so a retry without any caller can finish it.
+    let (retried, run_id, lane_id) =
+        spawn_idle(&fixture, &create, &harness, "owner-update-retry").await;
+    store.test_terminal_commit_control().fail_next();
+    cancel_under(&fixture, &update, &coordinator, retried, "update-cancel")
+        .await
+        .expect_err("the injected refusal is reported");
+    assert_eq!(coordinator.live_session_count(), 1);
+    coordinator
+        .retry_pending_session_cleanups()
+        .await
+        .expect("the retry finishes the session");
+    assert_eq!(coordinator.live_session_count(), 0);
+    assert_eq!(
+        lane_status(&read, &store, &run_id, &lane_id).await,
+        ModelLaneStatus::Cancelled
+    );
+    let receipt = cleanup_receipt(&store, retried).await;
+    assert_eq!(receipt.status, "completed");
+    assert_eq!(receipt.reason, "update-cancel");
+
+    let other_login = storage
+        .issue_authenticated_session(
+            &identity.account_id,
+            &identity.principal_id,
+            &identity.access_space_id,
+            Some(&identity.channel_binding_hash),
+            Duration::from_secs(3600),
+        )
+        .await
+        .expect("second login of the same user");
+    let mut other_exact = identity.exact.clone();
+    other_exact.authenticated_session_id = AuthenticatedSessionRef::from_uuid(
+        Uuid::parse_str(&other_login.session_id).expect("second session id"),
+    );
+    let other_update = AuthenticatedModelLaneTestOperation::authorize(
+        storage.clone(),
+        AuthorizationRequest {
+            session_token: other_login.token.clone(),
+            channel_binding_hash: Some(identity.channel_binding_hash.clone()),
+            capability_id: "fs.write".to_owned(),
+            resource_kind: ResourceKind::Workspace,
+            external_resource_id: identity.workspace_id.clone(),
+            action: ResourceAction::Update,
+        },
+        other_exact,
+    )
+    .await
+    .expect("the second login may update the same workspace");
+    let (owned, run_id, lane_id) =
+        spawn_idle(&fixture, &create, &harness, "owner-update-other").await;
+    let refused = cancel_under(&fixture, &other_update, &coordinator, owned, "other-login")
+        .await
+        .expect_err("another login cannot finish the session")
+        .to_string();
+    assert!(
+        refused.contains("Dexterity terminal lane state record failed"),
+        "{refused}"
+    );
+    assert!(!refused.contains(&identity.session_token));
+    assert!(!refused.contains(&other_login.token));
+    assert_eq!(coordinator.live_session_count(), 1);
+    assert_eq!(
+        lane_status(&read, &store, &run_id, &lane_id).await,
+        ModelLaneStatus::Ready
+    );
+    cancel_under(&fixture, &update, &coordinator, owned, "own-login")
+        .await
+        .expect("the session's own login finishes it");
+    assert_eq!(coordinator.live_session_count(), 0);
+
+    flush_durable(&mut harness, "update-ended process lifecycles").await;
+    drop(coordinator);
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(update);
+    drop(other_update);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// An Update whose login holds no Create stops the process but cannot close the lane; a Create granted
+/// later finishes it. A Create that a pending cleanup retains does not delay its own revocation, and
+/// the retry is refused afterwards.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_update_ending_respects_the_create_grant() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("update-grants").await;
+    let store = fixture.store();
+    let identity = &fixture.identity;
+    let create_grant = || async {
+        storage
+            .authorize_protected_resource(AuthorizationRequest {
+                session_token: identity.session_token.clone(),
+                channel_binding_hash: Some(identity.channel_binding_hash.clone()),
+                capability_id: "fs.write".to_owned(),
+                resource_kind: ResourceKind::Workspace,
+                external_resource_id: identity.workspace_id.clone(),
+                action: ResourceAction::Create,
+            })
+            .await
+            .map(|decision| decision.grant_id)
+    };
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let mut harness = build_service_durable(
+        store.clone(),
+        process_scope.clone(),
+        RuntimeMode::Complete,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    let coordinator = harness.coordinator.clone();
+    let (without, without_run, without_lane) =
+        spawn_idle(&fixture, &create, &harness, "owner-no-create").await;
+    let (revoked, revoked_run, revoked_lane) =
+        spawn_idle(&fixture, &create, &harness, "owner-revoked-create").await;
+
+    // The workspace creator's one grant covers every action, so split it before it is withdrawn.
+    let creator_grant = create_grant().await.expect("the creator holds a Create");
+    fixture
+        .grant_workspace(ResourceAction::Read, "fs.read")
+        .await
+        .expect("grant a Read of its own");
+    fixture
+        .grant_workspace(ResourceAction::Update, "fs.write")
+        .await
+        .expect("grant an Update of its own");
+    storage
+        .revoke_grant(&creator_grant)
+        .await
+        .expect("withdraw the creator's grant");
+    create_grant()
+        .await
+        .expect_err("the login holds no Create any more");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize the remaining Read");
+    let update = fixture
+        .operation(
+            ResourceKind::Workspace,
+            &identity.workspace_id,
+            ResourceAction::Update,
+            "fs.write",
+        )
+        .await
+        .expect("authorize the remaining Update");
+
+    let refused = cancel_under(&fixture, &update, &coordinator, without, "update-only")
+        .await
+        .expect_err("an Update without a Create cannot close the lane")
+        .to_string();
+    assert!(
+        refused.contains("Dexterity terminal lane state record failed"),
+        "{refused}"
+    );
+    assert!(!refused.contains(&identity.session_token));
+    assert_eq!(coordinator.live_session_count(), 2);
+    assert_eq!(
+        lane_status(&read, &store, &without_run, &without_lane).await,
+        ModelLaneStatus::Ready
+    );
+    let pending = cleanup_receipt(&store, without).await;
+    assert_ne!(pending.status, "completed");
+    assert_stop_written(&process_store, &process_scope, &pending).await;
+
+    fixture
+        .grant_workspace(ResourceAction::Create, "fs.write")
+        .await
+        .expect("grant a Create again");
+    let later_create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize the new Create");
+    cancel_under(&fixture, &later_create, &coordinator, without, "later")
+        .await
+        .expect("a later Create of the same login finishes the session");
+    assert_eq!(coordinator.live_session_count(), 1);
+    assert_eq!(
+        lane_status(&read, &store, &without_run, &without_lane).await,
+        ModelLaneStatus::Cancelled
+    );
+    let finished = cleanup_receipt(&store, without).await;
+    assert_eq!(finished.status, "completed");
+    assert_eq!(finished.reason, "update-only");
+
+    // The ending under the Update obtains the new Create and keeps it after the injected refusal.
+    store.test_terminal_commit_control().fail_next();
+    cancel_under(&fixture, &update, &coordinator, revoked, "update-retained")
+        .await
+        .expect_err("the injected refusal is reported");
+    let retained = create_grant().await.expect("the Create is still granted");
+    tokio::time::timeout(Duration::from_secs(5), storage.revoke_grant(&retained))
+        .await
+        .expect("a pending cleanup does not hold a revocation up")
+        .expect("withdraw the Create");
+    let refused = coordinator
+        .retry_pending_session_cleanups()
+        .await
+        .expect_err("a withdrawn Create is refused")
+        .to_string();
+    assert!(
+        refused.contains("Dexterity terminal lane state record failed"),
+        "{refused}"
+    );
+    assert_eq!(coordinator.live_session_count(), 1);
+    assert_eq!(
+        lane_status(&read, &store, &revoked_run, &revoked_lane).await,
+        ModelLaneStatus::Ready
+    );
+    let pending = cleanup_receipt(&store, revoked).await;
+    assert_ne!(pending.status, "completed");
+    assert_stop_written(&process_store, &process_scope, &pending).await;
+
+    flush_durable(&mut harness, "update-grant process lifecycles").await;
+    drop(coordinator);
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(later_create);
+    drop(read);
+    drop(update);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// A session that cannot be stopped holds up its own routing execution, and a launch that would reuse
+/// its instance, but no other execution.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_stuck_session_blocks_only_its_own_routing() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("stuck-routing").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let mut harness = build_service_durable_configured(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_teardown_timeout(Duration::from_secs(5)),
+        store.clone(),
+        process_scope.clone(),
+        RuntimeMode::Complete,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    let coordinator = harness.coordinator.clone();
+    let (stuck, _, _) = spawn_idle(&fixture, &create, &harness, "owner-stuck").await;
+    let own = "routing-execution://mt012/stuck";
+    let other = "routing-execution://mt012/other";
+    coordinator.set_session_routing_execution_for_test(stuck, own);
+    let teardown_blocked = harness.probe.teardown_blocked.clone();
+    teardown_blocked.store(true, Ordering::SeqCst);
+    cancel_under(&fixture, &create, &coordinator, stuck, "stuck")
+        .await
+        .expect_err("the session cannot be stopped");
+    assert_eq!(coordinator.live_session_count(), 1);
+
+    // Neither execution exists, so going past the cleanups ends at the recovery scan.
+    let recover = |execution_id: &'static str, launches: Vec<ModelLaneRoutingStageLaunch>| {
+        let (create, coordinator) = (&create, &coordinator);
+        let capabilities = fixture.capabilities.clone();
+        async move {
+            create
+                .run_with_configured_registry(capabilities, async {
+                    Ok(coordinator
+                        .recover_routing_execution(execution_id, launches)
+                        .await)
+                })
+                .await
+                .expect("authenticate Workspace Create")
+                .expect_err("the execution does not exist")
+                .to_string()
+        }
+    };
+    let held_up = "session cleanup retry batch left failures";
+    let went_on = "routing recovery scan failed";
+    let error = recover(own, vec![]).await;
+    assert!(error.contains(held_up), "{error}");
+    let mut request = harness
+        .service
+        .build_spawn_request(&selection(
+            OperatorChatLaneKind::Cli,
+            "gpt-5-codex",
+            "owner-reuse",
+        ))
+        .expect("build the launch request");
+    request.instance_id = stuck;
+    let reuse = ModelLaneRoutingStageLaunch {
+        stage_id: "stage".to_owned(),
+        request: Some(request),
+        generate_request: None,
+        authority_lane_id: None,
+        expected_run_id: String::new(),
+        expected_lane_id: String::new(),
+        expected_model_id: String::new(),
+        expected_provider: None,
+    };
+    let error = recover(other, vec![reuse]).await;
+    assert!(error.contains(held_up), "{error}");
+    let error = recover(other, vec![]).await;
+    assert!(error.contains(went_on), "{error}");
+    assert_eq!(coordinator.live_session_count(), 1);
+
+    // The attempt that the other execution left behind may still be running, so ask until it is over.
+    teardown_blocked.store(false, Ordering::SeqCst);
+    wait_for!("the session ends once it can be stopped", {
+        let error = recover(own, vec![]).await;
+        error.contains(went_on) && coordinator.live_session_count() == 0
+    });
+
+    flush_durable(&mut harness, "stuck process lifecycle").await;
+    drop(coordinator);
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
     drop(fixture);
     cleanup_scope(isolated, storage).await;
 }
@@ -2686,19 +3148,6 @@ fn endings_of(harness: &DurableServiceHarness, session: ModelInstanceId) -> Vec<
             _ => false,
         })
         .collect()
-}
-
-/// Waits up to 30 seconds for `condition`.
-macro_rules! wait_for {
-    ($what:literal, $condition:expr) => {
-        tokio::time::timeout(Duration::from_secs(30), async {
-            while !$condition {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect($what)
-    };
 }
 
 /// The lane was ended by the revocation, and its event claims no cancelled provider call.
