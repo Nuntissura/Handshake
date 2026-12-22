@@ -40184,5 +40184,23 @@
       "Withdrawal during the load with an open breaker"
     ],
     "state": "In independent review. The dispatch error tests need the coming r52/setup commit. Not compiled, not run, not pushed."
+  },
+  "host_lead_20261222_combination_rehearsal": {
+    "recorded_at_utc": "2026-12-22T17:57:33.363969+00:00",
+    "refines": "host_lead_20261222_schema_frozen_2",
+    "script": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/combine/combine.py",
+    "script_sha256": "f39ef412da44e3bdae9bbe29636459bfcc836f8b2dc05b619c05b8378aa7cbdf",
+    "resolutions": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/combine/resolutions/",
+    "resolutions_list_sha256": "863a85b6795f2f4d97dfe58652a074110632a19dded50e54fe3ac0553d794d10",
+    "order": [
+      "pclose",
+      "cloud",
+      "nav",
+      "h",
+      "setup"
+    ],
+    "result": "Rehearsal a8 with h 81312670 and setup 281095ec: linear, head 18b08d9ef0e76b8a84fcf262181511a798ddae7a, tree 46bc94ca9ae6aea0535e59673e42fbc2da1dd06b, equal to the three-way merge. Both frozen schema blobs are present.",
+    "conflicts": "Two picked commits conflict, both in record_existing_run_launch; the comparison merge also in crdt_workspace.rs.",
+    "state": "A rehearsal, not the final head. Script and resolutions await independent review. Not compiled, not pushed."
   }
 }
