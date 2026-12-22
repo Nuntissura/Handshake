@@ -530,7 +530,7 @@ impl ModelLaneRoutingExecutionStore {
         check_launches(&x, launches)?;
         let mut cs = Vec::new();
         // A stage that failed before the cancel would still make its successor ready.
-        if x.status == ModelLaneRoutingExecutionStatus::Cancelled {
+        if has_ended_without_result(&x) {
             return Ok(cs);
         }
         for v in stage_views(&x.canonical_graph)? {
@@ -1358,10 +1358,11 @@ impl ModelLaneRoutingExecutionStore {
     async fn recover_expired_claims_source(&self, id: &str) -> Result<Vec<String>, String> {
         let mut x = self.snapshot(id).await?.ok_or("unknown execution")?;
         let mut done = vec![];
-        if x.status == ModelLaneRoutingExecutionStatus::Cancelled {
-            return Ok(done);
-        }
         for sid in x.stages.keys().cloned().collect::<Vec<_>>() {
+            // Also after a stage of this same recover used up its attempts.
+            if has_ended_without_result(&x) {
+                break;
+            }
             let old = x.stages[&sid].clone();
             let expired = matches!(
                 old.state,
@@ -1393,22 +1394,10 @@ impl ModelLaneRoutingExecutionStore {
                     .map_err(|e| e.to_string())?;
             }
             let rev = x.revision;
-            let mut a = x.stages[&sid].clone();
-            a.state = if a.attempt >= MAX_STAGE_ATTEMPTS {
-                ModelLaneRoutingStageStateKind::Failed
-            } else {
-                ModelLaneRoutingStageStateKind::Scheduled
-            };
+            let a = requeue_or_fail(&mut x, &sid)?;
             if a.state == ModelLaneRoutingStageStateKind::Scheduled {
-                a.attempt += 1;
-                done.push(sid.clone())
+                done.push(sid)
             }
-            a.lease_owner = None;
-            a.fencing_token = None;
-            a.lease_expires_at_unix_ms = None;
-            a.updated_at_unix_ms = now_ms();
-            x.stages.insert(sid, a.clone());
-            x.revision = rev + 1;
             let status = routing_expected_outbox_status(a.state);
             let e = events(&x, &a, status, "recover")?;
             x = self
@@ -1475,12 +1464,48 @@ impl ModelLaneRoutingExecutionStore {
     }
 }
 
+/// Whether no stage may start any more: a failed execution has no successor for any policy, and a stage
+/// that is still open in it stays as it is stored until a cancel ends it.
+fn has_ended_without_result(x: &ModelLaneRoutingExecutionState) -> bool {
+    matches!(
+        x.status,
+        ModelLaneRoutingExecutionStatus::Failed | ModelLaneRoutingExecutionStatus::Cancelled
+    )
+}
+
+/// Changes `x` to the state that a recover stores for a compensated stage, and returns the stage. The last
+/// attempt fails, which ends the execution unless a successor is ready.
+fn requeue_or_fail(
+    x: &mut ModelLaneRoutingExecutionState,
+    stage_id: &str,
+) -> Result<ModelLaneRoutingStageState, String> {
+    let mut stage = x.stages.get(stage_id).cloned().ok_or("unknown stage")?;
+    let exhausted = stage.attempt >= MAX_STAGE_ATTEMPTS;
+    if exhausted {
+        stage.state = ModelLaneRoutingStageStateKind::Failed;
+    } else {
+        stage.state = ModelLaneRoutingStageStateKind::Scheduled;
+        stage.attempt += 1;
+    }
+    stage.lease_owner = None;
+    stage.fencing_token = None;
+    stage.lease_expires_at_unix_ms = None;
+    stage.updated_at_unix_ms = now_ms();
+    x.stages.insert(stage_id.to_owned(), stage.clone());
+    x.revision += 1;
+    if exhausted {
+        refresh_execution_status(x)?;
+    }
+    Ok(stage)
+}
+
 /// Changes `x` to the next state that a cancel stores, and returns the stage and the outbox status that
 /// are written with it. `None` once nothing is left to cancel.
 ///
-/// Each step ends one stage. An execution whose stages have all ended can still be open, for example a
-/// local-first one whose local attempt was cancelled. It is ended by one step that writes its latest
-/// stage again without a change, because every stored revision names a stage.
+/// Each step ends one stage. An execution that already failed or succeeded keeps that end. An execution
+/// whose stages have all ended can still be open, for example a local-first one whose local attempt was
+/// cancelled. It is ended by one step that writes its latest stage again without a change, because every
+/// stored revision names a stage.
 fn next_cancel_step(
     x: &mut ModelLaneRoutingExecutionState,
     reason: &str,
@@ -1506,8 +1531,13 @@ fn next_cancel_step(
     } else {
         return None;
     };
-    x.status = ModelLaneRoutingExecutionStatus::Cancelled;
-    x.cancel_reason = Some(reason.to_owned());
+    if !matches!(
+        x.status,
+        ModelLaneRoutingExecutionStatus::Failed | ModelLaneRoutingExecutionStatus::Succeeded
+    ) {
+        x.status = ModelLaneRoutingExecutionStatus::Cancelled;
+        x.cancel_reason = Some(reason.to_owned());
+    }
     x.revision += 1;
     let outbox_status = routing_expected_outbox_status(stage.state);
     Some((stage, outbox_status))
@@ -2246,7 +2276,8 @@ mod cancel_step_tests {
             String::new(),
             &ModelLaneRoutingAuthority {
                 cloud_consent_receipt_ref: Some("consent".into()),
-                ..Default::default()
+                validator_authority_ref: Some("validator".into()),
+                operator_authority_ref: Some("operator".into()),
             },
             ModelLaneRoutingExecutionContext {
                 run_id: "run".into(),
@@ -2352,6 +2383,72 @@ mod cancel_step_tests {
         }
         assert_eq!(steps, 2);
         assert_eq!(open.status, ModelLaneRoutingExecutionStatus::Cancelled);
+    }
+
+    /// A stage can stay open when its sibling failed but its own cancel could not be stored.
+    #[test]
+    fn a_cancel_ends_an_open_stage_of_a_failed_execution_and_keeps_the_failure() {
+        use ModelLaneRoutingStageStateKind as State;
+        let mut failed = execution(
+            ModelLaneRoutingPolicy::ParallelDebate,
+            &[State::Failed, State::InFlight],
+        );
+        assert_eq!(failed.status, ModelLaneRoutingExecutionStatus::Failed);
+        assert!(has_ended_without_result(&failed));
+        let (stage, _) = next_cancel_step(&mut failed, "operator").expect("one stage is open");
+        assert_eq!(stage.state, State::Cancelled);
+        assert_eq!(failed.status, ModelLaneRoutingExecutionStatus::Failed);
+        assert_eq!(failed.cancel_reason, None);
+        assert!(next_cancel_step(&mut failed, "operator").is_none());
+    }
+
+    /// No execution stays open with nothing left to do after a stage used up its attempts, and no policy
+    /// has a stage that could still start once its execution failed.
+    #[test]
+    fn the_last_expired_attempt_ends_the_execution_or_makes_a_successor_ready() {
+        use ModelLaneRoutingStageStateKind as State;
+        for policy in [
+            ModelLaneRoutingPolicy::LocalFirst,
+            ModelLaneRoutingPolicy::CloudReview,
+            ModelLaneRoutingPolicy::CloudPlanLocalExecute,
+            ModelLaneRoutingPolicy::ParallelDebate,
+            ModelLaneRoutingPolicy::ValidatorLane,
+            ModelLaneRoutingPolicy::OperatorLane,
+        ] {
+            let before = match policy {
+                ModelLaneRoutingPolicy::LocalFirst => State::Failed,
+                _ => State::Succeeded,
+            };
+            for at in 0..ModelLaneRoutingGraph::for_policy(policy).stages.len() {
+                let mut states = vec![before; at];
+                states.push(State::Compensated);
+                let mut next = execution(policy, &states);
+                let views = stage_views(&next.canonical_graph).expect("stages");
+                let stage_id = views[at].stage_id.clone();
+
+                let again = requeue_or_fail(&mut next, &stage_id).expect("requeue");
+                assert_eq!((again.state, again.attempt), (State::Scheduled, 2));
+                assert!(!has_ended_without_result(&next), "{policy:?} {stage_id}");
+
+                let last = next.stages.get_mut(&stage_id).expect("the stage");
+                last.state = State::Compensated;
+                last.attempt = MAX_STAGE_ATTEMPTS;
+                let last = requeue_or_fail(&mut next, &stage_id).expect("the last attempt");
+                assert_eq!(last.state, State::Failed);
+                let ready = views.iter().any(|view| {
+                    !next.stages.contains_key(&view.stage_id) && is_ready(view, &next.stages)
+                });
+                let escalates = policy == ModelLaneRoutingPolicy::LocalFirst && at == 0;
+                assert_eq!(
+                    has_ended_without_result(&next),
+                    !escalates,
+                    "{policy:?} {stage_id}"
+                );
+                if escalates {
+                    assert!(ready);
+                }
+            }
+        }
     }
 
     #[test]
