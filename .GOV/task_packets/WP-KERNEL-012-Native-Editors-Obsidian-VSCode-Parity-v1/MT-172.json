@@ -41382,5 +41382,27 @@
       "The 404 cases of memory packs prove nothing until the positive cases pass, which needs the repair of the grant check."
     ],
     "next": "Patch 11b with the manual corrections and small test additions."
+  },
+  "host_lead_20261222_upgrade_refresh_gap": {
+    "recorded_at_utc": "2026-12-22T20:54:02.402668+00:00",
+    "refines": "host_lead_20261222_navigation_patches_11_and_12_review",
+    "reviewer": "Independent security reviewer, reading only; nothing compiled or run",
+    "patch_3": {
+      "sha256": "d27af3e46970540db17d4378bbdd31eaaca82ca8a50a1c43bfadfb04a00cfb3e",
+      "verdict": "ACCEPT WITH CONDITIONS"
+    },
+    "patch_11_security": {
+      "sha256": "13451eceb9e2874dd68b1b3937403600ab264eca11699d699dca0a2bacc96c9a",
+      "verdict": "ACCEPT, no must-fix; no answer confirms a memory pack that the caller cannot read"
+    },
+    "finding": "The upgrade of a revision 171 store runs no refresh of the derived navigation inputs. Old context bundles, and messages with a CRDT binding, would stay hidden for good. Access stays closed; nothing is exposed.",
+    "decision": "Repair, no waiver: the refresh runs inside the upgrade transaction, so that a failure rolls the whole upgrade back. Proof with a 171 store that holds such data.",
+    "also": "One more negative test for the case that only the new Rust branch hides a context row.",
+    "new_patches": {
+      "13-parent-workspace.patch": "cba38086638f4c3c93b57fd616007c8cd1bdab2280f708a6456b6f193c6e0c05",
+      "14-memory-pack-holder-read.patch": "b7096a7253b9fedcbfb1b87ca362cbd5a3d2397e980f8ae6e09221cdcae67260",
+      "15-memory-runs-tests.patch": "f9861199689d2923461f1b9b9bfe3a910a770ebb791c23d31899a0e332cee678"
+    },
+    "fit": "01, 02, 03, 10, 11, 12, 13, 14, 15 apply in this order on 835d00b7 (checked in a scratch repository). 13 to 15 are in review; 14 also waits for the probe and the pins."
   }
 }
