@@ -1901,6 +1901,8 @@ impl ModelLaneStore {
         // or authentication problem.
         let scope = self.surreal_read_scope(operation)?;
         if self.write_scope().is_none() {
+            // The lifecycle may have changed since the check above.
+            self.access.require_lifecycle_active()?;
             return Err(ModelLaneError::AuthorityDenied(format!(
                 "{operation} requires scoped write authority"
             )));
@@ -1913,12 +1915,11 @@ impl ModelLaneStore {
         // active, so reporting it as an unknown authenticated context describes the wrong defect
         // and sends the caller looking at authentication instead of the malformed scope. Both
         // checks remain mandatory and both fail closed; only the reported cause changes.
-        let exact = self.access.exact_read_scope().ok_or_else(|| {
+        let exact = require_active_exact_scope(&self.access, || {
             ModelLaneError::AuthorityDenied(format!(
                 "{operation} requires exact owner, Principal, authenticated session, AccessSpace, and workspace authority"
             ))
         })?;
-        self.access.require_lifecycle_active()?;
         Ok(SurrealModelLaneScope {
             owner_account_id: exact.owner_account_id.as_uuid().to_string(),
             actor_principal_id: exact.actor_principal_id.as_uuid().to_string(),
@@ -16241,11 +16242,46 @@ fn validate_optional_record_json_i64_metadata(
 fn require_exact_context_bundle_read_scope(
     access: &ResourceAccessContext,
 ) -> ModelLaneResult<&ExactResourceScopeAttribution> {
-    access.exact_read_scope().ok_or_else(|| {
+    require_active_exact_scope(access, || {
         ModelLaneError::AuthorityDenied(
             "ContextBundle reads require exact owner, Principal, authenticated session, AccessSpace, and workspace authority"
                 .into(),
         )
+    })
+}
+
+/// Whether `access` names all five scope fields, whatever its lifecycle state.
+/// `ResourceAccessContext::exact_read_scope` cannot answer this: it is also `None` for a complete
+/// scope whose lifecycle is stale, revoked or unknown.
+fn names_exact_scope(access: &ResourceAccessContext) -> bool {
+    let ResourceAccessContext::Account(account) = access else {
+        return false;
+    };
+    match account.write_scope() {
+        Some(write) => ExactResourceScopeAttribution::try_from_resource_scope(write).is_ok(),
+        // Read-only: only the exact reader constructors carry an exact scope or a lifecycle, and
+        // they require all five fields.
+        None => access.exact_read_scope().is_some() || access.lifecycle_authority().is_some(),
+    }
+}
+
+/// The complete five-field scope of an active context. Shape is checked before lifecycle, so an
+/// inactive context is reported as stale, revoked or unknown and never as a malformed scope.
+fn require_active_exact_scope(
+    access: &ResourceAccessContext,
+    malformed: impl FnOnce() -> ModelLaneError,
+) -> ModelLaneResult<&ExactResourceScopeAttribution> {
+    if !names_exact_scope(access) {
+        return Err(malformed());
+    }
+    access.require_lifecycle_active()?;
+    // The lifecycle may change between the two reads; report the state that refused this one.
+    access.exact_read_scope().ok_or_else(|| {
+        access
+            .require_lifecycle_active()
+            .err()
+            .unwrap_or(ScopeDenied::LifecycleUnknown)
+            .into()
     })
 }
 
@@ -19877,4 +19913,100 @@ pub(crate) struct ValidatedModelLaneEnvelope {
     pub(crate) kernel_task_run_id: String,
     pub(crate) session_run_id: String,
     pub(crate) payload_hash: String,
+}
+
+#[cfg(test)]
+mod exact_scope_denial_tests {
+    use super::super::resource_scope::SystemScopeAuthority;
+    use super::*;
+
+    fn complete_scope() -> ResourceScope {
+        ResourceScope::new(OwnerAccountId::mint(), ActorPrincipalId::mint())
+            .with_session(AuthenticatedSessionRef::mint())
+            .with_access_space(AccessSpaceRef::mint())
+            .with_workspace(WorkspaceScopeRef::new("ws-exact-denial").expect("workspace"))
+    }
+
+    fn check(access: &ResourceAccessContext) -> ModelLaneResult<()> {
+        require_active_exact_scope(access, || {
+            ModelLaneError::AuthorityDenied("malformed".into())
+        })
+        .map(|_| ())
+    }
+
+    fn malformed(access: &ResourceAccessContext) -> bool {
+        matches!(check(access), Err(ModelLaneError::AuthorityDenied(reason)) if reason == "malformed")
+    }
+
+    #[test]
+    fn inactive_lifecycle_is_never_reported_as_a_malformed_scope() {
+        let scope = complete_scope();
+        let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope).expect("exact");
+        let lifecycle = ResourceAccessLifecycleRegistry::new();
+        let contexts = [
+            ResourceAccessContext::for_account_with_lifecycle(scope.clone(), lifecycle.clone()),
+            ResourceAccessContext::for_exact_reader_with_lifecycle(
+                exact.clone(),
+                lifecycle.clone(),
+            ),
+        ];
+        let all_denied_as = |expected: fn(&ScopeDenied) -> bool| {
+            contexts.iter().all(
+                |access| matches!(check(access), Err(ModelLaneError::ScopeDenied(denied)) if expected(&denied)),
+            )
+        };
+        assert!(all_denied_as(|denied| matches!(
+            denied,
+            ScopeDenied::LifecycleUnknown
+        )));
+        lifecycle.register_active(exact.clone()).expect("register");
+        assert!(contexts.iter().all(|access| check(access).is_ok()));
+        lifecycle.mark_stale(&exact).expect("stale");
+        assert!(all_denied_as(|denied| matches!(
+            denied,
+            ScopeDenied::LifecycleStale
+        )));
+        lifecycle.revoke(&exact).expect("revoke");
+        assert!(all_denied_as(|denied| matches!(
+            denied,
+            ScopeDenied::LifecycleRevoked
+        )));
+        // Complete scopes without any lifecycle registry stay an unknown context.
+        for access in [
+            ResourceAccessContext::for_account(scope),
+            ResourceAccessContext::for_exact_reader(exact),
+        ] {
+            assert!(matches!(
+                check(&access),
+                Err(ModelLaneError::ScopeDenied(ScopeDenied::LifecycleUnknown))
+            ));
+        }
+    }
+
+    #[test]
+    fn incomplete_scope_is_reported_as_malformed_with_or_without_a_lifecycle() {
+        let mut no_session = complete_scope();
+        no_session.authenticated_session = None;
+        let mut no_space = complete_scope();
+        no_space.access_space = None;
+        let mut no_workspace = complete_scope();
+        no_workspace.workspace = None;
+        for incomplete in [no_session, no_space, no_workspace] {
+            assert!(malformed(&ResourceAccessContext::for_account(
+                incomplete.clone()
+            )));
+            assert!(malformed(
+                &ResourceAccessContext::for_account_with_lifecycle(
+                    incomplete,
+                    ResourceAccessLifecycleRegistry::new(),
+                )
+            ));
+        }
+        assert!(malformed(&ResourceAccessContext::for_reader(
+            ResourceScopeQuery::for_owner(OwnerAccountId::mint())
+        )));
+        assert!(malformed(&ResourceAccessContext::system(
+            SystemScopeAuthority::legacy_unscoped_call_site()
+        )));
+    }
 }
