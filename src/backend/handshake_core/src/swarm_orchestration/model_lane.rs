@@ -9141,6 +9141,14 @@ impl ModelLaneStore {
         // Replay validates the stored CRDT binding of every message it returns, on this transaction.
         // Calling the source directly keeps those reads under this operation's recovery purpose.
         let mut replay = self.replay_run_source(run_id).await?;
+        // The complete replayed membership, before the bound below narrows it: the closing authority
+        // read must find exactly these rows.
+        let replayed_message_count = replay.messages.len();
+        let replayed_message_ids: BTreeSet<String> = replay
+            .messages
+            .iter()
+            .map(|message| message.message_id.clone())
+            .collect();
         // Nothing has been written in this transaction yet, so the proof still names the stream head.
         let high_watermark = run_proof
             .high_watermark()
@@ -9275,6 +9283,28 @@ impl ModelLaneStore {
             if row.event_seq <= forward_bound_event_ledger_seq {
                 mt_runtime_statuses.push(surreal_mt_runtime_status_record(row)?);
             }
+        }
+        step.ok();
+        // Document grants can expire while this body runs, and the final fences do not evaluate
+        // document access. The run and message row permissions do, so both are read again as the last
+        // step: a row that is no longer readable denies the whole recovery.
+        let step = RecoveryBodyStep::begin("body.final_authority");
+        let final_run = provider.get(SurrealRecordKind::Run, run_id, &scope).await?;
+        let final_messages = provider
+            .list_run(SurrealRecordKind::Message, run_id, &scope)
+            .await?;
+        let final_message_count = final_messages.len();
+        let final_message_ids: BTreeSet<String> = final_messages
+            .into_iter()
+            .map(|row| row.aggregate_id)
+            .collect();
+        if final_run.as_ref() != Some(&run_row)
+            || final_message_count != replayed_message_count
+            || final_message_ids != replayed_message_ids
+        {
+            return Err(crdt_authority_denied(
+                "recovered run or message authority is no longer available",
+            ));
         }
         step.ok();
         Ok(ModelLaneRecoveredRun {
