@@ -3,7 +3,7 @@
 mod account_session_support;
 mod surreal_test_store_support;
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -22,10 +22,10 @@ use handshake_core::model_runtime::catalog::ModelCatalog;
 use handshake_core::model_runtime::registry::RuntimeBinding as RuntimeAdapterBinding;
 use handshake_core::model_runtime::{
     BaseModelTag, CancellationToken, Embedding, EngineProfileMutationRequestV1,
-    EngineProfileMutationV1, EngineProfileSnapshotV1, FinishReason, GenerateRequest,
+    EngineProfileMutationV1, EngineProfileSnapshotV1, FinishReason, GenPrompt, GenerateRequest,
     GeneratedToken, KvCacheHandle, LoraStackHandle, ModelCapabilities, ModelId, ModelRegistration,
-    ModelRegistry, ModelRuntime, ModelRuntimeError, OperatorId, ProviderKind, Score,
-    SteeringHookHandle, TokenStream,
+    ModelRegistry, ModelRuntime, ModelRuntimeError, OperatorId, ProviderKind, SamplingParams,
+    Score, SteeringHookHandle, TokenStream,
 };
 use handshake_core::process_ledger::{
     LedgerBatcher, LedgerBatcherConfig, NoopOverflowSink, ProcessEngineKind,
@@ -42,22 +42,27 @@ use handshake_core::storage::{
 };
 use handshake_core::swarm_orchestration::coordinator::LaneSaveFaultForTest;
 use handshake_core::swarm_orchestration::model_lane::{
-    LaunchAuthority, ModelLaneCleanupReceiptInspection, ModelLaneError, ModelLaneKind,
-    ModelLaneProviderKind, ModelLaneReplay, ModelLaneRunRecord, ModelLaneStatus, ModelLaneStore,
-    NewModelLaneSelectionAudit, RuntimeBinding,
+    dexterity_spawn_model_session_id, CloudExportDelegation, LaunchAuthority,
+    ModelLaneCleanupReceiptInspection, ModelLaneCloudConsentReceiptStatus,
+    ModelLaneCloudConsentScope, ModelLaneCloudExportPosture, ModelLaneCloudProjectionPlanStatus,
+    ModelLaneCloudRetentionPolicy, ModelLaneError, ModelLaneKind, ModelLaneProviderKind,
+    ModelLaneRecord, ModelLaneReplay, ModelLaneRunRecord, ModelLaneStatus, ModelLaneStore,
+    NewModelLaneCloudConsentReceipt, NewModelLaneCloudProjectionPlan, NewModelLaneSelectionAudit,
+    RuntimeBinding,
 };
 use handshake_core::swarm_orchestration::operator_chat::{
     OperatorChatError, OperatorChatLaneKind, OperatorChatLaunchService, OperatorChatLaunched,
     OperatorChatSelection,
 };
 use handshake_core::swarm_orchestration::resource_scope::{
-    AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
-    OwnerAccountId, ResourceAccessContext, ResourceAccessLifecycleRegistry,
-    ResourceAccessLifecycleTransitionError, ResourceScope, ScopeDenied, WorkspaceScopeRef,
+    AccessSpaceRef, AccountBoundAuthority, ActorPrincipalId, AuthenticatedSessionRef,
+    ExactResourceScopeAttribution, OwnerAccountId, ResourceAccessContext,
+    ResourceAccessLifecycleRegistry, ResourceAccessLifecycleTransitionError, ResourceScope,
+    ScopeDenied, WorkspaceScopeRef,
 };
 use handshake_core::swarm_orchestration::{
     LiveSession, ModelInstanceId, ModelSessionFactory, RecordingSwarmSink, RunBudget,
-    SessionTeardown, SpawnRequest, SwarmConfig, SwarmCoordinator, SwarmError,
+    SessionTeardown, SpawnRequest, SwarmConfig, SwarmCoordinator, SwarmError, SwarmEvent,
 };
 use handshake_core::test_harness::crdt_workspace::{
     AuthenticatedModelLaneFixture, AuthenticatedModelLaneTestOperation,
@@ -107,6 +112,8 @@ struct LaunchProbe {
     run_id: Mutex<Option<String>>,
     lane_id: Mutex<Option<String>>,
     factory_calls: AtomicUsize,
+    /// While set, no teardown finishes.
+    teardown_blocked: Arc<AtomicBool>,
 }
 
 impl LaunchProbe {
@@ -178,7 +185,16 @@ impl ModelSessionFactory for ProofFactory {
 
         let model_id = ModelId::new_v7();
         let runtime = Arc::new(ProofRuntime::new(self.mode));
-        let teardown: SessionTeardown = Arc::new(|| Box::pin(async { Ok(()) }));
+        let teardown_blocked = self.probe.teardown_blocked.clone();
+        let teardown: SessionTeardown = Arc::new(move || {
+            let teardown_blocked = teardown_blocked.clone();
+            Box::pin(async move {
+                while teardown_blocked.load(Ordering::SeqCst) {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                Ok(())
+            })
+        });
         Ok(LiveSession::new(
             runtime,
             model_id,
@@ -321,6 +337,7 @@ struct DurableServiceHarness {
     service: Arc<OperatorChatLaunchService>,
     coordinator: Arc<SwarmCoordinator>,
     probe: Arc<LaunchProbe>,
+    sink: Arc<RecordingSwarmSink>,
     ledger: LedgerBatcher,
     writer_join: Option<tokio::task::JoinHandle<Result<(), handshake_core::process_ledger::ProcessLedgerError>>>,
 }
@@ -356,6 +373,7 @@ fn build_service_durable_configured(
         LedgerBatcherConfig::default(),
     );
     let probe = Arc::new(LaunchProbe::default());
+    let sink = Arc::new(RecordingSwarmSink::new());
     let access = store.access().clone();
     let coordinator = Arc::new(SwarmCoordinator::new_with_model_lane_store(
         config,
@@ -366,7 +384,7 @@ fn build_service_durable_configured(
             mode,
             probe: probe.clone(),
         }),
-        Arc::new(RecordingSwarmSink::new()),
+        sink.clone(),
         ledger.clone(),
         store,
     ));
@@ -379,6 +397,7 @@ fn build_service_durable_configured(
         service,
         coordinator,
         probe,
+        sink,
         ledger,
         writer_join: Some(writer_join),
     }
@@ -2457,6 +2476,820 @@ async fn operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end() {
 }
 
 /// Minimal valid engine profile for the local proof artifact. No artifact is loaded.
+/// One live cloud session that has no turn yet, with a consent of its own.
+struct CloudSession {
+    instance_id: ModelInstanceId,
+    run_id: String,
+    lane_id: String,
+    consent_receipt_id: String,
+}
+
+/// Starts a cloud session under `create` with a consent that ends at `valid_until`.
+async fn spawn_cloud(
+    fixture: &AuthenticatedModelLaneFixture,
+    create: &AuthenticatedModelLaneTestOperation,
+    harness: &DurableServiceHarness,
+    store: &ModelLaneStore,
+    owner: &str,
+    valid_until: chrono::DateTime<Utc>,
+) -> CloudSession {
+    let mut spawn = harness
+        .service
+        .build_spawn_request(&selection(
+            OperatorChatLaneKind::Cloud,
+            "claude-sonnet-4-byok",
+            owner,
+        ))
+        .expect("build a cloud spawn request");
+    let instance_id = spawn.instance_id;
+    let model_session_id = dexterity_spawn_model_session_id(&spawn);
+    let requested_model_id = format!(
+        "model://dexterity/byok_cloud/{}",
+        spawn.cloud_model_name.as_deref().expect("cloud model name")
+    );
+    let contract = spawn
+        .dexterity_launch
+        .as_mut()
+        .expect("a cloud launch has a Dexterity contract");
+    let (run_id, lane_id) = (contract.run_id.clone(), contract.lane_id.clone());
+    let projection_plan_id = format!("cloud-projection-plan://{run_id}/{lane_id}");
+    let consent_receipt_id = format!("cloud-consent-receipt://{run_id}/{lane_id}");
+    contract.projection_plan_ref = Some(projection_plan_id.clone());
+    contract.consent_receipt_ref = Some(consent_receipt_id.clone());
+    let fan_out_targets = vec!["provider://anthropic/byok".to_owned()];
+    let approver = AccountBoundAuthority::from_access(store.access());
+    let now = Utc::now();
+    let sha256 = "a".repeat(64);
+    let manual = "usermanual://model-lane-cloud-projection-consent#launch";
+    let plan = NewModelLaneCloudProjectionPlan {
+        projection_plan_id: projection_plan_id.clone(),
+        run_id: run_id.clone(),
+        trace_id: contract.trace_id.clone(),
+        lane_id: Some(lane_id.clone()),
+        model_session_id: Some(model_session_id.clone()),
+        provider_kind: Some("anthropic".to_owned()),
+        requested_model_id: Some(requested_model_id.clone()),
+        scope_hash: sha256.clone(),
+        source_artifact_refs: vec![format!("artifact-store://mt012/{run_id}/context.json")],
+        payload_artifact_ref: format!("artifact-store://mt012/{run_id}/payload.json"),
+        payload_sha256: sha256.clone(),
+        redaction_policy_ref: "redaction-policy://mt012/cloud-safe".to_owned(),
+        redaction_summary: "local-only secrets excluded".to_owned(),
+        retention_policy: ModelLaneCloudRetentionPolicy::NoTrainingEphemeral,
+        export_posture: ModelLaneCloudExportPosture::RedactedContextOnly,
+        provider_profile_ref: "provider-profile://mt012/anthropic".to_owned(),
+        fan_out_targets: fan_out_targets.clone(),
+        export_delegation: CloudExportDelegation {
+            audience_refs: fan_out_targets.clone(),
+            source_scope: approver.clone(),
+            authorization_receipt_ref: None,
+        },
+        consent_scope: ModelLaneCloudConsentScope::SingleLane,
+        target_bindings: vec![],
+        status: ModelLaneCloudProjectionPlanStatus::Active,
+        event_ledger_stream_id: contract.event_ledger_stream_id.clone(),
+        work_packet_id: WP_ID.to_owned(),
+        micro_task_id: MT_ID.to_owned(),
+        task_board_id: contract.task_board_id.clone(),
+        owner_session: owner.to_owned(),
+        idempotency_key: format!("idem-projection-{run_id}"),
+        created_at_utc: now.to_rfc3339(),
+        user_manual_behavior_ref: manual.to_owned(),
+        diagnostic_payload: json!({"provider_call_attempted": false}),
+    };
+    let consent = |projection_plan_hash: String| NewModelLaneCloudConsentReceipt {
+        consent_receipt_id: consent_receipt_id.clone(),
+        projection_plan_id,
+        projection_plan_hash,
+        run_id: run_id.clone(),
+        trace_id: plan.trace_id.clone(),
+        lane_id: Some(lane_id.clone()),
+        model_session_id: Some(model_session_id),
+        provider_kind: Some("anthropic".to_owned()),
+        requested_model_id: Some(requested_model_id),
+        scope_hash: sha256,
+        consent_scope: ModelLaneCloudConsentScope::SingleLane,
+        target_bindings: vec![],
+        retention_policy: ModelLaneCloudRetentionPolicy::NoTrainingEphemeral,
+        export_posture: ModelLaneCloudExportPosture::RedactedContextOnly,
+        fan_out_targets,
+        approved: true,
+        approver,
+        approved_by_ref: "operator-action://mt012/proof-approval".to_owned(),
+        approved_at_utc: now.to_rfc3339(),
+        valid_from_utc: (now - chrono::Duration::minutes(5)).to_rfc3339(),
+        valid_until_utc: valid_until.to_rfc3339(),
+        revoked_at_utc: None,
+        revocation_ref: None,
+        revocation_input_hash: None,
+        status: ModelLaneCloudConsentReceiptStatus::Approved,
+        event_ledger_stream_id: plan.event_ledger_stream_id.clone(),
+        work_packet_id: WP_ID.to_owned(),
+        micro_task_id: MT_ID.to_owned(),
+        task_board_id: plan.task_board_id.clone(),
+        owner_session: owner.to_owned(),
+        idempotency_key: format!("idem-consent-{run_id}"),
+        created_at_utc: now.to_rfc3339(),
+        user_manual_behavior_ref: manual.to_owned(),
+        diagnostic_payload: json!({"provider_call_attempted": false}),
+    };
+    create
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            let stored = store.record_cloud_projection_plan(plan.clone()).await?;
+            store
+                .record_cloud_consent_receipt(consent(stored.projection_plan_hash.clone()))
+                .await?;
+            Ok(harness.coordinator.spawn_session(spawn).await)
+        })
+        .await
+        .expect("record the cloud consent under Workspace Create")
+        .expect("the cloud session starts");
+    CloudSession {
+        instance_id,
+        run_id,
+        lane_id,
+        consent_receipt_id,
+    }
+}
+
+/// Ends a session under the caller's Workspace Create, in a task of its own.
+fn spawn_complete(
+    fixture: &AuthenticatedModelLaneFixture,
+    create: &AuthenticatedModelLaneTestOperation,
+    coordinator: &Arc<SwarmCoordinator>,
+    instance_id: ModelInstanceId,
+) -> tokio::task::JoinHandle<Result<(), SwarmError>> {
+    let (create, coordinator) = (create.clone(), coordinator.clone());
+    let capabilities = fixture.capabilities.clone();
+    tokio::spawn(async move {
+        create
+            .run_with_configured_registry(capabilities, async {
+                Ok(coordinator.complete_session(instance_id).await)
+            })
+            .await
+            .expect("authenticate Workspace Create")
+    })
+}
+
+/// Revokes a consent under the caller's Workspace Update, always with the same actor and reason.
+async fn revoke_consent(
+    fixture: &AuthenticatedModelLaneFixture,
+    coordinator: &SwarmCoordinator,
+    consent_receipt_id: &str,
+) -> Result<Vec<ModelLaneRecord>, SwarmError> {
+    fixture
+        .operation(
+            ResourceKind::Workspace,
+            &fixture.identity.workspace_id,
+            ResourceAction::Update,
+            "fs.write",
+        )
+        .await
+        .expect("authorize canonical workspace Update")
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(coordinator
+                .revoke_cloud_consent_receipt(
+                    consent_receipt_id,
+                    "operator-action://mt012/revoke",
+                    "proof revocation",
+                )
+                .await)
+        })
+        .await
+        .expect("authenticate Workspace Update")
+}
+
+async fn consent_status(
+    read: &AuthenticatedModelLaneTestOperation,
+    store: &ModelLaneStore,
+    session: &CloudSession,
+) -> ModelLaneCloudConsentReceiptStatus {
+    read.run(store.replay_cloud_consent_authority(&session.run_id))
+        .await
+        .expect("replay the consent")
+        .consent_receipts
+        .into_iter()
+        .find(|consent| consent.consent_receipt_id == session.consent_receipt_id)
+        .expect("the consent is replayed")
+        .status
+}
+
+/// The terminal events of one session.
+fn endings_of(harness: &DurableServiceHarness, session: ModelInstanceId) -> Vec<SwarmEvent> {
+    harness
+        .sink
+        .events()
+        .into_iter()
+        .filter(|event| match event {
+            SwarmEvent::SessionCompleted { instance_id, .. }
+            | SwarmEvent::SessionFailed { instance_id, .. }
+            | SwarmEvent::SessionCancelled { instance_id, .. } => *instance_id == session,
+            _ => false,
+        })
+        .collect()
+}
+
+/// Waits up to 30 seconds for `condition`.
+macro_rules! wait_for {
+    ($what:literal, $condition:expr) => {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while !$condition {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect($what)
+    };
+}
+
+/// The lane was ended by the revocation, and its event claims no cancelled provider call.
+async fn assert_cancelled_by_revocation(
+    storage: &SurrealStorage,
+    session: &CloudSession,
+    revoked: &[ModelLaneRecord],
+) {
+    let [lane] = revoked else {
+        panic!("one covered lane, got {}", revoked.len());
+    };
+    assert_eq!(lane.lane_id, session.lane_id);
+    assert_eq!(lane.status, ModelLaneStatus::Cancelled);
+    assert_eq!(lane.failstate_code.as_deref(), Some("CX-MM-007"));
+    let inspector = storage.test_inspector();
+    let table = inspector
+        .table_selector("model_lane_cloud_event_ledger")
+        .await
+        .expect("select the cloud EventLedger");
+    let rows = inspector
+        .project(
+            &table,
+            &[table.field("payload_json").expect("payload_json field")],
+            RowFilter::FieldEquals {
+                field: table.field("event_id").expect("event_id field"),
+                value: ScalarValue::from(lane.event_ledger_event_id.as_str()),
+            },
+        )
+        .await
+        .expect("read the revocation event");
+    assert_eq!(rows.len(), 1);
+    let payload: Value =
+        serde_json::from_str(text(&rows[0], "payload_json")).expect("event payload JSON");
+    assert_eq!(payload["status"], json!("cancelled"));
+    assert_eq!(payload["reason_code"], json!("CX-MM-007"));
+    assert_eq!(payload["provider_call_cancelled"], json!(false));
+}
+
+/// A cloud session that fails, is cancelled or loses its stream frees its slot under the caller's own
+/// login, and its consent can still be revoked without rewriting that ending.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_ended_cloud_sessions_free_their_slot_and_stay_revocable() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("cloud-endings").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    let mut harness = build_service_durable(
+        store.clone(),
+        process_scope.clone(),
+        RuntimeMode::WaitForCancellation,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    let coordinator = harness.coordinator.clone();
+    for (ending, status, reason) in [
+        ("fail", ModelLaneStatus::Failed, "provider failed"),
+        ("cancel", ModelLaneStatus::Cancelled, "operator cancelled"),
+        (
+            "drop",
+            ModelLaneStatus::Cancelled,
+            "managed generation stream dropped",
+        ),
+    ] {
+        let session = spawn_cloud(
+            &fixture,
+            &create,
+            &harness,
+            &store,
+            &format!("owner-cloud-{ending}"),
+            Utc::now() + chrono::Duration::hours(1),
+        )
+        .await;
+        let instance_id = session.instance_id;
+        create
+            .run_with_configured_registry(fixture.capabilities.clone(), async {
+                Ok(match ending {
+                    "fail" => coordinator.fail_session(instance_id, reason).await,
+                    "cancel" => coordinator.cancel_session(instance_id, reason).await,
+                    _ => {
+                        let request = GenerateRequest {
+                            id: coordinator
+                                .session_model_id(instance_id)
+                                .expect("live model id"),
+                            prompt: GenPrompt::new("dropped turn"),
+                            sampling: SamplingParams::default(),
+                            lora_overrides: Vec::new(),
+                            steering_overrides: Vec::new(),
+                            kv_prefix_handle: None,
+                            cancel: CancellationToken::new(),
+                            max_tokens: 1,
+                            stop_sequences: Vec::new(),
+                            speculative_mode: None,
+                            structured_decoding: None,
+                        };
+                        coordinator
+                            .generate_session_managed(instance_id, request)
+                            .map(drop)
+                    }
+                })
+            })
+            .await
+            .expect("authenticate Workspace Create")
+            .unwrap_or_else(|error| panic!("{ending}: {error}"));
+        wait_for!(
+            "the ended cloud session frees its slot",
+            coordinator.live_session_count() == 0
+        );
+        assert_eq!(
+            lane_status(&read, &store, &session.run_id, &session.lane_id).await,
+            status,
+            "{ending}"
+        );
+        let receipt = cleanup_receipt(&store, instance_id).await;
+        assert_eq!(receipt.status, "completed", "{ending}");
+        assert_eq!(receipt.reason, reason);
+        assert_eq!(receipt.lane_id.as_deref(), Some(session.lane_id.as_str()));
+        assert_stop_written(&process_store, &process_scope, &receipt).await;
+
+        let revoked = revoke_consent(&fixture, &coordinator, &session.consent_receipt_id)
+            .await
+            .unwrap_or_else(|error| panic!("revoke after {ending}: {error}"));
+        assert!(revoked.is_empty(), "{ending}: an ended lane keeps its end");
+        assert_eq!(
+            consent_status(&read, &store, &session).await,
+            ModelLaneCloudConsentReceiptStatus::Revoked
+        );
+        assert_eq!(
+            lane_status(&read, &store, &session.run_id, &session.lane_id).await,
+            status,
+            "{ending}"
+        );
+    }
+    flush_durable(&mut harness, "ended cloud session lifecycles").await;
+    drop(coordinator);
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// A completion that arrives after its consent ran out ends the session as failed, and the lane, the
+/// event and the receipt say the same. Another refused completion stays a completion.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_cloud_completion_after_consent_expiry_ends_failed() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("cloud-expiry").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    let mut harness = build_service_durable(
+        store.clone(),
+        process_scope.clone(),
+        RuntimeMode::Complete,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    let coordinator = harness.coordinator.clone();
+    let complete = |instance_id| spawn_complete(&fixture, &create, &coordinator, instance_id);
+
+    // A refusal with a valid consent keeps the intent, and the next attempt completes it.
+    let valid = spawn_cloud(
+        &fixture,
+        &create,
+        &harness,
+        &store,
+        "owner-cloud-valid",
+        Utc::now() + chrono::Duration::hours(1),
+    )
+    .await;
+    store.test_terminal_commit_control().fail_next();
+    complete(valid.instance_id)
+        .await
+        .expect("complete task joins")
+        .expect_err("the injected refusal is reported");
+    assert_eq!(coordinator.live_session_count(), 1);
+    complete(valid.instance_id)
+        .await
+        .expect("complete task joins")
+        .expect("the retry completes the session");
+    assert_eq!(
+        lane_status(&read, &store, &valid.run_id, &valid.lane_id).await,
+        ModelLaneStatus::Completed
+    );
+    assert_eq!(
+        cleanup_receipt(&store, valid.instance_id)
+            .await
+            .terminal_state,
+        "Completed"
+    );
+
+    // A stored completion whose result was uncertain keeps the intent as well, also when the consent
+    // has run out before the retry.
+    let valid_until = Utc::now() + chrono::Duration::seconds(30);
+    let uncertain = spawn_cloud(
+        &fixture,
+        &create,
+        &harness,
+        &store,
+        "owner-cloud-uncertain",
+        valid_until,
+    )
+    .await;
+    coordinator.set_terminal_commit_uncertain_for_test();
+    complete(uncertain.instance_id)
+        .await
+        .expect("complete task joins")
+        .expect_err("the uncertain result is reported");
+    let pending = cleanup_receipt(&store, uncertain.instance_id).await;
+    assert_ne!(pending.status, "completed");
+    assert_eq!(pending.terminal_state, "Completed");
+    while Utc::now() <= valid_until {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    complete(uncertain.instance_id)
+        .await
+        .expect("complete task joins")
+        .expect("the retry finds the stored completion");
+    assert_eq!(coordinator.live_session_count(), 0);
+    assert_eq!(
+        lane_status(&read, &store, &uncertain.run_id, &uncertain.lane_id).await,
+        ModelLaneStatus::Completed
+    );
+    let receipt = cleanup_receipt(&store, uncertain.instance_id).await;
+    assert_eq!(receipt.status, "completed");
+    assert_eq!(receipt.terminal_state, "Completed");
+    assert_eq!(receipt.reason, "completed");
+    let endings = endings_of(&harness, uncertain.instance_id);
+    assert!(
+        matches!(
+            endings.as_slice(),
+            [SwarmEvent::SessionCompleted { event_id, .. }]
+                if *event_id == Some(receipt.terminal_event_id)
+        ),
+        "{endings:?}"
+    );
+
+    let valid_until = Utc::now() + chrono::Duration::seconds(30);
+    let expired = spawn_cloud(
+        &fixture,
+        &create,
+        &harness,
+        &store,
+        "owner-cloud-expired",
+        valid_until,
+    )
+    .await;
+    while Utc::now() <= valid_until {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    complete(expired.instance_id)
+        .await
+        .expect("complete task joins")
+        .expect("the session ends although its consent ran out");
+    assert_eq!(coordinator.live_session_count(), 0);
+
+    let reason = "cloud_consent_expired_before_completion";
+    assert_eq!(
+        lane_status(&read, &store, &expired.run_id, &expired.lane_id).await,
+        ModelLaneStatus::Failed
+    );
+    let receipt = cleanup_receipt(&store, expired.instance_id).await;
+    assert_eq!(receipt.status, "completed");
+    assert_eq!(receipt.terminal_state, "Failed");
+    assert_eq!(receipt.reason, reason);
+    assert_eq!(receipt.exit_code, 1);
+    let endings = endings_of(&harness, expired.instance_id);
+    assert!(
+        matches!(
+            endings.as_slice(),
+            [SwarmEvent::SessionFailed { error, event_id, .. }]
+                if error == reason && *event_id == Some(receipt.terminal_event_id)
+        ),
+        "{endings:?}"
+    );
+    // The process itself ended normally, before the consent was judged.
+    let process = process_store
+        .inspect_ownership_by_process_uuid(&process_scope, receipt.process_uuid)
+        .await
+        .expect("inspect the ended process")
+        .expect("the ended process has a ledger row");
+    assert!(process.stopped_at.is_some(), "{process:?}");
+    assert_eq!(process.exit_code, Some(0));
+    assert_eq!(process.stop_reason.as_deref(), Some("completed"));
+
+    flush_durable(&mut harness, "cloud completion lifecycles").await;
+    drop(coordinator);
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// A revocation that meets an ordinary ending just before its commit does not wait for it: the fence
+/// becomes durable, the late ending is refused, the lane ends by the revocation and the slot is freed.
+/// The ordinary cleanup receipt survives the takeover as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_revocation_takes_over_a_held_cloud_ending() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("cloud-takeover").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    // The commit is held on purpose, so a slow disk must not use up its bounded wait.
+    let mut harness = build_service_durable_configured(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_teardown_timeout(Duration::from_secs(60)),
+        store.clone(),
+        process_scope.clone(),
+        RuntimeMode::Complete,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    let coordinator = harness.coordinator.clone();
+    let session = spawn_cloud(
+        &fixture,
+        &create,
+        &harness,
+        &store,
+        "owner-cloud-takeover",
+        Utc::now() + chrono::Duration::hours(1),
+    )
+    .await;
+    let control = store.test_terminal_commit_control();
+    control.pause_next();
+    let completing = spawn_complete(&fixture, &create, &coordinator, session.instance_id);
+    tokio::time::timeout(Duration::from_secs(30), control.wait_until_paused())
+        .await
+        .expect("the completion reaches its commit");
+    let (revoked, ()) = tokio::join!(
+        revoke_consent(&fixture, &coordinator, &session.consent_receipt_id),
+        async {
+            wait_for!(
+                "the fence is durable while the ending is held",
+                consent_status(&read, &store, &session).await
+                    == ModelLaneCloudConsentReceiptStatus::Revoked
+            );
+            assert!(!completing.is_finished());
+            control.release_paused();
+        }
+    );
+    let revoked = revoked.expect("the revocation finishes the held cleanup");
+    assert_cancelled_by_revocation(&storage, &session, &revoked).await;
+    // The first cleanup pass reports its refused commit unless the takeover came first.
+    let _ = completing.await.expect("complete task joins");
+    assert_eq!(coordinator.live_session_count(), 0);
+    assert_ne!(
+        lane_status(&read, &store, &session.run_id, &session.lane_id).await,
+        ModelLaneStatus::Completed,
+        "the late ending was refused"
+    );
+    let receipt = cleanup_receipt(&store, session.instance_id).await;
+    assert_eq!(receipt.status, "completed");
+    assert_eq!(receipt.terminal_state, "Completed");
+    assert_eq!(receipt.reason, "completed");
+    assert_eq!(receipt.lane_id.as_deref(), Some(session.lane_id.as_str()));
+    assert_stop_written(&process_store, &process_scope, &receipt).await;
+
+    // The same revocation can be repeated after the session is gone.
+    let repeated = revoke_consent(&fixture, &coordinator, &session.consent_receipt_id)
+        .await
+        .expect("the revocation is repeatable");
+    assert_cancelled_by_revocation(&storage, &session, &repeated).await;
+
+    flush_durable(&mut harness, "taken-over cloud lifecycle").await;
+    drop(coordinator);
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// A teardown that never returns cannot hold a revocation: the call ends with a retryable error, the
+/// fence is durable and the other session under the consent was already cancelled. Once the teardown
+/// returns, the same revocation finishes.
+///
+/// The database refuses a second lane under one consent, so the other session has a consent of its own
+/// and only names this one in the coordinator. Its cancelled lane is therefore not proven here.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_revocation_is_bounded_when_a_teardown_hangs() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("cloud-hung-teardown").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    let mut harness = build_service_durable_configured(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_teardown_timeout(Duration::from_secs(10)),
+        store.clone(),
+        process_scope.clone(),
+        RuntimeMode::Complete,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    let coordinator = harness.coordinator.clone();
+    let consent_end = Utc::now() + chrono::Duration::hours(1);
+    let held = spawn_cloud(
+        &fixture,
+        &create,
+        &harness,
+        &store,
+        "owner-cloud-hung",
+        consent_end,
+    )
+    .await;
+    let sibling = spawn_cloud(
+        &fixture,
+        &create,
+        &harness,
+        &store,
+        "owner-cloud-sibling",
+        consent_end,
+    )
+    .await;
+    coordinator.set_session_consent_for_test(sibling.instance_id, &held.consent_receipt_id);
+    let sibling_token = coordinator
+        .session_cancel_token(sibling.instance_id)
+        .expect("sibling token");
+    let teardown_blocked = harness.probe.teardown_blocked.clone();
+    teardown_blocked.store(true, Ordering::SeqCst);
+    let control = store.test_terminal_commit_control();
+    control.pause_next();
+    let completing = spawn_complete(&fixture, &create, &coordinator, held.instance_id);
+    tokio::time::timeout(Duration::from_secs(30), control.wait_until_paused())
+        .await
+        .expect("the completion reaches its commit");
+
+    let revoking = revoke_consent(&fixture, &coordinator, &held.consent_receipt_id);
+    tokio::pin!(revoking);
+    tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::select! {
+            result = &mut revoking => panic!("the revocation cannot finish yet: {result:?}"),
+            () = sibling_token.cancelled() => {}
+        }
+    })
+    .await
+    .expect("the sibling is cancelled while the held cleanup is still waited for");
+    assert_eq!(
+        consent_status(&read, &store, &held).await,
+        ModelLaneCloudConsentReceiptStatus::Revoked
+    );
+    control.release_paused();
+    let error = tokio::time::timeout(Duration::from_secs(60), revoking)
+        .await
+        .expect("the revocation is bounded")
+        .expect_err("the hung cleanup is reported")
+        .to_string();
+    assert!(error.contains("Retry the revocation"), "{error}");
+    assert!(
+        error.contains("live cleanup does not match"),
+        "the mismatching sibling is reported too: {error}"
+    );
+
+    // The sibling ends under its own consent.
+    coordinator.set_session_consent_for_test(sibling.instance_id, &sibling.consent_receipt_id);
+    teardown_blocked.store(false, Ordering::SeqCst);
+    let _ = completing.await.expect("complete task joins");
+    create
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(coordinator
+                .cancel_session(sibling.instance_id, "sibling cancelled")
+                .await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect("the sibling ends");
+    let revoked = revoke_consent(&fixture, &coordinator, &held.consent_receipt_id)
+        .await
+        .expect("the retried revocation finishes");
+    assert_cancelled_by_revocation(&storage, &held, &revoked).await;
+    assert_eq!(coordinator.live_session_count(), 0);
+    let receipt = cleanup_receipt(&store, held.instance_id).await;
+    assert_eq!(receipt.status, "completed");
+    assert_stop_written(&process_store, &process_scope, &receipt).await;
+
+    flush_durable(&mut harness, "hung cloud lifecycle").await;
+    drop(coordinator);
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// A lane that ended before the fence is not a target any more, also while its teardown still runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_revocation_skips_an_ended_cloud_lane_in_teardown() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("cloud-ended-teardown").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    // The teardown is held on purpose, so a slow disk must not use up its bounded wait.
+    let mut harness = build_service_durable_configured(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_teardown_timeout(Duration::from_secs(60)),
+        store.clone(),
+        process_scope.clone(),
+        RuntimeMode::Complete,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    let coordinator = harness.coordinator.clone();
+    let session = spawn_cloud(
+        &fixture,
+        &create,
+        &harness,
+        &store,
+        "owner-cloud-ended",
+        Utc::now() + chrono::Duration::hours(1),
+    )
+    .await;
+    let teardown_blocked = harness.probe.teardown_blocked.clone();
+    teardown_blocked.store(true, Ordering::SeqCst);
+    let completing = spawn_complete(&fixture, &create, &coordinator, session.instance_id);
+    wait_for!(
+        "the lane is completed while the teardown runs",
+        lane_status(&read, &store, &session.run_id, &session.lane_id).await
+            == ModelLaneStatus::Completed
+    );
+    let revoked = revoke_consent(&fixture, &coordinator, &session.consent_receipt_id)
+        .await
+        .expect("an ended lane is no mismatch");
+    assert!(revoked.is_empty());
+    assert!(!completing.is_finished());
+    assert_eq!(coordinator.live_session_count(), 1);
+    teardown_blocked.store(false, Ordering::SeqCst);
+    completing
+        .await
+        .expect("complete task joins")
+        .expect("the ordinary cleanup finishes");
+    assert_eq!(coordinator.live_session_count(), 0);
+    assert_eq!(
+        lane_status(&read, &store, &session.run_id, &session.lane_id).await,
+        ModelLaneStatus::Completed
+    );
+    let receipt = cleanup_receipt(&store, session.instance_id).await;
+    assert_eq!(receipt.status, "completed");
+    assert_eq!(receipt.terminal_state, "Completed");
+    assert_stop_written(&process_store, &process_scope, &receipt).await;
+
+    flush_durable(&mut harness, "ended cloud lifecycle").await;
+    drop(coordinator);
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
 fn proof_engine_profile() -> EngineProfileSnapshotV1 {
     EngineProfileSnapshotV1::new(handshake_dexterity::EngineProfile {
         id: "operator-chat-profile".into(),

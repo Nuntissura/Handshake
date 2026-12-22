@@ -582,6 +582,8 @@ struct Inner {
     #[cfg(any(test, feature = "test-utils"))]
     lane_save_fault: Mutex<Option<LaneSaveFaultForTest>>,
     #[cfg(any(test, feature = "test-utils"))]
+    terminal_commit_uncertain: AtomicBool,
+    #[cfg(any(test, feature = "test-utils"))]
     fail_next_routing_output_persistence: AtomicBool,
     #[cfg(any(test, feature = "test-utils"))]
     routing_ack_continuation_failure: Mutex<Option<(String, String, String)>>,
@@ -1058,6 +1060,8 @@ impl Drop for ManagedGenerationFinalizer {
                 terminal_authority,
                 terminal_lane_committed: false,
                 receipts_without_lane: false,
+                superseded_by_revocation: false,
+                process_exit: None,
             });
             (handle.cancel.clone(), Arc::clone(&handle.runtime))
         };
@@ -1243,6 +1247,12 @@ struct PendingSessionCleanup {
     /// The store held no lane of this session, so its receipts name none. Never unset: a receipt's
     /// lane is immutable.
     receipts_without_lane: bool,
+    /// The cloud consent was revoked after this ordinary cleanup began and before its terminal lane
+    /// commit. The revocation writes the lane's end instead; everything else of this cleanup stays.
+    superseded_by_revocation: bool,
+    /// Exit code and reason of the process, when an expired consent changed the intent afterwards. Its
+    /// STOP keeps them, because it may already be written.
+    process_exit: Option<(i32, String)>,
 }
 
 /// What this session knows about the durable lane of its own launch.
@@ -1394,6 +1404,21 @@ impl CloudRevocationCleanupCompletionProof {
     pub(super) fn into_parts(self) -> (CloudRevocationCleanupTarget, u64, Uuid, Uuid) {
         (self.target, self.stop.spawn_generation, self.terminal_event_id, self.resource_evicted_event_id)
     }
+}
+
+/// Store refusal of a cloud completion after its consent ran out. Returned for `Completed` only.
+const CLOUD_CONSENT_EXPIRED_CODE: &str = "HSK-CLOUD-CONSENT-EXPIRED";
+
+/// Reason of a cloud session whose completion was refused because its consent had run out.
+const CLOUD_CONSENT_EXPIRED_BEFORE_COMPLETION: &str = "cloud_consent_expired_before_completion";
+
+/// Outcome of one attempt to commit the terminal lane status.
+enum TerminalLaneCommit {
+    /// Committed, or not due.
+    Settled,
+    Unsettled(SwarmError),
+    /// The store refused the completion because the cloud consent had run out.
+    ConsentExpired(SwarmError),
 }
 
 struct CleanupReceiptOwner<'a> {
@@ -1696,6 +1721,8 @@ impl SwarmCoordinator {
             cleanup_retry_after_snapshot_pause: Mutex::new(None),
             #[cfg(any(test, feature = "test-utils"))]
             lane_save_fault: Mutex::new(None),
+            #[cfg(any(test, feature = "test-utils"))]
+            terminal_commit_uncertain: AtomicBool::new(false),
             #[cfg(any(test, feature = "test-utils"))]
             fail_next_routing_output_persistence: AtomicBool::new(false),
             #[cfg(any(test, feature = "test-utils"))]
@@ -2601,6 +2628,12 @@ impl SwarmCoordinator {
             .ok_or(SwarmError::UnknownInstance(instance_id))?;
         let cleanup = handle.cleanup.as_mut().ok_or_else(||
             SwarmError::LedgerFailed("cleanup owner is unavailable".into()))?;
+        let process_exit = cleanup.process_exit.clone();
+        let (exit_code, reason) = process_exit
+            .as_ref()
+            .map_or((exit_code, reason), |(code, reason)| {
+                (*code, reason.as_str())
+            });
         if cleanup.authoritative_start.is_none() {
             let start = handle.ledger_lifecycle.as_ref().map(|l| l.start().clone())
                 .or_else(|| self.inner.ledger.recorded_start(handle.process_record_id.as_uuid()))
@@ -2638,7 +2671,7 @@ impl SwarmCoordinator {
         lifecycle: Option<Arc<ActiveProcessLifecycle>>, stop: Option<ProcessStop>,
         exit_code: i32, reason: &str,
     ) -> SwarmResult<()> {
-        let first = {
+        let (first, process_exit) = {
             let mut registry = self.inner.registry.lock().expect("registry poisoned");
             let cleanup = registry.get_mut(&instance_id)
                 .filter(|handle| handle.spawn_generation == spawn_generation)
@@ -2646,8 +2679,13 @@ impl SwarmCoordinator {
                 .ok_or(SwarmError::UnknownInstance(instance_id))?;
             let first = lifecycle.is_some() && !cleanup.lifecycle_attempted;
             if first { cleanup.lifecycle_attempted = true; }
-            first
+            (first, cleanup.process_exit.clone())
         };
+        let (exit_code, reason) = process_exit
+            .as_ref()
+            .map_or((exit_code, reason), |(code, reason)| {
+                (*code, reason.as_str())
+            });
         if first {
             let lifecycle = lifecycle.as_ref().expect("lifecycle present");
             let result = lifecycle.stop_with_durable_ack(Some(exit_code), reason, self.inner.config.teardown_timeout).await;
@@ -3794,86 +3832,169 @@ impl SwarmCoordinator {
             revoke_fence.store(true, Ordering::SeqCst);
             cancel.cancel();
         }
+        // One bad lane must not keep the others running, so errors are collected and returned only
+        // after every valid cleanup was driven.
+        let mut errors = Vec::new();
         let mut identities = Vec::new();
         for lane in &covered_lanes {
-            let Some(instance) = lane.model_session_id.strip_prefix("swarm-session:") else { continue; };
-            let Some(process) = lane.process_ownership_ref.as_deref().and_then(|value| value.strip_prefix("process-ledger://")) else { continue; };
-            let instance_id = parse_routing_model_instance_id(instance)?;
-            let process_uuid = Uuid::parse_str(process).map_err(|_| SwarmError::LedgerFailed("CX-MM-007 covered lane process identity is invalid".into()))?;
-            let projection_plan_id = lane.projection_plan_ref.as_ref().filter(|plan| !plan.trim().is_empty())
-                .ok_or_else(|| SwarmError::LedgerFailed("CX-MM-007 covered lane has no projection plan".into()))?;
-            if instance_id.to_string() != instance || process_uuid.to_string() != process
-                || lane.consent_receipt_ref.as_deref() != Some(consent_receipt_id)
+            match Self::cloud_revocation_cleanup_identity(lane, consent_receipt_id, &cancel_reason)
             {
-                return Err(SwarmError::LedgerFailed("CX-MM-007 covered lane has a mismatched cleanup identity".into()));
+                Ok(identity) => identities.extend(identity),
+                Err(error) => errors.push(error),
             }
-            identities.push(CloudRevocationCleanupIdentity {
-                instance_id, process_uuid, run_id: lane.run_id.clone(), lane_id: lane.lane_id.clone(),
-                projection_plan_id: projection_plan_id.clone(), consent_receipt_id: consent_receipt_id.to_owned(), reason: cancel_reason.clone(),
-            });
         }
-        let live = {
+        let mut live = Vec::new();
+        let mut superseded = Vec::new();
+        // Lanes that an ordinary cleanup ended or is ending. Its receipt has the same key as a
+        // revocation receipt and keeps its own reason, so it proves no cancelled provider call.
+        let mut ordinary_lane_ids = std::collections::BTreeSet::new();
+        {
             let mut registry = self.inner.registry.lock().expect("registry poisoned");
-            let mut live = Vec::new();
-            for handle in registry.values() {
-                let covered = handle.dexterity_consent_receipt_id.as_deref() == Some(consent_receipt_id)
-                    || handle.dexterity_lane_id.as_ref().is_some_and(|lane_id| target_lane_ids.contains(lane_id));
-                if !covered || handle.state.is_terminal() { continue; }
+            let covered = |handle: &SessionHandle| {
+                !handle.state.is_terminal()
+                    && (handle.dexterity_consent_receipt_id.as_deref() == Some(consent_receipt_id)
+                        || handle
+                            .dexterity_lane_id
+                            .as_ref()
+                            .is_some_and(|lane_id| target_lane_ids.contains(lane_id)))
+            };
+            // Provider calls stop first, also those of a lane that turns out not to match.
+            for handle in registry.values().filter(|handle| covered(handle)) {
+                handle.cancel.cancel();
+                handle.runtime.cancel(handle.cancel.clone());
+            }
+            for handle in registry.values_mut() {
+                if !covered(&*handle) {
+                    continue;
+                }
                 let Some(identity) = identities.iter().find(|identity| {
                     identity.instance_id == handle.instance_id && identity.process_uuid == handle.process_record_id.as_uuid()
                         && handle.dexterity_lane_id.as_deref() == Some(identity.lane_id.as_str())
                         && handle.dexterity_consent_receipt_id.as_deref() == Some(identity.consent_receipt_id.as_str())
                 }) else {
-                    if !handle.dexterity_model_lane_persisted && handle.cleanup.is_none() { continue; }
-                    return Err(SwarmError::LedgerFailed("CX-MM-007 live cleanup does not match the committed lane and process".into()));
-                };
-                if let Some(cleanup) = &handle.cleanup {
-                    let Some(intent) = &cleanup.cloud_revocation else {
-                        return Err(SwarmError::LedgerFailed(format!(
-                            "CX-MM-007 cloud revocation cleanup conflict for lane {}, instance {}, generation {}. Retry after the existing cleanup finishes.",
-                            identity.lane_id, handle.instance_id, handle.spawn_generation,
-                        )));
-                    };
-                    if !intent.matches(identity, &authority) {
-                        return Err(SwarmError::LedgerFailed("CX-MM-007 cleanup retry changed its original authority or target".into()));
+                    let lane_covered = handle
+                        .dexterity_lane_id
+                        .as_ref()
+                        .is_some_and(|lane_id| target_lane_ids.contains(lane_id));
+                    // Without a covered lane, a pending cleanup means that the lane ended before the fence.
+                    let ended = !lane_covered && handle.cleanup.is_some();
+                    let loading =
+                        !handle.dexterity_model_lane_persisted && handle.cleanup.is_none();
+                    if !ended && !loading {
+                        errors.push(SwarmError::LedgerFailed(
+                            "CX-MM-007 live cleanup does not match the committed lane and process"
+                                .into(),
+                        ));
                     }
-                } else if handle.state == ModelSessionState::Cancelling {
-                    return Err(SwarmError::LedgerFailed("CX-MM-007 cancelling session has no cleanup intent".into()));
-                }
-                live.push((identity.clone(), handle.spawn_generation));
-            }
-            for (identity, _) in &live {
-                let handle = registry.get_mut(&identity.instance_id).ok_or(SwarmError::UnknownInstance(identity.instance_id))?;
-                if handle.cleanup.is_none() {
-                    handle.state = ModelSessionState::Cancelling;
-                    handle.cleanup = Some(PendingSessionCleanup {
-                        authoritative_start: None, retained_stop: None, lifecycle_attempted: false,
-                        terminal: ModelSessionState::Cancelled, reason: cancel_reason.clone(), exit_code: -1,
-                        teardown_succeeded: false, stop_succeeded: false, owner_generation: 0, in_progress: false,
-                        owner_outcome_tx: watch::channel(CleanupOwnerOutcome::Idle).0,
-                        terminal_event_id: Uuid::now_v7(), resource_evicted_event_id: Uuid::now_v7(),
-                        cloud_revocation: Some(CloudRevocationCleanupIntent { identity: identity.clone(), authority: authority.clone(), stop: None }),
-                        terminal_authority: None, terminal_lane_committed: false, receipts_without_lane: false,
-                    });
+                    continue;
+                };
+                match handle.cleanup.as_mut() {
+                    Some(cleanup) => {
+                        match &cleanup.cloud_revocation {
+                            Some(intent) if intent.matches(identity, &authority) => {}
+                            Some(_) => {
+                                errors.push(SwarmError::LedgerFailed("CX-MM-007 cleanup retry changed its original authority or target".into()));
+                                continue;
+                            }
+                            None => {
+                                ordinary_lane_ids.insert(identity.lane_id.clone());
+                                if !cleanup.terminal_lane_committed {
+                                    cleanup.superseded_by_revocation = true;
+                                    cleanup.terminal_authority = None;
+                                    handle.dexterity_model_lane_persisted = false;
+                                    superseded.push((handle.instance_id, handle.spawn_generation));
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    None if handle.state == ModelSessionState::Cancelling => {
+                        errors.push(SwarmError::LedgerFailed(
+                            "CX-MM-007 cancelling session has no cleanup intent".into(),
+                        ));
+                        continue;
+                    }
+                    None => {
+                        handle.state = ModelSessionState::Cancelling;
+                        handle.cleanup = Some(PendingSessionCleanup {
+                            authoritative_start: None,
+                            retained_stop: None,
+                            lifecycle_attempted: false,
+                            terminal: ModelSessionState::Cancelled,
+                            reason: cancel_reason.clone(),
+                            exit_code: -1,
+                            teardown_succeeded: false,
+                            stop_succeeded: false,
+                            owner_generation: 0,
+                            in_progress: false,
+                            owner_outcome_tx: watch::channel(CleanupOwnerOutcome::Idle).0,
+                            terminal_event_id: Uuid::now_v7(),
+                            resource_evicted_event_id: Uuid::now_v7(),
+                            cloud_revocation: Some(CloudRevocationCleanupIntent {
+                                identity: identity.clone(),
+                                authority: authority.clone(),
+                                stop: None,
+                            }),
+                            terminal_authority: None,
+                            terminal_lane_committed: false,
+                            receipts_without_lane: false,
+                            superseded_by_revocation: false,
+                            process_exit: None,
+                        });
+                    }
                 }
                 // The scoped finalizer owns the immutable cloud termination.
                 handle.dexterity_model_lane_persisted = false;
+                live.push((identity.clone(), handle.spawn_generation));
             }
-            live
+        }
+        let revoke = async {
+            let mut errors = Vec::new();
+            for (identity, generation) in &live {
+                match self
+                    .terminate_with_contention(
+                        identity.instance_id,
+                        ModelSessionState::Cancelled,
+                        &cancel_reason,
+                        -1,
+                        Some(*generation),
+                        CleanupContentionPolicy::WaitForOwner,
+                        Some((identity, &authority)),
+                    )
+                    .await
+                {
+                    Ok(()) | Err(SwarmError::UnknownInstance(_)) => {}
+                    Err(error) => errors.push(error),
+                }
+            }
+            errors
         };
-        for (identity, generation) in &live {
-            match self
-                .terminate_with_contention(identity.instance_id, ModelSessionState::Cancelled, &cancel_reason, -1,
-                    Some(*generation), CleanupContentionPolicy::WaitForOwner, Some((identity, &authority)))
-                .await
-            {
-                Ok(()) | Err(SwarmError::UnknownInstance(_)) => {}
-                Err(error) => return Err(error),
-            }
+        let finish = futures::future::join_all(superseded.into_iter().map(
+            |(instance_id, spawn_generation)| {
+                self.finish_superseded_cleanup(instance_id, spawn_generation)
+            },
+        ));
+        let (revoked, finished) = tokio::join!(revoke, finish);
+        errors.extend(revoked);
+        errors.extend(finished.into_iter().filter_map(Result::err));
+        if errors.len() > 1 {
+            return Err(SwarmError::LedgerFailed(
+                errors
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" | "),
+            ));
+        }
+        if let Some(error) = errors.pop() {
+            return Err(error);
         }
 
         let mut provider_cancelled_lane_ids = std::collections::BTreeSet::new();
         for identity in identities {
+            if ordinary_lane_ids.contains(&identity.lane_id) {
+                continue;
+            }
             let lane_id = identity.lane_id.clone();
             if store.cloud_revocation_cleanup_completion(identity).await
                 .map_err(|error| SwarmError::LedgerFailed(error.to_string()))?.is_some()
@@ -3891,6 +4012,94 @@ impl SwarmCoordinator {
             )
             .await
             .map_err(|error| SwarmError::LedgerFailed(error.to_string()))
+    }
+
+    /// The process that a covered cloud lane names. `None` when it names no coordinator process.
+    fn cloud_revocation_cleanup_identity(
+        lane: &ModelLaneRecord,
+        consent_receipt_id: &str,
+        reason: &str,
+    ) -> SwarmResult<Option<CloudRevocationCleanupIdentity>> {
+        let Some(instance) = lane.model_session_id.strip_prefix("swarm-session:") else {
+            return Ok(None);
+        };
+        let Some(process) = lane
+            .process_ownership_ref
+            .as_deref()
+            .and_then(|value| value.strip_prefix("process-ledger://"))
+        else {
+            return Ok(None);
+        };
+        let instance_id = parse_routing_model_instance_id(instance)?;
+        let process_uuid = Uuid::parse_str(process).map_err(|_| {
+            SwarmError::LedgerFailed("CX-MM-007 covered lane process identity is invalid".into())
+        })?;
+        let projection_plan_id = lane
+            .projection_plan_ref
+            .as_ref()
+            .filter(|plan| !plan.trim().is_empty())
+            .ok_or_else(|| {
+                SwarmError::LedgerFailed("CX-MM-007 covered lane has no projection plan".into())
+            })?;
+        if instance_id.to_string() != instance
+            || process_uuid.to_string() != process
+            || lane.consent_receipt_ref.as_deref() != Some(consent_receipt_id)
+        {
+            return Err(SwarmError::LedgerFailed(
+                "CX-MM-007 covered lane has a mismatched cleanup identity".into(),
+            ));
+        }
+        Ok(Some(CloudRevocationCleanupIdentity {
+            instance_id,
+            process_uuid,
+            run_id: lane.run_id.clone(),
+            lane_id: lane.lane_id.clone(),
+            projection_plan_id: projection_plan_id.clone(),
+            consent_receipt_id: consent_receipt_id.to_owned(),
+            reason: reason.to_owned(),
+        }))
+    }
+
+    /// Drives an ordinary cleanup whose lane a revocation took over. The wait is bounded; the cleanup
+    /// itself runs in its own task and stays pending for the background retry.
+    async fn finish_superseded_cleanup(
+        &self,
+        instance_id: ModelInstanceId,
+        spawn_generation: u64,
+    ) -> SwarmResult<()> {
+        let bound = self.inner.config.teardown_timeout;
+        let drive = async {
+            // An owner that was running at the takeover may still report its refused lane write, so
+            // its failure gets one more pass.
+            let mut passes = 0;
+            loop {
+                let (terminal, reason, exit_code) =
+                    self.cleanup_intent(instance_id, spawn_generation)?;
+                let outcome = self
+                    .terminate_with_contention(
+                        instance_id,
+                        terminal,
+                        &reason,
+                        exit_code,
+                        Some(spawn_generation),
+                        CleanupContentionPolicy::WaitForOwner,
+                        None,
+                    )
+                    .await;
+                passes += 1;
+                if outcome.is_ok() || passes == 2 {
+                    return outcome;
+                }
+            }
+        };
+        let error = match tokio::time::timeout(bound, drive).await {
+            Ok(Ok(()) | Err(SwarmError::UnknownInstance(_))) => return Ok(()),
+            Ok(Err(error)) => error.to_string(),
+            Err(_) => format!("it is still running after {bound:?}"),
+        };
+        Err(SwarmError::LedgerFailed(format!(
+            "CX-MM-007 the consent is revoked, but the earlier cleanup of session {instance_id} did not finish: {error}. Retry the revocation."
+        )))
     }
 
     fn transition_generation(
@@ -7059,6 +7268,30 @@ impl SwarmCoordinator {
             .expect("lane save fault poisoned") = Some(fault);
     }
 
+    /// The next terminal lane write is made, but its result is reported as uncertain.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn set_terminal_commit_uncertain_for_test(&self) {
+        self.inner
+            .terminal_commit_uncertain
+            .store(true, Ordering::SeqCst);
+    }
+
+    /// Makes a live session name `consent_receipt_id`, as lanes under one consent do.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn set_session_consent_for_test(
+        &self,
+        instance_id: ModelInstanceId,
+        consent_receipt_id: &str,
+    ) {
+        self.inner
+            .registry
+            .lock()
+            .expect("registry poisoned")
+            .get_mut(&instance_id)
+            .expect("live session")
+            .dexterity_consent_receipt_id = Some(consent_receipt_id.to_owned());
+    }
+
     fn take_pending_checkout_lease(
         &self,
         instance_id: ModelInstanceId,
@@ -7271,6 +7504,7 @@ impl SwarmCoordinator {
                 .filter(|pending| {
                     pending.terminal_authority.is_none()
                         && !pending.terminal_lane_committed
+                        && !pending.superseded_by_revocation
                         && pending.cloud_revocation.is_none()
                 })
                 .map(|pending| pending.terminal)
@@ -7386,6 +7620,8 @@ impl SwarmCoordinator {
             terminal_authority: RetainedTerminalAuthority::capture(self, handle, terminal),
             terminal_lane_committed: false,
             receipts_without_lane: false,
+            superseded_by_revocation: false,
+            process_exit: None,
         });
         Ok(CleanupClaim::Owner(CleanupOwnerClaim {
             terminal,
@@ -7504,7 +7740,11 @@ impl SwarmCoordinator {
             .filter(|handle| handle.spawn_generation == spawn_generation)
             .ok_or(SwarmError::UnknownInstance(instance_id))?;
         let settled = if saved {
-            handle.dexterity_model_lane_persisted = true;
+            // After a revocation took the lane over, this cleanup has no terminal write left.
+            handle.dexterity_model_lane_persisted = !handle
+                .cleanup
+                .as_ref()
+                .is_some_and(|cleanup| cleanup.superseded_by_revocation);
             DexterityLaneSave::Saved
         } else {
             if let Some(cleanup) = handle.cleanup.as_mut() {
@@ -7518,25 +7758,106 @@ impl SwarmCoordinator {
         Ok(settled)
     }
 
+    /// A completion that its consent no longer covers can never be recorded. Changes the pending
+    /// intent, once, from `Completed` to `Failed` and binds the operation it already holds to that.
+    fn fail_expired_cloud_completion(
+        &self,
+        instance_id: ModelInstanceId,
+        spawn_generation: u64,
+    ) -> bool {
+        let mut registry = self.inner.registry.lock().expect("registry poisoned");
+        let Some(cleanup) = registry
+            .get_mut(&instance_id)
+            .filter(|handle| handle.spawn_generation == spawn_generation)
+            .and_then(|handle| handle.cleanup.as_mut())
+            .filter(|cleanup| {
+                cleanup.terminal == ModelSessionState::Completed
+                    && !cleanup.superseded_by_revocation
+            })
+        else {
+            return false;
+        };
+        let Some(authority) = cleanup.terminal_authority.as_mut() else {
+            return false;
+        };
+        authority.terminal = ModelSessionState::Failed;
+        cleanup.terminal = ModelSessionState::Failed;
+        let completed_reason = std::mem::replace(
+            &mut cleanup.reason,
+            CLOUD_CONSENT_EXPIRED_BEFORE_COMPLETION.to_owned(),
+        );
+        cleanup.process_exit = Some((cleanup.exit_code, completed_reason));
+        cleanup.exit_code = 1;
+        true
+    }
+
+    /// The intent that the pending cleanup holds now.
+    fn cleanup_intent(
+        &self,
+        instance_id: ModelInstanceId,
+        spawn_generation: u64,
+    ) -> SwarmResult<(ModelSessionState, String, i32)> {
+        let registry = self.inner.registry.lock().expect("registry poisoned");
+        registry
+            .get(&instance_id)
+            .filter(|handle| handle.spawn_generation == spawn_generation)
+            .and_then(|handle| handle.cleanup.as_ref())
+            .map(|cleanup| (cleanup.terminal, cleanup.reason.clone(), cleanup.exit_code))
+            .ok_or(SwarmError::UnknownInstance(instance_id))
+    }
+
     /// Commits the terminal status of a saved lane. A retry runs under the retained operation, never
-    /// under the adopting caller's own.
+    /// under the adopting caller's own. The pending intent is `Failed` afterwards when a completion
+    /// was refused because its cloud consent had run out.
     async fn commit_terminal_lane(
         &self,
         instance_id: ModelInstanceId,
         spawn_generation: u64,
-        terminal: ModelSessionState,
-        reason: &str,
     ) -> SwarmResult<()> {
-        use crate::storage::surreal::with_captured_model_lane_operation;
-        use futures::future::Either;
-
-        let Some(status) = model_lane_terminal_status(terminal) else {
-            return Ok(());
-        };
         let Some(store) = self.inner.model_lane_store.as_ref() else {
             return Ok(());
         };
-        let (lane_id, terminal_authority) = {
+        loop {
+            let (consent_expired, error) = match self
+                .try_commit_terminal_lane(store, instance_id, spawn_generation)
+                .await?
+            {
+                TerminalLaneCommit::Settled => return Ok(()),
+                TerminalLaneCommit::Unsettled(error) => (false, error),
+                TerminalLaneCommit::ConsentExpired(error) => (true, error),
+            };
+            // A revocation that arrived meanwhile owns the lane's end, and its fence came first: the
+            // write that just ended without success can no longer apply.
+            let superseded = self
+                .inner
+                .registry
+                .lock()
+                .expect("registry poisoned")
+                .get(&instance_id)
+                .filter(|handle| handle.spawn_generation == spawn_generation)
+                .and_then(|handle| handle.cleanup.as_ref())
+                .is_some_and(|cleanup| cleanup.superseded_by_revocation);
+            if superseded {
+                return Ok(());
+            }
+            if !consent_expired
+                || !self.fail_expired_cloud_completion(instance_id, spawn_generation)
+            {
+                return Err(error);
+            }
+        }
+    }
+
+    async fn try_commit_terminal_lane(
+        &self,
+        store: &ModelLaneStore,
+        instance_id: ModelInstanceId,
+        spawn_generation: u64,
+    ) -> SwarmResult<TerminalLaneCommit> {
+        use crate::storage::surreal::with_captured_model_lane_operation;
+        use futures::future::Either;
+
+        let (lane_id, status, reason, terminal_authority) = {
             let registry = self.inner.registry.lock().expect("registry poisoned");
             let Some((handle, cleanup)) = registry
                 .get(&instance_id)
@@ -7546,21 +7867,26 @@ impl SwarmCoordinator {
                 return Err(SwarmError::UnknownInstance(instance_id));
             };
             let Some(lane_id) = handle.dexterity_lane_id.clone().filter(|_| {
-                handle.dexterity_model_lane_persisted && !cleanup.terminal_lane_committed
+                handle.dexterity_model_lane_persisted
+                    && !cleanup.terminal_lane_committed
+                    && !cleanup.superseded_by_revocation
             }) else {
-                return Ok(());
+                return Ok(TerminalLaneCommit::Settled);
+            };
+            let Some(status) = model_lane_terminal_status(cleanup.terminal) else {
+                return Ok(TerminalLaneCommit::Settled);
             };
             let authority = cleanup.terminal_authority.as_ref().and_then(|retained| {
                 retained.for_intent(
                     spawn_generation,
                     handle.process_record_id.as_uuid(),
                     &lane_id,
-                    terminal,
+                    cleanup.terminal,
                 )
             });
-            (lane_id, authority)
+            (lane_id, status, cleanup.reason.clone(), authority)
         };
-        let write = store.record_lane_terminal_status(&lane_id, status, reason);
+        let write = store.record_lane_terminal_status(&lane_id, status, &reason);
         let write = match terminal_authority {
             Some(caller) => Either::Left(with_captured_model_lane_operation(
                 store.surreal_storage(),
@@ -7569,19 +7895,49 @@ impl SwarmCoordinator {
             )),
             None => Either::Right(write),
         };
-        match tokio::time::timeout(self.inner.config.teardown_timeout, write).await {
+        let written = tokio::time::timeout(self.inner.config.teardown_timeout, write).await;
+        #[cfg(any(test, feature = "test-utils"))]
+        let written = if self
+            .inner
+            .terminal_commit_uncertain
+            .swap(false, Ordering::SeqCst)
+        {
+            Ok(Err(super::model_lane::ModelLaneError::Surreal(
+                crate::storage::surreal::SurrealStorageError::TransactionSettlementPending {
+                    operation_id: Uuid::now_v7(),
+                },
+            )))
+        } else {
+            written
+        };
+        Ok(match written {
             Ok(Ok(_record)) => {
                 self.settle_terminal_lane_commit(instance_id, spawn_generation);
-                Ok(())
+                TerminalLaneCommit::Settled
             }
-            Ok(Err(error)) => Err(SwarmError::LedgerFailed(format!(
-                "Dexterity terminal lane state record failed: {error}"
-            ))),
-            Err(_) => Err(SwarmError::LedgerFailed(format!(
+            Ok(Err(error)) => {
+                // Only this exact refusal proves that nothing was stored. After an uncertain result
+                // the completion may exist, and a `Failed` write would then conflict for good.
+                let consent_expired = matches!(
+                    &error,
+                    super::model_lane::ModelLaneError::AuthorityDenied(code)
+                        if code == CLOUD_CONSENT_EXPIRED_CODE
+                );
+                let error = SwarmError::LedgerFailed(format!(
+                    "Dexterity terminal lane state record failed: {error}"
+                ));
+                if consent_expired {
+                    TerminalLaneCommit::ConsentExpired(error)
+                } else {
+                    TerminalLaneCommit::Unsettled(error)
+                }
+            }
+            // The write may still apply, so nothing may be concluded from it.
+            Err(_) => TerminalLaneCommit::Unsettled(SwarmError::LedgerFailed(format!(
                 "Dexterity terminal lane state record exceeded {:?}",
                 self.inner.config.teardown_timeout
             ))),
-        }
+        })
     }
 
     async fn terminate_claimed(
@@ -7685,11 +8041,21 @@ impl SwarmCoordinator {
             deferred_durable_error.get_or_insert(err);
         }
         if let Err(err) = self
-            .commit_terminal_lane(instance_id, spawn_generation, terminal, reason)
+            .commit_terminal_lane(instance_id, spawn_generation)
             .await
         {
             deferred_durable_error.get_or_insert(err);
         }
+        // The commit may have changed the intent. Everything below reports what the lane says.
+        let (terminal, intent_reason, exit_code) =
+            self.cleanup_intent(instance_id, spawn_generation)?;
+        let reason = intent_reason.as_str();
+        let receipt_owner = CleanupReceiptOwner {
+            terminal,
+            reason,
+            exit_code,
+            ..receipt_owner
+        };
 
         let (
             cancel,
@@ -7931,7 +8297,7 @@ impl SwarmCoordinator {
         if lane_absent {
             let closed = match self.settle_lane_save(instance_id, spawn_generation).await {
                 Ok(_) => {
-                    self.commit_terminal_lane(instance_id, spawn_generation, terminal, reason)
+                    self.commit_terminal_lane(instance_id, spawn_generation)
                         .await
                 }
                 Err(err) => Err(err),
@@ -7940,6 +8306,15 @@ impl SwarmCoordinator {
                 deferred_durable_error.get_or_insert(err);
             }
         }
+        let (terminal, intent_reason, exit_code) =
+            self.cleanup_intent(instance_id, spawn_generation)?;
+        let reason = intent_reason.as_str();
+        let receipt_owner = CleanupReceiptOwner {
+            terminal,
+            reason,
+            exit_code,
+            ..receipt_owner
+        };
 
         // Runtime teardown and the process-ledger STOP are complete, but a
         // failed durable cleanup/lane write means terminalization is not. Keep
