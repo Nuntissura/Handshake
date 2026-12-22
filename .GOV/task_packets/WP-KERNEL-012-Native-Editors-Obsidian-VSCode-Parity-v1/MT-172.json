@@ -42449,5 +42449,16 @@
       "the real-model Candle test is mounted too and must not be selected"
     ],
     "state": "In test review, not committed, not compiled, not run."
+  },
+  "host_lead_20261223_patch_26_received": {
+    "recorded_at_utc": "2026-12-22T23:03:14.623994+00:00",
+    "refines": "host_lead_20261223_patch_25_received",
+    "patch_26": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/26-surreal-value-trait-in-scope.patch",
+      "sha256": "ddd9c2f288a675f9185aa4f4abc2ddee871991bfa8e1d8831f99ab37ab36e2c1"
+    },
+    "tree_6aeda53d_plus_25_25b_26": "b6856ea21389213704ed38db484020cf913a5e4a",
+    "content": "One import line each in tests/model_lane_promotion_surreal_tests.rs (E0405 found by the compile check of f5b860ca, line 174) and tests/knowledge_crdt_proposal_surreal_tests.rs (same fault in patch 25). By the author no other changed test file has it.",
+    "state": "Not committed, not compiled."
   }
 }
