@@ -57,7 +57,7 @@ async fn navigation_projection(response: reqwest::Response) -> ModelLaneNavigati
 }
 
 #[tokio::test]
-async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and_recovery() {
+async fn model_lane_navigation_routes_return_every_settled_observation() {
     let fx = navigation_fixture().await;
     let context_bundle_id = &fx.context_bundle_id;
 
@@ -85,22 +85,6 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
         .event_ledger_refs
         .iter()
         .any(|value| value == &format!("eventledger://kernel/{run_event_id}")));
-    assert!(run
-        .flight_recorder_refs
-        .iter()
-        .any(|value| value.contains("locus://wp1/mt010")));
-    assert!(run
-        .flight_recorder_refs
-        .iter()
-        .any(|value| value.contains("loom://mt010")));
-    assert!(run
-        .flight_recorder_refs
-        .iter()
-        .any(|value| value.contains("fems://mt010")));
-    assert!(run
-        .flight_recorder_refs
-        .iter()
-        .any(|value| value.contains("palmistry://wp1/model-lane/mt010")));
     assert!(run
         .recovery_routes
         .iter()
@@ -282,17 +266,6 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
             "locus_ref",
         ),
         (
-            "loom_ref",
-            format!("loom://mt010/{RUN_ID}/{MESSAGE_ID}"),
-            "loom_ref",
-        ),
-        ("loom_block_id", LOOM_BLOCK_ID.to_string(), "loom_block_id"),
-        (
-            "fems_ref",
-            format!("fems://mt010/{RUN_ID}/{MESSAGE_ID}"),
-            "fems_ref",
-        ),
-        (
             "memory_pack_ref",
             memory_pack_ref.clone(),
             "memory_pack_ref",
@@ -401,6 +374,91 @@ async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and
             assert!(!wire.contains(hidden.as_str()), "{hidden} is still visible");
         }
     }
+}
+
+/// Runs one observation and keeps its failure, so that it does not hide the others.
+async fn collect_failure(
+    failures: &mut Vec<String>,
+    point: &str,
+    observation: impl std::future::Future<Output = ()>,
+) {
+    use futures::FutureExt;
+    if let Err(panic) = std::panic::AssertUnwindSafe(observation)
+        .catch_unwind()
+        .await
+    {
+        let reason = panic
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| {
+                panic
+                    .downcast_ref::<&str>()
+                    .map(|reason| (*reason).to_owned())
+            })
+            .unwrap_or_else(|| "panic without a message".to_owned());
+        failures.push(format!("{point}: {reason}"));
+    }
+}
+
+/// The open part of the pinned selector: Flight Recorder, Loom and FEMS references. Everything else
+/// is in `model_lane_navigation_routes_return_every_settled_observation`.
+#[tokio::test]
+async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and_recovery() {
+    let fx = navigation_fixture().await;
+    let mut failures = Vec::new();
+    for reference in [
+        "locus://wp1/mt010",
+        "loom://mt010",
+        "fems://mt010",
+        "palmistry://wp1/model-lane/mt010",
+    ] {
+        let point = format!("flight_recorder_refs {reference}");
+        collect_failure(&mut failures, &point, async {
+            let run = fx
+                .get_projection(&format!("/swarm/model-lanes/navigation/runs/{RUN_ID}"))
+                .await;
+            assert!(
+                run.flight_recorder_refs
+                    .iter()
+                    .any(|value| value.contains(reference)),
+                "missing from {:?}",
+                run.flight_recorder_refs
+            );
+        })
+        .await;
+    }
+    for (key, value, expected_kind) in [
+        (
+            "loom_ref",
+            format!("loom://mt010/{RUN_ID}/{MESSAGE_ID}"),
+            "loom_ref",
+        ),
+        ("loom_block_id", LOOM_BLOCK_ID.to_string(), "loom_block_id"),
+        (
+            "fems_ref",
+            format!("fems://mt010/{RUN_ID}/{MESSAGE_ID}"),
+            "fems_ref",
+        ),
+    ] {
+        let point = format!("lookup {key}");
+        collect_failure(&mut failures, &point, async {
+            let lookup = fx.get_lookup_projection(key, &value).await;
+            assert_projection_header(
+                &lookup,
+                "model_lane.navigation.lookup",
+                expected_kind,
+                &value,
+            );
+            assert_eq!(lookup.run.as_ref().expect("lookup run").run_id, RUN_ID);
+        })
+        .await;
+    }
+    assert!(
+        failures.is_empty(),
+        "{} of 7 open observations failed:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
 }
 
 #[tokio::test]
