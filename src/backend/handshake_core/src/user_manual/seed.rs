@@ -5177,9 +5177,10 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  routing recovery and cancel use, cannot write the terminal status itself; when the \
                  same login also holds a workspace Create, the ending obtains and keeps that one, \
                  within a bounded wait. The lease reaper ends an expired session without an \
-                 operation, and an Update may have no Create behind it; then the first later cancel \
-                 with an authorized workspace Create of the login that owns the session supplies it, \
-                 and the original reason stays. Until such a cancel comes the session stays \
+                 operation, and an Update can fail to obtain the Create; then the first later cancel \
+                 under the workspace Create of its launch supplies it, and the original reason stays. \
+                 Only the Create under which the session was launched can end it: the lane stays \
+                 bound to that grant, so any other Create of the same login is refused. Until such a cancel comes the session stays \
                  `Cancelling` and keeps its concurrency slot. A pending cleanup never delays the \
                  withdrawal of a grant or a session. If the login behind the operation was revoked or \
                  expired or its grant was withdrawn, the retry is refused: the session stays \

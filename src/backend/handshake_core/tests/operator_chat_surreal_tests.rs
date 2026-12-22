@@ -1691,9 +1691,9 @@ async fn operator_chat_surreal_update_ends_sessions_with_its_logins_own_create()
     cleanup_scope(isolated, storage).await;
 }
 
-/// An Update whose login holds no Create stops the process but cannot close the lane; a Create granted
-/// later finishes it. A Create that a pending cleanup retains does not delay its own revocation, and
-/// the retry is refused afterwards.
+/// An Update whose login holds no Create stops the process but cannot close the lane. A Create granted
+/// later cannot close it either, because the lane stays bound to the Create of its launch. A Create that
+/// a pending cleanup retains does not delay its own revocation, and the retry is refused afterwards.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_surreal_update_ending_respects_the_create_grant() {
     let (isolated, storage, process_scope, process_store, fixture) =
@@ -1787,17 +1787,38 @@ async fn operator_chat_surreal_update_ending_respects_the_create_grant() {
         .workspace_create()
         .await
         .expect("authorize the new Create");
-    cancel_under(&fixture, &later_create, &coordinator, without, "later")
+    let new_grant = create_grant()
         .await
-        .expect("a later Create of the same login finishes the session");
-    assert_eq!(coordinator.live_session_count(), 1);
+        .expect("the login holds a Create again");
+    assert_ne!(new_grant, creator_grant);
+    let refused = cancel_under(&fixture, &later_create, &coordinator, without, "later")
+        .await
+        .expect_err("only the Create of the launch can end the lane")
+        .to_string();
+    assert!(
+        refused.contains("Dexterity terminal lane state record failed"),
+        "{refused}"
+    );
+    assert!(!refused.contains(&identity.session_token));
+    assert_eq!(coordinator.live_session_count(), 2);
+    assert_eq!(
+        coordinator.session_state(without),
+        Some(handshake_core::swarm_orchestration::ModelSessionState::Cancelling)
+    );
     assert_eq!(
         lane_status(&read, &store, &without_run, &without_lane).await,
-        ModelLaneStatus::Cancelled
+        ModelLaneStatus::Ready
     );
-    let finished = cleanup_receipt(&store, without).await;
-    assert_eq!(finished.status, "completed");
-    assert_eq!(finished.reason, "update-only");
+    let pending = cleanup_receipt(&store, without).await;
+    assert_ne!(pending.status, "completed");
+    assert_eq!(pending.reason, "update-only");
+    assert!(
+        pending
+            .last_error
+            .as_deref()
+            .is_some_and(|error| error.contains("Dexterity terminal lane state record failed")),
+        "{pending:?}"
+    );
 
     // The ending under the Update obtains the new Create and keeps it after the injected refusal.
     store.test_terminal_commit_control().fail_next();
@@ -1818,7 +1839,7 @@ async fn operator_chat_surreal_update_ending_respects_the_create_grant() {
         refused.contains("Dexterity terminal lane state record failed"),
         "{refused}"
     );
-    assert_eq!(coordinator.live_session_count(), 1);
+    assert_eq!(coordinator.live_session_count(), 2);
     assert_eq!(
         lane_status(&read, &store, &revoked_run, &revoked_lane).await,
         ModelLaneStatus::Ready
