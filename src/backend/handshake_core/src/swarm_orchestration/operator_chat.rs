@@ -2772,6 +2772,29 @@ impl OperatorChatLaunchService {
         Ok(launches)
     }
 
+    /// The lane that a launch of `stage_id` with `live` stores, from the code of that launch. Reads and
+    /// starts nothing.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn routing_stage_lane_for_test(
+        &self,
+        request: &OperatorChatRoutingLifecycleRequest,
+        run: &ModelLaneRunRecord,
+        launch_plan: &[super::routing::ModelLaneRoutingStageLaunchPlan],
+        stage_id: &str,
+        live: &super::LiveSession,
+    ) -> Result<NewModelLane, OperatorChatError> {
+        let spawn = self
+            .routing_launches_from_canonical_run(request, run, launch_plan)?
+            .into_iter()
+            .find(|launch| launch.stage_id == stage_id)
+            .and_then(|launch| launch.request)
+            .ok_or_else(|| {
+                OperatorChatError::Invalid(format!("routing stage {stage_id} launches no model"))
+            })?;
+        let (_, lane) = super::model_lane::build_successful_launch_records(&spawn, live)?;
+        Ok(lane)
+    }
+
     pub async fn execute_routing_lifecycle(
         &self,
         request: OperatorChatRoutingLifecycleRequest,

@@ -2759,10 +2759,9 @@ mod stage_launch {
     struct StagePlan {
         run: ModelLaneRunRecord,
         selection: ModelLanePromotionDecisionRecord,
-        /// The first lane of the run, which authored the initial input.
-        source_lane: NewModelLane,
         /// The planned lane of the local stage; no row exists before its launch.
         lane_id: String,
+        model: ModelId,
         model_id: String,
         request: OperatorChatRoutingLifecycleRequest,
     }
@@ -2868,7 +2867,7 @@ mod stage_launch {
                     _ => None,
                 }).collect(),
             };
-            Self { run, selection, source_lane: lane.inner, lane_id, model_id, request }
+            Self { run, selection, lane_id, model, model_id, request }
         }
         async fn replay(&self, authority: &AuthenticatedModelLaneFixture)
             -> handshake_core::swarm_orchestration::model_lane::ModelLaneReplay {
@@ -2985,19 +2984,13 @@ mod stage_launch {
                 .unwrap_or_else(|error| panic!("store routing revision {revision}: {error}"));
         }
 
-        /// The stage lane of the first attempt, as its launch stores it, ended by the stopped worker.
+        /// The stage lane of the first attempt, built by the code of its launch and ended by the stopped worker.
         async fn store_cancelled_first_generation(&self) {
-            let selection = self.plan.request.stages[0].selection.as_ref().expect("local stage selection");
-            let contract = self.service.build_spawn_request(selection).expect("local launch request")
-                .dexterity_launch.expect("local launch contract");
-            let mut lane = self.plan.source_lane.clone();
-            lane.lane_id = self.plan.lane_id.clone();
-            lane.lane_span_id = format!("span-{}-lane", self.plan.lane_id);
-            lane.role = contract.role; lane.backend = contract.backend; lane.adapter_id = contract.adapter_id;
-            lane.model_id = Some(self.plan.model_id.clone());
-            lane.projection_plan_ref = self.plan.run.projection_plan_ref.clone();
-            lane.consent_receipt_ref = self.plan.request.authority.cloud_consent_receipt_ref.clone();
-            lane.process_ownership_ref = Some(format!("process-ledger://{}", Uuid::now_v7()));
+            let teardown: SessionTeardown = Arc::new(|| Box::pin(async { Ok(()) }));
+            let stopped = LiveSession::new(Arc::new(LocalRuntime::new(End::AtOnce, Arc::default())), self.plan.model,
+                CancellationToken::new(), teardown, ProcessOwnershipRecordId::new_v7(), 61_999);
+            let lane = self.service.routing_stage_lane_for_test(&self.plan.request, &self.plan.run,
+                &self.plan.selection.inner.routing_launch_plan, STAGE_ID, &stopped).expect("the lane of a local launch");
             let ended = signed_in(&self.seeded.authority, ResourceAction::Create, async {
                 self.seeded.store.record_lane(lane).await?;
                 self.seeded.store.record_lane_terminal_status(&self.plan.lane_id, ModelLaneStatus::Cancelled, "worker stopped").await
