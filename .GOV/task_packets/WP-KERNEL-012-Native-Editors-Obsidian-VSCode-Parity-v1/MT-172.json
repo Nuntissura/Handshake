@@ -41853,5 +41853,19 @@
     "classification": "Not caused by MT-172, so it does not block MT-172 under the scope boundary. Owner UNASSIGNED; to be shown to the Operator with the final list. No repair here.",
     "consequence_for_mt172": "New log text of MT-172 must carry no private data; patch 20a v2 logs the table name instead of the record id.",
     "not_checked": "Not reproduced at runtime; whether the log file holds private data today was not examined."
+  },
+  "host_lead_20261222_patch_22_review": {
+    "recorded_at_utc": "2026-12-22T21:26:58.609180+00:00",
+    "refines": "host_lead_20261222_patch_22_manual",
+    "reviewer": "Independent acceptance reviewer, reading only; nothing compiled or run",
+    "patch": "2d7eb3f8c24279a231ce2c7b4822b037def97ed452b2d2e1dbc854f51d2fd8b6",
+    "verdict": "GO after one wording fix: stale_base also answers a client that is ahead of the head, for example after a push that was not stored.",
+    "also_ordered": [
+      "envelope_invalid list marked as examples",
+      "a receipt can also remain after a 403",
+      "pull parameter since_update_seq and the 409 text in registry.rs"
+    ],
+    "tests": "The reviewer found no test that pins the old wording.",
+    "next": "Version 2 of patch 22, then a short confirmation."
   }
 }
