@@ -41019,5 +41019,39 @@
       "In-memory store, small made-up schema, 256 MiB stacks. No proof of a product repair."
     ],
     "new_finding": "By reading, together with the measured VALUE lines: the stored navigation_source_input of a new context row is computed with the user's permissions before its handoff row exists. It is stored empty, differs from the value computed on reading, and the row stays hidden until the next schema refresh. A context bundle just recorded cannot be found in navigation. The closure repairs alone therefore do not repair all_eight_navigation_surfaces_replay_after_same_namespace_restart. Repair is in scope; the form is decided after the author's proposal."
+  },
+  "host_lead_20261222_context_input_decision": {
+    "recorded_at_utc": "2026-12-22T20:25:26.098194+00:00",
+    "refines": "host_lead_20261222_engine_probe_result",
+    "authority": [
+      "packet.json#/operator_delegation_20261221"
+    ],
+    "context_input": {
+      "decision": "The stored navigation input of a context row holds only what the row's own handoff contains, in a new field navigation_source_input.context. The program reads the handoffs and messages of the run through their own permission. Same way as the earlier sender lane repair G02-D1.",
+      "conditions": [
+        "The reading check at model_lane_schema.surql 1358 is unchanged; no store-owner read.",
+        "A hidden or missing source row hides the context row.",
+        "A second handoff of the same artifact is noticed."
+      ],
+      "rejected": [
+        "The same data in the existing field binding: misleading name.",
+        "An event that recomputes the value: reads past the user's permissions."
+      ]
+    },
+    "revision_171_scope": {
+      "file": "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs",
+      "allowed": "Exactly one new Added entry for the field navigation_source_input.context. Together with the entry in host_lead_20261222_revision171_inverse_scope these are the only two.",
+      "count": "production 358 becomes 359"
+    },
+    "memory_runs": {
+      "finding": "By reading: field permissions are applied before WHERE in a direct statement. memory_runs then gets rows without record_json, the identity check refuses them, and memory packs never reach navigation, even after the closure repair. Not measured yet.",
+      "decision": "Repair in memory_runs only, as a separate patch: a masked record_json requires a visible navigation_source_input, whose permission has run the same selector on the full row. A row that really lacks record_json stays refused."
+    },
+    "closures": "All reads move outside the closures in the memory functions. No reliance on named parameters.",
+    "parameters": "By script: none of the 16 functions changed since 3b166b85 reads a parameter it does not receive.",
+    "next": [
+      "A second small engine probe for the two points above, released separately.",
+      "The rest of both navigation tests is traced by a second coder."
+    ]
   }
 }
