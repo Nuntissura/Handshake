@@ -579,12 +579,14 @@ pub(crate) enum RoutingAuthorityCompletionError {
     Swarm(#[from] SwarmError),
 }
 
-/// Evidence returned from the already observed ACK transaction, retained even
-/// when the subsequent service publication check fails. The receipt identifies
-/// routing execution completion, not the separate RoleEvidence ACK record.
+/// The execution after its acknowledgement was driven on. Test builds also keep the identity of the
+/// observed ACK transaction, for the injected failure after it. That receipt identifies routing
+/// execution completion, not the separate RoleEvidence ACK record.
 pub(crate) struct RoutingAuthorityCompletion {
     pub batch: super::routing_execution::ModelLaneRoutingDispatchBatch,
+    #[cfg(any(test, feature = "test-utils"))]
     pub committed_execution_event_id: String,
+    #[cfg(any(test, feature = "test-utils"))]
     pub operation_id: uuid::Uuid,
 }
 
@@ -6968,23 +6970,6 @@ impl SwarmCoordinator {
         false
     }
 
-    /// Acknowledges and drives on in one call, for a caller that holds no ambient routing sources. One
-    /// that does calls the two halves and releases its sources in between.
-    pub(crate) async fn complete_authority_and_resume_routing_lifecycle(
-        &self,
-        permit: crate::storage::surreal::resource_authority::RoleAuthorityConsumptionPermit,
-        execution_id: &str,
-        stage_id: &str,
-        message_id: &str,
-        launches: Vec<super::routing_execution::ModelLaneRoutingStageLaunch>,
-    ) -> Result<RoutingAuthorityCompletion, RoutingAuthorityCompletionError> {
-        let acknowledged = self
-            .acknowledge_routing_authority(permit, execution_id, stage_id, message_id)
-            .await?;
-        self.resume_routing_lifecycle_after_acknowledgement(acknowledged, launches)
-            .await
-    }
-
     /// Commits the acknowledgement alone. It drives no stage.
     pub(crate) async fn acknowledge_routing_authority(
         &self,
@@ -7038,7 +7023,13 @@ impl SwarmCoordinator {
             RoutingAuthorityCompletionError::AcknowledgementCommitted {
                 event_id: committed_execution_event_id.clone(), operation_id, error,
             })?;
-        Ok(RoutingAuthorityCompletion { batch, committed_execution_event_id, operation_id })
+        Ok(RoutingAuthorityCompletion {
+            batch,
+            #[cfg(any(test, feature = "test-utils"))]
+            committed_execution_event_id,
+            #[cfg(any(test, feature = "test-utils"))]
+            operation_id,
+        })
     }
 
     pub(crate) async fn complete_authority_routing_stage(
