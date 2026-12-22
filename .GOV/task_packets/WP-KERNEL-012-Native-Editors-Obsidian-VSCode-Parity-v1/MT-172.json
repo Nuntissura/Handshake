@@ -38069,5 +38069,28 @@
     "operator_verbatim": "Yes on both",
     "resolves": "#/host_lead_20261222_pass_scope_question",
     "effect": "PT025 Flight Recorder references, registry-dependent acceptance and HBR-SDK-BASE-001 do not block the MT-172 verdict. The validator lists them as open whole-WP conditions. Nothing else is waived."
+  },
+  "host_lead_20261222_r50_source_review": {
+    "recorded_at_utc": "2026-12-22T13:48:30.702679+00:00",
+    "base": "e801596a93a4e24dda266c98f109b00d78fa6133",
+    "reviewed_head": "e2bc9ed69e01d39634c916b97e4895e6f7ab52bf",
+    "author_report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r50/report.json",
+    "independent_review": "Source only, by a separate read-only reviewer. Corrections 3A and 3B, the closing document recheck (F1), run-proof binding (F2), test seams and N1 to N6: accepted. The 3A/3B engine test: not accepted, returned to the author.",
+    "open_before_build": [
+      "The 3A/3B probe sends rotated fence proofs that its second connection cannot see, so its positive control cannot pass. Fix without relaxing the control, then review that delta.",
+      "Derive the BASE (schema.rs:87) and FINAL (schema.rs:82) pins once on the combined R49 and R50 source; confirm on the engine."
+    ],
+    "limits": "Unbuilt, untested, unpublished. No runtime result is claimed."
+  },
+  "host_lead_20261222_lease_receipt_lineage_defect": {
+    "recorded_at_utc": "2026-12-22T13:48:30.702679+00:00",
+    "status": "OPEN_SEPARATE_DEFECT",
+    "owner": "UNASSIGNED",
+    "defect": "fn::wp012_model_lane_crdt_lease_identity (model_lane_schema.surql, about 3034-3069 at e2bc9ed6) accepts a CLAIMED last receipt without comparing it with renewal_count, transition_revision or released and expired state. A renewed lease relinked to its own claim receipt passes the identity check, and recovery does not notice the hidden transition receipt.",
+    "reach": "No ordinary-user route found in source. The update event requires a different receipt, the next transition revision and a matching type. It takes direct store or admin tampering that skips events.",
+    "impact": "LOW to MEDIUM, evidence lineage only. It does not revive a lease; recovery still checks the released and expired columns.",
+    "suspected": "The update event does not check that the new receipt is newer than the previous one. Not confirmed.",
+    "scope": "Pre-existing and unchanged by R49 and R50, so not repaired inside this remediation. The final MT-172 validator is told of it and may rule otherwise.",
+    "basis": "Source reading by the R50 author and an independent reviewer. No runtime reproduction."
   }
 }
