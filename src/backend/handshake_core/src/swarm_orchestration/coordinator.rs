@@ -10798,6 +10798,95 @@ mod routing_heartbeat_tests {
 }
 
 #[cfg(test)]
+mod routing_spawn_admission_tests {
+    use super::super::{events::RecordingSwarmSink, model_lane::ModelLaneError};
+    use super::*;
+    use crate::model_runtime::registry::RuntimeBinding;
+    use crate::process_ledger::{LedgerBatcherConfig, NoopOverflowSink};
+    use crate::storage::surreal::SurrealStorageError;
+    use tokio::sync::Notify;
+
+    /// Fails a launch once it is released, so that the launch can be looked at while it is pending.
+    #[derive(Default)]
+    struct HeldFactory {
+        entered: Notify,
+        release: Notify,
+    }
+
+    #[async_trait::async_trait]
+    impl ModelSessionFactory for HeldFactory {
+        async fn create(&self, _request: &SpawnRequest) -> SwarmResult<LiveSession> {
+            self.entered.notify_one();
+            self.release.notified().await;
+            Err(SwarmError::FactoryFailed("injected".to_owned()))
+        }
+    }
+
+    /// The stage reads the note only after the launch failed, long after the pending spawn was
+    /// published.
+    #[tokio::test]
+    async fn a_note_on_a_published_launch_reaches_its_stage() {
+        for (error, unsettled) in [
+            (
+                ModelLaneError::Surreal(SurrealStorageError::StatementTimeout { waited_ms: 1 }),
+                true,
+            ),
+            (ModelLaneError::InvalidInput("definite".to_owned()), false),
+        ] {
+            let factory = Arc::new(HeldFactory::default());
+            let (ledger, _drain) = LedgerBatcher::manual_for_tests(
+                LedgerBatcherConfig::default(),
+                Arc::new(NoopOverflowSink),
+            )
+            .expect("manual ledger");
+            let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+                SwarmConfig::new(RunBudget::defaulted(1)),
+                factory.clone(),
+                Arc::new(RecordingSwarmSink::new()),
+                ledger,
+            );
+            let identity = RoutingAttemptIdentity {
+                execution_id: "execution".to_owned(),
+                stage_id: "stage".to_owned(),
+                attempt: 1,
+            };
+            let instance_id = ModelInstanceId::new(ModelId::new_v7(), 0);
+            let request =
+                SpawnRequest::new(instance_id, RuntimeBinding::LlamaCpp, "owner", "parent")
+                    .with_routing_attempt(identity.clone());
+            let admission = coordinator
+                .begin_routing_spawn_admission(identity.clone(), instance_id)
+                .expect("admit the stage");
+            let spawn = Box::pin(coordinator.spawn_session_with_run(request, None, None));
+            let note = async {
+                factory.entered.notified().await;
+                assert!(coordinator
+                    .inner
+                    .pending_spawns
+                    .lock()
+                    .expect("pending spawns poisoned")
+                    .contains_key(&instance_id));
+                coordinator.note_unsettled_routing_launch(Some(&identity), instance_id, &error);
+                factory.release.notify_one();
+            };
+            let (spawned, ()) =
+                tokio::time::timeout(Duration::from_secs(30), async { tokio::join!(spawn, note) })
+                    .await
+                    .expect("the launch reaches its factory");
+            spawned.expect_err("the factory fails");
+            assert_eq!(admission.is_unsettled(), unsettled, "{error}");
+            drop(admission);
+            assert!(coordinator
+                .inner
+                .routing_spawn_admissions
+                .lock()
+                .expect("routing spawn admissions poisoned")
+                .is_empty());
+        }
+    }
+}
+
+#[cfg(test)]
 mod retained_terminal_authority_tests {
     use super::*;
 
