@@ -42300,5 +42300,20 @@
     "stated_openly": "The wording of the amendment WP012-P2-NAVIGATION-TYPED-PROVENANCE-REDACTION-001 (omit denied payloads and their derived evidence) is not fully met for this artifact row. The final validator is shown this and may rule otherwise; it is also shown to the Operator with the final list.",
     "reopens": "As soon as a product route records CRDT messages or context handoffs, or if the final validator reads the amendment strictly. Owner UNASSIGNED at WP level, together with the missing handoff writer.",
     "sketch": "In navigation_source_input_access before its RETURN, for record_kind context_artifact: refuse the row if naming_rows finds a handoff outside the candidates or a message that is not readable. The caller's own handoff stays visible. One test: message on A, artifact, withdraw A, handoff on B; handoff visible, artifact absent. Not compiled."
+  },
+  "host_lead_20261222_patch_23b_draft_reviews": {
+    "recorded_at_utc": "2026-12-22T22:22:37.567815+00:00",
+    "refines": "host_lead_20261222_patch_23_test_review",
+    "draft_1_sha256": "ca21ce3df366cc6b0b1917b2297d0cc76fbf70119887b7ae5b7937ef834e3cef",
+    "draft_2_sha256": "a175dacc7780cc8e6656525fa4661a16a581084085698b3d28b01610965a7d6f",
+    "base": "f2cb32afabdbc89fa53eea9f43dc4e4e353714dc",
+    "security": "af19d44964f4edc04: ACCEPT for 23 plus draft 1, source reading only, no must-fix.",
+    "tests": "a6b0cac3c7533c6be: GO after one must-fix (the plain-handoff half of the quote test was green without the correction). Reported by the author as done in draft 2, which by the author changes only the navigation test file against draft 1; not yet checked by the reviewer.",
+    "limits": [
+      "a row whose stored run_id, owner_account_id or workspace_id column was altered is not found by the helper (direct database access only)",
+      "an intact receipt that only quotes the reference no longer counts even if the damaged record_json of the same row names it; matters for rows of other sessions",
+      "the owner test changes the owner column of an own row and is not a row recorded by a second account"
+    ],
+    "state": "Drafts, not committed, not compiled. Final version after the compile check of f2cb32af; both reviewers then see the difference only."
   }
 }
