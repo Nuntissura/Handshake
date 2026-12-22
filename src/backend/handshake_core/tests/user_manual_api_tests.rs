@@ -89,6 +89,16 @@ struct ApiFixture<'a> {
     _account: AccountFixture,
 }
 
+/// Account client for the loopback test servers. It ignores any system proxy, so
+/// requests that carry session credentials cannot leave this machine.
+fn loopback_client(account: &AccountFixture) -> reqwest::Client {
+    reqwest::Client::builder()
+        .default_headers(account.headers())
+        .no_proxy()
+        .build()
+        .expect("build loopback account client")
+}
+
 async fn fixture(backend: &ManualTestBackend) -> ApiFixture<'_> {
     ensure_seeded(&backend.db).await.expect("seed corpus");
     let account = AccountFixture::install(backend.db.storage()).await;
@@ -98,7 +108,7 @@ async fn fixture(backend: &ManualTestBackend) -> ApiFixture<'_> {
         backend,
         base,
         _server: ServerGuard(server),
-        http: account.client(),
+        http: loopback_client(&account),
         _account: account,
     }
 }
@@ -2008,7 +2018,7 @@ async fn mtdoc_every_registry_surface_exists_on_the_real_router_proof(backend: &
         ));
     let (base, server) = start_server(router).await;
     let _server = ServerGuard(server);
-    let http = account.client();
+    let http = loopback_client(&account);
 
     // The two merged routers are the ones the shipped backend mounts.
     let api_mod = include_str!("../src/api/mod.rs");

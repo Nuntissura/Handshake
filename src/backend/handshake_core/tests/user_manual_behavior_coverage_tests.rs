@@ -1854,9 +1854,12 @@ fn worktree_microvm_model_lane_is_documented_and_toc_reachable() {
     let body = scanned_body(&corpus, "microvm-sandbox-kvm");
 
     // No product or test code reads a storage-scope variable: the test store
-    // generates its own namespace and database.
+    // generates its own namespace and database. The name is assembled here
+    // because a contiguous literal in a test file would itself satisfy the
+    // source-literal gate for every manual page.
+    let unread_variable = format!("HANDSHAKE_SURREAL_{}", "STORAGE_SCOPE");
     assert!(
-        !body.contains("HANDSHAKE_SURREAL_STORAGE_SCOPE"),
+        !body.contains(&unread_variable),
         "microvm-sandbox-kvm must not document an environment variable nothing reads"
     );
 
