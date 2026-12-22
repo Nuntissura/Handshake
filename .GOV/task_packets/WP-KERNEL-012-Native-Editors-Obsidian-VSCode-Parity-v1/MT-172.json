@@ -40584,5 +40584,23 @@
     "effect": "138 steps, 377 tests. Adds the 13 library tests, splits long steps, moves one store test behind the gate.",
     "exception": "B5 is one case with a limit of 4500 s; the WP_VALIDATOR looks at it at 3600 s.",
     "state": "In independent review. Not applied, not bound. B7 on the frozen head runs in parallel and does not read the plan."
+  },
+  "host_lead_20261222_plan_edit_40_review": {
+    "recorded_at_utc": "2026-12-22T18:57:25.703013+00:00",
+    "refines": "host_lead_20261222_plan_edit_40",
+    "verdict": "The changes PASS and both files are reproducible. NOT applied: seven acceptance tests of MT-172 are in no plan. An older gap, not caused by this edit.",
+    "to_be_planned": [
+      "schema_writer_field_guard_tests: database_writers_only_write_fields_the_composed_schema_defines (R172-26)",
+      "schema_writer_field_guard_tests: guard_rules_flag_each_undefined_field_write_shape (R172-26)",
+      "member_redemption_permit_preserves_four_nested_objects (Row8)",
+      "mounted_crdt_push_is_removed_when_owner_deletes_workspace (R172-20)",
+      "r172_21_row_2_job_admission_persists_canonical_creation_basis (R172-21 row 2)",
+      "operator_chat_single_run_cloud_routes_are_shipped_rust_handlers (R172-24)",
+      "two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority (R172-25)"
+    ],
+    "also_planned": "The two protected_parameter_guard_tests of protected_bindings_fix_20261126.",
+    "reason": "Their last passes are on 1ce60ce9 or older; the source they depend on has changed since.",
+    "effect": "Four more test executables. Stage and size are proposed by the WP_VALIDATOR and reviewed on their own.",
+    "also_ordered": "One complete comparison of every proof MT-172 requires with the plan, by an independent reviewer, before the build set is fixed."
   }
 }
