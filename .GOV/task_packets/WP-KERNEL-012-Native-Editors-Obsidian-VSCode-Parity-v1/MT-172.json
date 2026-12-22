@@ -41674,5 +41674,22 @@
     },
     "gap": "No test reads a context bundle after an upgrade; whether genuine rows of revision 171 pass the stricter identity check of 172 is not proven.",
     "decision": "The test is added as patch 16b. Until it is green, the statement that old context bundles stay findable after an upgrade is not proven."
+  },
+  "host_lead_20261222_loom_fems_design": {
+    "recorded_at_utc": "2026-12-22T21:16:21.411665+00:00",
+    "refines": "host_lead_20261222_loom_fems_spec_basis",
+    "corrects": "The spec basis called loom_ref and fems_ref mere alias names. WP-1 MT-010 scope lookup_inventory names Loom ref, LoomBlock id, FEMS ref and MemoryPack ref/hash; all are contract items. Checked by the host.",
+    "design": [
+      "fems_ref takes the same path as memory_pack_ref, value is the pack id.",
+      "loom_block_id and loom_ref match loom_refs block_id and workspace_id in a stored handoff that passes the existing source checks; loom_ref also accepts loom://{block_id}.",
+      "Before and after the read the signed-in user must be able to see the block in loom_blocks; otherwise the constant 404, before ambiguity is counted.",
+      "No new field, no new grant, no write check."
+    ],
+    "finding_no_product_writer": "record_context_bundle_handoff has no product caller; only test harness and tests call it (search by the author, confirmed by the host). By that search the running program writes no context handoffs, so the Loom lookup would find nothing in normal use. Origin and owner are being investigated.",
+    "unproven": [
+      "index filter inside the match function",
+      "plain loom_blocks read inside the navigation transaction"
+    ],
+    "state": "In security review. No code before the host's go-ahead."
   }
 }
