@@ -42460,5 +42460,21 @@
     "tree_6aeda53d_plus_25_25b_26": "b6856ea21389213704ed38db484020cf913a5e4a",
     "content": "One import line each in tests/model_lane_promotion_surreal_tests.rs (E0405 found by the compile check of f5b860ca, line 174) and tests/knowledge_crdt_proposal_surreal_tests.rs (same fault in patch 25). By the author no other changed test file has it.",
     "state": "Not committed, not compiled."
+  },
+  "host_lead_20261223_patch_25_review": {
+    "recorded_at_utc": "2026-12-22T23:07:07.617068+00:00",
+    "refines": "host_lead_20261223_patch_25_received",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": "GO for 25 and 25b, no must-fix. The reviewer judged the derive without the imported trait as sound; the compile check disproves that, patch 26 corrects it.",
+    "correction_ordered": "Patch 27, comment only: the registrar used by the owned process test is library code that no non-test code calls.",
+    "limits": [
+      "the app's own START row (src/llm/embedded_ledger.rs, first branch of fn::wp012_model_registry_process_read) is read over HTTP only by the real-model Candle test, which is not run",
+      "the snapshot case covers message admission only"
+    ],
+    "plan": [
+      "select by exact name, one case per process: the mounted file also holds the real-model test, which fails without a configured model",
+      "add model_runtime_registry_api::registry_projection_excludes_unowned_process_rows_and_survives_reopen as the negative counterpart",
+      "measure the growth of the promotion executable"
+    ]
   }
 }
