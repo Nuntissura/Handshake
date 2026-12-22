@@ -42342,5 +42342,28 @@
     "security": "af19d44964f4edc04 on draft 1; the schema, product and manual parts of 23b are identical to it, the difference lies in the navigation test file only (checked by a6b0cac3c7533c6be).",
     "tests": "a6b0cac3c7533c6be: GO, no must-fix open. Every case of host_lead_20261222_patch_23_go has a test; the original context route of 34fb6f34 is covered again.",
     "open": "Repeat of the preliminary compile check on the head with 23b, final review of that head, pins, B7, production check and all runtime tests."
+  },
+  "host_lead_20261222_precheck_f5b860ca": {
+    "recorded_at_utc": "2026-12-22T22:42:17.597582+00:00",
+    "refines": "host_lead_20261222_precheck_f2cb32af_result",
+    "head": "f5b860ca005dfaab9d155c18c4ec3e8187228b45",
+    "tree": "5b0d758174655360d6b5e1d001ee6be2111d6536",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 1 --keep-going",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/check-f2cb32af (folder keeps its name, moved to this head)",
+    "target": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/t",
+    "run_folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/precheck-f5b860ca",
+    "script": "precheck.py 758fcc696318eb3f, compared by the host with b7.py d9a719ef: only --keep-going, result name, action name, slot text and first comment line differ. start.sh 6a1e209c8dda2d28, input.json 03bb4041e4199dc5.",
+    "changed_input": "Correction 23b, which removes the one cause of the seven errors of the first check.",
+    "decision": "RELEASED, one run",
+    "scope": "Preliminary check-only compile. It releases nothing, is not B7 and does not replace B7 or the production check on the final head."
+  },
+  "host_lead_20261222_next_plan_draft_3": {
+    "recorded_at_utc": "2026-12-22T22:42:17.597582+00:00",
+    "refines": "host_lead_20261222_next_plan_draft_2",
+    "draft": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/next-plan/draft-3",
+    "plan_sha256": "b4b3a29531f7eaef319b88569f36a6cdbb3e2ed432dbc2805aaccd9a8b3f4a6c",
+    "author_reports": "188 steps, 506 tests; twelve steps in stage b, new: navigation-naming-cost and navigation-restored; B5 attention time raised to 6300 s; simulation exit 0 with patch 23 but without 23b.",
+    "not_run": "The two changed branches in src/test_harness/swarm_lane_diagnostics.rs and tests/swarm_lane_diagnostics_surreal_tests.rs are compiled only. Their target stays left out (host_lead_20261222_signed_in_routing_tests): its only real test needs a loaded local model and a signed-in CLI. The restored behaviour itself is tested in model_lane_navigation_surreal_tests. Limit, shown to the final validator.",
+    "state": "Draft. Template and projection are made again on the final head; then review by a7712e22ec5e7484e."
   }
 }
