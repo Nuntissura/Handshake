@@ -3619,10 +3619,17 @@ impl ModelLaneStore {
         Ok((stored_run, stored_lane))
     }
 
+    /// Enrolls a runtime lane on an existing canonical run.
+    ///
+    /// Under Update (a routing stage launch) the separate Create authority of the same session is captured
+    /// and checked first; there is no fallback when that fails. The capture ends before the write, and no
+    /// outer transaction or routing source covers it: the lane write opens its own run and lane domain, which
+    /// an outer one would block. Nothing is checked after the write, because a failure there would report a
+    /// stored lane as failed. A restarted cloud stage stays refused by `replace_lane_generation`.
     pub(crate) async fn record_existing_run_launch(
         &self, expected: &ModelLaneRunRecord, records: (NewModelLaneRun, NewModelLane),
     ) -> ModelLaneResult<(ModelLaneRunRecord, ModelLaneRecord)> {
-        use crate::storage::surreal::resource_authority::{ResourceAction, with_routing_original_sources};
+        use crate::storage::surreal::resource_authority::{ResourceAction, with_captured_routing_original_sources};
         let original = crate::storage::surreal::current_record_user_scope()
             .ok_or(crate::storage::surreal::SurrealStorageError::TransactionAuthorityRequired)?;
         if original.action == ResourceAction::Create {
@@ -3630,19 +3637,11 @@ impl ModelLaneStore {
         }
         let sources = self.storage.capture_routing_original_sources(self, ResourceAction::Update,
             "fs.write", expected.run_id.clone(), String::new(), None, None, true).await?;
+        sources.revalidate().await?;
         let create = sources.create_scope()?;
-        let scope = self.surreal_write_scope("routing runtime enrollment")?;
-        let provider = self.provider().await?.clone();
-        let store = self.clone(); let expected = expected.clone(); let run_id = expected.run_id.clone();
-        let worker = sources.clone();
-        self.storage.with_record_user_scope(create, with_routing_original_sources(sources,
-            provider.with_context_bundle_transaction(crate::storage::surreal::ContextCoordinationPurpose::LaneCreate,
-                run_id, Vec::new(), scope, move || async move {
-                    worker.revalidate().await?;
-                    let result = store.record_existing_run_launch_source(&expected, records).await?;
-                    worker.revalidate().await?;
-                    Ok::<_, ModelLaneError>(result)
-                }))).await
+        drop(sources);
+        self.storage.with_record_user_scope(create, with_captured_routing_original_sources(None,
+            self.record_existing_run_launch_source(expected, records))).await
     }
 
     async fn record_existing_run_launch_source(
