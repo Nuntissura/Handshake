@@ -40719,5 +40719,14 @@
     "tree": "f846f40739c6f6cd512b671790f4afba7759ff83",
     "state": "Not reviewed, not final. The test-only helpers now fail when a corruption changes no row; six tests repaired.",
     "next": "More planned tests have an outdated setup (writes outside a current operation). They are repaired in c2, and all other planned tests are read for the same fault before the head is frozen."
+  },
+  "host_lead_20261222_production_compile_result": {
+    "recorded_at_utc": "2026-12-22T19:33:17.574655+00:00",
+    "refines": "host_lead_20261222_production_compile",
+    "head": "3b166b85ab71494f3b2f0433ae2ee024b3c06397",
+    "receipt": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/prod-check-3b166b85/b7.json",
+    "receipt_sha256": "272e3aec8ff8e244b2504c0aaad604797bfef7e5abf414fb76ceb9348a94ff1b",
+    "result": "COMPILED, exit 0, no errors, 325 s, one attempt, by the independent WP_VALIDATOR. Production code without the test features.",
+    "limit": "Counts for the final head only if its reviewer confirms that the code compiled here is the same there."
   }
 }
