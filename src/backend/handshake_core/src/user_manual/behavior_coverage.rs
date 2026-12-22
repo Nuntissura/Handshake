@@ -1121,6 +1121,86 @@ enum ManualNamedSymbol {
     UpdateDecodeV1,
     /// `WorktreeVmRegistry::teardown_worktree_vm`
     WorktreeVmRegistryTeardownWorktreeVm,
+    /// `AtelierStore::bootstrap_schema`
+    AtelierStoreBootstrapSchema,
+    /// `AtelierStore::ensure_schema`
+    AtelierStoreEnsureSchema,
+    /// `Config::query_timeout`
+    ConfigQueryTimeout,
+    /// `KeyedLockRegistry::disabled`
+    KeyedLockRegistryDisabled,
+    /// `KeyedLockRegistry::keyed`
+    KeyedLockRegistryKeyed,
+    /// `LockKey::NaturalKey`
+    LockKeyNaturalKey,
+    /// `LockKey::Record`
+    LockKeyRecord,
+    /// `LockKey::Workspace`
+    LockKeyWorkspace,
+    /// `LockMode::Disabled`
+    LockModeDisabled,
+    /// `QueryError::TransactionConflict`
+    QueryErrorTransactionConflict,
+    /// `Replay::Idempotent`
+    ReplayIdempotent,
+    /// `Replay::NotIdempotent`
+    ReplayNotIdempotent,
+    /// `RetryClass::RetryableSnapshotChange`
+    RetryClassRetryableSnapshotChange,
+    /// `RetryClass::RetryableTransient`
+    RetryClassRetryableTransient,
+    /// `RetryClass::Terminal`
+    RetryClassTerminal,
+    /// `RetryContext::unbounded`
+    RetryContextUnbounded,
+    /// `RetryContext::with_cancel`
+    RetryContextWithCancel,
+    /// `RetryError::Cancelled`
+    RetryErrorCancelled,
+    /// `RetryError::Exhausted`
+    RetryErrorExhausted,
+    /// `RetryPolicy::CONTRACT`
+    RetryPolicyContract,
+    /// `StorageError::Conflict`
+    StorageErrorConflict,
+    /// `StorageError::ConflictDetails`
+    StorageErrorConflictDetails,
+    /// `SurrealDatabase::guarded_mutation`
+    SurrealDatabaseGuardedMutation,
+    /// `SurrealDatabase::lock_registry`
+    SurrealDatabaseLockRegistry,
+    /// `SurrealDatabase::new`
+    SurrealDatabaseNew,
+    /// `SurrealDatabase::with_lock_registry`
+    SurrealDatabaseWithLockRegistry,
+    /// `SurrealStorage::cancellation_token`
+    SurrealStorageCancellationToken,
+    /// `SurrealStorage::lease_high_water`
+    SurrealStorageLeaseHighWater,
+    /// `SurrealStorage::open`
+    SurrealStorageOpen,
+    /// `SurrealStorage::shutdown`
+    SurrealStorageShutdown,
+    /// `SurrealStorage::shutdown_with_report`
+    SurrealStorageShutdownWithReport,
+    /// `SurrealStorage::with_data_operation`
+    SurrealStorageWithDataOperation,
+    /// `SurrealStorage::with_operation_deadline`
+    SurrealStorageWithOperationDeadline,
+    /// `SurrealStorageConfig::drain_grace`
+    SurrealStorageConfigDrainGrace,
+    /// `SurrealStorageConfig::statement_timeout`
+    SurrealStorageConfigStatementTimeout,
+    /// `SurrealStorageConfig::with_engine_timeouts`
+    SurrealStorageConfigWithEngineTimeouts,
+    /// `SurrealStorageError::Closed`
+    SurrealStorageErrorClosed,
+    /// `SurrealStorageError::StatementTimeout`
+    SurrealStorageErrorStatementTimeout,
+    /// `SwarmLoadReport::evaluate_budgets`
+    SwarmLoadReportEvaluateBudgets,
+    /// `SwarmLoadReport::validate`
+    SwarmLoadReportValidate,
 }
 
 impl ManualNamedSymbol {
@@ -1221,6 +1301,46 @@ impl ManualNamedSymbol {
         Self::SystemScopeAuthorityBootRecovery,
         Self::UpdateDecodeV1,
         Self::WorktreeVmRegistryTeardownWorktreeVm,
+        Self::AtelierStoreBootstrapSchema,
+        Self::AtelierStoreEnsureSchema,
+        Self::ConfigQueryTimeout,
+        Self::KeyedLockRegistryDisabled,
+        Self::KeyedLockRegistryKeyed,
+        Self::LockKeyNaturalKey,
+        Self::LockKeyRecord,
+        Self::LockKeyWorkspace,
+        Self::LockModeDisabled,
+        Self::QueryErrorTransactionConflict,
+        Self::ReplayIdempotent,
+        Self::ReplayNotIdempotent,
+        Self::RetryClassRetryableSnapshotChange,
+        Self::RetryClassRetryableTransient,
+        Self::RetryClassTerminal,
+        Self::RetryContextUnbounded,
+        Self::RetryContextWithCancel,
+        Self::RetryErrorCancelled,
+        Self::RetryErrorExhausted,
+        Self::RetryPolicyContract,
+        Self::StorageErrorConflict,
+        Self::StorageErrorConflictDetails,
+        Self::SurrealDatabaseGuardedMutation,
+        Self::SurrealDatabaseLockRegistry,
+        Self::SurrealDatabaseNew,
+        Self::SurrealDatabaseWithLockRegistry,
+        Self::SurrealStorageCancellationToken,
+        Self::SurrealStorageLeaseHighWater,
+        Self::SurrealStorageOpen,
+        Self::SurrealStorageShutdown,
+        Self::SurrealStorageShutdownWithReport,
+        Self::SurrealStorageWithDataOperation,
+        Self::SurrealStorageWithOperationDeadline,
+        Self::SurrealStorageConfigDrainGrace,
+        Self::SurrealStorageConfigStatementTimeout,
+        Self::SurrealStorageConfigWithEngineTimeouts,
+        Self::SurrealStorageErrorClosed,
+        Self::SurrealStorageErrorStatementTimeout,
+        Self::SwarmLoadReportEvaluateBudgets,
+        Self::SwarmLoadReportValidate,
     ];
 
     /// The exact text the manual prose is allowed to print between backticks.
@@ -1378,6 +1498,48 @@ impl ManualNamedSymbol {
             Self::WorktreeVmRegistryTeardownWorktreeVm => {
                 "WorktreeVmRegistry::teardown_worktree_vm"
             }
+            Self::AtelierStoreBootstrapSchema => "AtelierStore::bootstrap_schema",
+            Self::AtelierStoreEnsureSchema => "AtelierStore::ensure_schema",
+            Self::ConfigQueryTimeout => "Config::query_timeout",
+            Self::KeyedLockRegistryDisabled => "KeyedLockRegistry::disabled",
+            Self::KeyedLockRegistryKeyed => "KeyedLockRegistry::keyed",
+            Self::LockKeyNaturalKey => "LockKey::NaturalKey",
+            Self::LockKeyRecord => "LockKey::Record",
+            Self::LockKeyWorkspace => "LockKey::Workspace",
+            Self::LockModeDisabled => "LockMode::Disabled",
+            Self::QueryErrorTransactionConflict => "QueryError::TransactionConflict",
+            Self::ReplayIdempotent => "Replay::Idempotent",
+            Self::ReplayNotIdempotent => "Replay::NotIdempotent",
+            Self::RetryClassRetryableSnapshotChange => "RetryClass::RetryableSnapshotChange",
+            Self::RetryClassRetryableTransient => "RetryClass::RetryableTransient",
+            Self::RetryClassTerminal => "RetryClass::Terminal",
+            Self::RetryContextUnbounded => "RetryContext::unbounded",
+            Self::RetryContextWithCancel => "RetryContext::with_cancel",
+            Self::RetryErrorCancelled => "RetryError::Cancelled",
+            Self::RetryErrorExhausted => "RetryError::Exhausted",
+            Self::RetryPolicyContract => "RetryPolicy::CONTRACT",
+            Self::StorageErrorConflict => "StorageError::Conflict",
+            Self::StorageErrorConflictDetails => "StorageError::ConflictDetails",
+            Self::SurrealDatabaseGuardedMutation => "SurrealDatabase::guarded_mutation",
+            Self::SurrealDatabaseLockRegistry => "SurrealDatabase::lock_registry",
+            Self::SurrealDatabaseNew => "SurrealDatabase::new",
+            Self::SurrealDatabaseWithLockRegistry => "SurrealDatabase::with_lock_registry",
+            Self::SurrealStorageCancellationToken => "SurrealStorage::cancellation_token",
+            Self::SurrealStorageLeaseHighWater => "SurrealStorage::lease_high_water",
+            Self::SurrealStorageOpen => "SurrealStorage::open",
+            Self::SurrealStorageShutdown => "SurrealStorage::shutdown",
+            Self::SurrealStorageShutdownWithReport => "SurrealStorage::shutdown_with_report",
+            Self::SurrealStorageWithDataOperation => "SurrealStorage::with_data_operation",
+            Self::SurrealStorageWithOperationDeadline => "SurrealStorage::with_operation_deadline",
+            Self::SurrealStorageConfigDrainGrace => "SurrealStorageConfig::drain_grace",
+            Self::SurrealStorageConfigStatementTimeout => "SurrealStorageConfig::statement_timeout",
+            Self::SurrealStorageConfigWithEngineTimeouts => {
+                "SurrealStorageConfig::with_engine_timeouts"
+            }
+            Self::SurrealStorageErrorClosed => "SurrealStorageError::Closed",
+            Self::SurrealStorageErrorStatementTimeout => "SurrealStorageError::StatementTimeout",
+            Self::SwarmLoadReportEvaluateBudgets => "SwarmLoadReport::evaluate_budgets",
+            Self::SwarmLoadReportValidate => "SwarmLoadReport::validate",
         }
     }
 
@@ -1487,6 +1649,46 @@ impl ManualNamedSymbol {
             Self::SystemScopeAuthorityBootRecovery => ManualNamedSymbolProof::CompileAnchored,
             Self::UpdateDecodeV1 => ManualNamedSymbolProof::CompileAnchored,
             Self::WorktreeVmRegistryTeardownWorktreeVm => ManualNamedSymbolProof::CompileAnchored,
+            Self::AtelierStoreBootstrapSchema => ManualNamedSymbolProof::CompileAnchored,
+            Self::AtelierStoreEnsureSchema => ManualNamedSymbolProof::CompileAnchored,
+            Self::ConfigQueryTimeout => ManualNamedSymbolProof::CompileAnchored,
+            Self::KeyedLockRegistryDisabled => ManualNamedSymbolProof::CompileAnchored,
+            Self::KeyedLockRegistryKeyed => ManualNamedSymbolProof::CompileAnchored,
+            Self::LockKeyNaturalKey => ManualNamedSymbolProof::CompileAnchored,
+            Self::LockKeyRecord => ManualNamedSymbolProof::CompileAnchored,
+            Self::LockKeyWorkspace => ManualNamedSymbolProof::CompileAnchored,
+            Self::LockModeDisabled => ManualNamedSymbolProof::CompileAnchored,
+            Self::QueryErrorTransactionConflict => ManualNamedSymbolProof::CompileAnchored,
+            Self::ReplayIdempotent => ManualNamedSymbolProof::CompileAnchored,
+            Self::ReplayNotIdempotent => ManualNamedSymbolProof::CompileAnchored,
+            Self::RetryClassRetryableSnapshotChange => ManualNamedSymbolProof::CompileAnchored,
+            Self::RetryClassRetryableTransient => ManualNamedSymbolProof::CompileAnchored,
+            Self::RetryClassTerminal => ManualNamedSymbolProof::CompileAnchored,
+            Self::RetryContextUnbounded => ManualNamedSymbolProof::CompileAnchored,
+            Self::RetryContextWithCancel => ManualNamedSymbolProof::CompileAnchored,
+            Self::RetryErrorCancelled => ManualNamedSymbolProof::CompileAnchored,
+            Self::RetryErrorExhausted => ManualNamedSymbolProof::CompileAnchored,
+            Self::RetryPolicyContract => ManualNamedSymbolProof::CompileAnchored,
+            Self::StorageErrorConflict => ManualNamedSymbolProof::CompileAnchored,
+            Self::StorageErrorConflictDetails => ManualNamedSymbolProof::CompileAnchored,
+            Self::SurrealDatabaseGuardedMutation => ManualNamedSymbolProof::CompileAnchored,
+            Self::SurrealDatabaseLockRegistry => ManualNamedSymbolProof::CompileAnchored,
+            Self::SurrealDatabaseNew => ManualNamedSymbolProof::CompileAnchored,
+            Self::SurrealDatabaseWithLockRegistry => ManualNamedSymbolProof::CompileAnchored,
+            Self::SurrealStorageCancellationToken => ManualNamedSymbolProof::CompileAnchored,
+            Self::SurrealStorageLeaseHighWater => ManualNamedSymbolProof::CompileAnchored,
+            Self::SurrealStorageOpen => ManualNamedSymbolProof::CompileAnchored,
+            Self::SurrealStorageShutdown => ManualNamedSymbolProof::CompileAnchored,
+            Self::SurrealStorageShutdownWithReport => ManualNamedSymbolProof::CompileAnchored,
+            Self::SurrealStorageWithDataOperation => ManualNamedSymbolProof::CompileAnchored,
+            Self::SurrealStorageWithOperationDeadline => ManualNamedSymbolProof::CompileAnchored,
+            Self::SurrealStorageConfigDrainGrace => ManualNamedSymbolProof::CompileAnchored,
+            Self::SurrealStorageConfigStatementTimeout => ManualNamedSymbolProof::CompileAnchored,
+            Self::SurrealStorageConfigWithEngineTimeouts => ManualNamedSymbolProof::CompileAnchored,
+            Self::SurrealStorageErrorClosed => ManualNamedSymbolProof::CompileAnchored,
+            Self::SurrealStorageErrorStatementTimeout => ManualNamedSymbolProof::CompileAnchored,
+            Self::SwarmLoadReportEvaluateBudgets => ManualNamedSymbolProof::CompileAnchored,
+            Self::SwarmLoadReportValidate => ManualNamedSymbolProof::CompileAnchored,
         }
     }
 
@@ -1974,6 +2176,205 @@ impl ManualNamedSymbol {
             Self::WorktreeVmRegistryTeardownWorktreeVm => {
                 let _ = crate::swarm_orchestration::WorktreeVmRegistry::teardown_worktree_vm;
             }
+            Self::AtelierStoreBootstrapSchema => {
+                let _ = crate::atelier::AtelierStore::bootstrap_schema;
+            }
+            Self::AtelierStoreEnsureSchema => {
+                let _ = crate::atelier::AtelierStore::ensure_schema;
+            }
+            Self::ConfigQueryTimeout => {
+                // `impl Into<Option<Duration>>` cannot be turbofished; a call inside an
+                // uncalled closure pins the engine-SDK method without running it.
+                let _ = |config: surrealdb::opt::Config| {
+                    config.query_timeout(None::<std::time::Duration>)
+                };
+            }
+            Self::KeyedLockRegistryDisabled => {
+                let _ = crate::storage::surreal::keyed_lock::KeyedLockRegistry::disabled;
+            }
+            Self::KeyedLockRegistryKeyed => {
+                let _ = crate::storage::surreal::keyed_lock::KeyedLockRegistry::keyed;
+            }
+            Self::LockKeyNaturalKey => {
+                let _ = |value: &crate::storage::surreal::keyed_lock::LockKey| {
+                    matches!(
+                        value,
+                        crate::storage::surreal::keyed_lock::LockKey::NaturalKey { .. }
+                    )
+                };
+            }
+            Self::LockKeyRecord => {
+                let _ = |value: &crate::storage::surreal::keyed_lock::LockKey| {
+                    matches!(
+                        value,
+                        crate::storage::surreal::keyed_lock::LockKey::Record { .. }
+                    )
+                };
+            }
+            Self::LockKeyWorkspace => {
+                let _ = |value: &crate::storage::surreal::keyed_lock::LockKey| {
+                    matches!(
+                        value,
+                        crate::storage::surreal::keyed_lock::LockKey::Workspace { .. }
+                    )
+                };
+            }
+            Self::LockModeDisabled => {
+                let _ = |value: &crate::storage::surreal::keyed_lock::LockMode| {
+                    matches!(
+                        value,
+                        crate::storage::surreal::keyed_lock::LockMode::Disabled
+                    )
+                };
+            }
+            Self::QueryErrorTransactionConflict => {
+                let _ = |value: &surrealdb::types::QueryError| {
+                    matches!(value, surrealdb::types::QueryError::TransactionConflict)
+                };
+            }
+            Self::ReplayIdempotent => {
+                let _ = |value: &crate::storage::surreal::retry::Replay| {
+                    matches!(
+                        value,
+                        crate::storage::surreal::retry::Replay::Idempotent { .. }
+                    )
+                };
+            }
+            Self::ReplayNotIdempotent => {
+                let _ = |value: &crate::storage::surreal::retry::Replay| {
+                    matches!(value, crate::storage::surreal::retry::Replay::NotIdempotent)
+                };
+            }
+            Self::RetryClassRetryableSnapshotChange => {
+                let _ = |value: &crate::storage::surreal::retry::RetryClass| {
+                    matches!(
+                        value,
+                        crate::storage::surreal::retry::RetryClass::RetryableSnapshotChange
+                    )
+                };
+            }
+            Self::RetryClassRetryableTransient => {
+                let _ = |value: &crate::storage::surreal::retry::RetryClass| {
+                    matches!(
+                        value,
+                        crate::storage::surreal::retry::RetryClass::RetryableTransient
+                    )
+                };
+            }
+            Self::RetryClassTerminal => {
+                let _ = |value: &crate::storage::surreal::retry::RetryClass| {
+                    matches!(value, crate::storage::surreal::retry::RetryClass::Terminal)
+                };
+            }
+            Self::RetryContextUnbounded => {
+                let _ = crate::storage::surreal::retry::RetryContext::unbounded;
+            }
+            Self::RetryContextWithCancel => {
+                let _ = crate::storage::surreal::retry::RetryContext::with_cancel;
+            }
+            Self::RetryErrorCancelled => {
+                let _ = |value: &crate::storage::surreal::retry::RetryError<StorageError>| {
+                    matches!(
+                        value,
+                        crate::storage::surreal::retry::RetryError::Cancelled { .. }
+                    )
+                };
+            }
+            Self::RetryErrorExhausted => {
+                let _ = |value: &crate::storage::surreal::retry::RetryError<StorageError>| {
+                    matches!(
+                        value,
+                        crate::storage::surreal::retry::RetryError::Exhausted { .. }
+                    )
+                };
+            }
+            Self::RetryPolicyContract => {
+                let _ = crate::storage::surreal::retry::RetryPolicy::CONTRACT;
+            }
+            Self::StorageErrorConflict => {
+                let _ = |value: &StorageError| matches!(value, StorageError::Conflict(..));
+            }
+            Self::StorageErrorConflictDetails => {
+                let _ =
+                    |value: &StorageError| matches!(value, StorageError::ConflictDetails { .. });
+            }
+            Self::SurrealDatabaseGuardedMutation => {
+                // Generic over its closure and future: name one concrete instantiation.
+                type Outcome = std::future::Ready<crate::storage::StorageResult<()>>;
+                let _ = crate::storage::surreal::SurrealDatabase::guarded_mutation::<
+                    (),
+                    fn() -> Outcome,
+                    Outcome,
+                >;
+            }
+            Self::SurrealDatabaseLockRegistry => {
+                let _ = crate::storage::surreal::SurrealDatabase::lock_registry;
+            }
+            Self::SurrealDatabaseNew => {
+                let _ = crate::storage::surreal::SurrealDatabase::new;
+            }
+            Self::SurrealDatabaseWithLockRegistry => {
+                let _ = crate::storage::surreal::SurrealDatabase::with_lock_registry;
+            }
+            Self::SurrealStorageCancellationToken => {
+                let _ = crate::storage::surreal::SurrealStorage::cancellation_token;
+            }
+            Self::SurrealStorageLeaseHighWater => {
+                let _ = crate::storage::surreal::SurrealStorage::lease_high_water;
+            }
+            Self::SurrealStorageOpen => {
+                let _ = crate::storage::surreal::SurrealStorage::open;
+            }
+            Self::SurrealStorageShutdown => {
+                let _ = crate::storage::surreal::SurrealStorage::shutdown;
+            }
+            Self::SurrealStorageShutdownWithReport => {
+                let _ = crate::storage::surreal::SurrealStorage::shutdown_with_report;
+            }
+            Self::SurrealStorageWithDataOperation => {
+                // Generic over its closure: name one concrete instantiation.
+                type Operation = for<'a> fn(
+                    crate::storage::surreal::SurrealDataContext<'a>,
+                )
+                    -> crate::storage::surreal::SurrealOperation<'a, ()>;
+                let _ =
+                    crate::storage::surreal::SurrealStorage::with_data_operation::<(), Operation>;
+            }
+            Self::SurrealStorageWithOperationDeadline => {
+                let _ = crate::storage::surreal::SurrealStorage::with_operation_deadline::<
+                    (),
+                    std::future::Ready<()>,
+                >;
+            }
+            Self::SurrealStorageConfigDrainGrace => {
+                let _ = crate::storage::surreal::SurrealStorageConfig::drain_grace;
+            }
+            Self::SurrealStorageConfigStatementTimeout => {
+                let _ = crate::storage::surreal::SurrealStorageConfig::statement_timeout;
+            }
+            Self::SurrealStorageConfigWithEngineTimeouts => {
+                let _ = crate::storage::surreal::SurrealStorageConfig::with_engine_timeouts;
+            }
+            Self::SurrealStorageErrorClosed => {
+                let _ = |value: &crate::storage::surreal::SurrealStorageError| {
+                    matches!(value, crate::storage::surreal::SurrealStorageError::Closed)
+                };
+            }
+            Self::SurrealStorageErrorStatementTimeout => {
+                let _ = |value: &crate::storage::surreal::SurrealStorageError| {
+                    matches!(
+                        value,
+                        crate::storage::surreal::SurrealStorageError::StatementTimeout { .. }
+                    )
+                };
+            }
+            Self::SwarmLoadReportEvaluateBudgets => {
+                let _ =
+                    crate::storage::surreal::swarm_load_report::SwarmLoadReport::evaluate_budgets;
+            }
+            Self::SwarmLoadReportValidate => {
+                let _ = crate::storage::surreal::swarm_load_report::SwarmLoadReport::validate;
+            }
         }
     }
 }
@@ -2005,7 +2406,7 @@ const PLANNED_FLIGHT_RECORDER_EVENT_FAMILIES: &[(&str, &str)] = &[
 const NON_REGISTRY_DOCUMENTED_ROUTES: &[(&str, &str, &str)] = &[(
     "GET",
     "/health",
-    "the liveness probe mounted directly on the root axum router in `main.rs`; \
+    "the liveness probe mounted directly on the root axum router in `backend_runtime/mod.rs`; \
      it is an operational readiness endpoint with no workspace, identity, or \
      model semantics, so it owns no SurfaceGroup page and no SurfaceDescriptor \
      row. The startup page documents it as a `curl` liveness check only.",

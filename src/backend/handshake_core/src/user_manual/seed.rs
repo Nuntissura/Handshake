@@ -398,12 +398,12 @@ fn page_core_workflows() -> NewUserManualPage {
                 "Author a rich document",
                 "1. `POST /knowledge/documents` {workspace_id, title, content_json} — creates the \
                  authority row (doc_version 1).\n\
-                 2. `PUT /knowledge/documents/:id/save` {expected_version, content_json} — \
+                 2. `PUT /knowledge/documents/:document_id/save` {expected_version, content_json} — \
                  optimistic concurrency; a stale expected_version returns 409 `conflict` (reload \
                  then merge, never blind-overwrite).\n\
-                 3. `GET /knowledge/documents/:id/history?limit=&offset=` — paginated append-only \
+                 3. `GET /knowledge/documents/:document_id/history?limit=&offset=` — paginated append-only \
                  revisions.\n\
-                 4. `GET /knowledge/documents/:id/projection?format=markdown|html|plain_text|wiki_loom|context_bundle` \
+                 4. `GET /knowledge/documents/:document_id/projection?format=markdown|html|plain_text|wiki_loom|context_bundle` \
                  — projections of the authority row.\n\
                  5. Import external content: `POST /knowledge/documents/import` \
                  (markdown | plain_text | html; HTML is sanitized fail-closed and unconvertible \
@@ -412,7 +412,7 @@ fn page_core_workflows() -> NewUserManualPage {
             section(
                 "workflows",
                 "Work the Notes (Loom) surface",
-                "Create blocks (`POST /workspaces/:ws/loom/blocks`), link them \
+                "Create blocks (`POST /workspaces/:workspace_id/loom/blocks`), link them \
                  (`POST .../loom/edges`), then navigate: backlinks with context, unlinked \
                  mentions, breadcrumbs, tag hubs, folders with color labels, pinned grids, \
                  local/global graph views, bounded traversal, and full-text search. Compile a \
@@ -569,7 +569,11 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
                 "navigation",
                 "The identity header contract",
                 "Backend navigation is attributable (spec 2.3.13.11): knowledge surfaces REQUIRE \
-                 these headers and answer 400 `bad_request` without them:\n\n\
+                 these headers. A request without an authenticated account session is refused first \
+                 with the constant 403 `HSK-403-PROTECTED-RESOURCE`, whatever its headers are; an \
+                 authenticated request without the headers answers 400 `bad_request`. The session \
+                 travels in `x-hsk-session-token` together with the live native channel's \
+                 `x-hsk-channel-binding-token`; both are secrets, never log or store them:\n\n\
                  - `x-hsk-actor-id` — who acts\n\
                  - `x-hsk-kernel-task-run-id` — the kernel task run\n\
                  - `x-hsk-session-run-id` — the session run\n\n\
@@ -578,15 +582,50 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
                  surface-specific and FAIL CLOSED)\n\
                  - `x-hsk-correlation-id` — correlation chain\n\n\
                  Reads leave `KNOWLEDGE_RETRIEVAL_TRACE_RECORDED` receipts; writes leave their \
-                 own typed receipts. The UserManual and Notes/Loom read surfaces accept \
-                 anonymous calls (the manual is the bootstrap surface — it must be readable \
-                 before identity is known); manual page reads synthesize and RETURN a bootstrap \
+                 own typed receipts. The UserManual read surface accepts \
+                 anonymous calls (it is the bootstrap surface — it must be readable \
+                 before identity is known); Notes/Loom needs no identity headers but does need the \
+                 account session. Manual page reads synthesize and RETURN a bootstrap \
                  receipt so even anonymous discovery is auditable.",
                 json!({
+                    "session_headers": ["x-hsk-session-token", "x-hsk-channel-binding-token"],
                     "required_headers": ["x-hsk-actor-id", "x-hsk-kernel-task-run-id", "x-hsk-session-run-id"],
                     "optional_headers": ["x-hsk-actor-kind", "x-hsk-correlation-id"],
                     "header_required_groups": ["knowledge_ingestion", "code_navigation", "rich_documents", "retrieval", "memory_claims", "crdt_collaboration"],
-                    "anonymous_read_groups": ["notes_loom", "user_manual"]
+                    "anonymous_read_groups": ["user_manual"],
+                    "session_without_identity_headers_groups": ["notes_loom"],
+                    "missing_session": {"status": 403, "error": "HSK-403-PROTECTED-RESOURCE"},
+                    "missing_identity_headers": {"status": 400, "error": "bad_request"}
+                }),
+            ),
+            section_with_json(
+                "safety",
+                "Server-owned product-local resource scope",
+                "Model-lane, console, diagnostics, runtime-registry and operator-chat routes read \
+                 one server-owned product-local scope. The server installs it when a workspace is \
+                 activated; the client never supplies it. It has five fields: \
+                 `owner_account_id`, `actor_principal_id`, `authenticated_session_id`, \
+                 `access_space_id` and `workspace_id`.\n\n\
+                 - Normal native requests send no scope headers.\n\
+                 - `x-handshake-owner-account` and `x-handshake-workspace` are optional equality \
+                 assertions only: they can refuse a request, never select or widen a scope.\n\
+                 - A well-formed assertion that differs from the server's scope answers 403 \
+                 `RESOURCE_SCOPE_MISMATCH`; a badly formed one 403 `RESOURCE_SCOPE_MALFORMED`; a \
+                 blank owner account 403 `RESOURCE_SCOPE_REQUIRED`.\n\
+                 - No installed scope answers 503 `RESOURCE_SCOPE_AUTHORITY_UNAVAILABLE`: activate \
+                 a workspace, then retry. Adding headers cannot repair it.\n\n\
+                 This scope is a local product boundary. It does not implement `WP-KERNEL-006` or \
+                 `WP-KERNEL-007`.",
+                json!({
+                    "scope_fields": ["owner_account_id", "actor_principal_id", "authenticated_session_id", "access_space_id", "workspace_id"],
+                    "optional_assertion_headers": ["x-handshake-owner-account", "x-handshake-workspace"],
+                    "errors": {
+                        "RESOURCE_SCOPE_REQUIRED": 403,
+                        "RESOURCE_SCOPE_MALFORMED": 403,
+                        "RESOURCE_SCOPE_MISMATCH": 403,
+                        "RESOURCE_SCOPE_AUTHORITY_UNAVAILABLE": 503
+                    },
+                    "authority_source": "src/api/account_scope.rs"
                 }),
             ),
             section(
@@ -601,7 +640,7 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
                  The `/knowledge/ingestion|retrieval|memory|crdt/*` routes require an authenticated \
                  account session on the live native channel and a `workspace_id`; they read and write \
                  as that account and attribute receipts to its session principal.\n\
-                 - `/workspaces/:ws/loom/*` + `/workspaces/:ws/assets/*` — Notes/Loom\n\
+                 - `/workspaces/:workspace_id/loom/*` + `/workspaces/:workspace_id/assets/*` — Notes/Loom\n\
                  - `/usermanual/*` — this manual\n\n\
                  Everything is also mounted under `/api/...`. The complete machine-readable \
                  inventory: `GET /usermanual/tools` (every row carries method, route, expected \
@@ -808,7 +847,7 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  - A write the database silently refuses is reported as the constant 403, never as \
                  a success.\n\
                  - Receipts these routes write name the signed-in principal as actor; the owner \
-                 reads them through `GET /kernel/events/aggregates/:type/:id`, another account \
+                 reads them through `GET /kernel/events/aggregates/:aggregate_type/:aggregate_id`, another account \
                  reads none.\n\
                  - Account-global surfaces (Atelier, Locus work packets/micro tasks, global and \
                  surface preferences) are private to the owning account.\n\
@@ -940,8 +979,8 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  workspace (400 otherwise). A repeated (`source_url`, `line`) pair is refused \
                  with 409 and nothing changes.\n\
                  - Each PUT appends one EventLedger receipt whose actor is the session principal; \
-                 read it with `GET /kernel/events/aggregates/debug_breakpoints/:rich_document_id` \
-                 (other accounts read an empty list).\n\
+                 read it with `GET /kernel/events/aggregates/debug_breakpoints/:aggregate_id`, where \
+                 the aggregate id is the rich document id (other accounts read an empty list).\n\
                  - A missing session, another account, a read-only principal's PUT, or a write the \
                  database refused answers the constant 403 and leaves the stored set unchanged.\n\
                  - Deleting the document or its workspace removes its breakpoints.",
@@ -953,17 +992,27 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                     "denial": {"status": 403, "body": {"error": "HSK-403-PROTECTED-RESOURCE"}},
                     "workspace_mismatch": {"status": 400},
                     "duplicate_source_line": {"status": 409},
-                    "receipt_read_route": "GET /kernel/events/aggregates/debug_breakpoints/:rich_document_id",
+                    "receipt_read_route": "GET /kernel/events/aggregates/debug_breakpoints/:aggregate_id",
                     "survives_restart": true,
                     "proof_tests": "tests/mt157_debug_breakpoints_authority_tests.rs"
                 }),
             ),
         ],
-        anchors: vec![
-            page_link("rich-documents-surface"),
-            route_anchor("POST", "/usermanual/resync"),
-            spec_anchor("10.15.8"),
-        ],
+        anchors: {
+            let mut anchors = vec![
+                page_link("rich-documents-surface"),
+                route_anchor("POST", "/usermanual/resync"),
+                spec_anchor("10.15.8"),
+            ];
+            for group in [
+                SurfaceGroup::Jobs,
+                SurfaceGroup::DocumentBreakpoints,
+                SurfaceGroup::ProductScreenshotCapture,
+            ] {
+                anchors.extend(group_route_anchors(group));
+            }
+            anchors
+        },
     }
 }
 
@@ -1018,17 +1067,20 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
             section_with_json(
                 "schema",
                 "Where the SurrealDB schema comes from",
-                "`storage/surreal/schema.surql` is the sole declarative schema authority. Startup \
-                 proves its exact bytes against a pinned SHA-256, parses the same source into a \
-                 sorted semantic catalog, and verifies exact identities and counts for 283 tables, \
-                 3,326 authored fields, 797 indexes, 19 events, two views, and two sequences. The \
+                "`storage/surreal/schema.surql` is the declarative authority for the global schema, \
+                 which includes every Atelier table. Some modules (for example model lanes, the \
+                 process ledger and Palmistry) keep their own schema files in the same directory. \
+                 Startup proves the exact bytes of the global schema against a pinned SHA-256, parses \
+                 the same source into a sorted semantic catalog, and verifies exact identities and \
+                 counts for 316 tables, 3,988 authored fields, 863 indexes, 50 events, two views, and \
+                 two sequences. The \
                  live catalog is then read from the pinned SurrealDB 3.2 engine and compared with an \
                  exact structured fingerprint. A fresh embedded RocksDB bootstrap, adversarial \
                  catalog mutations, shutdown, reopen, and unchanged-fingerprint checks prove that \
                  source, applied state, and restarted state agree. Unknown, missing, or redefined \
                  objects fail closed; startup never substitutes another database or prunes ordinary \
-                 application records. The only mutating reuse paths are two exact hash-allowlisted \
-                 predecessors. For the retired-registry lineage, startup transactionally rewrites the 61 historically registered rows \
+                 application records. An existing store is changed only when its state matches an \
+                 exact hash-allowlisted predecessor lineage. For the retired-registry lineage, startup transactionally rewrites the 61 historically registered rows \
                  from the retired `migration_file` field to `schema_source`, adds the current-only \
                  0343 support-table registry row and the MT-142 `knowledge_rich_document_title_anchors` \
                  table with its registry row for a final exact 63-row registry, removes the \
@@ -1036,14 +1088,16 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
                  application records, and reports `upgraded_supported_predecessor`. Stores at the \
                  MT-142 pin gain the MT-151 `loom_blocks.journal_key` UNIQUE index (materialised \
                  on existing journal rows first) and the `storage_graph_anchors` table in place \
-                 through the same exact-state-guarded transaction. Every other \
-                 predecessor or divergent lineage is rejected. Registry value \
+                 through the same exact-state-guarded transaction, and each later pinned lineage is \
+                 upgraded in place the same way. Every other predecessor or divergent lineage is \
+                 rejected with `HANDSHAKE_SURREAL_SCHEMA_UNSUPPORTED_LINEAGE`. Registry value \
                  `storage/surreal/schema.surql` is relative to the crate source root \
                  `src/backend/handshake_core/src`, resolving repo-wide to \
-                 `src/backend/handshake_core/src/storage/surreal/schema.surql`. Stable proof \
-                 identifiers are `exact_source_bytes_sha256`, \
-                 `parsed_declarative_catalog_sha256`, and `live_engine_catalog_sha256`; the engine \
-                 binding is `surrealdb_3_2_0`, the restart proof is `close/reopen`, and the drift \
+                 `src/backend/handshake_core/src/storage/surreal/schema.surql`. The three \
+                 pinned hashes are `GENERATED_SURREALQL_SHA256` (exact source bytes), \
+                 `DECLARATIVE_SCHEMA_CATALOG_SHA256` (parsed catalog), and \
+                 `EXPECTED_SCHEMA_INFO_SHA256` (live engine catalog); the engine \
+                 is surrealdb 3.2.0, the restart proof is `close/reopen`, and the drift \
                  policy is `fail_closed`.",
                 json!({
                     "schema_source": "storage/surreal/schema.surql",
@@ -1059,19 +1113,19 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
                         "all_other_lineages": "rejected"
                     },
                     "proof_layers": [
-                        "exact_source_bytes_sha256",
-                        "parsed_declarative_catalog_sha256",
-                        "live_engine_catalog_sha256"
+                        "GENERATED_SURREALQL_SHA256",
+                        "DECLARATIVE_SCHEMA_CATALOG_SHA256",
+                        "EXPECTED_SCHEMA_INFO_SHA256"
                     ],
                     "catalog_counts": {
-                        "tables": 283,
-                        "authored_fields": 3326,
-                        "indexes": 797,
-                        "events": 19,
+                        "tables": 316,
+                        "authored_fields": 3988,
+                        "indexes": 863,
+                        "events": 50,
                         "views": 2,
                         "sequences": 2
                     },
-                    "engine_binding": "surrealdb_3_2_0",
+                    "engine_binding": "surrealdb 3.2.0",
                     "restart_proof": "embedded_rocksdb_close_reopen",
                     "drift_policy": "fail_closed"
                 }),
@@ -1559,7 +1613,8 @@ fn page_rich_documents_surface() -> NewUserManualPage {
                  - create: `{workspace_id, title, content_json?}`\n\
                  - save: `{expected_version, content_json}` -> 409 `conflict` on stale version\n\
                  - save receipts include `reference_targets` extracted from the exact promoted block tree\n\
-                 - EventLedger correlation: `GET /kernel/events/aggregates/knowledge_rich_document/:id`\n\
+                 - EventLedger correlation: `GET /kernel/events/aggregates/knowledge_rich_document/:aggregate_id` \
+                 (the aggregate id is the rich document id)\n\
                  - import: `{workspace_id, title, format: markdown|plain_text|html, content}`\n\
                  - history: `?limit=&offset=` (paginated, newest first)\n\
                  - projection: `?format=markdown|html|plain_text|wiki_loom|context_bundle`",
@@ -1567,7 +1622,9 @@ fn page_rich_documents_surface() -> NewUserManualPage {
             section(
                 "failure_modes",
                 "Failure modes",
-                "- 400 `bad_request` — missing identity headers, unknown actor-kind token, \
+                "- 403 `HSK-403-PROTECTED-RESOURCE` — no account session, or no grant on the \
+                 document or workspace; answered before the identity headers are checked.\n\
+                 - 400 `bad_request` — missing identity headers, unknown actor-kind token, \
                  malformed content_json, or an embed violating the embed-target law (empty / \
                  absolute path / non-http url / scheme-bearing id).\n\
                  - 403 `forbidden` — permission denial with stable reason \
@@ -1581,7 +1638,7 @@ fn page_rich_documents_surface() -> NewUserManualPage {
             section(
                 "recovery",
                 "Recovery",
-                "409 conflict: reload (`GET /knowledge/documents/:id`), merge, re-save with the \
+                "409 conflict: reload (`GET /knowledge/documents/:document_id`), merge, re-save with the \
                  fresh version. Broken embeds: list the typed queue \
                  (`GET .../embeds/broken`) and apply a repair action \
                  (`relink` | `reresolve` | `remove`) via `POST /knowledge/documents/embeds/:embed_id/repair`. \
@@ -1589,29 +1646,24 @@ fn page_rich_documents_surface() -> NewUserManualPage {
                  Historical content is never lost — every revision is loadable via \
                  `GET .../history/:doc_version`. To audit a save, take its \
                  `save_receipt_event_id`, read the document aggregate through \
-                 `GET /kernel/events/aggregates/knowledge_rich_document/:id`, and match the exact \
+                 `GET /kernel/events/aggregates/knowledge_rich_document/:aggregate_id`, and match the exact \
                  `event_id`; an empty list means that aggregate has no ledger events.\n\n\
-                 WP-KERNEL-012 MT-120 — save receipt OWNERSHIP. The save route now authenticates an \
-                 OPTIONAL native session: send `x-hsk-session-token` and the server derives the \
-                 `handshake-native:{pid}:{fingerprint}` principal from the native-MCP binding and stamps \
-                 it into the server-written receipt payload as `minted_by_principal`. Sending NO token is \
-                 still accepted and behaves exactly as before — the save succeeds, but its receipt carries \
-                 no anchor and is therefore UNCLAIMABLE by a `document_saved` Flight Recorder event. A \
-                 token that is present but invalid or stale is 401 `HSK-401-DOC-SESSION`; it NEVER falls \
-                 back to the header identity, because a silent downgrade would restore the forgeable path. \
-                 A client may not put a `handshake-native:` value in `x-hsk-actor-id` unless it equals the \
-                 principal the server just derived — otherwise 403 `HSK-403-DOC-ACTOR-SPOOF`, on every \
-                 document route.\n\n\
-                 What this does NOT change: the ledger `actor_id` COLUMN still carries the CLIENT-declared \
-                 per-agent attribution, so two agents saving in one process remain distinguishable. \
-                 Ownership lives in the payload field; attribution lives in the column. Do not conflate \
-                 them. `kernel_task_run_id`, `session_run_id` and `correlation_id` are also unchanged — the \
-                 Flight Recorder compares those against the client-supplied event payload, so rebinding \
-                 them would replace one unsatisfiable clause with three.\n\n\
+                 WP-KERNEL-012 MT-120 — save receipt OWNERSHIP. Every document route requires the \
+                 account session. A missing, invalid or stale session answers the constant 403 \
+                 `HSK-403-PROTECTED-RESOURCE` before the identity headers are checked and NEVER falls back to \
+                 the header identity, because a silent downgrade would restore a forgeable path. The \
+                 server stamps the session's principal into the receipt payload as \
+                 `minted_by_principal`. A client may not put a `handshake-native:` value in \
+                 `x-hsk-actor-id` unless it equals that principal — otherwise the same constant 403, \
+                 on every document route.\n\n\
+                 Attribution stays separate from ownership: the client-declared `x-hsk-actor-id` is \
+                 kept in the payload as `declared_actor_id`, so two agents saving in one process remain \
+                 distinguishable. The receipt's ledger actor and session come from the account session; \
+                 `kernel_task_run_id` and `correlation_id` come from the request headers.\n\n\
                  Why a save's `document_saved` event may be rejected with 400 `HSK-400-INVALID-EVENT`: the \
-                 receipt has no `minted_by_principal` (the save was unauthenticated), or it was minted by a \
-                 DIFFERENT principal than the one now claiming it — including the same app after a restart, \
-                 because the fingerprint is derived from process birth identity. Recovery is to re-save \
+                 receipt was minted by a DIFFERENT principal than the one now claiming it, or the event \
+                 does not repeat the receipt's own workspace, content hash, `kernel_task_run_id`, \
+                 `session_run_id` and `correlation_id`. Recovery is to re-save \
                  under the current session rather than to re-issue the event.",
             ),
             section(
@@ -1837,30 +1889,37 @@ fn page_failure_modes_and_recovery() -> NewUserManualPage {
             section_with_json(
                 "failure_modes",
                 "Typed error envelope vocabulary",
-                "Every API answers errors as `{\"error\": \"<code>\", ...}`:\n\n\
+                "Errors are JSON. Every surface below answers `{\"error\": \"<code>\", ...}`, except \
+                 that CRDT failures carry the code in `code`.\n\n\
+                 `HSK-403-PROTECTED-RESOURCE` (403) is the constant denial of every protected \
+                 surface: no authenticated account session, no grant, or a resource the caller may \
+                 not see. It is decided before the identity headers and the route's own validation, so \
+                 it also answers a request that is malformed as well as unauthorized.\n\n\
                  | surface | codes |\n\
                  |---|---|\n\
-                 | documents | `bad_request`, `forbidden`, `not_found`, `conflict` (409), `receipt_build_failed`, `internal_error` |\n\
-                 | ingestion | `bad_request`, `conflict`, `policy_denied`, `io_error`, `not_found`, `internal_error` |\n\
-                 | code-nav | `bad_request`, `not_found`, `serialize_failed`, `receipt_build_failed`, `internal_error` |\n\
-                 | retrieval / memory | `bad_request`, `not_found`, `receipt_build_failed`, `internal_error` |\n\
-                 | Notes/Loom | `HSK-400-LOOM-VALIDATION`, `workspace_not_found`/`not_found`, `HSK-403-SILENT-EDIT`, `HSK-500-LOOM` |\n\
-                 | crdt | push/pull/head `*_failed` envelopes, 409 conflict |\n\
+                 | documents | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `forbidden`, `not_found`, `conflict` (409), `receipt_build_failed`, `internal_error` |\n\
+                 | ingestion | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `conflict`, `policy_denied`, `io_error`, `not_found`, `internal_error` |\n\
+                 | code-nav | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `policy_denied`, `io_error`, `not_found`, `serialize_failed`, `receipt_build_failed`, `quiet_receipt_failed`, `internal_error` |\n\
+                 | retrieval / memory | `HSK-403-PROTECTED-RESOURCE`, `bad_request`, `not_found`, `receipt_build_failed`, `internal_error` |\n\
+                 | Notes/Loom | `HSK-403-PROTECTED-RESOURCE`, `HSK-400-LOOM-VALIDATION`, `workspace_not_found`/`not_found`, `HSK-403-SILENT-EDIT`, `HSK-500-LOOM` |\n\
+                 | crdt | `HSK-403-PROTECTED-RESOURCE`; in `code`: `knowledge_crdt_navigation_ids_required` (400), `knowledge_crdt_push_failed`, `knowledge_crdt_pull_failed`, `knowledge_crdt_head_failed`, `knowledge_crdt_receipts_failed` (500); a denied push answers 409 with the typed result |\n\
                  | usermanual | `bad_request`, `not_found`, `forbidden`, `internal_error` |",
                 json!({
-                    "documents": ["bad_request", "forbidden", "not_found", "conflict", "receipt_build_failed", "internal_error"],
-                    "ingestion": ["bad_request", "conflict", "policy_denied", "io_error", "not_found", "internal_error"],
-                    "code_nav": ["bad_request", "not_found", "serialize_failed", "receipt_build_failed", "internal_error"],
-                    "retrieval": ["bad_request", "not_found", "receipt_build_failed", "internal_error"],
-                    "memory": ["bad_request", "not_found", "receipt_build_failed", "internal_error"],
-                    "loom": ["HSK-400-LOOM-VALIDATION", "workspace_not_found", "HSK-403-SILENT-EDIT", "HSK-500-LOOM"],
+                    "documents": ["HSK-403-PROTECTED-RESOURCE", "bad_request", "forbidden", "not_found", "conflict", "receipt_build_failed", "internal_error"],
+                    "ingestion": ["HSK-403-PROTECTED-RESOURCE", "bad_request", "conflict", "policy_denied", "io_error", "not_found", "internal_error"],
+                    "code_nav": ["HSK-403-PROTECTED-RESOURCE", "bad_request", "policy_denied", "io_error", "not_found", "serialize_failed", "receipt_build_failed", "quiet_receipt_failed", "internal_error"],
+                    "retrieval": ["HSK-403-PROTECTED-RESOURCE", "bad_request", "not_found", "receipt_build_failed", "internal_error"],
+                    "memory": ["HSK-403-PROTECTED-RESOURCE", "bad_request", "not_found", "receipt_build_failed", "internal_error"],
+                    "loom": ["HSK-403-PROTECTED-RESOURCE", "HSK-400-LOOM-VALIDATION", "workspace_not_found", "not_found", "HSK-403-SILENT-EDIT", "HSK-500-LOOM"],
+                    "crdt": ["HSK-403-PROTECTED-RESOURCE", "knowledge_crdt_navigation_ids_required", "knowledge_crdt_push_failed", "knowledge_crdt_pull_failed", "knowledge_crdt_head_failed", "knowledge_crdt_receipts_failed"],
                     "usermanual": ["bad_request", "not_found", "forbidden", "internal_error"]
                 }),
             ),
             section(
                 "failure_modes",
                 "The four failure families",
-                "1. **Identity/permission** — 400 missing headers; 400 unknown actor-kind token; \
+                "1. **Identity/permission** — constant 403 without an account session or grant \
+                 (sign in, activate the workspace, then retry); 400 missing headers; 400 unknown actor-kind token; \
                  403 stable-reason denials (`cloud_model_write_denied` etc.). Fix the caller, \
                  not the server: assert the correct actor kind explicitly.\n\
                  2. **Concurrency** — 409 `conflict` on stale `expected_version` (documents) or \
@@ -1875,11 +1934,11 @@ fn page_failure_modes_and_recovery() -> NewUserManualPage {
             section(
                 "recovery",
                 "Recovery map",
-                "- Broken embeds -> `GET /knowledge/documents/:id/embeds/broken` + \
+                "- Broken embeds -> `GET /knowledge/documents/:document_id/embeds/broken` + \
                  `POST /knowledge/documents/embeds/:embed_id/repair` (`relink`/`reresolve`/`remove`)\n\
                  - Failed extractions -> [[repair-queues-and-staleness]]\n\
-                 - Stale bundles -> `POST /knowledge/retrieval/bundles/:id/repair`\n\
-                 - Stale wiki -> `POST /workspaces/:ws/loom/wiki/:projection_id/regenerate`\n\
+                 - Stale bundles -> `POST /knowledge/retrieval/bundles/:bundle_id/repair`\n\
+                 - Stale wiki -> `POST /workspaces/:workspace_id/loom/wiki/:projection_id/regenerate`\n\
                  - Stale manual -> `POST /usermanual/resync`\n\
                  - Lost session state -> [[state-recovery-guide]]\n\
                  - Embedded store unavailable -> [[embedded-store-recovery]]",
@@ -1908,11 +1967,11 @@ fn page_repair_queues_and_staleness() -> NewUserManualPage {
                 "Handshake never silently drops failed work; it queues typed repair rows:\n\n\
                  - **Ingestion repairs** — `GET /knowledge/ingestion/repairs`: failed/partial \
                  extractions with error class (`io_error`, parse failures, policy denials).\n\
-                 - **Broken embeds** — `GET /knowledge/documents/:id/embeds/broken`: typed \
+                 - **Broken embeds** — `GET /knowledge/documents/:document_id/embeds/broken`: typed \
                  broken state with offered repair actions.\n\
-                 - **Bundle staleness** — `GET /knowledge/retrieval/bundles/:id/staleness`: \
+                 - **Bundle staleness** — `GET /knowledge/retrieval/bundles/:bundle_id/staleness`: \
                  per-item missing-evidence / `source_stale` verdicts.\n\
-                 - **Wiki staleness** — `GET /workspaces/:ws/loom/wiki/:projection_id/stale`.\n\
+                 - **Wiki staleness** — `GET /workspaces/:workspace_id/loom/wiki/:projection_id/stale`.\n\
                  - **Manual freshness** — `GET /usermanual/freshness`.\n\
                  - **Memory conflicts** — `GET /knowledge/memory/conflicts`.",
             ),
@@ -2156,16 +2215,17 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
     );
     // MT-152 I-152-2 / I-152-4 lock migration. Names are rendered from the
     // pinned constants so the page cannot list a mutex that still exists or a
-    // guard that does not.
+    // guard that does not. The retired names are plain text, not code spans:
+    // a backticked name claims a surface or symbol that exists.
     let retired_mutexes = MT152_RETIRED_STORAGE_MUTEXES
         .iter()
-        .map(|name| format!("`{name}`"))
+        .copied()
         .collect::<Vec<_>>()
         .join(", ");
     let lock_migration_md = format!(
         "Gone (MT-152 I-152-2 and I-152-4): every process-global storage mutex. The ten statics {retired} no \
          longer exist anywhere in `src/` (the only remaining mentions are history comments in `schema.surql`); \
-         MT-142 had already removed `RICH_DOCUMENT_MUTATION_LOCK` and `KNOWLEDGE_UPSERT_LOCK`. Nothing in the \
+         MT-142 had already removed RICH_DOCUMENT_MUTATION_LOCK and KNOWLEDGE_UPSERT_LOCK. Nothing in the \
          process serializes writes to unrelated records any more.\n\n\
          What shapes contention now: the per-`SurrealDatabase` `KeyedLockRegistry` \
          (`handshake_storage_support/src/keyed_lock.rs`, re-exported by `storage/surreal/keyed_lock.rs`; \
@@ -2307,29 +2367,31 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
          Why it is this size: on a machine with at least 64 GiB the engine sizes RocksDB for the machine, not \
          for Handshake: `write_buffer_size` 128 MiB (`surrealdb-core-3.2.0/src/kvs/rocksdb/cnf.rs:31-40`), \
          `max_write_buffer_number` 32 (`cnf.rs:44-55`), block cache `max(total_memory / 2 - 1 GiB, 16 MiB)` \
-         (`cnf.rs:24-27`), applied through a `WriteBufferManager` whose limit is \
-         `max_write_buffer_number * write_buffer_size + block_cache_size` with `allow_stall` (\
+         (`cnf.rs:24-27`), applied through a WriteBufferManager whose limit is \
+         `max_write_buffer_number * write_buffer_size + block_cache_size` with allow_stall (\
          `memory_manager.rs:27-45`). Those are CEILINGS the engine may grow into under sustained ingest, not \
          allocations made at open; the measured envelope is what the workload actually touched.\n\n\
-         Is there a knob? Not one an embedded caller can reach, with evidence:\n\
-         - The keys exist: `rocksdb_write_buffer_size`, `rocksdb_max_write_buffer_number`, \
-         `rocksdb_block_cache_size`, `rocksdb_jobs_count`, `rocksdb_keep_log_file_num` are parsed from a \
-         `ConfigMap` in `RocksDbConfig::parse` (`cnf.rs:656-717`) and loaded at the `rocksdb` arm of the \
+         Is there a knob? Not one an embedded caller can reach, with evidence. Names written without code \
+         formatting below belong to the engine crates (surrealdb-core 3.2.0 and RocksDB); Handshake has no \
+         symbol, setting or environment variable of that name:\n\
+         - The keys exist: rocksdb_write_buffer_size, rocksdb_max_write_buffer_number, \
+         rocksdb_block_cache_size, rocksdb_jobs_count, rocksdb_keep_log_file_num are parsed from a \
+         `ConfigMap` in RocksDbConfig::parse (`cnf.rs:656-717`) and loaded at the `rocksdb` arm of the \
          composer (`src/kvs/ds.rs:657-664`, `config.load()`).\n\
-         - The only source of that map is `Datastore::builder().with_config(..)` (`src/kvs/ds/builder.rs:90`); \
-         the builder starts from `ConfigMap::empty()` (`builder.rs:82`).\n\
+         - The only source of that map is Datastore::builder().with_config(..) (`src/kvs/ds/builder.rs:90`); \
+         the builder starts from ConfigMap::empty() (`builder.rs:82`).\n\
          - The SDK local engine, which `SurrealStorage::open` uses through `Surreal::new::<RocksDb>((path, \
          engine_config))`, never calls `with_config`: its builder chain is query timeout, transaction \
-         timeout, auth, temporary directory, notifications, capabilities, then `build_with_path` \
+         timeout, auth, temporary directory, notifications, capabilities, then build_with_path \
          (`surrealdb-3.2.0/src/engine/local/native.rs:131-149`), and `opt::Config` has no memory field \
          (`src/opt/config.rs:14-33`).\n\
-         - No environment variable reaches it either: `ConfigMap::from_env` (`SURREAL_` prefix, \
+         - No environment variable reaches it either: ConfigMap::from_env (`SURREAL_` prefix, \
          `src/cnf/mod.rs:59-78`) is defined in the core crate but never called by it; the server binary, not \
          the embedded library, builds its map from the environment. The engine still reads a few globals \
-         directly (`SURREAL_MEMORY_THRESHOLD`, `cnf/mod.rs:525-530`, a query-task kill threshold; \
-         `SURREAL_KVS_THREADPOOL_SIZE`, `:689`), none of which sizes RocksDB buffers.\n\
+         directly (SURREAL_MEMORY_THRESHOLD, `cnf/mod.rs:525-530`, a query-task kill threshold; \
+         SURREAL_KVS_THREADPOOL_SIZE, `:689`), none of which sizes RocksDB buffers.\n\
          - Path query parameters (`rocksdb://path?key=value`) are re-keyed as `datastore_<key>` \
-         (`src/kvs/ds.rs:585-591`), so only `datastore_versioned` and `datastore_retention` \
+         (`src/kvs/ds.rs:585-591`), so only datastore_versioned and datastore_retention \
          (`cnf.rs:658-659`) are reachable that way, never `rocksdb_*`; and `SurrealStorage` rejects a `?` in \
          the store path before creating anything (`open_rejects_query_delimiter_before_creating_directory`).\n\
          - `Capabilities` carries no storage or memory setting (`surrealdb-core-3.2.0/src/dbs/capabilities.rs:682`).\n\
@@ -2461,8 +2523,10 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                  second engine, as distributed concurrency or as a distributed proof.\n\n\
                  Engine guarantees this page relies on (surrealdb 3.2.0 pinned; research basis \
                  `MT-142/kb01/research/research_basis.json`):\n\
+                 - Names written without code formatting (OptimisticTransactionDB, SyncMode::Every, \
+                 KvsError::TransactionConflict) are engine-internal, not Handshake symbols.\n\
                  - Snapshot isolation per transaction with write-write conflict detection at commit: RocksDB \
-                 `OptimisticTransactionDB` (`surrealdb-core-3.2.0/src/kvs/rocksdb/mod.rs:462-470`), snapshot \
+                 OptimisticTransactionDB (`surrealdb-core-3.2.0/src/kvs/rocksdb/mod.rs:462-470`), snapshot \
                  pinned at transaction start (`mod.rs:757-766`), writes only buffered until commit \
                  (`mod.rs:2133-2138`; `optimistic_transaction.cc:365-368`).\n\
                  - Only WRITTEN keys are validated at commit; a plain read is not (no `SELECT ... FOR UPDATE` \
@@ -2473,7 +2537,7 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                  - A commit conflict renders as `Transaction conflict: ... This transaction can be retried` \
                  (`kvs/err.rs:47-49`; retryable predicate `:85-87`; RocksDB Busy/TryAgain mapping `:124-135`) \
                  and the losing transaction wrote nothing.\n\
-                 - Every commit waits for a grouped WAL fsync (`SyncMode::Every`, `kvs/rocksdb/cnf.rs:598`; \
+                 - Every commit waits for a grouped WAL fsync (SyncMode::Every, `kvs/rocksdb/cnf.rs:598`; \
                  `commit_coordinator.rs:15-47`): an acknowledged `Ok` is durable; an unacknowledged in-flight \
                  commit is not.",
                 json!({
@@ -2502,7 +2566,7 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                  disjoint records: commit concurrently. RocksDB detects conflicts only between transactions \
                  that wrote an overlapping key, so disjoint records and different workspaces show at least two \
                  simultaneous in-flight writes (AC-142-2). MT-142 removed the process-global \
-                 `RICH_DOCUMENT_MUTATION_LOCK` and `KNOWLEDGE_UPSERT_LOCK`; nothing serializes unrelated \
+                 RICH_DOCUMENT_MUTATION_LOCK and KNOWLEDGE_UPSERT_LOCK; nothing serializes unrelated \
                  writes.\n\
                  - Same-record optimistic versioned update (expected-version race): the guarded \
                  `UPDATE ... WHERE doc_version = $expected_version` runs inside the transaction and otherwise \
@@ -2654,7 +2718,7 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                  abandoned, because dropping an acknowledged commit would misreport a durable write \
                  (`:31-38`).\n\n\
                  Retried (only under `Replay::Idempotent { key }`, `retry.rs:295-327`):\n\
-                 - `RetryClass::RetryableTransient`: an engine commit conflict (`KvsError::TransactionConflict`) \
+                 - `RetryClass::RetryableTransient`: an engine commit conflict (KvsError::TransactionConflict) \
                  in any SDK-visible shape: typed `QueryError::TransactionConflict`, or a `NotExecuted`/`Internal` \
                  error whose message carries both `Transaction conflict:` and `This transaction can be retried`, \
                  or an unwrapped raw `Resource busy` / `Operation failed. Try again.` status (`retry.rs:608-673`).\n\
@@ -3058,7 +3122,7 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                 "failure_modes",
                 "Cold start cost: a first start is slow, not hung",
                 "A FRESH embedded store applies the whole schema before serving: about 4,467 DDL statements at \
-                 roughly 80 ms each, measured `ddl_apply_ms=358385` (~361 s), because `SyncMode::Every` fsyncs \
+                 roughly 80 ms each, measured `ddl_apply_ms=358385` (~361 s), because SyncMode::Every fsyncs \
                  every DDL and the measured store sits on a 7200-rpm disk. Everything around it is cheap: \
                  manifest hashing, registry seeding and the `INFO` catalog reads together cost under a second, \
                  and every later start takes the resume path instead of reapplying. So a first start that \
@@ -4481,10 +4545,11 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  PowerShell: `$env:CARGO_TARGET_DIR = Join-Path $env:HANDSHAKE_ARTIFACTS_DIR \
                  'handshake-cargo-target/<owner-slug>'`. POSIX: \
                  `export CARGO_TARGET_DIR=\"$HANDSHAKE_ARTIFACTS_DIR/handshake-cargo-target/<owner-slug>\"`. \
-                 For the embedded-ledger, local-routing, and process-ledger-writer suites, set \
-                 `HANDSHAKE_SURREAL_TEST_STORE_ROOT` to an external test root and allocate each \
-                 proof through `EmbeddedSurrealTestScope`. Its bounded shutdown and cleanup receipt \
-                 prove that the exact namespace/database and store were released. \
+                 For the embedded-ledger and local-routing suites, set \
+                 `HANDSHAKE_SURREAL_TEST_STORE_ROOT` to an external test root; each proof allocates \
+                 its store through `IsolatedSurrealTestStore`, whose bounded shutdown and cleanup \
+                 diagnostics prove that the exact namespace/database and store were released. The \
+                 process-ledger-writer suite drives the batcher in memory and opens no store. \
                  Exact Rust proof targets: \
                  `cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test embedded_model_surreal_ledger_tests` \
                    (a valid embedded load emits a pid-less START keyed on the minted UUIDv7, while \
@@ -4875,9 +4940,10 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  proves launch drives the loopback CLI runtime, persists the HUMAN_OPERATOR prompt, \
                  binds every non-status payload to artifact records, and re-homes REAL stdout into \
                  one ModelLaneMessage per completed activity block; \
-                 `operator_chat_launch_stream_error_preserves_partial_capture_and_reclaims_session` \
-                 proves partial stdout survives runtime failure and the session is reclaimed; \
-                 `operator_chat_subagent_selection_launches_no_os_subagent_lane` proves SUBAGENT \
+                 `operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery` \
+                 proves that output captured before a runtime stream failure is replayable, that the \
+                 failed session is reclaimed, and that a fresh retry succeeds; \
+                 `operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end` proves SUBAGENT \
                  selection persists a no-OS SubagentManager lane and does not call the runtime factory; \
                  `operator_chat_route_tests` proves the launch/models/selection routes; \
                  `build_spawn_request_local_*` proves local catalog/artifact resolution; \
@@ -6008,7 +6074,7 @@ fn page_model_lane_recovery() -> NewUserManualPage {
                  `behavior_id`, tier, state, reason, `follow_up_ref`, and `evidence_ref`. \
                   Flight Recorder/EventLedger evidence alone must fail. `internal_diagnostics` is WIRED through the native producer and Problems projection. Palmistry is WIRED through the authenticated watcher and survivor recovery importer. Operator-facing recovery \
                  should inspect this page, \
-                 `model_lane_recovery_surreal_tests`, and the native diagnostic surface from MT-008.",
+                 the model_lane_recovery_surreal_tests target, and the native diagnostic surface from MT-008.",
             ),
             section(
                 "safety",
@@ -6526,11 +6592,11 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                  explicit that a subagent lane is created through \
                  `SwarmCoordinator::launch_operator_subagent_model_lane`: it is a \
                  SubagentManager-owned no-OS lane and never invokes ModelSessionFactory. The \
-                 coordinator returns an unforgeable `OperatorSubagentManagerLane` receipt; \
-                 manager output enters only through \
-                 `record_operator_subagent_manager_output`, which rechecks run/lane/owner and \
-                 no-OS launch authority, then atomically commits the typed ModelLaneMessage and \
-                 payload binding. A cancelled terminal lane rejects both rows. The \
+                 coordinator returns an unforgeable `OperatorSubagentManagerLane` receipt. \
+                 The operator-chat path persists the operator prompt on that lane and captures no \
+                 manager output; the coordinator has no entry point that records manager output, \
+                 so do not report any for such a lane. A cancelled terminal lane rejects later \
+                 message and payload-binding rows. The \
                  harness is also the proof surface for mid-stream cancellation: coordinator-owned generation \
                  persists each newline-complete activity before polling the next chunk, so a \
                  captured prefix remains replayable; a cancelled terminal lane receipt is durable; \
@@ -6657,7 +6723,8 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                  later source/target ModelLaneMessage (including ToolRequest) must fail closed; \
                  the terminal receipt and the prefix captured before cancellation remain the \
                  only replayable authority. Production routing permits at most three durable \
-                 attempts for one stage. Exhaustion records `bounded_recovery_exhausted`, never \
+                 attempts for one stage (`MAX_STAGE_ATTEMPTS`). When the third attempt also loses its \
+                 lease or is interrupted, recovery marks the stage Failed; it never \
                  creates attempt four, and an AfterFailure fallback receives the canonical initial \
                  input plus typed failed-predecessor state and causal message-span linkage. A \
                  recovered routing attempt keeps the canonical lane_id while mapping attempt N \
@@ -6761,7 +6828,7 @@ fn page_missing_storage_behavior() -> NewUserManualPage {
                  the store errors.\n\
                  - **Startup**: the server opens its embedded store under `HANDSHAKE_DATA_DIR` \
                  before serving and closes it through the bounded storage shutdown barrier.\n\
-                 - **Tests**: `EmbeddedSurrealTestScope` allocates an exact private store plus \
+                 - **Tests**: `IsolatedSurrealTestStore` allocates an exact private store plus \
                  namespace/database and proves cleanup. An unavailable store fails hard; a green \
                  run cannot come from a mock or skipped proof.",
             ),
@@ -6841,9 +6908,12 @@ fn page_microvm_sandbox() -> NewUserManualPage {
                  write it. Adapter startup retries only the measured cold-boot case where static \
                  resources are ready but `/dev/kvm` has not appeared yet.\n\
                  2. Configure the VMM, kernel, work root, memory, CPU, command timeout, and probe \
-                 timeout through `HANDSHAKE_CH_*`. Path defaults resolve at runtime from \
-                 `HANDSHAKE_SANDBOX_ROOT`, then the user profile, then a relative fallback; \
-                 overrides remain the portable machine-local control.\n\
+                 timeout through `HANDSHAKE_CH_*`. The compiled path defaults are fixed locations \
+                 on the development machine (`sandbox/cloud_hypervisor/adapter.rs`) and are not \
+                 derived from the current user, so on any other machine set the paths explicitly: \
+                 `HANDSHAKE_CH_BIN`, `HANDSHAKE_CH_REMOTE_BIN`, `HANDSHAKE_CH_KERNEL`, \
+                 `HANDSHAKE_CH_INITRAMFS`, `HANDSHAKE_CH_BUSYBOX`, `HANDSHAKE_CH_WORK_DIR` and, for \
+                 a different WSL distribution, `HANDSHAKE_CH_DISTRO`.\n\
                  3. Build and validate the static guest package with `hsk-warm-agent-package`. \
                  `HANDSHAKE_CH_WARM_AGENT_HOST_PATH` must point at its manifest-matched agent and \
                  `HANDSHAKE_SANDBOX_LLAMA_CLI_HOST_PATH` at its sibling static `llama-server`.\n\
@@ -6866,12 +6936,16 @@ fn page_microvm_sandbox() -> NewUserManualPage {
                  `cargo test --manifest-path src/backend/handshake_core/Cargo.toml -j 4 \
                  --test worktree_model_lane_live_surreal_tests \
                  mt023_real_worktree_model_lane_runs_inside_microvm -- --ignored --exact \
-                 --nocapture --test-threads=1`. Set `HANDSHAKE_SURREAL_TEST_STORE_ROOT` to an \
-                 external test-store root; `EmbeddedSurrealTestScope` allocates the exact private \
-                 store and generated namespace/database beneath it. The proof also requires \
-                 `HANDSHAKE_MT023_LIVE=1`, the worktree root, GGUF \
-                 path/hash, static package paths, sandbox root, and Cloud Hypervisor \
-                 resource/time budgets.",
+                 --nocapture --test-threads=1`. Store selection has two mutually exclusive modes. \
+                 The proof uses the test-store mode: set `HANDSHAKE_SURREAL_TEST_STORE_ROOT` to an \
+                 external test-store root and `IsolatedSurrealTestStore` allocates a private store \
+                 with a generated namespace and database beneath it. The running application uses \
+                 the product mode: it opens the store under `HANDSHAKE_DATA_DIR`. The proof never \
+                 opens the `HANDSHAKE_DATA_DIR` store, and the application never opens a test \
+                 store. The proof also requires `HANDSHAKE_MT023_LIVE=1`, the worktree root in \
+                 `HANDSHAKE_MT023_WORKTREE_ROOT`, the GGUF in `HANDSHAKE_SBX_GGUF` with its hash in \
+                 `HANDSHAKE_SBX_GGUF_SHA256`, the static package paths from step 3, and the Cloud \
+                 Hypervisor resource/time budgets.",
             ),
             section_with_json(
                 "workflows",
@@ -7115,10 +7189,10 @@ fn quickstart_pages() -> Vec<NewUserManualPage> {
             "Quickstart — Rich Document Editing",
             "1. `POST /workspaces` {name} — get a workspace id.\n\
              2. `POST /knowledge/documents` {workspace_id, title, content_json} — doc_version 1.\n\
-             3. `PUT /knowledge/documents/:id/save` {expected_version: 1, content_json} — \
+             3. `PUT /knowledge/documents/:document_id/save` {expected_version: 1, content_json} — \
              version 2; a 409 means reload + merge.\n\
-             4. `GET /knowledge/documents/:id/history?limit=10&offset=0` — revisions.\n\
-             5. `GET /knowledge/documents/:id/projection?format=html` — the primary export \
+             4. `GET /knowledge/documents/:document_id/history?limit=10&offset=0` — revisions.\n\
+             5. `GET /knowledge/documents/:document_id/projection?format=html` — the primary export \
              projection.",
             vec![
                 page_link("rich-documents-surface"),
@@ -7130,13 +7204,13 @@ fn quickstart_pages() -> Vec<NewUserManualPage> {
             "loom",
             "Quickstart — Notes/Loom Navigation",
             "1. `POST /workspaces` {name} — workspace.\n\
-             2. `POST /workspaces/:ws/loom/blocks` — create two blocks.\n\
-             3. `POST /workspaces/:ws/loom/edges` — link them.\n\
-             4. `GET /workspaces/:ws/loom/blocks/:id/backlinks` — backlinks with context.\n\
-             5. `GET /workspaces/:ws/loom/graph/local?...` — the local graph.\n\
-             6. `GET /workspaces/:ws/loom/graph-search?q=<term>` — search with \
+             2. `POST /workspaces/:workspace_id/loom/blocks` — create two blocks.\n\
+             3. `POST /workspaces/:workspace_id/loom/edges` — link them.\n\
+             4. `GET /workspaces/:workspace_id/loom/blocks/:block_id/backlinks` — backlinks with context.\n\
+             5. `GET /workspaces/:workspace_id/loom/graph/local?...` — the local graph.\n\
+             6. `GET /workspaces/:workspace_id/loom/graph-search?q=<term>` — search with \
              `hsk.loom_retrieval_bias@1` reasons on Loom block hits.\n\
-             7. `GET /workspaces/:ws/loom/blocks/:id/knowledge` — the authority bridge row \
+             7. `GET /workspaces/:workspace_id/loom/blocks/:block_id/knowledge` — the authority bridge row \
              (entity + receipt).",
             vec![
                 page_link("notes-loom-surface"),
@@ -7199,6 +7273,7 @@ fn quickstart_pages() -> Vec<NewUserManualPage> {
 fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
     match group {
         SurfaceGroup::KnowledgeIngestion => vec![
+            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before request validation)".into(),
             "400 bad_request (missing identity headers / malformed params)".into(),
             "404 not_found (unknown root/source/repair id)".into(),
             "409 conflict / policy_denied (allowlist or secret policy refused)".into(),
@@ -7206,12 +7281,15 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "500 internal_error (embedded SurrealDB unavailable; fail-closed)".into(),
         ],
         SurfaceGroup::CodeNavigation => vec![
+            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before request validation)".into(),
             "400 bad_request (missing identity headers)".into(),
             "404 not_found (unknown symbol/file)".into(),
-            "serialize_failed / receipt_build_failed".into(),
+            "policy_denied / io_error (index run refused or source unreadable)".into(),
+            "serialize_failed / receipt_build_failed / quiet_receipt_failed".into(),
             "500 internal_error (fail-closed storage path)".into(),
         ],
         SurfaceGroup::RichDocuments => vec![
+            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before request validation)".into(),
             "400 bad_request (missing headers, unknown actor-kind token, embed-target violation)".into(),
             "403 forbidden (cloud_model_write_denied / validator_write_denied / unauthenticated_write_denied)".into(),
             "404 not_found (unknown document/revision/embed)".into(),
@@ -7219,22 +7297,26 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "500 internal_error / receipt_build_failed (fail-closed)".into(),
         ],
         SurfaceGroup::Retrieval => vec![
+            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before request validation)".into(),
             "400 bad_request (missing identity headers)".into(),
             "404 not_found (unknown bundle)".into(),
             "stale bundle verdicts (source_stale / missing evidence) — check /staleness".into(),
             "500 internal_error (fail-closed)".into(),
         ],
         SurfaceGroup::MemoryClaims => vec![
+            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before request validation)".into(),
             "400 bad_request (missing identity headers)".into(),
             "404 not_found (unknown claim/fact/entity)".into(),
             "500 internal_error (fail-closed)".into(),
         ],
         SurfaceGroup::CrdtCollaboration => vec![
+            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before request validation)".into(),
             "400 malformed update payload".into(),
             "409 conflicting head / stale state vector".into(),
             "lease write denied (expired/foreign lease)".into(),
         ],
         SurfaceGroup::NotesLoom => vec![
+            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant; decided before request validation)".into(),
             "400 HSK-400-LOOM-VALIDATION (malformed payload)".into(),
             "404 workspace_not_found / not_found".into(),
             "403 HSK-403-SILENT-EDIT (unattributed write refused)".into(),
@@ -7289,6 +7371,24 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "400 bad_request (malformed aggregate params)".into(),
             "500 internal_error (EventLedger read failed; fail-closed)".into(),
         ],
+        SurfaceGroup::Jobs => vec![
+            "403 HSK-403-PROTECTED-RESOURCE (no account session, no workspace named, no grant, or a job the caller cannot see)".into(),
+            "409 HSK-409-JOB-NOT-RESUMABLE / HSK-409-JOB-NOT-AWAITING-USER (the job is in another state)".into(),
+            "500 HSK-500-WORKFLOW (resume or consent write failed; fail-closed)".into(),
+            "plain-text message body instead of JSON (job creation or listing rejected its input or failed)".into(),
+        ],
+        SurfaceGroup::DocumentBreakpoints => vec![
+            "403 HSK-403-PROTECTED-RESOURCE (no account session or no grant on the document)".into(),
+            "400 (workspace_id missing or not the document's workspace)".into(),
+            "409 (a source_url and line pair is repeated; nothing changes)".into(),
+        ],
+        SurfaceGroup::ProductScreenshotCapture => vec![
+            "401 HSK-401-SESSION-REQUIRED (no account session or no live channel binding)".into(),
+            "403 HSK-403-PROTECTED-RESOURCE (the exact capability is not delegated)".into(),
+            "400 kernel_product_screenshot_capture_caller_path_rejected (caller chose the binary or adapter)".into(),
+            "409 kernel_product_screenshot_capture_request_id_conflict (request_id already used)".into(),
+            "504 kernel_product_screenshot_capture_timeout (child process killed after its wall-clock bound)".into(),
+        ],
     }
 }
 
@@ -7305,10 +7405,10 @@ fn group_recovery_steps(group: SurfaceGroup) -> Vec<String> {
         SurfaceGroup::RichDocuments => vec![
             "409: reload the document, merge, re-save with the fresh expected_version".into(),
             "Broken embeds: GET .../embeds/broken then POST embeds/:embed_id/repair (relink|reresolve|remove)".into(),
-            "Backlink drift: POST /knowledge/documents/:id/backlinks rebuilds".into(),
+            "Backlink drift: POST /knowledge/documents/:document_id/backlinks rebuilds".into(),
         ],
         SurfaceGroup::Retrieval => vec![
-            "POST /knowledge/retrieval/bundles/:id/repair recompiles a stale bundle".into(),
+            "POST /knowledge/retrieval/bundles/:bundle_id/repair recompiles a stale bundle".into(),
             "Re-ingest vanished sources first, then repair the bundle".into(),
         ],
         SurfaceGroup::MemoryClaims => vec![
@@ -7359,6 +7459,17 @@ fn group_recovery_steps(group: SurfaceGroup) -> Vec<String> {
         ],
         SurfaceGroup::KernelEvents => vec![
             "Re-read the aggregate; EventLedger appends are durable and replay after restart".into(),
+        ],
+        SurfaceGroup::Jobs => vec![
+            "403: sign in, name the workspace, and hold its fs.write grant (fs.read for reads)".into(),
+            "409: re-read the job (GET /jobs/:id) and act on its current state".into(),
+        ],
+        SurfaceGroup::DocumentBreakpoints => vec![
+            "Re-read the set (GET), correct the body, and PUT the whole set again; a refused PUT changes nothing".into(),
+        ],
+        SurfaceGroup::ProductScreenshotCapture => vec![
+            "Retry only with a new, unused request_id; check the adapter and the page under capture after a 504".into(),
+            "403: have the Operator provision a principal with the exact capability".into(),
         ],
     }
 }
@@ -7750,7 +7861,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "Exact Rust proof targets for Dexterity ModelLaneRun, ModelLane, ModelLaneMessage storage, and SwarmCoordinator runtime launch wiring."
                 .into(),
         expected_input:
-            "An EmbeddedSurrealTestScope rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled."
+            "An IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled."
                 .into(),
         expected_output:
             "EventLedger-backed ModelLane rows, schema registry rows, runtime spawn_session launch rows, idempotency behavior, and replay ordered by event_ledger_seq."
@@ -7840,7 +7951,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "Exact Rust proof targets for Dexterity launch adapter normalization and runtime-owned launch paths across local, cloud, CLI, human, subagent, and validator lanes."
                 .into(),
         expected_input:
-            "An EmbeddedSurrealTestScope rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled."
+            "An IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled."
                 .into(),
         expected_output:
             "Registry-normalized launches for every lane kind with owner and exact five-field scope, foreign-context invisibility, cloud launch refused with no egress when authority is missing, live-launch revocation and context-switch behavior, scoped revoke denied without Workspace Update authority and without writes, durable audit of the scoped selection route, and direct endpoint/frontend/Tauri/terminal bypass rejection."
@@ -7937,7 +8048,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "Exact Rust proof targets for Dexterity routing policies and advisory-to-authority promotion decisions."
                 .into(),
         expected_input:
-            "An EmbeddedSurrealTestScope rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled; advisory ModelLaneMessage rows with CRDT refs."
+            "An IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled; advisory ModelLaneMessage rows with CRDT refs."
                 .into(),
         expected_output:
             "EventLedger-backed ModelLanePromotionDecision rows, replay ordered by event_ledger_seq, typed approved/denied state_history plus final_state, DB-derived CRDT base/state-vector denials, schema and aggregate-version denials, phantom input-ref denial, exact promotion_decision_id and promoted artifact binding, direct authority mutation rejection, duplicate idempotency conflict, typed message routing, and canonical decision hash stable across reordered input refs."
@@ -8063,7 +8174,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "Exact Rust proof targets for Dexterity model-to-model ContextBundle handoff persistence with artifact binding, downstream replay, CRDT/Loom/FEMS binding, and fail-closed artifact refs."
                 .into(),
         expected_input:
-            "An EmbeddedSurrealTestScope rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled; ModelLaneStore::new_scoped with server-derived exact owner_account_id/actor_principal_id/authenticated_session_id/access_space_id/workspace_id authority; source ModelLaneMessage rows with replayable payload refs; NewModelLaneContextBundleArtifactBinding rows whose payload_json sha256 equals artifact_sha256/content_hash; downstream_lane_id; work_packet_id; micro_task_id; task_board_id; explicit reviewed MemoryPack refs for cloud lanes."
+            "An IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled; ModelLaneStore::new_scoped with server-derived exact owner_account_id/actor_principal_id/authenticated_session_id/access_space_id/workspace_id authority; source ModelLaneMessage rows with replayable payload refs; NewModelLaneContextBundleArtifactBinding rows whose payload_json sha256 equals artifact_sha256/content_hash; downstream_lane_id; work_packet_id; micro_task_id; task_board_id; explicit reviewed MemoryPack refs for cloud lanes."
                 .into(),
         expected_output:
             "EventLedger-backed ModelLaneContextBundleArtifactBindingRecord and ModelLaneContextBundleHandoff rows, exact five-field resource scope retained on ContextBundle and derived artifact refs, SQL plus post-decode default-deny across owner/Principal/authenticated session/AccessSpace/workspace switches, ARTIFACT_STORED payload stamping, model_lane_context_bundle_artifacts authority rows with artifact_manifest_ref/artifact_payload_ref/payload_json/artifact_binding_hash, replay ordered by event_ledger_seq for one context_bundle_id, downstream-only ModelLaneDownstreamContextBundle consumption through ModelLaneStore::consume_context_bundle_for_downstream and SwarmCoordinator::context_bundle_for_downstream_lane, SwarmCoordinator::invoke_downstream_context_bundle adapter invocation, to_kernel_context_bundle conversion with ContextBundle V1 CTX-<hash> identity, selected/rejected/unresolved/superseded selection states, schema registry rows hsk.model_lane_context_bundle_artifact@1 and hsk.model_lane_context_bundle_handoff@1, fail-closed missing source and artifact_ref/artifact_sha256/content_hash mismatch against ArtifactStore/EventLedger authority, cloud-safe FEMS MemoryPack enforcement, local_only_context cloud rejection, review_status reviewed, operator_reviewed, or validator_reviewed, hidden provider/session memory rejection including projection_ref and normalized hidden-memory URI checks, memory_pack_refs exceeds bounded FEMS limit, canonical append-only embedded SurrealDB/EventLedger CRDT state_vector/base_snapshot_ref/update_bytes_ref validation with Yjs-compatible format yjs_update_v1 only, exact replay_metadata replay_order_key/dependency_update_ids/schema_version parity with the persisted update, forged replay metadata producing no handoff row, full crdt_authority_binding parity, exact promotion/validation refs, null advisory promotion receipt, materialized_projection_hash verification, Loom event_ledger_evidence_ref and flight_recorder_evidence_ref replay, loom_refs exceeds bounded limit, duplicate idempotency returning the original context_bundle_hash, and manual parity."
@@ -8402,7 +8513,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "Exact Rust proof targets for Dexterity checkpoint/EventLedger recovery, lane leases, payload authority, CRDT stale-base rejection, MT runtime status restoration, and HBR-INT-009 diagnostic posture."
                 .into(),
         expected_input:
-            "An EmbeddedSurrealTestScope rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled; ModelLaneRun/ModelLane/ModelLaneMessage rows; ArtifactStore context-bundle artifact bindings; recovery checkpoint/event/lease/diagnostic/MT-status rows."
+            "An IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled; ModelLaneRun/ModelLane/ModelLaneMessage rows; ArtifactStore context-bundle artifact bindings; recovery checkpoint/event/lease/diagnostic/MT-status rows."
                 .into(),
         expected_output:
             "EventLedger-backed ModelLaneRecoveryCheckpointRecord, ModelLaneRecoveryEventRecord, ModelLaneLeaseRecord, ModelLaneDiagnosticTierStatusRecord, and ModelLaneMtRuntimeStatusRecord rows; checkpoint-bounded replay through ModelLaneStore::recover_run_after_restart; payload refs resolved through model_lane_context_bundle_artifacts plus kernel_event_ledger; CRDT base/state-vector validation; checkpoint-bounded failed cloud consent denial receipts; active versus expired lease classification from latest committed current lease authority without widening replay; durable CX-MM-009 orphan_detected events for expired leases including post-checkpoint leases; divergent idempotency rejected; CX-MM-006 and CX-MM-009 failure paths; Flight Recorder-only HBR-INT-009 evidence rejected; manual parity."
@@ -8496,7 +8607,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "Exact Rust proof targets for the Dexterity Lane Diagnostics native pane, backend diagnostics projection, settings/menu/palette paths, five-dimensional privacy scope and metadata-safe denial posture, docked/edge/main-while-detached/constrained-detached visual matrix, renderer/runtime scan, and HBR-INT-009 posture."
                 .into(),
         expected_input:
-            "An EmbeddedSurrealTestScope rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled; ModelLaneRun/ModelLane/ModelLaneMessage rows; EventLedger rows; diagnostic tier and MT runtime status rows; native Rust app AccessKit/Argus harness. The ignored production-socket proof additionally requires a running Palmistry-ready handshake_core on 127.0.0.1:37501, HANDSHAKE_ARGUS_LIVE_BACKEND_READY=1, an absolute shared HANDSHAKE_DIAGNOSTICS_DIR, an absolute HANDSHAKE_PROOF_ARTIFACT_DIR, and a fresh single-use HANDSHAKE_MT008_ARGUS_PROOF_NONCE."
+            "An IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled; ModelLaneRun/ModelLane/ModelLaneMessage rows; EventLedger rows; diagnostic tier and MT runtime status rows; native Rust app AccessKit/Argus harness. The ignored production-socket proof additionally requires a running Palmistry-ready handshake_core on 127.0.0.1:37501, HANDSHAKE_ARGUS_LIVE_BACKEND_READY=1, an absolute shared HANDSHAKE_DIAGNOSTICS_DIR, an absolute HANDSHAKE_PROOF_ARTIFACT_DIR, and a fresh single-use HANDSHAKE_MT008_ARGUS_PROOF_NONCE."
                 .into(),
         expected_output:
             "A native_swarm_lane_diagnostics projection from ModelLaneStore::diagnostics_projection; GET /swarm/model-lanes/diagnostics/latest and GET /swarm/model-lanes/diagnostics/{run_id}; stable AccessKit author IDs for menu.models.swarm-lane-diagnostics, swarm-lane-diagnostics.surface, run/lane/message filters, payload and promotion drilldowns, visible active-account/Principal/session/AccessSpace/workspace backend-process-keyed fingerprint rows, explicit exact-scope visibility and metadata-safe denial posture, and settings.swarm-lane-diagnostics-default-open. Fingerprints are stable only within one backend process, preventing offline guessing and persistent cross-run correlation. The production-socket proof publishes a nonce-scoped ten-file bundle: main.png, edge-empty.png, main-detached.png, popout.png, transcript_commitment.json, backend_commitment.json, provenance.json with typed action-id/method/window/target/evidence bindings, evidence_chain.json, visual_inspection.json, and renderer_error_scan.json. Raw scope identifiers remain absent from Argus transcript and capture-bound UI evidence. Lanes and messages remain linked to EventLedger, FlightRecorder, trace/span/link, CRDT, Locus/Loom/FEMS, context bundle, memory pack, artifact, HBR-INT-009 tier, and MT runtime status refs."
@@ -8787,7 +8898,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
              "Exact Rust proof targets for the embedded-model ProcessOwnershipLedger obligation: all-or-none pre-artifact START+STOP reservation, store-acknowledged pid-less START on load (normally keyed on the minted UUIDv7, with a distinct quarantine UUID for invalid/duplicate returned identities), a pre-reserved STOP emitted only after worker quiescence and offered to a bounded background-writer drain, and OS-loopback-lease-aware hard-crash reconciliation when graceful durability cannot be proven."
                 .into(),
         expected_input:
-            "test-utils feature enabled; CARGO_TARGET_DIR set to an absolute per-owner child of the external artifacts root; HANDSHAKE_SURREAL_TEST_STORE_ROOT set to an external test-store root; EmbeddedSurrealTestScope owns the generated private store and exact namespace/database."
+            "test-utils feature enabled; CARGO_TARGET_DIR set to an absolute per-owner child of the external artifacts root; HANDSHAKE_SURREAL_TEST_STORE_ROOT set to an external test-store root; IsolatedSurrealTestStore owns the generated private store and exact namespace/database."
                 .into(),
         expected_output:
              "A store-acknowledged pid-less ProcessOwnershipLedger START row (os_pid=NULL; valid path process_uuid == model UUIDv7; identity-contract failures use a distinct quarantine UUID and metadata), a matching pre-reserved STOP emitted via LlmClient::shutdown_gracefully only after the exact runtime workers exit and durably flushed on a successful drain-and-join, plus open-START reconciliation when shutdown or drain cannot prove success."
@@ -8909,7 +9020,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "Exact Rust proof targets for the MT-012 operator chat/launch surface: a non-mocked lane launch through SwarmCoordinator::spawn_session persists ModelLaneRun/ModelLane; a realistic multi-line stream-json turn yields exactly ONE ModelLaneMessage per completed activity block (ToolCall->ToolRequest, rendered tool_result->ToolResult, prompt/answer/thought->Status discriminated by diagnostic_payload.activity_kind) with a matching FR-EVT-AGENT-* event; the operator prompt is a HUMAN_OPERATOR message; the selection decision emits FR-EVT-MODEL-SELECTION-RECORDED; a launch without a ModelLaneStore fails closed; the operator working_dir is the real CLI subprocess cwd."
                 .into(),
         expected_input:
-            "test-utils feature enabled; an EmbeddedSurrealTestScope rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; the real parse_agent_activity_line parser + a capturing FlightRecorder; the LiveCliSpawner for the real-cwd leg."
+            "test-utils feature enabled; an IsolatedSurrealTestStore (or the embedded storage test backend, which also needs an absolute HANDSHAKE_ARTIFACTS_ROOT that contains the store root) rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; the real parse_agent_activity_line parser + a capturing FlightRecorder; the LiveCliSpawner for the real-cwd leg."
                 .into(),
         expected_output:
             "One ModelLaneMessage per completed activity block persisted + replayable under the run; typed kinds and activity_kind labels; a capturing recorder holding FR-EVT-AGENT-* and FR-EVT-MODEL-SELECTION-RECORDED events; a fail-closed LedgerFailed error when the coordinator has no ModelLaneStore; a launched subprocess whose cwd equals the operator selection."
@@ -8963,7 +9074,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "Exact Rust proof targets for master-spec §4.2.3.2(3) Flight Recorder emission on EVERY LlmClient call path: fail-closed DisabledLlmClient::completion and ::embedding, local completion error branches, and the embedding lane (success + error) — all emitted at CALL TIME, never at construction."
                 .into(),
         expected_input:
-            "test-utils feature enabled; CARGO_TARGET_DIR set to an absolute per-owner child of the external artifacts root; an EmbeddedSurrealTestScope rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; a capturing FlightRecorder; configurable in-process ModelRuntime and a recorder-wired DisabledLlmClient fallback."
+            "test-utils feature enabled; CARGO_TARGET_DIR set to an absolute per-owner child of the external artifacts root; an IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; a capturing FlightRecorder; configurable in-process ModelRuntime and a recorder-wired DisabledLlmClient fallback."
                 .into(),
         expected_output:
             "One Flight Recorder event per call: zeroed-usage llm_inference events (error_kind llm_disabled / llm_error / embedding_disabled) on error/disabled paths and data_embedding_computed on embedding success; no construction-time emission."
@@ -9016,7 +9127,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "Representative Rust proof target plus machine-readable references for the full MT-016 proof suite: ModelCapabilities consistency, ready catalog selection by embedding dimension, shared boot registry with distinct chat and embedding registrations, LoomSearchV2 reindex/search using the stable embedding-space id, no chat embedding fallback, and UserManual behavior coverage."
                 .into(),
         expected_input:
-            "test-utils feature enabled; in-process fake ModelRuntime for boot proof; an EmbeddedSurrealTestScope rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT for LoomSearchV2 storage proof; model catalog fixtures with chat-only and embedding-capable registrations."
+            "test-utils feature enabled; in-process fake ModelRuntime for boot proof; a private temporary embedded SurrealDB store, opened by the test and removed after shutdown, for LoomSearchV2 storage proof; model catalog fixtures with chat-only and embedding-capable registrations."
                 .into(),
         expected_output:
             "The chat/completion model remains profile().model_id; ModelCatalog selects the READY supports_embedding=true embedding_dimension=768 registration; LocalRouter rejects chat UUIDv7 embedding calls before runtime dispatch; LoomSearchV2 routes calls with the dedicated embedding model UUID but stores and queries with the stable embedding-space id; embedded SurrealDB vector scoring ignores rows from another embedding space; no-model fallback does not call the chat model."
@@ -9135,6 +9246,9 @@ fn seed_feature_entries() -> Vec<UserManualFeatureEntry> {
         SurfaceGroup::ModelLaneNavigation,
         SurfaceGroup::Atelier,
         SurfaceGroup::KernelEvents,
+        SurfaceGroup::Jobs,
+        SurfaceGroup::DocumentBreakpoints,
+        SurfaceGroup::ProductScreenshotCapture,
     ] {
         let tool_ids: Vec<String> = wp009_surface_registry()
             .iter()
@@ -9773,16 +9887,11 @@ mod tests {
         );
         for required in [
             "schema.surql",
-            "exact_source_bytes_sha256",
-            "parsed_declarative_catalog_sha256",
-            "live_engine_catalog_sha256",
-            // MT-142 re-pin: knowledge_rich_document_title_anchors (+1 table, +7 fields, +2 indexes).
-            // MT-151 re-pin: storage_graph_anchors + loom_blocks.journal_key (+1 table, +6 fields, +2 indexes).
-            "283 tables",
-            "3,326 authored fields",
-            "797 indexes",
-            "19 events",
-            "surrealdb_3_2_0",
+            "GENERATED_SURREALQL_SHA256",
+            "DECLARATIVE_SCHEMA_CATALOG_SHA256",
+            "EXPECTED_SCHEMA_INFO_SHA256",
+            "HANDSHAKE_SURREAL_SCHEMA_UNSUPPORTED_LINEAGE",
+            "surrealdb 3.2.0",
             "close/reopen",
             "fail_closed",
         ] {
@@ -9791,6 +9900,65 @@ mod tests {
                 "missing MT-139 manual text: {required}"
             );
         }
+        // The documented counts are the schema's own pinned constants, so a schema
+        // re-pin that does not update this page fails here.
+        let schema_source = mt142_read(&mt142_crate_root().join("src/storage/surreal/schema.rs"));
+        let pinned = |name: &str| -> u64 {
+            let declaration = format!("const {name}: usize = ");
+            let mut values = schema_source
+                .lines()
+                .filter_map(|line| line.trim_start().strip_prefix(declaration.as_str()))
+                .map(|value| {
+                    value
+                        .trim_end()
+                        .trim_end_matches(';')
+                        .parse::<u64>()
+                        .unwrap_or_else(|error| panic!("{name} is not a literal: {error}"))
+                });
+            let value = values
+                .next()
+                .unwrap_or_else(|| panic!("{name} is not declared in schema.rs"));
+            assert!(values.next().is_none(), "{name} is declared more than once");
+            value
+        };
+        let grouped = |value: u64| {
+            if value < 1000 {
+                value.to_string()
+            } else {
+                format!("{},{:03}", value / 1000, value % 1000)
+            }
+        };
+        let counts = &schema_authority["catalog_counts"];
+        for (key, label, expected) in [
+            ("tables", "tables", pinned("TABLE_DEFINITION_COUNT")),
+            (
+                "authored_fields",
+                "authored fields",
+                pinned("SOURCE_FIELD_DEFINITION_COUNT")
+                    + pinned("FLEXIBLE_WILDCARD_FIELD_DEFINITION_COUNT"),
+            ),
+            ("indexes", "indexes", pinned("INDEX_DEFINITION_COUNT")),
+            ("events", "events", pinned("EVENT_DEFINITION_COUNT")),
+        ] {
+            assert_eq!(
+                counts[key].as_u64(),
+                Some(expected),
+                "schema count {key} drifted from schema.rs"
+            );
+            let required = format!("{} {label}", grouped(expected));
+            assert!(
+                body.contains(&required),
+                "missing MT-139 manual count: {required}"
+            );
+        }
+        assert_eq!(
+            counts["views"].as_u64(),
+            Some(pinned("VIEW_DEFINITION_COUNT"))
+        );
+        assert_eq!(
+            counts["sequences"].as_u64(),
+            Some(pinned("SEQUENCE_DEFINITION_COUNT"))
+        );
     }
 
     // -----------------------------------------------------------------------
@@ -10619,9 +10787,10 @@ mod tests {
             "the contract retires exactly ten mutexes"
         );
         for name in MT152_RETIRED_STORAGE_MUTEXES {
+            assert!(body.contains(name), "section does not name {name}");
             assert!(
-                body.contains(&format!("`{name}`")),
-                "section does not name {name}"
+                !body.contains(&format!("`{name}`")),
+                "section presents retired {name} as an existing name"
             );
             for (path, source) in &sources {
                 for line in source.lines() {

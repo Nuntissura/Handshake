@@ -47,6 +47,12 @@ pub enum SurfaceGroup {
     Atelier,
     /// Kernel EventLedger read surfaces (MT-072 preference receipts).
     KernelEvents,
+    /// Job creation, reads, resume and cloud-escalation consent (MT-158/MT-159).
+    Jobs,
+    /// Durable debugger breakpoints per rich document (MT-157).
+    DocumentBreakpoints,
+    /// Product screenshot capture; starts local processes (MT-155).
+    ProductScreenshotCapture,
 }
 
 impl SurfaceGroup {
@@ -68,6 +74,9 @@ impl SurfaceGroup {
             Self::Wp1OrchestrationConsole => "wp1_orchestration_console",
             Self::Atelier => "atelier",
             Self::KernelEvents => "kernel_events",
+            Self::Jobs => "jobs",
+            Self::DocumentBreakpoints => "document_breakpoints",
+            Self::ProductScreenshotCapture => "product_screenshot_capture",
         }
     }
 
@@ -88,13 +97,18 @@ impl SurfaceGroup {
             Self::UserManual => "usermanual-surface",
             Self::Wp1OrchestrationConsole => "wp1-orchestration-console",
             Self::Atelier => "atelier-storage-authority",
-            Self::KernelEvents => "editor-preferences-surface",
+            // The page that anchors the aggregate route and explains the receipt reads.
+            Self::KernelEvents => "rich-documents-surface",
+            Self::Jobs | Self::DocumentBreakpoints | Self::ProductScreenshotCapture => {
+                "permissions-and-safety"
+            }
         }
     }
 
     /// Whether the group's endpoints REQUIRE the x-hsk identity headers
-    /// (400 without them). The Notes/Loom and UserManual read surfaces accept
-    /// anonymous reads; UserManual synthesizes bootstrap identity instead.
+    /// (400 without them, once the account session is authenticated). Notes/Loom
+    /// needs the session but no identity headers; only the UserManual read
+    /// surface accepts anonymous reads and synthesizes a bootstrap identity.
     pub fn requires_identity_headers(self) -> bool {
         match self {
             Self::KnowledgeIngestion
@@ -112,7 +126,10 @@ impl SurfaceGroup {
             | Self::UserManual
             | Self::Wp1OrchestrationConsole
             | Self::Atelier
-            | Self::KernelEvents => false,
+            | Self::KernelEvents
+            | Self::Jobs
+            | Self::DocumentBreakpoints
+            | Self::ProductScreenshotCapture => false,
         }
     }
 }
@@ -1694,7 +1711,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/usermanual/legacy/model-manual",
         "Legacy ModelManual bridge: returns the canonical mapped payload AND emits a compatibility receipt (spec 10.15.8).",
         "None (legacy callers).",
-        "JSON {deprecated: true, canonical, payload} + compatibility receipt id."
+        "JSON {deprecated: true, canonical, payload} + compatibility receipt id. Each canonical page carries slug, title and its stored manual_version and content_hash."
     ),
     surface!(
         "usermanual.legacy.aliases",
@@ -1763,6 +1780,81 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "Durable EventLedger events for one aggregate (e.g. preference_record receipts).",
         "aggregate_type and aggregate_id path params.",
         "JSON array of kernel events (event_id, event_type, payload, created_at)."
+    ),
+    // -- jobs (api/jobs.rs) -------------------------------------------------
+    surface!(
+        "jobs.create",
+        SurfaceGroup::Jobs,
+        "POST",
+        "/jobs",
+        "Create a job and run it as the requesting account in the named workspace.",
+        "Account session with the workspace's fs.write grant. JSON job_kind, protocol_id, workspace_id (or job_inputs.workspace_id / job_inputs.wsid), optional doc_id and job_inputs.",
+        "JSON workflow run. A rejected or failed job request other than the 403 denial answers a plain-text message instead of JSON, so check the body type and not only the status."
+    ),
+    surface!(
+        "jobs.list",
+        SurfaceGroup::Jobs,
+        "GET",
+        "/jobs",
+        "List the jobs of workspaces the account can read.",
+        "Account session. Optional query filters status, job_kind, wsid, from, to.",
+        "JSON array of jobs; jobs of other accounts are never listed."
+    ),
+    surface!(
+        "jobs.get",
+        SurfaceGroup::Jobs,
+        "GET",
+        "/jobs/:id",
+        "Read one job the account can see.",
+        "Account session; job id path param.",
+        "JSON job. An unknown id and another account's job both answer the constant 403."
+    ),
+    surface!(
+        "jobs.resume",
+        SurfaceGroup::Jobs,
+        "POST",
+        "/jobs/:id/resume",
+        "Resume a job as the requesting account after re-checking its workspace write grant.",
+        "Account session with the workspace's fs.write grant; job id path param.",
+        "JSON workflow run, or 409 HSK-409-JOB-NOT-RESUMABLE."
+    ),
+    surface!(
+        "jobs.cloud_escalation.consent",
+        SurfaceGroup::Jobs,
+        "POST",
+        "/jobs/:id/cloud_escalation/consent",
+        "Record the operator's decision on a job that waits for cloud-escalation consent.",
+        "Account session with the workspace's fs.write grant; job id path param; JSON request_id, approved, user_id (ignored as authority), optional ui_surface and notes.",
+        "JSON status recorded, or 409 HSK-409-JOB-NOT-AWAITING-USER. The receipt names the session principal."
+    ),
+    // -- debugger breakpoints per document (api/debug_adapter.rs) -----------
+    surface!(
+        "debug.document_breakpoints.get",
+        SurfaceGroup::DocumentBreakpoints,
+        "GET",
+        "/debug/documents/:rich_document_id/breakpoints",
+        "Read the durable debugger breakpoints of one rich document.",
+        "Account session with the document's Read + fs.read grant; rich_document_id path param.",
+        "JSON rich_document_id and breakpoints ordered by source_url, then line."
+    ),
+    surface!(
+        "debug.document_breakpoints.replace",
+        SurfaceGroup::DocumentBreakpoints,
+        "PUT",
+        "/debug/documents/:rich_document_id/breakpoints",
+        "Replace the whole breakpoint set of one rich document and append one EventLedger receipt.",
+        "Account session with the document's Update + fs.write grant; JSON workspace_id (the document's workspace) and breakpoints (source_url, line, condition, verified).",
+        "JSON rich_document_id and the stored breakpoints."
+    ),
+    // -- product screenshot capture (api/kernel.rs) -------------------------
+    surface!(
+        "kernel.product_screenshot_capture.execute",
+        SurfaceGroup::ProductScreenshotCapture,
+        "POST",
+        "/kernel/product_screenshot_capture/execute",
+        "Capture one product screenshot by starting the server-chosen local Playwright adapter.",
+        "Account session whose delegated capabilities contain exactly kernel.product_screenshot_capture.execute; JSON request (single-use request_id) and source_url.",
+        "JSON artifact, durable receipt, proof and execution receipt naming the session principal."
     ),
     // -- WP-1 live orchestration debug console (api/console_stream.rs) -------
     surface!(
