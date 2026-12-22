@@ -40427,5 +40427,20 @@
       "Not every intermediate commit compiles, so a bisect over this range is unreliable",
       "Under a Create scope a missing lane with a restart generation above 0 is not refused separately; not reachable in the present source"
     ]
+  },
+  "host_lead_20261222_combined_tests_patch": {
+    "recorded_at_utc": "2026-12-22T18:23:27.995579+00:00",
+    "refines": "host_lead_20261222_combination_review",
+    "patch_sha256": "5096f5aeb623af4f51c29b712f6af830b39ff66d2a8e4552aab8780f7ed768c1",
+    "files": [
+      "src/swarm_orchestration/tests.rs",
+      "src/storage/surreal/model_lane.rs (test entry only)"
+    ],
+    "verdict": "ACCEPT on source, no must-change, for one commit on top of r52/c1. Reviewer other than the author. Not a runtime verdict.",
+    "also_checked": "r52/h 81312670..6f543873 adds no further conflict with the other sets, by reading.",
+    "conditions": [
+      "On c1 the matcher is run again; the line must be 6231 or the patch is rebuilt and reviewed",
+      "The guard test and an_update_refuses_a_changed_or_foreign_run_and_stores_no_lane run early"
+    ]
   }
 }
