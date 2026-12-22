@@ -37939,5 +37939,88 @@
       "refinement.json limits: no implicit SDK conformance"
     ],
     "effect": "No final verdict until answered. Repairs and tests continue."
+  },
+  "host_lead_20261222_r48_results": {
+    "recorded_at_utc": "2026-12-22T12:55:49.054514+00:00",
+    "candidate": "e801596a93a4e24dda266c98f109b00d78fa6133",
+    "limits": "R48 only, not final-candidate proof. No verdict.",
+    "schema": {
+      "rev171": [
+        "PASS",
+        "18fcbc4c323a9851e9d68c3af0073b4d4e98a69521fcdf19ca82b7662d96c2cf"
+      ],
+      "bootstrap": [
+        "PASS",
+        "f5e98885aa4fe47077c450bfdf142b3809d7531f6c5052133337d468e12414b9"
+      ]
+    },
+    "manual": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r48/val/manual/logs",
+      "selection-rows": [
+        "FAIL",
+        "f101148911e7e357582665f502e31089733c426652762de9d03a3fe9a579940f"
+      ],
+      "local-scope": [
+        "FAIL",
+        "a3a77e7d9a37b5a9da8b71688dd0fcfdb1522315256332b392e9f46d6c722535"
+      ],
+      "literals": [
+        "FAIL",
+        "46384094f677be12c0278b46ed2a8120003c059fb4fcabe927f08024395b6332"
+      ],
+      "surface-drift": [
+        "FAIL",
+        "e89008546dae7476a1e52cfa0c8ee892c97ebe496cd61c9de63bdb97c49b5a36"
+      ],
+      "surface-names": [
+        "FAIL",
+        "ffc73ce1e7dbce4f24d09caef7d3b533777095368b6303a331ec0fe5058fc52a"
+      ],
+      "microvm": [
+        "FAIL",
+        "809f34aa8907d27754dfd20be669e2c796724923a4ca29ad0e447d9089d903c8"
+      ],
+      "startup": [
+        "FAIL",
+        "129cbdb85620f28c2dd556ad37315a39e8f86b27d7a6d51854c3a90d1c59b519"
+      ],
+      "failure-modes": [
+        "NO_RESULT, assertion failed and store retained",
+        "2807876c851871d08f8cf6020ee591edc0c3f0b60cfb29077d051d5a9078d182"
+      ],
+      "lane-entry": [
+        "FAIL",
+        "d42307283d26b812e17009e6a8626f760fc43591ec519a4ea048cb7996b166eb"
+      ],
+      "router": [
+        "NOT_RUN, held for R49 with production router composition"
+      ]
+    },
+    "manual_decision": "All corrections go to R49 inside MT-172 scope with a per-claim disposition. No weakened check. Unauthenticated code navigation keeps 403 HSK-403-PROTECTED-RESOURCE: authentication precedes request inspection and refusals are uniform; the test expectation of 400 and the manual page are stale."
+  },
+  "host_lead_20261222_r48_race": {
+    "recorded_at_utc": "2026-12-22T12:55:49.054514+00:00",
+    "candidate": "e801596a93a4e24dda266c98f109b00d78fa6133",
+    "assertion": "15 s mixed join deadline, tests/model_lane_recovery_surreal_tests.rs:1753",
+    "result": "FAIL 101, 152.08 s, vault 50/50, store empty, natural exit",
+    "receipt": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r48/val/recovery/logs/race.json",
+    "receipt_sha256": "1bf9f3738a004f1d62b3f00006d26eea5d0e53a56c1f4704469c3b6ddb6d9ab0",
+    "log_sha256": "bbb2bfbcc9714332734ef85fc57bda864863f43bae11f2a7a6a1f268d38944e4",
+    "timing_sha256": "7a03a48eaa06575cbd0dd30a05566cdb970b992689975cd1d6e50097a8c51924",
+    "observed": "Ordinal 2 transaction body 1285 to 55572 ms while holding the permit; ordinals 3 and 4 never got it. Baseline body 1086 ms. About one busy core, negligible IO. R44 slow body 79295 ms.",
+    "status": "NEEDS_NEW_APPROACH",
+    "attempts": "R44 failed on the same deadline; R45 record reuse (b60cc77a) reduced cost but is insufficient; its one confirmation is spent.",
+    "hypothesis": "UNPROVEN: evaluation cost inside recover_run_after_restart_in_transaction (storage/surreal/model_lane.rs:9059) grows superlinearly with run content.",
+    "next": "Separate source cost analysis, then a structural correction. No further race run until that is reviewed. Deadline, assertions, permissions and settlement unchanged."
+  },
+  "host_lead_20261222_r48_chat": {
+    "recorded_at_utc": "2026-12-22T12:55:49.054514+00:00",
+    "candidate": "e801596a93a4e24dda266c98f109b00d78fa6133",
+    "failing_assertion": "Cloud route launch, tests/operator_chat_surreal_tests.rs:1123",
+    "prior": "R44 receipt b9900a9a; confirmation spent; #/host_lead_20261222_r44_chat/next requires the exact category on a changed path only",
+    "changed": "R45 changes the lane permission path since R44; reviewed capture records the inner error class and cleanup class as static labels",
+    "script_sha256": "64ffe39e8cbf50c0955c8b17b69680137ad3a7dc6f353ea82a7867539ed3f895",
+    "hypothesis": "Cloud terminal lane record write fails or exceeds its 5 s limit (coordinator terminal record path). UNPROVEN.",
+    "release": "One diagnostic run. No confirmation or retry on R48. One confirmation remains only after a demonstrated correction."
   }
 }
