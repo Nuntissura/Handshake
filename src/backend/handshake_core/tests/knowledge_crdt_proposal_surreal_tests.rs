@@ -2,10 +2,10 @@
 
 mod surreal_test_store_support;
 
-use handshake_core::storage::surreal::{SurrealStorage};
+use handshake_core::storage::surreal::{CrdtProposalLedgerTamper, SurrealStorage, SurrealStorageError};
 use handshake_core::swarm_orchestration::model_lane::{
-    ModelLaneCrdtProposalDecision, ModelLaneCrdtTestCorruption, ModelLaneStore,
-    NewModelLaneCrdtProposal,
+    ModelLaneCrdtProposalDecision, ModelLaneCrdtProposalRecord, ModelLaneCrdtTestCorruption,
+    ModelLaneError, ModelLaneResult, ModelLaneStore, NewModelLaneCrdtProposal,
 };
 use handshake_core::swarm_orchestration::resource_scope::{
     AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId, ResourceScope,
@@ -478,7 +478,7 @@ async fn mt172_foreign_receipt_inside_a_replay_chain_is_non_contiguous_and_unsee
     use handshake_core::kernel::crdt::state_vector::KnowledgeStateVectorV1;
     use handshake_core::storage::surreal::TestReceiptLink;
     use handshake_core::swarm_orchestration::model_lane::{
-        ModelLaneCrdtUpdateAppendOutcome, ModelLaneError, NewModelLaneCrdtUpdate,
+        ModelLaneCrdtUpdateAppendOutcome, NewModelLaneCrdtUpdate,
     };
     use handshake_core::test_harness::crdt_workspace::{
         build_surreal_admissible_crdt_posture_authenticated, AuthenticatedModelLaneFixture,
@@ -560,4 +560,239 @@ async fn mt172_foreign_receipt_inside_a_replay_chain_is_non_contiguous_and_unsee
 
     drop((create, update, read, store, fixture, storage));
     isolated.cleanup().await.expect("clean the replay chain scope");
+}
+
+/// MT-172 N6 (5f5dd6c8): a real approved-and-applied posture plus one more proposal input whose base
+/// is the applied head, so that proposal can be recorded, decided and applied.
+struct ProposalLedgerCase {
+    label: String,
+    isolated: IsolatedSurrealTestStore,
+    storage: SurrealStorage,
+    fixture: handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture,
+    store: ModelLaneStore,
+    update: handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation,
+    posture: SurrealAdmissibleCrdtPosture,
+    input: NewModelLaneCrdtProposal,
+}
+
+impl ProposalLedgerCase {
+    async fn create(label: &str) -> Self {
+        use handshake_core::test_harness::crdt_workspace::{
+            build_surreal_admissible_crdt_posture_authenticated, AuthenticatedModelLaneFixture,
+        };
+        let isolated = IsolatedSurrealTestStore::create().await.expect("allocate N6 scope");
+        let storage = isolated.storage().clone();
+        let fixture = AuthenticatedModelLaneFixture::create(&storage, label, &[]).await.expect("authenticated fixture");
+        let store = fixture.store();
+        let document = fixture.create_document("Proposal ledger link").await.expect("canonical document");
+        let create = fixture.workspace_create().await.expect("workspace Create");
+        let update = fixture.document_update(&document).await.expect("document Update");
+        let posture = build_surreal_admissible_crdt_posture_authenticated(
+            &store, &fixture.identity.workspace_id, label, "model://local/mt018", &document, &create, &update,
+        ).await.expect("canonical lease and head at sequence 2");
+        let input = NewModelLaneCrdtProposal {
+            proposal_id: format!("proposal-{label}"),
+            document_id: posture.document_id.clone(),
+            crdt_document_id: posture.crdt_document_id.clone(),
+            base_update_seq: 2,
+            base_state_vector: posture.update.state_vector_after.clone(),
+            proposed_diff: json!({"op": "append_text", "path": ["mt018-shared-document"], "value": format!("[{label}]")}),
+            source_span_citations: vec![format!("span://{label}/source")],
+            actor_id: posture.actor_id.clone(),
+            actor_kind: posture.actor_kind.clone(),
+            session_id: posture.session_id.clone(),
+            correlation_id: posture.trace_id.clone(),
+            lease_id: posture.lease.lease_id.clone(),
+            kernel_task_run_id: posture.run_id.clone(),
+            idempotency_key: format!("{label}-record"),
+        };
+        Self { label: label.into(), isolated, storage, fixture, store, update, posture, input }
+    }
+
+    async fn record(&self) -> ModelLaneResult<ModelLaneCrdtProposalRecord> {
+        self.update.run(self.store.record_crdt_proposal(self.input.clone())).await
+    }
+
+    async fn approve(&self) -> ModelLaneResult<Option<ModelLaneCrdtProposalRecord>> {
+        let (reviewer, session) = self.update.run(self.store.authenticated_crdt_proposal_reviewer()).await
+            .expect("authenticated reviewer");
+        self.update.run(self.store.decide_crdt_proposal(&self.input.proposal_id,
+            ModelLaneCrdtProposalDecision::Approved, &reviewer, Some("N6 review".into()), &self.posture.run_id,
+            &session, &format!("{}-approve", self.input.idempotency_key))).await
+    }
+
+    async fn apply(&self, update_id: &str) -> ModelLaneResult<Option<ModelLaneCrdtProposalRecord>> {
+        self.update.run(self.store.bind_crdt_proposal_update(&self.input.proposal_id, update_id,
+            &self.posture.run_id, &format!("{}-apply", self.input.idempotency_key))).await
+    }
+
+    /// The Yjs state at sequence 2: the posture's base text, written by the same client, followed by
+    /// its persisted update. The application check compares it with a replay of the stored updates.
+    fn base_yjs_state(&self, client_id: u64) -> Vec<u8> {
+        use yrs::updates::decoder::Decode;
+        use yrs::{Doc, ReadTxn, StateVector, Text, Transact, Update};
+        let state = Doc::with_client_id(client_id);
+        let text = state.get_or_insert_text("mt018-shared-document");
+        text.insert(&mut state.transact_mut(), 0, &format!("[{}-base]", self.label));
+        let update = Update::decode_v1(&self.posture.yjs_update_bytes).expect("persisted Yjs update");
+        state.transact_mut().apply_update(update).expect("apply the persisted Yjs update");
+        let bytes = state.transact().encode_state_as_update_v1(&StateVector::default());
+        bytes
+    }
+
+    /// The snapshot at the proposal base and the Yjs update that realizes the approved text.
+    async fn append_realizing_update(&self) -> String {
+        use handshake_core::kernel::crdt::actor_site::{derive_knowledge_site_id, KnowledgeActorIdV1};
+        use handshake_core::kernel::crdt::persistence::CRDT_UPDATE_RECORD_SCHEMA_ID;
+        use handshake_core::kernel::crdt::snapshot::CRDT_SNAPSHOT_RECORD_SCHEMA_ID;
+        use handshake_core::kernel::crdt::state_vector::KnowledgeStateVectorV1;
+        use handshake_core::swarm_orchestration::model_lane::{
+            ModelLaneCrdtUpdateAppendOutcome, NewModelLaneCrdtSnapshot, NewModelLaneCrdtUpdate,
+        };
+        let posture = &self.posture;
+        let label = &self.input.idempotency_key;
+        let actor = KnowledgeActorIdV1::parse(&posture.actor_id).expect("canonical CRDT actor");
+        let site = derive_knowledge_site_id(&self.fixture.identity.workspace_id, &posture.crdt_document_id, &actor);
+        self.update.run(self.store.append_crdt_snapshot(NewModelLaneCrdtSnapshot {
+            schema_id: CRDT_SNAPSHOT_RECORD_SCHEMA_ID.into(),
+            snapshot_id: format!("snapshot-{label}"),
+            document_id: posture.document_id.clone(),
+            crdt_document_id: posture.crdt_document_id.clone(),
+            covered_update_seq: 2,
+            state_vector: posture.update.state_vector_after.clone(),
+            snapshot_bytes: self.base_yjs_state(site.yjs_client_id.into()),
+            actor_id: posture.actor_id.clone(),
+            actor_kind: posture.actor_kind.clone(),
+            promotion_evidence_update_ids: vec![posture.update.update_id.clone()],
+            session_id: posture.session_id.clone(),
+            kernel_task_run_id: posture.run_id.clone(),
+            idempotency_key: format!("{label}-snapshot"),
+        })).await.expect("snapshot at the proposal base");
+        let mut vector = KnowledgeStateVectorV1::parse(&posture.update.state_vector_after).expect("state vector");
+        let before = vector.encode();
+        vector.increment(&site.site_id);
+        let text = self.input.proposed_diff["value"].as_str().expect("approved text");
+        match self.update.run(self.store.append_crdt_update(NewModelLaneCrdtUpdate {
+            schema_id: CRDT_UPDATE_RECORD_SCHEMA_ID.into(),
+            document_id: posture.document_id.clone(),
+            crdt_document_id: posture.crdt_document_id.clone(),
+            update_id: format!("update-{label}"),
+            update_seq: 3,
+            update_bytes: posture.next_yjs_update_bytes(text).expect("causally new Yjs update"),
+            actor_id: posture.actor_id.clone(),
+            actor_kind: posture.actor_kind.clone(),
+            session_id: posture.session_id.clone(),
+            trace_id: posture.trace_id.clone(),
+            state_vector_before: before,
+            state_vector_after: vector.encode(),
+            replay_order_key: format!("0003-{label}"),
+            dependency_update_ids: vec![posture.update.update_id.clone()],
+            site_id: site.site_id,
+            kernel_task_run_id: posture.run_id.clone(),
+            idempotency_key: format!("{label}-update"),
+        })).await.expect("append the realizing update") {
+            ModelLaneCrdtUpdateAppendOutcome::Stored(row) => row.update_id,
+            other => panic!("expected a stored update, got {other:?}"),
+        }
+    }
+
+    /// The stored rows of this proposal and the total EventLedger row count, read without the
+    /// record user's row permissions, so a row that select permissions hide is still seen.
+    async fn stored(&self) -> (Vec<std::collections::BTreeMap<String, serde_json::Value>>, u64) {
+        use handshake_core::storage::surreal::{RowFilter, ScalarValue};
+        let inspector = self.storage.test_inspector();
+        let proposals = inspector.table_selector("knowledge_crdt_ai_edit_proposals").await.expect("proposal table");
+        let ledger = inspector.table_selector("kernel_event_ledger").await.expect("ledger table");
+        let fields = ["review_state", "decided_by", "decided_at_utc", "decision_reason", "recorded_event_id",
+            "decided_event_id", "applied_event_id", "applied_update_id", "applied_update_sha256",
+            "promotion_requested_event_id", "promotion_accepted_event_id", "last_transition_event_id",
+        ].map(|field| proposals.field(field).expect("proposal field"));
+        let filter = RowFilter::FieldEquals { field: proposals.field("proposal_id").expect("proposal id field"),
+            value: ScalarValue::String(self.input.proposal_id.clone()) };
+        let rows = inspector.project(&proposals, &fields, filter).await.expect("project the proposal");
+        let events = inspector.row_count(&ledger, RowFilter::All).await.expect("count ledger rows");
+        (rows.into_iter().map(|row| row.values).collect(), events)
+    }
+
+    async fn cleanup(self) {
+        let Self { mut isolated, storage, fixture, store, update, .. } = self;
+        drop((update, store, fixture, storage));
+        isolated.cleanup().await.expect("clean N6 scope");
+    }
+}
+
+/// Only the refusal of the write itself counts. A stale row returned as a result, or any other
+/// error, is a failure.
+fn assert_proposal_write_refused<T: std::fmt::Debug>(outcome: ModelLaneResult<T>, case: &str) {
+    match outcome {
+        Err(ModelLaneError::Surreal(SurrealStorageError::InvalidModelLaneRecord { reason })) =>
+            assert_eq!(reason, "atomic CRDT proposal transaction returned no row", "{case}"),
+        other => panic!("{case} without its ledger row must be refused, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn mt172_proposal_record_without_its_ledger_row_is_refused() {
+    let case = ProposalLedgerCase::create("n6-record").await;
+    let (rows, events) = case.stored().await;
+    assert!(rows.is_empty(), "the proposal does not exist yet");
+
+    let tamper = CrdtProposalLedgerTamper::arm(&case.input.proposal_id);
+    let refused = case.record().await;
+    assert_eq!(tamper.applied(), 1, "the record statement ran without its ledger CREATE");
+    drop(tamper);
+    assert_eq!(case.stored().await, (Vec::new(), events), "no proposal row and no ledger row");
+
+    let recorded = case.record().await.expect("positive control: the same input is recorded");
+    assert_eq!(recorded.review_state, "proposed");
+    let (rows, after) = case.stored().await;
+    assert_eq!((rows.len(), after), (1, events + 1), "one proposal row and one ledger event");
+    case.cleanup().await;
+    assert_proposal_write_refused(refused, "record");
+}
+
+#[tokio::test]
+async fn mt172_proposal_decision_without_its_ledger_row_is_refused() {
+    let case = ProposalLedgerCase::create("n6-decide").await;
+    case.record().await.expect("record the proposal");
+    let before = case.stored().await;
+    assert_eq!(before.0.len(), 1);
+
+    let tamper = CrdtProposalLedgerTamper::arm(&case.input.proposal_id);
+    let refused = case.approve().await;
+    assert_eq!(tamper.applied(), 1, "the decide statement ran without its ledger CREATE");
+    drop(tamper);
+    assert_eq!(case.stored().await, before, "the stored proposal and the ledger are unchanged");
+
+    let approved = case.approve().await.expect("positive control: the same decision").expect("proposal present");
+    assert_eq!(approved.review_state, "approved");
+    let (rows, after) = case.stored().await;
+    assert_eq!((rows.len(), after), (1, before.1 + 1), "one proposal row and one more ledger event");
+    assert_ne!(rows, before.0, "the decision is stored");
+    case.cleanup().await;
+    assert_proposal_write_refused(refused, "decide");
+}
+
+#[tokio::test]
+async fn mt172_proposal_application_without_its_ledger_row_is_refused() {
+    let case = ProposalLedgerCase::create("n6-apply").await;
+    case.record().await.expect("record the proposal");
+    case.approve().await.expect("approve the proposal").expect("proposal present");
+    let update_id = case.append_realizing_update().await;
+    let before = case.stored().await;
+    assert_eq!(before.0.len(), 1);
+
+    let tamper = CrdtProposalLedgerTamper::arm(&case.input.proposal_id);
+    let refused = case.apply(&update_id).await;
+    assert_eq!(tamper.applied(), 1, "the apply statement ran without its ledger CREATE");
+    drop(tamper);
+    assert_eq!(case.stored().await, before, "the stored proposal and the ledger are unchanged");
+
+    let applied = case.apply(&update_id).await.expect("positive control: the same application").expect("proposal present");
+    assert_eq!(applied.applied_update_id.as_deref(), Some(update_id.as_str()));
+    let (rows, after) = case.stored().await;
+    assert_eq!((rows.len(), after), (1, before.1 + 1), "one proposal row and one more ledger event");
+    assert_ne!(rows, before.0, "the application is stored");
+    case.cleanup().await;
+    assert_proposal_write_refused(refused, "apply");
 }
