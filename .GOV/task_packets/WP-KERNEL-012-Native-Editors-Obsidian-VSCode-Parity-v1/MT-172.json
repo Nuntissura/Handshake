@@ -37854,5 +37854,90 @@
     "scope": "Add routing_diagnostics_read to the read-only dependency list. Private source only, same prerequisites, checks, timing and assertions. schema.rs current FINAL and schema_revision171.rs only as that change requires. Static opt-in test-utils labels for the unobserved AC9 production step and first shutdown error class, in coordinator.rs and test_harness/ac9_role_authority.rs. No scope adoption by cleanup retries.",
     "holds": "Foreign confirmation held for the fixed build. No compile, publication or runtime by this record.",
     "verdict": null
+  },
+  "host_lead_20261222_r48_schema_pin": {
+    "recorded_at_utc": "2026-12-22T12:24:54.736950+00:00",
+    "candidate": "e801596a93a4e24dda266c98f109b00d78fa6133",
+    "selector": "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+    "result": "PASS, one run, exit 0, 1 passed 0 failed, store empty, vault 50/50",
+    "measured_final": "5579cea1a2849e031e9fd75c471f9a16f8eab7ad0fa0956af5b45d82f48a75fd",
+    "receipt": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r48/val/schema/logs/pin.json",
+    "receipt_sha256": "3dac0c1f1ea9606c0af572d1a3ffed2a11fa4a926f9529783ee512186ed34cd0",
+    "limits": "R48 schema only. R49 changes the schema and needs its own measured pin. Not final-candidate proof."
+  },
+  "host_lead_20261222_r49_source_review": {
+    "recorded_at_utc": "2026-12-22T12:24:54.736950+00:00",
+    "base": "e801596a93a4e24dda266c98f109b00d78fa6133",
+    "head": "36d019e90ba35ef3180fd5a5f499aadc2fbacee2",
+    "tree": "6865489669cee6098f2604221ca4be9785e124eb",
+    "author_report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r49/report.json",
+    "author_report_sha256": "c5eccdd5054ab56dbdb6b5b6c2900c45fb7b656604d91adf789fc1557326fd57",
+    "independent_review": "ACCEPT WITH CONDITIONS, source only, by a separate read-only reviewer. No cross-scope read and no write-path change found.",
+    "host_lead_decision": "Diff read and accepted for the next build, including the deny-only document_id NONE check. Unbuilt, untested, unpublished.",
+    "conditions": [
+      "Derive and record the new FINAL pin at schema.rs:82 before the build; confirm on the engine with the pin and revision 171 cases.",
+      "Run the full foreign case: owner allowed and every foreign field refused.",
+      "If the owner is still refused, find the cause with the probe; do not widen the gate by inference."
+    ],
+    "cause_correction": "host_lead_20261222_r49 states the foreign cause as established. Source shows the old gate refuses the owner, but the R44 log does not identify which check refused. Treat as strongly supported and unproven until the R49 run.",
+    "known_limits": [
+      "Read is per document pair, not per lease_id, inside one account/principal/session/AccessSpace/workspace; snapshot reads have the same breadth.",
+      "Leases without document_id stay refused for diagnostics, as before."
+    ]
+  },
+  "host_lead_20261222_b1_b2_b6": {
+    "recorded_at_utc": "2026-12-22T12:24:54.736950+00:00",
+    "drafts": {
+      "b1": [
+        "Handshake_Artifacts/WP-KERNEL-012/MT-172/r49-records/b1-final-draft.json",
+        "c00a7ba4309a5c62074ff51d6086175ae96c6f99d3c66f600c9f2645d3eb816a"
+      ],
+      "b2": [
+        "Handshake_Artifacts/WP-KERNEL-012/MT-172/r49-records/b2-final-draft.json",
+        "d2f70a6429b83300e8466b1d52258d03c15da4069b6bee293d5aea83334c8106"
+      ],
+      "b6": [
+        "Handshake_Artifacts/WP-KERNEL-012/MT-172/r49-records/b6-final-draft.json",
+        "217a5633bbadfa8267e374ec1fef8d1fa7e1297a4a06519c10437546983e4861"
+      ]
+    },
+    "b1_row_7": "CONSUMED, owner MT-172. Disposition only: runtime stays open, subagent and restart have no recorded pass. B2 record 23 follows it.",
+    "b2_records_16_17_24": "Owner stays MT-172; it consumes the checks held in MT-174 by reference. MT-174 ownership of its own checks is unchanged.",
+    "b2_records_18_to_22": "Prior PASS is not reusable as unchanged input. The independent validator compares changed inputs on the final candidate and reruns only what changed.",
+    "b2_substitute_commands": "Not approved in bulk. Each replacement needs its original assertion mapped and reviewed.",
+    "b6_scope": [
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/cloud_model_lane_schema.surql",
+        "commit": "8decc695",
+        "owner": "MT-173",
+        "decision": "COVERED",
+        "basis": "packet.json#/operator_adaptive_delivery_delegation_20261014/operator_absence_full_control_20261016 unit 003, applied before the change by #/host_lead_decision_20261216_statement_context_fence/cloud_checkpoint_membership",
+        "why": "Two statement-context fence checks could never pass and blocked every cloud checkpoint",
+        "gap": "The earlier record did not cite the scope rule or name the owner. Independent validator still rules on the fence relocation."
+      },
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/workspaces.rs",
+        "commit": "894fb78b",
+        "decision": "COVERED, RECORDED LATE",
+        "basis": "packet.json#/operator_delegation_20261221 with #/delegated_resolution_20261221/foreign/next (feature-gated categories)",
+        "why": "Opt-in failure categories were needed to locate the owner diagnostics refusal",
+        "gap": "The authorizing record did not name this file before the change. The independent validator confirms probe-off behaviour is unchanged."
+      }
+    ],
+    "limits": "Records only. No finding is closed and no validation result is claimed."
+  },
+  "host_lead_20261222_pass_scope_question": {
+    "recorded_at_utc": "2026-12-22T12:24:54.736950+00:00",
+    "status": "OPEN_OPERATOR_DECISION",
+    "questions": [
+      "May MT-172 PASS on its own work with the registry publication (37 of 39 entries, MT-185) and the four PT025 Flight Recorder references kept open as whole-WP acceptance conditions?",
+      "May HBR-SDK-BASE-001 be settled once at WP level instead of inside MT-172?"
+    ],
+    "conflict": [
+      "#/scope/acceptance_criteria AC2 asks to record owners before combined acceptance",
+      "packet.json#/operator_adoption_20261221/recovery/mt172 includes consumed source obligations in independent proof",
+      "refinement.json limits: no implicit SDK conformance"
+    ],
+    "effect": "No final verdict until answered. Repairs and tests continue."
   }
 }
