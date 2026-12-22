@@ -41210,5 +41210,29 @@
     "added": "A real memory pack must be visible first; after one source is withdrawn the run stays visible without the pack.",
     "setup_shortcut": "One documents row per pack source is written as store owner, because no product path writes matching keys. The test therefore does not prove that a real user gets a visible pack. Removed if the doc_block repair goes in.",
     "state": "Not compiled, not run. Independent line-by-line review ordered."
+  },
+  "host_lead_20261222_navigation_patches_review": {
+    "recorded_at_utc": "2026-12-22T20:44:27.832880+00:00",
+    "refines": "host_lead_20261222_memory_pack_sources",
+    "reviewer": "Independent security reviewer, reading only; nothing compiled or run",
+    "patch_1": {
+      "sha256": "5c1665ab9ad941fe934fde1102e0a735b294c45f5236355732c6c4eabe72cf37",
+      "verdict": "ACCEPT WITH CONDITIONS",
+      "must_fix": "consulted_grant must state the conditions of the parent workspace resource. Effect today: only the version of the user's own grant could show. Delivered as a separate small patch."
+    },
+    "patch_2": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/02-memory-runs.patch",
+      "sha256": "fd20d50bbd7ac3348deb5c2c82bff9cdce6fdc06092dcc4b34f6856f55b5a86c",
+      "verdict": "ACCEPT"
+    },
+    "for_patch_3": [
+      "Context handoffs carry empty optional keys that the store drops, so every handoff stays hidden. Leave the keys out.",
+      "One closure that reads a table remains in source_input."
+    ],
+    "open_blocker": "By reading, not measured: the memory pack grant check is false in a direct statement of the user, because the field it searches is masked and only holders of fs.read can open it. Memory pack grants do not carry fs.read. Then every memory pack stays hidden, also in the settled navigation test. To be measured with a new probe before the next build, then repaired.",
+    "doc_block_decision": "The repair is NOT included. The cause is a recorded MT-173 decision (WP012-MT173-DOCBLOCK-CANONICAL-STRING-KEY-ENGINEERING-DECISION-20261018) and commit 9044e6fc, which names no MT; the reviewer found no MT-172 commit as cause. Open finding for MT-173. If taken up there, deleted_at = NONE must be checked explicitly.",
+    "artifact_grant": "The required read right is intended by MT-173; no issuer was found in the product. Open gap, natural owner MT-173, formally UNASSIGNED. No automatic grant.",
+    "limit": "The settled navigation test proves the display of a memory pack with setup rows written as store owner, not that a pack made by the product becomes visible.",
+    "to_measure": "Running time of the navigation tests: the repaired closures now find rows, and the cost grows at least with the square of the rows in a session."
   }
 }
