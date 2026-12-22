@@ -3785,8 +3785,9 @@ impl OperatorChatLaunchService {
                 {
                     Ok(true) => {},
                     // The turn can fail before it creates its model session.
-                    Ok(false) => tracing::debug!(%model_session_id,
-                        "failed profile turn has no model session to close"),
+                    // A row hidden by permission or a lane ended by another caller looks the same.
+                    Ok(false) => tracing::warn!(%model_session_id, turn_error = %err_text,
+                        "profile model session is absent or not accessible after its turn failed"),
                     Err(close_err) => tracing::warn!(%model_session_id, error = %close_err,
                         turn_error = %err_text, "profile model session was not closed after its turn failed"),
                 }
