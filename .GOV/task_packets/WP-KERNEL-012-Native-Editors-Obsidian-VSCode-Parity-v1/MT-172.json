@@ -40684,5 +40684,15 @@
     "result": "The 11 added test executables become stages f and g. By estimate they exceed the C: limit by 6.8 GB before f and 9.7 GB before g. Stages a to e fit.",
     "decision": "Ask the Operator to approve the removal of the 16 listed old build files (10834009600 bytes) from C:, each copied to D: and compared by hash first. NOT approved yet; nothing copied or removed.",
     "note": "Six of the files are from r25, which earlier decisions preserve; that is lifted for these files only if the Operator approves."
+  },
+  "host_lead_20261222_make_stage_line_review": {
+    "recorded_at_utc": "2026-12-22T19:23:46.420737+00:00",
+    "refines": "host_lead_20261222_acceptance_audit",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/added-targets/draft/make-stage.py",
+    "sha256": "8df57a22d6d053ee06e4a9df6a1b83ef73c430bec2fa4c4d512ff49cc151b660",
+    "reviewer": "Independent reviewer, reading and a dry check of the selector code; no build, no test",
+    "verdict": "ACCEPT, one changed line (391). Not applied yet; the script in use is unchanged.",
+    "condition": "The final plan holds only one lib_sources key without a trailing '::', the first-pin test. Each further one needs its own review.",
+    "limit": "For that key the script no longer proves the module path. The runner does, by listing the exact name before it runs; a wrong path costs an attempt, not a false PASS. Check the include in schema.rs again on the new head."
   }
 }
