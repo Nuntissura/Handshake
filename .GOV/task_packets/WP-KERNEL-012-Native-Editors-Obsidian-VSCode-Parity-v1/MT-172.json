@@ -38927,5 +38927,25 @@
       "M/r52/pclose bca36ee1..cfee672b53689588a356142592eb589be5ebe342, now complete and frozen"
     ],
     "sql_detail": "The stored row in the update repair is read through a LET inside its IF branch, because an existing test forbids a branch that holds only a SELECT. Same meaning."
+  },
+  "host_lead_20261222_routing_update_candidate": {
+    "recorded_at_utc": "2026-12-22T16:19:14.724088+00:00",
+    "refines": "host_lead_20261222_routing_update_release",
+    "candidate": {
+      "head": "534ebf0ff3cfd005badf51f2dea7bd9c8da628a1",
+      "tree": "0349639d04d700247d98c1a1f16c03369baf8727",
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h",
+      "files": [
+        "src/storage/surreal/model_lane_schema.surql"
+      ]
+    },
+    "state": "Matches the released design. In review by a reviewer other than the designer. Not compiled or run.",
+    "combined_schema_file": {
+      "with": "fd3a8a314e9deaf27b2c3861ecc52d62c2d7948b",
+      "git_blob": "9ab798fe0bd133c1191472f85b0bd4a456a9ef49",
+      "sha256": "a892ee2d55d9a74b469bb2a2ff724c007e853e5291be115f18b742710301039d",
+      "merge": "no conflicts; nav, pclose and setup do not change this file"
+    },
+    "use": "Provisional input for the pin projection until the review accepts it."
   }
 }
