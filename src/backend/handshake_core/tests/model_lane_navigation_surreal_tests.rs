@@ -963,6 +963,93 @@ async fn loom_lookups_find_only_runs_whose_handoff_names_a_block_the_caller_may_
     isolated.cleanup().await.expect("cleanup Loom lookup scope");
 }
 
+/// A handoff of another account that names the same Loom block is left out before the lookup counts runs, so it
+/// neither makes the one run of the caller ambiguous nor appears in the answer.
+#[tokio::test]
+async fn a_handoff_of_another_account_on_the_same_block_does_not_change_a_loom_lookup() {
+    use handshake_core::storage::surreal::TestModelLaneField;
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate shared block scope");
+    let storage = isolated.storage().clone();
+    let label = "shared-block";
+    let mut fixture = NavigationFixture::create(&storage, label, None).await;
+    let foreign = AuthenticatedModelLaneFixture::create(&storage, "shared-block-foreign", &["model_lane.navigation.read"])
+        .await.expect("second account fixture");
+    foreign.grant_workspace(ResourceAction::Read, "model_lane.navigation.read").await.expect("navigation grant");
+    let workspace_id = fixture.scope.workspace.as_ref().expect("workspace").as_str().to_owned();
+    assert_ne!(fixture.account.account_id, foreign.identity.account_id);
+    assert_ne!(workspace_id, foreign.identity.workspace_id);
+    let note = fixture.create.create_loom_note("Shared block").await.expect("a note of the caller");
+    let posture = fixture.posture(label, None).await;
+    fixture.create.run(fixture.store.record_message(posture.message.clone())).await.expect("record message");
+    let template = fixture.read.run(fixture.store.replay_run(&posture.run_id)).await.expect("replay the first run");
+
+    // The caller has one run with a handoff that names the note.
+    let run = fixture.plain_run(&template, "caller", "context-bundle-caller").await;
+    let source = fixture.plain_message(&run.message, "source").await;
+    fixture.record_artifact(&source).await;
+    let plain = fixture.plain_handoff(&source, "source").await;
+    fixture.record_loom_handoff(&plain, "note", &workspace_id, &note).await;
+    let forms = [("loom_block_id", note.clone()), ("loom_ref", note.clone()), ("loom_ref", format!("loom://{note}"))];
+    let mut alone = Vec::new();
+    for (kind, value) in &forms {
+        let found = fixture.find(kind, value).await.expect("the one run that names the note");
+        assert_eq!(found.run.as_ref().expect("run").run_id, run.lane.run_id);
+        assert_eq!(scalar_ids(&found.context_handoffs), [named_handoff(&plain, "note").handoff_id.as_str()]);
+        assert_eq!(artifact_ids(&found), [artifact_id(&source).as_str()]);
+        assert_eq!(found.messages.iter().map(|row| row.message_id.as_str()).collect::<Vec<_>>(), [source.message_id.as_str()]);
+        assert!(!found.event_ledger_refs.is_empty());
+        alone.push(found);
+    }
+
+    // The second account records a complete run of its own with the same writers, signed in as itself. One handoff
+    // names the block with the caller's workspace, the other one names the same block id with its own workspace.
+    let foreign_store = foreign.store().with_model_catalog(fixture.catalog.clone());
+    let own_store = std::mem::replace(&mut fixture.store, foreign_store);
+    let own_create = std::mem::replace(&mut fixture.create, foreign.workspace_create().await.expect("the second account's Workspace Create"));
+    let foreign_run = fixture.plain_run(&template, "foreign", "context-bundle-foreign").await;
+    let foreign_source = fixture.plain_message(&foreign_run.message, "source").await;
+    fixture.record_artifact(&foreign_source).await;
+    let foreign_plain = fixture.plain_handoff(&foreign_source, "source").await;
+    let named = [("callers-workspace", workspace_id.as_str()), ("own-workspace", foreign.identity.workspace_id.as_str())];
+    for (name, workspace) in named {
+        fixture.record_loom_handoff(&foreign_plain, name, workspace, &note).await;
+    }
+    fixture.store = own_store;
+    fixture.create = own_create;
+
+    // Both handoffs are stored as rows of the second account with exactly this block, and it can read them itself.
+    let shown = memory_lookup(&foreign, "run_id", &foreign_run.lane.run_id).await.expect("the second account reads its run");
+    assert!(!shown.event_ledger_refs.is_empty());
+    for (name, workspace) in named {
+        let id = named_handoff(&foreign_plain, name).handoff_id;
+        let owner = swap(&storage, TestModelLaneField::OwnerAccountId, "context_handoff", &id, &foreign.identity.account_id).await;
+        assert_eq!(owner, foreign.identity.account_id, "{name}: the row belongs to the second account");
+        let stored = swap(&storage, TestModelLaneField::RecordJson, "context_handoff", &id, "{}").await;
+        swap(&storage, TestModelLaneField::RecordJson, "context_handoff", &id, &stored).await;
+        let stored: serde_json::Value = serde_json::from_str(&stored).expect("the stored handoff");
+        assert_eq!(stored["loom_refs"].as_array().map(Vec::len), Some(1), "{name}");
+        assert_eq!((stored["loom_refs"][0]["workspace_id"].as_str(), stored["loom_refs"][0]["block_id"].as_str()),
+            (Some(workspace), Some(note.as_str())), "{name}");
+        assert!(scalar_ids(&shown.context_handoffs).contains(&id.as_str()), "{name}: an intact row that its owner can read");
+    }
+
+    // For the caller nothing changes.
+    for ((kind, value), before) in forms.iter().zip(&alone) {
+        let found = fixture.find(kind, value).await
+            .unwrap_or_else(|error| panic!("the handoffs of the second account disturb the {kind} lookup: {error}"));
+        assert_eq!(&found, before, "the same answer as without the second account: {kind}");
+        assert!(found.event_ledger_refs.iter().all(|reference| !shown.event_ledger_refs.contains(reference)));
+        let text = serde_json::to_string(&found).expect("the answer as text");
+        for id in [&foreign_run.lane.run_id, &foreign_run.lane.lane_id, &foreign_source.message_id, &artifact_id(&foreign_source),
+            &foreign_plain.handoff_id, &foreign_source.payload_ref] {
+            assert!(!text.contains(id.as_str()), "{kind}: the answer names {id} of the second account");
+        }
+    }
+
+    drop(fixture); drop(foreign); drop(storage);
+    isolated.cleanup().await.expect("cleanup shared block scope");
+}
+
 /// The pack of a run is shown while every source document is readable and the stored run is intact. A run row
 /// that lacks its record is an error, not the answer for a hidden run. A record that names another run is not shown.
 #[tokio::test]
