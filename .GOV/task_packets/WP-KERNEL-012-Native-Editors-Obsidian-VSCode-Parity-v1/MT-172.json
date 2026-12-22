@@ -40542,5 +40542,35 @@
     "projection_sha256": "438382653c646b5436925657178641946712f13c922dfc67a4b79aa03d1e89b2",
     "plan": "13 library tests outside every plan were oversights without a recorded reason; they are added. Long steps are split. B5 cannot be split; the WP_VALIDATOR looks at it at 3600 s.",
     "state": "In independent review. Not compiled, not run, not pushed."
+  },
+  "host_lead_20261222_r52_final_head_review": {
+    "recorded_at_utc": "2026-12-22T18:48:39.584058+00:00",
+    "refines": "host_lead_20261222_r52_final_head_candidate",
+    "head": "3b166b85ab71494f3b2f0433ae2ee024b3c06397",
+    "tree": "e23eabaae16aeba8e0ba5fb6391c453d558d65a6",
+    "verdict": "ACCEPT on source, no must-change; the head is FROZEN for B7. Reviewer other than the authors. Not a compile, runtime or MT verdict.",
+    "checked": [
+      "Composition against the reviewer's own merge, linear, contains ec118fb3",
+      "21 changed files since ec118fb3, all in allowed_paths",
+      "Pins equal the accepted projection",
+      "No test name of ec118fb3 is missing in the changed files; 408 tests instead of 277"
+    ],
+    "note": "retry.rs is outside allowed_paths: 2063d5b1 changes it and 66058fc9 takes that back, so its content is unchanged.",
+    "conditions": [
+      "If the first runtime step measures other pin values: stop, do not copy the measured value into the pin",
+      "Origin must still be at ec118fb3 before the publication"
+    ]
+  },
+  "host_lead_20261222_r52_b7_compile": {
+    "recorded_at_utc": "2026-12-22T18:48:39.584058+00:00",
+    "refines": "host_lead_20261222_r52_final_head_review",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/c1",
+    "head": "3b166b85ab71494f3b2f0433ae2ee024b3c06397",
+    "tree": "e23eabaae16aeba8e0ba5fb6391c453d558d65a6",
+    "actor": "independent WP_VALIDATOR",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 1",
+    "target": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/t on D:, CARGO_INCREMENTAL=0",
+    "decision": "RELEASED: one B7 with the reviewed b7.py on the frozen head. It does not wait for the review of the plan edit, because the check reads neither the plan nor the package.",
+    "limits": "Compile only. Runs no test and does not touch the C: capacity cap."
   }
 }
