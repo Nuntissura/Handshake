@@ -38210,5 +38210,32 @@
     ],
     "waiting": "Operator decision on r51/retired-c/proposal.json before the 17-target build. Nothing has been removed.",
     "limits": "Compile only. The five schema pins and all runtime behaviour are unproven. MT-172 stays FAIL_V1."
+  },
+  "host_lead_20261222_r51_stage_a_profile": {
+    "authority": "515d1874 plus WP012-OPERATOR-MT167-OPTIMIZE-TEST-DB-20261001",
+    "head": "ec118fb33258cb31e44659615b338c10c17c583c",
+    "config": "WPV-backend-profile.toml",
+    "config_sha256": "304141037aa802c844b08bbcbd9798ab9297b1908020bd425f804bd1376d1729",
+    "owner": "MT-172",
+    "covered_mts": [
+      "MT-172"
+    ],
+    "targets": [
+      "handshake_core"
+    ],
+    "policy": "Stage A of the R51 batch: the library test executable only, built with --lib --no-run and otherwise the same profile, features, -j 1, --locked and target folder as host_lead_20261222_r51_profile, so the later stages reuse it. No other target.",
+    "conditions": "Growth cap 4500000000 bytes, which keeps the WP plus the 1.5 GB Portal reserve under 220000000000 bytes on C: without any removal. Fresh inventory first, at least 50 GiB free. No test is approved by this record."
+  },
+  "host_lead_20261222_r51_staged_build": {
+    "recorded_at_utc": "2026-12-22T14:38:06.225406+00:00",
+    "supersedes": "The single 17-target batch in host_lead_20261222_r51_profile. Its target list, profile and exclusions stay valid for the later stages.",
+    "why": "The independent runner review estimates a 26 to 27.5 GB peak for one batch against a 26.9 GB cap; passing the cap voids the whole build. The five schema pins are only projected, and a pin failure needs a new head anyway.",
+    "measured": "The R48 library test executable is 474374144 bytes and its debug file 1539485696 bytes. 4529800816 bytes remain under the cap.",
+    "order": [
+      "Stage A: library tests. Then the schema gate and the other library selectors.",
+      "Later stages: the remaining 16 targets, only after the schema gate passes, each with its own measured cap. They need the Operator's decision on r51/retired-c/proposal.json."
+    ],
+    "runner_review": "ACCEPT WITH CONDITIONS by an independent reviewer: no path to a false PASS found. Required before the first test: keep raw schema rows, a recorded retry after a refused queue guard, readable failure names, and technical holds on race and manual-router. Changed runners get a delta review.",
+    "limits": "Unbuilt and unproven. MT-172 stays FAIL_V1."
   }
 }
