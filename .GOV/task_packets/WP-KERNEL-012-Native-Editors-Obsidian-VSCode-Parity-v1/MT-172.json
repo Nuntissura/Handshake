@@ -38499,5 +38499,22 @@
     "pins": "Expected: only the FINAL hash changes, counts stay 4632 and 940. The coders change no pin. One reviewed projection follows for the combined candidate.",
     "tests": "Fourteen required cases from the review are assigned to the store and coordinator coders.",
     "limits": "Not implemented, compiled or run yet."
+  },
+  "host_lead_20261222_navigation_repair_review": {
+    "recorded_at_utc": "2026-12-22T15:39:21.300442+00:00",
+    "refines": "host_lead_20261222_category_a_decisions",
+    "reviewed_range": "2a0b1c6a47c8535c91b67690c9955e3a7c629c48..96fa2feeae3b59fdf1edebe5f3ce064b34d4404e in Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/nav",
+    "independent_review": "ACCEPT WITH CONDITIONS, source only. Diagnosis confirmed, all affected readers covered, no new exposure found.",
+    "design_change": {
+      "planned": "Extend the scoped navigation_semantic_input receipt in SQL.",
+      "built": "Rust rebuilds the ledger payload from the row's own readable columns and accepts it only when its hash equals the stored payload_hash.",
+      "reason": "No new readable field, no mask change and no SQL change."
+    },
+    "accepted_gap": "A payload changed by an administrator with a stale payload_hash may go unnoticed on this route. Record users cannot update or delete ledger rows, and navigation returns no payload content. The route did not detect this before either.",
+    "must_change": [
+      "Log a warning with a reason code when the hash proof fails; the message stays omitted.",
+      "Run one process per exact selector and require exactly one executed test."
+    ],
+    "limits": "The hypothesis has no runtime proof yet. The one probe and one confirming run per test granted earlier are unused."
   }
 }
