@@ -42599,5 +42599,30 @@
     "open": "By the validator three left-out reasons do not hold or are missing (model_lane_resource_scope_surreal_tests, knowledge_crdt_concurrency_tests with kernel_crdt_persistence_tests, three tests of operator_chat_capture_tests) and ten targets were never listed: model_registry_persistence_tests, llm_default_boot_resolution_tests, process_ledger_surreal_tests, process_ledger_reclaim_tests, restart_resume_surreal_tests, restart_resume_boot_bound_surreal_tests, workspace_settings_surreal_tests, kernel_crdt_snapshot_surreal_tests, cloud_official_cli_bridge_tests, loom_search_v2_tests. Found by text search, the list may be incomplete.",
     "rule": "A test is added when an MT-172 commit changed behaviour it asserts, no valid green run after that commit exists and no planned test proves the same. Valid proof is reused. New executables do not fit on C:, so additions are mounted in planned ones.",
     "ordered": "Proof history and need per target; whether and where they can be mounted."
+  },
+  "host_lead_20261223_unlisted_tests_decision": {
+    "recorded_at_utc": "2026-12-22T23:56:35.635066+00:00",
+    "refines": "host_lead_20261223_next_plan_draft_5",
+    "examined_by": "a672583dc5aa3fd19 (need and proof history) and aae5c5a0251ecda21 (mounting), source and records only",
+    "in": {
+      "restart_resume_surreal_tests": "repeat_safety::startup_pass_with_failed_completed_write...: the test seeds event_sequence 1 and 2, which collide with the allocator",
+      "restart_resume_boot_bound_surreal_tests": "...hard_bounded_and_persists_incomplete_marker: the bound ends before the kill is entered",
+      "model_registry_persistence_tests": "five tests (lifecycle counterfactual, tampering, boot-set conflict, verified unload and rebind, orphan receipt): the fixture lacks the Palmistry schema",
+      "kernel_crdt_snapshot_surreal_tests": "authenticated_document_admits...: the fixture lacks the module schemas",
+      "workspace_settings_surreal_tests": "five database tests, outdated since MT-172 commit ecde19da requires the signed-in record user"
+    },
+    "decision": "All 14 behaviours are proven before MT-172 can pass. Tests and fixtures only, no product change, no weakened assertion. A product fault found on the way is a finding. For a file outside the allowed paths the missing assertion goes into an allowed test instead.",
+    "reuse": "By the examiner valid green runs cover restart_resume (4 other tests), llm default boot, process_ledger, reclaim, loom search through its library proof, and the three operator chat capture tests; the examiner's table is evidence for the final validator, not a verdict.",
+    "to_be_examined": [
+      "micro_task_executor spec_router test: changed by MT-172 commit 099caa14, last found result red (r37)",
+      "crash_recovery_e2e and embedded_model_surreal_ledger: red at 599a7a207",
+      "foreign scope receives an empty boot-recovery list: no planned test confirmed",
+      "candle targets after f0b5ca07"
+    ],
+    "limits": [
+      "the completeness check matches names and does not see indirect effects or MT-172 work in commits that do not name it",
+      "two simultaneous registry writers are not proven by a planned test"
+    ],
+    "ordered": "Patch 29 (registry, workspace settings), patch 30 (restart tests, stale head), examination of the open items."
   }
 }
