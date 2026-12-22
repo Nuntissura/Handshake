@@ -5239,8 +5239,12 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  stage starts for it, and after its lease ends a recover from the same login session \
                  schedules it again. The same holds for any other error that settles no stage, for example \
                  output that could not be stored: the other stages of the wave run to their end, then the \
-                 first error is returned. If another stage of the same wave fails, the remaining stages are \
-                 cancelled. Recovering a local or Official CLI stage whose ending was delayed generates \
+                 first error is returned. A validator or operator stage can be requested again only while \
+                 the lane of its source stage is still open. That lane ends when the request is stored or \
+                 its storing fails, so a stage that waits for its decision when Handshake stops cannot be \
+                 requested again after its lease ends: its recoveries fail, and when its three attempts \
+                 are used up the execution ends as Failed. If another stage of the same wave fails, the \
+                 remaining stages are cancelled. Recovering a local or Official CLI stage whose ending was delayed generates \
                  again, within the attempt limit; a repeated Official CLI stage uses the subscription \
                  again. A cloud lane is launched only once, because one \
                  consent covers one launch: a recovered cloud stage whose lane was already stored is \

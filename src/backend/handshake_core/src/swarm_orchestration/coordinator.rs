@@ -7211,6 +7211,8 @@ impl SwarmCoordinator {
                 // Neither `Failed` nor `Cancelled` is stored for an error that settles no stage: the stage
                 // stays in flight, and a recover can schedule it again once its lease has ended. The other
                 // stages of this wave run to their end, because a stopped one would store `Failed` itself.
+                // Known limit: a new attempt of an authority stage sends a new request, which is refused
+                // once the lane of its source stage has ended. Its last attempt then fails the execution.
                 Err(err) => {
                     let delayed = routing_error_text_is_inconclusive(&err.to_string())
                         || unsettled_stages
@@ -7991,11 +7993,11 @@ impl SwarmCoordinator {
         // Persist the cancellation BEFORE tearing down the runtime sessions.
         //
         // Tearing down first makes every in-flight stage fail, the worker then
-        // terminalizes the execution as Failed, and this persistence step is
-        // refused by cancel_execution's terminal guard with "terminal routing
-        // execution cannot be cancelled" - so the operator's cancel never
-        // becomes the recorded outcome. AC-9 requires the run to end Cancelled,
-        // which means the durable transition has to win that race.
+        // terminalizes the execution as Failed, and cancel_execution keeps that
+        // end without an error: it only ends stages that are still open - so the
+        // operator's cancel never becomes the recorded outcome. AC-9 requires the
+        // run to end Cancelled, which means the durable transition has to win
+        // that race.
         //
         // Ordering the other way is not merely cosmetic: a teardown failure
         // after this point leaves a recoverable orphan that process-ledger
