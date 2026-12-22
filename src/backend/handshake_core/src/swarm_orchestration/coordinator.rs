@@ -432,6 +432,16 @@ pub(crate) struct RoutingAuthorityCompletion {
     pub operation_id: uuid::Uuid,
 }
 
+/// A committed routing acknowledgement whose execution has not been driven on yet. A later failure
+/// names its receipt.
+pub(crate) struct RoutingAuthorityAcknowledgement {
+    execution_id: String,
+    stage_id: String,
+    message_id: String,
+    pub committed_execution_event_id: String,
+    pub operation_id: uuid::Uuid,
+}
+
 #[derive(Clone)]
 pub(crate) struct RegisteredValidatorInstance {
     owner: std::sync::Weak<Inner>,
@@ -6739,6 +6749,8 @@ impl SwarmCoordinator {
         false
     }
 
+    /// Acknowledges and drives on in one call, for a caller that holds no ambient routing sources. One
+    /// that does calls the two halves and releases its sources in between.
     pub(crate) async fn complete_authority_and_resume_routing_lifecycle(
         &self,
         permit: crate::storage::surreal::resource_authority::RoleAuthorityConsumptionPermit,
@@ -6747,27 +6759,67 @@ impl SwarmCoordinator {
         message_id: &str,
         launches: Vec<super::routing_execution::ModelLaneRoutingStageLaunch>,
     ) -> Result<RoutingAuthorityCompletion, RoutingAuthorityCompletionError> {
+        let acknowledged = self
+            .acknowledge_routing_authority(permit, execution_id, stage_id, message_id)
+            .await?;
+        self.resume_routing_lifecycle_after_acknowledgement(acknowledged, launches)
+            .await
+    }
+
+    /// Commits the acknowledgement alone. It drives no stage.
+    pub(crate) async fn acknowledge_routing_authority(
+        &self,
+        permit: crate::storage::surreal::resource_authority::RoleAuthorityConsumptionPermit,
+        execution_id: &str,
+        stage_id: &str,
+        message_id: &str,
+    ) -> Result<RoutingAuthorityAcknowledgement, RoutingAuthorityCompletionError> {
         let operation_id = permit.operation_id();
-        let acknowledged = self.complete_authority_routing_stage(permit, execution_id, stage_id, message_id).await?;
+        let execution = self
+            .complete_authority_routing_stage(permit, execution_id, stage_id, message_id)
+            .await?;
+        Ok(RoutingAuthorityAcknowledgement {
+            execution_id: execution_id.to_owned(),
+            stage_id: stage_id.to_owned(),
+            message_id: message_id.to_owned(),
+            committed_execution_event_id: execution.event_ledger_event_id,
+            operation_id,
+        })
+    }
+
+    /// Drives the execution on after its committed acknowledgement, under the caller's plain Update and
+    /// without ambient routing sources.
+    pub(crate) async fn resume_routing_lifecycle_after_acknowledgement(
+        &self,
+        acknowledged: RoutingAuthorityAcknowledgement,
+        launches: Vec<super::routing_execution::ModelLaneRoutingStageLaunch>,
+    ) -> Result<RoutingAuthorityCompletion, RoutingAuthorityCompletionError> {
+        let RoutingAuthorityAcknowledgement {
+            execution_id,
+            stage_id,
+            message_id,
+            committed_execution_event_id,
+            operation_id,
+        } = acknowledged;
+        #[cfg(not(any(test, feature = "test-utils")))]
+        let _ = (stage_id, message_id);
         #[cfg(any(test, feature = "test-utils"))]
         {
             let mut fault = self.inner.routing_ack_continuation_failure.lock().expect("routing ACK fault state poisoned");
             if fault.as_ref().is_some_and(|(execution, stage, message)|
-                execution == execution_id && stage == stage_id && message == message_id) {
+                execution == &execution_id && stage == &stage_id && message == &message_id) {
                 fault.take();
                 return Err(RoutingAuthorityCompletionError::AcknowledgementCommitted {
-                    event_id: acknowledged.event_ledger_event_id.clone(), operation_id,
+                    event_id: committed_execution_event_id, operation_id,
                     error: SwarmError::LedgerFailed("injected continuation failure".into()),
                 });
             }
         }
-        let batch = self.drive_routing_lifecycle(execution_id, launches).await.map_err(|error|
+        let batch = self.drive_routing_lifecycle(&execution_id, launches).await.map_err(|error|
             RoutingAuthorityCompletionError::AcknowledgementCommitted {
-                event_id: acknowledged.event_ledger_event_id.clone(), operation_id, error,
+                event_id: committed_execution_event_id.clone(), operation_id, error,
             })?;
-        Ok(RoutingAuthorityCompletion {
-            batch, committed_execution_event_id: acknowledged.event_ledger_event_id, operation_id,
-        })
+        Ok(RoutingAuthorityCompletion { batch, committed_execution_event_id, operation_id })
     }
 
     pub(crate) async fn complete_authority_routing_stage(
