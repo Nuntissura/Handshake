@@ -211,7 +211,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_resource_domain($resource: record
         AND $parent_row.created_by_principal_id.status = 'enabled' { $parent } ELSE { NONE };
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_original_grant($resource: record<protected_resources>, $grant: record<resource_grants>, $capability: string, $action: string) {
-    IF !fn::mt109_live_session() { RETURN false; };
+    -- fn::mt109_ledger_access re-checks the live session as the last conjunct below.
     LET $grant_row = $grant.*;
     RETURN $grant_row.resource_id = $resource
         AND $grant_row.account_id = $auth.account_id AND $grant_row.principal_id = $auth.principal_id
