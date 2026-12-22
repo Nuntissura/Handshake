@@ -37783,5 +37783,44 @@
       "03cf7d6d86e05e2137c2da089ab0ecde8e9d3af0602912a30ae3468d2ca34c00",
       "db4dca6c6e22b28423ce11b94ae6d91f1ca7f94be797588ce431fce2f1bd599a"
     ]
+  },
+  "host_lead_20261222_r48_preserve": {
+    "authority": "515d1874",
+    "reason": "Protect four overlapping R44 pairs against warm Cargo path replacement. Other two not selected.",
+    "files": [
+      "model_lane_recovery_surreal_tests-3df2fd02820a6a1e.exe",
+      "model_lane_recovery_surreal_tests-3df2fd02820a6a1e.pdb",
+      "model_lane_diagnostics_surreal_tests-56b69f6c43327b09.exe",
+      "model_lane_diagnostics_surreal_tests-56b69f6c43327b09.pdb",
+      "operator_chat_surreal_tests-1b67721192176764.exe",
+      "operator_chat_surreal_tests-1b67721192176764.pdb",
+      "model_lane_promotion_surreal_tests-865752036ffa7b0a.exe",
+      "model_lane_promotion_surreal_tests-865752036ffa7b0a.pdb"
+    ],
+    "helper": "2cf53dfbf9cbeb829d6ab16c5c7695c2d23a1c24b9fe878692b8bfadc92a6829",
+    "decision": "D exclusive copy only with C+D idle, locked slots, original single link identity and readback. No file removal. Do not start until retirement and D compiler release."
+  },
+  "host_lead_20261222_r48_retired": {
+    "decision": "7a2c51d3",
+    "actor": "loom_validation",
+    "result": "Exit 0. 30 paired SHA checks and retirements. Lead verified all source paths absent, archive identities and lengths present. Both slots released.",
+    "bytes": 15867970048,
+    "journals": [
+      "c10c74f310b6fa5f149e75220a87a5f8e76037dad2cbac358e4f1b415baa8a8e",
+      "57cab1f7b4caf4cacbf8df5b39c402a2344b373b4e0d43083a995d975cfed548"
+    ]
+  },
+  "host_lead_20261222_r47_published": {
+    "head": "e801596a93a4e24dda266c98f109b00d78fa6133",
+    "tree": "6771ac489dc5c04d81171d88d7482fdb7946cc01",
+    "base": "44510a11981bb38c76e98de2730de4d0ce843f4e",
+    "command": "cargo +1.97.1 check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --features app-runtime,surreal-test-support,test-utils -j 1",
+    "log": "daf500d8f64e747c340600383762dd4890680cf2d7e15b80a6207d4298c8c0a3",
+    "receipt": "232b5a7405e960d5d7003c98bec61d8c3c22dcbdd049430ae8ea0d98a37c103c",
+    "result": "INTERIM_COMPILE_ONLY exit 0. 560 warnings. Verified clean FF feature backup, local and remote and tracking ref. No main integration. No runtime or B7 verdict.",
+    "format": "Rustfmt inherited differences. 7 starts inside R46 changes in resource_authority and swarm model_lane. No format PASS.",
+    "preserved": "76011b5ebef2d9670773869d24b3b784bb24fbe4fe586e7e51e4f1d4aad694ef",
+    "allocation": "0e698e047ef94b7e83054b0806d8b64532b4c074c933501acd02620667aa1dc0",
+    "unique": 199569461964
   }
 }
