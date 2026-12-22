@@ -38614,5 +38614,22 @@
       "code_origin": "3fca9514, a shared Phase 2 checkpoint of 2026-10-25",
       "undecided": "Whether a later MT-172 permission change caused the empty read. If so, it blocks MT-172 under #/host_lead_20261222_r52_scope_boundary."
     }
+  },
+  "host_lead_20261222_nested_begin_review": {
+    "recorded_at_utc": "2026-12-22T15:49:19.753069+00:00",
+    "refines": "host_lead_20261222_routing_under_update",
+    "reviewed_range": "2a0b1c6a47c8535c91b67690c9955e3a7c629c48..8b14e0ea92a9bbf8390cfe3434afcd0c0fdec4d3 in Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h",
+    "independent_review": "ACCEPT WITH CONDITIONS, source only. Detection, result indexes and rollback hold. No further nested BEGIN found.",
+    "raw_key_decision": "Hashing the routing idempotency keys is intended: the ledger key is globally unique and the schema requires the prefixes. The two raw-key test assertions are wrong and are replaced by stricter ones computed independently in the test file.",
+    "released": [
+      "Replace the two raw-key assertions with the reviewer's exact text.",
+      "Add the missing refusal for the execution row in ROUTING_COMMIT_QUERY, with a revision 2 test.",
+      "Trace, read-only, whether a second routing commit in one transaction is refused."
+    ],
+    "conditions_before_pass": [
+      "All tests of routing_execution_surreal_tests, the schema test and the library tests pass on the final candidate.",
+      "The routing launch and ending finding is closed separately with signed-in proof, including two commits in one transaction."
+    ],
+    "limits": "Not compiled or run."
   }
 }
