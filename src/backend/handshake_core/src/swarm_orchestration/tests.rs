@@ -5713,17 +5713,28 @@ async fn n1_production_constructor_refuses_launch_without_dexterity_contract() {
     legacy.drain_all().await.unwrap();
 }
 
-/// The store side of a routing stage launch: `record_existing_run_launch` under a signed-in Update.
+/// The store side of a routing execution under its signed-in login: the launch of a stage through
+/// `record_existing_run_launch`, and the first transition of the execution.
 #[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
 mod stage_enrollment {
     use super::*;
     use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
     use crate::swarm_orchestration::model_lane::{
         build_successful_launch_records, DexterityLaunchContract, ModelLaneError, ModelLaneRecord, ModelLaneResult,
-        ModelLaneRunRecord, ModelLaneStatus, ModelLaneStore, NewModelLane, NewModelLaneRun,
+        ModelLaneRoutingPolicy, ModelLaneRunRecord, ModelLaneStatus, ModelLaneStore, NewModelLane,
+        NewModelLaneContextBundleArtifactBinding, NewModelLaneMessage, NewModelLanePromotionDecision, NewModelLaneRun,
+    };
+    use crate::storage::surreal::RowFilter;
+    use crate::swarm_orchestration::routing::{
+        ModelLaneRoutingAuthority, ModelLaneRoutingGraph, ModelLaneRoutingStageLaunchPlan,
+    };
+    use crate::swarm_orchestration::routing_execution::{
+        ModelLaneRoutingExecutionContext, ModelLaneRoutingExecutionStore,
     };
     use crate::test_harness::crdt_workspace::AuthenticatedModelLaneFixture;
     use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
+    use serde_json::{json, Value};
+    use sha2::{Digest, Sha256};
 
     async fn signed_in<T>(authority: &AuthenticatedModelLaneFixture, action: ResourceAction,
         operation: impl std::future::Future<Output = ModelLaneResult<T>>) -> ModelLaneResult<T> {
@@ -5770,6 +5781,105 @@ mod stage_enrollment {
         async fn lanes(&self) -> Vec<ModelLaneRecord> {
             signed_in(&self.authority, ResourceAction::Read, self.store.replay_run(&self.run.run_id)).await
                 .expect("signed-in replay").lanes
+        }
+        /// Stores the input of a routing execution on this run and seeds its selecting decision: an operator
+        /// lane policy, whose first stage is local. Returns the decision, the authority and the context.
+        async fn select_routing(&self) -> (String, ModelLaneRoutingAuthority, ModelLaneRoutingExecutionContext) {
+            let run = &self.run;
+            let lane = self.records(0).1;
+            let locus = run.locus_binding.clone().expect("run locus");
+            let payload = json!({ "schema_id": "hsk.model_lane_promoted_artifact@1", "artifact_version": "1",
+                "body": "routing input" });
+            let payload_sha256 = hex::encode(Sha256::digest(payload.to_string()));
+            let artifact_ref = format!("artifact://routing-input/{}", run.run_id);
+            let artifact: NewModelLaneContextBundleArtifactBinding = serde_json::from_value(json!({
+                "artifact_binding_id": format!("artifact-binding-{}", run.run_id),
+                "run_id": &run.run_id, "trace_id": &run.trace_id,
+                "artifact_ref": &artifact_ref, "artifact_payload_ref": &artifact_ref,
+                "artifact_sha256": &payload_sha256, "content_hash": &payload_sha256,
+                "artifact_kind": "model_lane_promoted_artifact",
+                "artifact_manifest_ref": format!("artifact-manifest://routing-input/{}", run.run_id),
+                "payload_json": payload,
+                "event_ledger_stream_id": &run.event_ledger_stream_id,
+                "work_packet_id": &run.work_packet_id, "micro_task_id": &run.micro_task_id,
+                "task_board_id": &run.task_board_id, "owner_session": &run.owner_session,
+                "idempotency_key": format!("artifact-binding-{}", run.run_id),
+                "created_at_utc": "2026-09-02T00:01:00Z", "diagnostic_payload": {},
+            })).expect("routing input artifact");
+            let message: NewModelLaneMessage = serde_json::from_value(json!({
+                "message_id": format!("message-{}", run.run_id), "run_id": &run.run_id, "trace_id": &run.trace_id,
+                "message_span_id": format!("span-message-{}", run.run_id), "parent_span_id": &lane.lane_span_id,
+                "linked_span_contexts": [&run.trace_id],
+                "from_lane_id": &lane.lane_id, "to_lane": { "target_kind": "coordinator" },
+                "routing": { "target_role": "coordinator", "target_session": &run.coordinator_session_id,
+                    "correlation_id": format!("correlation-{}", run.run_id), "requires_ack": true },
+                "kind": "proposal", "authority": "advisory", "summary": "routing input",
+                "payload_ref": &artifact_ref, "payload_sha256": &payload_sha256,
+                "event_ledger_stream_id": &run.event_ledger_stream_id, "tool_gate_decision_refs": ["tool-gate://routing-input"],
+                "coordinator_session_id": &run.coordinator_session_id,
+                "work_packet_id": &run.work_packet_id, "micro_task_id": &run.micro_task_id,
+                "task_board_id": &run.task_board_id, "owner_session": &run.owner_session,
+                "locus_binding": &locus, "idempotency_key": format!("message-{}", run.run_id),
+                "replay_order_key": "0010-input", "created_at_utc": "2026-09-02T00:01:30Z", "diagnostic_payload": {},
+            })).expect("routing input message");
+            let model_id = self.live.model_id.to_string();
+            let message = signed_in(&self.authority, ResourceAction::Create, async {
+                self.store.record_lane(lane.clone()).await?;
+                self.store.record_context_bundle_artifact_binding(artifact).await?;
+                self.store.record_message(message).await
+            }).await.expect("persist the routing input signed in");
+
+            let policy = ModelLaneRoutingPolicy::OperatorLane;
+            let input_ref = format!("model-lane-message://{}", message.message_id);
+            let plan = ModelLaneRoutingGraph::for_policy(policy).stages.iter().enumerate().map(|(index, stage)| {
+                let (lane_id, model_id) = if index == 0 { (lane.lane_id.clone(), Some(model_id.clone())) }
+                    else { (format!("operator-{}", lane.lane_id), None) };
+                ModelLaneRoutingStageLaunchPlan { stage_id: stage.stage_id.clone(), dispatch_target: stage.target,
+                    lane_id: Some(lane_id), model_id, provider: None }
+            }).collect::<Vec<_>>();
+            let decision: NewModelLanePromotionDecision = serde_json::from_value(json!({
+                "decision_id": format!("select-{}", run.run_id), "run_id": &run.run_id, "trace_id": &run.trace_id,
+                "decision_span_id": format!("span-select-{}", run.run_id), "linked_span_contexts": [&run.trace_id],
+                "coordinator_session_id": &run.coordinator_session_id, "routing_policy": policy,
+                "routing_launch_plan": plan,
+                "input_refs": [&input_ref], "selected_input_refs": [&input_ref], "rejected_input_refs": [],
+                "operator_authority_ref": "operator://routing-claim",
+                "expected_event_ledger_aggregate_type": "model_lane_message",
+                "expected_event_ledger_aggregate_id": &message.message_id,
+                "expected_event_ledger_version": message.event_stream_version,
+                "base_snapshot_ref": "not-applicable", "current_base_snapshot_ref": "not-applicable",
+                "state_vector": "not-applicable", "current_state_vector": "not-applicable",
+                "schema_id": "hsk.model_lane_message@1", "deterministic_tie_break_rule": "lowest_event_seq",
+                "promotion_gate_ref": "promotion-gate://routing-claim",
+                "promotion_receipt_ref": "promotion-receipt://routing-claim",
+                "promoted_artifact_ref": &artifact_ref, "promoted_artifact_sha256": &payload_sha256,
+                "promoted_artifact_version": "1",
+                "event_ledger_stream_id": &run.event_ledger_stream_id,
+                "work_packet_id": &run.work_packet_id, "micro_task_id": &run.micro_task_id,
+                "task_board_id": &run.task_board_id, "owner_session": &run.owner_session,
+                "idempotency_key": format!("select-{}", run.run_id), "replay_order_key": "0020-select",
+                "created_at_utc": "2026-09-02T00:02:00Z", "diagnostic_payload": {},
+            })).expect("selecting decision");
+            let decision = self.authority.seed_selecting_decision(decision).await;
+            let authority = ModelLaneRoutingAuthority { cloud_consent_receipt_ref: None, validator_authority_ref: None,
+                operator_authority_ref: decision.operator_authority_ref.clone() };
+            let context = ModelLaneRoutingExecutionContext {
+                run_id: run.run_id.clone(), trace_id: run.trace_id.clone(), run_span_id: run.run_span_id.clone(),
+                coordinator_session_id: run.coordinator_session_id.clone(), locus_ref: locus.locus_binding_ref,
+                work_packet_id: run.work_packet_id.clone().expect("run work packet"),
+                micro_task_id: run.micro_task_id.clone(),
+                task_board_id: run.task_board_id.clone().expect("run task board"),
+                owner_session: run.owner_session.clone(), initial_input_ref: input_ref, initial_input_sha256: payload_sha256,
+            };
+            (decision.decision_id.clone(), authority, context)
+        }
+        /// `fields` of every row of `table`, read as root.
+        async fn stored(&self, table: &str, fields: &[&str]) -> Vec<Vec<Value>> {
+            let inspector = self.authority.storage.test_inspector();
+            let table = inspector.table_selector(table).await.expect("select a stored table");
+            let selected = fields.iter().map(|field| table.field(field).expect("cataloged field")).collect::<Vec<_>>();
+            inspector.project(&table, &selected, RowFilter::All).await.expect("read a stored table as root").into_iter()
+                .map(|row| fields.iter().map(|field| row.values[*field].clone()).collect()).collect()
         }
         async fn cleanup(self) {
             let Self { mut isolated, authority, store, .. } = self;
@@ -5818,6 +5928,45 @@ mod stage_enrollment {
         drop(foreign);
 
         assert!(enrollment.lanes().await.is_empty(), "a refused enrollment stores no lane");
+        enrollment.cleanup().await;
+    }
+
+    /// Run this directly after the schema gate. Only a signed-in update shows that the update permission of
+    /// each routing table recognizes the stored row: root skips permissions. The production executor commits
+    /// both revisions. A refused row is skipped by the engine, and the claim then fails.
+    #[tokio::test]
+    async fn a_signed_in_claim_updates_the_execution_the_attempt_and_the_outbox() {
+        const RECEIPTS: [&str; 3] = ["model_lane_routing_execution", "model_lane_routing_stage_attempt",
+            "model_lane_routing_outbox"];
+        let enrollment = Enrollment::create("routing-claim").await;
+        let (decision, authority, context) = enrollment.select_routing().await;
+        let executor = ModelLaneRoutingExecutionStore::with_lease(enrollment.store.clone(), "worker-a", 600_000);
+        signed_in(&enrollment.authority, ResourceAction::Create, async {
+            executor.begin_execution("routing-claim", &decision, &authority, context).await.map_err(ModelLaneError::InvalidInput)
+        }).await.expect("create the execution under Create");
+        assert_eq!(enrollment.stored(RECEIPTS[0], &["revision"]).await, [[json!(1)]]);
+        assert_eq!(enrollment.stored(RECEIPTS[1], &["state", "lease_owner"]).await, [[json!("scheduled"), Value::Null]]);
+        assert_eq!(enrollment.stored(RECEIPTS[2], &["status", "lease_owner"]).await, [[json!("pending"), Value::Null]]);
+
+        let claims = signed_in(&enrollment.authority, ResourceAction::Update, async {
+            executor.claim_ready("routing-claim", &[]).await.map_err(ModelLaneError::InvalidInput)
+        }).await.expect("claim the first stage under Update");
+        assert_eq!(claims.len(), 1);
+        let fence = json!(claims[0].fencing_token);
+        assert_eq!(enrollment.stored(RECEIPTS[0], &["revision"]).await, [[json!(2)]]);
+        assert_eq!(enrollment.stored(RECEIPTS[1], &["state", "lease_owner", "fencing_token"]).await,
+            [[json!("claimed"), json!("worker-a"), fence.clone()]]);
+        assert_eq!(enrollment.stored(RECEIPTS[2], &["status", "lease_owner", "fencing_token"]).await,
+            [[json!("claimed"), json!("worker-a"), fence]]);
+
+        // Two revisions with one receipt each, and every row names the newer one.
+        let ledger = enrollment.stored("kernel_event_ledger", &["aggregate_type", "event_sequence"]).await;
+        for table in RECEIPTS {
+            let receipts = ledger.iter().filter(|receipt| receipt[0] == table)
+                .map(|receipt| receipt[1].as_i64().expect("event sequence")).collect::<Vec<_>>();
+            assert_eq!(receipts.len(), 2, "{table}");
+            assert_eq!(enrollment.stored(table, &["event_ledger_seq"]).await, [[json!(receipts.iter().max())]], "{table}");
+        }
         enrollment.cleanup().await;
     }
 }
