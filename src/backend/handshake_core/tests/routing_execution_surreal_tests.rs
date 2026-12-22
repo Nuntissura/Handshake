@@ -2748,9 +2748,9 @@ mod stage_launch {
                     Ok(())
                 })
             });
-            // The planned model identity, so that a restarted stage keeps the model of its first generation.
+            // As in the real local adapters, every load has an id of its own.
             Ok(LiveSession::new(Arc::new(LocalRuntime::new(self.end.clone(), self.probe.clone())),
-                request.instance_id.model_id, CancellationToken::new(), teardown, process, os_pid))
+                ModelId::new_v7(), CancellationToken::new(), teardown, process, os_pid))
         }
     }
 
@@ -2819,7 +2819,7 @@ mod stage_launch {
         selection: ModelLanePromotionDecisionRecord,
         /// The planned lane of the local stage; no row exists before its launch.
         lane_id: String,
-        model: ModelId,
+        /// The planned model, not the id of a load.
         model_id: String,
         request: OperatorChatRoutingLifecycleRequest,
     }
@@ -2976,7 +2976,7 @@ mod stage_launch {
                     _ => None,
                 }).collect(),
             };
-            Self { run, selection, lane_id, model, model_id, request }
+            Self { run, selection, lane_id, model_id, request }
         }
         async fn replay(&self, authority: &AuthenticatedModelLaneFixture)
             -> handshake_core::swarm_orchestration::model_lane::ModelLaneReplay {
@@ -3101,9 +3101,9 @@ mod stage_launch {
         }
 
         /// The stage lane of the first attempt, built by the code of its launch and ended by the stopped worker.
-        async fn store_cancelled_first_generation(&self) {
+        async fn store_cancelled_first_generation(&self) -> ModelLaneRecord {
             let teardown: SessionTeardown = Arc::new(|| Box::pin(async { Ok(()) }));
-            let stopped = LiveSession::new(Arc::new(LocalRuntime::new(End::AtOnce, Arc::default())), self.plan.model,
+            let stopped = LiveSession::new(Arc::new(LocalRuntime::new(End::AtOnce, Arc::default())), ModelId::new_v7(),
                 CancellationToken::new(), teardown, ProcessOwnershipRecordId::new_v7(), 61_999);
             let lane = self.service.routing_stage_lane_for_test(&self.plan.request, &self.plan.run,
                 &self.plan.selection.inner.routing_launch_plan, STAGE_ID, &stopped).expect("the lane of a local launch");
@@ -3112,6 +3112,23 @@ mod stage_launch {
                 self.seeded.store.record_lane_terminal_status(&self.plan.lane_id, ModelLaneStatus::Cancelled, "worker stopped").await
             }).await.expect("store the ended first generation");
             assert_eq!((ended.status.clone(), ended.restart_generation), (ModelLaneStatus::Cancelled, 0));
+            ended
+        }
+
+        async fn stage_lane(&self) -> ModelLaneRecord {
+            self.plan.replay(&self.seeded.authority).await.lanes.into_iter()
+                .find(|lane| lane.lane_id == self.plan.lane_id).expect("the replay shows the stage lane")
+        }
+        /// The stage lane is the restart of `first`: another session and load of the same planned model.
+        async fn assert_restart_of(&self, first: &ModelLaneRecord) {
+            let lane = self.stage_lane().await;
+            assert_eq!((first.restart_generation, lane.restart_generation), (0, 1));
+            let planned = format!("swarm-session:{}#", self.plan.model_id);
+            assert!(first.session_id.starts_with(&planned) && lane.session_id.starts_with(&planned),
+                "{} {}", first.session_id, lane.session_id);
+            assert_ne!(first.session_id, lane.session_id);
+            assert_ne!(first.model_id, lane.model_id, "every load has its own id");
+            assert_ne!(first.process_ownership_ref, lane.process_ownership_ref);
         }
 
         /// The stage returned the output of the runtime, and the replay holds the message for it.
@@ -3310,10 +3327,11 @@ mod stage_launch {
         let launch = StageLaunch::create("stage-restart", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
         launch.store_revision(1).await;
         launch.store_revision(2).await;
-        launch.store_cancelled_first_generation().await;
+        let first = launch.store_cancelled_first_generation().await;
         let batch = launch.dispatch("recover").await;
         assert_eq!(batch.execution.stages[STAGE_ID].attempt, 2);
         launch.assert_output(&launch.plan, &batch, STAGE_ID).await;
+        launch.assert_restart_of(&first).await;
         launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 1).await;
         launch.finish().await;
     }
