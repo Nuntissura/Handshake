@@ -41844,5 +41844,14 @@
     "content": "Author's report: the code of an error thrown inside a table event is now logged; the record id is replaced by the table name, because GET /logs/tail returns raw lines of the log file.",
     "fit": "01, 02, 03, 10, 11, 12, 13, 15, 16, 17, 18, 19, 19b, 20a v2, 22 apply in this order on a41411f2 (checked in a scratch repository).",
     "state": "Correction to be confirmed by the security reviewer. Not compiled, not run."
+  },
+  "host_lead_20261222_log_route_without_session": {
+    "recorded_at_utc": "2026-12-22T21:26:40.149704+00:00",
+    "refines": "host_lead_20261222_patch_20a_v2",
+    "finding": "GET /logs/tail returns up to 1000 raw lines of data/logs/handshake_core.log. Neither the handler (src/api/logs.rs) nor the layer around the routes (configured_registry_context, which only sets the capability registry) checks a session. Read by the host.",
+    "origin": "src/api/logs.rs dates from 30f06087 (2025-12-07); no MT-172 commit touches that file.",
+    "classification": "Not caused by MT-172, so it does not block MT-172 under the scope boundary. Owner UNASSIGNED; to be shown to the Operator with the final list. No repair here.",
+    "consequence_for_mt172": "New log text of MT-172 must carry no private data; patch 20a v2 logs the table name instead of the record id.",
+    "not_checked": "Not reproduced at runtime; whether the log file holds private data today was not examined."
   }
 }
