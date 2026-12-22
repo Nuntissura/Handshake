@@ -2848,8 +2848,17 @@ impl OperatorChatLaunchService {
             }
         };
         continuation.revalidate().await.map_err(ModelLaneError::from)?;
+        // The resumed stages work on the workspace of the captured authority and on its canonical run, so a
+        // stage launch or a session ending uses these sources and captures no others beside them.
+        let continuation = continuation.with_selected_run(prepared.run().run_id.clone()).map_err(ModelLaneError::from)?;
+        let subject = crate::storage::surreal::ModelLaneOperationSubject {
+            kind: crate::storage::surreal::resource_authority::ResourceKind::Workspace,
+            external_id: continuation.original_scope().workspace_id.ok_or_else(|| ModelLaneError::AuthorityDenied(
+                "authority continuation has no workspace".into()))?,
+        };
         let completed = storage.with_record_user_scope(continuation.original_scope(),
             crate::storage::surreal::with_configured_capability_registry(continuation.registry(),
+                crate::storage::surreal::with_model_lane_subject(subject,
                 crate::storage::surreal::resource_authority::with_routing_original_sources(continuation.clone(),
                     Box::pin(self.coordinator.complete_authority_and_resume_routing_lifecycle(
                 prepared.into_permit(),
@@ -2857,7 +2866,7 @@ impl OperatorChatLaunchService {
                 &request.stage_id,
                 &request.message_id,
                 launches,
-            ))))).await
+            )))))).await
             .map_err(|error| match error {
                 super::coordinator::RoutingAuthorityCompletionError::AcknowledgementCommitted { event_id, operation_id, error } =>
                     OperatorChatError::AcknowledgementCommitted { event_id, operation_id, error },
