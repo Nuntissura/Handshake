@@ -41967,5 +41967,27 @@
     "author_reports": "185 steps, 499 tests, stages a to h; simulation exit 0 with made-up inventory totals. Attention limits 209520 s in total, warning limits and no forecast. Planned total after h 216.44 of 218.5 GB.",
     "order_change": "Upgrade and navigation tests stand before the long promotion and recovery work; stage c is released only after the host has judged the navigation steps.",
     "state": "Draft. Structure in independent review; names follow after patches 23 and 19c."
+  },
+  "host_lead_20261222_patch_19c_received": {
+    "recorded_at_utc": "2026-12-22T21:33:51.031495+00:00",
+    "refines": "host_lead_20261222_navigation_patch_19_review",
+    "patch_19c": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/19c-memory-pack-barrier-proof-v2.patch",
+      "sha256": "2577ab3f6e0e55e1586c0b4e12c8d6784fbc04c1e035d4eb05b708087d9660a9",
+      "replaces": "02c1bb8e2a0266090533c6d2c85512946d7b958691ea31987f280e49cb473c30 (never stored)"
+    },
+    "fit": "01, 02, 03, 10, 11, 12, 13, 15, 16, 17, 18, 19, 19b, 20a v2, 22 v2, 21, 19c v2 apply in this order on a41411f2 (checked in a scratch repository). 19c needs 21 underneath.",
+    "state": "In security review and test review. Not compiled, not run."
+  },
+  "host_lead_20261222_patch_23_answers": {
+    "recorded_at_utc": "2026-12-22T21:33:51.031495+00:00",
+    "refines": "host_lead_20261222_lookup_comparison_decision",
+    "state": "Provisional; binding only with the security review of the rules. No code before that.",
+    "a_naming_message": "As proof a message names an artifact only by payload_ref AND payload_sha256. As an obstacle the reference alone is enough. An equal hash alone never ties them.",
+    "b_no_naming_message": "Open for the security review: visible only if a search that also sees rows hidden from the caller finds none; if such a search cannot be proven, the artifact stays hidden and the loss is recorded.",
+    "c_denied_handoff": "The artifact stays hidden, no fallback to the message rule.",
+    "d_reason_code": "Selects the run only; it is not shown as an error code. The count requires a surviving lane, recovery event or handoff that carries the code.",
+    "e_own_field_match": "Returns the whole run as in the original, every row under its own check.",
+    "stored_input": "The author reports that reason_code needs an addition to the stored handoff context, against the reviewer's statement that the stored input stays unchanged. The security review settles it."
   }
 }
