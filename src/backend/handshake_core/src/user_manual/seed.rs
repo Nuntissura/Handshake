@@ -5209,6 +5209,14 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  failure is logged, a returned stage names `session cleanup pending` in its detail, \
                  and the session stays `Cancelling`. A routing cancel that answers `Cancelled` therefore \
                  does not prove that the session has ended: repeat the cancel or check the session. \
+                 An error from a routing execute or recover does not prove that nothing was stored: \
+                 read the execution under an authorized login to see its true state. When your own \
+                 login or its grant is withdrawn while a stage generates, the generation stops at the \
+                 next heartbeat, at most a few seconds after the 10-second interval, or its finished \
+                 output is refused. None of that output is stored and no cloud stage takes over. The \
+                 stage stays in flight until its lease ends, 30 seconds after the last stored \
+                 heartbeat; an authorized recover then schedules it again. Its session can hold its \
+                 slot until the Handshake process ends. \
                  Before a routing execution starts or recovers, \
                  only an unfinished cleanup of the same execution, or of an instance it is about to \
                  reuse, holds it up. A routing stage attaches its lane to the run that its execution \
