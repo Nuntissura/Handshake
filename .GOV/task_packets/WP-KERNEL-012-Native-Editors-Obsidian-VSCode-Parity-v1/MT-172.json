@@ -41921,5 +41921,51 @@
     ],
     "state": "In security review and test review. Not compiled, not run.",
     "next": "Author writes 19c on top of 21; 23 follows the complete comparison of all lookups."
+  },
+  "host_lead_20261222_lookup_comparison_decision": {
+    "recorded_at_utc": "2026-12-22T21:31:53.731234+00:00",
+    "refines": "host_lead_20261222_narrowed_lookups",
+    "corrects": [
+      "host_lead_20261222_navigation_lost_functions",
+      "host_lead_20261222_loom_fems_lookups_in_scope"
+    ],
+    "correction": "Both records say no decision on the removals was found. One exists: packet.json#/operator_core_unblock_amendments_20261012/navigation/descendant_contract_amendment (WP012-P2-NAVIGATION-TYPED-PROVENANCE-REDACTION-001, Operator quote: Approve typed provenance and redaction). It orders 404 for exact denied or unresolved child selectors and preserves authorized owner results and every original assertion. It names none of the removed lookups.",
+    "second_correction": "At 34fb6f34 api/mod.rs did not mount the navigation routes; that came with 2b7b9480 (2026-10-12). Checked by the host. So the lookups are lost against the contract and the original store, not against a served route.",
+    "reviewer": "Independent reviewer, reading only; nothing compiled or run",
+    "no_loss": [
+      "run_id",
+      "lane_id",
+      "message_id",
+      "model_session_id",
+      "session_id",
+      "wp_id",
+      "mt_id",
+      "task_board_id",
+      "trace_id",
+      "span_id",
+      "event id and sequence",
+      "trace, diagnostics and recovery filters"
+    ],
+    "restore_in_patch_23": {
+      "context_bundle_id": "Also the run's own field, an authorized owner result asserted by the original test. Never as a fallback for a denied or damaged handoff.",
+      "artifact_ref": "An artifact without a handoff counts if every message of the run that names it is visible and has no CRDT binding; content check stays. The run, lane and message routes show it again.",
+      "handoff_without_crdt_payload": "Counts when its source message has no CRDT binding, the only form the writer accepts there. A CRDT message without crdt_payload stays hidden.",
+      "reason_code": "error_code also matches context_handoff.reason_code of a handoff that survived the checks."
+    },
+    "not_restored": {
+      "memory_pack_ref_and_hash": "The reviewer recommends matching the made-up names memory-pack://operator-chat/{run} and memory-pack://dexterity/{run}. Not done: they resolve to no stored pack, and the Operator's amendment literally orders 404 for unresolved child selectors. Consequence: ordinary runs are not found by memory pack. Shown to the Operator and the final validator; the Operator can decide otherwise.",
+      "others": "Seven record kinds without navigation read, nested copies, recovery payload references, unchecked free text: recorded as differences."
+    },
+    "scope_exception": "The NotFound branch of assert_canonical_context_handoff in src/test_harness/swarm_lane_diagnostics.rs and in tests/swarm_lane_diagnostics_surreal_tests.rs contradicts the restored behaviour. Only that branch may change, after the design review; both files go into the list of out-of-scope files for the Operator.",
+    "order": "Independent security review of the rules, then patch 23, then source review."
+  },
+  "host_lead_20261222_next_plan_draft": {
+    "recorded_at_utc": "2026-12-22T21:31:53.731234+00:00",
+    "refines": "host_lead_20261222_loom_fems_design_go",
+    "draft": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/next-plan/draft",
+    "plan_sha256": "cf776ad6b67e80a90f56499736e047f79c9e02198857dcabaf77f40318799e0e",
+    "author_reports": "185 steps, 499 tests, stages a to h; simulation exit 0 with made-up inventory totals. Attention limits 209520 s in total, warning limits and no forecast. Planned total after h 216.44 of 218.5 GB.",
+    "order_change": "Upgrade and navigation tests stand before the long promotion and recovery work; stage c is released only after the host has judged the navigation steps.",
+    "state": "Draft. Structure in independent review; names follow after patches 23 and 19c."
   }
 }
