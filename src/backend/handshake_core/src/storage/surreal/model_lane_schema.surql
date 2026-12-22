@@ -3800,8 +3800,11 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_record_access($row: object, $write: 
         OR $ledger.access_space_id != $row.access_space_id OR $ledger.workspace_id != $row.workspace_id
         OR !fn::wp012_routing_receipt($ledger, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) { RETURN false; };
     IF $write AND !fn::wp012_routing_write_fence($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) { RETURN false; };
-    -- UPDATE checks the stored row and then the edited row. Only a row equal to the stored one may keep its
-    -- earlier receipt; every changed row needs the receipt of the current mutation.
+    -- The receipt carries record_json, and with it the revision that the row and the fence must name.
+    IF $write AND $execution.record_json.revision != $execution.revision { RETURN false; };
+    -- UPDATE checks the stored row and then the edited row. A row equal to the stored one may keep its earlier
+    -- receipt. A changed row needs a receipt of the bound mutation that is newer than the stored one. Nothing
+    -- binds an outbox status to the execution.
     LET $stored = IF $write { LET $current = (SELECT * FROM ONLY $row.id); $current } ELSE { NONE };
     LET $replaced = $write AND $stored != NONE AND $row = $stored;
     IF $replaced {
@@ -3823,7 +3826,12 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_record_access($row: object, $write: 
             } ELSE IF $row.command_id != $outbox.command_id OR $row.stage_id != $outbox.stage_id
                 OR $row.attempt != $outbox.attempt { RETURN false; };
         };
-    } ELSE IF $write AND !fn::wp012_routing_receipt($ledger, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) { RETURN false; };
+    } ELSE IF $write AND (($stored != NONE AND $ledger.event_sequence <= $stored.event_ledger_seq)
+        OR !fn::wp012_routing_receipt($ledger, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision)) { RETURN false; };
+    IF $write AND $aggregate = 'model_lane_routing_stage_attempt' {
+        LET $bound = array::filter(object::entries($execution.record_json.stages), |$entry| { $entry[0] = $attempt.stage_id });
+        IF array::len($bound) != 1 OR $bound[0][1] != $attempt.record_json { RETURN false; };
+    };
     RETURN IF $aggregate = 'model_lane_routing_execution' {
         $ledger.aggregate_id = $row.execution_id AND $row.record_json = fn::wp012_routing_execution_projection($ledger.payload.record)
             AND $row.revision = $row.record_json.revision AND (IF $write { $row.context_hash = $execution.context_hash } ELSE { string::len($row.context_hash) = 64 })
