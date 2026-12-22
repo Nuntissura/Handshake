@@ -38762,5 +38762,21 @@
     "origin": "The missing retry comes from 34fb6f34. 123dd088 of this MT made cloud endings take the workspace fence while holding run and lane.",
     "decision": "Blocker, repaired here: retry only an exact write conflict while acquiring a fence. Unknown outcomes stay pending.",
     "limits": "Found by reading; not reproduced, frequency unknown."
+  },
+  "host_lead_20261222_routing_coordinator_candidate": {
+    "recorded_at_utc": "2026-12-22T16:07:00.496420+00:00",
+    "refines": "host_lead_20261222_routing_under_update_release",
+    "candidate": {
+      "head": "0afe0439a5da81b1855bdb30cea017b875e29670",
+      "tree": "7aa4e03ace9c2948383fff73e7da1573d393d905",
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "range_base": "a957dc099cc5b46c9fc53b6759f8c6278173d4b6"
+    },
+    "state": "Routing launch and ending under Update, coordinator side, plus the review follow-ups. In independent review. Not compiled or run.",
+    "undecided": "The heartbeat of a stage awaiting authority still holds routing sources, and with them the read side of the authority publication lock. The reviewer determines origin and effect.",
+    "test_gaps": [
+      "The race fixed in 066c8164 has no deterministic test.",
+      "Stored success with a failing cleanup needs a real routing execution; assigned to the routing test file if its fixture allows it."
+    ]
   }
 }
