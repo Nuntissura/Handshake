@@ -39194,5 +39194,29 @@
       "why_no_blocker": "The contract of SwarmEventSink requires handling for terminal events; these are start events.",
       "owner": "WP-KERNEL-012 level"
     }
+  },
+  "host_lead_20261222_routing_delay_review": {
+    "recorded_at_utc": "2026-12-22T16:38:14.888447+00:00",
+    "refines": "host_lead_20261222_routing_delay_candidate",
+    "verdict": {
+      "7cee35ec932748256e0a860c748f50bd6c6843c3": "ACCEPT WITH ONE CONDITION",
+      "ad62bfb2ad9a56f361bde56700a6590b2eed6429": "ACCEPT"
+    },
+    "condition": "A lease that runs out through a delay between the run read and the InFlight write must leave the stage unsettled and must not cancel its siblings. The stage snapshot decides, not the error text.",
+    "runtime_proof_required": [
+      "A delay across the lease with an active sibling",
+      "An unsettled stage with a running sibling"
+    ],
+    "recorded_with_owner": [
+      {
+        "finding": "After the third expired attempt the Failed row keeps the detail 'expired lease compensated; requeue pending', which is wrong for a final state.",
+        "owner": "WP-KERNEL-012 level, routing_execution.rs"
+      }
+    ],
+    "limits": [
+      "Pure delays count as attempts.",
+      "A generation whose ending was delayed is generated again on recover, for a cloud stage possibly as a second paid call within the attempt limit and its consent.",
+      "Only the first unsettled error of a wave is returned; the stage states are stored."
+    ]
   }
 }
