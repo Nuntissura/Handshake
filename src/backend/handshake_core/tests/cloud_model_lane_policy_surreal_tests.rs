@@ -41,7 +41,17 @@ async fn prepared_cloud_lane(
     harness: &Harness,
     run: &str,
     lane: &str,
+    window: (String, String),
+) -> ModelLaneRecord {
+    prepared_cloud_lane_at(harness, run, lane, window, 0).await
+}
+
+async fn prepared_cloud_lane_at(
+    harness: &Harness,
+    run: &str,
+    lane: &str,
     (from, until): (String, String),
+    restart_generation: i64,
 ) -> ModelLaneRecord {
     let plan = harness
         .as_create(harness.store.record_cloud_projection_plan(projection(
@@ -62,16 +72,18 @@ async fn prepared_cloud_lane(
         )))
         .await
         .expect("record consent");
+    let mut input = cloud_lane(run, lane);
+    input.restart_generation = restart_generation;
     let (_, ready) = harness
         .as_create(
             harness
                 .store
-                .record_prepared_launch((currency_cloud_run(run, lane), cloud_lane(run, lane))),
+                .record_prepared_launch((currency_cloud_run(run, lane), input)),
         )
         .await
         .expect("launch through authenticated cloud and ordinary stores");
     assert_eq!(ready.status, ModelLaneStatus::Ready);
-    assert_eq!(ready.restart_generation, 0);
+    assert_eq!(ready.restart_generation, restart_generation);
     ready
 }
 
@@ -105,7 +117,7 @@ async fn assert_lane_history(
     harness: &Harness,
     read: &AuthenticatedModelLaneTestOperation,
     ready: &ModelLaneRecord,
-    completed: Option<&ModelLaneRecord>,
+    ended: Option<&ModelLaneRecord>,
 ) {
     use handshake_core::storage::surreal::RowFilter;
 
@@ -118,7 +130,7 @@ async fn assert_lane_history(
         .expect("owner reads the canonical ordinary lane");
     assert_eq!(
         replay.lanes.as_slice(),
-        std::slice::from_ref(completed.unwrap_or(ready))
+        std::slice::from_ref(ended.unwrap_or(ready))
     );
 
     // Count even orphaned events that authenticated head replay would not expose.
@@ -141,8 +153,8 @@ async fn assert_lane_history(
         .await
         .expect("inspect all events for the unique lane id");
     events.sort_by_key(|row| row.values["event_sequence"].as_i64().unwrap());
-    assert_eq!(events.len(), if completed.is_some() { 2 } else { 1 });
-    for (index, record) in std::iter::once(ready).chain(completed).enumerate() {
+    assert_eq!(events.len(), if ended.is_some() { 2 } else { 1 });
+    for (index, record) in std::iter::once(ready).chain(ended).enumerate() {
         let row = &events[index];
         assert_eq!(row.record_id.key, record.event_ledger_event_id);
         assert_eq!(row.values["event_sequence"], record.event_ledger_seq);
@@ -163,9 +175,38 @@ async fn assert_lane_history(
                 ready.event_ledger_event_id
             );
             assert_eq!(event["previous_event_ledger_seq"], ready.event_ledger_seq);
-            assert_eq!(event["reason"], "completed");
+            // The ledger keeps the ending, never the reason text that was given.
+            assert_eq!(event["status"], record.status.as_str());
+            assert_eq!(event["reason"], record.status.as_str());
         }
     }
+}
+
+/// Text a provider could return. It must never reach the ledger.
+const PROVIDER_REASON: &str = "provider said: key sk-raw-text was rejected";
+
+fn ordinary_reason(status: &ModelLaneStatus) -> &'static str {
+    if *status == ModelLaneStatus::Completed {
+        "completed"
+    } else {
+        PROVIDER_REASON
+    }
+}
+
+async fn end_cloud(
+    ctx: &CloudContext,
+    lane: &str,
+    status: ModelLaneStatus,
+    reason: &str,
+) -> Result<ModelLaneRecord, ModelLaneError> {
+    ctx.as_create(async {
+        Ok(ctx
+            .store
+            .record_lane_terminal_status(lane, status, reason)
+            .await)
+    })
+    .await
+    .expect("authenticate the original Workspace Create before attempting the ending")
 }
 
 async fn complete_cloud(
@@ -173,63 +214,109 @@ async fn complete_cloud(
     lane: &str,
     reason: &str,
 ) -> Result<ModelLaneRecord, ModelLaneError> {
-    ctx.as_create(async {
-        Ok(ctx
-            .store
-            .record_lane_terminal_status(lane, ModelLaneStatus::Completed, reason)
-            .await)
-    })
-    .await
-    .expect("authenticate the original Workspace Create before attempting completion")
+    end_cloud(ctx, lane, ModelLaneStatus::Completed, reason).await
 }
 
+async fn revoke_cloud(
+    harness: &Harness,
+    lane: &ModelLaneRecord,
+) -> Result<Vec<ModelLaneRecord>, ModelLaneError> {
+    harness
+        .as_update(harness.store.test_commit_cloud_consent_revocation(
+            lane.consent_receipt_ref.as_deref().unwrap(),
+            "operator-action://mt006/revoke-lane",
+            "withdraw consent",
+        ))
+        .await
+}
+
+async fn cloud_ledger_kinds(harness: &Harness, run: &str) -> Vec<String> {
+    let mut kinds = currency_kinds(
+        &harness.storage.test_inspector(),
+        "model_lane_cloud_event_ledger",
+        "aggregate_kind",
+        run,
+    )
+    .await;
+    kinds.sort();
+    kinds
+}
+
+fn count_kind(kinds: &[String], wanted: &str) -> usize {
+    kinds.iter().filter(|kind| *kind == wanted).count()
+}
+
+/// One ending of a cloud lane, `status`, on its own two lanes: what refuses it, what commits it, and
+/// what a later consent revocation does.
 async fn check_cloud_completion(
     harness: &Harness,
     foreign: &CloudContext,
     read: &AuthenticatedModelLaneTestOperation,
+    status: ModelLaneStatus,
 ) {
+    let name = status.as_str();
+    let reason = ordinary_reason(&status);
     let revoked = prepared_cloud_lane(
         harness,
-        "run-revoke-first",
-        "lane-revoke-first",
+        &format!("run-revoke-first-{name}"),
+        &format!("lane-revoke-first-{name}"),
         valid_window(),
     )
     .await;
     assert_lane_history(harness, read, &revoked, None).await;
-    let cancelled = harness
-        .as_update(harness.store.test_commit_cloud_consent_revocation(
-            revoked.consent_receipt_ref.as_deref().unwrap(),
-            "operator-action://mt006/revoke-first",
-            "withdraw consent before completion",
-        ))
+    let cancelled = revoke_cloud(harness, &revoked)
         .await
         .expect("revoke an admitted lane");
     assert_eq!(cancelled.len(), 1);
     assert_eq!(cancelled[0].lane_id, revoked.lane_id);
     assert_eq!(cancelled[0].status, ModelLaneStatus::Cancelled);
     assert_eq!(cancelled[0].failstate_code.as_deref(), Some("CX-MM-007"));
-    complete_cloud(&harness.ctx, &revoked.lane_id, "completed")
+    let refused = end_cloud(&harness.ctx, &revoked.lane_id, status.clone(), reason)
         .await
-        .expect_err("cannot complete after revocation");
+        .expect_err("cannot end a lane after revocation");
+    assert!(
+        !refused.to_string().contains("HSK-CLOUD-CONSENT-EXPIRED"),
+        "a revoked consent is not an expired one: {refused}"
+    );
     assert_lane_history(harness, read, &revoked, None).await;
 
-    let ready = prepared_cloud_lane(harness, "run-complete", "lane-complete", valid_window()).await;
+    let ready = prepared_cloud_lane(
+        harness,
+        &format!("run-end-{name}"),
+        &format!("lane-end-{name}"),
+        valid_window(),
+    )
+    .await;
     let lane = &ready.lane_id;
     assert_lane_history(harness, read, &ready, None).await;
-    complete_cloud(foreign, lane, "completed")
+    end_cloud(foreign, lane, status.clone(), reason)
         .await
-        .expect_err("another authenticated workspace cannot complete this lane");
+        .expect_err("another authenticated workspace cannot end this lane");
     assert_lane_history(harness, read, &ready, None).await;
-    complete_cloud(&harness.ctx, lane, "cancelled")
+    let update = harness
+        .as_update(async {
+            Ok(harness
+                .store
+                .record_lane_terminal_status(lane, status.clone(), reason)
+                .await)
+        })
         .await
-        .expect_err("completion reason must match the terminal transition");
+        .expect("authenticate the Workspace Update")
+        .expect_err("an Update operation cannot end a lane");
+    assert!(matches!(update, ModelLaneError::AuthorityDenied(_)), "{update}");
     assert_lane_history(harness, read, &ready, None).await;
+    if status == ModelLaneStatus::Completed {
+        complete_cloud(&harness.ctx, lane, "cancelled")
+            .await
+            .expect_err("completion reason must match the terminal transition");
+        assert_lane_history(harness, read, &ready, None).await;
+    }
 
     let (injected, attempted) = harness
         .as_create(async {
             Ok(harness
                 .store
-                .test_complete_cloud_lane_without_workspace_fence(lane)
+                .test_end_cloud_lane_without_workspace_fence(lane, status.clone(), reason)
                 .await)
         })
         .await
@@ -238,31 +325,53 @@ async fn check_cloud_completion(
         injected,
         "workspace proof must be removed at the terminal CAS"
     );
-    attempted.expect_err("run and lane fences alone cannot publish Cloud completion");
+    attempted.expect_err("run and lane fences alone cannot publish a Cloud ending");
     assert_lane_history(harness, read, &ready, None).await;
 
-    let completed = complete_cloud(&harness.ctx, lane, "completed")
+    let ended = end_cloud(&harness.ctx, lane, status.clone(), reason)
         .await
-        .expect("finish live cloud turn");
-    assert_eq!(completed.status, ModelLaneStatus::Completed);
-    assert_eq!(completed.restart_generation, 0);
-    assert_lane_history(harness, read, &ready, Some(&completed)).await;
+        .expect("end the live cloud lane");
+    assert_eq!(ended.status, status);
+    assert_eq!(ended.restart_generation, 0);
+    assert_lane_history(harness, read, &ready, Some(&ended)).await;
     assert_eq!(
-        complete_cloud(&harness.ctx, lane, "completed")
+        end_cloud(&harness.ctx, lane, status.clone(), reason)
             .await
             .unwrap(),
-        completed
+        ended
     );
-    assert_lane_history(harness, read, &ready, Some(&completed)).await;
-
-    let cancelled = harness
-        .as_update(harness.store.test_commit_cloud_consent_revocation(
-            ready.consent_receipt_ref.as_deref().unwrap(),
-            "operator-action://mt006/revoke-completed",
-            "withdraw consent after completion",
-        ))
+    let other = if status == ModelLaneStatus::Failed {
+        ModelLaneStatus::Completed
+    } else {
+        ModelLaneStatus::Failed
+    };
+    let conflict = end_cloud(&harness.ctx, lane, other.clone(), ordinary_reason(&other))
         .await
-        .expect("revocation still takes effect after completion");
+        .expect_err("an ended lane cannot end differently");
+    assert!(
+        matches!(conflict, ModelLaneError::IdempotencyConflict(_)),
+        "{conflict}"
+    );
+    assert_lane_history(harness, read, &ready, Some(&ended)).await;
+
+    if status == ModelLaneStatus::Failed {
+        // The consent is still valid, so only the replacement guard stops this restart.
+        let mut restart = cloud_lane(&ready.run_id, lane);
+        restart.restart_generation = 1;
+        let refused = harness
+            .as_create(harness.store.record_lane(restart))
+            .await
+            .expect_err("a failed cloud lane does not restart in place");
+        assert!(
+            refused.to_string().contains("Cloud replacement requires"),
+            "{refused}"
+        );
+        assert_lane_history(harness, read, &ready, Some(&ended)).await;
+    }
+
+    let cancelled = revoke_cloud(harness, &ready)
+        .await
+        .expect("revocation still takes effect after the ending");
     assert!(cancelled.is_empty());
     let authority = read
         .run_source_read_with_configured_registry(
@@ -277,22 +386,10 @@ async fn check_cloud_completion(
         ModelLaneCloudConsentReceiptStatus::Revoked
     );
     assert!(!authority.consent_receipts[0].approved);
-    let kinds = currency_kinds(
-        &harness.storage.test_inspector(),
-        "model_lane_cloud_event_ledger",
-        "aggregate_kind",
-        &ready.run_id,
-    )
-    .await;
-    assert_eq!(
-        kinds
-            .iter()
-            .filter(|kind| *kind == "consent_revocation")
-            .count(),
-        1
-    );
-    assert!(!kinds.iter().any(|kind| kind == "lane_terminal"));
-    assert_lane_history(harness, read, &ready, Some(&completed)).await;
+    let kinds = cloud_ledger_kinds(harness, &ready.run_id).await;
+    assert_eq!(count_kind(&kinds, "consent_revocation"), 1);
+    assert_eq!(count_kind(&kinds, "lane_terminal"), 0);
+    assert_lane_history(harness, read, &ready, Some(&ended)).await;
 }
 
 #[derive(Default)]
@@ -486,9 +583,209 @@ async fn cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_e
         "{switched_revoke}"
     );
     let read = owner_read(&harness).await;
-    check_cloud_completion(&harness, &switched, &read).await;
+    check_cloud_completion(&harness, &switched, &read, ModelLaneStatus::Completed).await;
     drop(read);
     drop(switched);
+    harness.close().await;
+}
+
+#[tokio::test]
+async fn cloud_lane_ends_as_failed_or_cancelled_under_the_completion_rules() {
+    let harness = Harness::create("end-lane").await;
+    let foreign = harness.switched_context("end-lane-foreign").await;
+    let read = owner_read(&harness).await;
+    for status in [ModelLaneStatus::Failed, ModelLaneStatus::Cancelled] {
+        Box::pin(check_cloud_completion(&harness, &foreign, &read, status)).await;
+    }
+    drop(read);
+    drop(foreign);
+    harness.close().await;
+}
+
+/// The stored v2 head names an event that no longer belongs to its lane's owner, so the database cannot
+/// verify how the lane ended. A failed head is then cancelled like a live lane; a completed one still
+/// stops the revocation.
+#[tokio::test]
+async fn cloud_revocation_cancels_an_unverifiable_failed_head_and_stops_at_a_completed_one() {
+    let harness = Harness::create("unverifiable-head").await;
+    for status in [ModelLaneStatus::Failed, ModelLaneStatus::Completed] {
+        let name = status.as_str();
+        let ready = prepared_cloud_lane(
+            &harness,
+            &format!("run-unverifiable-{name}"),
+            &format!("lane-unverifiable-{name}"),
+            valid_window(),
+        )
+        .await;
+        let ended = end_cloud(&harness.ctx, &ready.lane_id, status.clone(), ordinary_reason(&status))
+            .await
+            .expect("end the live cloud lane");
+        harness
+            .storage
+            .test_set_receipt_principal(&ended.event_ledger_event_id, &uuid::Uuid::now_v7().to_string())
+            .await
+            .expect("give the ending event another principal");
+        let revocation = revoke_cloud(&harness, &ready).await;
+        let kinds = cloud_ledger_kinds(&harness, &ready.run_id).await;
+        if status == ModelLaneStatus::Failed {
+            let cancelled = revocation.expect("an unverifiable failed head does not stop the revocation");
+            assert_eq!(cancelled.len(), 1);
+            assert_eq!(cancelled[0].lane_id, ready.lane_id);
+            assert_eq!(cancelled[0].status, ModelLaneStatus::Cancelled);
+            assert_eq!(cancelled[0].failstate_code.as_deref(), Some("CX-MM-007"));
+            assert_eq!(count_kind(&kinds, "consent_revocation"), 1);
+            assert_eq!(count_kind(&kinds, "lane_terminal"), 1);
+        } else {
+            let stopped = revocation.expect_err("an unverifiable completed head stops the revocation");
+            assert!(
+                stopped
+                    .to_string()
+                    .contains("HSK-CLOUD-COMPLETION-PROVENANCE-UNVERIFIABLE"),
+                "{stopped}"
+            );
+            assert_eq!(count_kind(&kinds, "consent_revocation"), 0);
+            assert_eq!(count_kind(&kinds, "lane_terminal"), 0);
+        }
+    }
+    harness.close().await;
+}
+
+/// The Rust terminal guard is bypassed here, so the database alone decides. Each refusal is followed by a
+/// valid ending of the same lane through the same path. The first pair differs only in the reason. The
+/// lane record is a JSON string without a field rule on its status, so the lane receipt function is what
+/// refuses the unknown status; its cloud rule and its general ending rule both list the allowed ones.
+#[tokio::test]
+async fn cloud_ending_rules_hold_in_the_database_without_the_rust_check() {
+    let harness = Harness::create("raw-ending").await;
+    let read = owner_read(&harness).await;
+    let raw = |lane: String, status: &'static str, reason: &'static str| {
+        let harness = &harness;
+        async move {
+            harness
+                .as_create(async {
+                    Ok(harness
+                        .store
+                        .test_end_cloud_lane_without_rust_check(&lane, status, reason)
+                        .await)
+                })
+                .await
+                .expect("authenticate the original Workspace Create")
+        }
+    };
+    for (name, refused, accepted) in [
+        ("reason", ("completed", "stopped"), ("completed", "completed", ModelLaneStatus::Completed)),
+        ("status", ("abandoned", "abandoned"), ("failed", "failed", ModelLaneStatus::Failed)),
+    ] {
+        let ready = prepared_cloud_lane(
+            &harness,
+            &format!("run-raw-{name}"),
+            &format!("lane-raw-{name}"),
+            valid_window(),
+        )
+        .await;
+        let kinds = cloud_ledger_kinds(&harness, &ready.run_id).await;
+        raw(ready.lane_id.clone(), refused.0, refused.1)
+            .await
+            .expect_err("the database refuses this ending");
+        assert_lane_history(&harness, &read, &ready, None).await;
+        assert_eq!(cloud_ledger_kinds(&harness, &ready.run_id).await, kinds);
+
+        let (status, reason, stored) = accepted;
+        raw(ready.lane_id.clone(), status, reason)
+            .await
+            .expect("the same path commits a valid ending");
+        let ended = end_cloud(&harness.ctx, &ready.lane_id, stored.clone(), ordinary_reason(&stored))
+            .await
+            .expect("the production path reads the committed ending back");
+        assert_eq!(ended.status, stored);
+        assert_lane_history(&harness, &read, &ready, Some(&ended)).await;
+        assert_eq!(cloud_ledger_kinds(&harness, &ready.run_id).await, kinds);
+    }
+    drop(read);
+    harness.close().await;
+}
+
+#[tokio::test]
+async fn cloud_lane_first_recorded_at_generation_one_can_end_and_a_negative_one_is_refused() {
+    let harness = Harness::create("generation").await;
+    let read = owner_read(&harness).await;
+    for status in [
+        ModelLaneStatus::Completed,
+        ModelLaneStatus::Failed,
+        ModelLaneStatus::Cancelled,
+    ] {
+        let name = status.as_str();
+        let ready = prepared_cloud_lane_at(
+            &harness,
+            &format!("run-generation-{name}"),
+            &format!("lane-generation-{name}"),
+            valid_window(),
+            1,
+        )
+        .await;
+        let ended = end_cloud(&harness.ctx, &ready.lane_id, status.clone(), ordinary_reason(&status))
+            .await
+            .expect("end a lane first recorded at generation one");
+        assert_eq!(ended.status, status);
+        assert_eq!(ended.restart_generation, 1);
+        assert_lane_history(&harness, &read, &ready, Some(&ended)).await;
+    }
+    let (run, lane) = ("run-generation-negative", "lane-generation-negative");
+    let mut negative = cloud_lane(run, lane);
+    negative.restart_generation = -1;
+    let refused = harness
+        .as_create(
+            harness
+                .store
+                .record_prepared_launch((currency_cloud_run(run, lane), negative)),
+        )
+        .await
+        .expect_err("a negative generation cannot launch");
+    assert!(
+        refused.to_string().contains("restart_generation must be non-negative"),
+        "{refused}"
+    );
+    assert_eq!(currency_rows(&harness, run).await, (0, 0, 0, 0));
+    drop(read);
+    harness.close().await;
+}
+
+#[tokio::test]
+async fn cloud_lane_ends_as_failed_or_cancelled_but_not_completed_after_its_consent_expired() {
+    let harness = Harness::create("end-after-expiry").await;
+    let read = owner_read(&harness).await;
+    let mut lanes = Vec::new();
+    for status in [ModelLaneStatus::Failed, ModelLaneStatus::Cancelled] {
+        let name = status.as_str();
+        let expires = chrono::Utc::now() + chrono::Duration::seconds(40);
+        let ready = prepared_cloud_lane(
+            &harness,
+            &format!("run-expired-{name}"),
+            &format!("lane-expired-{name}"),
+            (valid_window().0, expires.to_rfc3339()),
+        )
+        .await;
+        lanes.push((status, ready, expires));
+    }
+    for (status, ready, expires) in lanes {
+        let wait = (expires - chrono::Utc::now()).to_std().unwrap_or_default();
+        tokio::time::sleep(wait + std::time::Duration::from_secs(1)).await;
+        assert!(chrono::Utc::now() > expires);
+        let expired = complete_cloud(&harness.ctx, &ready.lane_id, "completed")
+            .await
+            .expect_err("an expired consent cannot complete a lane");
+        assert!(
+            matches!(&expired, ModelLaneError::AuthorityDenied(code) if code == "HSK-CLOUD-CONSENT-EXPIRED"),
+            "{expired}"
+        );
+        assert_lane_history(&harness, &read, &ready, None).await;
+        let ended = end_cloud(&harness.ctx, &ready.lane_id, status.clone(), PROVIDER_REASON)
+            .await
+            .expect("an expired consent does not keep a stopped lane open");
+        assert_eq!(ended.status, status);
+        assert_lane_history(&harness, &read, &ready, Some(&ended)).await;
+    }
+    drop(read);
     harness.close().await;
 }
 

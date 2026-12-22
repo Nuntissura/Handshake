@@ -6913,19 +6913,102 @@ impl ModelLaneStore {
     }
 
     #[cfg(feature = "test-utils")]
-    pub async fn test_complete_cloud_lane_without_workspace_fence(
+    pub async fn test_end_cloud_lane_without_workspace_fence(
         &self,
         lane_id: &str,
+        status: ModelLaneStatus,
+        reason: &str,
     ) -> (bool, ModelLaneResult<ModelLaneRecord>) {
         use std::sync::atomic::{AtomicBool, Ordering};
         let hit = std::sync::Arc::new(AtomicBool::new(false));
         let result = CLOUD_COMPLETION_WITHOUT_WORKSPACE
             .scope(
                 hit.clone(),
-                self.record_lane_terminal_status(lane_id, ModelLaneStatus::Completed, "completed"),
+                self.record_lane_terminal_status(lane_id, status, reason),
             )
             .await;
         (hit.load(Ordering::Acquire), result)
+    }
+
+    /// Test seam: sends a raw ending of a cloud lane past the Rust terminal guard, so the database alone
+    /// decides. It runs under the caller's signed-in Create operation and the production transaction and
+    /// fences, and supplies no authority. The record is otherwise the one the schema demands.
+    #[cfg(feature = "test-utils")]
+    pub async fn test_end_cloud_lane_without_rust_check(
+        &self,
+        lane_id: &str,
+        status: &str,
+        reason: &str,
+    ) -> ModelLaneResult<()> {
+        crate::storage::surreal::with_model_lane_operation(
+            crate::storage::surreal::ContextCoordinationPurpose::LaneCreate,
+            async {
+                let scope = self.surreal_write_scope("test_end_cloud_lane_without_rust_check")?;
+                let provider = self.provider().await?.clone();
+                let row = provider
+                    .get(SurrealRecordKind::Lane, lane_id, &scope)
+                    .await?
+                    .ok_or_else(|| ModelLaneError::NotFound("cloud lane".into()))?;
+                let mut record: Value = serde_json::from_str(&row.record_json)?;
+                let version = row.event_stream_version;
+                let lane = surreal_lane_record(row)?;
+                let event_id = format!("evt-model-lane-{}", Uuid::now_v7());
+                let failed = status == "failed";
+                record["status"] = json!(status);
+                record["recovery_state"] = json!(if failed { "reclaimable" } else { "terminal" });
+                record["failstate_code"] = json!((status != "completed").then_some(status));
+                if failed && record["startup_failure_ref"].is_null() {
+                    record["startup_failure_ref"] = json!(format!("terminal-failure://dexterity/{lane_id}"));
+                }
+                record["reason_ref"] = json!(format!("terminal-reason://dexterity/{lane_id}/{status}"));
+                record["recovery_hint_ref"] = json!("usermanual://model-lane-launch-adapters#recovery");
+                record["last_runtime_status_ref"] = json!(format!("runtime-status://dexterity/{lane_id}/{status}"));
+                record["last_recovery_event_ref"] = json!(&event_id);
+                let payload = json!({
+                    "schema_id": "hsk.model_lane_terminal@1",
+                    "dexterity_kernel": "Dexterity",
+                    "owner_account_id": &scope.owner_account_id,
+                    "actor_principal_id": &scope.actor_principal_id,
+                    "authenticated_session_id": &scope.authenticated_session_id,
+                    "access_space_id": &scope.access_space_id,
+                    "workspace_id": &scope.workspace_id,
+                    "lane_id": lane_id,
+                    "run_id": &lane.run_id,
+                    "status": status,
+                    "reason": reason,
+                    "previous_event_ledger_event_id": &lane.event_ledger_event_id,
+                    "previous_event_ledger_seq": lane.event_ledger_seq,
+                    "record": &record,
+                })
+                .to_string();
+                let (record, worker, held) = (record.to_string(), provider.clone(), scope.clone());
+                provider
+                    .with_lane_replacement_transaction(
+                        lane.run_id.clone(),
+                        lane.lane_id.clone(),
+                        scope,
+                        true,
+                        move || async move {
+                            worker
+                                .replace_if_version_with_event_id(
+                                    SurrealRecordKind::Lane,
+                                    &lane.lane_id,
+                                    version,
+                                    record,
+                                    lane_search_terms(&lane.inner),
+                                    payload,
+                                    event_id,
+                                    &held,
+                                )
+                                .await?
+                                .map(|_| ())
+                                .ok_or_else(|| ModelLaneError::IdempotencyConflict("the raw ending was not stored".into()))
+                        },
+                    )
+                    .await
+            },
+        )
+        .await
     }
 
     pub async fn record_lane_terminal_status(
