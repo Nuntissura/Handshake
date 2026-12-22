@@ -881,6 +881,182 @@ async fn cloud_completion_stored_without_an_answer_is_not_reported_as_an_expired
     harness.close().await;
 }
 
+/// Two callers end one ready lane at the same time. The second must answer from the stored ending
+/// instead of waiting for a workspace fence that an ended lane never gets, which took the whole
+/// statement timeout and held the run fence against every other lane of the run.
+#[tokio::test]
+async fn concurrent_cloud_endings_of_one_lane_answer_at_once_and_free_the_run() {
+    use handshake_core::storage::surreal::{observe_context_coordination_busy_for_test, RowFilter};
+    // Well below the statement timeout of 300 seconds.
+    const LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+    let harness = Harness::create("concurrent-endings").await;
+    let control = harness
+        .store
+        .context_completion_test_control()
+        .await
+        .expect("completion control");
+    for (first, second) in [
+        (ModelLaneStatus::Completed, ModelLaneStatus::Completed),
+        (ModelLaneStatus::Failed, ModelLaneStatus::Failed),
+        (ModelLaneStatus::Cancelled, ModelLaneStatus::Cancelled),
+        (ModelLaneStatus::Completed, ModelLaneStatus::Failed),
+        (ModelLaneStatus::Failed, ModelLaneStatus::Completed),
+    ] {
+        let case = format!("{}-{}", first.as_str(), second.as_str());
+        let run = format!("run-both-{case}");
+        let (lane, sibling) = (format!("lane-both-{case}"), format!("lane-sibling-{case}"));
+        let (from, until) = valid_window();
+        for id in [&lane, &sibling] {
+            let plan = harness
+                .as_create(
+                    harness
+                        .store
+                        .record_cloud_projection_plan(projection(&run, id, &harness.scope)),
+                )
+                .await
+                .expect("record projection");
+            harness
+                .as_create(harness.store.record_cloud_consent_receipt(receipt(
+                    &run,
+                    id,
+                    &plan.projection_plan_hash,
+                    &harness.scope,
+                    &from,
+                    &until,
+                )))
+                .await
+                .expect("record consent");
+        }
+        let mut declared = currency_cloud_run(&run, &lane);
+        declared.lane_ids.push(sibling.clone());
+        harness
+            .as_create(
+                harness
+                    .store
+                    .record_prepared_launch((declared, cloud_lane(&run, &lane))),
+            )
+            .await
+            .expect("launch the lane");
+        harness
+            .as_create(harness.store.record_lane(cloud_lane(&run, &sibling)))
+            .await
+            .expect("launch another lane of the same run");
+
+        // The first ending holds the run and lane fences and stops before it commits its workspace fence.
+        // The second is then seen waiting for the run fence, so it has already read the lane as ready.
+        let (paused, resume) = control
+            .pause_acquisition_after(2)
+            .expect("pause at the workspace fence");
+        let (start_second, second_may_start) = tokio::sync::oneshot::channel::<()>();
+        let (busy_seen, mut busy) = tokio::sync::mpsc::unbounded_channel();
+        let first_ending = end_cloud(&harness.ctx, &lane, first.clone(), ordinary_reason(&first));
+        let second_ending = async {
+            second_may_start.await.expect("the first ending is paused");
+            observe_context_coordination_busy_for_test(
+                busy_seen,
+                end_cloud(&harness.ctx, &lane, second.clone(), ordinary_reason(&second)),
+            )
+            .await
+        };
+        let interleave = async {
+            paused.await.expect("the first ending reaches the workspace fence");
+            start_second.send(()).expect("start the second ending");
+            let waiting = busy.recv().await.expect("the second ending waits");
+            assert_eq!(waiting.domain_kind, "run", "{case}");
+            assert_eq!(waiting.domain_id, run, "{case}");
+            resume.send(()).expect("resume the first ending");
+        };
+        let (stored, answer, ()) = tokio::time::timeout(LIMIT, async {
+            tokio::join!(
+                Box::pin(first_ending),
+                Box::pin(second_ending),
+                Box::pin(interleave)
+            )
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{case}: both endings answer well below the timeout"));
+        let stored = stored.expect("the first ending is stored");
+        assert_eq!(stored.status, first, "{case}");
+        if first == second {
+            assert_eq!(answer.expect("the same ending returns the stored record"), stored);
+        } else {
+            let conflict = answer.expect_err("an ended lane cannot end differently");
+            assert!(
+                matches!(conflict, ModelLaneError::IdempotencyConflict(_)),
+                "{case}: {conflict}"
+            );
+        }
+
+        let inspector = harness.storage.test_inspector();
+        let fences = inspector
+            .table_selector("model_lane_context_coordination")
+            .await
+            .expect("inspect the fences");
+        let states = inspector
+            .project(
+                &fences,
+                &[
+                    fences.field("state").expect("state field"),
+                    fences.field("domain_kind").expect("domain_kind field"),
+                ],
+                RowFilter::All,
+            )
+            .await
+            .expect("read the fences");
+        for kind in ["run", "lane", "workspace"] {
+            assert!(
+                states.iter().any(|row| row.values["domain_kind"] == kind),
+                "{case}: no {kind} fence"
+            );
+        }
+        assert!(
+            states.iter().all(|row| row.values["state"] == "released"),
+            "{case}: {states:?}"
+        );
+
+        let ended = tokio::time::timeout(
+            LIMIT,
+            end_cloud(
+                &harness.ctx,
+                &sibling,
+                ModelLaneStatus::Completed,
+                "completed",
+            ),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("{case}: another lane of the run is not delayed"))
+        .expect("end another lane of the same run");
+        assert_eq!(ended.status, ModelLaneStatus::Completed);
+
+        let ledger = inspector
+            .table_selector("kernel_event_ledger")
+            .await
+            .expect("inspect the ledger");
+        for (id, head) in [(&lane, &stored), (&sibling, &ended)] {
+            let events = inspector
+                .project(
+                    &ledger,
+                    &[ledger.field("event_sequence").expect("event_sequence field")],
+                    RowFilter::FieldEquals {
+                        field: ledger.field("aggregate_id").expect("aggregate_id field"),
+                        value: id.as_str().into(),
+                    },
+                )
+                .await
+                .expect("read the lane events");
+            assert_eq!(events.len(), 2, "{case}: one launch and one ending of {id}");
+            assert_eq!(
+                end_cloud(&harness.ctx, id, head.status.clone(), ordinary_reason(&head.status))
+                    .await
+                    .expect("a repeated ending returns the stored record"),
+                *head
+            );
+        }
+    }
+    harness.close().await;
+}
+
 #[tokio::test]
 async fn cloud_lane_rejects_missing_expired_mismatched_revoked_and_unscoped_consent_before_provider_call(
 ) {
