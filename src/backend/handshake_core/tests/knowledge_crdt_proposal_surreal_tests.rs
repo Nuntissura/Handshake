@@ -4,9 +4,10 @@ mod surreal_test_store_support;
 
 use handshake_core::storage::surreal::{CrdtProposalLedgerTamper, SurrealStorage, SurrealStorageError};
 use handshake_core::swarm_orchestration::model_lane::{
-    ModelLaneCrdtLeaseClaimOutcome, ModelLaneCrdtLeaseRecord, ModelLaneCrdtProposalDecision,
-    ModelLaneCrdtProposalRecord, ModelLaneCrdtTestCorruption, ModelLaneError, ModelLaneResult,
-    ModelLaneStore, NewModelLaneCrdtLease, NewModelLaneCrdtProposal,
+    ModelLaneAuthority, ModelLaneCrdtLeaseClaimOutcome, ModelLaneCrdtLeaseRecord, ModelLaneCrdtProposalDecision,
+    ModelLaneCrdtProposalRecord, ModelLaneCrdtTestCorruption, ModelLaneError,
+    ModelLaneMessageKind, ModelLaneResult, ModelLaneStore, NewModelLaneContextBundleArtifactBinding,
+    NewModelLaneCrdtLease, NewModelLaneCrdtProposal, NewModelLaneMessage,
 };
 use handshake_core::test_harness::crdt_workspace::{
     build_surreal_admissible_crdt_posture_authenticated, AuthenticatedModelLaneFixture,
@@ -105,6 +106,30 @@ impl Harness {
             })
             .await
             .expect("count promotion receipts")
+    }
+
+    /// The stored message rows, their ledger receipts, the payload rows a message can bring with it and
+    /// their ledger receipts. The inspector reads as the store owner, so no row is hidden.
+    async fn message_state(&self) -> [Vec<String>; 4] {
+        [
+            self.stored_kind("model_lane_authority", "record_kind", "message", &["aggregate_id", "event_id", "record_json"]).await,
+            self.stored_kind("kernel_event_ledger", "aggregate_type", "message", &["aggregate_id", "event_id", "payload_hash"]).await,
+            self.stored_kind("model_lane_authority", "record_kind", "context_artifact", &["aggregate_id", "event_id", "record_json"]).await,
+            self.stored_kind("kernel_event_ledger", "aggregate_type", "context_artifact", &["aggregate_id", "event_id", "payload_hash"]).await,
+        ]
+    }
+
+    async fn stored_kind(&self, table: &str, selector: &str, kind: &str, fields: &[&str]) -> Vec<String> {
+        use handshake_core::storage::surreal::{RowFilter, ScalarValue};
+        let inspector = self.storage.test_inspector();
+        let table = inspector.table_selector(table).await.expect("canonical table");
+        let fields = fields.iter().map(|field| table.field(*field).expect("canonical field")).collect::<Vec<_>>();
+        let filter = RowFilter::FieldEquals { field: table.field(selector).expect("canonical selector"),
+            value: ScalarValue::String(kind.to_owned()) };
+        let mut rows = inspector.project(&table, &fields, filter).await.expect("project the stored rows")
+            .iter().map(|row| serde_json::to_string(row).expect("serialize the stored row")).collect::<Vec<_>>();
+        rows.sort();
+        rows
     }
 
     /// Closes every handle, opens the same store again and signs the same login in.
@@ -382,12 +407,26 @@ async fn mt018_proposal_admission_denies_missing_fabricated_stale_foreign_and_re
     assert_eq!(after.snapshot_rows, baseline.snapshot_rows + 1);
     assert_eq!(after.lease_rows, baseline.lease_rows + 1);
     assert_eq!(after.proposal_rows, baseline.proposal_rows + 2);
-    // Positive control: the message all denied ones were copied from is admitted under the same operation.
+    // Positive control: the message all denied ones were copied from is admitted under the same operation,
+    // and the reader that saw no denied message sees this one.
+    let before = harness.message_state().await;
     harness
         .create
-        .run(harness.store.record_message(posture.message))
+        .run(harness.store.record_message(posture.message.clone()))
         .await
         .expect("the unchanged message is admitted");
+    let admitted = harness.message_state().await;
+    assert_added(&before, &admitted, [1, 1, 0, 0], &posture.message.message_id);
+    // The same control for a message that brings its payload row.
+    let (message, payload) = message_with_payload(&posture);
+    harness
+        .create
+        .run(harness.store.record_message_with_payload_binding(message.clone(), payload.clone()))
+        .await
+        .expect("a message with its payload is admitted");
+    let paired = harness.message_state().await;
+    assert_added(&admitted, &paired, [1, 1, 1, 1], &message.message_id);
+    assert!(paired[2..].iter().all(|rows| rows.iter().any(|row| row.contains(&payload.artifact_binding_id))));
     drop(update);
     harness.cleanup().await;
 }
@@ -457,7 +496,10 @@ async fn mt018_hash_and_receipt_tampering_fail_closed_without_denied_write() {
             .test_crdt_authority_counts()
             .await
             .expect("count rows after deliberate corruption");
+        let messages = harness.message_state().await;
+        let message_id = posture.message.message_id.clone();
         let admitted = harness.create.run(harness.store.record_message(posture.message)).await;
+        let messages_after = harness.message_state().await;
         match row_refusal {
             Some(expected) => {
                 let refused = corrupted.expect_err("a stored proposal row must not change");
@@ -472,10 +514,12 @@ async fn mt018_hash_and_receipt_tampering_fail_closed_without_denied_write() {
                     "{suffix}: the refused change leaves the proposal as it was"
                 );
                 admitted.unwrap_or_else(|error| panic!("{suffix}: the untouched proposal still admits: {error}"));
+                assert_added(&messages, &messages_after, [1, 1, 0, 0], &message_id);
             }
             None => {
                 corrupted.expect("apply enumerated corruption through narrow test seam");
                 assert_crdt_authority_refused(admitted, suffix);
+                assert_eq!(messages_after, messages, "{suffix}: the denied message stores no row, payload or receipt");
             }
         }
         let after = harness
@@ -525,6 +569,7 @@ async fn mt018_promotion_receipt_pair_rejects_broken_causation_without_mutation(
         .test_crdt_authority_counts()
         .await
         .expect("count authority after deliberate receipt corruption");
+    let messages = harness.message_state().await;
     assert_crdt_authority_refused(
         harness.store.crdt_proposal(&posture.proposal.proposal_id).await,
         "broken promotion causation",
@@ -541,6 +586,7 @@ async fn mt018_promotion_receipt_pair_rejects_broken_causation_without_mutation(
             .expect("count authority after denied corrupt receipt reads"),
         before
     );
+    assert_eq!(harness.message_state().await, messages, "the denied message stores no row, payload or receipt");
     drop(update);
     harness.cleanup().await;
 }
@@ -557,6 +603,7 @@ async fn assert_denied(
         .test_crdt_authority_counts()
         .await
         .expect("count exact authority before denied admission");
+    let messages = harness.message_state().await;
     match harness.create.run(harness.store.record_message(message)).await {
         Err(error) => assert!(error.to_string().contains(reason), "{case} refused for another reason: {error}"),
         Ok(_) => panic!("{case} must fail closed"),
@@ -570,6 +617,62 @@ async fn assert_denied(
         before, after,
         "{case} denial must not mutate CRDT authority"
     );
+    assert_eq!(harness.message_state().await, messages, "{case} denial stores no message, payload or receipt");
+}
+
+/// `after` keeps every row of `before` and adds exactly `added` rows per set; the added message rows and
+/// receipts name `message_id`.
+fn assert_added(before: &[Vec<String>; 4], after: &[Vec<String>; 4], added: [usize; 4], message_id: &str) {
+    for (index, count) in added.into_iter().enumerate() {
+        assert!(before[index].iter().all(|row| after[index].contains(row)), "set {index}: a stored row changed");
+        assert_eq!(after[index].len(), before[index].len() + count, "set {index}: added rows");
+    }
+    for index in [0, 1] {
+        assert!(after[index].iter().any(|row| !before[index].contains(row) && row.contains(message_id)),
+            "set {index}: the admitted message is not seen");
+    }
+}
+
+/// An ordinary message on the lane of the posture, with the payload row it is stored with.
+fn message_with_payload(posture: &SurrealAdmissibleCrdtPosture) -> (NewModelLaneMessage, NewModelLaneContextBundleArtifactBinding) {
+    let payload_json = json!({"text": "ordinary mt018 payload"});
+    let hash = sha256_hex(&serde_json::to_vec(&payload_json).expect("serialize one-key payload"));
+    let mut message = posture.message.clone();
+    message.message_id = "message-mt018-with-payload".into();
+    message.message_span_id = "message-span-mt018-with-payload".into();
+    message.idempotency_key = "mt018-message-with-payload".into();
+    message.replay_order_key = "0004-with-payload".into();
+    message.kind = ModelLaneMessageKind::Status;
+    message.authority = ModelLaneAuthority::Advisory;
+    message.payload_ref = "artifact://mt018/with-payload".into();
+    message.payload_sha256 = hash.clone();
+    message.proposal_ref = None;
+    message.crdt_update_ref = None;
+    message.crdt_base_snapshot_ref = None;
+    message.crdt_state_vector = None;
+    message.crdt_proposal_ref = None;
+    message.diagnostic_payload = json!({});
+    let payload = NewModelLaneContextBundleArtifactBinding {
+        artifact_binding_id: "artifact-binding-mt018-with-payload".into(),
+        run_id: message.run_id.clone(),
+        trace_id: message.trace_id.clone(),
+        artifact_ref: message.payload_ref.clone(),
+        artifact_sha256: hash.clone(),
+        content_hash: hash,
+        artifact_kind: "model_lane_message_payload".into(),
+        artifact_manifest_ref: "artifact-manifest://mt018/with-payload".into(),
+        artifact_payload_ref: message.payload_ref.clone(),
+        payload_json,
+        event_ledger_stream_id: message.event_ledger_stream_id.clone(),
+        work_packet_id: message.work_packet_id.clone().expect("posture work packet"),
+        micro_task_id: message.micro_task_id.clone().expect("posture microtask"),
+        task_board_id: message.task_board_id.clone().expect("posture task board"),
+        owner_session: message.owner_session.clone(),
+        idempotency_key: "mt018-artifact-binding-with-payload".into(),
+        created_at_utc: message.created_at_utc.clone(),
+        diagnostic_payload: json!({}),
+    };
+    (message, payload)
 }
 
 /// Only a refusal by the CRDT authority itself counts. The table permission may hide the corrupted row, so
