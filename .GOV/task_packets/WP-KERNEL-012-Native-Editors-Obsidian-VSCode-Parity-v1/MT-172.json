@@ -41625,5 +41625,28 @@
       "The real metadata conditions of the pack, and whether consulted_grant lets the grant appear in the snapshot, are shown only by the product tests."
     ],
     "effect": "Supports patch 19; its reviews are still open."
+  },
+  "host_lead_20261222_loom_fems_lookups_in_scope": {
+    "recorded_at_utc": "2026-12-22T21:11:29.160412+00:00",
+    "refines": "host_lead_20261222_navigation_lost_functions",
+    "operator_words": "what is going wrong here? why do you want to divert?",
+    "decision": "The host lead withdraws the question whether lookups by loom_block_id, loom_ref and fems_ref may stay unavailable. No waiver was given. They are MT-172 work and block its PASS until repaired and tested.",
+    "origin": "The original code and contract (WP-1 MT-010) had all three. ba895ab1 (2026-10-12, MT-172) removed them; no decision for that was found.",
+    "requirement": "Restore the three lookups on typed, stored and checked references, limited to what the signed-in user may read. No return to the search of unchecked payload text. The UserManual correction in patches 11 and 17 that calls them unavailable is changed back with the repair.",
+    "order": "Design first, independent review, then implementation; before the final head, the pin projection and the build."
+  },
+  "host_lead_20261222_navigation_patch_19_review": {
+    "recorded_at_utc": "2026-12-22T21:11:29.160412+00:00",
+    "refines": "host_lead_20261222_navigation_patches_19",
+    "reviewer": "Independent security reviewer, reading only; nothing compiled or run",
+    "verdict": "ACCEPT, no must-fix. Patch 19b is not covered by this verdict.",
+    "to_add": [
+      "Expiry and policy version in the barrier check, with one unit case each.",
+      "A test that proves the barrier is wired in: with the field permissions of the pack opened in the isolated store and the grant withdrawn, the run must show no pack."
+    ],
+    "limits": [
+      "Until that test exists, the store negatives do not prove the barrier; the database refuses first in all of them.",
+      "A withdrawal by another connection during a read is noticed only at the next read (suspected, existed before)."
+    ]
   }
 }
