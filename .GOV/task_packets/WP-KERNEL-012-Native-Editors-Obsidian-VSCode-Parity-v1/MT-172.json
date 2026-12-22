@@ -40285,5 +40285,34 @@
       "A first launch that loses its grant when the login has no other live Create"
     ],
     "state": "In independent review. Not part of trial compile 4. Compiles only together with r52/setup f7ff0a3a. Not compiled, not run, not pushed."
+  },
+  "host_lead_20261222_setup_candidate_3_review": {
+    "recorded_at_utc": "2026-12-22T18:03:32.721217+00:00",
+    "refines": "host_lead_20261222_setup_candidate_3",
+    "range": "bf0b86e5..f7ff0a3a",
+    "verdict": "ACCEPT at source level once one text change (T1, manual and comments) is in. Reviewer other than the author. Not a runtime verdict.",
+    "closes": [
+      "M1, M2 and M3 of host_lead_20261222_refused_restart_end_review",
+      "The question on a cloud launch whose grant ends during the consent check: a limit"
+    ],
+    "limits": [
+      "The end of a refused execution cannot be stored on the third attempt: the next recover stores Failed, and a LocalFirst execution may start its cloud stage",
+      "A cloud grant that ends during the consent check gives Failed; no provider call follows",
+      "A stage can stay open under a Failed execution until an operator cancel",
+      "The source session of a delayed authority lookup stays open when nobody recovers",
+      "A lane save that fails because the grant ended, together with a delayed second grant check, counts as definite"
+    ]
+  },
+  "host_lead_20261222_authority_stage_retry_limit": {
+    "recorded_at_utc": "2026-12-22T18:03:32.721217+00:00",
+    "refines": "host_lead_20261222_r52_scope_boundary",
+    "finding": "A validator or operator stage cannot be requested again once the lane of its source stage has ended, for example after a process restart while it waits for the decision. Each recover is refused and the third ends the execution as Failed. The stored candidate output stays, but this execution can no longer use it.",
+    "origin": "34fb6f34, before MT-172. Read in source, not run.",
+    "decision": "Not repaired in MT-172: it fails closed, starts no cloud stage and widens no authority. The repair changes an authority rule and needs its own decision and review. Shown to the final validator, who may overrule.",
+    "proposed_repair": [
+      "Repeat the request with the same message while the store is busy, before the source session is ended",
+      "A rule for a request from a Completed source lane after a restart"
+    ],
+    "owner": "UNASSIGNED"
   }
 }
