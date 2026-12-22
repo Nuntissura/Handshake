@@ -42269,5 +42269,20 @@
       "operator chat proof covers the subagent kind only, not local, cloud or CLI chat"
     ],
     "next": "Correction 23b by aae5c5a0251ecda21, then a delta check by both reviewers."
+  },
+  "host_lead_20261222_out_of_scope_list_2": {
+    "recorded_at_utc": "2026-12-22T22:18:22.908186+00:00",
+    "refines": "host_lead_20261222_out_of_scope_list",
+    "draft": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/files-outside-allowed-paths-draft-2.txt",
+      "sha256": "f24757f38364de05134dbf600d4585dfe955daff26af25c1fbfe2a9530c73e4a"
+    },
+    "result": "Author's report from git and records. Open for the Operator, published work only: 15 files of 6 to 10 December, 5 files of 26 October to 7 November, 5 single files, and the two mixed commits 3f8391ef and 999cbf81 whose owner is not determinable. The ten commits without MT-172 in the title are examined.",
+    "host_position": "Files named one by one in a record of their time stay under 'already covered' with their basis stated (r172_21_row8_pass_c74e173a_20261206/waiver_files). Files that no record names stay open; the host grants nothing here by own reading.",
+    "limits": [
+      "a commit that neither says MT-172 in its title nor is named in MT-172.json would be missed",
+      "artifact reports not searched"
+    ],
+    "next": "Shown to the Operator with the final list, after patch 23 and its correction are settled. Does not block builds or tests."
   }
 }
