@@ -2886,3 +2886,127 @@ async fn recovery_refuses_each_foreign_or_relinked_receipt_and_recovers_after_re
         "the orphan that every denied recovery had to withhold is written once");
     harness.cleanup().await;
 }
+
+/// MT-172 correction 3 (3A and 3B). A second record-user connection carries the bindings and held fence of
+/// one RecoveryExecute operation. 3A: it reads one receipt of each component. 3B: it reads one row whose
+/// select permission is fn::wp012_validator_association_snapshot, which has no live-session check of its
+/// own before fn::wp012_model_lane_original_grant. All rows share one fixture and restore what they change.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn recovery_ledger_reads_and_original_grant_refuse_foreign_revoked_and_expired_authority() {
+    use handshake_core::storage::surreal::{SurrealStorageError, TestRecoveryGrantObservation, TestRecoveryGrantRound};
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneCrdtProposalDecision;
+    #[derive(Clone, Copy, Debug)]
+    enum Row { ForeignReceipt(usize), RevokedSession, ExpiredSession, ExpiredGrant }
+    const COMPONENTS: [&str; 3] = ["model_lane", "model_lane_crdt", "knowledge_crdt_ai_edit_proposal"];
+
+    async fn round(rounds: &tokio::sync::mpsc::Sender<TestRecoveryGrantRound>, snapshot: &surrealdb::types::Value)
+        -> Result<TestRecoveryGrantObservation, String> {
+        let (reply, observed): (_, tokio::sync::oneshot::Receiver<Result<TestRecoveryGrantObservation, SurrealStorageError>>) =
+            tokio::sync::oneshot::channel();
+        rounds.send(TestRecoveryGrantRound { snapshot: snapshot.clone(), reply }).await.map_err(|_| "the probe ended".to_owned())?;
+        observed.await.map_err(|_| "the probe ended".to_owned())?.map_err(|error| error.to_string())
+    }
+    fn control(observed: Result<TestRecoveryGrantObservation, String>) -> Result<(), String> {
+        let live = TestRecoveryGrantObservation { ledger_rows: vec![1; COMPONENTS.len()], association_snapshot: true };
+        match observed {
+            Ok(observed) if observed == live => Ok(()),
+            other => Err(format!("live authority must read every receipt and match the snapshot, got {other:?}")),
+        }
+    }
+
+    let harness = Harness::create("grant-probe").await;
+    let posture = harness.posture("grant-probe").await;
+    let message = harness.create_record(harness.store.record_message(posture.message.clone()))
+        .await.expect("canonical message");
+    let document_update = harness.operation("fs.write", ResourceKind::RichDocument, &harness.document_id,
+        ResourceAction::Update).await.expect("document Update");
+    let (reviewer, reviewer_session) = document_update.run(harness.store.authenticated_crdt_proposal_reviewer())
+        .await.expect("eligible reviewer");
+    let promoted = document_update.run(harness.store.decide_crdt_proposal(&posture.proposal.proposal_id,
+        ModelLaneCrdtProposalDecision::Promoted, &reviewer, Some("grant probe".into()), &posture.run_id,
+        &reviewer_session, "grant-probe-promotion")).await.expect("promote the proposal").expect("the proposal exists");
+    let receipts = [message.event_ledger_event_id.clone(), posture.update.event_ledger_event_id.clone(),
+        promoted.promotion_requested_event_id.expect("promotion request receipt")];
+    let request = harness.workspace_recovery();
+    let decision = harness.storage.authorize_protected_resource(request.clone()).await.expect("live recovery grant");
+    let session_expiry = harness.storage.test_session_expiry(&decision.session_id).await.expect("stored session expiry");
+
+    harness.storage.test_define_association_probe().await.expect("define the association probe row");
+    let operation = harness.operation("model_lane.recovery.execute", ResourceKind::Workspace,
+        harness.scope.workspace.as_ref().expect("workspace").as_str(), ResourceAction::Update)
+        .await.expect("recovery operation");
+    let (rounds, served) = tokio::sync::mpsc::channel(1);
+    let (store, registry, run_id, event_ids) = (harness.store.clone(), harness.capabilities.clone(),
+        posture.run_id.clone(), receipts.to_vec());
+    let probe = tokio::spawn(async move {
+        let ended = operation.run_with_configured_registry(registry,
+            store.test_serve_recovery_grant_probe(&run_id, event_ids, served)).await;
+        if let Err(error) = &ended { eprintln!("recovery grant probe ended: {error}"); }
+        ended
+    });
+
+    let mut snapshot = harness.storage.test_association_snapshot(&decision.grant_id, &decision.session_id)
+        .await.expect("live association snapshot");
+    let mut failures = Vec::new();
+    let mut live = control(round(&rounds, &snapshot).await);
+    if let Err(error) = &live { failures.push(format!("first control: {error}")); }
+    for row in [Row::ForeignReceipt(0), Row::ForeignReceipt(1), Row::ForeignReceipt(2),
+        Row::RevokedSession, Row::ExpiredSession, Row::ExpiredGrant] {
+        // A row proves nothing unless live authority was accepted directly before it.
+        if live.is_err() { break; }
+        let mut principal = String::new();
+        match row {
+            Row::ForeignReceipt(index) => {
+                principal = harness.storage.test_receipt_principal(&receipts[index]).await.expect("receipt principal");
+                harness.storage.test_set_receipt_principal(&receipts[index], "00000000-0000-4000-8000-000000000172")
+                    .await.expect("store a foreign receipt principal");
+            }
+            Row::RevokedSession => harness.storage.test_set_session_liveness(&decision.session_id, &session_expiry, true)
+                .await.expect("revoke the session"),
+            Row::ExpiredSession => {
+                // The snapshot compares the stored expiry too. Capture it with the near expiry in place, so
+                // that only the clock differs when the function refuses.
+                let soon = Utc::now() + chrono::Duration::seconds(20);
+                harness.storage.test_set_session_liveness(&decision.session_id, &soon.to_rfc3339(), false)
+                    .await.expect("store a near session expiry");
+                snapshot = harness.storage.test_association_snapshot(&decision.grant_id, &decision.session_id)
+                    .await.expect("association snapshot with the near expiry");
+                if let Err(error) = control(round(&rounds, &snapshot).await) { failures.push(format!("{row:?} before expiry: {error}")); }
+                harness.wait_until_refused(&request, "the expired session").await;
+            }
+            Row::ExpiredGrant => harness.storage.test_set_grant_expiry(&decision.grant_id,
+                Some(Utc::now() - chrono::Duration::seconds(60))).await.expect("expire the original grant"),
+        }
+        match round(&rounds, &snapshot).await {
+            Err(error) => failures.push(format!("{row:?}: {error}")),
+            Ok(observed) => {
+                for (index, component) in COMPONENTS.iter().enumerate() {
+                    let refused = !matches!(row, Row::ForeignReceipt(target) if target != index);
+                    if refused && observed.ledger_rows[index] != 0 {
+                        failures.push(format!("3A {row:?}: the {component} receipt was readable"));
+                    }
+                }
+                if matches!(row, Row::RevokedSession | Row::ExpiredSession) && observed.association_snapshot {
+                    failures.push(format!("3B {row:?}: the association snapshot was accepted"));
+                }
+            }
+        }
+        match row {
+            Row::ForeignReceipt(index) => harness.storage.test_set_receipt_principal(&receipts[index], &principal)
+                .await.expect("restore the receipt principal"),
+            Row::RevokedSession | Row::ExpiredSession => harness.storage
+                .test_set_session_liveness(&decision.session_id, &session_expiry, false).await.expect("restore the session"),
+            Row::ExpiredGrant => harness.storage.test_set_grant_expiry(&decision.grant_id, None)
+                .await.expect("restore the original grant"),
+        }
+        snapshot = harness.storage.test_association_snapshot(&decision.grant_id, &decision.session_id)
+            .await.expect("restored association snapshot");
+        live = control(round(&rounds, &snapshot).await);
+        if let Err(error) = &live { failures.push(format!("{row:?} after restoration: {error}")); }
+    }
+    drop(rounds);
+    let ended = tokio::time::timeout(WAIT_LIMIT, probe).await.expect("the probe finishes").expect("probe task");
+    assert!(failures.is_empty(), "{failures:#?}");
+    ended.expect("the probed recovery operation commits with its authority restored");
+    harness.cleanup().await;
+}

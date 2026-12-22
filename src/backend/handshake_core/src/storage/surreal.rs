@@ -1495,6 +1495,71 @@ impl SurrealStorage {
         Ok(())
     }
 
+    /// MT-172 correction 3 proof. Runs inside a held RecoveryExecute operation and answers `rounds`
+    /// from ONE further record-user connection, signed in once with that operation's own credentials
+    /// and carrying its original bindings and held fences. Each round reads outside the operation's
+    /// transaction, so it sees what was committed since the previous round. It grants nothing: the
+    /// deployed permissions and functions decide. Returns when the sender side of `rounds` is dropped.
+    pub(crate) async fn test_serve_recovery_grant_probe(&self, run_id: String, event_ids: Vec<String>,
+        mut rounds: tokio::sync::mpsc::Receiver<TestRecoveryGrantRound>,
+    ) -> Result<(), SurrealStorageError> {
+        let scope = current_record_user_scope().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+        let connection = PROTECTED_TRANSACTION.try_with(|transaction| transaction.client.clone())
+            .map_err(|_| SurrealStorageError::TransactionAuthorityRequired)?;
+        connection.use_ns(self.config().namespace()).use_db(self.config().database()).await?;
+        connection.signin(RecordSignin {
+            namespace: self.config().namespace().to_owned(),
+            database: self.config().database().to_owned(),
+            access: resource_authority::AUTHORITY_ACCESS_METHOD.to_owned(),
+            params: resource_authority::SigninParams {
+                token_hash: hex::encode(sha2::Sha256::digest(scope.session_token.as_bytes())),
+                channel_binding_hash: scope.channel_binding_hash.clone(),
+            },
+        }).await?;
+        let database = SurrealDataContext { client: &connection, transaction: None };
+        while let Some(round) = rounds.recv().await {
+            let observed = Self::test_recovery_grant_round(&database, &run_id, &event_ids, round.snapshot).await;
+            let _ = round.reply.send(observed);
+        }
+        Ok(())
+    }
+
+    async fn test_recovery_grant_round(database: &SurrealDataContext<'_>, run_id: &str, event_ids: &[String],
+        snapshot: surrealdb::types::Value,
+    ) -> Result<TestRecoveryGrantObservation, SurrealStorageError> {
+        let mut ledger_rows = Vec::with_capacity(event_ids.len());
+        for event_id in event_ids {
+            let bindings = serde_json::json!({ "event_id": event_id, "run_id": run_id });
+            ledger_rows.push(database.query_values::<serde_json::Value, _>(
+                "SELECT VALUE id FROM type::record('kernel_event_ledger', $event_id);", bindings).await?.len());
+        }
+        let mut bindings = surrealdb::types::Object::new();
+        bindings.insert("mt172_expected", snapshot);
+        let association_snapshot = database.query_values::<serde_json::Value, _>(
+            "SELECT VALUE id FROM mt172_association_probe;", surrealdb::types::Value::Object(bindings)).await?;
+        Ok(TestRecoveryGrantObservation { ledger_rows, association_snapshot: association_snapshot.len() == 1 })
+    }
+
+    /// Defines one row whose select permission is `fn::wp012_validator_association_snapshot` alone. The
+    /// function runs in permission context in production; called directly by a record user it would read
+    /// through that user's own table permissions, which refuse a dead session before the function does.
+    pub async fn test_define_association_probe(&self) -> Result<(), SurrealStorageError> {
+        self.test_admin_effect("DEFINE TABLE mt172_association_probe SCHEMALESS PERMISSIONS
+                FOR select WHERE fn::wp012_validator_association_snapshot($mt172_expected, $wp012_original_action, $wp012_original_capability)
+                FOR create, update, delete NONE;
+            CREATE mt172_association_probe:one RETURN NONE;", serde_json::json!({})).await
+    }
+
+    /// The stored association snapshot of one grant and session, as the probe's `snapshot` expects it.
+    pub async fn test_association_snapshot(&self, grant_id: &str, session_id: &str) -> Result<surrealdb::types::Value, SurrealStorageError> {
+        let bindings = serde_json::json!({ "grant_id": grant_id, "session_id": session_id });
+        self.with_admin_operation(move |admin| Box::pin(async move {
+            let mut response = admin.query_bound(TEST_ASSOCIATION_SNAPSHOT_QUERY, bindings).await?;
+            let snapshot: surrealdb::types::Value = response.take(0)?;
+            Ok(snapshot)
+        })).await
+    }
+
     pub async fn test_copy_ledger_row_unlinked(&self, event_id: &str) -> Result<String, SurrealStorageError> {
         let copy = format!("evt-model-lane-{}", uuid::Uuid::now_v7());
         let bindings = serde_json::json!({"e": event_id, "c": copy});
@@ -1539,6 +1604,47 @@ impl TestReceiptLink {
         }
     }
 }
+
+/// What one probe round saw: the selectable rows per requested event, and the association snapshot verdict.
+#[cfg(feature = "test-utils")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TestRecoveryGrantObservation {
+    pub ledger_rows: Vec<usize>,
+    pub association_snapshot: bool,
+}
+
+/// One probe round: the association snapshot it presents, and where its result goes.
+#[cfg(feature = "test-utils")]
+pub struct TestRecoveryGrantRound {
+    pub snapshot: surrealdb::types::Value,
+    pub reply: tokio::sync::oneshot::Sender<Result<TestRecoveryGrantObservation, SurrealStorageError>>,
+}
+
+// The same expressions fn::wp012_validator_association_snapshot compares, read for one grant.
+#[cfg(feature = "test-utils")]
+const TEST_ASSOCIATION_SNAPSHOT_QUERY: &str = "RETURN {
+    LET $grant = type::record('resource_grants', $grant_id);
+    LET $authority_session = type::record('authenticated_sessions', $session_id);
+    RETURN {
+        grant_id: $grant, resource_id: $grant.resource_id, account_id: $grant.account_id,
+        principal_id: $grant.principal_id, actor_kind: $grant.principal_id.actor_kind,
+        actor_id: $grant.principal_id.actor_id, session_id: $authority_session, access_space_id: $grant.access_space_id,
+        grant_version: $grant.grant_version,
+        policy_versions: [$grant.policy_version, $grant.resource_id.policy_version, $grant.account_id.policy_version,
+            $grant.principal_id.policy_version, $grant.access_space_id.policy_version, $authority_session.policy_version],
+        revocation_epochs: [$grant.account_id.revocation_epoch, $grant.principal_id.revocation_epoch,
+            $grant.access_space_id.revocation_epoch, $authority_session.account_revocation_epoch,
+            $authority_session.principal_revocation_epoch, $authority_session.space_revocation_epoch],
+        actions: $grant.actions, capability_ids: $grant.capability_ids, delegation_chain: $grant.delegation_chain,
+        session_capabilities: $authority_session.delegated_capabilities,
+        principal_capabilities: $grant.principal_id.delegated_capabilities,
+        capability_profile_id: $grant.principal_id.capability_profile_id,
+        statuses: [$grant.status, $grant.resource_id.lifecycle_state, $grant.account_id.status,
+            $grant.principal_id.status, $grant.access_space_id.status],
+        resource_kind: $grant.resource_id.resource_kind, grant_expires_at: $grant.expires_at,
+        session_expires_at: $authority_session.expires_at
+    };
+};";
 
 #[cfg(feature = "test-utils")]
 pub fn test_with_guarded_message_operation<T>(operation: impl Future<Output = T>) -> impl Future<Output = T> {
