@@ -40264,5 +40264,26 @@
     "reason": "The restart grant, cancel and dispatch error commits have never been compiled.",
     "not_proof": "A rehearsal head with reviews still open. Not B7 and no proof for B7.",
     "results": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/trial-check-4"
+  },
+  "host_lead_20261222_last_test_candidate": {
+    "recorded_at_utc": "2026-12-22T18:02:44.855706+00:00",
+    "refines": "host_lead_20261222_sibling_tests_candidate",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h",
+      "head": "a4174a6f8858ad16f8f813a6295010f1e6fc4765",
+      "tree": "655f89e2981d17abab85606c588639521708791d",
+      "parent": "81312670fe49edce4446d7806f554d4502deb0ea"
+    },
+    "covers": [
+      "Launch grant withdrawn before the run read and before the lane read, for a restart and for a first launch",
+      "A refusal whose cancel fails to store once, with a generating sibling",
+      "A definite sibling failure after a dispatch error",
+      "A refused restart after a cancel was stored first"
+    ],
+    "closes": "Both open items of host_lead_20261222_sibling_tests_candidate.",
+    "not_covered": [
+      "A first launch that loses its grant when the login has no other live Create"
+    ],
+    "state": "In independent review. Not part of trial compile 4. Compiles only together with r52/setup f7ff0a3a. Not compiled, not run, not pushed."
   }
 }
