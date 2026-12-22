@@ -40202,5 +40202,20 @@
     "result": "Rehearsal a8 with h 81312670 and setup 281095ec: linear, head 18b08d9ef0e76b8a84fcf262181511a798ddae7a, tree 46bc94ca9ae6aea0535e59673e42fbc2da1dd06b, equal to the three-way merge. Both frozen schema blobs are present.",
     "conflicts": "Two picked commits conflict, both in record_existing_run_launch; the comparison merge also in crdt_workspace.rs.",
     "state": "A rehearsal, not the final head. Script and resolutions await independent review. Not compiled, not pushed."
+  },
+  "host_lead_20261222_sibling_tests_review": {
+    "recorded_at_utc": "2026-12-22T17:57:46.305072+00:00",
+    "refines": "host_lead_20261222_sibling_tests_candidate",
+    "range": "1cae4f3b..81312670",
+    "verdict": "PASS on source review, no must-change, reviewer other than the author. Not a runtime verdict.",
+    "conditions": [
+      "The two dispatch error tests were judged against the rule only and need a recheck against the coming r52/setup commit",
+      "The debate half needs the restart rule of r52/cloud (lane_restart_keeps_model) in the combined tree"
+    ],
+    "trace": "By reading, the database accepts the unchanged Succeeded stage that a cancel writes again.",
+    "limits": [
+      "No dispatch error case has the sibling itself fail or be refused after the first error",
+      "A machine that is very slow between a lease renewal and the cancel can make a test fail loudly"
+    ]
   }
 }
