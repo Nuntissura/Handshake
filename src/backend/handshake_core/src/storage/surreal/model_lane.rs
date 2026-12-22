@@ -11534,13 +11534,21 @@ fn validate_scope(scope: &ModelLaneScope) -> Result<(), SurrealStorageError> {
     Ok(())
 }
 
+/// One warning per failed proof. It names the reason and record kind only, never row data or a hash.
+fn warn_navigation_ledger_unproven(record_kind: &'static str) {
+    tracing::warn!(reason_code = "HSK-NAVIGATION-LEDGER-PROOF-MISMATCH", record_kind, "navigation could not prove a CRDT ledger link");
+}
+
 /// Under `navigation_read` the EventLedger payload stays masked; only the caller's own `payload_hash`
 /// is readable. Every payload member the writer records (`append_crdt_update`) is a column of this row
 /// or derives from its columns, so the payload is rebuilt here and must reproduce that hash. Without
 /// that proof the ledger members keep their placeholders and the canonical row validator denies the row.
 fn prove_navigation_crdt_update(mut row: SurrealModelLaneCrdtUpdate) -> SurrealModelLaneCrdtUpdate {
     use crate::kernel::crdt::actor_site::{derive_knowledge_site_id, KnowledgeActorIdV1};
-    let Ok(actor) = KnowledgeActorIdV1::parse(&row.actor_id) else { return row };
+    let Ok(actor) = KnowledgeActorIdV1::parse(&row.actor_id) else {
+        warn_navigation_ledger_unproven("crdt_update");
+        return row;
+    };
     let site_id = derive_knowledge_site_id(&row.workspace_id, &row.crdt_document_id, &actor).site_id;
     let payload = serde_json::json!({
         "document_id": row.document_id,
@@ -11561,6 +11569,8 @@ fn prove_navigation_crdt_update(mut row: SurrealModelLaneCrdtUpdate) -> SurrealM
         row.ledger_state_vector_before = row.state_vector_before.clone();
         row.ledger_state_vector_after = row.state_vector_after.clone();
         row.ledger_site_id = site_id;
+    } else {
+        warn_navigation_ledger_unproven("crdt_update");
     }
     row
 }
@@ -11579,6 +11589,8 @@ fn prove_navigation_crdt_snapshot(mut row: SurrealModelLaneCrdtSnapshot) -> Surr
         row.ledger_document_id = row.document_id.clone();
         row.ledger_state_vector = row.state_vector.clone();
         row.ledger_covered_update_seq = row.covered_update_seq;
+    } else {
+        warn_navigation_ledger_unproven("crdt_snapshot");
     }
     row
 }
