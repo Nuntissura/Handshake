@@ -41323,5 +41323,25 @@
     "fit": "01, 02, 03, 10, 11, 12 apply in this order on 835d00b7 (checked in a scratch repository).",
     "unknown_span_decision": "An unknown span on a run that also has artifacts, checkpoints, leases, tiers or MT status answers 200 without a run, as the original did. Behaviour kept; limit recorded; acceptance reviewer asked whether the contract demands otherwise.",
     "state": "Nothing compiled or run. The memory pack cases need the repair of the grant check that is still being measured."
+  },
+  "host_lead_20261222_engine_probe_release_5": {
+    "recorded_at_utc": "2026-12-22T20:49:55.266878+00:00",
+    "refines": "host_lead_20261222_navigation_patches_review",
+    "finding": "Confirmed by reading: fn::mt109_has_grant looks a resource up by external_resource_id. In a direct read by the user only fn::wp012_resource_grant_holder_read opens that field, and it requires fs.read. Memory pack grants of a new workspace do not carry fs.read.",
+    "decision": "RELEASE, one compile and one run, to measure the present and the repaired form. Expected values are fixed in the source.",
+    "source": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/released/main-4.rs, copied and write-protected by the host",
+    "source_sha256": "64598d0d32154a6a45697fb1c439f82d8142a812cf12a099da41c719e098721f",
+    "script_sha256": "2441211f4d886d36bb9eba023749e6669ad214fa0fc45328bdc139c4aa7df169",
+    "output": "scratchpad/engine-probe/out-5",
+    "conditions": "As in the earlier releases; source hash checked before and after the run.",
+    "repair_candidate": "holder_read also accepts a live grant with memory.read, only for resource_kind memory_pack; session and principal must both have memory.read. New access: such a holder can read the workspace id of that resource. All other conditions unchanged. May be delivered as patch 05; it goes in only after this result, a security review and an answer on the pins, because the function lies in the shared schema.surql.",
+    "scope": "Needed for MT-172: the settled navigation test, which holds the original assertions on the memory pack, cannot pass without it."
+  },
+  "host_lead_20261222_cloud_checkpoint_finding": {
+    "recorded_at_utc": "2026-12-22T20:49:55.266878+00:00",
+    "refines": "host_lead_20261222_context_input_decision",
+    "finding": "cloud_checkpoint_denial_membership (cloud schema line 295): by reading, no recovery checkpoint is possible after a consent denial. The coder finds no MT-172 commit as cause. A repair must first settle whether a run with zero lanes is allowed; the decision of 2026-12-16 does not say so.",
+    "decision": "No repair in MT-172. Open finding, owner UNASSIGNED, shown to the final validator.",
+    "schema_surql_8616": "Settled by reading: safe in production, no change."
   }
 }
