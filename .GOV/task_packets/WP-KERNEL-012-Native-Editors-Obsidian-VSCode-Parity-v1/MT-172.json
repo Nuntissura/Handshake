@@ -39441,5 +39441,26 @@
       "parent": "4233db44294e24a527080762accd54e11f895e01"
     },
     "state": "D1 repaired, D2 confirmed by the coder in source on the merged trial tree, D3 in the manual. In delta review."
+  },
+  "host_lead_20261222_restart_generation_accepted": {
+    "recorded_at_utc": "2026-12-22T16:59:38.065088+00:00",
+    "refines": "host_lead_20261222_restart_generation_repair",
+    "accepted": [
+      "8feb0128f44e87204c8fe6d9fff4600ed159ba59",
+      "4233db44294e24a527080762accd54e11f895e01",
+      "07bd75e54c7e81f14e0544842c874fe193cbb432"
+    ],
+    "verdict": "Code accepted from source, reviewer other than the author. Two manual sentences still change.",
+    "manual": "A withdrawn grant cannot be restored in the product, and a cloud session can now end as failed or cancelled. Corrected in setup, which replaces the planned revert of 2cd5ec7a; setup never lands without the cloud set.",
+    "limit": "With a withdrawn grant a retained cleanup stays pending until the process ends; a recover of that execution returns an error, a cancel is stored before the cleanup.",
+    "runtime_proof_required": [
+      "A delayed cloud stage in the same process: cleanup finishes, recover stores Failed, no second launch",
+      "HTTP recovery with the repaired schema",
+      "Attempt 3 launches as generation 1 after an unsettled attempt 2",
+      "A lease ending at launch with an active sibling, and an unsettled stage with a running sibling"
+    ],
+    "runtime_proof_wanted": [
+      "Withdraw and grant again: recover without a stored lane, cancel with one"
+    ]
   }
 }
