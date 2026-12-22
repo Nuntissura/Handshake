@@ -122,6 +122,16 @@ impl<I> Harness<I> {
             .await.expect("actual exact run-stream EventLedger head")
     }
 
+    /// The receipts of the run, then the stored rows and ledger receipts of both recovery kinds. The
+    /// signed-in `read` never returns recovery children, so it cannot show that none was written. Here
+    /// the store owner reads: no operation is open, so no row is hidden.
+    async fn recovery_state(&self, run_id: &str) -> (Vec<ModelLaneScopedAuthorityReceipt>, [(u64, u64); 2]) {
+        let receipts = self.store.test_scoped_authority_receipts(run_id, 256)
+            .await.expect("receipts as the store owner");
+        (receipts, [stored_counts(&self.storage, "recovery_event").await,
+            stored_counts(&self.storage, "recovery_checkpoint").await])
+    }
+
     async fn navigation<T>(&self, future: impl std::future::Future<Output = ModelLaneResult<T>>)
         -> ModelLaneResult<T> {
         self.operation("model_lane.navigation.read", ResourceKind::Workspace,
@@ -626,6 +636,7 @@ async fn recovery_rejects_cross_stream_checkpoint_and_event_sequence_gap_without
         .test_scoped_authority_receipts(&posture.run_id, 64))
         .await
         .expect("baseline authority receipts");
+    let state = harness.recovery_state(&posture.run_id).await;
 
     let mut foreign_stream = checkpoint(&posture, &message, "checkpoint-foreign-stream");
     foreign_stream.event_ledger_stream_id = "model-lane://foreign/stream".into();
@@ -642,25 +653,18 @@ async fn recovery_rejects_cross_stream_checkpoint_and_event_sequence_gap_without
             .expect("cross-stream denial receipt watermark"),
         before
     );
+    assert_eq!(harness.recovery_state(&posture.run_id).await, state, "no checkpoint was written");
 
     harness.create_record(harness
         .store
         .record_recovery_checkpoint(checkpoint(&posture, &message, "checkpoint-stream-gap")))
         .await
         .expect("record canonical checkpoint");
-    let before_gap = harness.read(harness
-        .store
-        .test_scoped_authority_receipts(&posture.run_id, 64))
-        .await
-        .expect("pre-gap authority watermark");
+    let before_gap = harness.recovery_state(&posture.run_id).await;
     let mut gap = recovery_event(&posture, &message, "event-sequence-gap");
     gap.source_event_ledger_seq = Some(message.event_ledger_seq + 10_000);
     let gap_result = harness.recover(harness.store.record_recovery_event(gap)).await;
-    let after = harness.read(harness
-        .store
-        .test_scoped_authority_receipts(&posture.run_id, 64))
-        .await
-        .expect("inspect authority after denials");
+    let after = harness.recovery_state(&posture.run_id).await;
     match gap_result {
         Err(_) => assert_eq!(after, before_gap),
         Ok(_) => {
@@ -669,7 +673,8 @@ async fn recovery_rejects_cross_stream_checkpoint_and_event_sequence_gap_without
                 .recover_run_after_restart(&posture.run_id))
                 .await
                 .is_err());
-            assert_eq!(after.len(), before_gap.len() + 1);
+            assert_eq!(after.0.len(), before_gap.0.len() + 1);
+            assert_eq!(harness.recovery_state(&posture.run_id).await, after, "the denied recovery writes nothing");
         }
     }
     harness.cleanup().await;
@@ -926,6 +931,7 @@ async fn recovery_rejects_ordinary_message_without_payload_authority_even_with_e
     assert!(stored_checkpoint.open_payload_refs.is_empty());
     let before = harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 64))
         .await.expect("canonical receipts before rejected recovery");
+    let state = harness.recovery_state(&posture.run_id).await;
     let error = harness.recover(harness.store.recover_run_after_restart(&posture.run_id))
         .await.expect_err("empty refs cannot waive ordinary message payload authority");
     assert!(error.to_string().contains("CX-MM-006"), "canonical missing-payload code: {error}");
@@ -935,6 +941,7 @@ async fn recovery_rejects_ordinary_message_without_payload_authority_even_with_e
         before,
         "missing payload authority must fail before recovery mutations"
     );
+    assert_eq!(harness.recovery_state(&posture.run_id).await, state, "the denied recovery writes nothing");
     harness.cleanup().await;
 }
 
@@ -986,10 +993,12 @@ async fn recovery_bounds_returned_replay_but_reconciles_current_leases_and_forwa
         "orphan attribution must use the current canonical lane outside returned replay bounds");
     let after_orphan = harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 64))
         .await.expect("receipts after first orphan reconciliation");
+    let state = harness.recovery_state(&posture.run_id).await;
     assert_eq!(harness.recover(harness.store.test_recover_run_after_restart_at(&posture.run_id, now))
         .await.expect("repeat bounded recovery"), bounded);
     assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 64))
         .await.expect("receipts after idempotent recovery"), after_orphan);
+    assert_eq!(harness.recovery_state(&posture.run_id).await, state, "the repeat writes no second orphan");
 
     let mut forward = posture.message.clone();
     forward.message_id = "message-forward-after-checkpoint".into();
@@ -1096,11 +1105,15 @@ async fn recovery_rejects_late_payload_repair_until_new_checkpoint_covers_actual
     assert!(binding.event_ledger_seq > message.event_ledger_seq);
     let receipts = harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 64))
         .await.expect("canonical receipts before late-repair denial");
+    let state = harness.recovery_state(&posture.run_id).await;
+    let head = harness.head(&posture.run_id).await;
     let error = harness.recover(harness.store.recover_run_after_restart(&posture.run_id))
         .await.expect_err("late payload witness cannot retroactively satisfy checkpoint authority");
     assert!(error.to_string().contains("CX-MM-006"), "late witness code: {error}");
     assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 64))
         .await.expect("receipts after late-repair denial"), receipts);
+    assert_eq!(harness.recovery_state(&posture.run_id).await, state, "the denied recovery writes nothing");
+    assert_eq!(harness.head(&posture.run_id).await, head);
 
     let mut repaired_checkpoint = checkpoint(&posture, &message, "checkpoint-after-payload");
     repaired_checkpoint.open_payload_refs.clear();
@@ -1119,11 +1132,15 @@ async fn assert_recovery_failure_without_mutation(
 ) {
     let before = harness.read(harness.store.test_scoped_authority_receipts(run_id, 256))
         .await.expect("canonical receipts before failed recovery");
+    let state = harness.recovery_state(run_id).await;
+    let head = harness.head(run_id).await;
     let error = harness.recover(harness.store.recover_run_after_restart(run_id))
         .await.expect_err("recovery must fail closed");
     assert!(error.to_string().contains(failure.code()), "expected {}, got {error}", failure.code());
     assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(run_id, 256))
         .await.expect("canonical receipts after failed recovery"), before);
+    assert_eq!(harness.recovery_state(run_id).await, state, "the denied recovery writes nothing");
+    assert_eq!(harness.head(run_id).await, head);
 }
 
 #[tokio::test]
@@ -1139,11 +1156,13 @@ async fn recovery_checkpoint_rejects_stale_true_head_and_event_idempotency_confl
     conflict.recovery_event_id.push_str("-conflicting");
     let before = harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
         .await.expect("canonical conflict baseline");
+    let state = harness.recovery_state(&posture.run_id).await;
     let error = harness.recover(harness.store.record_recovery_event(conflict))
         .await.expect_err("divergent same-idempotency event must fail");
     assert!(error.to_string().contains("idempotency_key"));
     assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
         .await.expect("unchanged conflict receipts"), before);
+    assert_eq!(harness.recovery_state(&posture.run_id).await, state, "the conflicting event is not stored");
     assert!(harness.head(&posture.run_id).await > message.event_ledger_seq);
     let error = harness.create_record(harness.store.record_recovery_checkpoint(
         checkpoint(&posture, &message, "checkpoint-stale-watermark")))
@@ -1152,6 +1171,7 @@ async fn recovery_checkpoint_rejects_stale_true_head_and_event_idempotency_confl
     assert!(error.to_string().contains("exact pre-write stream high-watermark"));
     assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
         .await.expect("stale watermark must not create row or ledger receipt"), before);
+    assert_eq!(harness.recovery_state(&posture.run_id).await, state, "the stale checkpoint is not stored");
     let mut valid = checkpoint(&posture, &message, "checkpoint-exact-watermark");
     valid.last_event_ledger_seq = harness.head(&posture.run_id).await;
     assert_eq!(valid.last_event_ledger_seq, stored.event_ledger_seq);
@@ -1407,13 +1427,11 @@ async fn recovery_reconciles_all_current_leases_without_advancing_checkpoint_or_
         assert_eq!(event.failure_kind, Some(ModelLaneRecoveryFailureKind::OrphanedSubagent));
         assert_eq!(event.error_code.as_deref(), Some(ModelLaneRecoveryFailureKind::OrphanedSubagent.code()));
     }
-    let receipts = harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
-        .await.expect("durable orphan receipts");
-    assert_eq!(receipts.iter().filter(|r| r.record_kind == "recovery_event").count(), 2);
+    let state = harness.recovery_state(&posture.run_id).await;
+    assert_eq!(state.0.iter().filter(|r| r.record_kind == "recovery_event").count(), 2);
     assert_eq!(harness.recover(harness.store.recover_run_after_restart(&posture.run_id))
         .await.expect("repeat recovery reuses canonical decisions"), first);
-    assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
-        .await.expect("repeat recovery receipts"), receipts);
+    assert_eq!(harness.recovery_state(&posture.run_id).await, state, "the repeat writes nothing");
     harness.create_record(harness.store.record_lane_lease(
         lease(&posture, "current-expired-later", "2020-01-03T00:00:00Z")))
         .await.expect("later current expired lease");
@@ -1423,13 +1441,11 @@ async fn recovery_reconciles_all_current_leases_without_advancing_checkpoint_or_
     assert_eq!(later.reclaimable_lease_ids, vec!["current-expired-a", "current-expired-b", "current-expired-later"]);
     assert!(later.mt_runtime_statuses.is_empty());
     assert_eq!(later.recovery_events.iter().map(|v| v.replay_order_seq).collect::<Vec<_>>(), vec![1, 2, 3]);
-    let later_receipts = harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
-        .await.expect("later durable decisions");
-    assert_eq!(later_receipts.iter().filter(|r| r.record_kind == "recovery_event").count(), 3);
+    let later_state = harness.recovery_state(&posture.run_id).await;
+    assert_eq!(later_state.0.iter().filter(|r| r.record_kind == "recovery_event").count(), 3);
     assert_eq!(harness.recover(harness.store.recover_restartable_runs_at_boot())
         .await.expect("boot resumes actual scoped checkpoint"), vec![later]);
-    assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
-        .await.expect("boot recovery idempotency receipts"), later_receipts);
+    assert_eq!(harness.recovery_state(&posture.run_id).await, later_state, "the boot recovery writes nothing");
     harness.cleanup().await;
 }
 
@@ -1927,8 +1943,10 @@ async fn recovery_reconstructs_projection_drift_from_canonical_checkpoint_then_d
     assert_eq!(unchanged, drift, "ledger corruption preserves the projection and stored hash");
     assert_ne!(format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(
         corrupt.receipt_payload_json.as_bytes())), corrupt.receipt_payload_hash);
+    let state = harness.recovery_state(&posture.run_id).await;
     assert!(harness.recover(harness.store.recover_run_after_restart(&posture.run_id)).await.is_err());
     assert!(harness.recover(harness.store.recover_restartable_runs_at_boot()).await.is_err());
+    assert_eq!(harness.recovery_state(&posture.run_id).await, state, "the denied recoveries write nothing");
     assert_eq!(harness.store.test_recovery_authority_snapshot(
         &harness.isolated, "recovery_checkpoint", &posture.run_id, id)
         .await.expect("component nonmutation observation after native denials"), corrupt);
@@ -2060,6 +2078,9 @@ async fn boot_recovery_discovers_complete_scope_and_repeats_with_uncheckpointed_
     assert!(harness.read(harness.store.test_scoped_authority_receipts(&uncheckpointed.run_id, 64))
         .await.expect("uncheckpointed run remains durably visible").iter()
         .all(|row| row.record_kind != "recovery_checkpoint"));
+    let (receipts, _) = harness.recovery_state(&uncheckpointed.run_id).await;
+    assert!(receipts.iter().any(|row| row.record_kind == "run")
+        && receipts.iter().all(|row| row.record_kind != "recovery_checkpoint"), "boot wrote no checkpoint for this run");
     harness.cleanup().await;
 }
 
@@ -2098,8 +2119,10 @@ async fn recovery_denies_persisted_receipt_stream_counterfactual_with_valid_payl
     unchanged.receipt_payload_json = before.receipt_payload_json.clone();
     unchanged.receipt_payload_hash = before.receipt_payload_hash.clone();
     assert_eq!(unchanged, before, "the projection and every other receipt field stay unchanged");
+    let state = harness.recovery_state(&posture.run_id).await;
     assert!(harness.recover(harness.store.recover_run_after_restart(&posture.run_id)).await.is_err());
     assert!(harness.recover(harness.store.recover_restartable_runs_at_boot()).await.is_err());
+    assert_eq!(harness.recovery_state(&posture.run_id).await, state, "the denied recoveries write nothing");
     assert_eq!(harness.store.test_recovery_authority_snapshot(
         &harness.isolated, "recovery_checkpoint", &posture.run_id, id)
         .await.expect("component nonmutation observation after native denials"), changed);
@@ -2153,8 +2176,10 @@ async fn recovery_denies_persisted_gap_in_complete_canonical_recovery_order_with
     unchanged.receipt_payload_json = before.receipt_payload_json.clone();
     unchanged.receipt_payload_hash = before.receipt_payload_hash.clone();
     assert_eq!(unchanged, before, "only persisted order and its explicit hash adaptation change");
+    let state = harness.recovery_state(&posture.run_id).await;
     assert!(harness.recover(harness.store.recover_run_after_restart(&posture.run_id)).await.is_err());
     assert!(harness.recover(harness.store.recover_restartable_runs_at_boot()).await.is_err());
+    assert_eq!(harness.recovery_state(&posture.run_id).await, state, "the denied recoveries write nothing");
     assert_eq!(harness.store.test_recovery_authority_snapshot(
         &harness.isolated, "recovery_event", &posture.run_id, &second.recovery_event_id)
         .await.expect("component nonmutation observation after native denials"), changed);
@@ -2407,6 +2432,7 @@ async fn recovery_event_receipt_counterfactuals_are_denied_without_rows() {
     }
     let receipts = harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
         .await.expect("authority baseline");
+    let state = harness.recovery_state(&posture.run_id).await;
     let ledger_before = recovery_receipt_rows(&harness.storage).await;
     let denied = |result: ModelLaneResult<(usize, String)>, case: &str| match result.map(|(admitted, _)| admitted) {
         Ok(admitted) => assert_eq!(admitted, 0, "{case}: the deployed permission admitted a receipt"),
@@ -2435,6 +2461,7 @@ async fn recovery_event_receipt_counterfactuals_are_denied_without_rows() {
     assert_eq!(recovery_receipt_rows(&harness.storage).await, ledger_before, "no recovery_event receipt row was admitted");
     assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
         .await.expect("authority after counterfactuals"), receipts, "no authority row was admitted");
+    assert_eq!(harness.recovery_state(&posture.run_id).await, state, "no recovery row was admitted");
     harness.cleanup().await;
 }
 
@@ -2489,6 +2516,7 @@ async fn recovery_checkpoint_write_requires_the_held_run_and_lane_fences() {
         attempt.last_event_ledger_seq = harness.head(&posture.run_id).await;
         let authority_before = harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
             .await.expect("authority baseline");
+        let state = harness.recovery_state(&posture.run_id).await;
         let ledger_before = ledger_rows_of(&harness.storage, "recovery_checkpoint").await;
         harness.store.test_install_checkpoint_fence_tamper(&attempt.checkpoint_id, Some(tamper))
             .await.expect("install checkpoint fence defect");
@@ -2500,6 +2528,7 @@ async fn recovery_checkpoint_write_requires_the_held_run_and_lane_fences() {
             "{tamper}: no checkpoint ledger receipt");
         assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
             .await.expect("authority after denial"), authority_before, "{tamper}: no checkpoint row");
+        assert_eq!(harness.recovery_state(&posture.run_id).await, state, "{tamper}: no checkpoint row");
     }
     harness.cleanup().await;
 }
@@ -2522,6 +2551,7 @@ async fn recovery_membership_reads_fail_closed_without_the_held_run_fence_or_for
     for tamper in ["drop_run_proof", "foreign_account", "other_run"] {
         let authority_before = harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
             .await.expect("authority baseline");
+        let state = harness.recovery_state(&posture.run_id).await;
         let events_before = ledger_rows_of(&harness.storage, "recovery_event").await;
         harness.store.test_install_membership_read_tamper(&posture.run_id, Some(tamper))
             .await.expect("install membership read defect");
@@ -2539,6 +2569,7 @@ async fn recovery_membership_reads_fail_closed_without_the_held_run_fence_or_for
             "{tamper}: no recovery event receipt");
         assert_eq!(harness.read(harness.store.test_scoped_authority_receipts(&posture.run_id, 256))
             .await.expect("authority after denial"), authority_before, "{tamper}: no recovery write");
+        assert_eq!(harness.recovery_state(&posture.run_id).await, state, "{tamper}: no recovery write");
     }
     // Positive control: the same run recovers with the held run fence and its own rows.
     harness.recover(harness.store.recover_run_after_restart(&posture.run_id))
@@ -2548,22 +2579,12 @@ async fn recovery_membership_reads_fail_closed_without_the_held_run_fence_or_for
 
 #[tokio::test]
 async fn replay_records_require_original_create_scope_fences_and_paired_receipts() {
-    async fn counts(storage: &SurrealStorage, kind: &str) -> (u64, u64) {
-        let inspector = storage.test_inspector();
-        let authority = inspector.table_selector("model_lane_authority").await.expect("authority catalog");
-        let rows = inspector.row_count(&authority, handshake_core::storage::surreal::RowFilter::FieldEquals {
-            field: authority.field("record_kind").expect("record_kind"),
-            value: kind.to_owned().into(),
-        }).await.expect("count authority rows");
-        (rows, ledger_rows_of(storage, kind).await)
-    }
-
     let harness = Harness::create("replay-records").await;
     let posture = harness.posture("replay-records").await;
     let lease = lease(&posture, "lease-fence", "2099-01-01T00:00:00Z");
     let status = mt_status(&posture);
-    let lease_before = counts(&harness.storage, "lease").await;
-    let status_before = counts(&harness.storage, "mt_runtime_status").await;
+    let lease_before = stored_counts(&harness.storage, "lease").await;
+    let status_before = stored_counts(&harness.storage, "mt_runtime_status").await;
 
     let mut scope = harness.scope.clone();
     scope.owner_account_id = OwnerAccountId::mint();
@@ -2582,14 +2603,14 @@ async fn replay_records_require_original_create_scope_fences_and_paired_receipts
         let result = harness.create_record(harness.store.record_lane_lease(lease.clone())).await;
         harness.store.test_install_checkpoint_fence_tamper(&lease.lease_id, None).await.unwrap();
         assert!(result.is_err(), "lease admitted with {tamper}");
-        assert_eq!(counts(&harness.storage, "lease").await, lease_before);
+        assert_eq!(stored_counts(&harness.storage, "lease").await, lease_before);
 
         if tamper != "drop_lane_proofs" {
             harness.store.test_install_checkpoint_fence_tamper(&status.mt_status_id, Some(tamper)).await.unwrap();
             let result = harness.create_record(harness.store.record_mt_runtime_status(status.clone())).await;
             harness.store.test_install_checkpoint_fence_tamper(&status.mt_status_id, None).await.unwrap();
             assert!(result.is_err(), "status admitted with {tamper}");
-            assert_eq!(counts(&harness.storage, "mt_runtime_status").await, status_before);
+            assert_eq!(stored_counts(&harness.storage, "mt_runtime_status").await, status_before);
         }
     }
 
@@ -2597,9 +2618,20 @@ async fn replay_records_require_original_create_scope_fences_and_paired_receipts
     assert_eq!(harness.create_record(harness.store.record_lane_lease(lease)).await.expect("lease retry"), stored);
     let stored = harness.create_record(harness.store.record_mt_runtime_status(status.clone())).await.expect("held status");
     assert_eq!(harness.create_record(harness.store.record_mt_runtime_status(status)).await.expect("status retry"), stored);
-    assert_eq!(counts(&harness.storage, "lease").await, (lease_before.0 + 1, lease_before.1 + 1));
-    assert_eq!(counts(&harness.storage, "mt_runtime_status").await, (status_before.0 + 1, status_before.1 + 1));
+    assert_eq!(stored_counts(&harness.storage, "lease").await, (lease_before.0 + 1, lease_before.1 + 1));
+    assert_eq!(stored_counts(&harness.storage, "mt_runtime_status").await, (status_before.0 + 1, status_before.1 + 1));
     harness.cleanup().await;
+}
+
+/// Authority rows and ledger receipts of one record kind, counted by the inspector.
+async fn stored_counts(storage: &SurrealStorage, kind: &str) -> (u64, u64) {
+    let inspector = storage.test_inspector();
+    let authority = inspector.table_selector("model_lane_authority").await.expect("authority catalog");
+    let rows = inspector.row_count(&authority, handshake_core::storage::surreal::RowFilter::FieldEquals {
+        field: authority.field("record_kind").expect("record_kind"),
+        value: kind.to_owned().into(),
+    }).await.expect("count authority rows");
+    (rows, ledger_rows_of(storage, kind).await)
 }
 
 async fn ledger_rows_of(storage: &SurrealStorage, aggregate_type: &str) -> u64 {
