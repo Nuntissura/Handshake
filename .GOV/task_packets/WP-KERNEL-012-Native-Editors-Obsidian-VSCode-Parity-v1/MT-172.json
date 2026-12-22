@@ -41361,5 +41361,26 @@
     "decision": "The missing proofs are added to two existing tests before the build. MT-172 owns the removal, so they are not passed on.",
     "plan": "model_lane_navigation_routes_return_every_settled_observation must be added to the plan; until then nothing in it counts as proof.",
     "test_corrections": "835d00b7 ACCEPT; both conditions of the split review met."
+  },
+  "host_lead_20261222_navigation_patches_11_and_12_review": {
+    "recorded_at_utc": "2026-12-22T20:52:13.620950+00:00",
+    "refines": "host_lead_20261222_navigation_patches_11_and_12",
+    "reviewer": "Independent acceptance reviewer, reading only. The security review of patch 11 is separate and still open.",
+    "verdict": {
+      "patch_11_code_and_tests": "ACCEPT",
+      "patch_11_user_manual": "CHANGES NEEDED: permission text with the known limit; Loom and FEMS lookups must be described as always answering not_found today",
+      "patch_12": "ACCEPT, in one commit with patch 11"
+    },
+    "unknown_span_corrected": {
+      "run_with_artifacts_checkpoints_leases_tiers_or_mt_status": "200 without a run, as in the original",
+      "run_without_such_rows": "404 now, 200 without a run in the original; stricter, no contract conflict found"
+    },
+    "limits": [
+      "Withdrawal of a right during a read has no test; whether the transaction sees a withdrawal made by another connection is UNVERIFIED.",
+      "A locus stored only on a message is not found; the original matched it.",
+      "The memory pack lookup covers the run's own pack only; the original also searched other rows.",
+      "The 404 cases of memory packs prove nothing until the positive cases pass, which needs the repair of the grant check."
+    ],
+    "next": "Patch 11b with the manual corrections and small test additions."
   }
 }
