@@ -2343,23 +2343,12 @@ impl SurrealAdminContext<'_> {
     where
         B: surrealdb::types::SurrealValue + Send,
     {
-        use surrealdb::types::QueryError;
-
         let mut response = self
             .client
             .query(statement.into())
             .bind(surrealdb::types::SurrealValue::into_value(bindings))
             .await?;
-        if !cfg!(test) && expected_throw.is_none() {
-            return Ok(response.check()?);
-        }
-
-        let is_masked = |error: &surrealdb::Error| {
-            matches!(
-                error.query_details(),
-                Some(QueryError::NotExecuted | QueryError::Cancelled)
-            )
-        };
+        let is_masked = is_masked_statement_error;
         let mut errors = response.take_errors().into_iter().collect::<Vec<_>>();
         errors.sort_by_key(|(index, _)| *index);
         #[cfg(test)]
@@ -2379,6 +2368,7 @@ impl SurrealAdminContext<'_> {
             }
         }
 
+        let masked_cause = masked_statement_cause(&errors);
         let mut errors = errors.into_iter().map(|(_, error)| error);
         let Some(first_error) = errors.next() else {
             return Ok(response.check()?);
@@ -2391,7 +2381,228 @@ impl SurrealAdminContext<'_> {
                 }
             }
         }
+        // The caller receives the first error of the transaction, which only says that a statement
+        // was not executed. The statement that failed is recorded here, without its message.
+        if let Some(cause) = masked_cause {
+            tracing::error!(
+                target: "handshake_core",
+                statement_index = cause.statement_index,
+                error_class = cause.error_class,
+                throw_code = cause.throw_code.as_deref().unwrap_or("none"),
+                table = cause.table.as_deref().unwrap_or("none"),
+                "administrative transaction failed"
+            );
+        }
         Err(first_error.into())
+    }
+}
+
+fn is_masked_statement_error(error: &surrealdb::Error) -> bool {
+    use surrealdb::types::QueryError;
+    matches!(
+        error.query_details(),
+        Some(QueryError::NotExecuted | QueryError::Cancelled)
+    )
+}
+
+/// The part of a failed statement that may be logged. The engine message itself may not: it can
+/// quote the value of a row or of a binding. A record id stays out as well, because `GET /logs/tail`
+/// returns the lines of the log.
+#[derive(Debug, PartialEq, Eq)]
+struct MaskedStatementCause {
+    statement_index: usize,
+    error_class: &'static str,
+    throw_code: Option<String>,
+    table: Option<String>,
+}
+
+/// The cause behind a transaction whose first error only reports that a statement was not executed.
+/// `errors` is ordered by statement. `None` when the first error already is the cause.
+fn masked_statement_cause(errors: &[(usize, surrealdb::Error)]) -> Option<MaskedStatementCause> {
+    if !is_masked_statement_error(&errors.first()?.1) {
+        return None;
+    }
+    if let Some((statement_index, error)) = errors
+        .iter()
+        .find(|(_, error)| !is_masked_statement_error(error))
+    {
+        return Some(MaskedStatementCause {
+            statement_index: *statement_index,
+            error_class: error.kind_str(),
+            throw_code: loggable_throw_code(error).map(str::to_owned),
+            table: loggable_table(error).map(str::to_owned),
+        });
+    }
+    // Every statement ran and the COMMIT was refused: the engine reports that as masked as well.
+    let (statement_index, error) = errors.last()?;
+    Some(MaskedStatementCause {
+        statement_index: *statement_index,
+        error_class: if error.message().starts_with("Cannot COMMIT: ") {
+            "CommitRefused"
+        } else {
+            "Query"
+        },
+        throw_code: None,
+        table: None,
+    })
+}
+
+/// The fixed code of a `THROW`. Any other thrown text stays out of the log. A `THROW` in a table event
+/// arrives as an internal error whose text starts with the name of the event, once for each event.
+fn loggable_throw_code(error: &surrealdb::Error) -> Option<&str> {
+    let mut message = error.message();
+    let mut in_event = false;
+    while let Some(rest) = message.strip_prefix("Error while processing event ") {
+        let (event, rest) = rest.split_once(": ")?;
+        if !is_plain_identifier(event) {
+            return None;
+        }
+        message = rest;
+        in_event = true;
+    }
+    if !error.is_thrown() && !in_event {
+        return None;
+    }
+    let code = message.strip_prefix("An error occurred: ")?;
+    ((code.starts_with("HSK-") || code.starts_with("HANDSHAKE_"))
+        && code.len() <= 128
+        && code
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_')))
+    .then_some(code)
+}
+
+/// The table from the engine messages that name the record before any value of the row. A message that
+/// quotes a value first (`Found {value} for field ...`) is never searched.
+fn loggable_table(error: &surrealdb::Error) -> Option<&str> {
+    if error.is_thrown() {
+        return None;
+    }
+    let message = error.message();
+    let record = if let Some(rest) = message.strip_prefix("Database record `") {
+        rest
+    } else if let Some(rest) = message.strip_prefix("Couldn't coerce value for field `") {
+        rest.split_once("` of `")?.1
+    } else {
+        message
+            .strip_prefix("Found changed value for field `")?
+            .split_once("`, with record `")?
+            .1
+    };
+    let (table, _) = record.split_once(':')?;
+    is_plain_identifier(table).then_some(table)
+}
+
+fn is_plain_identifier(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 128
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+#[cfg(test)]
+mod masked_statement_cause_tests {
+    use super::{masked_statement_cause, MaskedStatementCause, SurrealAdminContext, SurrealStorageConfig, SurrealStorageError};
+    use surrealdb::{engine::local::Mem, types::QueryError, Surreal};
+
+    const PRIVATE: &str = "private-row-value";
+
+    fn masked() -> surrealdb::Error {
+        surrealdb::Error::query("The query was not executed".to_owned(), Some(QueryError::NotExecuted))
+    }
+
+    fn cause(error: surrealdb::Error) -> (&'static str, Option<String>, Option<String>) {
+        let errors = [(0, masked()), (3, error), (4, masked())];
+        let cause = masked_statement_cause(&errors).expect("a masked transaction has a cause");
+        assert_eq!(cause.statement_index, 3);
+        (cause.error_class, cause.throw_code, cause.table)
+    }
+
+    #[test]
+    fn only_fixed_codes_and_table_names_are_taken_from_a_message() {
+        let thrown = |text: &str| cause(surrealdb::Error::thrown(format!("An error occurred: {text}")));
+        assert_eq!(thrown("HSK-403-RUN-ATTACHMENT"), ("Thrown", Some("HSK-403-RUN-ATTACHMENT".to_owned()), None));
+        for text in [PRIVATE, "HSK-403 private", "HSK-403-private", "Database record `person:one` already exists"] {
+            assert_eq!(thrown(text), ("Thrown", None, None), "{text}");
+        }
+
+        let internal = |text: String| cause(surrealdb::Error::internal(text));
+        for (text, expected) in [
+            ("Error while processing event guard: An error occurred: HSK-403-RUN-ATTACHMENT", Some("HSK-403-RUN-ATTACHMENT")),
+            ("Error while processing event outer: Error while processing event guard: An error occurred: HSK-403-RUN-ATTACHMENT",
+                Some("HSK-403-RUN-ATTACHMENT")),
+            ("Error while processing event guard: An error occurred: private-row-value", None),
+            ("Error while processing event guard: private-row-value", None),
+            ("Error while processing event private value: An error occurred: HSK-403-RUN-ATTACHMENT", None),
+            ("An error occurred: HSK-403-RUN-ATTACHMENT", None),
+        ] {
+            assert_eq!(internal(text.to_owned()), ("Internal", expected.map(str::to_owned), None), "{text}");
+        }
+
+        for (id, expected) in [
+            ("person:one", Some("person")),
+            ("person:`one@example.test`", Some("person")),
+            ("`private person`:one", None),
+        ] {
+            for text in [
+                format!("Couldn't coerce value for field `name` of `{id}`: Expected `string` but found `{PRIVATE}`"),
+                format!("Found changed value for field `name`, with record `{id}`, but field is readonly"),
+                format!("Database record `{id}` already exists"),
+            ] {
+                assert_eq!(internal(text.clone()), ("Internal", None, expected.map(str::to_owned)), "{text}");
+            }
+        }
+        // The value comes first here, so it could imitate the record behind it.
+        let quoted = format!("Found '{PRIVATE}, with record `person:two`' for field `name`, with record `person:one`, but field must conform to: false");
+        assert_eq!(internal(quoted), ("Internal", None, None));
+    }
+
+    #[test]
+    fn a_visible_cause_is_not_repeated_and_a_refused_commit_is_named() {
+        assert_eq!(masked_statement_cause(&[]), None);
+        assert_eq!(masked_statement_cause(&[(0, surrealdb::Error::thrown("first".to_owned())), (1, masked())]), None);
+        let commit = surrealdb::Error::query(format!("Cannot COMMIT: {PRIVATE}"), Some(QueryError::NotExecuted));
+        assert_eq!(
+            masked_statement_cause(&[(0, masked()), (2, commit)]),
+            Some(MaskedStatementCause { statement_index: 2, error_class: "CommitRefused", throw_code: None, table: None })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_engine_transaction_names_its_statement_without_the_value() -> Result<(), SurrealStorageError> {
+        let client = Surreal::new::<Mem>(()).await?;
+        client.use_ns("test").use_db("test").await?;
+        for (failing, expected) in [
+            ("CREATE person:one SET name = $private;", ("Internal", Some("person"), None)),
+            ("THROW 'HSK-403-RUN-ATTACHMENT';", ("Thrown", None, Some("HSK-403-RUN-ATTACHMENT"))),
+            ("DEFINE EVENT guard ON person WHEN $event = 'CREATE' THEN { THROW 'HSK-403-RUN-ATTACHMENT' }; CREATE person:one SET name = 1;",
+                ("Internal", None, Some("HSK-403-RUN-ATTACHMENT"))),
+        ] {
+            let statement = format!(
+                "BEGIN TRANSACTION; DEFINE TABLE person SCHEMAFULL; DEFINE FIELD name ON person TYPE int; {failing} RETURN 1; COMMIT TRANSACTION;"
+            );
+            let mut response = client.query(statement.clone()).bind(("private", PRIVATE)).await?;
+            let mut errors = response.take_errors().into_iter().collect::<Vec<_>>();
+            errors.sort_by_key(|(index, _)| *index);
+            let cause = masked_statement_cause(&errors).expect("the engine masks the statements before the failed one");
+            let failed = errors.iter().find(|(index, _)| *index == cause.statement_index).expect("the failed statement");
+            assert!(!super::is_masked_statement_error(&failed.1));
+            assert_eq!((cause.error_class, cause.table.as_deref(), cause.throw_code.as_deref()), expected);
+            assert!(!format!("{cause:?}").contains(PRIVATE));
+
+            // The caller still receives the first error of the transaction.
+            let database = SurrealAdminContext {
+                client: &client,
+                config: SurrealStorageConfig::for_data_dir(std::env::temp_dir())?,
+            };
+            let returned = database.query_bound(statement, ("private", PRIVATE)).await
+                .err().expect("the transaction fails");
+            let SurrealStorageError::Database(returned) = returned else { panic!("engine error expected: {returned:?}") };
+            assert_eq!(returned.message(), errors[0].1.message());
+            assert!(super::is_masked_statement_error(&returned));
+        }
+        Ok(())
     }
 }
 
