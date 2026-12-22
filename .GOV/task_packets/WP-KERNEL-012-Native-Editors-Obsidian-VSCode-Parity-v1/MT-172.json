@@ -38279,5 +38279,18 @@
     "decision": "Move them to the existing canonical authenticated fixture in the next candidate, under CX-VERIFY-004. Assertions keep their strength; a changed expectation needs a contract reason.",
     "scope": "tests/operator_chat_surreal_tests.rs is in allowed_paths. Listed in /proof/consumed_source_checks/91 to 93; MT-174 and MT-175 list the same commands and keep their own obligations.",
     "runner_delta_review": "ACCEPT WITH CONDITIONS, no path to a false PASS. Corrections are made once, before the first test, because a later runner edit voids earlier receipts."
+  },
+  "host_lead_20261222_proposal_silent_refusal": {
+    "recorded_at_utc": "2026-12-22T15:01:41.644657+00:00",
+    "base": "ec118fb33258cb31e44659615b338c10c17c583c",
+    "tests_head": "26e8c4279e1347fc21275e9bead73662c3c73af1",
+    "author_report": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/report.json",
+    "author_report_sha256": "aa44d436c18d347951d791d90bb38482045ca0cedcda599aadf630f7b5abeba4",
+    "finding": "By source, deciding or applying a CRDT proposal whose ledger event is missing is refused by the update permission without an error. The final SELECT returns the old row, so the caller gets success with an unchanged proposal. Recording is refused with an error.",
+    "impact": "No unauthorised write. A caller is told a decision or application succeeded when it did not. The author found no caller of the two functions under src/backend outside the test fixture and tests.",
+    "decision": "Repair in MT-172 in the same candidate: refuse and roll back when the stored transition event is not the requested one. AC1 covers it and storage/surreal/model_lane.rs is an allowed path. No SQL, permission or pin change.",
+    "tests": "n6 record, decide and apply in tests/knowledge_crdt_proposal_surreal_tests.rs keep their strict refusal assertion.",
+    "review": "Independent review of the finding, the tests and sibling writes in the same file is running.",
+    "limits": "Found by reading source, not by a run. The failing state before the repair is not demonstrated at runtime."
   }
 }
