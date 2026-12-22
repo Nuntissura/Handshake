@@ -45,7 +45,7 @@ use crate::model_runtime::ProviderKind;
 use crate::storage::surreal::{
     bootstrap_cloud_model_lane_schema, CloudModelLaneRecordKind, CloudModelLaneScope,
     CloudModelLaneStore, CloudModelLaneStoredRow, ModelLaneRecordKind as SurrealRecordKind,
-    ModelLaneScope as SurrealModelLaneScope, SurrealCrdtLeaseClaimOutcome,
+    ModelLaneScope as SurrealModelLaneScope, RecoveryBodyStep, SurrealCrdtLeaseClaimOutcome,
     SurrealCrdtUpdateAppendOutcome, SurrealModelLaneCrdtEventWrite, SurrealModelLaneCrdtGuard,
     SurrealModelLaneCrdtLeaseHistory, SurrealModelLaneCrdtLeaseWrite,
     SurrealModelLaneCrdtProposalRecord, SurrealModelLaneCrdtProposalWrite,
@@ -4997,16 +4997,20 @@ impl ModelLaneStore {
             return Err(crdt_authority_denied("stored CRDT source metadata differs from its canonical binding"));
         }
         let provider = self.promotion_provider(transaction).await?;
+        let step = RecoveryBodyStep::begin("body.crdt.update");
         let update = promotion_query!(transaction, provider, crdt_update_by_ref, crdt_update_by_ref_in_transaction, &binding.update_bytes_ref, scope)
             .await?
             .ok_or_else(|| crdt_authority_denied("stored CRDT update authority is unavailable"))?;
         validate_surreal_crdt_update_row(&update, scope)?;
+        step.ok();
+        let step = RecoveryBodyStep::begin("body.crdt.snapshot");
         let snapshot = promotion_query!(transaction, provider, crdt_snapshot_by_ref, crdt_snapshot_by_ref_in_transaction, &binding.base_snapshot_ref, scope)
             .await?
             .ok_or_else(|| {
                 crdt_authority_denied("stored CRDT snapshot authority is unavailable")
             })?;
         validate_surreal_crdt_snapshot_row(&snapshot, scope)?;
+        step.ok();
         let expected_actor_kind = expected_crdt_actor_kind_for_lane(&serde_json::from_value::<ModelLaneKind>(json!(lane.kind))?);
         if binding.run_id != message.run_id
             || binding.lane_id != lane.lane_id
@@ -5037,16 +5041,20 @@ impl ModelLaneStore {
                 message.message_id
             )));
         }
+        let step = RecoveryBodyStep::begin("body.crdt.chain");
         let chain = promotion_query!(transaction, provider, crdt_update_chain, crdt_update_chain_in_transaction, &update.document_id, &update.crdt_document_id,
             snapshot.covered_update_seq, update.update_seq, scope).await?;
+        step.ok();
         let count = update.update_seq.checked_sub(snapshot.covered_update_seq)
             .and_then(|value| usize::try_from(value).ok())
             .ok_or_else(|| crdt_authority_denied("invalid stored CRDT replay bounds"))?;
         if snapshot.covered_update_seq >= update.update_seq || chain.len() != count {
             return Err(crdt_authority_denied("stored CRDT replay chain is not contiguous"));
         }
+        let step = RecoveryBodyStep::begin("body.crdt.seen");
         let seen = promotion_query!(transaction, provider, crdt_seen_update_ids, crdt_seen_update_ids_in_transaction, &update.document_id, &update.crdt_document_id,
             snapshot.covered_update_seq, scope).await?.into_iter().collect();
+        step.ok();
         let materialized = materialize_canonical_crdt_records(&snapshot, &chain, &update, scope, seen, None)?;
         let vector = base64::engine::general_purpose::STANDARD
             .encode(materialized.transact().state_vector().encode_v1());
@@ -5055,6 +5063,7 @@ impl ModelLaneStore {
             || dexterity_sha256_hex(&projection) != binding.materialized_projection_hash {
             return Err(crdt_authority_denied("stored CRDT binding differs from fresh canonical Yjs realization"));
         }
+        let step = RecoveryBodyStep::begin("body.crdt.lease");
         let lease = promotion_query!(transaction, provider, crdt_lease_history, crdt_lease_history_in_transaction,
                 &binding.lease_id,
                 &binding.document_id,
@@ -5063,15 +5072,20 @@ impl ModelLaneStore {
             )
             .await?
             .ok_or_else(|| crdt_authority_denied("stored CRDT lease authority is unavailable"))?;
+        step.ok();
         self.validate_surreal_historical_crdt_lease(binding, &lease, &update)?;
         if let Some(proposal_ref) = binding.crdt_proposal_ref.as_deref() {
             let proposal_id = proposal_ref
                 .strip_prefix("crdt-proposal://")
                 .ok_or_else(|| crdt_authority_denied("stored CRDT proposal ref is malformed"))?;
+            let step = RecoveryBodyStep::begin("body.crdt.proposal");
             let proposal = promotion_query!(transaction, provider, crdt_proposal_record, crdt_proposal_record_in_transaction, proposal_id, scope)
                 .await?
                 .ok_or_else(|| crdt_authority_denied("stored CRDT proposal is unavailable"))?;
+            step.ok();
+            let step = RecoveryBodyStep::begin("body.crdt.realization");
             self.canonical_proposal_realization_with_transaction(provider, &proposal, &update, scope, transaction).await?;
+            step.ok();
             if proposal.owner_account_id != scope.owner_account_id
                 || proposal.actor_principal_id != scope.actor_principal_id
                 || proposal.authenticated_session_id != scope.authenticated_session_id
@@ -7227,6 +7241,7 @@ impl ModelLaneStore {
         require_token("run_id", run_id)?;
         let scope = self.surreal_read_scope("ModelLane replay")?;
         let provider = self.provider().await?;
+        let step = RecoveryBodyStep::begin("body.replay_rows");
         let run_row = provider
             .get(SurrealRecordKind::Run, run_id, &scope)
             .await?
@@ -7255,9 +7270,12 @@ impl ModelLaneStore {
                 .await?;
             messages.push(surreal_message_record(stored)?);
         }
+        step.ok();
         for message in &messages {
+            let step = RecoveryBodyStep::begin("body.replay_message_authority");
             self.validate_surreal_stored_message_authority(message, &scope)
                 .await?;
+            step.ok();
         }
         Ok(ModelLaneReplay {
             run,
@@ -9063,6 +9081,7 @@ impl ModelLaneStore {
     ) -> ModelLaneResult<ModelLaneRecoveredRun> {
         let scope = self.surreal_write_scope("recover ModelLane run after restart")?;
         let provider = self.provider().await?;
+        let step = RecoveryBodyStep::begin("body.run");
         let run_row = provider
             .get(SurrealRecordKind::Run, run_id, &scope)
             .await?
@@ -9071,12 +9090,17 @@ impl ModelLaneStore {
             .validate_event_link(SurrealRecordKind::Run, &run_row, &scope)
             .await?;
         let canonical_run = surreal_run_record(run_row.clone())?;
+        step.ok();
+        let step = RecoveryBodyStep::begin("body.run_proof");
         let run_proof = provider
             .recovery_run_proof(&run_row, &canonical_run.event_ledger_stream_id, &scope)
             .await?;
+        step.ok();
+        let step = RecoveryBodyStep::begin("body.checkpoint_envelope");
         let checkpoint_rows = provider
             .recovery_checkpoints_from_ledger(run_id, &canonical_run.event_ledger_stream_id, &run_proof, &scope)
             .await?;
+        step.ok();
         let mut checkpoints = Vec::with_capacity(checkpoint_rows.len());
         for row in checkpoint_rows {
             let membership: RecoveryCheckpointCloudEnvelope = serde_json::from_str(&row.record_json)?;
@@ -9109,9 +9133,11 @@ impl ModelLaneStore {
                 failure.code(), failure.as_str(), checkpoint.checkpoint_id,
             )));
         }
+        let step = RecoveryBodyStep::begin("body.cloud_membership");
         let cloud_consent_denials = self.validate_checkpoint_cloud_membership(
             &checkpoint, cloud_membership.as_ref(), &scope,
         ).await?;
+        step.ok();
         // Replay validates the stored CRDT binding of every message it returns, on this transaction.
         // Calling the source directly keeps those reads under this operation's recovery purpose.
         let mut replay = self.replay_run_source(run_id).await?;
@@ -9134,6 +9160,7 @@ impl ModelLaneStore {
         };
         replay.lanes.retain(|lane| lane.event_ledger_seq <= forward_bound_event_ledger_seq);
         replay.messages.retain(|message| message.event_ledger_seq <= forward_bound_event_ledger_seq);
+        let step = RecoveryBodyStep::begin("body.recovery_events");
         let recovery_rows = provider
             .list_run(SurrealRecordKind::RecoveryEvent, run_id, &scope)
             .await?;
@@ -9159,6 +9186,7 @@ impl ModelLaneStore {
             }
             canonical_recovery_events.push(event);
         }
+        step.ok();
         // Orphan writes below advance the stream; the pre-write proof must not be consulted after them.
         drop(run_proof);
         validate_contiguous_recovery_order(run_id, &canonical_recovery_events)?;
@@ -9167,6 +9195,7 @@ impl ModelLaneStore {
                 || event.event_kind == ModelLaneRecoveryEventKind::OrphanDetected)
             .cloned()
             .collect();
+        let step = RecoveryBodyStep::begin("body.payload_refs");
         validate_recovery_payload_refs_surreal(
             provider, &scope, &checkpoint, forward_bound_event_ledger_seq, &replay.messages,
         ).await?;
@@ -9177,6 +9206,8 @@ impl ModelLaneStore {
             &replay.messages,
         )
         .await?;
+        step.ok();
+        let step = RecoveryBodyStep::begin("body.leases");
         let lease_rows = provider
             .list_run(SurrealRecordKind::Lease, run_id, &scope)
             .await?;
@@ -9187,6 +9218,7 @@ impl ModelLaneStore {
                 .await?;
             leases.push(surreal_lease_record(row)?);
         }
+        step.ok();
         let mut active_leases = Vec::new();
         let mut reclaimable_lease_ids = Vec::new();
         for lease in leases {
@@ -9215,6 +9247,7 @@ impl ModelLaneStore {
                     event.event_kind == ModelLaneRecoveryEventKind::OrphanDetected
                         && event.lease_id.as_deref() == Some(lease.lease_id.as_str())
                 }) {
+                    let step = RecoveryBodyStep::begin("body.orphan_write");
                     let orphan_event = self
                         .record_orphan_recovery_event(
                             &checkpoint,
@@ -9222,6 +9255,7 @@ impl ModelLaneStore {
                             authoritative_lane.as_ref(),
                         )
                         .await?;
+                    step.ok();
                     canonical_recovery_events.push(orphan_event.clone());
                     recovery_events.push(orphan_event);
                 }
@@ -9229,6 +9263,7 @@ impl ModelLaneStore {
             }
         }
         validate_contiguous_recovery_order(run_id, &canonical_recovery_events)?;
+        let step = RecoveryBodyStep::begin("body.mt_status");
         let mt_rows = provider
             .list_run(SurrealRecordKind::MtRuntimeStatus, run_id, &scope)
             .await?;
@@ -9241,6 +9276,7 @@ impl ModelLaneStore {
                 mt_runtime_statuses.push(surreal_mt_runtime_status_record(row)?);
             }
         }
+        step.ok();
         Ok(ModelLaneRecoveredRun {
             replay,
             checkpoint,

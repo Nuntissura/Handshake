@@ -4070,6 +4070,43 @@ pub(crate) async fn bootstrap_model_lane_schema(
 }
 
 #[cfg(feature = "test-utils")]
+tokio::task_local! {
+    static RECOVERY_BODY_TIMING: Option<RecoveryTiming>;
+}
+
+/// One static step of the recovery body under the opt-in recovery timing probe. A step dropped
+/// before `ok` (an early return or cancellation) reports `unfinished`. Silent outside that probe.
+#[must_use = "a dropped step reports unfinished"]
+pub(crate) struct RecoveryBodyStep {
+    stage: &'static str,
+    outcome: &'static str,
+}
+
+impl RecoveryBodyStep {
+    pub(crate) fn begin(stage: &'static str) -> Self {
+        Self::mark(stage, "begin");
+        Self { stage, outcome: "unfinished" }
+    }
+
+    pub(crate) fn ok(mut self) {
+        self.outcome = "ok";
+    }
+
+    fn mark(_stage: &'static str, _outcome: &'static str) {
+        #[cfg(feature = "test-utils")]
+        if let Ok(Some(timing)) = RECOVERY_BODY_TIMING.try_with(|timing| *timing) {
+            timing.mark(_stage, _outcome);
+        }
+    }
+}
+
+impl Drop for RecoveryBodyStep {
+    fn drop(&mut self) {
+        Self::mark(self.stage, self.outcome);
+    }
+}
+
+#[cfg(feature = "test-utils")]
 #[derive(Clone, Copy)]
 struct RecoveryTiming {
     ordinal: usize,
@@ -5774,8 +5811,11 @@ impl SurrealModelLaneStore {
                 );
             }
             let current = std::sync::Arc::new(std::sync::Mutex::new(current));
+            let body = async move { operation().await };
+            #[cfg(feature = "test-utils")]
+            let body = RECOVERY_BODY_TIMING.scope(timing, body);
             let value = recovery_stage!(timing, "body" =>
-                super::MODEL_LANE_CURRENT_GUARDS.scope(current.clone(), async move { operation().await }).await
+                super::MODEL_LANE_CURRENT_GUARDS.scope(current.clone(), body).await
             )?;
             let current = current.lock().map_err(|_| E::from(SurrealStorageError::InvalidModelLaneRecord { reason: "coordination guard state poisoned" }))?.clone();
             // Final engine authorization/token checks share the transaction
