@@ -42048,5 +42048,26 @@
     "verdict": "GO by reading, no must-fix. Security verdict pending.",
     "proves": "Once green: the reader checks the grant before it returns a pack.",
     "does_not_prove": "The second barrier call after the read. The test would stay green without it; separate comparisons of grants, packs and document links refuse a change during the read."
+  },
+  "host_lead_20261222_next_plan_structure_review": {
+    "recorded_at_utc": "2026-12-22T21:36:46.393121+00:00",
+    "refines": "host_lead_20261222_next_plan_draft",
+    "reviewer": "Independent reviewer, reading and own comparison scripts only; no build, no test",
+    "plan_sha256": "cf776ad6b67e80a90f56499736e047f79c9e02198857dcabaf77f40318799e0e",
+    "verdict": "Structure accepted after two text corrections. No step, selector or dependency of the accepted draft lost; required order kept; 216.44 GB derived correctly.",
+    "must_fix": [
+      "The note of the original navigation step describes three lookups that patch 21 moved to navigation-settled.",
+      "row10 in stage c depends on foreign in stage d: d is built before row10 is released."
+    ],
+    "host_decisions": [
+      "My profile record for stage c lists receipt hash and verdict of all nine steps of stage b.",
+      "The total is measured again after g before h is frozen.",
+      "No library step is released while a stage is being built."
+    ],
+    "known_limits": [
+      "A fifth failure in the original navigation test is noticed only by a person reading the log.",
+      "No script checks at the end that every step was run; the host does.",
+      "Size of the swarm_outbox executable is an estimate; stage h has 0.414 GB of room."
+    ]
   }
 }
