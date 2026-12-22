@@ -3901,6 +3901,26 @@ macro_rules! model_lane_derived_schema_refresh {
     () => { "UPDATE model_lane_authority SET navigation_source_input = fn::wp012_model_lane_navigation_source_input($this, $wp012_recovery_discovery_only) WHERE navigation_source_input != fn::wp012_model_lane_navigation_source_input($this, $wp012_recovery_discovery_only); UPDATE kernel_event_ledger SET navigation_semantic_input = fn::wp012_navigation_receipt_semantics($this, $wp012_recovery_discovery_only) WHERE navigation_semantic_input != fn::wp012_navigation_receipt_semantics($this, $wp012_recovery_discovery_only);" };
 }
 
+/// A CRDT row statement whose second literal follows the EventLedger payload members.
+/// `navigation_read` never sees `payload`, so there the members are projected as values no canonical
+/// row can carry, and `prove_navigation_crdt_*` replaces them only after the payload hash proves them.
+macro_rules! crdt_ledger_statement {
+    (update, $navigation:expr, $head:literal, $tail:literal) => {
+        if $navigation {
+            concat!($head, "'' AS ledger_update_id, -1 AS ledger_update_seq, '' AS ledger_actor_payload_id, '' AS ledger_update_sha256, '' AS ledger_state_vector_before, '' AS ledger_state_vector_after, '' AS ledger_site_id", $tail)
+        } else {
+            concat!($head, "e.payload.update_id AS ledger_update_id, e.payload.update_seq AS ledger_update_seq, e.payload.actor_id AS ledger_actor_payload_id, e.payload.update_sha256 AS ledger_update_sha256, e.payload.state_vector_before AS ledger_state_vector_before, e.payload.state_vector_after AS ledger_state_vector_after, e.payload.site_id AS ledger_site_id", $tail)
+        }
+    };
+    (snapshot, $navigation:expr, $head:literal, $tail:literal) => {
+        if $navigation {
+            concat!($head, "'' AS ledger_document_id, '' AS ledger_state_vector, -1 AS ledger_covered_update_seq", $tail)
+        } else {
+            concat!($head, "e.payload.document_id AS ledger_document_id, e.payload.state_vector AS ledger_state_vector, e.payload.covered_update_seq AS ledger_covered_update_seq", $tail)
+        }
+    };
+}
+
 macro_rules! model_lane_registry_seed_write {
     () => { "LET $id = type::record('model_lane_schema_registry', $record_id); LET $existing = SELECT * FROM ONLY $id; IF $existing = NONE { CREATE ONLY $id CONTENT $seed; } ELSE IF $existing.schema_id != $seed.schema_id OR $existing.schema_version != $seed.schema_version OR $existing.record_kind != $seed.record_kind OR $existing.table_name != $seed.table_name OR $existing.source_component != $seed.source_component OR $existing.owner_account_id != $seed.owner_account_id OR $existing.actor_principal_id != $seed.actor_principal_id OR $existing.authenticated_session_id != $seed.authenticated_session_id OR $existing.access_space_id != $seed.access_space_id OR $existing.workspace_id != $seed.workspace_id { THROW 'model-lane schema registry metadata drift'; };" };
 }
@@ -9546,12 +9566,16 @@ COMMIT TRANSACTION;
             access_space_id: scope.access_space_id.clone(),
             workspace_id: scope.workspace_id.clone(),
         };
-        query
+        let navigation = bindings.navigation_selection.is_some();
+        let row = query
                         .query_first::<SurrealModelLaneCrdtUpdate, _>(
-                            "SELECT schema_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, update_id, update_seq, update_sha256, update_bytes_ref, update_bytes_b64, actor_id, actor_kind, session_id, trace_id, state_vector_before, state_vector_after, replay_order_key, dependency_update_ids, replay_encoding, replay_schema_version, event_ledger_stream_id, record::id(event_ledger_event_id) AS event_ledger_event_id, storage_authority, e.session_run_id AS ledger_session_run_id, e.event_type AS ledger_event_type, e.aggregate_type AS ledger_aggregate_type, e.aggregate_id AS ledger_aggregate_id, e.actor_kind AS ledger_actor_kind, e.actor_id AS ledger_actor_id, e.correlation_id AS ledger_correlation_id, e.payload_hash AS ledger_payload_hash, e.payload.update_id AS ledger_update_id, e.payload.update_seq AS ledger_update_seq, e.payload.actor_id AS ledger_actor_payload_id, e.payload.update_sha256 AS ledger_update_sha256, e.payload.state_vector_before AS ledger_state_vector_before, e.payload.state_vector_after AS ledger_state_vector_after, e.payload.site_id AS ledger_site_id FROM (SELECT schema_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, update_id, update_seq, update_sha256, update_bytes_ref, encoding::base64::encode(update_bytes, true) AS update_bytes_b64, actor_id, actor_kind, session_id, trace_id, state_vector_before, state_vector_after, replay_metadata_json.replay_order_key AS replay_order_key, replay_metadata_json.dependency_update_ids AS dependency_update_ids, replay_metadata_json.encoding AS replay_encoding, replay_metadata_json.schema_version AS replay_schema_version, event_ledger_stream_id, event_ledger_event_id, storage_authority, event_ledger_event_id.* AS e FROM kernel_crdt_updates WHERE update_bytes_ref = $authority_ref AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id) WHERE e.owner_account_id = $owner_account_id AND e.actor_principal_id = $actor_principal_id AND e.authenticated_session_id = $authenticated_session_id AND e.access_space_id = $access_space_id AND e.workspace_id = $workspace_id LIMIT 1;",
+                            crdt_ledger_statement!(update, navigation,
+                                "SELECT schema_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, update_id, update_seq, update_sha256, update_bytes_ref, update_bytes_b64, actor_id, actor_kind, session_id, trace_id, state_vector_before, state_vector_after, replay_order_key, dependency_update_ids, replay_encoding, replay_schema_version, event_ledger_stream_id, record::id(event_ledger_event_id) AS event_ledger_event_id, storage_authority, e.session_run_id AS ledger_session_run_id, e.event_type AS ledger_event_type, e.aggregate_type AS ledger_aggregate_type, e.aggregate_id AS ledger_aggregate_id, e.actor_kind AS ledger_actor_kind, e.actor_id AS ledger_actor_id, e.correlation_id AS ledger_correlation_id, e.payload_hash AS ledger_payload_hash, ",
+                                " FROM (SELECT schema_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, update_id, update_seq, update_sha256, update_bytes_ref, encoding::base64::encode(update_bytes, true) AS update_bytes_b64, actor_id, actor_kind, session_id, trace_id, state_vector_before, state_vector_after, replay_metadata_json.replay_order_key AS replay_order_key, replay_metadata_json.dependency_update_ids AS dependency_update_ids, replay_metadata_json.encoding AS replay_encoding, replay_metadata_json.schema_version AS replay_schema_version, event_ledger_stream_id, event_ledger_event_id, storage_authority, event_ledger_event_id.* AS e FROM kernel_crdt_updates WHERE update_bytes_ref = $authority_ref AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id) WHERE e.owner_account_id = $owner_account_id AND e.actor_principal_id = $actor_principal_id AND e.authenticated_session_id = $authenticated_session_id AND e.access_space_id = $access_space_id AND e.workspace_id = $workspace_id LIMIT 1;"),
                             bindings,
                         )
-                        .await
+                        .await?;
+        Ok(if navigation { row.map(prove_navigation_crdt_update) } else { row })
     }
 
     pub(crate) async fn crdt_update_by_id(
@@ -9587,12 +9611,16 @@ COMMIT TRANSACTION;
             access_space_id: scope.access_space_id.clone(),
             workspace_id: scope.workspace_id.clone(),
         };
-        query
+        let navigation = bindings.navigation_selection.is_some();
+        let row = query
                         .query_first::<SurrealModelLaneCrdtUpdate, _>(
-                            "SELECT schema_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, update_id, update_seq, update_sha256, update_bytes_ref, update_bytes_b64, actor_id, actor_kind, session_id, trace_id, state_vector_before, state_vector_after, replay_order_key, dependency_update_ids, replay_encoding, replay_schema_version, event_ledger_stream_id, record::id(event_ledger_event_id) AS event_ledger_event_id, storage_authority, e.session_run_id AS ledger_session_run_id, e.event_type AS ledger_event_type, e.aggregate_type AS ledger_aggregate_type, e.aggregate_id AS ledger_aggregate_id, e.actor_kind AS ledger_actor_kind, e.actor_id AS ledger_actor_id, e.correlation_id AS ledger_correlation_id, e.payload_hash AS ledger_payload_hash, e.payload.update_id AS ledger_update_id, e.payload.update_seq AS ledger_update_seq, e.payload.actor_id AS ledger_actor_payload_id, e.payload.update_sha256 AS ledger_update_sha256, e.payload.state_vector_before AS ledger_state_vector_before, e.payload.state_vector_after AS ledger_state_vector_after, e.payload.site_id AS ledger_site_id FROM (SELECT schema_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, update_id, update_seq, update_sha256, update_bytes_ref, encoding::base64::encode(update_bytes, true) AS update_bytes_b64, actor_id, actor_kind, session_id, trace_id, state_vector_before, state_vector_after, replay_metadata_json.replay_order_key AS replay_order_key, replay_metadata_json.dependency_update_ids AS dependency_update_ids, replay_metadata_json.encoding AS replay_encoding, replay_metadata_json.schema_version AS replay_schema_version, event_ledger_stream_id, event_ledger_event_id, storage_authority, event_ledger_event_id.* AS e FROM kernel_crdt_updates WHERE update_id = $authority_ref AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id) WHERE e.owner_account_id = $owner_account_id AND e.actor_principal_id = $actor_principal_id AND e.authenticated_session_id = $authenticated_session_id AND e.access_space_id = $access_space_id AND e.workspace_id = $workspace_id LIMIT 1;",
+                            crdt_ledger_statement!(update, navigation,
+                                "SELECT schema_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, update_id, update_seq, update_sha256, update_bytes_ref, update_bytes_b64, actor_id, actor_kind, session_id, trace_id, state_vector_before, state_vector_after, replay_order_key, dependency_update_ids, replay_encoding, replay_schema_version, event_ledger_stream_id, record::id(event_ledger_event_id) AS event_ledger_event_id, storage_authority, e.session_run_id AS ledger_session_run_id, e.event_type AS ledger_event_type, e.aggregate_type AS ledger_aggregate_type, e.aggregate_id AS ledger_aggregate_id, e.actor_kind AS ledger_actor_kind, e.actor_id AS ledger_actor_id, e.correlation_id AS ledger_correlation_id, e.payload_hash AS ledger_payload_hash, ",
+                                " FROM (SELECT schema_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, update_id, update_seq, update_sha256, update_bytes_ref, encoding::base64::encode(update_bytes, true) AS update_bytes_b64, actor_id, actor_kind, session_id, trace_id, state_vector_before, state_vector_after, replay_metadata_json.replay_order_key AS replay_order_key, replay_metadata_json.dependency_update_ids AS dependency_update_ids, replay_metadata_json.encoding AS replay_encoding, replay_metadata_json.schema_version AS replay_schema_version, event_ledger_stream_id, event_ledger_event_id, storage_authority, event_ledger_event_id.* AS e FROM kernel_crdt_updates WHERE update_id = $authority_ref AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id) WHERE e.owner_account_id = $owner_account_id AND e.actor_principal_id = $actor_principal_id AND e.authenticated_session_id = $authenticated_session_id AND e.access_space_id = $access_space_id AND e.workspace_id = $workspace_id LIMIT 1;"),
                             bindings,
                         )
-                        .await
+                        .await?;
+        Ok(if navigation { row.map(prove_navigation_crdt_update) } else { row })
     }
 
     pub(crate) async fn crdt_snapshot_by_ref(
@@ -9628,12 +9656,16 @@ COMMIT TRANSACTION;
             access_space_id: scope.access_space_id.clone(),
             workspace_id: scope.workspace_id.clone(),
         };
-        query
+        let navigation = bindings.navigation_selection.is_some();
+        let row = query
                         .query_first::<SurrealModelLaneCrdtSnapshot, _>(
-                            "SELECT schema_id, snapshot_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, covered_update_seq, state_vector, snapshot_sha256, snapshot_bytes_ref, snapshot_bytes_b64, actor_id, actor_kind, event_ledger_stream_id, record::id(event_ledger_event_id) AS event_ledger_event_id, promotion_evidence_update_ids, storage_authority, e.event_type AS ledger_event_type, e.aggregate_type AS ledger_aggregate_type, e.aggregate_id AS ledger_aggregate_id, e.actor_kind AS ledger_actor_kind, e.actor_id AS ledger_actor_id, e.payload_hash AS ledger_payload_hash, e.payload.document_id AS ledger_document_id, e.payload.state_vector AS ledger_state_vector, e.payload.covered_update_seq AS ledger_covered_update_seq FROM (SELECT schema_id, snapshot_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, covered_update_seq, state_vector, snapshot_sha256, snapshot_bytes_ref, encoding::base64::encode(snapshot_bytes, true) AS snapshot_bytes_b64, actor_id, actor_kind, event_ledger_stream_id, event_ledger_event_id, promotion_evidence_update_ids, storage_authority, event_ledger_event_id.* AS e FROM kernel_crdt_snapshots WHERE snapshot_bytes_ref = $authority_ref AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id) WHERE e.owner_account_id = $owner_account_id AND e.actor_principal_id = $actor_principal_id AND e.authenticated_session_id = $authenticated_session_id AND e.access_space_id = $access_space_id AND e.workspace_id = $workspace_id LIMIT 1;",
+                            crdt_ledger_statement!(snapshot, navigation,
+                                "SELECT schema_id, snapshot_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, covered_update_seq, state_vector, snapshot_sha256, snapshot_bytes_ref, snapshot_bytes_b64, actor_id, actor_kind, event_ledger_stream_id, record::id(event_ledger_event_id) AS event_ledger_event_id, promotion_evidence_update_ids, storage_authority, e.event_type AS ledger_event_type, e.aggregate_type AS ledger_aggregate_type, e.aggregate_id AS ledger_aggregate_id, e.actor_kind AS ledger_actor_kind, e.actor_id AS ledger_actor_id, e.payload_hash AS ledger_payload_hash, ",
+                                " FROM (SELECT schema_id, snapshot_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, covered_update_seq, state_vector, snapshot_sha256, snapshot_bytes_ref, encoding::base64::encode(snapshot_bytes, true) AS snapshot_bytes_b64, actor_id, actor_kind, event_ledger_stream_id, event_ledger_event_id, promotion_evidence_update_ids, storage_authority, event_ledger_event_id.* AS e FROM kernel_crdt_snapshots WHERE snapshot_bytes_ref = $authority_ref AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id) WHERE e.owner_account_id = $owner_account_id AND e.actor_principal_id = $actor_principal_id AND e.authenticated_session_id = $authenticated_session_id AND e.access_space_id = $access_space_id AND e.workspace_id = $workspace_id LIMIT 1;"),
                             bindings,
                         )
-                        .await
+                        .await?;
+        Ok(if navigation { row.map(prove_navigation_crdt_snapshot) } else { row })
     }
 
     pub(crate) async fn crdt_proposal_base_snapshot(
@@ -9664,12 +9696,16 @@ COMMIT TRANSACTION;
             workspace_id: scope.workspace_id.clone(), document_id: document_id.to_owned(),
             crdt_document_id: crdt_document_id.to_owned(), covered_update_seq: base_update_seq, update_seq: base_update_seq,
         };
+        let navigation = bindings.navigation_selection.is_some();
         let rows = query.query_values::<SurrealModelLaneCrdtSnapshot, _>(
-                "SELECT schema_id, snapshot_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, covered_update_seq, state_vector, snapshot_sha256, snapshot_bytes_ref, snapshot_bytes_b64, actor_id, actor_kind, event_ledger_stream_id, record::id(event_ledger_event_id) AS event_ledger_event_id, promotion_evidence_update_ids, storage_authority, e.event_type AS ledger_event_type, e.aggregate_type AS ledger_aggregate_type, e.aggregate_id AS ledger_aggregate_id, e.actor_kind AS ledger_actor_kind, e.actor_id AS ledger_actor_id, e.payload_hash AS ledger_payload_hash, e.payload.document_id AS ledger_document_id, e.payload.state_vector AS ledger_state_vector, e.payload.covered_update_seq AS ledger_covered_update_seq FROM (SELECT schema_id, snapshot_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, covered_update_seq, state_vector, snapshot_sha256, snapshot_bytes_ref, encoding::base64::encode(snapshot_bytes, true) AS snapshot_bytes_b64, actor_id, actor_kind, event_ledger_stream_id, event_ledger_event_id, promotion_evidence_update_ids, storage_authority, event_ledger_event_id.* AS e FROM kernel_crdt_snapshots WHERE document_id = $document_id AND crdt_document_id = $crdt_document_id AND covered_update_seq = $covered_update_seq AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id) WHERE e.owner_account_id = $owner_account_id AND e.actor_principal_id = $actor_principal_id AND e.authenticated_session_id = $authenticated_session_id AND e.access_space_id = $access_space_id AND e.workspace_id = $workspace_id LIMIT 2;", bindings,
+                crdt_ledger_statement!(snapshot, navigation,
+                    "SELECT schema_id, snapshot_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, covered_update_seq, state_vector, snapshot_sha256, snapshot_bytes_ref, snapshot_bytes_b64, actor_id, actor_kind, event_ledger_stream_id, record::id(event_ledger_event_id) AS event_ledger_event_id, promotion_evidence_update_ids, storage_authority, e.event_type AS ledger_event_type, e.aggregate_type AS ledger_aggregate_type, e.aggregate_id AS ledger_aggregate_id, e.actor_kind AS ledger_actor_kind, e.actor_id AS ledger_actor_id, e.payload_hash AS ledger_payload_hash, ",
+                    " FROM (SELECT schema_id, snapshot_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, covered_update_seq, state_vector, snapshot_sha256, snapshot_bytes_ref, encoding::base64::encode(snapshot_bytes, true) AS snapshot_bytes_b64, actor_id, actor_kind, event_ledger_stream_id, event_ledger_event_id, promotion_evidence_update_ids, storage_authority, event_ledger_event_id.* AS e FROM kernel_crdt_snapshots WHERE document_id = $document_id AND crdt_document_id = $crdt_document_id AND covered_update_seq = $covered_update_seq AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id) WHERE e.owner_account_id = $owner_account_id AND e.actor_principal_id = $actor_principal_id AND e.authenticated_session_id = $authenticated_session_id AND e.access_space_id = $access_space_id AND e.workspace_id = $workspace_id LIMIT 2;"), bindings,
             ).await?;
         let mut rows = rows;
         if rows.len() != 1 { return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "proposal base snapshot is missing or ambiguous" }); }
-        Ok(rows.remove(0))
+        let row = rows.remove(0);
+        Ok(if navigation { prove_navigation_crdt_snapshot(row) } else { row })
     }
 
     pub(crate) async fn crdt_update_chain(
@@ -9717,12 +9753,16 @@ COMMIT TRANSACTION;
             covered_update_seq,
             update_seq,
         };
-        query
+        let navigation = bindings.navigation_selection.is_some();
+        let rows = query
                         .query_values::<SurrealModelLaneCrdtUpdate, _>(
-                            "SELECT schema_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, update_id, update_seq, update_sha256, update_bytes_ref, update_bytes_b64, actor_id, actor_kind, session_id, trace_id, state_vector_before, state_vector_after, replay_order_key, dependency_update_ids, replay_encoding, replay_schema_version, event_ledger_stream_id, record::id(event_ledger_event_id) AS event_ledger_event_id, storage_authority, e.session_run_id AS ledger_session_run_id, e.event_type AS ledger_event_type, e.aggregate_type AS ledger_aggregate_type, e.aggregate_id AS ledger_aggregate_id, e.actor_kind AS ledger_actor_kind, e.actor_id AS ledger_actor_id, e.correlation_id AS ledger_correlation_id, e.payload_hash AS ledger_payload_hash, e.payload.update_id AS ledger_update_id, e.payload.update_seq AS ledger_update_seq, e.payload.actor_id AS ledger_actor_payload_id, e.payload.update_sha256 AS ledger_update_sha256, e.payload.state_vector_before AS ledger_state_vector_before, e.payload.state_vector_after AS ledger_state_vector_after, e.payload.site_id AS ledger_site_id FROM (SELECT schema_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, update_id, update_seq, update_sha256, update_bytes_ref, encoding::base64::encode(update_bytes, true) AS update_bytes_b64, actor_id, actor_kind, session_id, trace_id, state_vector_before, state_vector_after, replay_metadata_json.replay_order_key AS replay_order_key, replay_metadata_json.dependency_update_ids AS dependency_update_ids, replay_metadata_json.encoding AS replay_encoding, replay_metadata_json.schema_version AS replay_schema_version, event_ledger_stream_id, event_ledger_event_id, storage_authority, event_ledger_event_id.* AS e FROM kernel_crdt_updates WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND document_id = $document_id AND crdt_document_id = $crdt_document_id AND update_seq > $covered_update_seq AND update_seq <= $update_seq) WHERE e.owner_account_id = $owner_account_id AND e.actor_principal_id = $actor_principal_id AND e.authenticated_session_id = $authenticated_session_id AND e.access_space_id = $access_space_id AND e.workspace_id = $workspace_id ORDER BY update_seq ASC;",
+                            crdt_ledger_statement!(update, navigation,
+                                "SELECT schema_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, update_id, update_seq, update_sha256, update_bytes_ref, update_bytes_b64, actor_id, actor_kind, session_id, trace_id, state_vector_before, state_vector_after, replay_order_key, dependency_update_ids, replay_encoding, replay_schema_version, event_ledger_stream_id, record::id(event_ledger_event_id) AS event_ledger_event_id, storage_authority, e.session_run_id AS ledger_session_run_id, e.event_type AS ledger_event_type, e.aggregate_type AS ledger_aggregate_type, e.aggregate_id AS ledger_aggregate_id, e.actor_kind AS ledger_actor_kind, e.actor_id AS ledger_actor_id, e.correlation_id AS ledger_correlation_id, e.payload_hash AS ledger_payload_hash, ",
+                                " FROM (SELECT schema_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, update_id, update_seq, update_sha256, update_bytes_ref, encoding::base64::encode(update_bytes, true) AS update_bytes_b64, actor_id, actor_kind, session_id, trace_id, state_vector_before, state_vector_after, replay_metadata_json.replay_order_key AS replay_order_key, replay_metadata_json.dependency_update_ids AS dependency_update_ids, replay_metadata_json.encoding AS replay_encoding, replay_metadata_json.schema_version AS replay_schema_version, event_ledger_stream_id, event_ledger_event_id, storage_authority, event_ledger_event_id.* AS e FROM kernel_crdt_updates WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND document_id = $document_id AND crdt_document_id = $crdt_document_id AND update_seq > $covered_update_seq AND update_seq <= $update_seq) WHERE e.owner_account_id = $owner_account_id AND e.actor_principal_id = $actor_principal_id AND e.authenticated_session_id = $authenticated_session_id AND e.access_space_id = $access_space_id AND e.workspace_id = $workspace_id ORDER BY update_seq ASC;"),
                             bindings,
                         )
-                        .await
+                        .await?;
+        Ok(if navigation { rows.into_iter().map(prove_navigation_crdt_update).collect() } else { rows })
     }
 
     pub(crate) async fn crdt_seen_update_ids(
@@ -11492,6 +11532,55 @@ fn validate_scope(scope: &ModelLaneScope) -> Result<(), SurrealStorageError> {
         });
     }
     Ok(())
+}
+
+/// Under `navigation_read` the EventLedger payload stays masked; only the caller's own `payload_hash`
+/// is readable. Every payload member the writer records (`append_crdt_update`) is a column of this row
+/// or derives from its columns, so the payload is rebuilt here and must reproduce that hash. Without
+/// that proof the ledger members keep their placeholders and the canonical row validator denies the row.
+fn prove_navigation_crdt_update(mut row: SurrealModelLaneCrdtUpdate) -> SurrealModelLaneCrdtUpdate {
+    use crate::kernel::crdt::actor_site::{derive_knowledge_site_id, KnowledgeActorIdV1};
+    let Ok(actor) = KnowledgeActorIdV1::parse(&row.actor_id) else { return row };
+    let site_id = derive_knowledge_site_id(&row.workspace_id, &row.crdt_document_id, &actor).site_id;
+    let payload = serde_json::json!({
+        "document_id": row.document_id,
+        "crdt_document_id": row.crdt_document_id,
+        "update_id": row.update_id,
+        "update_seq": row.update_seq,
+        "actor_id": row.actor_id,
+        "update_sha256": row.update_sha256,
+        "state_vector_before": row.state_vector_before,
+        "state_vector_after": row.state_vector_after,
+        "site_id": site_id,
+    });
+    if sha256_hex(&canonical_json_bytes(&payload)) == row.ledger_payload_hash {
+        row.ledger_update_id = row.update_id.clone();
+        row.ledger_update_seq = row.update_seq;
+        row.ledger_actor_payload_id = row.actor_id.clone();
+        row.ledger_update_sha256 = row.update_sha256.clone();
+        row.ledger_state_vector_before = row.state_vector_before.clone();
+        row.ledger_state_vector_after = row.state_vector_after.clone();
+        row.ledger_site_id = site_id;
+    }
+    row
+}
+
+/// The snapshot counterpart of `prove_navigation_crdt_update`, for the `append_crdt_snapshot` payload.
+fn prove_navigation_crdt_snapshot(mut row: SurrealModelLaneCrdtSnapshot) -> SurrealModelLaneCrdtSnapshot {
+    let payload = serde_json::json!({
+        "snapshot_id": row.snapshot_id,
+        "document_id": row.document_id,
+        "crdt_document_id": row.crdt_document_id,
+        "covered_update_seq": row.covered_update_seq,
+        "state_vector": row.state_vector,
+        "snapshot_sha256": row.snapshot_sha256,
+    });
+    if sha256_hex(&canonical_json_bytes(&payload)) == row.ledger_payload_hash {
+        row.ledger_document_id = row.document_id.clone();
+        row.ledger_state_vector = row.state_vector.clone();
+        row.ledger_covered_update_seq = row.covered_update_seq;
+    }
+    row
 }
 
 fn validate_crdt_update_write(
@@ -14318,5 +14407,137 @@ mod if_branch_subquery_guard_tests {
         let (unlisted, stale) = disposition(&[("a.rs".to_owned(), 4)], &allowed);
         assert_eq!(unlisted, vec!["a.rs:4".to_owned()]);
         assert_eq!(stale, vec!["a.rs:3".to_owned()]);
+    }
+}
+
+#[cfg(test)]
+mod navigation_crdt_ledger_proof_tests {
+    //! `navigation_read` never sees `kernel_event_ledger.payload`. These tests hold the reader to that
+    //! and to the hash proof that stands in for the masked members.
+    use super::*;
+    use crate::kernel::crdt::actor_site::{derive_knowledge_site_id, KnowledgeActorIdV1};
+    use serde_json::json;
+
+    const ACTOR: &str = "local_model:navigation-proof";
+
+    fn payload_hash(payload: &Value) -> String {
+        sha256_hex(&canonical_json_bytes(payload))
+    }
+
+    fn site_id() -> String {
+        let actor = KnowledgeActorIdV1::parse(ACTOR).expect("canonical actor");
+        derive_knowledge_site_id("workspace", "crdt-document", &actor).site_id
+    }
+
+    fn update_payload() -> Value {
+        json!({
+            "document_id": "document", "crdt_document_id": "crdt-document", "update_id": "update",
+            "update_seq": 2, "actor_id": ACTOR, "update_sha256": "update-hash",
+            "state_vector_before": "before", "state_vector_after": "after", "site_id": site_id(),
+        })
+    }
+
+    /// The row as the navigation statement returns it: ledger members are still placeholders.
+    fn update_row(ledger_payload_hash: String) -> SurrealModelLaneCrdtUpdate {
+        let text = |value: &str| value.to_owned();
+        SurrealModelLaneCrdtUpdate {
+            schema_id: text("schema"), owner_account_id: text("account"), actor_principal_id: text("principal"),
+            authenticated_session_id: text("session"), access_space_id: text("space"), workspace_id: text("workspace"),
+            document_id: text("document"), crdt_document_id: text("crdt-document"), update_id: text("update"),
+            update_seq: 2, update_sha256: text("update-hash"), update_bytes_ref: text("surreal://update"),
+            update_bytes_b64: text(""), actor_id: text(ACTOR), actor_kind: text("local_model"),
+            session_id: text("model-session"), trace_id: text("trace"), state_vector_before: text("before"),
+            state_vector_after: text("after"), replay_order_key: text("order"), dependency_update_ids: vec![],
+            replay_encoding: text("yjs-update-v1"), replay_schema_version: text("kernel-crdt-update-v1"),
+            event_ledger_stream_id: text("stream"), event_ledger_event_id: text("event"),
+            storage_authority: text("embedded_surrealdb"), ledger_session_run_id: text("model-session"),
+            ledger_event_type: text("KNOWLEDGE_CRDT_UPDATE_RECORDED"), ledger_aggregate_type: text("knowledge_crdt_document"),
+            ledger_aggregate_id: text("crdt-document"), ledger_actor_kind: text("model_adapter"), ledger_actor_id: text(ACTOR),
+            ledger_correlation_id: Some(text("trace")), ledger_payload_hash, ledger_update_id: text(""),
+            ledger_update_seq: -1, ledger_actor_payload_id: text(""), ledger_update_sha256: text(""),
+            ledger_state_vector_before: text(""), ledger_state_vector_after: text(""), ledger_site_id: text(""),
+        }
+    }
+
+    fn snapshot_payload() -> Value {
+        json!({
+            "snapshot_id": "snapshot", "document_id": "document", "crdt_document_id": "crdt-document",
+            "covered_update_seq": 1, "state_vector": "vector", "snapshot_sha256": "snapshot-hash",
+        })
+    }
+
+    fn snapshot_row(ledger_payload_hash: String) -> SurrealModelLaneCrdtSnapshot {
+        let text = |value: &str| value.to_owned();
+        SurrealModelLaneCrdtSnapshot {
+            schema_id: text("schema"), snapshot_id: text("snapshot"), owner_account_id: text("account"),
+            actor_principal_id: text("principal"), authenticated_session_id: text("session"), access_space_id: text("space"),
+            workspace_id: text("workspace"), document_id: text("document"), crdt_document_id: text("crdt-document"),
+            covered_update_seq: 1, state_vector: text("vector"), snapshot_sha256: text("snapshot-hash"),
+            snapshot_bytes_ref: text("surreal://snapshot"), snapshot_bytes_b64: text(""), actor_id: text(ACTOR),
+            actor_kind: text("local_model"), event_ledger_stream_id: text("stream"), event_ledger_event_id: text("event"),
+            promotion_evidence_update_ids: vec![], storage_authority: text("embedded_surrealdb"),
+            ledger_event_type: text("KNOWLEDGE_CRDT_SNAPSHOT_RECORDED"), ledger_aggregate_type: text("knowledge_crdt_document"),
+            ledger_aggregate_id: text("crdt-document"), ledger_actor_kind: text("model_adapter"), ledger_actor_id: text(ACTOR),
+            ledger_payload_hash, ledger_document_id: text(""), ledger_state_vector: text(""), ledger_covered_update_seq: -1,
+        }
+    }
+
+    #[test]
+    fn mt172_navigation_statements_request_no_ledger_payload_member() {
+        let statement = |navigation: bool| crdt_ledger_statement!(update, navigation, "[", "]");
+        assert_eq!(statement(false).matches("e.payload.").count(), 7);
+        assert!(!statement(true).contains("payload."));
+        let statement = |navigation: bool| crdt_ledger_statement!(snapshot, navigation, "[", "]");
+        assert_eq!(statement(false).matches("e.payload.").count(), 3);
+        assert!(!statement(true).contains("payload."));
+    }
+
+    #[test]
+    fn mt172_navigation_update_members_are_proven_only_by_the_exact_payload_hash() {
+        let proven = prove_navigation_crdt_update(update_row(payload_hash(&update_payload())));
+        assert_eq!(proven.ledger_update_id, "update");
+        assert_eq!(proven.ledger_update_seq, 2);
+        assert_eq!(proven.ledger_actor_payload_id, ACTOR);
+        assert_eq!(proven.ledger_update_sha256, "update-hash");
+        assert_eq!(proven.ledger_state_vector_before, "before");
+        assert_eq!(proven.ledger_state_vector_after, "after");
+        assert_eq!(proven.ledger_site_id, site_id());
+
+        // One differing, missing or additional payload member leaves every ledger member unproven.
+        let canonical = update_payload();
+        for member in canonical.as_object().expect("payload object").keys() {
+            let mut differing = canonical.clone();
+            differing[member.as_str()] = json!("foreign");
+            let mut missing = canonical.clone();
+            missing.as_object_mut().expect("payload object").remove(member);
+            for payload in [differing, missing] {
+                let row = update_row(payload_hash(&payload));
+                assert_eq!(prove_navigation_crdt_update(row.clone()), row, "{member}");
+            }
+        }
+        let mut additional = canonical;
+        additional["unknown"] = json!("member");
+        for hash in [payload_hash(&additional), String::new()] {
+            let row = update_row(hash);
+            assert_eq!(prove_navigation_crdt_update(row.clone()), row);
+        }
+        let mut malformed_actor = update_row(payload_hash(&update_payload()));
+        malformed_actor.actor_id = "no-kind".to_owned();
+        assert_eq!(prove_navigation_crdt_update(malformed_actor.clone()), malformed_actor);
+    }
+
+    #[test]
+    fn mt172_navigation_snapshot_members_are_proven_only_by_the_exact_payload_hash() {
+        let proven = prove_navigation_crdt_snapshot(snapshot_row(payload_hash(&snapshot_payload())));
+        assert_eq!(proven.ledger_document_id, "document");
+        assert_eq!(proven.ledger_state_vector, "vector");
+        assert_eq!(proven.ledger_covered_update_seq, 1);
+        let canonical = snapshot_payload();
+        for member in canonical.as_object().expect("payload object").keys() {
+            let mut differing = canonical.clone();
+            differing[member.as_str()] = json!("foreign");
+            let row = snapshot_row(payload_hash(&differing));
+            assert_eq!(prove_navigation_crdt_snapshot(row.clone()), row, "{member}");
+        }
     }
 }
