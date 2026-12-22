@@ -40776,5 +40776,26 @@
       "Stop at the first mismatch or failure."
     ],
     "supersedes": "The earlier decisions to preserve R25 on C:, for the six r25 files in this list only."
+  },
+  "host_lead_20261222_sweep_part_1": {
+    "recorded_at_utc": "2026-12-22T19:45:16.714563+00:00",
+    "refines": "host_lead_20261222_c2_first_commits",
+    "by": "CODER, reading at d6a6d898; no build, no test",
+    "scope": "54 planned or required tests of launch, mixed lanes, context bundle, diagnostics, navigation, operator chat, cloud policy and security",
+    "result": "51 expected to pass, 2 expected to fail, 1 undecided. 29 of the 54 have no recorded pass. No earlier pass is reusable at this code.",
+    "faults": [
+      "n7_proposal_with_unmapped_ledger_actor_kind_is_denied: product defect, known since r172_closeout_20261213 category_a. After promotion the signed-in user cannot read the promoted proposal row.",
+      "all_eight_navigation_surfaces_replay_after_same_namespace_restart: outdated test, wrong checkpoint sequence.",
+      "Two tests that are not required: one outdated, one fails from the first defect."
+    ],
+    "decision": "All are repaired. The cause of the product defect is determined first, because two explanations exist; the held diff of batch-09 is not applied without that and a security review."
+  },
+  "host_lead_20261222_c2_second_round": {
+    "recorded_at_utc": "2026-12-22T19:45:16.714563+00:00",
+    "refines": "host_lead_20261222_c2_first_commits",
+    "head": "725485c31bec78dbc607ace9de2de66c45619894",
+    "tree": "e431a8edd3918558bda06880cf471872dd8ffb6a",
+    "state": "Not reviewed, not final. Eleven more outdated tests repaired (schema, promotion, proposal, recovery) and five selectors added to a test-only helper. Independent review has started.",
+    "expected_red": "promotion_projection_and_event_receipt_tamper_fail_every_consumer_closed and promoted_message_projection_and_receipt_tamper_deny_replay_and_retry until the product repairs of host_lead_20261222_silent_omission are in."
   }
 }
