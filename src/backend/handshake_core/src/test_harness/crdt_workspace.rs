@@ -359,6 +359,75 @@ impl AuthenticatedModelLaneFixture {
             }, self.identity.exact.clone()).await
     }
 
+    /// Stores, signed in, the projection plan and the consent that the cloud `lane` names: for this lane alone,
+    /// approved by the login itself and valid for hours. The production writers check and store both.
+    pub async fn record_consent_for(&self, lane: &crate::swarm_orchestration::model_lane::NewModelLane)
+        -> crate::swarm_orchestration::model_lane::ModelLaneResult<()> {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        use crate::swarm_orchestration::model_lane::{
+            CloudExportDelegation, ModelLaneCloudConsentReceiptStatus, ModelLaneCloudConsentScope,
+            ModelLaneCloudExportPosture, ModelLaneCloudProjectionPlanStatus, ModelLaneCloudRetentionPolicy,
+            NewModelLaneCloudConsentReceipt, NewModelLaneCloudProjectionPlan,
+        };
+        use crate::swarm_orchestration::resource_scope::AccountBoundAuthority;
+        const MANUAL: &str = "usermanual://model-lane-cloud-projection-consent#launch";
+        let now = chrono::Utc::now();
+        let provider = lane.provider_kind.as_str().to_owned();
+        let audience = vec![format!("provider://{provider}/byok")];
+        let approver = AccountBoundAuthority::from_scope(&self.identity.scope);
+        let work_packet_id = lane.work_packet_id.clone().expect("cloud lane work packet");
+        let micro_task_id = lane.micro_task_id.clone().expect("cloud lane microtask");
+        let task_board_id = lane.task_board_id.clone().expect("cloud lane task board");
+        let projection_plan_id = lane.projection_plan_ref.clone().expect("cloud lane projection plan");
+        let plan = NewModelLaneCloudProjectionPlan {
+            projection_plan_id: projection_plan_id.clone(),
+            run_id: lane.run_id.clone(), trace_id: lane.trace_id.clone(), lane_id: Some(lane.lane_id.clone()),
+            model_session_id: Some(lane.model_session_id.clone()), provider_kind: Some(provider),
+            requested_model_id: lane.model_id.clone(), scope_hash: "a".repeat(64),
+            source_artifact_refs: vec![format!("artifact-store://{}/context.json", lane.run_id)],
+            payload_artifact_ref: format!("artifact-store://{}/payload.json", lane.run_id), payload_sha256: "b".repeat(64),
+            redaction_policy_ref: "redaction-policy://cloud-safe".into(), redaction_summary: "nothing local is sent".into(),
+            retention_policy: ModelLaneCloudRetentionPolicy::NoTrainingEphemeral,
+            export_posture: ModelLaneCloudExportPosture::RedactedContextOnly,
+            provider_profile_ref: "provider-profile://byok".into(), fan_out_targets: audience.clone(),
+            export_delegation: CloudExportDelegation {
+                audience_refs: audience, source_scope: approver.clone(), authorization_receipt_ref: None,
+            },
+            consent_scope: ModelLaneCloudConsentScope::SingleLane, target_bindings: Vec::new(),
+            status: ModelLaneCloudProjectionPlanStatus::Active,
+            event_ledger_stream_id: lane.event_ledger_stream_id.clone(),
+            work_packet_id, micro_task_id, task_board_id, owner_session: lane.owner_session.clone(),
+            idempotency_key: format!("projection-{}", lane.lane_id), created_at_utc: now.to_rfc3339(),
+            user_manual_behavior_ref: MANUAL.into(), diagnostic_payload: json!({}),
+        };
+        let receipt = NewModelLaneCloudConsentReceipt {
+            consent_receipt_id: lane.consent_receipt_ref.clone().expect("cloud lane consent"), projection_plan_id,
+            projection_plan_hash: String::new(),
+            run_id: plan.run_id.clone(), trace_id: plan.trace_id.clone(), lane_id: plan.lane_id.clone(),
+            model_session_id: plan.model_session_id.clone(), provider_kind: plan.provider_kind.clone(),
+            requested_model_id: plan.requested_model_id.clone(), scope_hash: plan.scope_hash.clone(),
+            consent_scope: plan.consent_scope, target_bindings: Vec::new(), retention_policy: plan.retention_policy,
+            export_posture: plan.export_posture, fan_out_targets: plan.fan_out_targets.clone(),
+            approved: true, approver, approved_by_ref: "operator-action://test-consent".into(),
+            approved_at_utc: now.to_rfc3339(), valid_from_utc: (now - chrono::Duration::minutes(5)).to_rfc3339(),
+            valid_until_utc: (now + chrono::Duration::hours(12)).to_rfc3339(),
+            revoked_at_utc: None, revocation_ref: None, revocation_input_hash: None,
+            status: ModelLaneCloudConsentReceiptStatus::Approved,
+            event_ledger_stream_id: plan.event_ledger_stream_id.clone(), work_packet_id: plan.work_packet_id.clone(),
+            micro_task_id: plan.micro_task_id.clone(), task_board_id: plan.task_board_id.clone(),
+            owner_session: plan.owner_session.clone(), idempotency_key: format!("consent-{}", lane.lane_id),
+            created_at_utc: now.to_rfc3339(), user_manual_behavior_ref: MANUAL.into(), diagnostic_payload: json!({}),
+        };
+        let store = self.store();
+        let create = self.operation(ResourceKind::Workspace, &self.identity.workspace_id, ResourceAction::Create, "fs.write").await?;
+        create.run_with_configured_registry(self.capabilities.clone(), async {
+            let plan = store.record_cloud_projection_plan(plan).await?;
+            store.record_cloud_consent_receipt(NewModelLaneCloudConsentReceipt {
+                projection_plan_hash: plan.projection_plan_hash.clone(), ..receipt }).await?;
+            Ok(())
+        }).await
+    }
+
     /// Writes the Approved decision and its EventLedger receipt as root, with the values the production writer
     /// (`record_promotion_decision_in_authorized_transaction`) stores and the routing read permission compares.
     /// It needs no role producer and does NOT prove promotion authority: no role approved the decision.

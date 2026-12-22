@@ -5722,8 +5722,9 @@ mod stage_enrollment {
         AuthorizationDecision, AuthorizationRequest, ResourceAction, ResourceGrantSpec, ResourceKind,
     };
     use crate::swarm_orchestration::model_lane::{
-        build_successful_launch_records, DexterityLaunchContract, ModelLaneError, ModelLaneRecord, ModelLaneResult,
-        ModelLaneRoutingPolicy, ModelLaneRunRecord, ModelLaneStatus, ModelLaneStore, NewModelLane,
+        build_successful_launch_records, DexterityLaunchContract, LaunchAuthority, ModelLaneError, ModelLaneKind,
+        ModelLaneProviderKind, ModelLaneRecord, ModelLaneResult, ModelLaneRoutingPolicy, ModelLaneRunRecord,
+        ModelLaneStatus, ModelLaneStore, NewModelLane, RuntimeBinding as LaneBinding,
         NewModelLaneContextBundleArtifactBinding, NewModelLaneMessage, NewModelLanePromotionDecision, NewModelLaneRun,
     };
     use crate::storage::surreal::RowFilter;
@@ -5731,7 +5732,8 @@ mod stage_enrollment {
         ModelLaneRoutingAuthority, ModelLaneRoutingDispatchTarget, ModelLaneRoutingGraph, ModelLaneRoutingStageLaunchPlan,
     };
     use crate::swarm_orchestration::routing_execution::{
-        ModelLaneRoutingExecutionContext, ModelLaneRoutingExecutionStore,
+        ModelLaneRoutingExecutionContext, ModelLaneRoutingExecutionStatus, ModelLaneRoutingExecutionStore,
+        ModelLaneRoutingStageStateKind,
     };
     use crate::test_harness::crdt_workspace::AuthenticatedModelLaneFixture;
     use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
@@ -5758,7 +5760,9 @@ mod stage_enrollment {
     }
 
     impl Enrollment {
-        async fn create(label: &str) -> Self {
+        async fn create(label: &str) -> Self { Self::open(label, None).await }
+        /// `projection_plan` is the plan reference of the run, for a cloud lane.
+        async fn open(label: &str, projection_plan: Option<String>) -> Self {
             let isolated = IsolatedSurrealTestStore::create().await.expect("isolated enrollment database");
             let authority = AuthenticatedModelLaneFixture::create(isolated.storage(), label, &[]).await
                 .expect("canonical authenticated ModelLane fixture");
@@ -5768,7 +5772,8 @@ mod stage_enrollment {
                 "WP-KERNEL-012", "MT-172").expect("local launch contract");
             let factory = ControllableFactory::new(FactoryBehavior::Succeed, Duration::from_millis(1), ledger);
             let live = factory.create(&request).await.expect("in-process runtime");
-            let (run, _) = build_successful_launch_records(&request, &live).expect("launch records");
+            let (mut run, _) = build_successful_launch_records(&request, &live).expect("launch records");
+            run.projection_plan_ref = projection_plan;
             let run = signed_in(&authority, ResourceAction::Create, store.record_run(run)).await.expect("store the run");
             Self { isolated, authority, store, run, request, live, factory, _drain: drain }
         }
@@ -5811,9 +5816,37 @@ mod stage_enrollment {
                 delegation_chain: creator.delegation_chain.clone(),
             }).await.expect("grant one action").grant_id
         }
+        /// A cloud lane beside the one of this run, under the projection plan of the run and with its stored
+        /// consent. The lane itself is not stored.
+        async fn consented_cloud_lane(&self) -> NewModelLane {
+            let mut lane = self.records().1;
+            let session = format!("swarm-session:{}#1", ModelId::new_v7());
+            lane.lane_id = format!("cloud-{}", lane.lane_id);
+            lane.lane_span_id = format!("span-{}", lane.lane_id);
+            lane.kind = ModelLaneKind::CloudModel;
+            lane.runtime_binding = LaneBinding::Cloud;
+            lane.launch_authority = LaunchAuthority::CloudLane;
+            lane.provider_kind = ModelLaneProviderKind::OpenAi;
+            lane.backend = "cloud_lane_openai".into();
+            lane.adapter_id = "openai_byok".into();
+            lane.model_id = Some("consented-cloud-model".into());
+            lane.projection_plan_ref = self.run.projection_plan_ref.clone();
+            lane.consent_receipt_ref = Some(format!("cloud-consent-receipt://{}", lane.lane_id));
+            lane.process_ownership_ref = Some(format!("process-ledger://{}", uuid::Uuid::now_v7()));
+            lane.last_runtime_status_ref = lane.process_ownership_ref.clone();
+            lane.session_id = session.clone();
+            lane.model_session_id = session.clone();
+            let locus = lane.locus_binding.as_mut().expect("lane locus");
+            locus.session_id = session.clone();
+            locus.model_session_id = session;
+            self.authority.record_consent_for(&lane).await.expect("store the consent for the cloud lane");
+            lane
+        }
         /// Stores the input of a routing execution on this run and seeds its selecting decision. The local stage
-        /// of `policy` gets the lane of this run. Returns the decision, the authority and the context.
-        async fn select_routing(&self, policy: ModelLaneRoutingPolicy) -> (String, ModelLaneRoutingAuthority, ModelLaneRoutingExecutionContext) {
+        /// of `policy` gets the lane of this run, and its cloud stage `cloud`; without one it can only be claimed.
+        /// Returns the decision, the authority and the context.
+        async fn select_routing(&self, policy: ModelLaneRoutingPolicy, cloud: Option<&NewModelLane>)
+            -> (String, ModelLaneRoutingAuthority, ModelLaneRoutingExecutionContext) {
             let run = &self.run;
             let lane = self.records().1;
             let locus = run.locus_binding.clone().expect("run locus");
@@ -5862,9 +5895,11 @@ mod stage_enrollment {
             let plan = ModelLaneRoutingGraph::for_policy(policy).stages.iter().map(|stage| {
                 let (lane_id, model_id, provider) = match stage.target {
                     ModelLaneRoutingDispatchTarget::LocalModel => (Some(lane.lane_id.clone()), Some(model_id.clone()), None),
-                    // Claimed by a test, never launched.
-                    ModelLaneRoutingDispatchTarget::CloudModel => (Some(format!("cloud-{}", lane.lane_id)),
-                        Some("never-launched-model".into()), Some(ProviderKind::OfficialCli)),
+                    ModelLaneRoutingDispatchTarget::CloudModel => match cloud {
+                        Some(cloud) => (Some(cloud.lane_id.clone()), cloud.model_id.clone(), Some(ProviderKind::ByokCloud)),
+                        None => (Some(format!("cloud-{}", lane.lane_id)),
+                            Some("never-launched-model".into()), Some(ProviderKind::OfficialCli)),
+                    },
                     ModelLaneRoutingDispatchTarget::CoordinatorJoin => (None, None, None),
                     _ => (Some(format!("operator-{}", lane.lane_id)), None, None),
                 };
@@ -5872,7 +5907,8 @@ mod stage_enrollment {
                     lane_id, model_id, provider }
             }).collect::<Vec<_>>();
             let consent = (policy == ModelLaneRoutingPolicy::ParallelDebate)
-                .then(|| format!("cloud-consent-receipt://never-used/{}", run.run_id));
+                .then(|| cloud.and_then(|cloud| cloud.consent_receipt_ref.clone())
+                    .unwrap_or_else(|| format!("cloud-consent-receipt://never-used/{}", run.run_id)));
             let diagnostics = match &consent {
                 Some(consent) => json!({ "cloud_consent_receipt_ref": consent }),
                 None => json!({}),
@@ -5984,7 +6020,7 @@ mod stage_enrollment {
         const RECEIPTS: [&str; 3] = ["model_lane_routing_execution", "model_lane_routing_stage_attempt",
             "model_lane_routing_outbox"];
         let enrollment = Enrollment::create("routing-claim").await;
-        let (decision, authority, context) = enrollment.select_routing(ModelLaneRoutingPolicy::OperatorLane).await;
+        let (decision, authority, context) = enrollment.select_routing(ModelLaneRoutingPolicy::OperatorLane, None).await;
         let executor = ModelLaneRoutingExecutionStore::with_lease(enrollment.store.clone(), "worker-a", 600_000);
         signed_in(&enrollment.authority, ResourceAction::Create, async {
             executor.begin_execution("routing-claim", &decision, &authority, context).await.map_err(ModelLaneError::InvalidInput)
@@ -6053,7 +6089,7 @@ mod stage_enrollment {
         const TABLES: [&str; 3] = ["model_lane_routing_execution", "model_lane_routing_stage_attempt",
             "model_lane_routing_outbox"];
         let enrollment = Enrollment::create("routing-two-claims").await;
-        let (decision, authority, context) = enrollment.select_routing(ModelLaneRoutingPolicy::ParallelDebate).await;
+        let (decision, authority, context) = enrollment.select_routing(ModelLaneRoutingPolicy::ParallelDebate, None).await;
         let executor = ModelLaneRoutingExecutionStore::with_lease(enrollment.store.clone(), "stopped-worker", 1);
         signed_in(&enrollment.authority, ResourceAction::Create, async {
             executor.begin_execution("two-claims", &decision, &authority, context).await.map_err(ModelLaneError::InvalidInput)
@@ -6087,6 +6123,79 @@ mod stage_enrollment {
         for table in TABLES {
             assert_eq!(ledger.iter().filter(|receipt| receipt[0] == table).count(), 7, "{table}");
         }
+        enrollment.cleanup().await;
+    }
+
+    /// The join reads its two sources in a routing transition, after both lanes have ended. The cloud lane has
+    /// its own rules for an ending. No model runs: the test stores the BYOK lane directly and records the outputs
+    /// of both stages itself. The coordinator cannot launch a BYOK stage today: its consent names one session, and
+    /// routing numbers the session per call.
+    #[tokio::test]
+    async fn a_debate_join_reads_an_ended_local_and_an_ended_cloud_lane() {
+        const EXECUTION: &str = "ended-debate";
+        let enrollment = Enrollment::open("routing-ended-debate", Some("cloud-projection-plan://ended-debate".into())).await;
+        let cloud = enrollment.consented_cloud_lane().await;
+        signed_in(&enrollment.authority, ResourceAction::Create, enrollment.store.record_lane(cloud.clone())).await
+            .expect("store the consented cloud lane");
+        let (decision, authority, context) =
+            enrollment.select_routing(ModelLaneRoutingPolicy::ParallelDebate, Some(&cloud)).await;
+        let local = enrollment.records().1.lane_id;
+        let executor = ModelLaneRoutingExecutionStore::with_lease(enrollment.store.clone(), "worker-a", 600_000);
+        signed_in(&enrollment.authority, ResourceAction::Create, async {
+            executor.begin_execution(EXECUTION, &decision, &authority, context).await.map_err(ModelLaneError::InvalidInput)
+        }).await.expect("create the execution under Create");
+        let claims = signed_in(&enrollment.authority, ResourceAction::Update, async {
+            executor.claim_ready(EXECUTION, &[]).await.map_err(ModelLaneError::InvalidInput)
+        }).await.expect("claim both root stages");
+        assert_eq!(claims.len(), 2);
+        for claim in &claims {
+            let lane = if claim.stage_id == "debate-cloud" { &cloud.lane_id } else { &local };
+            let instance = Some(format!("instance-{}", claim.stage_id));
+            signed_in(&enrollment.authority, ResourceAction::Update, async {
+                executor.record_transition(claim, ModelLaneRoutingStageStateKind::InFlight, instance.clone(), None).await
+                    .map_err(ModelLaneError::InvalidInput)?;
+                executor.record_generated_output(claim, ModelLaneRoutingStageStateKind::Succeeded, instance,
+                    Some(lane.clone()), format!("proposal of {}", claim.stage_id), None).await.map_err(ModelLaneError::InvalidInput)
+            }).await.unwrap_or_else(|error| panic!("record the output of {}: {error}", claim.stage_id));
+        }
+        for lane in [&local, &cloud.lane_id] {
+            signed_in(&enrollment.authority, ResourceAction::Create, enrollment.store.record_lane_terminal_status(
+                lane, ModelLaneStatus::Completed, "completed")).await.unwrap_or_else(|error| panic!("end {lane}: {error}"));
+        }
+        let ledger = enrollment.stored("kernel_event_ledger", &["aggregate_type", "aggregate_id"]).await;
+        let lanes = enrollment.lanes().await;
+        assert_eq!(lanes.len(), 2);
+        for lane in &lanes {
+            assert_eq!(lane.status, ModelLaneStatus::Completed, "{}", lane.lane_id);
+            assert_eq!(ledger.iter().filter(|event| event[0] == "lane" && event[1] == lane.lane_id.as_str()).count(), 2,
+                "{} was stored and ended", lane.lane_id);
+        }
+
+        let execution = signed_in(&enrollment.authority, ResourceAction::Update, async {
+            let claims = executor.claim_ready(EXECUTION, &[]).await.map_err(ModelLaneError::InvalidInput)?;
+            assert_eq!(claims.iter().map(|claim| claim.stage_id.as_str()).collect::<Vec<_>>(), ["debate-join"]);
+            executor.record_transition(&claims[0], ModelLaneRoutingStageStateKind::InFlight, None, None).await
+                .map_err(ModelLaneError::InvalidInput)?;
+            let input = executor.stage_input_envelope(EXECUTION, "debate-join").await.map_err(ModelLaneError::InvalidInput)?;
+            executor.record_generated_output(&claims[0], ModelLaneRoutingStageStateKind::Joined, None, None, input, None).await
+                .map_err(ModelLaneError::InvalidInput)
+        }).await.expect("join the outputs of two ended lanes");
+        let join = &execution.stages["debate-join"];
+        assert_eq!((execution.status, join.state),
+            (ModelLaneRoutingExecutionStatus::Succeeded, ModelLaneRoutingStageStateKind::Joined));
+        assert!(join.output_ref.is_some() && join.output_message_ref.is_none(), "{join:?}");
+        let mut sources = ["debate-cloud", "debate-local"]
+            .map(|stage| execution.stages[stage].output_ref.clone().expect("the output of a root stage"));
+        let mut joined: Vec<String> = serde_json::from_value(
+            join.output_payload.as_ref().expect("join output")["typed_output"]["predecessor_refs"].clone())
+            .expect("joined references");
+        sources.sort();
+        joined.sort();
+        assert_eq!(joined, sources);
+        // The join has no lane. Its source lane is that of the first stage, by id, whose output it reads.
+        let source = execution.stages.values().find(|stage| stage.lane_id.is_some()
+            && stage.output_ref.as_ref().is_some_and(|output| join.input_refs.contains(output))).expect("the source stage");
+        assert_eq!(source.lane_id.as_ref(), Some(&cloud.lane_id));
         enrollment.cleanup().await;
     }
 }
