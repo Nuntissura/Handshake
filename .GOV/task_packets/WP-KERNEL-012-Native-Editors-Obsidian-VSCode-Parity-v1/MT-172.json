@@ -41765,5 +41765,16 @@
       "No product path writes handoffs (being investigated).",
       "A handoff without crdt_payload is never found; origin asked."
     ]
+  },
+  "host_lead_20261222_crdt_push_classification": {
+    "recorded_at_utc": "2026-12-22T21:22:55.203266+00:00",
+    "refines": "host_lead_20261222_crdt_push_not_atomic",
+    "reviewer": "Independent, reading only; nothing compiled or run",
+    "origin": "The WP-012 line wrote event and row in two calls already before MT-172. The WP-1 line made this path atomic (28e2e5c8, 2026-07-11) and its SurrealDB port disconnected it again (c58e2363, 2026-09-02); an unused atomic function remains in the source at 98efa4d0.",
+    "consequence": "By reading, no edit is lost silently: every failing case returns an error or a denial. The ledger can claim an update that was never saved, and that update_id can be blocked for good; a new update_id works. No caller in the desktop app was found.",
+    "classification": "Not caused by MT-172's commits, no current protection of AC1 broken, no required test fails. Under the scope boundary it does not block MT-172. Owner: MT-173, which owns the storage function (kernel_crdt_store.rs) and has not reconciled that source. Open condition for the whole WP through WP-1 MT-009. The final validator may rule otherwise.",
+    "mt172_share": "abff11c7 removed the only test that named this guarantee. The coverage entry on the atomic CRDT race is corrected: there is no counterpart test AND the product does not have the guarantee. yjs_bridge.rs is an MT-172 file and needs one wiring edit when MT-173 repairs the storage.",
+    "separate_finding": "The same two WP-1 commits added and then removed real Yjs decoding, the check of the actor's own client id and a server-derived state vector. Not examined further; owner UNASSIGNED.",
+    "now": "The UserManual gets one sentence: after a failed push, rebase and send with a new update_id."
   }
 }
