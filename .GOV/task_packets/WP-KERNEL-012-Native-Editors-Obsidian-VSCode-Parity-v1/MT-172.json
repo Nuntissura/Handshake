@@ -42225,5 +42225,25 @@
     "start_sha256_prefix": "dd6f0c08",
     "decision": "RELEASED, one run",
     "scope": "Preliminary check-only compile beside the reviews of patch 23. It releases nothing, is not B7 and does not replace B7 or the production check on the final head."
+  },
+  "host_lead_20261222_patch_23_security_review": {
+    "recorded_at_utc": "2026-12-22T22:17:24.402958+00:00",
+    "refines": "host_lead_20261222_patch_23_received",
+    "reviewer": "af19d44964f4edc04, source reading only",
+    "verdict": "NOT YET ACCEPTED, one must-fix",
+    "must_fix": "fn::wp012_model_lane_navigation_naming_rows searches the whole record_json of intact rows. A later message that only quotes the reference hides a readable artifact and its plain handoff for good. The search may count only when the row's own intact receipt text, normalised alike, does not contain the same needle. Correction 23b with a test for the quote as object and as JSON string.",
+    "also_ordered": [
+      "test of the owner filter if a permitted writer allows it",
+      "place or wording of the comment moved by 19c in schema_revision171.rs"
+    ],
+    "held": "Other binding rules met by reading, including seam behind test-utils, the third revision 171 entry and the restored lookup kind and value.",
+    "open_question": "CRDT path of the loophole, older than patch 23: a caller may be able to name a refused artifact in a CRDT message on another document he may read and then see the artifact row. Reachability, gain, origin and smallest correction are being established; decision follows.",
+    "limits": [
+      "a row whose stored run_id column was altered is not found by the helper (direct database access only)",
+      "a receipt with matching hash that is not JSON raises an error (direct database access only)",
+      "an intact receipt without a readable name counts as naming nothing",
+      "nesting calculated by hand only: at most about 50 of 120 in production, roughly 90 to 110 under the test-only compute-only planner",
+      "cost grows with artifacts times messages and handoffs of the run"
+    ]
   }
 }
