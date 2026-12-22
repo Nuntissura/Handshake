@@ -1319,11 +1319,26 @@ pub enum LaneSaveFaultForTest {
 /// the terminal lane commit succeeds or the session handle goes. It holds the caller's session token,
 /// so it must never implement `Debug`.
 struct RetainedTerminalAuthority {
+    /// Never carries routing sources: they hold the read side of the authority publication lock, so a
+    /// cleanup that stays pending would block every grant and session change.
     operation: Box<CapturedModelLaneOperation>,
     spawn_generation: u64,
     process_uuid: Uuid,
     lane_id: String,
     terminal: ModelSessionState,
+}
+
+/// The current task's operation without its routing sources.
+fn capture_operation_without_routing() -> Option<CapturedModelLaneOperation> {
+    use futures::FutureExt as _;
+
+    // The captured fields are private to the storage module, so the sources are hidden while it
+    // copies them. Nothing in here waits, so the first poll is always the last.
+    crate::storage::surreal::resource_authority::with_captured_routing_original_sources(
+        None,
+        async { crate::storage::surreal::capture_model_lane_operation() },
+    )
+    .now_or_never()
 }
 
 impl RetainedTerminalAuthority {
@@ -1340,7 +1355,7 @@ impl RetainedTerminalAuthority {
             return None;
         }
         Some(Self {
-            operation: Box::new(crate::storage::surreal::capture_model_lane_operation()),
+            operation: Box::new(capture_operation_without_routing()?),
             spawn_generation: handle.spawn_generation,
             process_uuid: handle.process_record_id.as_uuid(),
             lane_id,
