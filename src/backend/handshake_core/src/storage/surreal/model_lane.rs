@@ -8,6 +8,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use surrealdb::types::SurrealValue;
 
+/// A create that the row permissions refuse returns no row and no error.
+const AUTHORITY_WRITE_RETURNED_NO_ROW: &str = "model-lane authority write returned no row";
+
+impl SurrealStorageError {
+    /// Whether an authority row was not written, for example because its grant had ended.
+    pub(crate) fn is_unwritten_authority_row(&self) -> bool {
+        matches!(self, Self::InvalidModelLaneRecord { reason } if *reason == AUTHORITY_WRITE_RETURNED_NO_ROW)
+    }
+}
+
 const SCHEMA: &str = include_str!("model_lane_schema.surql");
 pub(super) const SCHEMA_STATE: &str = "\
 DEFINE TABLE IF NOT EXISTS model_lane_schema_state SCHEMAFULL;\
@@ -6974,7 +6984,7 @@ impl SurrealModelLaneStore {
         let rows = result?;
         let row: SurrealModelLaneRecord = rows.into_iter().next().map(Into::into).ok_or(
             SurrealStorageError::InvalidModelLaneRecord {
-                reason: "model-lane authority write returned no row",
+                reason: AUTHORITY_WRITE_RETURNED_NO_ROW,
             },
         )?;
         if row.aggregate_id != aggregate_id

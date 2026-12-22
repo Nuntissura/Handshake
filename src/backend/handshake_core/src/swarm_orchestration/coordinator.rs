@@ -1933,6 +1933,16 @@ pub enum LaneSaveFaultForTest {
         arrived: Arc<tokio::sync::Notify>,
         release: Arc<tokio::sync::Notify>,
     },
+    /// A save on a stored run stops after the check of the first launch grant, before it reads the run.
+    PauseBeforeRunRead {
+        arrived: Arc<tokio::sync::Notify>,
+        release: Arc<tokio::sync::Notify>,
+    },
+    /// A save on a stored run stops after it read the run, before it reads the lane.
+    PauseBeforeLaneRead {
+        arrived: Arc<tokio::sync::Notify>,
+        release: Arc<tokio::sync::Notify>,
+    },
 }
 
 /// Added to the refusal of a terminal lane write that had no Create of the session's launch.
@@ -8473,7 +8483,12 @@ impl SwarmCoordinator {
                 arrived.notify_one();
                 release.notified().await;
             }
-            Some(LaneSaveFaultForTest::AppliedButTimedOut) | None => {}
+            Some(
+                LaneSaveFaultForTest::AppliedButTimedOut
+                | LaneSaveFaultForTest::PauseBeforeRunRead { .. }
+                | LaneSaveFaultForTest::PauseBeforeLaneRead { .. },
+            )
+            | None => {}
         }
         // Under an Update the save obtains the Create itself and reports its grant.
         if let Some(create) = Self::current_workspace_operation(
@@ -8482,21 +8497,48 @@ impl SwarmCoordinator {
         ) {
             let _ = launch_grant.set(create.grant_id);
         }
-        let saved = match existing_run {
-            Some(run) if is_profile_launch => {
-                crate::storage::surreal::with_model_lane_operation(
-                    crate::storage::surreal::ContextCoordinationPurpose::ProfileAdmissionTransition,
-                    store.record_existing_run_launch(run, records, Some(launch_grant)),
-                )
-                .await
-            }
-            Some(run) => {
-                store
-                    .record_existing_run_launch(run, records, Some(launch_grant))
+        let save = async {
+            match existing_run {
+                Some(run) if is_profile_launch => {
+                    crate::storage::surreal::with_model_lane_operation(
+                        crate::storage::surreal::ContextCoordinationPurpose::ProfileAdmissionTransition,
+                        store.record_existing_run_launch(run, records, Some(launch_grant)),
+                    )
                     .await
+                }
+                Some(run) => {
+                    store
+                        .record_existing_run_launch(run, records, Some(launch_grant))
+                        .await
+                }
+                None => store.record_prepared_launch(records).await,
             }
-            None => store.record_prepared_launch(records).await,
         };
+        #[cfg(any(test, feature = "test-utils"))]
+        let save = {
+            use super::model_lane::{RunLaunchPauseForTest, PAUSED_RUN_LAUNCH};
+            let pause = match &fault {
+                Some(LaneSaveFaultForTest::PauseBeforeRunRead { arrived, release }) => Some((
+                    RunLaunchPauseForTest::BeforeRunRead,
+                    arrived.clone(),
+                    release.clone(),
+                )),
+                Some(LaneSaveFaultForTest::PauseBeforeLaneRead { arrived, release }) => Some((
+                    RunLaunchPauseForTest::BeforeLaneRead,
+                    arrived.clone(),
+                    release.clone(),
+                )),
+                _ => None,
+            };
+            let save = Box::pin(save);
+            async move {
+                match pause {
+                    Some(pause) => PAUSED_RUN_LAUNCH.scope(pause, save).await,
+                    None => save.await,
+                }
+            }
+        };
+        let saved = save.await;
         #[cfg(any(test, feature = "test-utils"))]
         if matches!(fault, Some(LaneSaveFaultForTest::AppliedButTimedOut)) {
             saved?;
@@ -10935,6 +10977,13 @@ mod routing_spawn_admission_tests {
             (
                 ModelLaneError::Surreal(SurrealStorageError::StatementTimeout { waited_ms: 1 }),
                 true,
+                None,
+            ),
+            // A launch whose grant ended after the check cannot see its run or lane.
+            (ModelLaneError::launch_records_hidden(), true, None),
+            (
+                ModelLaneError::NotFound("another record".to_owned()),
+                false,
                 None,
             ),
             (
