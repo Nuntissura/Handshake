@@ -32,7 +32,10 @@ async fn all_eight_navigation_surfaces_replay_after_same_namespace_restart() {
     fixture.context("navigation", &posture, &message).await;
     let NavigationFixture { account, scope, lifecycle, store, create, read, nav, document_update,
         document_id: _, model_id: _, catalog } = fixture;
-    create.run(store.record_recovery_checkpoint(checkpoint(&posture, &message))).await.expect("record recovery checkpoint");
+    // The context rows are later receipts of the same run stream. A checkpoint names the stream head directly before it.
+    let head = create.run(store.test_recovery_run_high_watermark(&posture.run_id)).await.expect("read the run stream head");
+    assert!(head > message.event_ledger_seq, "the context receipts follow the message");
+    create.run(store.record_recovery_checkpoint(checkpoint(&posture, &message, head))).await.expect("record recovery checkpoint");
     create.run(store.record_diagnostic_tier_status(diagnostic(&posture))).await.expect("record diagnostic tier");
     let replay = read.run(store.replay_run(&posture.run_id)).await.expect("replay run");
     let context_bundle_id = replay.run.context_bundle_id.clone();
@@ -469,6 +472,7 @@ async fn crdt_admission_single_defects_are_denied_by_the_database_without_rows()
 fn checkpoint(
     posture: &SurrealAdmissibleCrdtPosture,
     message: &handshake_core::swarm_orchestration::model_lane::ModelLaneMessageRecord,
+    last_event_ledger_seq: i64,
 ) -> NewModelLaneRecoveryCheckpoint {
     NewModelLaneRecoveryCheckpoint {
         checkpoint_id: format!("checkpoint-{}", posture.run_id),
@@ -478,7 +482,7 @@ fn checkpoint(
         model_session_id: posture.model_session_id.clone(),
         lane_status: ModelLaneStatus::Ready,
         checkpoint_status: ModelLaneRecoveryStatus::Checkpointed,
-        last_event_ledger_seq: message.event_ledger_seq,
+        last_event_ledger_seq,
         last_message_id: Some(message.message_id.clone()),
         open_payload_refs: vec![message.payload_ref.clone()],
         lease_id: None,

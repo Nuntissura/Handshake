@@ -535,7 +535,7 @@ async fn assert_context_receipt_scope_tamper_denied(harness: &Harness, kind: &st
     assert_eq!(restored[0].values, *original, "independent reread verifies exact receipt restoration");
 }
 
-async fn assert_forged_run_scope_cannot_authorize_artifact(harness: &Harness,
+async fn assert_forged_source_scope_cannot_authorize_artifact(harness: &Harness,
     posture: &SurrealAdmissibleCrdtPosture,
     source: &handshake_core::swarm_orchestration::model_lane::ModelLaneMessageRecord,
 ) {
@@ -571,22 +571,38 @@ async fn assert_forged_run_scope_cannot_authorize_artifact(harness: &Harness,
             &foreign.access_space_id, &workspace];
         let mutations: Vec<_> = selectors.iter().zip(candidate).map(|(field, value)|
             TestFieldMutation::new(field.clone(), TestMutationValue::string(value.clone()))).collect();
+        // The table EVENT refuses to change a stored run, even for the store owner, so no run row can be forged
+        // to match the foreign authority. The message row below can be. The refused artifact does not isolate
+        // that forged message, because the run already refuses it; `assert_mixed_source_denial` isolates it.
         let mutator = harness.storage.test_mutator();
-        mutator.update_row(&authorities, key.clone(), &mutations).await.unwrap();
-        let forged = inspector.project(&authorities, &selectors, RowFilter::IdEquals(key.clone())).await.unwrap();
-        assert_eq!(forged[0].values["actor_principal_id"], foreign.principal_id,
-            "the mutable run projection really matches the independently authenticated foreign principal");
+        let intact = stored_authority_row(harness, &key).await;
+        let refused = mutator.update_row(&authorities, key.clone(), &mutations).await
+            .expect_err("a stored run row must not change");
+        assert!(refused.to_string().contains("HSK-403-RUN-ATTACHMENT"), "{refused}");
+        assert_eq!(stored_authority_row(harness, &key).await, intact, "the refused run change changes nothing");
+
+        let original_message = inspector.project(&authorities, &selectors, RowFilter::FieldEquals {
+            field: authorities.field("aggregate_id").unwrap(), value: ScalarValue::String(source.message_id.clone()),
+        }).await.unwrap();
+        assert_eq!(original_message.len(), 1);
+        let message_key = original_message[0].record_id.key_string().unwrap().to_owned();
+        mutator.update_row(&authorities, message_key.clone(), &mutations).await.unwrap();
+        let forged = inspector.project(&authorities, &selectors, RowFilter::IdEquals(message_key.clone())).await.unwrap();
+        for (name, value) in fields.iter().zip(candidate) {
+            assert_eq!(forged[0].values[*name], json!(value),
+                "the message projection really matches the independently authenticated foreign authority");
+        }
         let mut attempted = artifact_binding(posture, source);
-        attempted.artifact_binding_id.push_str("-forged-run-matching-foreign-authority");
+        attempted.artifact_binding_id.push_str("-forged-message-matching-foreign-authority");
         attempted.idempotency_key = attempted.artifact_binding_id.clone();
         let rejected = write.run(writer.record_context_bundle_artifact_binding(attempted.clone())).await;
         let restores: Vec<_> = selectors.iter().zip(fields).map(|(field, name)|
-            TestFieldMutation::new(field.clone(), TestMutationValue::json(original_run[0].values[name].clone()))).collect();
-        mutator.update_row(&authorities, key.clone(), &restores).await.unwrap();
-        assert!(rejected.is_err(), "a forged run projection matching foreign authority cannot manufacture an artifact from immutable owner receipts");
+            TestFieldMutation::new(field.clone(), TestMutationValue::json(original_message[0].values[name].clone()))).collect();
+        mutator.update_row(&authorities, message_key.clone(), &restores).await.unwrap();
+        assert!(rejected.is_err(), "a forged projection matching foreign authority cannot manufacture an artifact from immutable owner receipts");
         assert_no_context_derivative(harness, &attempted.artifact_binding_id).await;
-        assert_eq!(inspector.project(&authorities, &selectors, RowFilter::IdEquals(key)).await.unwrap()[0].values,
-            original_run[0].values, "independent canonical reread verifies restoration of all five run fields");
+        assert_eq!(inspector.project(&authorities, &selectors, RowFilter::IdEquals(message_key)).await.unwrap()[0].values,
+            original_message[0].values, "independent canonical reread verifies restoration of all five message fields");
     }
 }
 
@@ -639,11 +655,48 @@ async fn assert_mixed_source_denial(harness: &Harness, posture: &SurrealAdmissib
     assert_source_scope_counterfactual(harness, posture, source, downstream, "message", &source.message_id, field_name).await;
 }
 
+/// Every stored field of one authority row, read without the record user's row permissions.
+async fn stored_authority_row(harness: &Harness, key: &str) -> serde_json::Value {
+    use handshake_core::storage::surreal::RowFilter;
+    let inspector = harness.storage.test_inspector();
+    let table = inspector.table_selector("model_lane_authority").await.unwrap();
+    let fields: Vec<_> = ["record_kind", "aggregate_id", "run_id", "idempotency_key", "record_json", "search_terms",
+        "event_id", "event_ledger_event_id", "event_seq", "event_stream_version", "transaction_seq", "owner_account_id",
+        "actor_principal_id", "authenticated_session_id", "access_space_id", "workspace_id"]
+        .into_iter().map(|field| table.field(field).unwrap()).collect();
+    let rows = inspector.project(&table, &fields, RowFilter::IdEquals(key.to_owned())).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    json!(rows[0].values)
+}
+
+/// The table EVENT refuses to change a stored run or lane outside its own transition, even for the store
+/// owner, so no source with a corrupted run or lane row exists. Its receipt can still leave the scope:
+/// `assert_source_receipt_scope_counterfactual` proves that denial.
+async fn assert_stored_source_row_is_immutable(harness: &Harness, source_kind: &str, aggregate_id: &str,
+    field_name: &str, refusal: &str,
+) {
+    use handshake_core::storage::surreal::{RowFilter, ScalarValue, TestFieldMutation, TestMutationValue};
+    let inspector = harness.storage.test_inspector();
+    let table = inspector.table_selector("model_lane_authority").await.unwrap();
+    let rows = inspector.project(&table, &[table.field("record_kind").unwrap()], RowFilter::FieldEquals {
+        field: table.field("aggregate_id").unwrap(), value: ScalarValue::String(aggregate_id.to_owned()),
+    }).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].values["record_kind"], source_kind);
+    let key = rows[0].record_id.key_string().unwrap().to_owned();
+    let intact = stored_authority_row(harness, &key).await;
+    let refused = harness.storage.test_mutator().corrupt_row_field(&table, key.clone(), &TestFieldMutation::new(
+        table.field(field_name).unwrap(), TestMutationValue::string(uuid::Uuid::now_v7().to_string()))).await
+        .expect_err("a stored run or lane row must not change");
+    assert!(refused.to_string().contains(refusal), "{source_kind}: {refused}");
+    assert_eq!(stored_authority_row(harness, &key).await, intact, "the refused {source_kind} change changes nothing");
+}
+
 async fn assert_source_scope_counterfactual(harness: &Harness, posture: &SurrealAdmissibleCrdtPosture,
     source: &handshake_core::swarm_orchestration::model_lane::ModelLaneMessageRecord, downstream: &str,
     source_kind: &str, aggregate_id: &str, field_name: &str,
 ) {
-    assert!(matches!(source_kind, "run" | "lane" | "message"));
+    assert_eq!(source_kind, "message", "the table EVENT keeps stored run and lane rows unchanged");
     assert!(matches!(field_name, "owner_account_id" | "actor_principal_id" | "authenticated_session_id" | "access_space_id" | "workspace_id"));
     use handshake_core::storage::surreal::{RowFilter, ScalarValue, TestFieldMutation, TestMutationValue};
     let inspector = harness.storage.test_inspector(); let table = inspector.table_selector("model_lane_authority").await.unwrap();
@@ -1671,14 +1724,14 @@ async fn context_bundle_derivation_rejects_run_lane_and_non_crdt_message_ledger_
             RowFilter::IdEquals(retry_artifact.event_ledger_event_id.clone())).await.unwrap()[0].values, original);
         context_bundle_assertions::derivation_assert!(equal, harness.workspace_create.run(harness.store.record_context_bundle_artifact_binding(retry_binding)).await.unwrap(), retry_artifact);
     }
-    assert_source_scope_counterfactual(&harness, &posture, &advisory, &downstream, "run", &posture.run_id, "actor_principal_id").await;
-    assert_source_scope_counterfactual(&harness, &posture, &advisory, &downstream, "lane", &posture.lane_id, "actor_principal_id").await;
+    assert_stored_source_row_is_immutable(&harness, "run", &posture.run_id, "actor_principal_id", "HSK-403-RUN-ATTACHMENT").await;
+    assert_stored_source_row_is_immutable(&harness, "lane", &posture.lane_id, "actor_principal_id", "HSK-403-LANE-TRANSITION").await;
     assert_mixed_source_denial(&harness, &posture, &advisory, &downstream, "actor_principal_id").await;
     for (kind, identity) in [("run", posture.run_id.as_str()), ("lane", posture.lane_id.as_str()),
         ("message", advisory.message_id.as_str())] {
         assert_source_receipt_scope_counterfactual(&harness, &posture, &advisory, &downstream, kind, identity).await;
     }
-    assert_forged_run_scope_cannot_authorize_artifact(&harness, &posture, &advisory).await;
+    assert_forged_source_scope_cannot_authorize_artifact(&harness, &posture, &advisory).await;
     harness.cleanup().await;
 }
 
