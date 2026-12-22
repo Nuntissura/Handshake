@@ -42381,5 +42381,18 @@
       "035ea8f6 changed registry_and_detail_join_exact_process_identity_and_survive_reopen into an expected 404 for unowned rows; no record found, being examined"
     ],
     "open": "195 test names of 34fb6f34 are gone; for them the removing commit was checked, not every assertion."
+  },
+  "host_lead_20261222_patch_24_received": {
+    "recorded_at_utc": "2026-12-22T22:48:45.598263+00:00",
+    "refines": "host_lead_20261222_combined_head_review",
+    "patch_24": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/24-loom-foreign-handoff-test.patch",
+      "sha256": "b245e6808019383042d44fee76cd2d5348cda2d08f79e4eff4d0c9f452f12089",
+      "base": "f5b860ca005dfaab9d155c18c4ec3e8187228b45",
+      "tree_on_base": "6c10a43bb77359f8da198bb3968f108c73f09b71"
+    },
+    "content": "Test only, one new function a_handoff_of_another_account_on_the_same_block_does_not_change_a_loom_lookup in model_lane_navigation_surreal_tests. A second account stores two handoffs on the caller's block, one naming the caller's workspace and one its own; the caller's three answers must stay identical.",
+    "limit": "By the author's reading the foreign row is excluded in three places (navigation_selector, navigation_match, the Rust row query). The test goes red only if they fail together and does not show which layer holds. Accepted: it proves the public result, no separate schema probe ordered.",
+    "state": "In test review, not committed, not compiled, not run."
   }
 }
