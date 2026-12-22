@@ -39529,5 +39529,43 @@
     "gate": "The signed-in claim test is step routing-first-update, directly after the schema steps, and every later step that needs the gate depends on it.",
     "state": "Not bound. Further tests and one comparison with the final head follow.",
     "procedure": "If apply_pins.py fails at git diff --check, restore schema.rs in that combination clone and confirm that it is clean before a new attempt."
+  },
+  "host_lead_20261222_lane_restart_candidate": {
+    "recorded_at_utc": "2026-12-22T17:08:57.861774+00:00",
+    "refines": "host_lead_20261222_restart_model_identity",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/cloud",
+      "head": "ab4ad0cf5679791991c4dd4164958770db69eae0",
+      "tree": "1bde7c8650ba850bb306786c2cb916256d86d3ab",
+      "parent_accepted": "fd3a8a314e9deaf27b2c3861ecc52d62c2d7948b"
+    },
+    "state": "In independent review. SQL not parsed by an engine, nothing compiled or run, not pushed.",
+    "repairs": [
+      "restart clause and head check of the lane receipt",
+      "search terms event for a restart",
+      "read of ended and restarted lanes under routing_transition, for the row and its ledger event",
+      "model identity in both Rust checks"
+    ],
+    "wider_finding": "The ParallelDebate join reads the lane of its ended cloud stage, which was hidden, so that join could not work even without a recovery. No existing test runs a routing join with ended lanes.",
+    "limits": [
+      "Only a set anchor compares the model file of a second launch with the first; load ids are normally not in the catalog, so it is normally empty. Each load checks its file against the catalog hash.",
+      "A failed launch at generation 1 or later cannot be stored; the coordinator's reaction is being traced.",
+      "Older versions of a lane are checked when written, not again on each read, as for source_read."
+    ],
+    "runtime_proof_required": [
+      "A ParallelDebate execution to its stored join, if possible without a provider call"
+    ]
+  },
+  "host_lead_20261222_query_depth_candidate": {
+    "recorded_at_utc": "2026-12-22T17:08:57.861774+00:00",
+    "refines": "host_lead_20261222_r52_trial_compile_2_result",
+    "candidate": {
+      "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/setup",
+      "head": "b9884e418a82207eb20aac91cd8887d756a8c48b",
+      "tree": "dec63d28bec01421d89be904f962a414852b5a1c",
+      "parent": "cb6b45543a639e90ffb7ca870a674d101c321758"
+    },
+    "effect": "The nested futures are boxed; no recursion limit is raised.",
+    "proof": "The third trial compile."
   }
 }
