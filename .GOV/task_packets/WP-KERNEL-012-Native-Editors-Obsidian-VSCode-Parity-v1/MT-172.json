@@ -42476,5 +42476,16 @@
       "add model_runtime_registry_api::registry_projection_excludes_unowned_process_rows_and_survives_reopen as the negative counterpart",
       "measure the growth of the promotion executable"
     ]
+  },
+  "host_lead_20261223_patch_27_and_commit": {
+    "recorded_at_utc": "2026-12-22T23:07:49.849807+00:00",
+    "refines": "host_lead_20261223_patch_25_review",
+    "patch_27": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/27-component-test-comment.patch",
+      "sha256": "102e2cd656ab93f1a540c36658d5b1bd247e2093b640e459287bcc5a802b75fd"
+    },
+    "content": "Comment only, read by the host: names the library registrar the app does not call, the third branch, and the made-up values.",
+    "tree_6aeda53d_plus_25_25b_26_27": "e57f2f99d5b758fa1f4e9d724ac717726b56d962",
+    "decision": "25, 25b, 26 and 27 released for commit on 6aeda53d. 26 is an import line only and is proven by the compile check of the final head."
   }
 }
