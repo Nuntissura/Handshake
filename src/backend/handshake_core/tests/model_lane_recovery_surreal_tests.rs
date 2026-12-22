@@ -4,6 +4,8 @@ mod account_session_support;
 mod surreal_test_store_support;
 #[allow(dead_code)]
 mod user_manual_support;
+#[path = "model_lane_recovery_scope_api_surreal_tests.rs"]
+mod recovery_scope_api;
 
 use chrono::{DateTime, Utc};
 use handshake_core::capabilities::CapabilityRegistry;

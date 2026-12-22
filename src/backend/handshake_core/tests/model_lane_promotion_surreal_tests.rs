@@ -1,6 +1,8 @@
 //! MT-004 PromotionGate authority over one embedded SurrealDB namespace/database.
 
 mod surreal_test_store_support;
+#[path = "routing_execution_surreal_tests.rs"]
+mod routing_execution;
 
 use handshake_core::storage::surreal::{
     RowFilter, ScalarValue, SurrealStorage, SurrealTestInspector,
