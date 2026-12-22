@@ -8543,10 +8543,7 @@ impl ModelLaneStore {
             || input.source_event_seq.is_none_or(|seq| seq < 1) {
             return Err(crdt_authority_denied("navigation source receipt identity is invalid"));
         }
-        let crdt = input.crdt_update_ref.is_some() || input.crdt_base_snapshot_ref.is_some()
-            || input.crdt_state_vector.is_some() || input.crdt_proposal_ref.is_some()
-            || input.crdt_stale_base_ref.is_some() || input.binding.is_some();
-        if crdt {
+        if input.carries_crdt() {
             let sender = input.source_lane.as_ref()
                 .ok_or_else(|| crdt_authority_denied("navigation canonical sender lane input unavailable"))?;
             if sender.event_id.trim().is_empty() || sender.event_seq < 1 || sender.ordering_seq.is_some_and(|seq| seq < 1) {
@@ -8555,6 +8552,15 @@ impl ModelLaneStore {
             self.validate_stored_crdt_inputs(input, &sender.lane, scope).await?;
         }
         Ok(())
+    }
+    /// The error code that a lane or recovery event stores. `None`: its input is not shown to the caller.
+    async fn navigation_error_code(&self, row: &crate::storage::surreal::SurrealModelLaneNavigationRow, scope: &SurrealModelLaneScope,
+    ) -> ModelLaneResult<Option<Option<String>>> {
+        let Some(input) = self.provider().await?.navigation_error_input(scope, row).await? else { return Ok(None); };
+        if input.source_kind != row.record_kind || input.run_id != row.run_id {
+            return Err(crdt_authority_denied("navigation error input differs from canonical source identity"));
+        }
+        Ok(Some(if row.record_kind == "lane" { input.failstate_code } else { input.error_code }))
     }
     async fn navigation_selected_source(&self, route_id: &str, selector: &crate::storage::surreal::NavigationReadSelector, scope: &SurrealModelLaneScope,
         mut memory_packs: BTreeMap<(String, String, i64), ModelLaneNavigationMemoryPack>) -> ModelLaneResult<ModelLaneNavigationProjection> {
@@ -8646,7 +8652,7 @@ impl ModelLaneStore {
                 omitted_children.insert((row.record_kind.clone(), row.aggregate_id.clone())); continue;
             };
             if context.source_kind != "context_sources" || context.run_id != row.run_id || context.kind != row.record_kind
-                || context.inputs.is_empty() {
+                || (context.inputs.is_empty() && row.record_kind != "context_artifact") {
                 omitted_children.insert((row.record_kind.clone(), row.aggregate_id.clone())); continue;
             }
             let mut receipts = BTreeSet::new();
@@ -8658,7 +8664,7 @@ impl ModelLaneStore {
                     unresolved = true; break;
                 }
                 let Some(input) = source.input else { unresolved = true; break; };
-                if input.run_id != row.run_id || input.binding.is_none() || omitted_messages.contains(&input.message_id) {
+                if input.run_id != row.run_id || (input.binding.is_none() && input.carries_crdt()) || omitted_messages.contains(&input.message_id) {
                     unresolved = true; break;
                 }
                 match self.validate_navigation_message_input(&input, scope).await {
@@ -8702,11 +8708,33 @@ impl ModelLaneStore {
             if unresolved { omitted_children.insert((row.record_kind.clone(), row.aggregate_id.clone())); }
             else if document_matched { document_witnesses.insert((row.record_kind.clone(), row.aggregate_id.clone())); }
         }
+        // A run found by its own bundle id has a run row only as witness. The row counts only while the database
+        // selected no context row of the run: one that is omitted above may have been the one that names the bundle.
+        let context_runs: BTreeSet<_> = rows.iter()
+            .filter(|row| matches!(row.record_kind.as_str(), "context_handoff" | "context_artifact"))
+            .map(|row| row.run_id.clone()).collect();
         // No unresolved message or child can supply references or derived evidence.
         rows.retain(|row| (row.record_kind != "message" || !omitted_messages.contains(&row.aggregate_id))
             && !omitted_children.contains(&(row.record_kind.clone(), row.aggregate_id.clone())));
         if selector.lookup_kind == "message_id" && !rows.iter().any(|row| row.record_kind == "message" && row.aggregate_id == selector.lookup_ref) {
             return Err(ModelLaneError::NotFound("navigation target".into()));
+        }
+        // An error code is found in a lane or recovery event, or else as the reason code of a handoff. The database
+        // shows only the handoffs with that reason code when neither carries it. If one is not readable here, the
+        // handoffs of its run do not count.
+        let error_lookup = selector.lookup_kind == "error_code";
+        let mut coded_rows = BTreeSet::new();
+        let mut handoffs_excluded = BTreeSet::new();
+        if error_lookup {
+            for row in rows.iter().filter(|row| matches!(row.record_kind.as_str(), "lane" | "recovery_event")) {
+                match self.navigation_error_code(row, scope).await? {
+                    Some(code) if code.as_deref() != Some(selector.lookup_ref.as_str()) => {}
+                    code => {
+                        if code.is_some() { coded_rows.insert((row.record_kind.clone(), row.aggregate_id.clone())); }
+                        handoffs_excluded.insert(row.run_id.clone());
+                    }
+                }
+            }
         }
         let mut visible = Vec::new();
         for row in rows {
@@ -8726,23 +8754,21 @@ impl ModelLaneStore {
             } else if loom_lookup {
                 // An artifact stays in the answer, but only a handoff names the block.
                 row.record_kind == "context_handoff"
+            } else if error_lookup {
+                coded_rows.contains(&(row.record_kind.clone(), row.aggregate_id.clone()))
+                    || (row.record_kind == "context_handoff" && !handoffs_excluded.contains(&row.run_id))
             } else if exact_child {
                 matches!(row.record_kind.as_str(), "context_handoff" | "context_artifact")
+                    || (selector.lookup_kind == "context_bundle_id" && row.record_kind == "run" && !context_runs.contains(&row.run_id))
             } else { true }
         }).map(|(row, _)| row.run_id.clone()).collect();
         let run_id = one_navigation_run_id(&selector.lookup_ref, runs)?
             .ok_or_else(|| ModelLaneError::NotFound("navigation target".into()))?;
         let mut sources = Vec::new();
         for (row, receipt) in visible.into_iter().filter(|(row, _)| row.run_id == run_id) {
-            let mut error_code = None;
-            if matches!(row.record_kind.as_str(), "lane" | "recovery_event") {
-                if let Some(input) = provider.navigation_error_input(scope, &row).await? {
-                    if input.source_kind != row.record_kind || input.run_id != row.run_id {
-                        return Err(crdt_authority_denied("navigation error input differs from canonical source identity"));
-                    }
-                    error_code = if row.record_kind == "lane" { input.failstate_code } else { input.error_code };
-                }
-            }
+            let error_code = if matches!(row.record_kind.as_str(), "lane" | "recovery_event") {
+                self.navigation_error_code(&row, scope).await?.flatten()
+            } else { None };
             let memory_pack = if row.record_kind == "run" {
                 authorized_run_memory_packs.remove(&(row.run_id.clone(), receipt.event_id.clone(), receipt.event_seq))
             } else { None };
@@ -8755,10 +8781,17 @@ impl ModelLaneStore {
             source.micro_task_id = micro_task_ids.remove(&key);
             sources.push(source);
         }
+        // The assembler expects a handoff or artifact for a bundle id. A run found by its own bundle id has none.
+        let own_bundle_run = selector.lookup_kind == "context_bundle_id" && !context_runs.contains(&run_id);
+        let (lookup_kind, lookup_ref) = if own_bundle_run { ("run_id", &run_id) } else { (selector.lookup_kind.as_str(), &selector.lookup_ref) };
         let mut projection = assemble_navigation_projection(
-            route_id, &selector.lookup_kind, &selector.lookup_ref, selector.span_id.as_deref(),
+            route_id, lookup_kind, lookup_ref, selector.span_id.as_deref(),
             &run_id, sources,
         )?;
+        if own_bundle_run {
+            projection.lookup_kind = selector.lookup_kind.clone();
+            projection.lookup_ref = selector.lookup_ref.clone();
+        }
         // The host's own recovery entry points follow the two HTTP routes. A name grants nothing.
         projection.recovery_routes.extend([
             "ModelLaneStore::recover_run_after_restart".to_owned(),

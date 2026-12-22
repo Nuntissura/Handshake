@@ -1474,6 +1474,33 @@ impl SurrealStorage {
         Ok(former)
     }
 
+    /// Changes the complete record of one ModelLane row together with its own EventLedger receipt, as if the row
+    /// had been recorded this way, and returns the former record. So a case can hold a combination that the writers
+    /// refuse, in a row that is still intact. The derived inputs are not refreshed here.
+    pub async fn test_rewrite_model_lane_record(&self, record_kind: &str, aggregate_id: &str,
+        change: impl FnOnce(&mut serde_json::Value)) -> Result<serde_json::Value, SurrealStorageError> {
+        let malformed = |_| SurrealStorageError::InvalidModelLaneRecord { reason: "test ModelLane receipt is not JSON" };
+        let row = serde_json::json!({ "record_kind": record_kind, "aggregate_id": aggregate_id });
+        let event_id = self.test_admin_value("SELECT VALUE event_id FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
+            row).await?;
+        let payload = self.test_admin_value("SELECT VALUE payload.event_payload_json FROM type::record('kernel_event_ledger', $event_id);",
+            serde_json::json!({ "event_id": event_id })).await?;
+        let mut payload: serde_json::Value = serde_json::from_str(&payload).map_err(malformed)?;
+        let former = payload["record"].clone();
+        change(&mut payload["record"]);
+        let (record, payload) = (payload["record"].to_string(), payload.to_string());
+        let bindings = serde_json::json!({ "record_kind": record_kind, "aggregate_id": aggregate_id, "event_id": event_id,
+            "record": record, "payload": payload, "hash": hex::encode(sha2::Sha256::digest(payload.as_bytes())) });
+        self.test_admin_effect("OPTION IMPORT; UPDATE type::record('kernel_event_ledger', $event_id) SET payload.event_payload_json = $payload, payload_hash = $hash;
+            UPDATE model_lane_authority SET record_json = $record WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;", bindings.clone()).await?;
+        let stored = self.test_admin_value("SELECT VALUE <string>(record_json = $record AND event_ledger_event_id.payload.event_payload_json = $payload AND event_ledger_event_id.payload_hash = $hash)
+            FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;", bindings).await?;
+        if stored != "true" {
+            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "test ModelLane record was not stored" });
+        }
+        Ok(former)
+    }
+
     /// Stores the expiry of one resource grant (`None`: it never expires). The grant's status, versions
     /// and epochs stay as they are, so expiry is the only difference.
     pub async fn test_set_grant_expiry(&self, grant_id: &str, expires_at: Option<chrono::DateTime<chrono::Utc>>) -> Result<(), SurrealStorageError> {

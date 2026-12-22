@@ -1439,16 +1439,10 @@ async fn assert_canonical_navigation_drilldowns(
     assert_eq!(message.messages[0].message_id, input.message.message_id);
     let payload = operation.run_with_configured_registry(fixture.capabilities.clone(), store.navigation_by_artifact_or_context(
         Some(&input.payload.artifact_ref), None, Some(&input.run.run_id),
-    )).await;
-    if input.message.crdt_update_ref.is_none() {
-        assert!(matches!(payload, Err(ModelLaneError::NotFound(_))),
-            "ordinary advisory payload cannot acquire a CRDT navigation witness");
-    } else {
-    let payload = payload.expect("real CRDT authority enables canonical payload drilldown");
+    )).await.expect("canonical payload drilldown");
     assert_eq!(payload.run.as_ref().expect("payload selected run").run_id, input.run.run_id);
     assert_eq!(payload.artifacts.len(), 1);
     assert_eq!(payload.artifacts[0].source.aggregate_id, input.payload.artifact_binding_id);
-    }
 }
 
 fn receipt_identities(
@@ -2003,19 +1997,15 @@ async fn assert_canonical_context_handoff(
     assert_eq!(consumed.records[0].artifact_sha256, input.message.payload_sha256);
     let navigation = navigation_operation.run_with_configured_registry(fixture.capabilities.clone(), store.navigation_by_artifact_or_context(
         None, Some(&recorded.context_bundle_id), Some(&input.run.run_id),
-    )).await;
-    if recorded.crdt_payload.is_some() {
-        let navigation = navigation.expect("genuine CRDT source enables canonical context drilldown");
-        assert_eq!(navigation.run.as_ref().expect("context selected run").run_id, input.run.run_id);
-        assert_eq!(navigation.context_handoffs.len(), 1);
-        assert_eq!(navigation.context_handoffs[0].aggregate_id, recorded.handoff_id);
-        assert_eq!(navigation.context_handoffs[0].event_ledger_event_id, recorded.event_ledger_event_id);
-        assert_eq!(navigation.context_handoffs[0].event_ledger_seq, recorded.event_ledger_seq);
-        assert_eq!(consumed.records[0].crdt_payload, recorded.crdt_payload);
-    } else {
-        assert!(matches!(navigation, Err(ModelLaneError::NotFound(_))),
-            "plain advisory handoff cannot acquire the CRDT source witness required by navigation");
-    }
+    )).await.expect("canonical context drilldown");
+    assert_eq!(navigation.run.as_ref().expect("context selected run").run_id, input.run.run_id);
+    assert_eq!(navigation.context_handoffs.len(), 1);
+    assert_eq!(navigation.context_handoffs[0].aggregate_id, recorded.handoff_id);
+    assert_eq!(navigation.context_handoffs[0].event_ledger_event_id, recorded.event_ledger_event_id);
+    assert_eq!(navigation.context_handoffs[0].event_ledger_seq, recorded.event_ledger_seq);
+    assert_eq!(consumed.records[0].crdt_payload, recorded.crdt_payload);
+    assert_eq!(recorded.crdt_payload.is_none(), input.message.crdt_update_ref.is_none(),
+        "only a plain message has a handoff without CRDT data");
     let after = read.run_with_configured_registry(fixture.capabilities.clone(), store.test_scoped_authority_receipts(&input.run.run_id, RECEIPT_LIMIT))
         .await.expect("retry, replay, consume and navigation do not append authority");
     assert_eq!(receipt_identities(&before), receipt_identities(&after));

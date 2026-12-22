@@ -3544,6 +3544,15 @@ pub(crate) struct NavigationMessageInput {
     pub(crate) binding: Option<crate::swarm_orchestration::model_lane::ModelLaneCrdtAuthorityBinding>,
 }
 
+impl NavigationMessageInput {
+    /// Whether the message has a CRDT binding or any of the five CRDT fields.
+    pub(crate) fn carries_crdt(&self) -> bool {
+        self.crdt_update_ref.is_some() || self.crdt_base_snapshot_ref.is_some()
+            || self.crdt_state_vector.is_some() || self.crdt_proposal_ref.is_some()
+            || self.crdt_stale_base_ref.is_some() || self.binding.is_some()
+    }
+}
+
 /// The stored input of a context row: its own record's content, nothing of another row.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -6498,10 +6507,7 @@ impl SurrealModelLaneStore {
         if input.source_lane.is_some() {
             return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "navigation stored message input carries a sender lane" });
         }
-        let crdt = input.crdt_update_ref.is_some() || input.crdt_base_snapshot_ref.is_some()
-            || input.crdt_state_vector.is_some() || input.crdt_proposal_ref.is_some()
-            || input.crdt_stale_base_ref.is_some() || input.binding.is_some();
-        if !crdt || input.from_lane_id.trim().is_empty() || input.run_id.trim().is_empty() {
+        if !input.carries_crdt() || input.from_lane_id.trim().is_empty() || input.run_id.trim().is_empty() {
             return Ok(());
         }
         validate_scope(scope)?;
@@ -6575,7 +6581,8 @@ impl SurrealModelLaneStore {
         }))
     }
 
-    // A handoff depends on its own message, an artifact on the message of every handoff that names it.
+    // A handoff depends on its own message, an artifact on the message of every handoff that names it. An artifact
+    // without a handoff has no such message: the database showed its own input only after it had found none.
     // `None`: a row this depends on is not visible to the reader, so nothing is shown.
     async fn navigation_context_messages(
         &self, scope: &ModelLaneScope, row: &SurrealModelLaneNavigationRow, stored: &NavigationStoredContextInput,
@@ -6597,7 +6604,7 @@ impl SurrealModelLaneStore {
                 }
             }
         }
-        if sources.is_empty() { return Ok(None); }
+        if sources.is_empty() && stored.artifact.is_none() { return Ok(None); }
         let mut inputs = Vec::with_capacity(sources.len());
         for (context_event_id, context_event_seq, message_id) in sources {
             let mut messages = self.navigation_context_rows(scope, &row.run_id, "message", Some(&message_id)).await?;

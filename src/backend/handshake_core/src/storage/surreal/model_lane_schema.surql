@@ -1022,6 +1022,31 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_recording_kind($kind: string, $wp
         OR ($wp012_original_purpose = 'recovery_checkpoint_record' AND $kind = 'recovery_checkpoint');
 };
 
+DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_naming_rows($scope: object, $kind: string, $field: string, $value: string) {
+    -- All rows of one kind in the run that name the value, those of other sessions of the account included: a row
+    -- the caller may not read still counts as an obstacle. Rows of another account never count. The name comes from
+    -- the row's own receipt, whose hash proves its text; record_json is only searched, never decoded, because a
+    -- damaged one would refuse the whole answer. A row without its own intact receipt always counts.
+    LET $needle = string::replace(array::join(string::words(encoding::json::encode($field) + ':' + encoding::json::encode($value)), ''), '\\', '');
+    LET $names = |$item| {
+        LET $receipt = $item.event_ledger_event_id.*;
+        LET $text = $receipt.payload.event_payload_json;
+        IF $receipt = NONE OR !type::is_string($item.record_json) OR !type::is_string($text)
+            OR crypto::sha256($text) != $receipt.payload_hash OR $receipt.event_id != $item.event_id
+            OR $receipt.aggregate_type != $kind OR $receipt.aggregate_id != $item.aggregate_id { RETURN true; };
+        LET $record = encoding::json::decode($text).record;
+        LET $name = IF $kind = 'message' { $record.inner.payload_ref }
+            ELSE IF $field = 'context_bundle_id' { $record.context_bundle_id } ELSE { $record.artifact_ref };
+        -- The search ignores spacing and backslashes. The writers escape only control characters as \u00xx,
+        -- so any other escape is another writer's text, in which the name could be hidden.
+        RETURN $name = $value
+            OR string::contains(string::replace(array::join(string::words($item.record_json), ''), '\\', ''), $needle)
+            OR string::matches($item.record_json, '(^|[^\\\\])(\\\\\\\\)*\\\\u([^0]|0[^0]|00[^01])');
+    };
+    RETURN SELECT * FROM model_lane_authority WHERE record_kind = $kind AND run_id = $scope.run_id
+        AND owner_account_id = $scope.owner_account_id AND workspace_id = $scope.workspace_id AND $names($this);
+};
+
 -- Context provenance is the existing immutable handoff -> source message ->
 -- Document/CRDT binding chain. Opaque artifacts and unversioned Loom refs do not
 -- acquire authority through a matching string. The owning Rust validator must
@@ -1034,40 +1059,77 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_sources($scope
         AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     -- array::map and array::filter read as the signed-in user, without the operation parameters. A closure
     -- that reads tables or links is therefore called from a SELECT.
-    LET $keep = |$handoff| {
+    -- A row is sound when it is the caller's own, intact, and its stored input is the derived one. The derived
+    -- input leaves absent fields out, so its keys show whether a message has any CRDT field or a binding.
+    LET $sound = |$item| {
+        RETURN fn::wp012_model_lane_navigation_identity($item, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
+            AND $item.navigation_source_input = fn::wp012_model_lane_navigation_source_input($item, false);
+    };
+    LET $plain = |$message| {
+        RETURN $sound($message) = true AND array::len(array::filter(object::keys($message.navigation_source_input), |$key| {
+            $key IN ['crdt_update_ref', 'crdt_base_snapshot_ref', 'crdt_state_vector', 'crdt_proposal_ref', 'crdt_stale_base_ref', 'binding'];
+        })) = 0;
+    };
+    LET $advisory = |$handoff| {
+        IF $sound($handoff) != true { RETURN false; };
         LET $context = encoding::json::decode($handoff.record_json);
-        LET $messages = SELECT * FROM model_lane_authority WHERE record_kind = 'message'
-            AND aggregate_id = $context.source_message_id AND run_id = $handoff.run_id
+        LET $message = fn::wp012_model_lane_navigation_context_message($handoff, $handoff);
+        IF $message = NONE OR ($context.crdt_payload != NONE AND $context.crdt_payload != NULL) { RETURN false; };
+        IF $plain($message) != true { RETURN false; };
+        LET $source = encoding::json::decode($message.record_json).inner;
+        LET $lanes = SELECT * FROM model_lane_authority WHERE record_kind = 'lane'
+            AND aggregate_id = $source.from_lane_id AND run_id = $handoff.run_id
             AND owner_account_id = $handoff.owner_account_id AND actor_principal_id = $handoff.actor_principal_id
             AND authenticated_session_id = $handoff.authenticated_session_id AND access_space_id = $handoff.access_space_id
             AND workspace_id = $handoff.workspace_id AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-        IF array::len($messages) != 1 { RETURN false; };
-        LET $source = encoding::json::decode($messages[0].record_json);
-        LET $binding = $source.crdt_authority_binding;
-        LET $crdt = $context.crdt_payload;
-        IF $binding = NONE OR $binding = NULL OR $crdt = NONE OR $crdt = NULL
-            OR $binding.workspace_id != $scope.workspace_id OR $crdt.workspace_id != $scope.workspace_id
-            OR $crdt.schema_id != 'hsk.model_lane_crdt_payload@1'
-            OR !fn::wp012_model_lane_navigation_document_read($scope, $binding.document_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
-            OR $crdt.document_id != $binding.document_id OR $crdt.actor_id != $binding.actor_id
-            OR $crdt.actor_kind != $binding.actor_kind OR $crdt.lane_id != $binding.lane_id
-            OR $crdt.crdt_site_id != $binding.crdt_site_id OR $crdt.update_seq != $binding.update_seq
-            OR $crdt.update_bytes_ref != $binding.update_bytes_ref OR $crdt.base_snapshot_ref != $binding.base_snapshot_ref
-            OR $crdt.state_vector != $binding.state_vector
-            OR $crdt.materialized_projection_hash != $binding.materialized_projection_hash
-            OR $context.source_lane_id != $source.inner.from_lane_id
-            OR $context.artifact_ref != $source.inner.payload_ref
-            OR $context.artifact_sha256 != $source.inner.payload_sha256
-            OR $context.content_hash != $source.inner.payload_sha256 { RETURN false; };
-        LET $updates = SELECT * FROM kernel_crdt_updates WHERE update_id = $binding.update_id
-            AND document_id = $binding.document_id AND crdt_document_id = $binding.crdt_document_id
-            AND owner_account_id = $scope.owner_account_id AND actor_principal_id = $scope.actor_principal_id
-            AND authenticated_session_id = $scope.authenticated_session_id AND access_space_id = $scope.access_space_id
-            AND workspace_id = $scope.workspace_id;
-        IF array::len($updates) != 1 OR !fn::wp012_model_lane_crdt_document_identity($updates[0], false)
-            OR $updates[0].update_sha256 != $crdt.update_sha256
-            OR $updates[0].update_seq != $crdt.update_seq
-            OR record::id($updates[0].event_ledger_event_id) != $binding.update_event_ledger_event_id { RETURN false; };
+        RETURN array::len($lanes) = 1 AND $context.source_lane_id = $source.from_lane_id
+            AND $context.artifact_ref = $source.payload_ref AND $context.artifact_sha256 = $source.payload_sha256
+            AND $context.content_hash = $source.payload_sha256;
+    };
+    LET $keep = |$handoff| {
+        LET $context = encoding::json::decode($handoff.record_json);
+        IF $context.crdt_payload = NONE OR $context.crdt_payload = NULL {
+            -- A handoff without CRDT data counts only while every message and handoff that names its artifact is
+            -- plain and readable, itself included. Otherwise a new handoff could reveal a refused artifact.
+            LET $handed = fn::wp012_model_lane_navigation_naming_rows($handoff, 'context_handoff', 'artifact_ref', $context.artifact_ref);
+            LET $named = fn::wp012_model_lane_navigation_naming_rows($handoff, 'message', 'payload_ref', $context.artifact_ref);
+            IF $advisory($handoff) != true
+                OR array::len((SELECT VALUE id FROM $handed WHERE $advisory($this) != true)) > 0
+                OR array::len((SELECT VALUE id FROM $named WHERE $plain($this) != true)) > 0 { RETURN false; };
+        } ELSE {
+            LET $messages = SELECT * FROM model_lane_authority WHERE record_kind = 'message'
+                AND aggregate_id = $context.source_message_id AND run_id = $handoff.run_id
+                AND owner_account_id = $handoff.owner_account_id AND actor_principal_id = $handoff.actor_principal_id
+                AND authenticated_session_id = $handoff.authenticated_session_id AND access_space_id = $handoff.access_space_id
+                AND workspace_id = $handoff.workspace_id AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+            IF array::len($messages) != 1 { RETURN false; };
+            LET $source = encoding::json::decode($messages[0].record_json);
+            LET $binding = $source.crdt_authority_binding;
+            LET $crdt = $context.crdt_payload;
+            IF $binding = NONE OR $binding = NULL OR $crdt = NONE OR $crdt = NULL
+                OR $binding.workspace_id != $scope.workspace_id OR $crdt.workspace_id != $scope.workspace_id
+                OR $crdt.schema_id != 'hsk.model_lane_crdt_payload@1'
+                OR !fn::wp012_model_lane_navigation_document_read($scope, $binding.document_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
+                OR $crdt.document_id != $binding.document_id OR $crdt.actor_id != $binding.actor_id
+                OR $crdt.actor_kind != $binding.actor_kind OR $crdt.lane_id != $binding.lane_id
+                OR $crdt.crdt_site_id != $binding.crdt_site_id OR $crdt.update_seq != $binding.update_seq
+                OR $crdt.update_bytes_ref != $binding.update_bytes_ref OR $crdt.base_snapshot_ref != $binding.base_snapshot_ref
+                OR $crdt.state_vector != $binding.state_vector
+                OR $crdt.materialized_projection_hash != $binding.materialized_projection_hash
+                OR $context.source_lane_id != $source.inner.from_lane_id
+                OR $context.artifact_ref != $source.inner.payload_ref
+                OR $context.artifact_sha256 != $source.inner.payload_sha256
+                OR $context.content_hash != $source.inner.payload_sha256 { RETURN false; };
+            LET $updates = SELECT * FROM kernel_crdt_updates WHERE update_id = $binding.update_id
+                AND document_id = $binding.document_id AND crdt_document_id = $binding.crdt_document_id
+                AND owner_account_id = $scope.owner_account_id AND actor_principal_id = $scope.actor_principal_id
+                AND authenticated_session_id = $scope.authenticated_session_id AND access_space_id = $scope.access_space_id
+                AND workspace_id = $scope.workspace_id;
+            IF array::len($updates) != 1 OR !fn::wp012_model_lane_crdt_document_identity($updates[0], false)
+                OR $updates[0].update_sha256 != $crdt.update_sha256
+                OR $updates[0].update_seq != $crdt.update_seq
+                OR record::id($updates[0].event_ledger_event_id) != $binding.update_event_ledger_event_id { RETURN false; };
+        };
         LET $artifacts = SELECT * FROM model_lane_authority WHERE record_kind = 'context_artifact'
             AND run_id = $handoff.run_id AND owner_account_id = $handoff.owner_account_id
             AND actor_principal_id = $handoff.actor_principal_id AND authenticated_session_id = $handoff.authenticated_session_id
@@ -1079,7 +1141,41 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_sources($scope
                 AND $body.content_hash = $context.content_hash;
         })) = 1;
     };
-    RETURN SELECT * FROM $handoffs WHERE $keep($this);
+    LET $sources = SELECT * FROM $handoffs WHERE $keep($this);
+    -- An artifact that no handoff names is a source of its own: every message that names it is plain, readable and
+    -- names its hash too, or no message names it and no own message of the run is damaged. It is searched for only
+    -- when the row is such an artifact or the lookup asks for one.
+    LET $wanted = $navigation_selection.artifact_ref ?? (IF $navigation_selection.lookup_kind = 'artifact_ref' { $navigation_selection.lookup_ref } ELSE { NONE });
+    IF $scope.record_kind != 'context_artifact' AND $wanted = NONE { RETURN $sources; };
+    LET $artifacts = SELECT * FROM model_lane_authority WHERE record_kind = 'context_artifact'
+        AND owner_account_id = $scope.owner_account_id AND actor_principal_id = $scope.actor_principal_id
+        AND authenticated_session_id = $scope.authenticated_session_id AND access_space_id = $scope.access_space_id
+        AND workspace_id = $scope.workspace_id AND run_id = $scope.run_id
+        AND ($scope.record_kind != 'context_artifact' OR id = $scope.id)
+        AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+    LET $alone = |$artifact| {
+        LET $body = encoding::json::decode($artifact.record_json);
+        IF $wanted != NONE AND $wanted NOT IN [$body.artifact_ref, $body.artifact_binding_id, $body.artifact_manifest_ref,
+            $body.artifact_payload_ref, $body.artifact_sha256, $body.content_hash] { RETURN false; };
+        LET $handed = fn::wp012_model_lane_navigation_naming_rows($artifact, 'context_handoff', 'artifact_ref', $body.artifact_ref);
+        IF array::len($handed) > 0 { RETURN false; };
+        LET $named = fn::wp012_model_lane_navigation_naming_rows($artifact, 'message', 'payload_ref', $body.artifact_ref);
+        IF array::len($named) = 0 {
+            LET $damaged = SELECT VALUE id FROM model_lane_authority WHERE record_kind = 'message' AND run_id = $artifact.run_id
+                AND owner_account_id = $artifact.owner_account_id AND actor_principal_id = $artifact.actor_principal_id
+                AND authenticated_session_id = $artifact.authenticated_session_id AND access_space_id = $artifact.access_space_id
+                AND workspace_id = $artifact.workspace_id AND $sound($this) != true;
+            RETURN array::len($damaged) = 0;
+        };
+        LET $proves = |$message| {
+            IF $plain($message) != true { RETURN false; };
+            LET $source = encoding::json::decode($message.record_json).inner;
+            RETURN $source.payload_ref = $body.artifact_ref AND $source.payload_sha256 = $body.artifact_sha256
+                AND $source.payload_sha256 = $body.content_hash;
+        };
+        RETURN array::len((SELECT VALUE id FROM $named WHERE $proves($this) != true)) = 0;
+    };
+    RETURN array::concat($sources, (SELECT * FROM $artifacts WHERE $alone($this)));
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_artifact_alias($row: object, $context: object, $value: string, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     LET $artifacts = SELECT * FROM model_lane_authority WHERE record_kind = 'context_artifact'
@@ -1116,16 +1212,31 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_child_match($row: obje
         RETURN array::len((SELECT * FROM $messages WHERE $keep($this))) > 0;
     };
     LET $contexts = fn::wp012_model_lane_navigation_context_sources($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+    -- The run's own bundle id stands in for that of a handoff only while no handoff of the run carries it.
+    LET $own_bundle = IF $selection.artifact_ref = NONE OR $selection.context_bundle_id = NONE { false } ELSE {
+        array::len((SELECT VALUE id FROM model_lane_authority WHERE record_kind = 'run' AND run_id = $row.run_id
+            AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
+            AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
+            AND workspace_id = $row.workspace_id AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
+            AND encoding::json::decode(record_json).context_bundle_id = $selection.context_bundle_id)) = 1
+        AND array::len(fn::wp012_model_lane_navigation_naming_rows($row, 'context_handoff', 'context_bundle_id', $selection.context_bundle_id)) = 0
+    };
     LET $keep = |$context_row| {
         LET $context = encoding::json::decode($context_row.record_json);
         LET $body = encoding::json::decode($row.record_json);
+        -- An artifact without a handoff brings along the messages that name it and their sending lanes.
+        LET $named = IF $context_row.record_kind = 'context_artifact' AND $row.record_kind IN ['message', 'lane'] {
+            fn::wp012_model_lane_navigation_naming_rows($context_row, 'message', 'payload_ref', $context.artifact_ref)
+        } ELSE { [] };
+        LET $linked = array::len((SELECT VALUE id FROM $named WHERE id = $row.id
+            OR ($row.record_kind = 'lane' AND encoding::json::decode(record_json).inner.from_lane_id = $body.lane_id))) > 0;
         IF ($row.record_kind = 'context_handoff' AND $row.id != $context_row.id)
             OR ($row.record_kind = 'context_artifact' AND ($body.artifact_ref != $context.artifact_ref
                 OR $body.artifact_sha256 != $context.artifact_sha256 OR $body.content_hash != $context.content_hash))
-            OR ($row.record_kind = 'message' AND $body.inner.message_id != $context.source_message_id)
-            OR ($row.record_kind = 'lane' AND $body.lane_id NOT IN [$context.source_lane_id, $context.downstream_lane_id]) { RETURN false; };
+            OR ($row.record_kind = 'message' AND $body.inner.message_id != $context.source_message_id AND !$linked)
+            OR ($row.record_kind = 'lane' AND $body.lane_id NOT IN [$context.source_lane_id, $context.downstream_lane_id] AND !$linked) { RETURN false; };
         IF ($selection.artifact_ref != NONE AND !fn::wp012_model_lane_navigation_artifact_alias($row, $context, $selection.artifact_ref, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id))
-            OR ($selection.context_bundle_id != NONE AND $context.context_bundle_id != $selection.context_bundle_id) { RETURN false; };
+            OR ($selection.context_bundle_id != NONE AND $context.context_bundle_id != $selection.context_bundle_id AND !$own_bundle) { RETURN false; };
         IF $selection.lookup_kind = 'context_bundle_id' { RETURN $context.context_bundle_id = $selection.lookup_ref; };
         IF $selection.lookup_kind = 'artifact_ref' { RETURN fn::wp012_model_lane_navigation_artifact_alias($row, $context, $selection.lookup_ref, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id); };
         IF $selection.lookup_kind IN ['loom_block_id', 'loom_ref'] {
@@ -1164,8 +1275,17 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_match($row: object, $s
     IF $kind = 'event_ledger_seq' { RETURN type::string($row.event_seq) = $value; };
     IF $kind = 'error_code' {
         RETURN ($row.record_kind = 'lane' AND $body.failstate_code = $value)
-            OR ($row.record_kind = 'recovery_event' AND $body.error_code = $value);
+            OR ($row.record_kind = 'recovery_event' AND $body.error_code = $value)
+            OR ($row.record_kind = 'context_handoff' AND $body.reason_code = $value
+                AND array::len(array::filter(fn::wp012_model_lane_navigation_context_sources($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id), |$context| { $context.id = $row.id; })) = 1);
     };
+    -- The run's own bundle id matches only while no handoff of the run carries it, readable or not.
+    IF $kind = 'context_bundle_id' AND $row.record_kind = 'run' {
+        RETURN $body.context_bundle_id = $value
+            AND array::len(fn::wp012_model_lane_navigation_naming_rows($row, 'context_handoff', 'context_bundle_id', $value)) = 0;
+    };
+    -- Every other match goes through a handoff or artifact row, which then matches itself.
+    IF $kind IN ['context_bundle_id', 'artifact_ref'] AND $row.record_kind NOT IN ['context_artifact', 'context_handoff'] { RETURN false; };
     IF $kind IN ['context_bundle_id', 'artifact_ref', 'document_id'] {
         RETURN fn::wp012_model_lane_navigation_child_match($row, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     };
@@ -1189,8 +1309,10 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_match($row: object, $s
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_selector($row: object, $selection: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     IF !fn::wp012_model_lane_navigation_identity($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
+    LET $contexts = IF $row.record_kind IN ['context_artifact', 'context_handoff'] {
+        fn::wp012_model_lane_navigation_context_sources($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
+    } ELSE { [] };
     IF $row.record_kind IN ['context_artifact', 'context_handoff'] {
-        LET $contexts = fn::wp012_model_lane_navigation_context_sources($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
         LET $body = encoding::json::decode($row.record_json);
         IF array::len(array::filter($contexts, |$context| {
             LET $linked = encoding::json::decode($context.record_json);
@@ -1205,10 +1327,22 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_selector($row: object,
         AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
         AND workspace_id = $row.workspace_id AND fn::wp012_model_lane_navigation_match($this, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     IF $row.run_id NOT IN $runs { RETURN false; };
-    IF $selection.lookup_kind IN ['artifact_ref', 'context_bundle_id', 'document_id', 'loom_block_id', 'loom_ref']
+    -- Without a handoff that carries the bundle id, only the run's own field selected the run: all its rows belong.
+    LET $own_bundle = $selection.lookup_kind = 'context_bundle_id'
+        AND array::len(fn::wp012_model_lane_navigation_naming_rows($row, 'context_handoff', 'context_bundle_id', $selection.lookup_ref)) = 0;
+    IF !$own_bundle AND $selection.lookup_kind IN ['artifact_ref', 'context_bundle_id', 'document_id', 'loom_block_id', 'loom_ref']
         AND !fn::wp012_model_lane_navigation_child_match($row, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
     LET $record = encoding::json::decode($row.record_json);
     LET $body = IF $row.record_kind = 'message' { $record.inner } ELSE { $record };
+    -- A run found only by the reason code of a handoff shows only the handoffs with that code.
+    IF $selection.lookup_kind = 'error_code' AND $row.record_kind = 'context_handoff' AND $body.reason_code != $selection.lookup_ref {
+        LET $coded = SELECT VALUE id FROM model_lane_authority WHERE record_kind IN ['lane', 'recovery_event']
+            AND run_id = $row.run_id AND owner_account_id = $row.owner_account_id
+            AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
+            AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id
+            AND fn::wp012_model_lane_navigation_match($this, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+        IF array::len($coded) = 0 { RETURN false; };
+    };
     IF $selection.lookup_kind = 'diagnostic_tier' {
         IF $row.record_kind = 'diagnostic_tier' {
             RETURN ($selection.behavior_id = NONE OR $body.behavior_id = $selection.behavior_id)
@@ -1257,6 +1391,11 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_selector($row: object,
                 AND workspace_id = $row.workspace_id AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
             IF array::len($messages) != 1 { RETURN false; };
             LET $message = encoding::json::decode($messages[0].record_json).inner;
+            -- Without a handoff only the reference and the hash together tie the artifact to the message.
+            IF array::len(array::filter($contexts, |$context| { $context.id = $row.id; })) = 1 {
+                RETURN $body.artifact_ref = $message.payload_ref AND $body.artifact_sha256 = $message.payload_sha256
+                    AND $body.content_hash = $message.payload_sha256;
+            };
             RETURN $body.artifact_ref = $message.payload_ref OR $body.artifact_payload_ref = $message.payload_ref
                 OR $body.artifact_sha256 = $message.payload_sha256 OR $body.content_hash = $message.payload_sha256;
         };
@@ -1389,15 +1528,22 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_source_input_access($r
     IF $row.record_kind IN ['context_handoff', 'context_artifact'] {
         LET $candidates = fn::wp012_model_lane_navigation_context_candidates($row);
         LET $authorized = fn::wp012_model_lane_navigation_context_sources($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+        -- navigation_context_sources decides alone about an artifact that no handoff names.
+        IF $row.record_kind = 'context_artifact' AND array::len($candidates) = 0 {
+            RETURN array::len(array::filter($authorized, |$item| { $item.id = $row.id; })) = 1;
+        };
         LET $keep = |$context| {
             -- A handoff whose stored input differs from its own record is hidden from the reader, so the row
             -- that depends on it must not be shown either.
             IF $context.navigation_source_input != fn::wp012_model_lane_navigation_source_input($context, $wp012_recovery_discovery_only) { RETURN false; };
             LET $message = fn::wp012_model_lane_navigation_context_message($row, $context);
             IF $message = NONE OR !fn::wp012_model_lane_navigation_identity($message, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
+            IF array::len(array::filter($authorized, |$item| { $item.id = $context.id; })) != 1 { RETURN false; };
+            -- Without CRDT data the sending lane was checked with the handoff; the derived sender needs a binding.
+            LET $crdt = encoding::json::decode($context.record_json).crdt_payload;
+            IF $crdt = NONE OR $crdt = NULL { RETURN true; };
             LET $sender = fn::wp012_model_lane_navigation_sender_lane($message);
-            RETURN array::len(array::filter($authorized, |$item| { $item.id = $context.id; })) = 1
-                AND $sender != NONE AND fn::wp012_model_lane_navigation_identity($sender, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+            RETURN $sender != NONE AND fn::wp012_model_lane_navigation_identity($sender, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
         };
         RETURN array::len($candidates) > 0 AND array::len((SELECT * FROM $candidates WHERE $keep($this))) = array::len($candidates);
     };

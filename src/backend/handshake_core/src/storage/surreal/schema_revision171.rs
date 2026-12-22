@@ -2162,6 +2162,8 @@ THEN {
         OR ($wp012_original_purpose = 'recovery_checkpoint_record' AND $kind = 'recovery_checkpoint');
 };"#),
     ),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_naming_rows(", Inverse::Added),
+    // Above: the rows of a run that name a bundle or an artifact, hidden ones included (MT-172.json, host_lead_20261222_patch_23_go).
     (
         "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_sources(",
         Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_sources($scope: object) {

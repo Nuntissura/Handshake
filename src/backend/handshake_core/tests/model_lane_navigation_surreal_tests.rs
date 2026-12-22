@@ -1009,6 +1009,468 @@ async fn memory_pack_of_a_run_needs_an_intact_run_row_and_every_source_document(
     isolated.cleanup().await.expect("cleanup memory run scope");
 }
 
+/// A run is found by its own bundle id only while no handoff of it carries that id, readable or not. Then the run
+/// alone is the witness. A handoff that carries the id decides by itself, and a hidden one has no fallback.
+#[tokio::test]
+async fn a_run_is_found_by_its_own_bundle_id_only_while_no_handoff_carries_it() {
+    use handshake_core::storage::surreal::{TestModelLaneField, TestReceiptLink};
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate own bundle scope");
+    let storage = isolated.storage().clone();
+    let label = "own-bundle";
+    let kind = "context_bundle_id";
+    let fixture = NavigationFixture::create(&storage, label, None).await;
+    let foreign = AuthenticatedModelLaneFixture::create(&storage, "own-bundle-foreign", &["model_lane.navigation.read"])
+        .await.expect("second account fixture");
+    foreign.grant_workspace(ResourceAction::Read, "model_lane.navigation.read").await.expect("navigation grant");
+    let posture = fixture.posture(label, None).await;
+    let message = fixture.create.run(fixture.store.record_message(posture.message.clone())).await.expect("record message");
+    let template = fixture.read.run(fixture.store.replay_run(&posture.run_id)).await.expect("replay the first run");
+
+    // Nothing but the run carries its id.
+    let own = "context-bundle-own";
+    let run = fixture.plain_run(&template, "own", own).await;
+    let alone = fixture.find(kind, own).await.expect("the run by its own bundle id");
+    assert_eq!((alone.lookup_kind.as_str(), alone.lookup_ref.as_str()), (kind, own), "the answer names the request");
+    assert_eq!(alone.run.as_ref().expect("run").run_id, run.lane.run_id);
+    assert_eq!((alone.lanes.len(), alone.messages.len(), alone.artifacts.len(), alone.context_handoffs.len()), (1, 0, 0, 0));
+    assert_navigation_target_absent(memory_lookup(&foreign, kind, own).await, "the run of another account");
+
+    // A handoff with another id brings the whole run along. When it is hidden the run is still found, without it.
+    let source = fixture.plain_message(&run.message, "source").await;
+    fixture.record_artifact(&source).await;
+    let handoff = fixture.plain_handoff(&source, "source").await;
+    assert_ne!(handoff.context_bundle_id, own);
+    let whole = fixture.find(kind, own).await.expect("the whole run");
+    assert_eq!(scalar_ids(&whole.context_handoffs), [handoff.handoff_id.as_str()]);
+    assert_eq!((whole.lanes.len(), whole.messages.len(), whole.artifacts.len()), (1, 1, 1));
+    let session = move_row(&storage, "context_handoff", &handoff.handoff_id).await;
+    let without = fixture.find(kind, own).await.expect("the run without the handoff of another session");
+    assert_eq!((without.lookup_kind.as_str(), without.lookup_ref.as_str()), (kind, own));
+    assert_eq!(without.run.as_ref().expect("run").run_id, run.lane.run_id);
+    assert_eq!((without.lanes.len(), without.messages.len(), without.artifacts.len(), without.context_handoffs.len()), (1, 1, 0, 0),
+        "neither the hidden handoff nor its artifact is shown");
+    assert_navigation_target_absent(fixture.find(kind, &handoff.context_bundle_id).await, "the id of the hidden handoff");
+    swap(&storage, TestModelLaneField::SessionId, "context_handoff", &handoff.handoff_id, &session).await;
+    assert_eq!(fixture.find(kind, own).await.expect("the handoff is back"), whole);
+
+    // Together with an artifact the run is no witness: the artifact has to be readable.
+    let message_alone = fixture.plain_message(&run.message, "alone").await;
+    fixture.record_artifact(&message_alone).await;
+    let both = fixture.by_context(Some(&message_alone.payload_ref), Some(own)).await.expect("the artifact in the run with this id");
+    assert_eq!((scalar_ids(&both.artifacts), both.context_handoffs.len()), (vec![artifact_id(&message_alone).as_str()], 0));
+    assert_navigation_target_absent(fixture.by_context(Some("artifact://plain/no-such-artifact"), Some(own)).await, "an unknown artifact");
+    let session = move_row(&storage, "context_artifact", &artifact_id(&message_alone)).await;
+    assert_navigation_target_absent(fixture.by_context(Some(&message_alone.payload_ref), Some(own)).await, "a hidden artifact");
+    swap(&storage, TestModelLaneField::SessionId, "context_artifact", &artifact_id(&message_alone), &session).await;
+
+    // Two runs of the caller store the same id.
+    let second = fixture.plain_run(&template, "own-second", own).await;
+    assert!(matches!(fixture.find(kind, own).await, Err(lane::ModelLaneError::AmbiguousLookup(_))), "two own runs with one bundle id");
+    let session = move_row(&storage, "run", &second.lane.run_id).await;
+    assert_eq!(fixture.find(kind, own).await.expect("only one of them is readable").run.expect("run").run_id, run.lane.run_id);
+    swap(&storage, TestModelLaneField::SessionId, "run", &second.lane.run_id, &session).await;
+
+    // The first run stores the id that its own handoff carries, so only the handoff can find it.
+    fixture.context(label, &posture, &message).await;
+    let first = NavigationFixture::handoff(label, &posture, &message);
+    let bundle = first.context_bundle_id.as_str();
+    assert_eq!(template.run.context_bundle_id, bundle, "the run and its handoff carry one id");
+    let found = fixture.find(kind, bundle).await.expect("the run by its handoff");
+    assert_eq!(scalar_ids(&found.context_handoffs), [first.handoff_id.as_str()]);
+
+    let session = move_row(&storage, "message", &message.message_id).await;
+    assert_navigation_target_absent(fixture.find(kind, bundle).await, "a handoff whose message is hidden");
+    swap(&storage, TestModelLaneField::SessionId, "message", &message.message_id, &session).await;
+
+    let stored = damage_record(&storage, "context_handoff", &first.handoff_id,
+        |record| record["context_bundle_id"] = json!("CTX-0000000000000000")).await;
+    assert_navigation_target_absent(fixture.find(kind, bundle).await, "a damaged handoff that no longer shows the id");
+    swap(&storage, TestModelLaneField::RecordJson, "context_handoff", &first.handoff_id, &stored).await;
+
+    // A row of another session that cannot be decoded is an obstacle and no error.
+    let session = move_row(&storage, "context_handoff", &first.handoff_id).await;
+    assert_navigation_target_absent(fixture.find(kind, bundle).await, "a handoff of another session");
+    swap(&storage, TestModelLaneField::RecordJson, "context_handoff", &first.handoff_id, "{not json").await;
+    assert_navigation_target_absent(fixture.find(kind, bundle).await, "an undecodable handoff of another session");
+    swap(&storage, TestModelLaneField::RecordJson, "context_handoff", &first.handoff_id, &stored).await;
+    swap(&storage, TestModelLaneField::SessionId, "context_handoff", &first.handoff_id, &session).await;
+    assert_eq!(fixture.find(kind, bundle).await.expect("the restored handoff"), found);
+
+    // The database shows this handoff; the reader drops it, because the snapshot behind it is not readable.
+    let receipt = storage.test_receipt_link(TestReceiptLink::CrdtSnapshot, &posture.snapshot.snapshot_id).await.expect("snapshot receipt");
+    let principal = storage.test_receipt_principal(&receipt).await.expect("snapshot principal");
+    let other_principal = uuid::Uuid::now_v7().to_string();
+    storage.test_set_receipt_principal(&receipt, &other_principal).await.expect("hide the snapshot");
+    assert_navigation_target_absent(fixture.find(kind, bundle).await, "a handoff that the reader drops");
+
+    // Another run stores the id of that handoff as its own, without any handoff.
+    let beside = fixture.plain_run(&template, "beside", bundle).await;
+    let only = fixture.find(kind, bundle).await.expect("only the other run counts");
+    assert_eq!(only.run.as_ref().expect("run").run_id, beside.lane.run_id);
+    storage.test_set_receipt_principal(&receipt, &principal).await.expect("show the snapshot again");
+    assert!(matches!(fixture.find(kind, bundle).await, Err(lane::ModelLaneError::AmbiguousLookup(_))), "both runs count");
+    let session = move_row(&storage, "context_handoff", &first.handoff_id).await;
+    assert_eq!(fixture.find(kind, bundle).await.expect("only the other run counts"), only);
+    swap(&storage, TestModelLaneField::SessionId, "context_handoff", &first.handoff_id, &session).await;
+
+    drop(fixture); drop(foreign); drop(storage);
+    isolated.cleanup().await.expect("cleanup own bundle scope");
+}
+
+/// An artifact that no handoff names is found when every message that names it is plain, readable and names its
+/// hash too, or when no message names it at all. Any other message or handoff that names it hides it.
+#[tokio::test]
+async fn an_artifact_without_a_handoff_is_found_only_through_plain_readable_messages() {
+    use handshake_core::storage::surreal::TestModelLaneField;
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate artifact scope");
+    let storage = isolated.storage().clone();
+    let label = "artifact-alone";
+    let kind = "artifact_ref";
+    let fixture = NavigationFixture::create(&storage, label, None).await;
+    let posture = fixture.posture(label, None).await;
+    let crdt = fixture.create.run(fixture.store.record_message(posture.message.clone())).await.expect("record message");
+    let template = fixture.read.run(fixture.store.replay_run(&posture.run_id)).await.expect("replay the first run");
+
+    // A CRDT message shows its artifact only through a handoff, whether or not the message is readable.
+    fixture.record_artifact(&crdt).await;
+    assert_navigation_target_absent(fixture.find(kind, &crdt.payload_ref).await, "a readable CRDT message without a handoff");
+    let session = move_row(&storage, "message", &crdt.message_id).await;
+    assert_navigation_target_absent(fixture.find(kind, &crdt.payload_ref).await, "a hidden CRDT message without a handoff");
+    // A new plain message and handoff of the same reference do not reveal it.
+    let copy = fixture.record_plain(NavigationFixture::plain_draft(&posture.message, "copy", Some((crdt.payload_ref.as_str(), crdt.payload_sha256.as_str())))).await;
+    assert_navigation_target_absent(fixture.find(kind, &crdt.payload_ref).await, "a new plain message for a hidden artifact");
+    let handoff = fixture.plain_handoff(&copy, "copy").await;
+    fixture.assert_context_hidden(&handoff).await;
+    swap(&storage, TestModelLaneField::SessionId, "message", &crdt.message_id, &session).await;
+    fixture.assert_context_hidden(&handoff).await;
+
+    let run = fixture.plain_run(&template, "artifacts", "context-bundle-artifacts").await;
+    let source = fixture.plain_message(&run.message, "source").await;
+    fixture.record_artifact(&source).await;
+    let found = fixture.find(kind, &source.payload_ref).await.expect("the payload of an ordinary message");
+    assert_eq!((found.lookup_kind.as_str(), found.lookup_ref.as_str()), (kind, source.payload_ref.as_str()));
+    assert_eq!(found.run.as_ref().expect("run").run_id, run.lane.run_id);
+    assert_eq!(scalar_ids(&found.artifacts), [artifact_id(&source).as_str()]);
+    assert_eq!(found.messages.iter().map(|row| row.message_id.as_str()).collect::<Vec<_>>(), [source.message_id.as_str()]);
+    assert_eq!((found.lanes.len(), found.context_handoffs.len()), (1, 0));
+    let by_message = fixture.find("message_id", &source.message_id).await.expect("the message");
+    assert_eq!(scalar_ids(&by_message.artifacts), [artifact_id(&source).as_str()]);
+
+    // An equal hash under another reference neither proves nor hides anything.
+    let equal = fixture.record_plain(NavigationFixture::plain_draft(&run.message, "equal-hash",
+        Some(("artifact://plain/equal-hash", source.payload_sha256.as_str())))).await;
+    assert_eq!(fixture.find(kind, &source.payload_ref).await.expect("still the same answer"), found);
+    assert_navigation_target_absent(fixture.find(kind, &equal.payload_ref).await, "a reference that no artifact has");
+    assert!(fixture.find("message_id", &equal.message_id).await.expect("the other message").artifacts.is_empty(),
+        "the hash alone does not tie the artifact to the message");
+
+    // An artifact that no message names is found as well.
+    let orphan = NavigationFixture::plain_draft(&run.message, "orphan", None);
+    fixture.record_artifact(&orphan).await;
+    let unnamed = fixture.find(kind, &orphan.payload_ref).await.expect("an artifact that no message names");
+    assert_eq!((scalar_ids(&unnamed.artifacts), unnamed.messages.len(), unnamed.context_handoffs.len()),
+        (vec![artifact_id(&orphan).as_str()], 0, 0));
+
+    // The message that names it was moved, altered, or its reference altered.
+    let session = move_row(&storage, "message", &source.message_id).await;
+    assert_navigation_target_absent(fixture.find(kind, &source.payload_ref).await, "the naming message belongs to another session");
+    assert_eq!(fixture.find(kind, &orphan.payload_ref).await.expect("an intact row of another session is no obstacle here"), unnamed);
+    // Not decodable, but its receipt still says which artifact it names.
+    let stored = swap(&storage, TestModelLaneField::RecordJson, "message", &source.message_id, "{not json").await;
+    assert_navigation_target_absent(fixture.find(kind, &source.payload_ref).await, "an undecodable naming message");
+    assert_eq!(fixture.find(kind, &orphan.payload_ref).await.expect("an undecodable row of another session is no error"), unnamed);
+    // Text of another session that may name the artifact hides it, however the reference is written.
+    for text in [
+        format!("{{\"payload_ref\" :\n \"{}\"", orphan.payload_ref),
+        format!("{{\"payload_ref\":\"{}\"", orphan.payload_ref.replace('/', "\\/")),
+        format!("{{\"payload_ref\":\"{}\"", orphan.payload_ref.replace('a', "\\u0061")),
+    ] {
+        swap(&storage, TestModelLaneField::RecordJson, "message", &source.message_id, &text).await;
+        assert_navigation_target_absent(fixture.find(kind, &orphan.payload_ref).await, "a damaged row that may name the artifact");
+    }
+    swap(&storage, TestModelLaneField::RecordJson, "message", &source.message_id, &stored).await;
+    swap(&storage, TestModelLaneField::SessionId, "message", &source.message_id, &session).await;
+    for (case, field, value) in [
+        ("an altered naming message", "summary", "another summary"),
+        ("a naming message with another reference", "payload_ref", "artifact://plain/another"),
+    ] {
+        let stored = damage_record(&storage, "message", &source.message_id, |record| record["inner"][field] = json!(value)).await;
+        assert_navigation_target_absent(fixture.find(kind, &source.payload_ref).await, case);
+        assert_navigation_target_absent(fixture.find(kind, &orphan.payload_ref).await, "an own damaged message could have named it");
+        swap(&storage, TestModelLaneField::RecordJson, "message", &source.message_id, &stored).await;
+    }
+    assert_eq!(fixture.find(kind, &source.payload_ref).await.expect("the restored message"), found);
+    assert_eq!(fixture.find(kind, &orphan.payload_ref).await.expect("no damaged message is left"), unnamed);
+
+    // A handoff that is hidden hides the artifact; the message is no fallback.
+    let handed = fixture.plain_message(&run.message, "handed").await;
+    fixture.record_artifact(&handed).await;
+    let handoff = fixture.plain_handoff(&handed, "handed").await;
+    assert_eq!(scalar_ids(&fixture.find(kind, &handed.payload_ref).await.expect("the artifact of the handoff").context_handoffs),
+        [handoff.handoff_id.as_str()]);
+    let session = move_row(&storage, "context_handoff", &handoff.handoff_id).await;
+    assert_navigation_target_absent(fixture.find(kind, &handed.payload_ref).await, "an artifact with a hidden handoff");
+    swap(&storage, TestModelLaneField::SessionId, "context_handoff", &handoff.handoff_id, &session).await;
+    let stored = damage_record(&storage, "context_handoff", &handoff.handoff_id, |record| record["replay_hint"] = json!("altered")).await;
+    assert_navigation_target_absent(fixture.find(kind, &handed.payload_ref).await, "an artifact with a damaged handoff");
+    swap(&storage, TestModelLaneField::RecordJson, "context_handoff", &handoff.handoff_id, &stored).await;
+
+    // One more message names the same reference with another hash.
+    fixture.record_plain(NavigationFixture::plain_draft(&run.message, "other-hash",
+        Some((source.payload_ref.as_str(), "4".repeat(64).as_str())))).await;
+    assert_navigation_target_absent(fixture.find(kind, &source.payload_ref).await, "one reference with two hashes");
+
+    drop(fixture); drop(storage);
+    isolated.cleanup().await.expect("cleanup artifact scope");
+}
+
+/// A handoff without CRDT data counts when it, its message and its lane are the caller's own and plain, and no
+/// other message or handoff that names the artifact is hidden or has CRDT data. Every mixed form stays hidden.
+#[tokio::test]
+async fn a_plain_handoff_counts_only_while_nothing_else_about_its_artifact_is_hidden() {
+    use handshake_core::storage::surreal::{refresh_model_lane_derived_inputs_for_test, TestModelLaneField};
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate plain handoff scope");
+    let storage = isolated.storage().clone();
+    let label = "plain-handoff";
+    let fixture = NavigationFixture::create(&storage, label, None).await;
+    let workspace_id = fixture.scope.workspace.as_ref().expect("workspace").as_str().to_owned();
+    let posture = fixture.posture(label, None).await;
+    let crdt = fixture.create.run(fixture.store.record_message(posture.message.clone())).await.expect("record message");
+    fixture.context(label, &posture, &crdt).await;
+    let crdt_handoff = NavigationFixture::handoff(label, &posture, &crdt);
+    let crdt_answer = fixture.by_context(None, Some(&crdt_handoff.context_bundle_id)).await.expect("the CRDT handoff");
+    let template = fixture.read.run(fixture.store.replay_run(&posture.run_id)).await.expect("replay the first run");
+
+    let run = fixture.plain_run(&template, "handoffs", "context-bundle-handoffs").await;
+    let source = fixture.plain_message(&run.message, "source").await;
+    fixture.record_artifact(&source).await;
+    let handoff = fixture.plain_handoff(&source, "source").await;
+    let by_bundle = fixture.by_context(None, Some(&handoff.context_bundle_id)).await.expect("a plain handoff by its bundle id");
+    assert_eq!(by_bundle.run.as_ref().expect("run").run_id, run.lane.run_id);
+    assert_eq!(scalar_ids(&by_bundle.context_handoffs), [handoff.handoff_id.as_str()]);
+    assert_eq!(scalar_ids(&by_bundle.artifacts), [artifact_id(&source).as_str()]);
+    assert_eq!((by_bundle.lanes.len(), by_bundle.messages.len()), (1, 1));
+    let by_artifact = fixture.by_context(Some(&source.payload_ref), None).await.expect("a plain handoff by its artifact");
+    assert_eq!((by_artifact.context_handoffs.len(), by_artifact.artifacts.len()), (1, 1));
+
+    // The writers refuse each of these combinations, so each one is stored as an intact row.
+    let crdt_payload = serde_json::to_value(crdt_handoff.crdt_payload.as_ref().expect("CRDT payload")).expect("encode the CRDT payload");
+    for field in ["crdt_update_ref", "crdt_base_snapshot_ref", "crdt_state_vector", "crdt_proposal_ref", "crdt_stale_base_ref"] {
+        let former = rewrite_record(&storage, "message", &source.message_id, |record| record["inner"][field] = json!("only-this-field")).await;
+        refresh_model_lane_derived_inputs_for_test(&storage).await.expect("derive the changed message input");
+        fixture.assert_context_hidden(&handoff).await;
+        rewrite_record(&storage, "message", &source.message_id, |record| *record = former).await;
+    }
+    let former = rewrite_record(&storage, "context_handoff", &handoff.handoff_id, |record| record["crdt_payload"] = crdt_payload.clone()).await;
+    refresh_model_lane_derived_inputs_for_test(&storage).await.expect("derive the changed inputs");
+    fixture.assert_context_hidden(&handoff).await;
+    rewrite_record(&storage, "context_handoff", &handoff.handoff_id, |record| *record = former).await;
+
+    // Its sending lane does not exist, or belongs to another session.
+    let former_message = rewrite_record(&storage, "message", &source.message_id,
+        |record| record["inner"]["from_lane_id"] = json!("lane-not-recorded")).await;
+    let former_handoff = rewrite_record(&storage, "context_handoff", &handoff.handoff_id,
+        |record| record["source_lane_id"] = json!("lane-not-recorded")).await;
+    refresh_model_lane_derived_inputs_for_test(&storage).await.expect("derive the inputs without a lane");
+    fixture.assert_context_hidden(&handoff).await;
+    rewrite_record(&storage, "message", &source.message_id, |record| *record = former_message).await;
+    rewrite_record(&storage, "context_handoff", &handoff.handoff_id, |record| *record = former_handoff).await;
+    refresh_model_lane_derived_inputs_for_test(&storage).await.expect("derive the original inputs");
+    let session = move_row(&storage, "lane", &run.lane.lane_id).await;
+    fixture.assert_context_hidden(&handoff).await;
+    swap(&storage, TestModelLaneField::SessionId, "lane", &run.lane.lane_id, &session).await;
+    assert_eq!(fixture.by_context(None, Some(&handoff.context_bundle_id)).await.expect("everything is restored"), by_bundle);
+
+    // The opposite mix: a CRDT message whose handoff has no CRDT payload.
+    let former = rewrite_record(&storage, "context_handoff", &crdt_handoff.handoff_id, |record| record["crdt_payload"] = json!(null)).await;
+    refresh_model_lane_derived_inputs_for_test(&storage).await.expect("derive the changed inputs");
+    fixture.assert_context_hidden(&crdt_handoff).await;
+    rewrite_record(&storage, "context_handoff", &crdt_handoff.handoff_id, |record| *record = former).await;
+    refresh_model_lane_derived_inputs_for_test(&storage).await.expect("derive the original inputs");
+    assert_eq!(fixture.by_context(None, Some(&crdt_handoff.context_bundle_id)).await.expect("the CRDT handoff again"), crdt_answer);
+
+    // One artifact with a CRDT handoff and a plain one: the plain one never counts, and cannot replace the other.
+    let copy = fixture.record_plain(NavigationFixture::plain_draft(&posture.message, "copy", Some((crdt.payload_ref.as_str(), crdt.payload_sha256.as_str())))).await;
+    let plain_copy = fixture.plain_handoff(&copy, "copy").await;
+    let shared = fixture.by_context(Some(&crdt.payload_ref), None).await.expect("the CRDT handoff counts");
+    assert_eq!(scalar_ids(&shared.context_handoffs), [crdt_handoff.handoff_id.as_str()]);
+    assert!(shared.artifacts.is_empty(), "an artifact is not shown with only a part of its handoffs");
+    assert_navigation_target_absent(fixture.by_context(None, Some(&plain_copy.context_bundle_id)).await, "a plain handoff beside a CRDT one");
+    for (row_kind, id) in [("context_handoff", crdt_handoff.handoff_id.as_str()), ("message", crdt.message_id.as_str())] {
+        let session = move_row(&storage, row_kind, id).await;
+        fixture.assert_context_hidden(&plain_copy).await;
+        fixture.assert_context_hidden(&crdt_handoff).await;
+        swap(&storage, TestModelLaneField::SessionId, row_kind, id, &session).await;
+    }
+
+    // A plain handoff finds the Loom block it names while the caller may read the block.
+    let note = fixture.create.create_loom_note("Plain handoff note").await.expect("a note of the caller");
+    let named = fixture.plain_message(&run.message, "loom").await;
+    fixture.record_artifact(&named).await;
+    let plain = fixture.plain_handoff(&named, "loom").await;
+    fixture.record_loom_handoff(&plain, "note", &workspace_id, &note).await;
+    fixture.record_loom_handoff(&plain, "unknown", &workspace_id, "plain-handoff-no-such-block").await;
+    let found = fixture.find("loom_block_id", &note).await.expect("the readable block");
+    assert_eq!(scalar_ids(&found.context_handoffs), [named_handoff(&plain, "note").handoff_id.as_str()]);
+    assert_navigation_target_absent(fixture.find("loom_block_id", "plain-handoff-no-such-block").await, "an unknown block");
+    let block_read = navigation_request(&fixture.account, ResourceKind::LoomBlock, &note, ResourceAction::Read, "fs.read");
+    let grant = storage.authorize_protected_resource(block_read).await.expect("the creator's grant on the note");
+    storage.revoke_grant(&grant.grant_id).await.expect("withdraw the grant on the note");
+    assert_navigation_target_absent(fixture.find("loom_block_id", &note).await, "a block the caller may no longer read");
+
+    drop(fixture); drop(storage);
+    isolated.cleanup().await.expect("cleanup plain handoff scope");
+}
+
+/// The reason code of a handoff finds its run only when no lane or recovery event of the run carries the code, and
+/// then only the handoffs with that code are shown. It is never shown as an error code of the run.
+#[tokio::test]
+async fn a_reason_code_finds_a_run_only_through_its_readable_handoffs() {
+    use handshake_core::storage::surreal::{TestModelLaneField, TestReceiptLink};
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate reason code scope");
+    let storage = isolated.storage().clone();
+    let label = "reason-code";
+    let kind = "error_code";
+    let fixture = NavigationFixture::create(&storage, label, None).await;
+    let posture = fixture.posture(label, None).await;
+    let crdt = fixture.create.run(fixture.store.record_message(posture.message.clone())).await.expect("record message");
+    fixture.context(label, &posture, &crdt).await;
+    let template = fixture.read.run(fixture.store.replay_run(&posture.run_id)).await.expect("replay the first run");
+
+    let run = fixture.plain_run(&template, "reasons", "context-bundle-reasons").await;
+    let mut handoffs = Vec::new();
+    for name in ["asked", "other"] {
+        let source = fixture.plain_message(&run.message, name).await;
+        fixture.record_artifact(&source).await;
+        handoffs.push(fixture.plain_handoff(&source, name).await);
+    }
+    let (asked, other) = (&handoffs[0], &handoffs[1]);
+    assert_ne!(asked.reason_code, other.reason_code);
+    let found = fixture.find(kind, &asked.reason_code).await.expect("the run by the reason code");
+    assert_eq!((found.lookup_kind.as_str(), found.lookup_ref.as_str()), (kind, asked.reason_code.as_str()));
+    assert_eq!(found.run.as_ref().expect("run").run_id, run.lane.run_id);
+    assert_eq!(scalar_ids(&found.context_handoffs), [asked.handoff_id.as_str()], "only the handoff with this code");
+    assert!(found.error_codes.is_empty(), "a reason code is no error code of the run");
+    assert_navigation_target_absent(fixture.find(kind, "reason-that-nothing-carries").await, "an unknown code");
+
+    let session = move_row(&storage, "context_handoff", &asked.handoff_id).await;
+    assert_navigation_target_absent(fixture.find(kind, &asked.reason_code).await, "the code only on a hidden handoff");
+    swap(&storage, TestModelLaneField::SessionId, "context_handoff", &asked.handoff_id, &session).await;
+    assert_eq!(fixture.find(kind, &asked.reason_code).await.expect("the handoff is back"), found);
+
+    // The database shows the CRDT handoff; the reader drops it while the snapshot behind it is not readable.
+    let code = navigation_handoff_draft(label).reason_code;
+    let by_crdt = fixture.find(kind, &code).await.expect("the CRDT handoff by its reason code");
+    assert_eq!(by_crdt.run.as_ref().expect("run").run_id, posture.run_id);
+    let receipt = storage.test_receipt_link(TestReceiptLink::CrdtSnapshot, &posture.snapshot.snapshot_id).await.expect("snapshot receipt");
+    let principal = storage.test_receipt_principal(&receipt).await.expect("snapshot principal");
+    let other_principal = uuid::Uuid::now_v7().to_string();
+    storage.test_set_receipt_principal(&receipt, &other_principal).await.expect("hide the snapshot");
+    assert_navigation_target_absent(fixture.find(kind, &code).await, "the code only on a handoff that the reader drops");
+    storage.test_set_receipt_principal(&receipt, &principal).await.expect("show the snapshot again");
+    assert_eq!(fixture.find(kind, &code).await.expect("the CRDT handoff again"), by_crdt);
+
+    // Once a lane of the run carries the code, the answer is that of an error code: the run with all its handoffs.
+    let mut failed = run.lane.clone();
+    failed.lane_id = format!("{}-coded", run.lane.lane_id);
+    failed.lane_span_id = format!("{}-coded", run.lane.lane_span_id);
+    failed.session_id = format!("{}-coded", run.lane.session_id);
+    failed.model_session_id = format!("{}-coded", run.lane.model_session_id);
+    let binding = failed.locus_binding.as_mut().expect("lane locus binding");
+    binding.session_id = failed.session_id.clone();
+    binding.model_session_id = failed.model_session_id.clone();
+    failed.failstate_code = Some(asked.reason_code.clone());
+    fixture.create.run(fixture.store.record_lane(failed)).await.expect("record the lane with the code");
+    let by_lane = fixture.find(kind, &asked.reason_code).await.expect("the run by the code of its lane");
+    assert_eq!(by_lane.run.as_ref().expect("run").run_id, run.lane.run_id);
+    assert_eq!(by_lane.error_codes, [asked.reason_code.clone()]);
+    let mut shown = scalar_ids(&by_lane.context_handoffs);
+    shown.sort_unstable();
+    let mut expected = [asked.handoff_id.as_str(), other.handoff_id.as_str()];
+    expected.sort_unstable();
+    assert_eq!(shown, expected, "all handoffs of the run");
+    assert_eq!(by_lane.lanes.len(), 2);
+    // The hidden handoff with the code changes nothing then: the lane is the witness.
+    let session = move_row(&storage, "context_handoff", &asked.handoff_id).await;
+    let lane_only = fixture.find(kind, &asked.reason_code).await.expect("the lane still carries the code");
+    assert_eq!(scalar_ids(&lane_only.context_handoffs), [other.handoff_id.as_str()]);
+    swap(&storage, TestModelLaneField::SessionId, "context_handoff", &asked.handoff_id, &session).await;
+
+    drop(fixture); drop(storage);
+    isolated.cleanup().await.expect("cleanup reason code scope");
+}
+
+/// The cost of the search for naming rows grows with artifacts times messages and handoffs of one run. This run has
+/// eight messages with eight artifacts; the printed time of one answer is what the cost shows best.
+#[tokio::test]
+async fn a_run_with_many_artifacts_and_messages_is_answered_completely() {
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate cost scope");
+    let storage = isolated.storage().clone();
+    let label = "lookup-cost";
+    let fixture = NavigationFixture::create(&storage, label, None).await;
+    let posture = fixture.posture(label, None).await;
+    fixture.create.run(fixture.store.record_message(posture.message.clone())).await.expect("record message");
+    let template = fixture.read.run(fixture.store.replay_run(&posture.run_id)).await.expect("replay the first run");
+    let own = "context-bundle-cost";
+    let run = fixture.plain_run(&template, "cost", own).await;
+    let mut expected = Vec::new();
+    for index in 0..8 {
+        let source = fixture.plain_message(&run.message, &format!("payload-{index}")).await;
+        fixture.record_artifact(&source).await;
+        expected.push(artifact_id(&source));
+    }
+    let started = std::time::Instant::now();
+    let whole = fixture.find("context_bundle_id", own).await.expect("the whole run");
+    println!("NAVIGATION_NAMING_COST artifacts=8 messages=8 whole_run_ms={}", started.elapsed().as_millis());
+    let mut artifacts = scalar_ids(&whole.artifacts);
+    artifacts.sort_unstable();
+    assert_eq!(artifacts, expected);
+    assert_eq!(whole.messages.len(), 8);
+    let started = std::time::Instant::now();
+    let one = fixture.find("artifact_ref", &format!("artifact://plain/{}/payload-7", run.lane.run_id)).await.expect("one artifact");
+    println!("NAVIGATION_NAMING_COST artifacts=8 messages=8 one_artifact_ms={}", started.elapsed().as_millis());
+    assert_eq!((scalar_ids(&one.artifacts), one.messages.len()), (vec![expected[7].as_str()], 1));
+
+    drop(fixture); drop(storage);
+    isolated.cleanup().await.expect("cleanup cost scope");
+}
+
+fn scalar_ids(rows: &[lane::ModelLaneNavigationScalar]) -> Vec<&str> {
+    rows.iter().map(|row| row.aggregate_id.as_str()).collect()
+}
+
+/// The id under which `record_artifact` stores the payload of a message.
+fn artifact_id(source: &lane::NewModelLaneMessage) -> String {
+    format!("navigation-artifact-{}", source.message_id)
+}
+
+/// Stores another value in one field of a row and returns the former one.
+async fn swap(storage: &SurrealStorage, field: handshake_core::storage::surreal::TestModelLaneField, kind: &str, id: &str, value: &str) -> String {
+    storage.test_swap_model_lane_field(field, kind, id, value).await
+        .unwrap_or_else(|error| panic!("change the {kind} {id}: {error}"))
+}
+
+/// Gives a row to another session of the same account and returns its own session.
+async fn move_row(storage: &SurrealStorage, kind: &str, id: &str) -> String {
+    swap(storage, handshake_core::storage::surreal::TestModelLaneField::SessionId, kind, id, &uuid::Uuid::now_v7().to_string()).await
+}
+
+/// Changes the stored record of a row but not its receipt, so the row is no longer intact. Returns the former record.
+async fn damage_record(storage: &SurrealStorage, kind: &str, id: &str, change: impl FnOnce(&mut serde_json::Value)) -> String {
+    use handshake_core::storage::surreal::TestModelLaneField::RecordJson;
+    let stored = swap(storage, RecordJson, kind, id, "{}").await;
+    let mut record: serde_json::Value = serde_json::from_str(&stored).expect("the stored record");
+    change(&mut record);
+    swap(storage, RecordJson, kind, id, &record.to_string()).await;
+    stored
+}
+
+/// Changes the record of a row together with its receipt, so the row stays intact. Returns the former record.
+async fn rewrite_record(storage: &SurrealStorage, kind: &str, id: &str, change: impl FnOnce(&mut serde_json::Value)) -> serde_json::Value {
+    storage.test_rewrite_model_lane_record(kind, id, change).await
+        .unwrap_or_else(|error| panic!("rewrite the {kind} {id}: {error}"))
+}
+
 fn lookup(kind: &str, value: &str) -> ModelLaneNavigationLookup {
     ModelLaneNavigationLookup {
         lookup_kind: Some(kind.to_owned()), lookup_ref: Some(value.to_owned()), ..Default::default()
@@ -1208,6 +1670,8 @@ struct NavigationFixture {
     nav: AuthenticatedModelLaneTestOperation, document_update: AuthenticatedModelLaneTestOperation,
     document_id: String, model_id: String, catalog: std::sync::Arc<handshake_core::model_runtime::ModelCatalog>,
 }
+/// The lane of a run without CRDT data, and a message in it from which its messages are drafted.
+struct PlainRun { lane: lane::NewModelLane, message: lane::NewModelLaneMessage }
 impl NavigationFixture {
     async fn create(
         storage: &SurrealStorage,
@@ -1295,9 +1759,7 @@ impl NavigationFixture {
             assert!(result.is_ok(), "actual authenticated CRDT producer chain failed in G02 observation");
         }
         let mut posture = result.expect("actual authenticated CRDT producer chain");
-        use sha2::{Digest, Sha256};
-        let payload = json!({"schema_id": "hsk.model_lane_context_payload@1", "message_id": posture.message.message_id, "summary": posture.message.summary});
-        posture.message.payload_sha256 = hex::encode(Sha256::digest(handshake_storage_support::canonical_json::canonical_json_bytes(&payload)));
+        posture.message.payload_sha256 = Self::payload_sha256(&posture.message);
         posture
     }
     async fn by_context(&self, artifact_ref: Option<&str>, context_bundle_id: Option<&str>) -> lane::ModelLaneResult<lane::ModelLaneNavigationProjection> {
@@ -1322,17 +1784,105 @@ impl NavigationFixture {
         }
     }
     async fn context(&self, label: &str, posture: &SurrealAdmissibleCrdtPosture, source: &lane::ModelLaneMessageRecord) {
+        self.record_artifact(source).await;
+        self.create.run(self.store.record_context_bundle_handoff(Self::handoff(label, posture, source))).await.expect("actual authorized canonical handoff producer");
+    }
+    /// The content of the artifact that belongs to a message; its hash is the payload hash of that message.
+    fn payload(message: &lane::NewModelLaneMessage) -> serde_json::Value {
+        json!({"schema_id": "hsk.model_lane_context_payload@1", "message_id": message.message_id, "summary": message.summary})
+    }
+    fn payload_sha256(message: &lane::NewModelLaneMessage) -> String {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(handshake_storage_support::canonical_json::canonical_json_bytes(&Self::payload(message))))
+    }
+    async fn record_artifact(&self, source: &lane::NewModelLaneMessage) {
         let artifact = lane::NewModelLaneContextBundleArtifactBinding {
-            artifact_binding_id: format!("navigation-artifact-{}", source.message_id), run_id: source.run_id.clone(), trace_id: source.trace_id.clone(),
+            artifact_binding_id: artifact_id(source), run_id: source.run_id.clone(), trace_id: source.trace_id.clone(),
             artifact_ref: source.payload_ref.clone(), artifact_sha256: source.payload_sha256.clone(), content_hash: source.payload_sha256.clone(),
             artifact_kind: "model_lane_message_payload".into(), artifact_manifest_ref: format!("artifact-manifest://{}", source.message_id),
-            artifact_payload_ref: source.payload_ref.clone(), payload_json: json!({"schema_id":"hsk.model_lane_context_payload@1", "message_id":source.message_id,"summary":source.summary}),
+            artifact_payload_ref: source.payload_ref.clone(), payload_json: Self::payload(source),
             event_ledger_stream_id: source.event_ledger_stream_id.clone(), work_packet_id: "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1".into(),
             micro_task_id: "MT-018".into(), task_board_id: "task-board://wp-1".into(), owner_session: source.owner_session.clone(),
-            idempotency_key: format!("navigation-artifact-{}", source.message_id), created_at_utc: "2026-09-02T00:03:00Z".into(), diagnostic_payload: json!({}),
+            idempotency_key: artifact_id(source), created_at_utc: "2026-09-02T00:03:00Z".into(), diagnostic_payload: json!({}),
         };
         self.create.run(self.store.record_context_bundle_artifact_binding(artifact)).await.expect("canonical artifact producer");
-        self.create.run(self.store.record_context_bundle_handoff(Self::handoff(label, posture, source))).await.expect("actual authorized canonical handoff producer");
+    }
+    async fn find(&self, kind: &str, value: &str) -> lane::ModelLaneResult<lane::ModelLaneNavigationProjection> {
+        self.nav.run(self.store.navigation_by_lookup(lookup(kind, value))).await
+    }
+    /// A run with one lane, copied from `template`, that stores `bundle` as its own context bundle id.
+    async fn plain_run(&self, template: &lane::ModelLaneReplay, name: &str, bundle: &str) -> PlainRun {
+        let mut run = template.run.inner.clone();
+        let mut lane = template.lanes[0].inner.clone();
+        let mut message = template.messages[0].inner.clone();
+        run.run_id = format!("run-plain-{name}");
+        run.trace_id = format!("trace-plain-{name}");
+        run.run_span_id = format!("run-span-plain-{name}");
+        run.context_bundle_id = bundle.to_owned();
+        run.lane_ids = vec![format!("lane-plain-{name}")];
+        run.event_ledger_stream_id = format!("model-lane://plain/{name}");
+        run.idempotency_key = run.run_id.clone();
+        run.replay_order_key = format!("0001-plain-{name}");
+        lane.lane_id = run.lane_ids[0].clone();
+        lane.lane_span_id = format!("lane-span-plain-{name}");
+        lane.session_id = format!("session-plain-{name}");
+        lane.model_session_id = format!("model-session-plain-{name}");
+        let binding = lane.locus_binding.as_mut().expect("lane locus binding");
+        binding.session_id = lane.session_id.clone();
+        binding.model_session_id = lane.model_session_id.clone();
+        message.from_lane_id = lane.lane_id.clone();
+        message.parent_span_id = Some(lane.lane_span_id.clone());
+        message.linked_span_contexts = vec![run.trace_id.clone()];
+        message.routing.as_mut().expect("message routing").correlation_id = run.run_id.clone();
+        (lane.run_id, message.run_id) = (run.run_id.clone(), run.run_id.clone());
+        (lane.trace_id, message.trace_id) = (run.trace_id.clone(), run.trace_id.clone());
+        (lane.event_ledger_stream_id, message.event_ledger_stream_id) = (run.event_ledger_stream_id.clone(), run.event_ledger_stream_id.clone());
+        self.create.run(self.store.record_run(run)).await.unwrap_or_else(|error| panic!("record the run {name}: {error}"));
+        self.create.run(self.store.record_lane(lane.clone())).await.unwrap_or_else(|error| panic!("record the lane of {name}: {error}"));
+        PlainRun { lane, message }
+    }
+    /// An advisory message in the run of `base` without CRDT data. Without `payload` it names an artifact of its own.
+    fn plain_draft(base: &lane::NewModelLaneMessage, name: &str, payload: Option<(&str, &str)>) -> lane::NewModelLaneMessage {
+        let mut message = base.clone();
+        message.message_id = format!("message-plain-{}-{name}", base.run_id);
+        message.message_span_id = format!("message-span-plain-{}-{name}", base.run_id);
+        message.idempotency_key = message.message_id.clone();
+        message.replay_order_key = format!("0003-plain-{name}");
+        message.authority = lane::ModelLaneAuthority::Advisory;
+        for field in [&mut message.promotion_gate_ref, &mut message.proposal_ref, &mut message.crdt_update_ref, &mut message.crdt_base_snapshot_ref,
+            &mut message.crdt_state_vector, &mut message.crdt_proposal_ref, &mut message.crdt_stale_base_ref] {
+            *field = None;
+        }
+        message.diagnostic_payload = json!({});
+        (message.payload_ref, message.payload_sha256) = match payload {
+            Some((reference, hash)) => (reference.to_owned(), hash.to_owned()),
+            None => (format!("artifact://plain/{}/{name}", base.run_id), Self::payload_sha256(&message)),
+        };
+        message
+    }
+    async fn record_plain(&self, draft: lane::NewModelLaneMessage) -> lane::ModelLaneMessageRecord {
+        let id = draft.message_id.clone();
+        let recorded = self.create.run(self.store.record_message(draft)).await.unwrap_or_else(|error| panic!("record {id}: {error}"));
+        assert!(recorded.crdt_authority_binding.is_none(), "a plain message has no CRDT binding");
+        recorded
+    }
+    async fn plain_message(&self, base: &lane::NewModelLaneMessage, name: &str) -> lane::ModelLaneMessageRecord {
+        self.record_plain(Self::plain_draft(base, name, None)).await
+    }
+    /// Records a handoff of a plain message. `name` gives it a bundle id and a reason code of its own.
+    async fn plain_handoff(&self, source: &lane::NewModelLaneMessage, name: &str) -> lane::NewModelLaneContextBundleHandoff {
+        let mut input = named_handoff(&navigation_handoff_draft(&source.run_id), name);
+        input.run_id = source.run_id.clone(); input.trace_id = source.trace_id.clone();
+        input.event_ledger_stream_id = source.event_ledger_stream_id.clone(); input.owner_session = source.owner_session.clone();
+        input.downstream_lane_id = source.from_lane_id.clone(); input.source_lane_id = source.from_lane_id.clone();
+        input.source_message_id = source.message_id.clone(); input.authority_state = lane::ModelLaneAuthority::Advisory;
+        input.artifact_ref = source.payload_ref.clone(); input.artifact_sha256 = source.payload_sha256.clone(); input.content_hash = source.payload_sha256.clone();
+        input.parent_span_id = Some(source.message_span_id.clone()); input.linked_span_contexts = vec![source.trace_id.clone()];
+        input.micro_task_id = format!("MT-018-{name}"); input.reason_code = format!("reason-{name}");
+        input.context_bundle_id = lane::model_lane_context_bundle_id_for_handoff(&input).expect("bundle id of the plain handoff");
+        self.create.run(self.store.record_context_bundle_handoff(input.clone())).await
+            .unwrap_or_else(|error| panic!("record the plain handoff {name}: {error}"));
+        input
     }
     fn handoff(label: &str, posture: &SurrealAdmissibleCrdtPosture, source: &lane::ModelLaneMessageRecord) -> lane::NewModelLaneContextBundleHandoff {
         let binding = source.crdt_authority_binding.as_ref().expect("canonical CRDT message binding");

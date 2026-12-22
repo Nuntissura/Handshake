@@ -1379,6 +1379,103 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
         supported_adapters(),
         "every declared lane kind must be launched and proven in order"
     );
+
+    // A run of each product launch path is found by the bundle id that only the run itself stores: neither path
+    // records a handoff. The prompt of an operator chat is found as the payload of its plain message.
+    let dexterity_parent = "coordinator-session-mt172-dexterity-lookup";
+    let spawn = DexterityLaunchContract::attach_to_spawn_request(
+        SpawnRequest::new(
+            ModelInstanceId::new(ModelId::new_v7(), 900),
+            RuntimeAdapterBinding::LlamaCpp,
+            OWNER_SESSION,
+            dexterity_parent,
+        ),
+        WP_ID,
+        MT_ID,
+    )
+    .expect("the default Dexterity launch contract");
+    let dexterity_run_id = spawn
+        .dexterity_launch
+        .as_ref()
+        .expect("attached Dexterity launch contract")
+        .run_id
+        .clone();
+    auth.create
+        .run_with_configured_registry(auth.capabilities.clone(), async {
+            Ok(coordinator.spawn_session(spawn).await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect("Dexterity launches a run with its own bundle id");
+
+    let chat_parent = "coordinator-session-mt172-chat-lookup";
+    let chat = handshake_core::swarm_orchestration::operator_chat::OperatorChatLaunchService::new(
+        Arc::new(coordinator.clone()),
+        None::<Arc<handshake_core::model_runtime::ModelCatalog>>,
+        Arc::new(
+            handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+                .expect("own test recorder"),
+        ),
+    );
+    let selection = handshake_core::swarm_orchestration::operator_chat::OperatorChatSelection {
+        engine_profile_session: None,
+        engine_profile: None,
+        lane_kind: handshake_core::swarm_orchestration::operator_chat::OperatorChatLaneKind::Subagent,
+        model_id: "subagent-context-lookup".into(),
+        cloud_provider: None,
+        cli_provider: None,
+        working_dir: "context-lookup".into(),
+        worktree_id: None,
+        prompt: "find this run by its bundle id".into(),
+        owner_session: OWNER_SESSION.into(),
+        parent_session_id: chat_parent.into(),
+        work_packet_id: Some(WP_ID.into()),
+        micro_task_id: Some(MT_ID.into()),
+    };
+    let chat_run_id = auth
+        .create
+        .run_with_configured_registry(auth.capabilities.clone(), async {
+            Ok(chat.launch_scoped(&selection, &harness.exact).await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect("operator chat launches a run without a process")
+        .run_id;
+
+    for (bundle, run_id) in [
+        (format!("context-bundle://dexterity/{dexterity_parent}"), &dexterity_run_id),
+        (format!("context-bundle://operator-chat/{chat_parent}"), &chat_run_id),
+    ] {
+        let found = nav
+            .run(exact_reader.navigation_by_lookup(ModelLaneNavigationLookup {
+                context_bundle_id: Some(bundle.clone()),
+                ..Default::default()
+            }))
+            .await
+            .unwrap_or_else(|error| panic!("the owner finds the run by {bundle}: {error}"));
+        assert_eq!(&found.run.as_ref().expect("run").run_id, run_id);
+        assert_eq!(
+            (found.lookup_kind.as_str(), &found.lookup_ref),
+            ("context_bundle_id", &bundle),
+            "the answer names the request, not the run id"
+        );
+        assert!(found.context_handoffs.is_empty());
+    }
+    let replay = read
+        .run(harness.store.replay_run(&chat_run_id))
+        .await
+        .expect("replay the operator chat run");
+    assert_eq!(replay.messages.len(), 1, "the prompt is the only message");
+    let prompt = nav
+        .run(exact_reader.navigation_by_lookup(ModelLaneNavigationLookup {
+            artifact_ref: Some(replay.messages[0].payload_ref.clone()),
+            ..Default::default()
+        }))
+        .await
+        .expect("the owner finds the prompt of the operator chat");
+    assert_eq!(prompt.run.as_ref().expect("run").run_id, chat_run_id);
+    assert_eq!((prompt.artifacts.len(), prompt.messages.len()), (1, 1));
+    assert_eq!(prompt.messages[0].message_id, replay.messages[0].message_id);
     coordinator
         .drain_all()
         .await

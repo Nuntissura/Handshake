@@ -7907,6 +7907,8 @@ const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
     "function:fn::wp012_model_lane_message_payload_pair",
     // MT-172 round 52: the own content of a context handoff.
     "field:model_lane_authority:navigation_source_input.context",
+    // MT-172 round 52: the rows of a run that name a bundle or an artifact.
+    "function:fn::wp012_model_lane_navigation_naming_rows",
 ];
 
 fn revision_172_catalog_additions(production: bool) -> impl Iterator<Item = &'static str> {
@@ -15419,7 +15421,8 @@ mod tests {
         // MT-172 round 52: +3 production declarations (context_coordination_domain, model_lane_original_grant,
         // model_lane_resource_domain) and +1 (model_lane_promotion_identity).
         // MT-172 round 52: +1 production declaration (navigation_source_input.context).
-        assert_eq!(changed.len(), if production { 359 } else { 161 });
+        // MT-172 round 52: +1 production declaration (model_lane_navigation_naming_rows).
+        assert_eq!(changed.len(), if production { 360 } else { 161 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

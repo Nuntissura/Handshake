@@ -1961,8 +1961,9 @@ fn page_failure_modes_and_recovery() -> NewUserManualPage {
                  (sign in, activate the workspace, then retry); 400 missing headers; 400 unknown actor-kind token; \
                  403 stable-reason denials (`cloud_model_write_denied` etc.). Fix the caller, \
                  not the server: assert the correct actor kind explicitly.\n\
-                 2. **Concurrency** — 409 `conflict` on stale `expected_version` (documents) or \
-                 stale state vector (CRDT). Reload/pull, merge, retry; a rebased CRDT push needs a new \
+                 2. **Concurrency** — 409 `conflict` on stale `expected_version` (documents). \
+                 A CRDT push that is not based on the current head also answers 409, but with the denial \
+                 reason `stale_base` and not `conflict`. Reload/pull, merge, retry; a rebased CRDT push needs a new \
                  `update_id`.\n\
                  3. **Content law** — embed-target violations (4 typed reasons: empty, absolute \
                  path, non-http URL, scheme-bearing id), unsanitizable HTML imports (typed error, \
@@ -6626,12 +6627,24 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  `loom_block_id` finds the run whose stored context handoff names that Loom \
                  block in `loom_refs`; the block of a rich document has the id of the document. \
                  `loom_ref` takes the same id with or without one leading `loom://`. The caller \
-                 needs read access to the block and `fs.read` for the workspace; otherwise, and \
+                 needs the right to read the block; otherwise, and \
                  when the block was deleted, the answer is the same `not_found` as for an \
                  unknown block. A hit means that a stored handoff names the block, not that its \
                  content was used. Known limit: no normal product workflow stores context \
                  handoffs yet, so a Loom lookup finds only handoffs that another caller of \
-                 `ModelLaneStore::record_context_bundle_handoff` stored. `lookup_kind` names the kind of the requested value; \
+                 `ModelLaneStore::record_context_bundle_handoff` stored. A handoff counts when the \
+                 caller may read it, its source message, the sending lane and its artifact. With a \
+                 `crdt_payload` the caller must also be allowed to read the CRDT document. Without one, \
+                 the source message must have no CRDT fields either, and every other message or \
+                 handoff of the run that names the same artifact must be readable and without CRDT \
+                 data too. The same rules apply to every lookup that uses a handoff. \
+                 `context_bundle_id` finds the handoffs with that id. When no handoff of the run \
+                 carries it, it finds the run whose own `context_bundle_id` is equal. `artifact_ref` \
+                 also finds an artifact that no handoff names, unless a message that names it is not \
+                 readable, has CRDT data or names another hash. `error_code` finds the code of a lane \
+                 or recovery event. When none in the run has it, it finds the context handoffs whose \
+                 `reason_code` is equal; the answer then leaves out the other handoffs of the run and \
+                 does not list the reason code in `error_codes`. `lookup_kind` names the kind of the requested value; \
                  `lookup_ref` repeats that value and does not prove that a matching row exists. \
                  The trace route returns `lookup_kind` `trace_span` \
                  with the span id, or the trace id when no span was given. A missing run alone does \
@@ -7541,7 +7554,7 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "400 knowledge_crdt_navigation_ids_required (empty actor, session or trace/correlation id)".into(),
             "409 denied push with a typed reason (invalid envelope, not based on the current head, update_id stored with other content)".into(),
             "500 knowledge_crdt_push_failed (storage or EventLedger failure)".into(),
-            "after a 500 or 403 on a push, the EventLedger receipt can remain without a stored update".into(),
+            "after a 500 on a push, or a 403 that refuses the update itself, the EventLedger receipt can remain without a stored update; the 403 that is decided before field validation leaves no receipt".into(),
             "lease write denied (expired/foreign lease)".into(),
         ],
         SurfaceGroup::NotesLoom => vec![
