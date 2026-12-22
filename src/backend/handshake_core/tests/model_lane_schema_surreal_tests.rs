@@ -42,7 +42,7 @@ use handshake_core::test_harness::crdt_workspace::{
 use handshake_core::swarm_orchestration::model_lane::{
     DexterityLaunchContract, LaunchAuthority, ModelLaneAuthority, ModelLaneAuthorityTestCorruption,
     ModelLaneKind, ModelLaneLocusBinding, ModelLaneMessageKind, ModelLaneMessageRecord, ModelLaneRecord,
-    ModelLaneProviderKind, ModelLaneRecoveryState, ModelLaneRoutingMetadata, ModelLaneStatus,
+    ModelLaneProviderKind, ModelLaneRecoveryState, ModelLaneResult, ModelLaneRoutingMetadata, ModelLaneStatus,
     ModelLaneStore, ModelLaneTarget, NewModelLane, NewModelLaneMessage, NewModelLaneRun,
     RuntimeBinding,
 };
@@ -116,6 +116,16 @@ impl Harness {
             read,
             fixture,
         }
+    }
+
+    /// Runs `operation` under the original Workspace Create with the configured capability registry.
+    async fn as_create<T>(
+        &self,
+        operation: impl std::future::Future<Output = ModelLaneResult<T>>,
+    ) -> ModelLaneResult<T> {
+        self.create
+            .run_with_configured_registry(self.fixture.capabilities.clone(), operation)
+            .await
     }
 
     /// Registers `scope` as an ACTIVE authenticated context before building its store, so a
@@ -760,8 +770,7 @@ async fn model_lane_schema_serializes_competing_terminal_updates() {
     let run = sample_run(label);
     let lane = sample_lane(label);
     let (_, created_lane) = harness
-        .store
-        .record_prepared_launch((run.clone(), lane.clone()))
+        .as_create(harness.store.record_prepared_launch((run.clone(), lane.clone())))
         .await
         .expect("record terminal race launch");
 
@@ -770,7 +779,7 @@ async fn model_lane_schema_serializes_competing_terminal_updates() {
     let cancel_lane = lane.lane_id.clone();
     let fail_lane = lane.lane_id.clone();
     let (cancelled, failed) = tokio::join!(
-        async move {
+        harness.as_create(async move {
             cancel_store
                 .record_lane_terminal_status(
                     &cancel_lane,
@@ -778,8 +787,8 @@ async fn model_lane_schema_serializes_competing_terminal_updates() {
                     "operator_cancelled_terminal_race",
                 )
                 .await
-        },
-        async move {
+        }),
+        harness.as_create(async move {
             fail_store
                 .record_lane_terminal_status(
                     &fail_lane,
@@ -787,7 +796,7 @@ async fn model_lane_schema_serializes_competing_terminal_updates() {
                     "runtime_failed_terminal_race",
                 )
                 .await
-        }
+        })
     );
 
     let mut terminal_statuses = Vec::new();
@@ -799,7 +808,7 @@ async fn model_lane_schema_serializes_competing_terminal_updates() {
                 let text = err.to_string();
                 model_lane_schema_pg_tests::terminal_assert!(condition,
                     text.contains("already terminal")
-                        || text.contains("changed while terminal status was committing"),
+                        || text.contains("changed while the lane transition was committing"),
                     "expected terminal idempotency/compare-and-set conflict, got {err}"
                 );
                 conflict_count += 1;
@@ -822,8 +831,8 @@ async fn model_lane_schema_serializes_competing_terminal_updates() {
     );
 
     let replay = harness
-        .store
-        .replay_run(&run.run_id)
+        .read
+        .run(harness.store.replay_run(&run.run_id))
         .await
         .expect("replay terminal race run");
     model_lane_schema_pg_tests::terminal_assert!(equal, replay.lanes.len(), 1);
@@ -873,17 +882,15 @@ async fn model_lane_schema_serializes_competing_terminal_updates() {
         .seed_cloud_authority(failed_label, failed_lane_id)
         .await;
     let (_, failed_created_lane) = harness
-        .store
-        .record_prepared_launch((failed_run.clone(), failed_lane))
+        .as_create(harness.store.record_prepared_launch((failed_run.clone(), failed_lane)))
         .await
         .expect("record deterministic failed terminal launch");
     let failed_terminal = harness
-        .store
-        .record_lane_terminal_status(
+        .as_create(harness.store.record_lane_terminal_status(
             failed_lane_id,
             ModelLaneStatus::Failed,
             "runtime_failed_terminal_ref",
-        )
+        ))
         .await
         .expect("record deterministic failed terminal status");
     model_lane_schema_pg_tests::terminal_assert!(equal, failed_terminal.status, ModelLaneStatus::Failed);
@@ -898,28 +905,29 @@ async fn model_lane_schema_serializes_competing_terminal_updates() {
         "failed terminal update must append exactly one failed terminal EventLedger row"
     );
     let failed_replay = harness
-        .store
-        .replay_run(&failed_run.run_id)
+        .read
+        .run(harness.store.replay_run(&failed_run.run_id))
         .await
         .expect("replay failed terminal run");
     model_lane_schema_pg_tests::terminal_assert!(equal, failed_replay.lanes.len(), 1);
     model_lane_schema_pg_tests::terminal_assert!(equal, failed_replay.lanes[0], failed_terminal);
-    assert_terminal_payload(&harness, &failed_terminal, &failed_created_lane, "runtime_failed_terminal_ref").await;
+    // A cloud reason can carry raw provider text, so the ledger stores the ending itself, not the given reason.
+    assert_terminal_payload(&harness, &failed_terminal, &failed_created_lane, "failed").await;
 
     let completed_label = "terminal-completed";
     let completed_run = sample_run(completed_label);
     let completed_lane = sample_lane(completed_label);
     let completed_lane_id = completed_lane.lane_id.clone();
-    let (_, completed_created_lane) = harness.store
-        .record_prepared_launch((completed_run.clone(), completed_lane))
+    let (_, completed_created_lane) = harness
+        .as_create(harness.store.record_prepared_launch((completed_run.clone(), completed_lane)))
         .await.expect("record deterministic completed terminal launch");
     model_lane_schema_pg_tests::terminal_assert!(equal, completed_created_lane.status, ModelLaneStatus::Ready);
     model_lane_schema_pg_tests::terminal_assert!(equal, completed_created_lane.recovery_state, ModelLaneRecoveryState::Restartable);
     model_lane_schema_pg_tests::terminal_assert!(equal, completed_created_lane.failstate_code, None);
     model_lane_schema_pg_tests::terminal_assert!(equal, completed_created_lane.startup_failure_ref, None);
-    let completed_terminal = harness.store.record_lane_terminal_status(
+    let completed_terminal = harness.as_create(harness.store.record_lane_terminal_status(
         &completed_lane_id, ModelLaneStatus::Completed, "runtime_completed_terminal_ref"
-    ).await.expect("record deterministic completed terminal status");
+    )).await.expect("record deterministic completed terminal status");
     model_lane_schema_pg_tests::terminal_assert!(equal, completed_terminal.status, ModelLaneStatus::Completed);
     model_lane_schema_pg_tests::terminal_assert!(equal, completed_terminal.failstate_code, None);
     model_lane_schema_pg_tests::terminal_assert!(equal, completed_terminal.startup_failure_ref, None);
@@ -927,7 +935,7 @@ async fn model_lane_schema_serializes_competing_terminal_updates() {
     model_lane_schema_pg_tests::terminal_assert!(equal,
         harness.ledger_rows_where("aggregate_id", &completed_lane_id).await, 2,
         "completed terminal update appends exactly one replacement after creation");
-    let completed_replay = harness.store.replay_run(&completed_run.run_id).await
+    let completed_replay = harness.read.run(harness.store.replay_run(&completed_run.run_id)).await
         .expect("replay completed terminal run");
     model_lane_schema_pg_tests::terminal_assert!(equal, completed_replay.lanes.len(), 1);
     model_lane_schema_pg_tests::terminal_assert!(equal, completed_replay.lanes[0], completed_terminal);
@@ -1195,35 +1203,121 @@ async fn model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflic
 
 #[tokio::test]
 async fn model_lane_schema_isolates_all_five_scope_fields_with_equal_logical_ids() {
+    use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneIdentity;
+
     let harness = Harness::create("scope-owner").await;
     let run = sample_run("scope-collision");
     let owner_record = harness
-        .store
-        .record_run(run.clone())
+        .as_create(harness.store.record_run(run.clone()))
         .await
         .expect("owner stores run");
+    assert_eq!(harness.ledger_rows_where("aggregate_id", &run.run_id).await, 1);
 
+    // A scope that differs in one field only cannot read the row, and the owner's own operation cannot
+    // write the equal logical id into it: the database refuses the receipt, so nothing is stored.
     for foreign in one_field_mismatches(&harness.scope) {
         let foreign_store = harness.store_for(foreign);
         assert!(foreign_store.replay_run(&run.run_id).await.is_err());
-        let foreign_record = foreign_store
-            .record_run(run.clone())
+        let forged = harness
+            .as_create(foreign_store.record_run(run.clone()))
             .await
-            .expect("same logical id is independent in another exact scope");
-        assert_ne!(
-            foreign_record.event_ledger_event_id,
-            owner_record.event_ledger_event_id
+            .expect_err("an operation cannot write into a scope that is not its own");
+        assert!(forged.to_string().contains("HSK-R172-RUN-CREATE-LEDGER-MISSING"), "{forged}");
+        assert!(foreign_store.replay_run(&run.run_id).await.is_err());
+        assert_eq!(harness.ledger_rows_where("aggregate_id", &run.run_id).await, 1);
+    }
+
+    // The equal logical id is independent in every other exact scope that has its own authority: another
+    // workspace of the same session, another session of the same Principal in the same workspace, and
+    // another account. An owner, Principal or AccessSpace cannot differ alone, because a session has
+    // exactly one of each; the account case changes all five fields.
+    let identity = &harness.fixture.identity;
+    let workspace = AuthenticatedModelLaneTestOperation::create_workspace(
+        &harness.storage,
+        &identity.session_token,
+        &identity.channel_binding_hash,
+        handshake_core::storage::NewWorkspace { name: "scope-second-workspace".into() },
+    )
+    .await
+    .expect("the owner session creates its second workspace");
+    let session = harness
+        .storage
+        .issue_authenticated_session(
+            &identity.account_id,
+            &identity.principal_id,
+            &identity.access_space_id,
+            Some(&identity.channel_binding_hash),
+            std::time::Duration::from_secs(3600),
+        )
+        .await
+        .expect("the owner Principal opens its second session");
+    let attached = |scope: ResourceScope, workspace_id: String, session_id: String, session_token: String| {
+        register_active_context(&harness.lifecycle, &scope);
+        AuthenticatedModelLaneFixture {
+            storage: harness.storage.clone(),
+            lifecycle: harness.lifecycle.clone(),
+            capabilities: harness.fixture.capabilities.clone(),
+            identity: AuthenticatedModelLaneIdentity {
+                exact: ExactResourceScopeAttribution::try_from_resource_scope(&scope).expect("complete scope"),
+                scope,
+                workspace_id,
+                session_id,
+                session_token,
+                ..identity.clone()
+            },
+        }
+    };
+    let second_session = uuid::Uuid::parse_str(&session.session_id).expect("session UUID");
+    let others = [
+        ("workspace", attached(
+            harness.scope.clone().with_workspace(WorkspaceScopeRef::new(workspace.id.clone()).expect("workspace id")),
+            workspace.id.clone(), identity.session_id.clone(), identity.session_token.clone(),
+        )),
+        ("session", attached(
+            harness.scope.clone().with_session(AuthenticatedSessionRef::from_uuid(second_session)),
+            identity.workspace_id.clone(), session.session_id.clone(), session.token.clone(),
+        )),
+        // Its creation also seeds the schema registry of the second workspace above.
+        ("account", AuthenticatedModelLaneFixture::create(&harness.storage, "scope-other-account", &[])
+            .await
+            .expect("another authenticated account")),
+    ];
+    let mut stored = Vec::new();
+    for (dimension, other) in &others {
+        let create = other.workspace_create().await.expect("authorize the other Workspace Create");
+        let read = other.workspace_read().await.expect("authorize the other Workspace Read");
+        let store = other.store();
+        assert!(read.run(store.replay_run(&run.run_id)).await.is_err(), "{dimension}: the owner run is not visible");
+        let record = create
+            .run_with_configured_registry(other.capabilities.clone(), store.record_run(run.clone()))
+            .await
+            .unwrap_or_else(|error| panic!("{dimension}: the same logical id is independent: {error}"));
+        assert_eq!(record.inner, run);
+        assert_ne!(record.event_ledger_event_id, owner_record.event_ledger_event_id);
+        stored.push((*dimension, store, read, record));
+        assert_eq!(
+            harness.ledger_rows_where("aggregate_id", &run.run_id).await,
+            1 + stored.len() as u64,
+            "{dimension}: one receipt of its own"
+        );
+    }
+    for (dimension, store, read, record) in &stored {
+        assert_eq!(
+            &read.run(store.replay_run(&run.run_id)).await.expect("each scope replays its own run").run,
+            record,
+            "{dimension}"
         );
     }
     assert_eq!(
         harness
-            .store
-            .replay_run(&run.run_id)
+            .read
+            .run(harness.store.replay_run(&run.run_id))
             .await
             .expect("owner remains available")
             .run,
         owner_record
     );
+    drop((stored, others));
     harness.cleanup().await;
 }
 
@@ -1426,8 +1520,7 @@ async fn model_lane_launch_path_persists_one_atomic_run_lane_pair() {
     let run = sample_run("prepared-launch");
     let lane = sample_lane("prepared-launch");
     let (stored_run, stored_lane) = harness
-        .store
-        .record_prepared_launch((run.clone(), lane.clone()))
+        .as_create(harness.store.record_prepared_launch((run.clone(), lane.clone())))
         .await
         .expect("production prepared-launch path persists the pair");
     assert_eq!(stored_run.run_id, run.run_id);
@@ -1436,8 +1529,8 @@ async fn model_lane_launch_path_persists_one_atomic_run_lane_pair() {
     assert!(stored_lane.event_ledger_seq > stored_run.event_ledger_seq);
 
     let replay = harness
-        .store
-        .replay_run(&run.run_id)
+        .read
+        .run(harness.store.replay_run(&run.run_id))
         .await
         .expect("prepared launch replays from canonical authority");
     assert_eq!(replay.run, stored_run);
@@ -1482,23 +1575,21 @@ async fn competing_terminal_updates_use_versioned_cas_and_failure_is_non_mutatin
     let run = sample_run("terminal-cas");
     let lane = sample_lane("terminal-cas");
     harness
-        .store
-        .record_prepared_launch((run.clone(), lane.clone()))
+        .as_create(harness.store.record_prepared_launch((run.clone(), lane.clone())))
         .await
         .expect("seed ready launch");
 
     let control = harness.store.test_terminal_commit_control();
     control.fail_next();
     let injected = harness
-        .store
-        .record_lane_terminal_status(&lane.lane_id, ModelLaneStatus::Failed, "injected")
+        .as_create(harness.store.record_lane_terminal_status(&lane.lane_id, ModelLaneStatus::Failed, "injected"))
         .await
         .expect_err("pre-commit failure must propagate");
     assert!(injected.to_string().contains("before durable mutation"));
     assert_eq!(
         harness
-            .store
-            .replay_run(&run.run_id)
+            .read
+            .run(harness.store.replay_run(&run.run_id))
             .await
             .expect("failure leaves launch readable")
             .lanes[0]
@@ -1509,24 +1600,25 @@ async fn competing_terminal_updates_use_versioned_cas_and_failure_is_non_mutatin
     control.pause_next();
     let paused_store = harness.store.clone();
     let paused_lane_id = lane.lane_id.clone();
+    // A spawned task inherits no operation, so the paused writer carries its own Create.
+    let (paused_create, paused_registry) = (harness.create.clone(), harness.fixture.capabilities.clone());
     let paused = tokio::spawn(async move {
-        paused_store
-            .record_lane_terminal_status(
+        paused_create
+            .run_with_configured_registry(paused_registry, paused_store.record_lane_terminal_status(
                 &paused_lane_id,
                 ModelLaneStatus::Completed,
                 "completed concurrently",
-            )
+            ))
             .await
     });
     control.wait_until_paused().await;
 
     let winner = harness
-        .store
-        .record_lane_terminal_status(
+        .as_create(harness.store.record_lane_terminal_status(
             &lane.lane_id,
             ModelLaneStatus::Cancelled,
             "cancelled concurrently",
-        )
+        ))
         .await
         .expect("one terminal writer wins");
     control.release_paused();
@@ -1536,12 +1628,12 @@ async fn competing_terminal_updates_use_versioned_cas_and_failure_is_non_mutatin
         .expect_err("stale terminal writer loses its compare-and-set");
     assert!(loser
         .to_string()
-        .contains("changed while terminal status was committing"));
+        .contains("changed while the lane transition was committing"));
     assert_eq!(winner.status, ModelLaneStatus::Cancelled);
 
     let replay = harness
-        .store
-        .replay_run(&run.run_id)
+        .read
+        .run(harness.store.replay_run(&run.run_id))
         .await
         .expect("terminal winner is canonical");
     assert_eq!(replay.lanes.len(), 1);
