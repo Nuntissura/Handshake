@@ -39,10 +39,10 @@ use handshake_core::AccountBootstrapState;
 use handshake_core::storage::{Database, surreal::SurrealDatabase};
 use handshake_core::storage::surreal::resource_authority::{AuthorizationRequest, ResourceAction, ResourceKind};
 use handshake_core::test_harness::{ac9_role_authority::Ac9RoleAuthorityFixture,
-    crdt_workspace::{AuthenticatedModelLaneFixture, AuthenticatedModelLaneIdentity, AuthenticatedModelLaneTestOperation}};
+    crdt_workspace::{AuthenticatedModelLaneFixture, AuthenticatedModelLaneTestOperation}};
 use handshake_core::swarm_orchestration::model_lane::{
     ModelLaneError, ModelLaneResult, ModelLanePromotionDecisionRecord, ModelLanePromotionOutcome,
-    ModelLaneMessageRecord, ModelLanePromotionState, ModelLaneRecord,
+    ModelLaneMessageRecord, ModelLaneRecord,
     NewModelLane, NewModelLaneMessage, NewModelLanePromotionDecision,
     NewModelLaneContextBundleArtifactBinding, LaunchAuthority, ModelLaneAuthority, ModelLaneKind,
     ModelLaneMessageKind, ModelLaneProviderKind, ModelLaneRoutingMetadata, ModelLaneRoutingPolicy,
@@ -909,7 +909,7 @@ async fn preexisting_canonical_receipt_without_routing_projection_is_rejected_as
 
 type RoutingCommit = (ModelLaneRoutingExecutionState, ModelLaneRoutingStageState, Vec<NewKernelEvent>);
 
-/// Signed-in routing on a selecting decision that [`seed_selecting_decision`] stored as root. It needs no
+/// Signed-in routing on a selecting decision that `seed_selecting_decision` stored as root. It needs no
 /// role producer and does NOT prove promotion authority: no role approved the decision. The path through
 /// the genuine producer is `initial_creation_retry_extra_event_and_restart_share_one_event_authority`.
 struct SeededRouting {
@@ -928,7 +928,7 @@ impl SeededRouting {
         let store = authority.store();
         let (run, lane, proposal) = signed_in(&authority, ResourceAction::Create,
             record_routing_inputs(&store, sample_run(label), label)).await.expect("persist the routing inputs signed in");
-        let selection = seed_selecting_decision(&authority, selecting_candidate(&run, &lane, &proposal, label)).await;
+        let selection = authority.seed_selecting_decision(selecting_candidate(&run, &lane, &proposal, label)).await;
         Self { isolated, authority, store, run, selection, execution_id: format!("routing-{label}") }
     }
     fn projection(&self, revision: u64, kind: ModelLaneRoutingStageStateKind, lease: Option<(&str, &str, u64)>)
@@ -970,146 +970,6 @@ async fn signed_in<T>(authority: &AuthenticatedModelLaneFixture, action: Resourc
     let capability = if action == ResourceAction::Read { "fs.read" } else { "fs.write" };
     authority.operation(ResourceKind::Workspace, &authority.identity.workspace_id, action, capability).await?
         .run_with_configured_registry(authority.capabilities.clone(), operation).await
-}
-
-/// Writes the Approved decision and its EventLedger receipt as root, with the values the production writer
-/// (`record_promotion_decision_in_authorized_transaction`) stores and the routing read permission compares.
-async fn seed_selecting_decision(authority: &AuthenticatedModelLaneFixture, mut input: NewModelLanePromotionDecision)
-    -> ModelLanePromotionDecisionRecord {
-    let identity = &authority.identity;
-    input.diagnostic_payload["routing_graph"] =
-        serde_json::to_value(ModelLaneRoutingGraph::for_policy(input.routing_policy)).expect("canonical policy graph");
-    // `promotion_canonical_hash_basis`; every routing readback recomputes and compares it.
-    let basis = json!({
-        "schema_id": "hsk.model_lane_promotion_decision@1",
-        "resource_scope": &identity.exact,
-        "run_id": &input.run_id,
-        "trace_id": &input.trace_id,
-        "coordinator_session_id": &input.coordinator_session_id,
-        "routing_policy": input.routing_policy.as_str(),
-        "input_refs": &input.input_refs,
-        "selected_input_refs": &input.selected_input_refs,
-        "rejected_input_refs": &input.rejected_input_refs,
-        "validator_authority_ref": &input.validator_authority_ref,
-        "operator_authority_ref": &input.operator_authority_ref,
-        "expected_event_ledger": {
-            "aggregate_type": &input.expected_event_ledger_aggregate_type,
-            "aggregate_id": &input.expected_event_ledger_aggregate_id,
-            "version": input.expected_event_ledger_version,
-            "current_version": input.expected_event_ledger_version,
-        },
-        "crdt": {
-            "base_snapshot_ref": &input.base_snapshot_ref,
-            "current_base_snapshot_ref": &input.current_base_snapshot_ref,
-            "state_vector": &input.state_vector,
-            "current_state_vector": &input.current_state_vector,
-        },
-        "schema_guard": { "expected_schema_id": &input.schema_id, "current_schema_id": &input.schema_id },
-        "deterministic_tie_break_rule": &input.deterministic_tie_break_rule,
-        "promotion_gate_ref": &input.promotion_gate_ref,
-        "promotion_receipt_ref": &input.promotion_receipt_ref,
-        "promoted_artifact": {
-            "ref": &input.promoted_artifact_ref,
-            "sha256": &input.promoted_artifact_sha256,
-            "version": &input.promoted_artifact_version,
-        },
-        "direct_authority_mutation_attempt_ref": &input.direct_authority_mutation_attempt_ref,
-        "outcome": "approved",
-        "final_state": "executed",
-        "denial_reason": null,
-    });
-    let mut record = ModelLanePromotionDecisionRecord {
-        outcome: ModelLanePromotionOutcome::Approved,
-        final_state: ModelLanePromotionState::Executed,
-        denial_reason: None,
-        state_history: vec![ModelLanePromotionState::Advisory, ModelLanePromotionState::PromotionRequested,
-            ModelLanePromotionState::PendingPolicy, ModelLanePromotionState::PendingApproval,
-            ModelLanePromotionState::Approved, ModelLanePromotionState::Executing, ModelLanePromotionState::Executed],
-        canonical_input_refs: input.input_refs.clone(),
-        canonical_decision_hash: hex::encode(Sha256::digest(serde_json::to_vec(&basis).expect("serialize the hash basis"))),
-        canonical_hash_basis: basis,
-        current_event_ledger_version: Some(input.expected_event_ledger_version),
-        current_schema_id: Some(input.schema_id.clone()),
-        event_ledger_event_id: String::new(),
-        event_ledger_seq: 0,
-        event_stream_version: 0,
-        transaction_seq: 0,
-        inner: input,
-    };
-    let scope = [
-        ("owner_account_id", identity.account_id.as_str()),
-        ("actor_principal_id", identity.principal_id.as_str()),
-        ("authenticated_session_id", identity.session_id.as_str()),
-        ("access_space_id", identity.access_space_id.as_str()),
-        ("workspace_id", identity.workspace_id.as_str()),
-    ];
-    let mut payload = json!({ "schema_id": "hsk.model_lane_promotion_decision@1", "dexterity_kernel": "Dexterity",
-        "record": &record });
-    for (field, value) in scope { payload[field] = value.into(); }
-    let payload = payload.to_string();
-    let event_id = format!("evt-model-lane-{}", Uuid::now_v7());
-    let record_id = selecting_decision_key(identity, &record.decision_id);
-
-    let inspector = authority.storage.test_inspector();
-    let ledger = inspector.table_selector("kernel_event_ledger").await.expect("select the EventLedger");
-    let decisions = inspector.table_selector("model_lane_authority").await.expect("select the ModelLane authority");
-    let sessions = inspector.table_selector("authenticated_sessions").await.expect("select the sessions");
-    let text = |value: &str| TestMutationValue::string(value);
-    let mut receipt = vec![
-        ("event_id", text(&event_id)),
-        ("event_version", text("kernel_event_v1")),
-        ("kernel_task_run_id", text(&record.run_id)),
-        ("session_run_id", text(&record.event_ledger_stream_id)),
-        ("aggregate_type", text("promotion_decision")),
-        ("aggregate_id", text(&record.decision_id)),
-        ("idempotency_key", text(&event_id)),
-        ("event_type", text("MODEL_LANE_AUTHORITY_RECORDED")),
-        ("actor_kind", text("principal")),
-        ("actor_id", text(&identity.principal_id)),
-        ("payload_hash", text(&hex::encode(Sha256::digest(payload.as_bytes())))),
-        ("source_component", text("model_lane")),
-        ("payload", TestMutationValue::json(json!({ "record_kind": "promotion_decision", "run_id": &record.run_id,
-            "event_stream_version": 1, "event_payload_json": &payload }))),
-        ("authority_session_id", TestMutationValue::record(&sessions, identity.session_id.as_str())),
-        ("wsids", TestMutationValue::array([text(&identity.workspace_id)])),
-    ];
-    receipt.extend(scope.map(|(field, value)| (field, text(value))));
-    let mutations = |table: &TableSelector, values: Vec<(&str, TestMutationValue)>| values.into_iter()
-        .map(|(field, value)| TestFieldMutation::new(table.field(field).expect("cataloged field"), value))
-        .collect::<Vec<_>>();
-    let mutator = authority.storage.test_mutator();
-    mutator.create_row(&ledger, event_id.as_str(), &mutations(&ledger, receipt)).await
-        .expect("seed the decision receipt as root");
-    let sequence = inspector.project(&ledger, &[ledger.field("event_sequence").expect("cataloged field")],
-        RowFilter::FieldEquals { field: ledger.field("event_id").expect("cataloged field"), value: event_id.as_str().into() })
-        .await.expect("read the seeded receipt")[0].values["event_sequence"].as_i64().expect("allocated event sequence");
-    let mut decision = vec![
-        ("record_kind", text("promotion_decision")),
-        ("aggregate_id", text(&record.decision_id)),
-        ("run_id", text(&record.run_id)),
-        ("idempotency_key", text(&record.idempotency_key)),
-        ("record_json", text(&serde_json::to_string(&record).expect("serialize the decision"))),
-        ("event_id", text(&event_id)),
-        ("event_ledger_event_id", TestMutationValue::record(&ledger, event_id.as_str())),
-        ("event_seq", TestMutationValue::i64(sequence)),
-        ("event_stream_version", TestMutationValue::i64(1)),
-        ("transaction_seq", TestMutationValue::i64(sequence)),
-    ];
-    decision.extend(scope.map(|(field, value)| (field, text(value))));
-    mutator.create_row(&decisions, record_id.as_str(), &mutations(&decisions, decision)).await
-        .expect("seed the Approved decision as root");
-    record.event_ledger_event_id = event_id;
-    record.event_ledger_seq = sequence;
-    record.event_stream_version = 1;
-    record.transaction_seq = sequence;
-    record
-}
-
-/// The key under which [`seed_selecting_decision`] and the production writer store a decision.
-fn selecting_decision_key(identity: &AuthenticatedModelLaneIdentity, decision_id: &str) -> String {
-    hex::encode(Sha256::digest(["handshake.model-lane.authority.v1", "promotion_decision", decision_id,
-        &identity.account_id, &identity.principal_id, &identity.session_id, &identity.access_space_id,
-        &identity.workspace_id].join("\0")))
 }
 
 /// Seeded decision, see [`SeededRouting`]: this does not prove promotion authority.
@@ -2462,7 +2322,7 @@ mod stage_launch {
                 validator_authority_ref: candidate.validator_authority_ref.clone(),
                 operator_authority_ref: candidate.operator_authority_ref.clone(),
             };
-            let selection = seed_selecting_decision(authority, candidate).await;
+            let selection = authority.seed_selecting_decision(candidate).await;
 
             let request = OperatorChatRoutingLifecycleRequest {
                 execution_id: format!("routing-{label}"),
@@ -2852,7 +2712,7 @@ mod stage_launch {
         let decisions = storage.test_inspector().table_selector("model_lane_authority").await.expect("select the ModelLane authority");
         let sequence = TestFieldMutation::new(decisions.field("event_seq").expect("cataloged field"),
             TestMutationValue::i64(launch.plan.selection.event_ledger_seq + 1));
-        let key = selecting_decision_key(&launch.seeded.authority.identity, &launch.plan.selection.decision_id);
+        let key = launch.seeded.authority.identity.selecting_decision_key(&launch.plan.selection.decision_id);
         storage.test_mutator().update_row(&decisions, key.as_str(), &[sequence]).await.expect("damage the stored decision");
         release.notify_one();
         let batch = execute.await;
