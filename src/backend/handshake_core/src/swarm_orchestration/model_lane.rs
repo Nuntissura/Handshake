@@ -11255,7 +11255,9 @@ fn routing_execution_from_surreal(
     Ok(execution)
 }
 
-fn routing_expected_outbox_status(
+/// The outbox status that is stored with a stage in this state. Every writer whose state varies takes it
+/// from here, and the reader refuses a snapshot in which the two differ.
+pub(super) fn routing_expected_outbox_status(
     state: super::routing_execution::ModelLaneRoutingStageStateKind,
 ) -> &'static str {
     use super::routing_execution::ModelLaneRoutingStageStateKind as State;

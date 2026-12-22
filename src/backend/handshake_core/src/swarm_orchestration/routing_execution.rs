@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::ids::SpawnRequest;
 use super::model_lane::{
+    routing_expected_outbox_status,
     ModelLanePromotionDecisionRecord, ModelLanePromotionOutcome, ModelLaneRunRecord,
     ModelLaneMessageRecord, ModelLaneContextBundleArtifactBindingRecord, ModelLaneError, ModelLaneResult,
 };
@@ -676,8 +677,7 @@ impl ModelLaneRoutingExecutionStore {
             .await?
             .ok_or("unknown execution")?;
         let (n, a) = self.transition(&x, c, s, i, l, r, ins, o, m, h, p, d)?;
-        let status = obox(s);
-        let e = events(&n, &a, status, "transition")?;
+        let (status, e) = transition_events(&n, &a)?;
         self.model_lane_store
             .commit_routing_execution_atomic(x.revision, Some(c), n, a, status, e)
             .await
@@ -1409,11 +1409,7 @@ impl ModelLaneRoutingExecutionStore {
             a.updated_at_unix_ms = now_ms();
             x.stages.insert(sid, a.clone());
             x.revision = rev + 1;
-            let status = if a.state == ModelLaneRoutingStageStateKind::Scheduled {
-                "pending"
-            } else {
-                "acked"
-            };
+            let status = routing_expected_outbox_status(a.state);
             let e = events(&x, &a, status, "recover")?;
             x = self
                 .model_lane_store
@@ -1513,12 +1509,7 @@ fn next_cancel_step(
     x.status = ModelLaneRoutingExecutionStatus::Cancelled;
     x.cancel_reason = Some(reason.to_owned());
     x.revision += 1;
-    // A snapshot is refused when the outbox status does not match the state of its stage.
-    let outbox_status = match stage.state {
-        ModelLaneRoutingStageStateKind::Cancelled => "cancelled",
-        ModelLaneRoutingStageStateKind::Compensated => "compensated",
-        state => obox(state),
-    };
+    let outbox_status = routing_expected_outbox_status(stage.state);
     Some((stage, outbox_status))
 }
 
@@ -1635,18 +1626,6 @@ fn claim(x: &ModelLaneRoutingExecutionState, c: &ModelLaneRoutingStageClaim) -> 
     }
     Ok(())
 }
-fn obox(s: ModelLaneRoutingStageStateKind) -> &'static str {
-    if matches!(
-        s,
-        ModelLaneRoutingStageStateKind::Claimed
-            | ModelLaneRoutingStageStateKind::InFlight
-            | ModelLaneRoutingStageStateKind::AwaitingAuthority
-    ) {
-        "claimed"
-    } else {
-        "acked"
-    }
-}
 fn events(
     x: &ModelLaneRoutingExecutionState,
     a: &ModelLaneRoutingStageState,
@@ -1705,6 +1684,14 @@ fn events(
             json!({"schema_id":ROUTING_OUTBOX_SCHEMA_ID,"status":status}),
         )?,
     ])
+}
+/// The outbox status and the events that are stored with a claimed transition of stage `a`.
+fn transition_events(
+    x: &ModelLaneRoutingExecutionState,
+    a: &ModelLaneRoutingStageState,
+) -> Result<(&'static str, Vec<NewKernelEvent>), String> {
+    let status = routing_expected_outbox_status(a.state);
+    Ok((status, events(x, a, status, "transition")?))
 }
 pub(crate) fn validate_launch_plan(
     graph: &ModelLaneRoutingGraph,
@@ -2291,6 +2278,35 @@ mod cancel_step_tests {
         }
         refresh_execution_status(&mut execution).expect("status");
         execution
+    }
+
+    /// The status that a claimed transition stores, for every state. The reader uses the same function.
+    #[test]
+    fn a_stored_transition_has_the_outbox_status_of_its_stage_state() {
+        use ModelLaneRoutingStageStateKind as State;
+        let states = [
+            (State::Scheduled, "pending"),
+            (State::Claimed, "claimed"),
+            (State::InFlight, "claimed"),
+            (State::AwaitingAuthority, "claimed"),
+            (State::Succeeded, "acked"),
+            (State::Failed, "acked"),
+            (State::Joined, "acked"),
+            (State::Cancelled, "cancelled"),
+            (State::Compensated, "compensated"),
+        ];
+        for (state, expected) in states {
+            let next = execution(ModelLaneRoutingPolicy::LocalFirst, &[state]);
+            let (status, events) = transition_events(&next, &next.stages["local-attempt"])
+                .expect("the events of a transition");
+            assert_eq!(status, expected, "{state:?}");
+            assert_eq!(status, routing_expected_outbox_status(state), "{state:?}");
+            let outbox = events
+                .iter()
+                .find(|event| event.aggregate_type == "model_lane_routing_outbox")
+                .expect("the outbox event");
+            assert_eq!(outbox.payload["status"], expected, "{state:?}");
+        }
     }
 
     #[test]
