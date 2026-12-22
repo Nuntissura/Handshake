@@ -38308,5 +38308,30 @@
     },
     "scope": "swarm_orchestration/coordinator.rs, swarm_orchestration/model_lane.rs and tests/operator_chat_surreal_tests.rs are allowed paths. AC1 covers both.",
     "limits": "Found by reading source. The failing states before the repair are not demonstrated at runtime. No SQL, permission or pin change is released."
+  },
+  "host_lead_20261222_silent_refusal_siblings": {
+    "recorded_at_utc": "2026-12-22T15:05:32.022863+00:00",
+    "refines": "host_lead_20261222_proposal_silent_refusal",
+    "independent_review": "Finding confirmed from source, including SurrealDB core 3.2.0: a permission-refused UPDATE or CREATE is skipped without an error. ACCEPT WITH CONDITIONS on ec118fb3..26e8c427. Bounded check of storage/surreal/model_lane.rs only.",
+    "siblings": [
+      {
+        "write": "CRDT lease renew, release and expire",
+        "severity": "HIGH",
+        "effect": "The caller can get the old lease back as success. The reviewer found no caller of the public functions in src."
+      },
+      {
+        "write": "Profile admission state CREATE",
+        "severity": "MEDIUM",
+        "effect": "Reports generation 1 staged without a stored state row; reached by operator chat profile launch."
+      },
+      {
+        "write": "Routing extra-event link CREATE",
+        "severity": "LOW",
+        "effect": "The commit succeeds without the link and an identical retry then fails."
+      }
+    ],
+    "decision": "Repair all three in the same candidate: same cause, same allowed file. A refused write must be an error and roll back. Repeated release or expire keeps its present empty result.",
+    "suspected_not_repaired": "put_immutable and replace may leave an orphan ledger row after a refused write that is reported as an error. The author confirms or refutes this without changing it.",
+    "limits": "Source reading only. Nothing reproduced at runtime."
   }
 }
