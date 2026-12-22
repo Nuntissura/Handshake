@@ -39032,5 +39032,32 @@
     "limits": [
       "No current policy has a stage after an authority stage, so the lock release after an acknowledgement has no model run to test it."
     ]
+  },
+  "host_lead_20261222_routing_update_accepted": {
+    "recorded_at_utc": "2026-12-22T16:27:29.199039+00:00",
+    "refines": "host_lead_20261222_routing_update_review",
+    "accepted": [
+      "534ebf0ff3cfd005badf51f2dea7bd9c8da628a1",
+      "76de0db0dbcc3127dec14382267638db9c8ed568"
+    ],
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/h",
+    "verdict": "ACCEPT, source only, reviewer other than the designer. All legitimate routing writers were traced and still pass.",
+    "before_freeze": "One comment line is corrected, without a further review. After that model_lane_schema.surql is frozen and the pins are calculated.",
+    "recorded_with_owner": [
+      {
+        "finding": "A signed-in SQL author holding the fence can create a new attempt or outbox row, in the own scope, that belongs to no stored execution revision. Older than these commits.",
+        "owner": "WP-KERNEL-012 level"
+      },
+      {
+        "finding": "With a fresh receipt an outbox status can be rewritten at the current head, in the own scope.",
+        "owner": "WP-KERNEL-012 level"
+      },
+      {
+        "finding": "SUSPECTED, not traced: event_sequence is a default, so a signed-in SQL author may choose the number; a number taken in advance could make the insert of another writer fail on the unique index.",
+        "owner": "WP-KERNEL-012 level, schema.surql"
+      }
+    ],
+    "migration_note": "A future logical import must advance kernel_event_sequence past the highest stored number, or legitimate updates are refused.",
+    "still_to_prove": "Signed-in runtime tests, first the update from revision 1 to 2."
   }
 }
