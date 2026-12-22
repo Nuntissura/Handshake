@@ -470,3 +470,95 @@ fn exact_scope(label: &str) -> ResourceScope {
 fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
+
+/// MT-172 N5: one foreign receipt inside a replay chain of two updates.
+#[tokio::test]
+async fn mt172_foreign_receipt_inside_a_replay_chain_is_non_contiguous_and_unseen() {
+    use handshake_core::kernel::crdt::actor_site::{derive_knowledge_site_id, KnowledgeActorIdV1};
+    use handshake_core::kernel::crdt::state_vector::KnowledgeStateVectorV1;
+    use handshake_core::storage::surreal::TestReceiptLink;
+    use handshake_core::swarm_orchestration::model_lane::{
+        ModelLaneCrdtUpdateAppendOutcome, ModelLaneError, NewModelLaneCrdtUpdate,
+    };
+    use handshake_core::test_harness::crdt_workspace::{
+        build_surreal_admissible_crdt_posture_authenticated, AuthenticatedModelLaneFixture,
+    };
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate replay chain scope");
+    let storage = isolated.storage().clone();
+    let fixture = AuthenticatedModelLaneFixture::create(&storage, "replay-chain", &[]).await.expect("authenticated fixture");
+    let store = fixture.store();
+    let workspace = fixture.identity.workspace_id.clone();
+    let document = fixture.create_document("Replay chain").await.expect("canonical document");
+    let create = fixture.workspace_create().await.expect("workspace Create");
+    let update = fixture.document_update(&document).await.expect("document Update");
+    let read = fixture.workspace_read().await.expect("workspace Read");
+    let posture = build_surreal_admissible_crdt_posture_authenticated(
+        &store, &workspace, "replay-chain", "model://local/mt018", &document, &create, &update,
+    ).await.expect("snapshot at sequence 1 and update at sequence 2");
+    // This message also binds the document, which the scoped source reads below require.
+    create.run(store.record_message(posture.message.clone())).await.expect("canonical message over sequence 2");
+
+    let actor = KnowledgeActorIdV1::parse(&posture.actor_id).expect("canonical CRDT actor");
+    let site = derive_knowledge_site_id(&workspace, &posture.crdt_document_id, &actor);
+    let mut vector = KnowledgeStateVectorV1::parse(&posture.update.state_vector_after).expect("state vector");
+    let before = vector.encode();
+    vector.increment(&site.site_id);
+    let third = match update.run(store.append_crdt_update(NewModelLaneCrdtUpdate {
+        schema_id: handshake_core::kernel::crdt::persistence::CRDT_UPDATE_RECORD_SCHEMA_ID.into(),
+        document_id: posture.document_id.clone(),
+        crdt_document_id: posture.crdt_document_id.clone(),
+        update_id: "update-replay-chain-third".into(),
+        update_seq: 3,
+        update_bytes: posture.next_yjs_update_bytes("[replay-chain-third]").expect("causally new Yjs update"),
+        actor_id: posture.actor_id.clone(),
+        actor_kind: posture.actor_kind.clone(),
+        session_id: posture.session_id.clone(),
+        trace_id: posture.trace_id.clone(),
+        state_vector_before: before,
+        state_vector_after: vector.encode(),
+        replay_order_key: "0003-replay-chain".into(),
+        dependency_update_ids: vec![posture.update.update_id.clone()],
+        site_id: site.site_id,
+        kernel_task_run_id: posture.run_id.clone(),
+        idempotency_key: "replay-chain-third".into(),
+    })).await.expect("append the third update") {
+        ModelLaneCrdtUpdateAppendOutcome::Stored(row) => row,
+        other => panic!("expected a stored third update, got {other:?}"),
+    };
+    let mut message = posture.message.clone();
+    message.message_id = "message-replay-chain-third".into();
+    message.message_span_id = "message-span-replay-chain-third".into();
+    message.idempotency_key = "message-replay-chain-third".into();
+    message.replay_order_key = "0004-replay-chain".into();
+    message.crdt_update_ref = Some(third.update_bytes_ref.clone());
+    message.crdt_state_vector = Some(third.state_vector_after.clone());
+
+    let ids = |values: &[&str]| values.iter().map(|value| (*value).to_owned()).collect::<std::collections::BTreeSet<_>>();
+    let pre = "update-mt018-replay-chain-pre";
+    let chain = || async {
+        let (sequences, seen) = read.run(store.test_crdt_chain_and_seen_ids(&document, &posture.crdt_document_id, 1, 3))
+            .await.expect("scoped chain and seen reads");
+        let unique = seen.iter().cloned().collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(unique.len(), seen.len(), "seen ids are not repeated");
+        (sequences, unique)
+    };
+    let valid = (vec![2, 3], ids(&[pre, &posture.update.update_id, &third.update_id]));
+    assert_eq!(chain().await, valid, "valid rows come back in ascending order");
+
+    let receipt = storage.test_receipt_link(TestReceiptLink::CrdtUpdate, &posture.update.update_id).await.expect("receipt link");
+    let principal = storage.test_receipt_principal(&receipt).await.expect("receipt principal");
+    storage.test_set_receipt_principal(&receipt, "00000000-0000-4000-8000-000000000172").await.expect("foreign receipt");
+    assert_eq!(chain().await, (vec![3], ids(&[pre, &third.update_id])),
+        "the update behind the foreign receipt is neither replayed nor seen");
+    match create.run(store.record_message(message)).await {
+        Err(ModelLaneError::AuthorityDenied(detail)) => assert_eq!(detail,
+            "CX-MM-006 ModelLane CRDT authority resolution failed: CRDT replay chain is not contiguous from snapshot seq 1 through update seq 3"),
+        other => panic!("a broken replay chain must be refused as non-contiguous, got {other:?}"),
+    }
+    storage.test_set_receipt_principal(&receipt, &principal).await.expect("restore the receipt");
+    assert_eq!(chain().await, valid, "the restored chain is complete and ascending");
+
+    drop(chain);
+    drop((create, update, read, store, fixture, storage));
+    isolated.cleanup().await.expect("clean the replay chain scope");
+}

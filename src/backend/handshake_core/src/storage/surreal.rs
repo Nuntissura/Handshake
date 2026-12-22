@@ -1409,6 +1409,92 @@ impl SurrealStorage {
         }))).await
     }
 
+    /// MT-172 recovery negatives: administrative writes of stored state, outside every record-user
+    /// operation. `OPTION IMPORT` skips table events and field processing, so a case can store a row
+    /// no producer would write and put the original value back; every write is read back.
+    async fn test_admin_effect(&self, statement: &'static str, bindings: serde_json::Value) -> Result<(), SurrealStorageError> {
+        self.with_admin_operation(move |admin| Box::pin(async move {
+            admin.query_bound(statement, bindings).await?;
+            Ok(())
+        })).await
+    }
+
+    async fn test_admin_value(&self, statement: &'static str, bindings: serde_json::Value) -> Result<String, SurrealStorageError> {
+        let mut rows: Vec<String> = self.with_admin_operation(move |admin| Box::pin(async move {
+            let mut response = admin.query_bound(statement, bindings).await?;
+            let values: Vec<String> = response.take(0)?;
+            Ok(values)
+        })).await?;
+        match (rows.pop(), rows.is_empty()) {
+            (Some(value), true) => Ok(value),
+            _ => Err(SurrealStorageError::InvalidModelLaneRecord { reason: "test seam requires exactly one stored row" }),
+        }
+    }
+
+    /// The EventLedger event the stored `link` of the row `row_id` points at.
+    pub async fn test_receipt_link(&self, link: TestReceiptLink, row_id: &str) -> Result<String, SurrealStorageError> {
+        self.test_admin_value(link.read_statement(), serde_json::json!({ "row_id": row_id })).await
+    }
+
+    /// Points the stored `link` of the row `row_id` at another EventLedger event.
+    pub async fn test_relink_receipt(&self, link: TestReceiptLink, row_id: &str, event_id: &str) -> Result<(), SurrealStorageError> {
+        self.test_admin_effect(link.write_statement(), serde_json::json!({ "row_id": row_id, "event_id": event_id })).await?;
+        if self.test_receipt_link(link, row_id).await? != event_id {
+            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "test receipt link was not stored" });
+        }
+        Ok(())
+    }
+
+    /// The owning principal field stored on one EventLedger event.
+    pub async fn test_receipt_principal(&self, event_id: &str) -> Result<String, SurrealStorageError> {
+        self.test_admin_value("SELECT VALUE actor_principal_id FROM type::record('kernel_event_ledger', $event_id);",
+            serde_json::json!({ "event_id": event_id })).await
+    }
+
+    /// Stores another owning principal on one EventLedger event; nothing else changes.
+    pub async fn test_set_receipt_principal(&self, event_id: &str, principal_id: &str) -> Result<(), SurrealStorageError> {
+        self.test_admin_effect("OPTION IMPORT; UPDATE type::record('kernel_event_ledger', $event_id) SET actor_principal_id = $principal_id;",
+            serde_json::json!({ "event_id": event_id, "principal_id": principal_id })).await?;
+        if self.test_receipt_principal(event_id).await? != principal_id {
+            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "test receipt principal was not stored" });
+        }
+        Ok(())
+    }
+
+    /// Stores the expiry of one resource grant (`None`: it never expires). The grant's status, versions
+    /// and epochs stay as they are, so expiry is the only difference.
+    pub async fn test_set_grant_expiry(&self, grant_id: &str, expires_at: Option<chrono::DateTime<chrono::Utc>>) -> Result<(), SurrealStorageError> {
+        let expires_at = expires_at.map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)).unwrap_or_default();
+        let bindings = serde_json::json!({ "grant_id": grant_id, "expires_at": expires_at });
+        self.test_admin_effect("OPTION IMPORT; UPDATE type::record('resource_grants', $grant_id) SET expires_at = IF $expires_at = '' { NONE } ELSE { <datetime>$expires_at };",
+            bindings.clone()).await?;
+        let stored = self.test_admin_value("SELECT VALUE <string>(expires_at = (IF $expires_at = '' { NONE } ELSE { <datetime>$expires_at })) FROM type::record('resource_grants', $grant_id);",
+            bindings).await?;
+        if stored != "true" {
+            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "test grant expiry was not stored" });
+        }
+        Ok(())
+    }
+
+    /// The stored expiry of one authenticated session, in the form `test_set_session_liveness` accepts.
+    pub async fn test_session_expiry(&self, session_id: &str) -> Result<String, SurrealStorageError> {
+        self.test_admin_value("SELECT VALUE <string>expires_at FROM type::record('authenticated_sessions', $session_id);",
+            serde_json::json!({ "session_id": session_id })).await
+    }
+
+    /// Stores the expiry and revocation of one authenticated session; nothing else changes.
+    pub async fn test_set_session_liveness(&self, session_id: &str, expires_at: &str, revoked: bool) -> Result<(), SurrealStorageError> {
+        let bindings = serde_json::json!({ "session_id": session_id, "expires_at": expires_at, "revoked": revoked });
+        self.test_admin_effect("OPTION IMPORT; UPDATE type::record('authenticated_sessions', $session_id) SET expires_at = <datetime>$expires_at, revoked_at = IF $revoked { time::now() } ELSE { NONE };",
+            bindings.clone()).await?;
+        let stored = self.test_admin_value("SELECT VALUE <string>(expires_at = <datetime>$expires_at AND (revoked_at != NONE) = $revoked) FROM type::record('authenticated_sessions', $session_id);",
+            bindings).await?;
+        if stored != "true" {
+            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "test session liveness was not stored" });
+        }
+        Ok(())
+    }
+
     pub async fn test_copy_ledger_row_unlinked(&self, event_id: &str) -> Result<String, SurrealStorageError> {
         let copy = format!("evt-model-lane-{}", uuid::Uuid::now_v7());
         let bindings = serde_json::json!({"e": event_id, "c": copy});
@@ -1417,6 +1503,40 @@ impl SurrealStorage {
             Ok(())
         })).await?;
         Ok(copy)
+    }
+}
+
+/// One stored EventLedger link that recovery follows, addressed by its row's public identity.
+#[cfg(feature = "test-utils")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TestReceiptLink {
+    CrdtUpdate, CrdtSnapshot, LeaseClaim, LeaseTransition, ProposalRecord, ProposalTransition, RecoveryCheckpoint,
+}
+
+#[cfg(feature = "test-utils")]
+impl TestReceiptLink {
+    fn read_statement(self) -> &'static str {
+        match self {
+            Self::CrdtUpdate => "SELECT VALUE record::id(event_ledger_event_id) FROM kernel_crdt_updates WHERE update_id = $row_id;",
+            Self::CrdtSnapshot => "SELECT VALUE record::id(event_ledger_event_id) FROM kernel_crdt_snapshots WHERE snapshot_id = $row_id;",
+            Self::LeaseClaim => "SELECT VALUE record::id(recorded_event_id) FROM knowledge_crdt_agent_lane_leases WHERE lease_id = $row_id;",
+            Self::LeaseTransition => "SELECT VALUE record::id(last_transition_event_id) FROM knowledge_crdt_agent_lane_leases WHERE lease_id = $row_id;",
+            Self::ProposalRecord => "SELECT VALUE record::id(recorded_event_id) FROM knowledge_crdt_ai_edit_proposals WHERE proposal_id = $row_id;",
+            Self::ProposalTransition => "SELECT VALUE record::id(last_transition_event_id) FROM knowledge_crdt_ai_edit_proposals WHERE proposal_id = $row_id;",
+            Self::RecoveryCheckpoint => "SELECT VALUE record::id(event_ledger_event_id) FROM model_lane_authority WHERE record_kind = 'recovery_checkpoint' AND aggregate_id = $row_id;",
+        }
+    }
+
+    fn write_statement(self) -> &'static str {
+        match self {
+            Self::CrdtUpdate => "OPTION IMPORT; UPDATE kernel_crdt_updates SET event_ledger_event_id = type::record('kernel_event_ledger', $event_id) WHERE update_id = $row_id;",
+            Self::CrdtSnapshot => "OPTION IMPORT; UPDATE kernel_crdt_snapshots SET event_ledger_event_id = type::record('kernel_event_ledger', $event_id) WHERE snapshot_id = $row_id;",
+            Self::LeaseClaim => "OPTION IMPORT; UPDATE knowledge_crdt_agent_lane_leases SET recorded_event_id = type::record('kernel_event_ledger', $event_id) WHERE lease_id = $row_id;",
+            Self::LeaseTransition => "OPTION IMPORT; UPDATE knowledge_crdt_agent_lane_leases SET last_transition_event_id = type::record('kernel_event_ledger', $event_id) WHERE lease_id = $row_id;",
+            Self::ProposalRecord => "OPTION IMPORT; UPDATE knowledge_crdt_ai_edit_proposals SET recorded_event_id = type::record('kernel_event_ledger', $event_id) WHERE proposal_id = $row_id;",
+            Self::ProposalTransition => "OPTION IMPORT; UPDATE knowledge_crdt_ai_edit_proposals SET last_transition_event_id = type::record('kernel_event_ledger', $event_id) WHERE proposal_id = $row_id;",
+            Self::RecoveryCheckpoint => "OPTION IMPORT; UPDATE model_lane_authority SET event_ledger_event_id = type::record('kernel_event_ledger', $event_id) WHERE record_kind = 'recovery_checkpoint' AND aggregate_id = $row_id;",
+        }
     }
 }
 

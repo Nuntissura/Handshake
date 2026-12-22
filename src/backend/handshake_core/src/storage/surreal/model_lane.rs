@@ -1964,6 +1964,11 @@ fn membership_read_tamper(run_id: &str) -> Option<MembershipReadTamper> {
     MEMBERSHIP_READ_TAMPERS.lock().expect("membership tamper registry poisoned")
         .iter().find(|(id, _)| id == run_id).map(|(_, tamper)| *tamper)
 }
+/// Test seam (test-utils only): one armed stop per run inside the recovery body, directly after replay
+/// validation. It only waits. It reads, skips and changes nothing, and an unarmed run never stops.
+#[cfg(feature = "test-utils")]
+static RECOVERY_BODY_PAUSES: std::sync::Mutex<Vec<(String, tokio::sync::oneshot::Sender<()>, tokio::sync::oneshot::Receiver<()>)>> =
+    std::sync::Mutex::new(Vec::new());
 #[cfg(feature = "test-utils")]
 fn tamper_membership_bindings(mut bindings: RunEventBindings) -> RunEventBindings {
     match membership_read_tamper(&bindings.run_id) {
@@ -6990,6 +6995,31 @@ impl SurrealModelLaneStore {
             other => panic!("unknown membership read tamper {other}"),
         });
         install_membership_read_tamper(run_id, tamper);
+    }
+
+    /// Test seam (test-utils only): arms one stop of the next recovery body of `run_id`. The receiver
+    /// resolves when the body is there; sending to, or dropping, the sender lets it continue.
+    #[cfg(feature = "test-utils")]
+    pub(crate) fn test_arm_recovery_body_pause(&self, run_id: &str) -> (tokio::sync::oneshot::Receiver<()>, tokio::sync::oneshot::Sender<()>) {
+        let (reached, on_reached) = tokio::sync::oneshot::channel();
+        let (resume, on_resume) = tokio::sync::oneshot::channel();
+        let mut pauses = RECOVERY_BODY_PAUSES.lock().expect("recovery pause registry poisoned");
+        pauses.retain(|(id, _, _)| id != run_id);
+        pauses.push((run_id.to_owned(), reached, on_resume));
+        (on_reached, resume)
+    }
+
+    /// The stop itself: returns at once unless this run is armed, and disarms it when it stops.
+    #[cfg(feature = "test-utils")]
+    pub(crate) async fn test_recovery_body_pause(&self, run_id: &str) {
+        let armed = {
+            let mut pauses = RECOVERY_BODY_PAUSES.lock().expect("recovery pause registry poisoned");
+            pauses.iter().position(|(id, _, _)| id == run_id).map(|index| pauses.remove(index))
+        };
+        if let Some((_, reached, resume)) = armed {
+            let _ = reached.send(());
+            let _ = resume.await;
+        }
     }
 
     #[cfg(feature = "test-utils")]

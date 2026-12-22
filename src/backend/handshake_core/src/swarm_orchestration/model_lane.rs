@@ -996,6 +996,16 @@ impl ModelLaneStore {
         Ok(())
     }
 
+    /// Test seam (test-utils only): arms one stop of the next recovery of `run_id`, directly after its
+    /// replay is validated. The receiver resolves when the body is there; sending to, or dropping, the
+    /// sender lets it continue. The stop only waits: no read, check or write is skipped or changed.
+    #[cfg(feature = "test-utils")]
+    pub async fn test_arm_recovery_body_pause(
+        &self, run_id: &str,
+    ) -> ModelLaneResult<(tokio::sync::oneshot::Receiver<()>, tokio::sync::oneshot::Sender<()>)> {
+        Ok(self.provider().await?.test_arm_recovery_body_pause(run_id))
+    }
+
     #[cfg(feature = "test-utils")]
     pub fn test_install_message_admission_tamper(
         &self, message_id: &str, tamper: Option<crate::storage::surreal::MessageAdmissionTamper>,
@@ -7831,6 +7841,25 @@ impl ModelLaneStore {
         ).await
     }
 
+    /// Test seam (test-utils only): the update sequences of the replay chain after `covered_update_seq`
+    /// up to `update_seq`, and the seen update ids up to `update_seq`, as an authorized source read
+    /// gets them from the production queries.
+    #[cfg(feature = "test-utils")]
+    pub async fn test_crdt_chain_and_seen_ids(
+        &self, document_id: &str, crdt_document_id: &str, covered_update_seq: i64, update_seq: i64,
+    ) -> ModelLaneResult<(Vec<i64>, Vec<String>)> {
+        let scope = self.surreal_read_scope("CRDT chain projection")?;
+        let provider = self.provider().await?;
+        crate::storage::surreal::with_model_lane_operation(
+            crate::storage::surreal::ContextCoordinationPurpose::SourceRead,
+            async {
+                let chain = provider.crdt_update_chain(document_id, crdt_document_id, covered_update_seq, update_seq, &scope).await?;
+                let seen = provider.crdt_seen_update_ids(document_id, crdt_document_id, update_seq, &scope).await?;
+                Ok::<_, ModelLaneError>((chain.into_iter().map(|update| update.update_seq).collect(), seen))
+            },
+        ).await
+    }
+
     #[cfg(feature = "test-utils")]
     pub async fn test_cloud_admission_counterfactual(
         &self, mut record: ModelLaneCloudProjectionPlanRecord, case: CloudAdmissionCounterfactual,
@@ -9141,6 +9170,8 @@ impl ModelLaneStore {
         // Replay validates the stored CRDT binding of every message it returns, on this transaction.
         // Calling the source directly keeps those reads under this operation's recovery purpose.
         let mut replay = self.replay_run_source(run_id).await?;
+        #[cfg(feature = "test-utils")]
+        provider.test_recovery_body_pause(run_id).await;
         // The complete replayed membership, before the bound below narrows it: the closing authority
         // read must find exactly these rows.
         let replayed_message_count = replay.messages.len();

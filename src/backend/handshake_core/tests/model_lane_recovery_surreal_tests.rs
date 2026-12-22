@@ -2600,3 +2600,289 @@ async fn ledger_rows_of(storage: &SurrealStorage, aggregate_type: &str) -> u64 {
         value: aggregate_type.to_owned().into(),
     }).await.expect("count ledger receipts")
 }
+
+const FINAL_AUTHORITY_DENIED: &str = "CX-MM-006 ModelLane CRDT authority resolution failed: recovered run or message authority is no longer available";
+const WAIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+impl Harness {
+    fn request(&self, capability: &str, kind: ResourceKind, external: &str, action: ResourceAction) -> AuthorizationRequest {
+        AuthorizationRequest {
+            session_token: self.session_token.clone(), channel_binding_hash: Some(self.channel_hash.clone()),
+            capability_id: capability.into(), resource_kind: kind, external_resource_id: external.into(), action,
+        }
+    }
+
+    fn document_read(&self) -> AuthorizationRequest {
+        self.request("fs.read", ResourceKind::RichDocument, &self.document_id, ResourceAction::Read)
+    }
+
+    fn workspace_recovery(&self) -> AuthorizationRequest {
+        self.request("model_lane.recovery.execute", ResourceKind::Workspace,
+            self.scope.workspace.as_ref().expect("workspace").as_str(), ResourceAction::Update)
+    }
+
+    async fn authorized(&self, request: &AuthorizationRequest) -> bool {
+        self.storage.authorize_protected_resource(request.clone()).await.is_ok()
+    }
+
+    /// Waits for the condition itself: the authority producer refuses `request`.
+    async fn wait_until_refused(&self, request: &AuthorizationRequest, what: &str) {
+        tokio::time::timeout(WAIT_LIMIT, async {
+            while self.authorized(request).await {
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+        }).await.unwrap_or_else(|_| panic!("{what} was not refused within the wait limit"));
+    }
+
+    /// One CRDT-bound message and a checkpoint that names no message or payload reference.
+    async fn minimal_run(&self, label: &str, lease_expiry: Option<&str>) -> SurrealAdmissibleCrdtPosture {
+        let posture = self.posture(label).await;
+        let message = self.create_record(self.store.record_message(posture.message.clone()))
+            .await.expect("canonical CRDT-bound message");
+        assert!(message.crdt_authority_binding.is_some());
+        if let Some(expiry) = lease_expiry {
+            self.create_record(self.store.record_lane_lease(lease(&posture, &format!("lease-{label}"), expiry)))
+                .await.expect("canonical lane lease");
+        }
+        let mut input = checkpoint(&posture, &message, &format!("checkpoint-{label}"));
+        input.last_event_ledger_seq = self.head(&posture.run_id).await;
+        input.last_message_id = None;
+        input.open_payload_refs.clear();
+        self.create_record(self.store.record_recovery_checkpoint(input)).await.expect("minimal checkpoint");
+        posture
+    }
+
+    /// Starts one recovery and returns once its body stopped directly after replay validation.
+    async fn recovery_paused_after_replay(&self, run_id: &str) -> (
+        tokio::sync::oneshot::Sender<()>,
+        tokio::task::JoinHandle<ModelLaneResult<handshake_core::swarm_orchestration::model_lane::ModelLaneRecoveredRun>>,
+    ) {
+        let (reached, resume) = self.store.test_arm_recovery_body_pause(run_id).await.expect("arm the recovery pause");
+        let operation = AuthenticatedModelLaneTestOperation::authorize(self.storage.clone(), self.workspace_recovery(),
+            ExactResourceScopeAttribution::try_from_resource_scope(&self.scope).expect("canonical five-field scope"))
+            .await.expect("live recovery authority");
+        let (store, registry, run) = (self.store.clone(), self.capabilities.clone(), run_id.to_owned());
+        let recovery = tokio::spawn(async move {
+            operation.run_with_configured_registry(registry, store.recover_run_after_restart(&run)).await
+        });
+        match tokio::time::timeout(WAIT_LIMIT, reached).await {
+            Ok(Ok(())) => (resume, recovery),
+            Ok(Err(_)) => panic!("recovery ended before the pause: {:?}", recovery.await.map(|result| result.map(|_| "recovered"))),
+            Err(_) => panic!("recovery did not reach the pause within the wait limit"),
+        }
+    }
+}
+
+/// Releases the paused recovery and returns its result.
+async fn finish_recovery(
+    resume: tokio::sync::oneshot::Sender<()>,
+    recovery: tokio::task::JoinHandle<ModelLaneResult<handshake_core::swarm_orchestration::model_lane::ModelLaneRecoveredRun>>,
+) -> ModelLaneResult<handshake_core::swarm_orchestration::model_lane::ModelLaneRecoveredRun> {
+    resume.send(()).expect("the recovery is still waiting at the pause");
+    tokio::time::timeout(WAIT_LIMIT, recovery).await.expect("resumed recovery finishes").expect("recovery task")
+}
+
+fn assert_final_authority_denied(
+    result: ModelLaneResult<handshake_core::swarm_orchestration::model_lane::ModelLaneRecoveredRun>, case: &str,
+) {
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneError;
+    match result {
+        Err(ModelLaneError::AuthorityDenied(detail)) => assert_eq!(detail, FINAL_AUTHORITY_DENIED, "{case}"),
+        Err(other) => panic!("{case}: expected the closing authority denial, got {other:?}"),
+        Ok(_) => panic!("{case}: recovery returned a replay whose authority had expired"),
+    }
+}
+
+/// MT-172 F1: a document Read grant that expires after replay validation. The run has no expired lease,
+/// so nothing else in the body reads or writes afterwards, and the final fences do not evaluate document
+/// access: only the closing run and message read can refuse.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn recovery_denies_a_document_grant_that_expires_after_replay_validation() {
+    let harness = Harness::create("document-expiry").await;
+    let posture = harness.minimal_run("document-expiry", None).await;
+    let head = harness.head(&posture.run_id).await;
+    let document_read = harness.document_read();
+    let grant = harness.storage.authorize_protected_resource(document_read.clone())
+        .await.expect("live document Read grant").grant_id;
+    // Stored before the recovery opens its snapshot, so only the clock changes while it is paused.
+    harness.storage.test_set_grant_expiry(&grant, Some(Utc::now() + chrono::Duration::seconds(45)))
+        .await.expect("store a finite document grant expiry");
+
+    let (resume, recovery) = harness.recovery_paused_after_replay(&posture.run_id).await;
+    assert!(harness.authorized(&document_read).await,
+        "fixture: the document grant must still be live when replay validation has finished");
+    harness.wait_until_refused(&document_read, "the expired document grant").await;
+    assert!(harness.authorized(&harness.workspace_recovery()).await, "the recovery grant itself stays live");
+    assert_final_authority_denied(finish_recovery(resume, recovery).await, "document grant expiry");
+
+    assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, 0, "a denied recovery writes no recovery event");
+    assert_eq!(harness.head(&posture.run_id).await, head, "a denied recovery leaves the run stream unchanged");
+    harness.storage.test_set_grant_expiry(&grant, None).await.expect("restore the document grant");
+    let recovered = harness.recover(harness.store.recover_run_after_restart(&posture.run_id))
+        .await.expect("the same run recovers once the document grant is live again");
+    assert_eq!(recovered.replay.messages.len(), 1);
+    assert_eq!(harness.head(&posture.run_id).await, head);
+    harness.cleanup().await;
+}
+
+/// MT-172 N2: the recovery grant, then the session, expires at the same point on a run with one expired
+/// lane lease, so an orphan write would be due if the body still had authority.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn recovery_denies_grant_or_session_expiry_after_replay_validation_without_an_orphan_write() {
+    for (label, expire_session) in [("grant-expiry", false), ("session-expiry", true)] {
+        let harness = Harness::create(label).await;
+        let posture = harness.minimal_run(label, Some("2020-01-01T00:00:00Z")).await;
+        let request = harness.workspace_recovery();
+        let decision = harness.storage.authorize_protected_resource(request.clone())
+            .await.expect("live recovery grant");
+        let session_expiry = harness.storage.test_session_expiry(&decision.session_id).await.expect("stored session expiry");
+        let soon = Utc::now() + chrono::Duration::seconds(45);
+        if expire_session {
+            harness.storage.test_set_session_liveness(&decision.session_id, &soon.to_rfc3339(), false)
+                .await.expect("store a near session expiry");
+        } else {
+            harness.storage.test_set_grant_expiry(&decision.grant_id, Some(soon))
+                .await.expect("store a finite recovery grant expiry");
+        }
+
+        let (resume, recovery) = harness.recovery_paused_after_replay(&posture.run_id).await;
+        assert!(harness.authorized(&request).await, "{label}: fixture: authority must still be live at the pause");
+        harness.wait_until_refused(&request, label).await;
+        assert_final_authority_denied(finish_recovery(resume, recovery).await, label);
+        assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, 0, "{label}: no orphan row");
+
+        if expire_session {
+            harness.storage.test_set_session_liveness(&decision.session_id, &session_expiry, false)
+                .await.expect("restore the session");
+        } else {
+            harness.storage.test_set_grant_expiry(&decision.grant_id, None).await.expect("restore the recovery grant");
+        }
+        // The expired operation could not release its run guard, so this run is not recovered again here.
+        harness.cleanup().await;
+    }
+}
+
+/// MT-172 N3: another connection revokes the recovery grant during the pause. The body reads its own
+/// snapshot, so the orphan write still commits, exactly as before; the caller gets no value, because the
+/// revoked authority cannot release the run guard afterwards.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn recovery_returns_no_value_when_its_grant_is_revoked_after_replay_validation() {
+    use handshake_core::storage::surreal::SurrealStorageError;
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneError;
+    let harness = Harness::create("grant-revoked-mid-body").await;
+    let posture = harness.minimal_run("grant-revoked-mid-body", Some("2020-01-01T00:00:00Z")).await;
+    let request = harness.workspace_recovery();
+    let grant = harness.storage.authorize_protected_resource(request.clone())
+        .await.expect("live recovery grant").grant_id;
+    assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, 0);
+
+    let (resume, recovery) = harness.recovery_paused_after_replay(&posture.run_id).await;
+    tokio::time::timeout(WAIT_LIMIT, harness.storage.revoke_grant(&grant))
+        .await.expect("revocation is not blocked by the paused recovery").expect("revoke the recovery grant");
+    assert!(!harness.authorized(&request).await, "the revocation is committed before the body resumes");
+    match finish_recovery(resume, recovery).await {
+        Err(ModelLaneError::Surreal(SurrealStorageError::TransactionSettlementPending { .. })) => {}
+        Err(other) => panic!("expected the pending settlement error, got {other:?}"),
+        Ok(_) => panic!("a recovery whose grant was revoked must not return a value"),
+    }
+    assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, 1,
+        "existing behaviour: the orphan written in the older snapshot is committed exactly once");
+    harness.cleanup().await;
+}
+
+/// MT-172 N4: every ledger link that recovery fetches once must refuse a receipt with a foreign owner
+/// field and a link to another valid receipt of the same owner. One orphan write is due in every denied
+/// recovery; each row is restored and the same run then recovers.
+#[tokio::test]
+async fn recovery_refuses_each_foreign_or_relinked_receipt_and_recovers_after_restoration() {
+    use handshake_core::kernel::crdt::agent_lease::KnowledgeLeaseScopeKind;
+    use handshake_core::storage::surreal::{SurrealStorageError, TestReceiptLink as Link};
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneError;
+    let harness = Harness::create("receipt-links").await;
+    let posture = harness.posture("receipt-links").await;
+    // A renewal gives the CRDT lease a transition receipt that differs from its claim receipt.
+    let renewed = harness.operation("fs.write", ResourceKind::RichDocument, &harness.document_id, ResourceAction::Update)
+        .await.expect("document Update")
+        .run_with_configured_registry(harness.capabilities.clone(), harness.store.renew_crdt_lease(
+            &posture.lease.lease_id, KnowledgeLeaseScopeKind::Document, &harness.document_id, 7200, "receipt-links-renew"))
+        .await.expect("renew the CRDT lease").expect("the lease exists");
+    assert_ne!(renewed.recorded_event_id, renewed.last_transition_event_id);
+    let message = harness.create_record(harness.store.record_message(posture.message.clone()))
+        .await.expect("canonical CRDT-bound message");
+    let lane_lease = harness.create_record(harness.store.record_lane_lease(
+        lease(&posture, "lease-receipt-links", "2026-09-02T00:00:00Z"))).await.expect("lane lease");
+    let mut input = checkpoint(&posture, &message, "checkpoint-receipt-links");
+    input.last_event_ledger_seq = harness.head(&posture.run_id).await;
+    input.last_message_id = None;
+    input.open_payload_refs.clear();
+    let stored_checkpoint = harness.create_record(harness.store.record_recovery_checkpoint(input))
+        .await.expect("checkpoint");
+    let run_receipt = harness.read(harness.store.replay_run(&posture.run_id))
+        .await.expect("canonical replay").run.event_ledger_event_id;
+    let at = |text: &str| DateTime::parse_from_rfc3339(text).expect("timestamp").with_timezone(&Utc);
+    // Before its expiry the lane lease is active and recovery writes nothing; after it one orphan is due.
+    let (lease_active, lease_expired) = (at("2026-09-01T23:00:00Z"), at("2026-09-02T01:00:00Z"));
+    let head = harness.head(&posture.run_id).await;
+    let baseline = harness.recover(harness.store.test_recover_run_after_restart_at(&posture.run_id, lease_active))
+        .await.expect("the uncorrupted run recovers");
+
+    let proposal = &posture.proposal;
+    assert_ne!(proposal.recorded_event_id, proposal.last_transition_event_id);
+    let update = "stored CRDT update authority is unavailable";
+    let snapshot = "stored CRDT snapshot authority is unavailable";
+    let crdt_lease = "stored CRDT lease authority is unavailable";
+    let stored_proposal = "stored CRDT proposal is unavailable";
+    // (link, row, another valid receipt of the same owner, CRDT denial or None for the checkpoint)
+    let cases = [
+        (Link::CrdtUpdate, posture.update.update_id.as_str(), lane_lease.event_ledger_event_id.as_str(), Some(update)),
+        (Link::CrdtSnapshot, posture.snapshot.snapshot_id.as_str(), posture.update.event_ledger_event_id.as_str(), Some(snapshot)),
+        (Link::LeaseClaim, renewed.lease_id.as_str(), renewed.last_transition_event_id.as_str(), Some(crdt_lease)),
+        (Link::LeaseTransition, renewed.lease_id.as_str(), posture.snapshot.event_ledger_event_id.as_str(), Some(crdt_lease)),
+        (Link::ProposalRecord, proposal.proposal_id.as_str(), proposal.last_transition_event_id.as_str(), Some(stored_proposal)),
+        (Link::ProposalTransition, proposal.proposal_id.as_str(), proposal.recorded_event_id.as_str(), Some(stored_proposal)),
+        (Link::RecoveryCheckpoint, stored_checkpoint.checkpoint_id.as_str(), run_receipt.as_str(), None),
+    ];
+    for (link, row, other_receipt, crdt_denial) in cases {
+        for foreign_owner in [true, false] {
+            let case = format!("{link:?} {}", if foreign_owner { "foreign owner" } else { "relinked" });
+            let receipt = harness.storage.test_receipt_link(link, row).await.expect("stored receipt link");
+            let principal = harness.storage.test_receipt_principal(&receipt).await.expect("stored receipt principal");
+            let corrupted = if foreign_owner {
+                harness.storage.test_set_receipt_principal(&receipt, "00000000-0000-4000-8000-000000000172").await
+            } else {
+                assert_ne!(receipt, other_receipt, "{case}: the replacement must be another receipt");
+                harness.storage.test_relink_receipt(link, row, other_receipt).await
+            };
+            corrupted.unwrap_or_else(|error| panic!("{case}: corrupt one receipt: {error}"));
+
+            let error = harness.recover(harness.store.test_recover_run_after_restart_at(&posture.run_id, lease_expired))
+                .await.map(|_| ()).expect_err(&case);
+            match (crdt_denial, foreign_owner, &error) {
+                (Some(reason), _, ModelLaneError::AuthorityDenied(detail)) => assert_eq!(detail,
+                    &format!("CX-MM-006 ModelLane CRDT authority resolution failed: {reason}"), "{case}"),
+                // The hidden receipt has no authority session to project.
+                (None, true, ModelLaneError::Surreal(SurrealStorageError::Database(detail))) => assert!(
+                    detail.to_string().contains("Incorrect arguments for function record::id()"), "{case}: {detail}"),
+                (None, false, ModelLaneError::Surreal(SurrealStorageError::InvalidModelLaneRecord { reason })) => assert_eq!(
+                    *reason, "canonical recovery checkpoint envelope is incomplete or inconsistent", "{case}"),
+                _ => panic!("{case}: unexpected denial {error:?}"),
+            }
+            assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, 0, "{case}: no orphan is written");
+
+            let restored = if foreign_owner {
+                harness.storage.test_set_receipt_principal(&receipt, &principal).await
+            } else {
+                harness.storage.test_relink_receipt(link, row, &receipt).await
+            };
+            restored.unwrap_or_else(|error| panic!("{case}: restore the receipt: {error}"));
+            assert_eq!(harness.head(&posture.run_id).await, head, "{case}: the run stream is unchanged");
+            assert_eq!(harness.recover(harness.store.test_recover_run_after_restart_at(&posture.run_id, lease_active))
+                .await.unwrap_or_else(|error| panic!("{case}: the restored run recovers: {error}")), baseline, "{case}");
+        }
+    }
+    harness.recover(harness.store.test_recover_run_after_restart_at(&posture.run_id, lease_expired))
+        .await.expect("the restored run recovers with its expired lease");
+    assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, 1,
+        "the orphan that every denied recovery had to withhold is written once");
+    harness.cleanup().await;
+}
