@@ -412,6 +412,10 @@ async fn collect_failure(
 /// (`LOCUS_REF`). Only `palmistry://wp1/model-lane/mt010` is stored. Whoever owns the open condition
 /// must supply real stored sources and record a mapping for the locus value; invented references do
 /// not belong in the fixture.
+///
+/// The recorded Operator decision covers only the four Flight Recorder references. The lookups
+/// `loom_ref`, `loom_block_id` and `fems_ref` are a separate open question, so judge a red result
+/// line by line.
 #[tokio::test]
 async fn model_lane_navigation_routes_return_run_lane_message_artifact_trace_and_recovery() {
     let fx = navigation_fixture().await;
