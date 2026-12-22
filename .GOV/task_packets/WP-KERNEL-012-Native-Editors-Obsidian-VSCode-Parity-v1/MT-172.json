@@ -38022,5 +38022,17 @@
     "script_sha256": "64ffe39e8cbf50c0955c8b17b69680137ad3a7dc6f353ea82a7867539ed3f895",
     "hypothesis": "Cloud terminal lane record write fails or exceeds its 5 s limit (coordinator terminal record path). UNPROVEN.",
     "release": "One diagnostic run. No confirmation or retry on R48. One confirmation remains only after a demonstrated correction."
+  },
+  "host_lead_20261222_r48_chat_result": {
+    "recorded_at_utc": "2026-12-22T12:59:32.683993+00:00",
+    "candidate": "e801596a93a4e24dda266c98f109b00d78fa6133",
+    "selector": "operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end",
+    "result": "PASS, exit 0, 55.08 s, store empty, vault 50/50, default sync",
+    "receipt": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r48/val/focused/logs/chat.json",
+    "receipt_sha256": "5c5bded17d7d2970c9932ee83d4ff786816266dfe94252afc9f2a3a577a6ec91",
+    "log_sha256": "f3f46fc652141148591154a688d9e39166a53b775e8a7f63ab93e1796fc75798",
+    "limits": "One pass on R48. R44 cause remains unidentified and an intermittent failure is not excluded. The receipt carries diagnostic_only true, so it is not acceptance proof. The case must pass on the final candidate.",
+    "confirmations": "gameplan.confirmations.yaml keeps only the latest note per ID and head. Earlier per-case notes are superseded there; each case keeps its observer folder, watch-ready.json and observe.jsonl.",
+    "r48_runtime": "Closed. Foreign, router, AC9 and sibling move to the next candidate. No further R48 run."
   }
 }
