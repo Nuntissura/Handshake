@@ -41776,5 +41776,32 @@
     "mt172_share": "abff11c7 removed the only test that named this guarantee. The coverage entry on the atomic CRDT race is corrected: there is no counterpart test AND the product does not have the guarantee. yjs_bridge.rs is an MT-172 file and needs one wiring edit when MT-173 repairs the storage.",
     "separate_finding": "The same two WP-1 commits added and then removed real Yjs decoding, the check of the actor's own client id and a server-derived state vector. Not examined further; owner UNASSIGNED.",
     "now": "The UserManual gets one sentence: after a failed push, rebase and send with a new update_id."
+  },
+  "host_lead_20261222_narrowed_lookups": {
+    "recorded_at_utc": "2026-12-22T21:23:36.964403+00:00",
+    "refines": "host_lead_20261222_loom_fems_design_go",
+    "finding": [
+      "context_bundle_id matched the run's own field in 34fb6f34; since ba895ab1 only a run with a handoff is found. Checked by the host in both sources.",
+      "artifact_ref matched payload_ref of messages in 34fb6f34; since ba895ab1 only handoffs and artifacts with a handoff. Checked by the host in both sources.",
+      "A handoff without crdt_payload was found in 34fb6f34; since fe4eb4a4 it is refused. Reported by the author, not checked by the host.",
+      "The run's own memory_pack_ref matched in 34fb6f34; patch 11 finds it only with a stored, readable pack, and ordinary runs name none. By reading."
+    ],
+    "effect": "By reading, ordinary chat runs were found by these references before and are not found now. MT-172 regression; it blocks until repaired or decided with a sound protective reason.",
+    "decision": "One complete comparison of all lookups, then one patch 23. No repair piece by piece."
+  },
+  "host_lead_20261222_handoff_writer_and_patch_18": {
+    "recorded_at_utc": "2026-12-22T21:23:36.964403+00:00",
+    "refines": "host_lead_20261222_loom_fems_design",
+    "reviewer": "Independent acceptance reviewer, reading only; nothing compiled or run",
+    "handoff_writer": "No product caller of record_context_bundle_handoff exists or was found in the searched history. Not an MT-172 regression. It belongs to WP-1 MT-005 (open); no MT of this WP clearly owns building it. Master Spec v02.230, 04-llm-infrastructure.md line 1684, demands that later lanes receive a selected decision through a ContextBundle. Open condition for the whole WP, owner UNASSIGNED, shown to the Operator and the final validator.",
+    "patch_18": {
+      "sha256": "1cd16e8369a366af3129373a532b500447685749a7d00fffc2d8ebcf7eac00d8",
+      "verdict": "GO by reading, no must-fix"
+    },
+    "patch_18_limits": [
+      "The append-only test covers signed-in users only.",
+      "The cloud review stage test proves the output check, not consent."
+    ],
+    "test_values": "The new loom_ref and fems_ref values satisfy the contract by the reviewer's judgement; the mapping old to new is recorded with patch 21."
   }
 }
