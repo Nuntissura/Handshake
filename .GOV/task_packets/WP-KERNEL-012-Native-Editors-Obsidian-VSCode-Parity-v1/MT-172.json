@@ -40975,5 +40975,23 @@
     "changes": "Source: three lines, the parameter and its field are now named pass. Script: slot output captured, receipt also written after a failure. Both diffs read by the host.",
     "output": "scratchpad/engine-probe/out-2",
     "conditions": "As in the first release. The two controls on the separate sign-in are judged first; if one fails, no conclusion is drawn from the rest."
+  },
+  "host_lead_20261222_c2_combined_review": {
+    "recorded_at_utc": "2026-12-22T20:18:52.563145+00:00",
+    "refines": "host_lead_20261222_c2_repairs_combined",
+    "reviewer": "Independent reviewer, source only; no build, no test",
+    "reviewed_head": "2c7c48f28458a1d7d96d72e8836d96f32d46e1b4",
+    "verdict": "ACCEPT WITH CONDITIONS. Product code as judged before; nothing outside the reviewed patches except the new tests.",
+    "must_fix": "The test helper run_as asked for diagnostics.read outside the capability registry, so the product rightly refused it.",
+    "correction": {
+      "head": "1bbb6d36d0664962310f457012b77d20dda63b78",
+      "tree": "e1de577af440d4365d5525d5f00945dd730a61fa",
+      "content": "Helper corrected; negative cases for a second user and for guarded_message added; large futures boxed. Tests and test support only. Independent review ordered."
+    },
+    "limits": [
+      "Denied or unnamed decisions under consume, handoff, diagnostics and recovery are not tested; a user of another account is not covered.",
+      "tests/swarm_lane_diagnostics_surreal_tests.rs:243 and src/test_harness/swarm_lane_diagnostics.rs:1019 have the same helper fault and also lack the approval in their setup. Both files are outside the allowed paths and not in the plan. Shown to the final validator."
+    ],
+    "note": "No test on a production store before the pins are projected: the bootstrap would refuse this schema."
   }
 }
