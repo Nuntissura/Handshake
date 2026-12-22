@@ -37334,5 +37334,42 @@
     "pid": 105076,
     "filetime": "134423544384002077",
     "decision": "Only six named targets with R44 exact config 30414103, --locked -j1 --no-run. Conditioned on fresh guards. No runtime, other build or new retries."
+  },
+  "host_lead_20261222_r44_build": {
+    "admission": "8a0a3925",
+    "head": "44510a11981bb38c76e98de2730de4d0ce843f4e",
+    "root": "MT-172/r44/val/logs",
+    "receipts": {
+      "build.json": "ccdef6060fc479e83b5f02abd6f17c6d04f2b5d0675dd266e32f5b07c86d3f23",
+      "observer-build/outer-exit.json": "296d4c5134ed8a5b6c61b3e85ee04064624ea5b9d52e26a7fc8a222113deb5ea",
+      "post.json": "6fd447f85542f76b79167452e7acb06ccddd20e1eb05927c9e466baea6d7aaf8"
+    },
+    "result": "Build exit 0/0. Six targets compiled, 794/845 artifacts fresh. No runtime tests. Only five MT-172 targets in this resumption. No other MT execution.",
+    "selected": {
+      "operator_chat_surreal_tests": "d0633bc3db696e803e9a084e3766c5366c9e42ca63ed9eff8fd6a5cd91d21694",
+      "model_lane_promotion_surreal_tests": "0759b9aeca43d88a5727bcc97800e4df927839c23c95836a4369305dc8c60098",
+      "model_lane_context_bundle_surreal_tests": "35e4ed6f78a37fd55de5b3a54381cd9f0c3417fae5adb3e59fba4a9973182062",
+      "model_lane_diagnostics_surreal_tests": "3393a0ca3b28f93e3585369e3dc9070a83ca6c1f8aba3ae59966d523875eafc8",
+      "model_lane_recovery_surreal_tests": "1a4e33395f48569d9949d50b5b800cb2aabe9011fcdc51ceaab31dfc5675c034"
+    },
+    "post_bytes": 215324994493,
+    "chat": "Frozen build references C-2 promotion instead of C-1 chat as predecessor. Require correct original witness independently before chat runtime. No rebuild for metadata.",
+    "verdict": null
+  },
+  "host_lead_20261222_r44_race": {
+    "authority": "515d1874 and host_lead_20261221_r41_race",
+    "actor": "pin",
+    "head": "44510a11981bb38c76e98de2730de4d0ce843f4e",
+    "selector": "recovery_serializes_public_append_and_two_recoveries_with_current_orphans_and_later_boot",
+    "scripts": {
+      "candidate.sha": "17bab99159037dff9e835d40607902caba947d1600f4959ad3d4c902ee5fae81",
+      "diskq.ps1": "1a236c5dea7031e7f0cf5a2ae0e9af9f32f09ae1e0010e22ea72e3eea8dd4cd8",
+      "launch-runtime.sh": "05375e1043382f9eac16fab8c5df54920666c486a6f4722bae9f0c28ade77f2e",
+      "observe-runtime.py": "ddf5b3dd2fffced7c1164e46ffe61634529bfc86f876229f2b855ae5555158ea",
+      "verify-runtime.py": "0c1a445cbbe4dfe30b26e8d68bb652296173d06454ce2491150c6c05ba9e6b24"
+    },
+    "inventory": "e4f8a73d7e2e25c2ef0c7e9174f3720235f8b6adcbf143983901efb2e1bf1f2f",
+    "observer": "e57b36765e15b8e7f3b30499f3f6f69e11ea5c97862b4e7236c8931b2db46b0b",
+    "decision": "One instrumented case only after current resource release. R43 opt-in and markers verified present in matching executable 1a4e3339. Original 15s join, 3000s outer, default sync, unchanged R40 roundtrip inputs, fresh exact 50 complement, D-only. Preserve R41 fail and original assertions. No repeat or sibling launch."
   }
 }
