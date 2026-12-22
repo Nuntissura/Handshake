@@ -7132,11 +7132,43 @@ impl ModelLaneStore {
         self.terminal_commit_test_control.before_commit().await?;
         self.access.require_lifecycle_active()?;
         let stored = self.replace_lane_generation(
-            stored_lane, existing_event_stream_version, serde_json::to_string(&payload)?, event_id, scope,
+            stored_lane, existing_event_stream_version, serde_json::to_string(&payload)?, event_id, scope.clone(),
         ).await;
-        if cloud && status == ModelLaneStatus::Completed && stored.is_err() {
-            // The database refuses the write without a cause. Name an expired consent exactly, so the
-            // caller can end the lane as failed instead; every other refusal keeps its own error.
+        let error = match stored {
+            Err(error) if cloud && status == ModelLaneStatus::Completed => error,
+            stored => return stored,
+        };
+        // The write may have been stored although an error came back. An unsettled write keeps its error.
+        if matches!(
+            &error,
+            ModelLaneError::Surreal(
+                crate::storage::surreal::SurrealStorageError::TransactionSettlementPending { .. }
+            )
+        ) {
+            return Err(error);
+        }
+        let head = async {
+            let row = provider
+                .get(SurrealRecordKind::Lane, lane_id, &scope)
+                .await?
+                .ok_or_else(|| ModelLaneError::NotFound("ModelLane lifecycle authority".into()))?;
+            provider
+                .validate_event_link(SurrealRecordKind::Lane, &row, &scope)
+                .await?;
+            Ok::<_, ModelLaneError>((row.event_stream_version, surreal_lane_record(row)?))
+        }
+        .await;
+        let Ok((version, head)) = head else {
+            return Err(error);
+        };
+        if head.status == ModelLaneStatus::Completed {
+            // The same completion may carry another event when a concurrent caller stored it.
+            lane.last_recovery_event_ref = head.last_recovery_event_ref.clone();
+            return if version == 2 && head.inner == lane { Ok(head) } else { Err(error) };
+        }
+        if version == 1 && head == existing {
+            // Nothing was stored. The database gives no cause, so name an expired consent exactly: the
+            // caller can then end the lane as failed. Without that finding the original error stands.
             let expired = crate::storage::surreal::with_model_lane_operation(
                 crate::storage::surreal::ContextCoordinationPurpose::CloudLane,
                 async {
@@ -7169,7 +7201,7 @@ impl ModelLaneStore {
                 return Err(ModelLaneError::AuthorityDenied("HSK-CLOUD-CONSENT-EXPIRED".into()));
             }
         }
-        stored
+        Err(error)
     }
 
     async fn replace_lane_generation(
