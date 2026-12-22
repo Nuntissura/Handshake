@@ -38145,5 +38145,45 @@
       "The proposed removal of 21 superseded build files (Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/retired-c/proposal.json) needs Operator approval. Nothing has been removed."
     ],
     "limits": "Unbuilt, untested, unpublished. MT-172 stays FAIL_V1."
+  },
+  "host_lead_20261222_r51_profile": {
+    "authority": "515d1874 plus WP012-OPERATOR-MT167-OPTIMIZE-TEST-DB-20261001",
+    "head": "ec118fb33258cb31e44659615b338c10c17c583c",
+    "config": "WPV-backend-profile.toml",
+    "config_sha256": "304141037aa802c844b08bbcbd9798ab9297b1908020bd425f804bd1376d1729",
+    "owner": "MT-172",
+    "covered_mts": [
+      "MT-172"
+    ],
+    "targets": [
+      "handshake_core",
+      "model_lane_recovery_surreal_tests",
+      "model_lane_diagnostics_surreal_tests",
+      "operator_chat_surreal_tests",
+      "model_lane_promotion_surreal_tests",
+      "user_manual_api_tests",
+      "user_manual_content_tests",
+      "user_manual_behavior_coverage_tests",
+      "model_lane_launch_surreal_tests",
+      "knowledge_crdt_proposal_surreal_tests",
+      "model_lane_launch_tests",
+      "model_lane_context_bundle_surreal_tests",
+      "cloud_model_lane_policy_surreal_tests",
+      "mt172_security_negative_tests",
+      "mixed_model_lane_integration_surreal_tests",
+      "model_lane_navigation_api_tests",
+      "model_lane_schema_surreal_tests"
+    ],
+    "policy": "Same database profile as host_lead_20261222_r48_profile, extended to this one R51 WP_VALIDATOR no-run batch of exactly the listed 17 targets. Eight listed database packages opt2, all others opt0 including Core. Preserve --locked -j 1, line-tables-only, original features, overflow checks and debug assertions. No wildcard, deadline or assertion change. No other targets.",
+    "conditions": "Fresh WP total plus 1.5 GB Portal reserve and the 26.9 GB growth cap must fit under 220000000000 bytes on C:, with at least 50 GiB free; alert at 23 GB. The build waits for the Operator's decision on r51/retired-c/proposal.json, for the independent compile check, and for publication of this head. Reuse team-b. No test is approved by this record; each runtime case is released separately, schema pins first."
+  },
+  "host_lead_20261222_r51_b7_compile": {
+    "recorded_at_utc": "2026-12-22T14:03:34.750973+00:00",
+    "head": "ec118fb33258cb31e44659615b338c10c17c583c",
+    "actor": "independent WP_VALIDATOR",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 1",
+    "target": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r07/t on D:, CARGO_INCREMENTAL=0",
+    "purpose": "B7 on the frozen head, and the compile proof that precedes publication of this head to feat/WP-KERNEL-012. Counts for B7 only if this head stays the final head.",
+    "limits": "Compile only. Does not touch the C: capacity cap and runs no test."
   }
 }
