@@ -18044,5 +18044,20 @@
       "A successful adoption can only be tested with a real watcher executable."
     ],
     "ref": "MT-172.json#/host_lead_20261222_watcher_lock_reclassified"
+  },
+  "host_lead_20261222_whole_wp_condition_routing_byok": {
+    "recorded_at_utc": "2026-12-22T17:18:15.141162+00:00",
+    "decided_by": "host lead, not an Operator decision",
+    "state": "OPEN",
+    "owner": "UNASSIGNED, required before routing is offered with a BYOK cloud model and before whole-WP acceptance",
+    "requirement": "A routed job can launch a BYOK cloud stage under a consent that names exactly that launch.",
+    "reason": "Today every such stage is refused before its factory. It fails closed, without a provider call. Read in source, not run.",
+    "causes": [
+      "The routing dispatch runs under Update; the consent check before the launch accepts only Create or Read.",
+      "The database demands that the consent names the session and model of the lane. Routing creates the session number per call and stores the planned model id, while the check uses the provider model name."
+    ],
+    "design_advice": "Fix the instance and the model name before the consent is granted. Do not loosen the consent rules.",
+    "proof": "A routed BYOK stage with a test provider launches once under its consent, stores its output and ends; another session, another model or a second launch is refused before the factory.",
+    "ref": "MT-172.json#/host_lead_20261222_routing_cloud_preflight_decision"
   }
 }

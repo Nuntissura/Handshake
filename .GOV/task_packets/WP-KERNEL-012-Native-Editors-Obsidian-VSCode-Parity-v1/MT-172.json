@@ -39693,5 +39693,35 @@
       "The process id of a launch is not checked against the process ledger, as before for a first launch."
     ],
     "state": "Schema not frozen and not projected."
+  },
+  "host_lead_20261222_schema_frozen_2": {
+    "recorded_at_utc": "2026-12-22T17:18:15.036690+00:00",
+    "refines": "host_lead_20261222_schema_frozen",
+    "review": "fd3a8a31..a2ff8627 ACCEPT for source, reviewer other than the author. Not a runtime verdict.",
+    "cloud_head": "a2ff8627d2d5732e93aa99b5b4aa01e03ab88a96",
+    "combined_from": [
+      "1c3bd2bd970800151097fa6b0e26b95d3683694c",
+      "a2ff8627d2d5732e93aa99b5b4aa01e03ab88a96"
+    ],
+    "model_lane_schema_surql": {
+      "blob": "f21cc2c66973d3b649d7356d6281c16f2bafe160",
+      "sha256": "34c9d8f0fd0a87123e478b37688a93ea00cde5cc53a50ccd302120a67d76893e"
+    },
+    "schema_surql": {
+      "blob": "2f293777dd75184ee4e077e5edca2b88e81727bc",
+      "sha256": "79d58de470737dffc5054270e6aa5a2164951d46376f8111bad857fe77c5b3ee"
+    },
+    "supersedes_projection_input": "b6f9c789acc7fb0a13a1473e50a471a75335128d",
+    "next": "A reviewed projection rule for the changed event, then the projection of the five values. Tests may still be added; the schema changes only for a compile error or a failed test.",
+    "closed": "An engine profile lane whose first launch failed cannot occur in routing: a profile launch with an existing run is rejected."
+  },
+  "host_lead_20261222_routing_cloud_preflight_decision": {
+    "recorded_at_utc": "2026-12-22T17:18:15.036690+00:00",
+    "refines": "host_lead_20261222_routing_cloud_preflight",
+    "decision": "Not repaired in MT-172. Whole-WP condition, shown to the final validator, who may overrule.",
+    "reason": "The schema of 34fb6f34 also demands a consent that names the exact session and model of the lane, and routing creates the session number per call. Repairing only the first check would move the refusal behind the factory.",
+    "effect": "A BYOK stage in routing is stored Failed before its factory, without a provider call.",
+    "proof_limit": "The join over an ended BYOK lane can be proven only at the store; through the coordinator only with an Official CLI stage.",
+    "packet_ref": "packet.json#/host_lead_20261222_whole_wp_condition_routing_byok"
   }
 }
