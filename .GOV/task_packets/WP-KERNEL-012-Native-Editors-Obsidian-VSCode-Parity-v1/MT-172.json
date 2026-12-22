@@ -41109,5 +41109,30 @@
     "decision": "The faults in the test are repaired. The test is split: one part without the open product points, one part with exactly these points under the original name, each reported by itself. No assertion is removed and none is marked as an expected failure.",
     "open": "An independent reviewer establishes per product point what the authority requires, whether operator_decision_20261222_mt172_pass_scope covers it literally, and whether MT-172 must repair it. Until then none of them counts as excused.",
     "restored_field_definitions": "Two context bundle tests bootstrap after a restored field definition: PASS by source, unproven for their fields."
+  },
+  "host_lead_20261222_engine_probe_result_2": {
+    "recorded_at_utc": "2026-12-22T20:35:55.518429+00:00",
+    "refines": "host_lead_20261222_engine_probe_release_4",
+    "run_4": {
+      "compile_exit": 0,
+      "run_exit": 0,
+      "target_unchanged": true,
+      "source_hash_after_run": "unchanged, b9292d42ee7f513f320e683b211a99a5d625a21f8e8f5d4cea9c5372dc8f1a49",
+      "run_log_sha256": "73e13fa6aacb44b9f22d039c209f7f44b21c2ce3d805078c4c8fdd3582ffdc0f",
+      "receipt_sha256": "f16f3fe80b4aaaa3b87432bfd775b5fbffb9bf38c26c117caaa9b0d0129ec1e1",
+      "counts": "SAME 47, DIFFERENT 0, OPEN 7; controls as expected; all cases shared with run 3 give the same line"
+    },
+    "measured": [
+      "For a signed-in user field permissions are applied before WHERE, on a table and on a list of records. The present memory_runs therefore selects nothing; the form of the planned patch selects exactly the right row.",
+      "The new memory pack forms show the content to an allowed reader and hide it if one document is not readable.",
+      "The new context field is stored completely on create, a changed value stays hidden, a refresh repairs it.",
+      "A stored object loses an optional key that is NONE and is then unequal to a computed object that still holds it."
+    ],
+    "to_follow_up": "Whether the last point hides rows in the product, for example a recovery event without error code. With the author of the navigation repairs.",
+    "limits": [
+      "A row without record_json, possible only through owner-level damage, stops the whole read with an error.",
+      "Small in-memory model, no proof of a product repair."
+    ],
+    "build_rule": "The scripts compare head, tree and cleanliness of the clone before and after a build, but would not notice a file changed and restored in between. Therefore nobody writes in a clone from its freeze until its builds have ended."
   }
 }
