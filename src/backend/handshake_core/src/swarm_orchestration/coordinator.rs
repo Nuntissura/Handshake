@@ -1037,8 +1037,11 @@ impl Drop for ManagedGenerationFinalizer {
             handle.state = ModelSessionState::Cancelling;
             // This drop chooses the terminal intent, so it is the first claimant. Tokio drops a
             // scoped future inside its task-local scope, so the caller's operation is still current.
-            let terminal_authority =
-                RetainedTerminalAuthority::capture(handle, ModelSessionState::Cancelled);
+            let terminal_authority = RetainedTerminalAuthority::capture(
+                &self.coordinator,
+                handle,
+                ModelSessionState::Cancelled,
+            );
             handle.cleanup = Some(PendingSessionCleanup {
                 authoritative_start: None, retained_stop: None, lifecycle_attempted: false,
                 terminal: ModelSessionState::Cancelled,
@@ -1232,7 +1235,8 @@ struct PendingSessionCleanup {
     resource_evicted_event_id: Uuid,
     cloud_revocation: Option<CloudRevocationCleanupIntent>,
     /// The first claimant's operation, kept until the terminal lane commit succeeds. When the first
-    /// claimant had none, the first later caller with a matching Create operation supplies it.
+    /// claimant had no Create operation for this scope, the first later caller that has one supplies
+    /// it.
     terminal_authority: Option<RetainedTerminalAuthority>,
     /// The terminal lane commit succeeded, so later retries skip it and need no authority for it.
     terminal_lane_committed: bool,
@@ -1298,8 +1302,8 @@ pub enum LaneSaveFaultForTest {
     },
 }
 
-/// The captured operation of the caller that chose the terminal intent or, when that caller had
-/// none, of the first authorized caller that asked to finish it. It is not standing authority: it is
+/// The captured workspace Create of the caller that chose the terminal intent or, when that caller had
+/// none, of the first caller with one that asked to finish it. It is not standing authority: it is
 /// released only for the session incarnation, process, lane and terminal state it was captured for (a
 /// lane belongs to exactly one run), every use signs in to the database again, and it is dropped once
 /// the terminal lane commit succeeds or the session handle goes. It holds the caller's session token,
@@ -1313,11 +1317,18 @@ struct RetainedTerminalAuthority {
 }
 
 impl RetainedTerminalAuthority {
-    /// Captures the current task's operation for `handle`; a session without a lane needs none, and
-    /// a task without an operation (the lease reaper) has none to give.
-    fn capture(handle: &SessionHandle, terminal: ModelSessionState) -> Option<Self> {
-        crate::storage::surreal::current_record_user_scope()?;
+    /// Captures the current task's operation for `handle` when it can commit the terminal lane
+    /// status: a workspace Create in the store's exact scope. A session without a lane needs none.
+    /// The lease reaper has none to give, and an Update or Read could only block a later Create.
+    fn capture(
+        coordinator: &SwarmCoordinator,
+        handle: &SessionHandle,
+        terminal: ModelSessionState,
+    ) -> Option<Self> {
         let lane_id = handle.dexterity_lane_id.clone()?;
+        if !coordinator.holds_workspace_create() {
+            return None;
+        }
         Some(Self {
             operation: Box::new(crate::storage::surreal::capture_model_lane_operation()),
             spawn_generation: handle.spawn_generation,
@@ -7251,8 +7262,8 @@ impl SwarmCoordinator {
         }
         let cleanup_spawn_generation = handle.spawn_generation;
         if handle.state == ModelSessionState::Cancelling {
-            // A session first ended without an operation cannot commit its terminal lane status. The
-            // first later caller with a Create operation for this store's exact scope supplies it;
+            // A session first ended without a Create operation cannot commit its terminal lane
+            // status. The first later caller with one for this store's exact scope supplies it;
             // an authority that was captured before is never replaced, and the intent stays.
             let supplied_authority = handle
                 .cleanup
@@ -7263,8 +7274,7 @@ impl SwarmCoordinator {
                         && pending.cloud_revocation.is_none()
                 })
                 .map(|pending| pending.terminal)
-                .filter(|_| self.holds_workspace_create())
-                .and_then(|terminal| RetainedTerminalAuthority::capture(handle, terminal));
+                .and_then(|terminal| RetainedTerminalAuthority::capture(self, handle, terminal));
             let pending = handle.cleanup.as_mut().ok_or_else(|| {
                 SwarmError::LedgerFailed(format!(
                     "session {instance_id} has a cancelling state without a cleanup receipt"
@@ -7373,7 +7383,7 @@ impl SwarmCoordinator {
             terminal_event_id: Uuid::now_v7(),
             resource_evicted_event_id: Uuid::now_v7(),
             cloud_revocation: None,
-            terminal_authority: RetainedTerminalAuthority::capture(handle, terminal),
+            terminal_authority: RetainedTerminalAuthority::capture(self, handle, terminal),
             terminal_lane_committed: false,
             receipts_without_lane: false,
         });
@@ -8072,6 +8082,10 @@ impl SwarmCoordinator {
         }
     }
 
+    /// Writes one cleanup receipt. A receipt's lane is immutable, so while it is undecided whether
+    /// this session's lane was saved, nothing is written: a restarted routing stage has an older row
+    /// under the same lane id, and a receipt naming it would refuse every later one. The cleanup
+    /// keeps the failed decision as its error, so it never reaches `Completed` in that state.
     async fn record_cleanup_receipt(
         &self,
         owner: &CleanupReceiptOwner<'_>,
@@ -8079,7 +8093,14 @@ impl SwarmCoordinator {
     ) -> SwarmResult<()> {
         if let Some(store) = self.inner.model_lane_store.as_ref() {
             let instance_id = owner.instance_id;
-            let (lane_id, process_uuid, terminal_event_id, resource_evicted_event_id, cloud) = {
+            let (
+                lane_id,
+                lane_undecided,
+                process_uuid,
+                terminal_event_id,
+                resource_evicted_event_id,
+                cloud,
+            ) = {
                 let registry = self.inner.registry.lock().expect("registry poisoned");
                 let handle = registry
                     .get(&instance_id)
@@ -8090,17 +8111,31 @@ impl SwarmCoordinator {
                         "session {instance_id} cleanup receipt requested without cleanup state"
                     ))
                 })?;
+                let lane_id = handle
+                    .dexterity_lane_id
+                    .clone()
+                    .filter(|_| !cleanup.receipts_without_lane);
+                let lane_undecided = lane_id.is_some()
+                    && cleanup.cloud_revocation.is_none()
+                    && !matches!(
+                        *handle.dexterity_lane_save.borrow(),
+                        DexterityLaneSave::Saved | DexterityLaneSave::Absent
+                    );
                 (
-                    handle
-                        .dexterity_lane_id
-                        .clone()
-                        .filter(|_| !cleanup.receipts_without_lane),
+                    lane_id,
+                    lane_undecided,
                     handle.process_record_id.as_uuid(),
                     cleanup.terminal_event_id,
                     cleanup.resource_evicted_event_id,
                     cleanup.cloud_revocation.as_ref().map(|intent| (intent.clone(), cleanup.authoritative_start.clone())),
                 )
             };
+            if lane_undecided {
+                self.trace_terminate(instance_id, || {
+                    "cleanup_receipt_withheld_lane_save_undecided".to_string()
+                });
+                return Ok(());
+            }
             let write = async {
                 if let Some((intent, start)) = cloud {
                     let captured = owner.authority.cloned().ok_or_else(|| SwarmError::LedgerFailed("CX-MM-007 cleanup owner is missing its original request authority".into()))?;
