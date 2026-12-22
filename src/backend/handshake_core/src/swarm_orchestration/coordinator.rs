@@ -355,6 +355,57 @@ fn routing_read_text_is_definite(text: &str) -> bool {
         .any(|marker| text.contains(marker))
 }
 
+/// Starts the error of a generation whose terminal event could not be stored.
+const TERMINAL_EVENT_REJECTED: &str = "terminal event persistence rejected: ";
+
+/// Whether a generation ended only because the store of its terminal event was delayed. The message of a
+/// provider never counts, whatever it says.
+fn routing_generation_ended_on_store_delay(
+    error: &crate::model_runtime::ModelRuntimeError,
+) -> bool {
+    let crate::model_runtime::ModelRuntimeError::GenerateError(message) = error else {
+        return false;
+    };
+    message
+        .strip_prefix(TERMINAL_EVENT_REJECTED)
+        .is_some_and(|stored| {
+            !stored.contains("; provider result: ") && routing_error_text_is_inconclusive(stored)
+        })
+}
+
+/// What a snapshot says about the claim of a stage whose dispatch ended with an error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RoutingOriginClaim {
+    /// Ours, and its lease still runs.
+    Current,
+    /// Ours, but its lease has ended: nothing can be stored for it, and a recover can schedule it.
+    Expired,
+    /// Stored as ended, or claimed by another attempt.
+    Gone,
+}
+
+fn routing_origin_claim(
+    claim: &super::routing_execution::ModelLaneRoutingStageClaim,
+    stored_attempt: u32,
+    stored_fencing_token: Option<&str>,
+    stored_lease_owner: Option<&str>,
+    stored_lease_end_unix_ms: Option<u64>,
+    now_unix_ms: i64,
+) -> RoutingOriginClaim {
+    if stored_attempt != claim.attempt
+        || stored_fencing_token != Some(claim.fencing_token.as_str())
+        || stored_lease_owner != Some(claim.lease_owner.as_str())
+    {
+        return RoutingOriginClaim::Gone;
+    }
+    let now = u64::try_from(now_unix_ms).unwrap_or(0);
+    if stored_lease_end_unix_ms.is_none_or(|end| end < now) {
+        RoutingOriginClaim::Expired
+    } else {
+        RoutingOriginClaim::Current
+    }
+}
+
 /// Why a stage did not get its run.
 enum RoutingRunFailure {
     Definite(String),
@@ -459,6 +510,43 @@ async fn heartbeat_routing_stage(
     .await
     .map(|execution| routing_lease_end(&execution, claim))
     .map_err(RoutingHeartbeatError::Rejected)
+}
+
+/// Renews the lease of `claim` right before its launch, so that the start of the session has a whole
+/// lease. The store refuses a renewal that comes after the present lease.
+async fn renew_routing_lease_before_launch(
+    store: &super::model_lane::ModelLaneStore,
+    execution_store: &super::routing_execution::ModelLaneRoutingExecutionStore,
+    claim: &super::routing_execution::ModelLaneRoutingStageClaim,
+    instance_id: &str,
+    lease_ends_at_unix_ms: Option<u64>,
+) -> Result<(), String> {
+    use super::routing_execution::ModelLaneRoutingStageStateKind::InFlight;
+    loop {
+        let renewal = heartbeat_routing_stage(
+            store,
+            execution_store,
+            claim,
+            InFlight,
+            Some(instance_id.to_owned()),
+            None,
+            None,
+        );
+        let Err(error) = Box::pin(renewal).await else {
+            return Ok(());
+        };
+        let delayed = match &error {
+            RoutingHeartbeatError::Unknown(_) => true,
+            RoutingHeartbeatError::Refused(_) => false,
+            RoutingHeartbeatError::Rejected(detail) => routing_error_text_is_inconclusive(detail),
+        };
+        if !delayed
+            || !routing_lease_allows_retry(lease_ends_at_unix_ms, Utc::now().timestamp_millis())
+        {
+            return Err(error.to_string());
+        }
+        tokio::time::sleep(ROUTING_HEARTBEAT_RETRY).await;
+    }
 }
 
 /// After a failed heartbeat: the stored cancellation of this attempt, or `None` when its claim is still
@@ -1265,7 +1353,7 @@ impl ManagedGenerationFinalizer {
         let (state, terminal_result) =
             self.finalize_terminal(ManagedGenerationDisposition::completed());
         if let Err(error) = terminal_result {
-            let reason = format!("terminal event persistence rejected: {error}");
+            let reason = format!("{TERMINAL_EVENT_REJECTED}{error}");
             if state == Some(ModelSessionState::Generating) {
                 let _ = self
                     .coordinator
@@ -6503,6 +6591,25 @@ impl SwarmCoordinator {
                     claim.stage_id
                 )));
             }
+            if let Err(error) = renew_routing_lease_before_launch(
+                routing_lane_store,
+                execution_store,
+                &claim,
+                &expected_instance_id,
+                launch_lease_ends,
+            )
+            .await
+            {
+                return leave_routing_stage_unsettled(
+                    unsettled_stages,
+                    routing_lane_store,
+                    execution_store,
+                    &claim,
+                    Some(&expected_instance_id),
+                    &format!("routing lease was not renewed before the launch: {error}"),
+                )
+                .await;
+            }
             let (instance_id, spawn_generation) = match self
                 .spawn_session_with_run(request, Some(launch_run), None)
                 .await
@@ -6574,13 +6681,27 @@ impl SwarmCoordinator {
             let mut lease_ends = in_flight
                 .ok()
                 .and_then(|execution| routing_lease_end(&execution, &claim));
-            let mut stream = self.generate_session_managed_generation(
+            let mut stream = match self.generate_session_managed_generation(
                 instance_id,
                 spawn_generation,
                 generate_request,
                 routing_parent_session_id,
                 persisted_instance_id.clone(),
-            )?;
+            ) {
+                Ok(stream) => stream,
+                Err(error) => {
+                    // The dispatch loop ends this session only when it also cancels the stage.
+                    let cleanup = self
+                        .cancel_session_generation(
+                            instance_id,
+                            spawn_generation,
+                            "routing generation could not start",
+                        )
+                        .await;
+                    log_cleanup_after_stored_stage(execution_id, instance_id, cleanup);
+                    return Err(error);
+                }
+            };
             let mut output = String::new();
             let mut heartbeat = tokio::time::interval(std::time::Duration::from_secs(10));
             heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -6662,7 +6783,7 @@ impl SwarmCoordinator {
                     Err(err) => {
                         let detail = err.to_string();
                         // The model may have finished: the store of its terminal event was delayed.
-                        if routing_error_text_is_inconclusive(&detail) {
+                        if routing_generation_ended_on_store_delay(&err) {
                             let cleanup = self
                                 .cancel_session_generation(instance_id, spawn_generation, &detail)
                                 .await;
@@ -6888,14 +7009,26 @@ impl SwarmCoordinator {
                             )));
                         }
                     };
-                    let origin_still_current = snapshot
-                        .and_then(|execution| execution.stages.get(&origin_claim.stage_id).cloned())
-                        .is_some_and(|stage| {
-                            stage.attempt == origin_claim.attempt
-                                && stage.fencing_token.as_deref()
-                                    == Some(origin_claim.fencing_token.as_str())
+                    let origin = snapshot
+                        .as_ref()
+                        .and_then(|execution| execution.stages.get(&origin_claim.stage_id))
+                        .map_or(RoutingOriginClaim::Gone, |stage| {
+                            routing_origin_claim(
+                                &origin_claim,
+                                stage.attempt,
+                                stage.fencing_token.as_deref(),
+                                stage.lease_owner.as_deref(),
+                                stage.lease_expires_at_unix_ms,
+                                Utc::now().timestamp_millis(),
+                            )
                         });
-                    if origin_still_current {
+                    // Its lease ran out, for example during a slow session start. The error text does
+                    // not show that: a claim that was taken over is refused with the same one.
+                    if origin == RoutingOriginClaim::Expired {
+                        unsettled_error.get_or_insert(err);
+                        continue;
+                    }
+                    if origin == RoutingOriginClaim::Current {
                         self.cancel_siblings_while_driving(
                             &mut pending,
                             &mut queued,
@@ -10365,6 +10498,59 @@ mod routing_heartbeat_tests {
         }
         let damaged = ModelLaneError::from(record("damaged")).to_string();
         assert!(routing_read_text_is_definite(&damaged), "{damaged}");
+    }
+
+    #[test]
+    fn a_failed_stage_with_an_expired_lease_is_still_ours() {
+        use super::super::routing_execution::ModelLaneRoutingStageClaim;
+        use RoutingOriginClaim::{Current, Expired, Gone};
+
+        let claim = ModelLaneRoutingStageClaim {
+            execution_id: "execution".into(),
+            stage_id: "stage".into(),
+            attempt: 2,
+            fencing_token: "fence".into(),
+            lease_owner: "owner".into(),
+            lease_expires_at_unix_ms: 1_000,
+            dispatch_target: super::super::routing::ModelLaneRoutingDispatchTarget::LocalModel,
+            expected_run_id: "run".into(),
+            expected_lane_id: "lane".into(),
+            expected_model_id: "model".into(),
+            expected_provider: None,
+        };
+        let origin = |attempt, fence, owner, lease| {
+            routing_origin_claim(&claim, attempt, fence, owner, lease, 5_000)
+        };
+        let (fence, owner) = (Some("fence"), Some("owner"));
+        // The stored lease counts, not the one the claim started with.
+        assert_eq!(origin(2, fence, owner, Some(6_000)), Current);
+        assert_eq!(origin(2, fence, owner, Some(5_000)), Current);
+        assert_eq!(origin(2, fence, owner, Some(4_999)), Expired);
+        // Taken over, with a lease that runs or has ended again.
+        assert_eq!(origin(3, Some("other"), owner, Some(6_000)), Gone);
+        assert_eq!(origin(2, Some("other"), owner, Some(4_999)), Gone);
+        assert_eq!(origin(2, fence, Some("other"), Some(4_999)), Gone);
+        // A stage that has ended holds no claim.
+        assert_eq!(origin(2, None, None, None), Gone);
+    }
+
+    #[test]
+    fn a_provider_message_never_counts_as_a_store_delay() {
+        use crate::model_runtime::ModelRuntimeError;
+
+        let delay = SurrealStorageError::StatementTimeout { waited_ms: 1 }.to_string();
+        let ended = |message: String| {
+            routing_generation_ended_on_store_delay(&ModelRuntimeError::GenerateError(message))
+        };
+        assert!(ended(format!("{TERMINAL_EVENT_REJECTED}{delay}")));
+        assert!(!ended(format!("{TERMINAL_EVENT_REJECTED}damaged")));
+        assert!(!ended(delay.clone()));
+        assert!(!ended(format!(
+            "{TERMINAL_EVENT_REJECTED}damaged; provider result: {delay}"
+        )));
+        assert!(!routing_generation_ended_on_store_delay(
+            &ModelRuntimeError::Cancelled
+        ));
     }
 
     #[test]

@@ -5226,11 +5226,13 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  only an unfinished cleanup of the same execution, or of an instance it is about to \
                  reuse, holds it up. A routing stage attaches its lane to the run that its execution \
                  names; when that run is missing, damaged or different, the stage is stored as \
-                 Failed. When a routing step is only delayed, or its error does not show a definite fault, execute or \
-                 recover returns an error instead: the stage is stored neither as Failed nor as \
-                 Cancelled, no cloud stage starts for it, and after its lease ends a recover from the \
-                 same login session schedules it again. A third expired attempt is still stored as \
-                 Failed, which can start the cloud stage. \
+                 Failed. When the delay of a routing step is recognised, execute or recover returns an \
+                 error instead: the stage is not stored as Failed or Cancelled by itself, no cloud \
+                 stage starts for it, and after its lease ends a recover from the same login session \
+                 schedules it again. If another stage of the same wave fails, the remaining stages are \
+                 cancelled. Recovering a stage whose ending was delayed generates again; for a cloud \
+                 stage that can mean a second paid call, within the attempt limit and its consent. A \
+                 third expired attempt is still stored as Failed, which can start the cloud stage. \
                  Routing recovery preserves the canonical lane_id: \
                  `dispatch_ready_routing_stages` maps `claim.attempt` N to \
                  `DexterityLaunchContract::restart_generation` N-1. Generation zero keeps the \
