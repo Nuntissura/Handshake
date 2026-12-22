@@ -40442,5 +40442,16 @@
       "On c1 the matcher is run again; the line must be 6231 or the patch is rebuilt and reviewed",
       "The guard test and an_update_refuses_a_changed_or_foreign_run_and_stores_no_lane run early"
     ]
+  },
+  "host_lead_20261222_r52_trial_compile_4_result": {
+    "recorded_at_utc": "2026-12-22T18:27:36.991027+00:00",
+    "refines": "host_lead_20261222_r52_trial_compile_4",
+    "result": "TRIAL_NO_ERRORS, exit 0, 1147 s, 487 of 487 targets, no guard stop",
+    "head": "289229f62860b0c3290434035df4f28b6e1b3f60",
+    "tree": "f369214bd4bc191e8c84d29f1ce23a31373f0e23",
+    "receipt": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/trial-check-4/trial.json",
+    "receipt_sha256": "fff8c0ede9b44afb74baaf3746a0b3fc27b2460f1ee0ccb6f026b9bb4a332577",
+    "not_proof": "Not B7. Does not contain h after 81312670, setup after f7ff0a3a or the correction of the two combined tests. No test was run.",
+    "decision": "No fifth trial compile. After the pins and the review of the final head, B7 runs directly on it; its command differs only by --keep-going."
   }
 }
