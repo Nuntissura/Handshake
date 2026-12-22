@@ -5450,7 +5450,10 @@ fn page_model_lane_promotion() -> NewUserManualPage {
                  `promotion_decision_id`, `promotion_gate_ref`, `promotion_receipt_ref`, \
                  `promoted_artifact_ref`, `promoted_artifact_sha256`, and \
                  `promoted_artifact_version`; direct promoted messages fail closed with \
-                 PromotionGate resolution wording.",
+                 PromotionGate resolution wording. The artifact binding of the decision must \
+                 already be stored in the same run and scope with the same sha256 and version. \
+                 The same check runs on every later read: `ModelLaneStore::replay_run` returns \
+                 the promoted message only while its decision and artifact binding still match.",
             ),
             section(
                 "workflows",
@@ -5499,6 +5502,12 @@ fn page_model_lane_promotion() -> NewUserManualPage {
                 "Recover by replaying embedded SurrealDB rows through \
                  `ModelLaneStore::replay_promotion_decisions(run_id)` ordered by \
                  `event_ledger_seq`, then compare each row to its `kernel_event_ledger` receipt. \
+                 Replay returns an integrity error, not a shorter list, when a recorded decision \
+                 is missing or differs from its receipt. Do not read that error as a run without \
+                 decisions. `ModelLaneStore::replay_run` does the same for a message whose stored \
+                 row differs from its receipt. A message whose receipt lost its scope or identity \
+                 is still left out without an error, and so is a decision whose consumption \
+                 receipt was changed. \
                  Inspect `canonical_hash_basis`, `canonical_decision_hash`, \
                  `current_event_ledger_version`, `current_schema_id`, `denial_reason`, \
                  `state_history`, `final_state`, `promotion_gate_ref`, \
@@ -8284,7 +8293,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "idempotency conflict".into(),
         ],
         recovery_steps: vec![
-            "Replay promotion decisions by run_id with ModelLaneStore::replay_promotion_decisions and compare event_ledger_seq to kernel_event_ledger.".into(),
+            "Replay promotion decisions by run_id with ModelLaneStore::replay_promotion_decisions and compare event_ledger_seq to kernel_event_ledger. An integrity error means that a recorded decision is missing or differs from its receipt; it does not mean that the run has no decisions.".into(),
             "For stale CRDT denials, inspect the selected advisory ModelLaneMessage rows because current_base_snapshot_ref/current_state_vector are DB-derived, then request promotion again with a new idempotency_key.".into(),
             "For schema denials, compare schema_id to model_lane_schema_registry before retry.".into(),
             "For aggregate version denials, read the current kernel_event_ledger aggregate version and rebuild the decision input.".into(),
