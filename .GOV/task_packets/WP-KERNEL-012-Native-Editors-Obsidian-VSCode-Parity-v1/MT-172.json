@@ -58196,5 +58196,58 @@
     "aae5c5a0251ecda21": "PASS, source reading only",
     "open": "a37e1919321a7c901",
     "limit": "a missing checkpoint in the launch test on a loaded disk is first examined as the limit of 2 s"
+  },
+  "host_lead_20261223_reviews_hundred_eighth_round": {
+    "recorded_at_utc": "2026-12-23T09:05:18.546016+00:00",
+    "basis": "source reading only",
+    "219-v2": {
+      "sha256": "f7efccca9a281c0d98e159c3061210dc5c1bf13acee20b0de2c225e8a3789f05",
+      "aae5c5a0251ecda21": "PASS",
+      "a37e1919321a7c901": "GO"
+    },
+    "both_reviewers_have_accepted": [
+      "219-v2"
+    ],
+    "checked_by_host_lead": "219-v2 on a06e13cc42c2c1c140e8b86c219cda0f0a4565e3 gives 87ede73c9b970030bf8666fffba7db89b08a3b14"
+  },
+  "host_lead_20261223_patch_223": {
+    "recorded_at_utc": "2026-12-23T09:05:18.546016+00:00",
+    "author": "a672583dc5aa3fd19",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/search-test-uses-several-words-again-on-219-v2.patch",
+    "sha256": "1777c33b9f0af1944dd0f3bff71afa5cb74bb7a6dd98f27c5ab045b09551daf9",
+    "scope": "one test in tests/user_manual_storage_tests.rs, in both path lists",
+    "change": "mt194_search_is_bounded_and_literal searches for embedded SurrealDB again, as at 98efa4d0",
+    "checked_by_host_lead": "compared with 98efa4d0; on 219-v2 it gives a07db1a24ce8637809017bf11a681d1fa7910127",
+    "reviewers": [
+      "a37e1919321a7c901",
+      "abdb3223ddf00424f"
+    ],
+    "if_red": "a red run is a finding about the manual search and never a reason to weaken the search text"
+  },
+  "host_lead_20261223_tests_with_the_same_assertions_v2": {
+    "recorded_at_utc": "2026-12-23T09:05:18.546016+00:00",
+    "by": "a672583dc5aa3fd19, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/tests-same-assertions-v2.tsv",
+    "sha256": "81649c55d803e6246dcd7a2f885051185b8a6b9383568bec8c5124e28e412b59",
+    "result": "of the 260 one test is weaker (223), five have a changed input without need of repair",
+    "read": {
+      "read": 101,
+      "read_partly": 183,
+      "unread_outside_the_lists": 562
+    }
+  },
+  "host_lead_20261223_validator_exceptions_v7": {
+    "recorded_at_utc": "2026-12-23T09:05:18.546016+00:00",
+    "by": "a37e1919321a7c901, source reading only",
+    "files": {
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/validator-exceptions-v7.tsv": "da3b1b78263400907547c738245c52dcf8f99db9dcbc53b4eaeb085ab116dc3e",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/validator-exceptions-v6-to-v7.tsv": "421d18b1bd6de140a27d34cf1dfd07a45956526915d8f83756173f7306232db3"
+    },
+    "rows": 545,
+    "decisions": [
+      "a blocker whose patch both reviewers accepted stays a blocker until its tests ran green on the final head; it is marked accepted, not run",
+      "schema_revision171.rs stands in execution.allowed_write_paths and not in scope.allowed_paths, so every change there stays a recorded exception",
+      "216 for enrolled members: a run has to show that a member still reaches the own runs"
+    ]
   }
 }
