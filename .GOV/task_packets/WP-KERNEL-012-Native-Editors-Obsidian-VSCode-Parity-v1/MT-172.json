@@ -57669,5 +57669,23 @@
     },
     "211b": "new header as 211b-v2, code unchanged",
     "corrects_host_lead_20261223_patch_211b": "the damaging step fails earlier: without a routing binding the row is not readable, expected text 'routing test corruption target is incomplete or already corrupt'; a right to change it would not be enough, the damage has to be done as the store owner"
+  },
+  "host_lead_20261223_early_run_cases_second_half": {
+    "recorded_at_utc": "2026-12-23T08:44:32.934493+00:00",
+    "by": "abdb3223ddf00424f, source reading only, tree 445f4ec4278324267979e31b1f31c87b1c5ee1fa",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/early-run-cases-read-part-2.tsv",
+    "sha256": "37f2391643c0e74a2043a7c5c0a735582cd7127852d08b71a12e5551911b7888",
+    "result": "cases 31-59: none will stop, 3 doubtful because of time limits, 26 nothing found, seven points not followed to the end",
+    "decision": {
+      "44 chat-late-prefix and 40 chat-cancel": "215: 60 s teardown limit as chat-revocation has, and the two waits of 5 s to 30 s; limits of the test set-up, no assertion",
+      "58 cloud-end-expired": "stays, the early run measures it"
+    },
+    "next": "the seven points are followed by abdb3223ddf00424f"
+  },
+  "host_lead_20261223_gone_tests_part_1_v2": {
+    "recorded_at_utc": "2026-12-23T08:44:32.934493+00:00",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/tests-gone-part-1-v2.tsv",
+    "sha256": "89306a2ba6acd7569cd6594886e8bf66f2be77a8b34738d39ac94b9d5c3bf994",
+    "change": "evidence of rows 113 and 155, no judgement"
   }
 }
