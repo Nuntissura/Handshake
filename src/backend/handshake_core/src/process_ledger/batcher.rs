@@ -105,6 +105,18 @@ impl LedgerBatcher {
             .append_stop(self.attach_runtime_owner_to_stop(event))
     }
 
+    /// Number of rows refused before the queue; see [`ProcessLedgerWriter::refused_rows`].
+    pub fn refused_rows(&self) -> u64 {
+        self.writer.refused_rows()
+    }
+
+    /// Whether the store would accept this START; nothing is queued or counted.
+    pub(crate) fn check_start(&self, event: ProcessStart) -> Result<(), ProcessLedgerError> {
+        self.writer.check_row(&super::LedgerEvent::Start(
+            self.attach_runtime_owner_to_start(event),
+        ))
+    }
+
     /// The START identity this ledger accepted for `process_uuid`, while its
     /// STOP row is still outstanding.
     ///

@@ -29,6 +29,7 @@ use handshake_core::model_runtime::ModelId;
 use handshake_core::process_ledger::{
     drain_and_join_ledger_writer, LedgerBatcher, LedgerBatcherConfig, LedgerDrainJoinOutcome,
     LedgerEvent, NoopOverflowSink, ProcessLedgerError, ProcessLedgerStore, ReclaimResourceScope,
+    RowAdmissionCheck,
 };
 use handshake_core::storage::surreal::{RowFilter, ScalarValue};
 use handshake_core::swarm_orchestration::model_lane::{
@@ -111,22 +112,36 @@ struct ExplicitTestScopeStore {
     inner: Arc<dyn ProcessLedgerStore>,
 }
 
+fn stamp_operator_chat_scope(event: &mut LedgerEvent) -> Result<(), ProcessLedgerError> {
+    let metadata = match event {
+        LedgerEvent::Start(start) => &mut start.metadata_jsonb,
+        LedgerEvent::Stop(stop) => &mut stop.metadata_jsonb,
+    };
+    let object = metadata.as_object_mut().ok_or_else(|| {
+        ProcessLedgerError::InvalidConfig(
+            "CLI test lifecycle metadata must be an object".to_string(),
+        )
+    })?;
+    let exact = operator_chat_process_metadata();
+    object.extend(exact.as_object().expect("exact test scope is an object").clone());
+    Ok(())
+}
+
 #[async_trait]
 impl ProcessLedgerStore for ExplicitTestScopeStore {
+    /// The check of the inner store, asked about the stamped row it will receive.
+    fn row_admission(&self) -> RowAdmissionCheck {
+        let check = self.inner.row_admission();
+        Arc::new(move |event: &LedgerEvent| {
+            let mut event = event.clone();
+            stamp_operator_chat_scope(&mut event)?;
+            check(&event)
+        })
+    }
+
     async fn write_batch(&self, mut events: Vec<LedgerEvent>) -> Result<(), ProcessLedgerError> {
-        let exact = operator_chat_process_metadata();
-        let exact = exact.as_object().expect("exact test scope is an object");
         for event in &mut events {
-            let metadata = match event {
-                LedgerEvent::Start(start) => &mut start.metadata_jsonb,
-                LedgerEvent::Stop(stop) => &mut stop.metadata_jsonb,
-            };
-            let object = metadata.as_object_mut().ok_or_else(|| {
-                ProcessLedgerError::InvalidConfig(
-                    "CLI test lifecycle metadata must be an object".to_string(),
-                )
-            })?;
-            object.extend(exact.clone());
+            stamp_operator_chat_scope(event)?;
         }
         self.inner.write_batch(events).await
     }

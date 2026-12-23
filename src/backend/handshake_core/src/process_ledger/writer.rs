@@ -77,6 +77,13 @@ pub enum ProcessLedgerError {
     InvalidConfig(String),
     #[error("PROCESS_LEDGER_ENQUEUE_DROPPED: {0}")]
     EnqueueDropped(String),
+    /// The store can never write this row, so the writer did not accept it.
+    #[error("PROCESS_LEDGER_ROW_REFUSED: {event_kind} row for process_uuid {process_uuid} was refused before the queue: {reason}")]
+    RowRefused {
+        event_kind: String,
+        process_uuid: Uuid,
+        reason: String,
+    },
     #[error("PROCESS_LEDGER_DURABILITY_ACK_LOST: {event_kind} row for process_uuid {process_uuid} lost its store acknowledgement because the ledger writer terminated")]
     DurabilityAckLost {
         event_kind: String,
@@ -202,6 +209,55 @@ impl Default for WriterConfig {
     }
 }
 
+/// The part of a store's row rules that needs no database. It must not hold the store:
+/// every ledger clone keeps the check, and would keep the storage open with it.
+pub type RowAdmissionCheck =
+    Arc<dyn Fn(&LedgerEvent) -> Result<(), ProcessLedgerError> + Send + Sync>;
+
+fn admit_every_row() -> RowAdmissionCheck {
+    Arc::new(|_: &LedgerEvent| Ok(()))
+}
+
+/// Refuses a row the store can never write before it is queued. Such a row fails its
+/// whole batch on every retry and would hold back the rows of all other sessions.
+#[derive(Clone)]
+struct RowAdmission {
+    check: RowAdmissionCheck,
+    refused_rows: Arc<AtomicU64>,
+}
+
+impl RowAdmission {
+    fn new(check: RowAdmissionCheck) -> Self {
+        Self {
+            check,
+            refused_rows: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    fn check(&self, event: &LedgerEvent) -> Result<(), ProcessLedgerError> {
+        (self.check)(event).map_err(|error| ProcessLedgerError::RowRefused {
+            event_kind: event.kind().as_str().to_string(),
+            process_uuid: event.process_uuid(),
+            reason: error.to_string(),
+        })
+    }
+
+    fn admit(&self, event: &LedgerEvent) -> Result<(), ProcessLedgerError> {
+        self.check(event).inspect_err(|error| {
+            let refused_rows = self.refused_rows.fetch_add(1, Ordering::SeqCst) + 1;
+            tracing::error!(
+                target: PROCESS_LEDGER_SOURCE_COMPONENT,
+                event = "ledger_row_refused",
+                event_kind = event.kind().as_str(),
+                process_uuid = %event.process_uuid(),
+                refused_rows,
+                error = %error,
+                "process-ledger row refused before the queue; its caller received the error"
+            );
+        })
+    }
+}
+
 #[async_trait]
 pub trait ProcessLedgerStore: Send + Sync + 'static {
     /// Resolve any durable store authority needed by the first lifecycle write.
@@ -210,6 +266,12 @@ pub trait ProcessLedgerStore: Send + Sync + 'static {
     /// so catalog validation is not charged to a START/STOP durability deadline.
     async fn preflight(&self) -> Result<(), ProcessLedgerError> {
         Ok(())
+    }
+
+    /// The check a writer applies to every row before it queues it. A store that refuses
+    /// rows in [`Self::write_batch`] without asking its database returns that same rule.
+    fn row_admission(&self) -> RowAdmissionCheck {
+        admit_every_row()
     }
 
     async fn write_batch(&self, events: Vec<LedgerEvent>) -> Result<(), ProcessLedgerError>;
@@ -402,6 +464,7 @@ pub struct ReservedProcessLifecycle {
     start_permit: Option<OwnedPermit<LedgerWriteRequest>>,
     stop_permit: Option<OwnedPermit<LedgerWriteRequest>>,
     runtime_owner: Option<super::ProcessRuntimeOwner>,
+    admission: RowAdmission,
 }
 
 /// Queue authority reserved before a reclaimer is allowed to terminate an
@@ -409,6 +472,7 @@ pub struct ReservedProcessLifecycle {
 /// acknowledgement; merely consuming the permit is not reported as STOP.
 pub struct ReservedProcessStop {
     permit: Option<OwnedPermit<LedgerWriteRequest>>,
+    admission: RowAdmission,
 }
 
 impl ReservedProcessStop {
@@ -416,15 +480,17 @@ impl ReservedProcessStop {
         mut self,
         stop: ProcessStop,
     ) -> Result<ProcessLedgerDurabilityAck, ProcessLedgerError> {
+        let event = LedgerEvent::Stop(stop);
+        self.admission.admit(&event)?;
         let permit = self.permit.take().ok_or_else(|| {
             ProcessLedgerError::InvalidConfig(
                 "reserved process STOP is missing its queue permit".to_string(),
             )
         })?;
-        let process_uuid = stop.process_uuid;
+        let process_uuid = event.process_uuid();
         let (durable_ack, receiver) = oneshot::channel();
         permit.send(LedgerWriteRequest::acknowledged(
-            LedgerEvent::Stop(stop),
+            event,
             durable_ack,
             Arc::new(AtomicBool::new(true)),
         ));
@@ -447,6 +513,8 @@ impl ReservedProcessLifecycle {
         if start.runtime_owner.is_none() {
             start.runtime_owner = self.runtime_owner.clone();
         }
+        // A refused START creates no lifecycle, so nothing can publish a STOP for it.
+        self.admission.admit(&LedgerEvent::Start(start.clone()))?;
         let start_permit = self.start_permit.take().ok_or_else(|| {
             ProcessLedgerError::InvalidConfig(
                 "reserved lifecycle is missing its START permit".to_string(),
@@ -484,6 +552,8 @@ impl ReservedProcessLifecycle {
         if start.runtime_owner.is_none() {
             start.runtime_owner = self.runtime_owner.clone();
         }
+        // A refused START creates no lifecycle, so nothing can publish a STOP for it.
+        self.admission.admit(&LedgerEvent::Start(start.clone()))?;
         let start_permit = self.start_permit.take().ok_or_else(|| {
             ProcessLedgerError::InvalidConfig(
                 "reserved lifecycle is missing its START permit".to_string(),
@@ -734,6 +804,7 @@ pub struct ProcessLedgerWriter {
     capacity: usize,
     close_notify: Arc<Notify>,
     recorded_starts: Arc<std::sync::Mutex<HashMap<Uuid, ProcessStart>>>,
+    admission: RowAdmission,
 }
 
 impl ProcessLedgerWriter {
@@ -759,6 +830,7 @@ impl ProcessLedgerWriter {
             capacity: config.capacity,
             close_notify: Arc::clone(&close_notify),
             recorded_starts: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            admission: RowAdmission::new(store.row_admission()),
         };
         let join = tokio::spawn(run_writer(
             receiver,
@@ -802,6 +874,8 @@ impl ProcessLedgerWriter {
             capacity: config.capacity,
             close_notify: Arc::new(Notify::new()),
             recorded_starts: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            // No store is known before the first manual drain.
+            admission: RowAdmission::new(admit_every_row()),
         };
         let drain = ProcessLedgerDrain {
             receiver: Mutex::new(receiver),
@@ -822,6 +896,7 @@ impl ProcessLedgerWriter {
         match self.sender.clone().try_reserve_owned() {
             Ok(permit) => Ok(ReservedProcessStop {
                 permit: Some(permit),
+                admission: self.admission.clone(),
             }),
             Err(TrySendError::Full(_sender)) => {
                 mark_degraded(&self.degraded);
@@ -921,6 +996,7 @@ impl ProcessLedgerWriter {
                 start_permit: Some(start_permit),
                 stop_permit: Some(stop_permit),
                 runtime_owner: None,
+                admission: self.admission.clone(),
             });
         }
         Ok(lifecycles)
@@ -961,6 +1037,18 @@ impl ProcessLedgerWriter {
     /// failure site carries the per-row identities.
     pub fn flush_failed_rows(&self) -> u64 {
         self.flush_failed_rows.load(Ordering::SeqCst)
+    }
+
+    /// Number of rows this writer refused before the queue. Every one of them reached
+    /// its caller as [`ProcessLedgerError::RowRefused`].
+    pub fn refused_rows(&self) -> u64 {
+        self.admission.refused_rows.load(Ordering::SeqCst)
+    }
+
+    /// Whether the store would accept this row, for a caller that must know before it
+    /// creates the process. Nothing is queued or counted.
+    pub(crate) fn check_row(&self, event: &LedgerEvent) -> Result<(), ProcessLedgerError> {
+        self.admission.check(event)
     }
 
     /// The START identity the writer accepted for `process_uuid`, if its STOP
@@ -1009,6 +1097,7 @@ impl ProcessLedgerWriter {
     }
 
     fn enqueue(&self, event: LedgerEvent) -> Result<(), ProcessLedgerError> {
+        self.admission.admit(&event)?;
         let indexed = AcceptedEventIdentity::of(&event);
         match self
             .sender
@@ -1032,6 +1121,7 @@ impl ProcessLedgerWriter {
     }
 
     fn enqueue_lossless(&self, event: LedgerEvent) -> Result<(), ProcessLedgerError> {
+        self.admission.admit(&event)?;
         let event_kind = event.kind();
         let process_uuid = event.process_uuid();
         let indexed = AcceptedEventIdentity::of(&event);
@@ -1076,6 +1166,7 @@ impl ProcessLedgerWriter {
         event: LedgerEvent,
         timeout: Duration,
     ) -> Result<(), ProcessLedgerError> {
+        self.admission.admit(&event)?;
         let event_kind = event.kind();
         let process_uuid = event.process_uuid();
         let indexed = AcceptedEventIdentity::of(&event);

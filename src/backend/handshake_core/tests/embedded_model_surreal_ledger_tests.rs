@@ -23,7 +23,8 @@ use handshake_core::{
         acquire_embedded_runtime_instance_lease, drain_and_join_ledger_writer, LedgerBatcher,
         LedgerBatcherConfig, LedgerDrainJoinOutcome, LedgerEvent, NoopOverflowSink,
         ProcessEngineKind, ProcessLedgerError, ProcessLedgerStore, ProcessRuntimeOwner,
-        ProcessStart, ProcessStop, ScopedReclaimProcessStore, ReclaimResourceScope, StaleSessionSource,
+        ProcessStart, ProcessStop, ScopedReclaimProcessStore, ReclaimResourceScope,
+        RowAdmissionCheck, StaleSessionSource,
         SurrealModelLaneStaleSessionSource,
     },
     storage::surreal::{SurrealStorage, SurrealProcessLedgerStore},
@@ -143,26 +144,43 @@ struct ExactScopeForwardingStore {
     scope: ReclaimResourceScope,
 }
 
+fn stamp_scope(
+    scope: &ReclaimResourceScope,
+    event: &mut LedgerEvent,
+) -> Result<(), ProcessLedgerError> {
+    let metadata = match event {
+        LedgerEvent::Start(start) => &mut start.metadata_jsonb,
+        LedgerEvent::Stop(stop) => &mut stop.metadata_jsonb,
+    };
+    let object = metadata.as_object_mut().ok_or_else(|| {
+        ProcessLedgerError::InvalidConfig(
+            "embedded lifecycle metadata must be an object".to_owned(),
+        )
+    })?;
+    let scope = scope_metadata(scope);
+    object.extend(scope.as_object().expect("scope metadata is an object").clone());
+    Ok(())
+}
+
 #[async_trait]
 impl ProcessLedgerStore for ExactScopeForwardingStore {
     async fn preflight(&self) -> Result<(), ProcessLedgerError> {
         self.inner.preflight().await
     }
 
+    /// The check of the real store, asked about the stamped row it will receive.
+    fn row_admission(&self) -> RowAdmissionCheck {
+        let (scope, check) = (self.scope.clone(), self.inner.row_admission());
+        Arc::new(move |event: &LedgerEvent| {
+            let mut event = event.clone();
+            stamp_scope(&scope, &mut event)?;
+            check(&event)
+        })
+    }
+
     async fn write_batch(&self, mut events: Vec<LedgerEvent>) -> Result<(), ProcessLedgerError> {
-        let scope = scope_metadata(&self.scope);
-        let scope = scope.as_object().expect("scope metadata is an object");
         for event in &mut events {
-            let metadata = match event {
-                LedgerEvent::Start(start) => &mut start.metadata_jsonb,
-                LedgerEvent::Stop(stop) => &mut stop.metadata_jsonb,
-            };
-            let object = metadata.as_object_mut().ok_or_else(|| {
-                ProcessLedgerError::InvalidConfig(
-                    "embedded lifecycle metadata must be an object".to_owned(),
-                )
-            })?;
-            object.extend(scope.clone());
+            stamp_scope(&self.scope, event)?;
         }
         self.inner.write_batch(events).await
     }

@@ -73,7 +73,7 @@ pub use writer::{
     flush_failed_row_count, is_degraded, LedgerOverflowEvent, ProcessLedgerDrain,
     ProcessLedgerDurabilityAck, ProcessLedgerError, ProcessLedgerOverflowSink, ProcessLedgerStore,
     ActiveProcessLifecycle, ProcessLedgerWriter, ReservedProcessLifecycle, ReservedProcessStop,
-    StopRecordOutcome, SurrealProcessLedgerStore, WriterConfig,
+    RowAdmissionCheck, StopRecordOutcome, SurrealProcessLedgerStore, WriterConfig,
     FR_EVT_LEDGER_OVERFLOW,
 };
 #[cfg(any(test, feature = "test-utils"))]

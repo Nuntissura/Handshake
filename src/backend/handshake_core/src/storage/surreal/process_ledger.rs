@@ -21,7 +21,7 @@ use crate::process_ledger::{
     EmbeddedRuntimeInstanceDescriptor, LedgerEvent, LedgerEventKind, ProcessEngineKind,
     ProcessLedgerError, ProcessLedgerStore, ProcessRuntimeOwner, ProcessStop, ReclaimClaim,
     ReclaimKillOperation, ReclaimKillOperationCandidate, ReclaimKillOperationStatus,
-    StaleSessionSource, EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID,
+    RowAdmissionCheck, StaleSessionSource, EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID,
     EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL, PROCESS_LEDGER_TABLE_NAME,
 };
 
@@ -3675,6 +3675,11 @@ impl ProcessLedgerStore for SurrealProcessLedgerStore {
         bootstrap_process_ledger_schema(&self.storage)
             .await
             .map_err(|error| ProcessLedgerError::Store(error.to_string()))
+    }
+
+    /// The conversion `write_batch` starts with, so both apply one rule.
+    fn row_admission(&self) -> RowAdmissionCheck {
+        Arc::new(|event: &LedgerEvent| LifecycleRow::try_from(event).map(|_| ()))
     }
 
     async fn write_batch(&self, events: Vec<LedgerEvent>) -> Result<(), ProcessLedgerError> {

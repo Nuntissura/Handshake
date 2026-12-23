@@ -11,8 +11,10 @@ use uuid::Uuid;
 use handshake_core::{
     kernel::KernelEventType,
     process_ledger::{
-        is_degraded, LedgerEvent, LedgerEventKind, LedgerOverflowEvent, ProcessEngineKind,
-        ProcessLedgerError, ProcessLedgerOverflowSink, ProcessLedgerStore, ProcessLedgerWriter,
+        drain_and_join_ledger_writer, is_degraded, LedgerBatcher, LedgerBatcherConfig,
+        LedgerDrainJoinOutcome, LedgerEvent, LedgerEventKind, LedgerOverflowEvent,
+        NoopOverflowSink, ProcessEngineKind, ProcessLedgerError, ProcessLedgerOverflowSink,
+        ProcessLedgerStore, ProcessLedgerWriter,
         ProcessRuntimeOwner, ProcessStart, ProcessStop, ReclaimKillOperationCandidate,
         ReclaimKillOperationStatus, ScopedReclaimProcessStore, ReclaimResourceScope,
         WriterConfig, EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID,
@@ -452,6 +454,167 @@ async fn ownership_inspection_is_exact_scope_and_includes_stopped_lifecycle_evid
         .expect("stopped artifact ownership remains inspectable");
     assert_eq!(by_artifact, stopped);
 
+    fixture.close().await;
+}
+
+/// The production writer over the production store: a row that the store can never write
+/// must reach its caller as an error and must not hold back the row of another session.
+#[tokio::test]
+async fn a_refused_row_does_not_hold_back_other_sessions() {
+    let fixture = SurrealFixture::open().await;
+    let (ledger, writer) = LedgerBatcher::spawn(
+        fixture.store.clone(),
+        Arc::new(NoopOverflowSink),
+        LedgerBatcherConfig::default(),
+    );
+    let reserve = || {
+        ledger
+            .try_reserve_lifecycles(1)
+            .expect("reserve START and STOP")
+            .pop()
+            .expect("one reservation")
+    };
+    let assert_refused = |error: ProcessLedgerError, kind: &str, uuid: Uuid, cause: &str| {
+        assert!(
+            matches!(&error, ProcessLedgerError::RowRefused { event_kind, process_uuid, reason }
+                if event_kind == kind && *process_uuid == uuid && reason.contains(cause)),
+            "expected {cause:?}; got {error:?}"
+        );
+    };
+    let missing_scope = "all five non-empty ResourceScope fields";
+    let unscoped = || {
+        ProcessStart::new(
+            ProcessEngineKind::Candle,
+            "kernel_builder",
+            Some("WP-KERNEL-004".to_owned()),
+        )
+        .with_parent_session_id("SR-UNSCOPED")
+    };
+
+    // This row waits in the same writer while the refusals happen.
+    let before_scope = exact_scope();
+    let before = start_event(&before_scope, "kernel_builder", "WP-KERNEL-004");
+    let before_uuid = before.process_uuid;
+    ledger
+        .record_start_lossless(before.clone())
+        .expect("a scoped START is accepted");
+
+    let start = unscoped();
+    let uuid = start.process_uuid;
+    let error = ledger.record_start(start.clone()).unwrap_err();
+    assert_refused(error, "START", uuid, missing_scope);
+    let error = ledger.record_start_lossless(start.clone()).unwrap_err();
+    assert_refused(error, "START", uuid, missing_scope);
+    assert!(
+        ledger.recorded_start(uuid).is_none(),
+        "a refused START leaves no identity for a STOP"
+    );
+    let stop = ProcessStop::from_start(&start, Some(0));
+    let error = ledger.record_stop(stop.clone()).unwrap_err();
+    assert_refused(error, "STOP", uuid, missing_scope);
+    let error = ledger.record_stop_lossless(stop.clone()).unwrap_err();
+    assert_refused(error, "STOP", uuid, missing_scope);
+    let error = ledger
+        .record_stop_lossless_bounded(stop.clone(), Duration::from_secs(10))
+        .await
+        .unwrap_err();
+    assert_refused(error, "STOP", uuid, missing_scope);
+    let error = ledger
+        .try_reserve_reclaim_stop()
+        .expect("reserve a STOP")
+        .commit_with_durable_ack(stop)
+        .err()
+        .expect("an unscoped reclaim STOP is refused");
+    assert_refused(error, "STOP", uuid, missing_scope);
+    let error = reserve()
+        .begin_with_durable_ack(start)
+        .err()
+        .expect("the refusal comes instead of an acknowledgement to wait for");
+    assert_refused(error, "START", uuid, missing_scope);
+
+    // The other rules of the store that need no database.
+    let mut malformed_scope = scope_metadata(&fixture.scope);
+    malformed_scope["access_space_id"] = json!("not-a-uuid");
+    let mut reclaim_key = scope_metadata(&fixture.scope);
+    reclaim_key["reclaim_claim"] = json!({});
+    let mut malformed_owner = test_runtime_owner();
+    malformed_owner.host_scope_id.clear();
+    for (start, cause) in [
+        (
+            unscoped().with_metadata_jsonb(malformed_scope),
+            "ResourceScope UUID is invalid",
+        ),
+        (
+            unscoped().with_metadata_jsonb(reclaim_key),
+            "START must not carry reclaim attribution",
+        ),
+        (
+            unscoped()
+                .with_metadata_jsonb(scope_metadata(&fixture.scope))
+                .with_runtime_owner(malformed_owner),
+            "runtime-owner host_scope_id is malformed",
+        ),
+    ] {
+        let uuid = start.process_uuid;
+        let error = reserve().begin(start).err().expect("a malformed START");
+        assert_refused(error, "START", uuid, cause);
+        assert!(ledger.recorded_start(uuid).is_none());
+    }
+    assert_eq!(ledger.refused_rows(), 10);
+
+    let after_scope = exact_scope();
+    let after = start_event(&after_scope, "kernel_builder", "WP-KERNEL-004");
+    let after_uuid = after.process_uuid;
+    let (lifecycle, acknowledgement) = reserve()
+        .begin_with_durable_ack(after)
+        .expect("a scoped START is accepted");
+    acknowledgement
+        .wait(Duration::from_secs(10))
+        .await
+        .expect("the row of the later session is stored");
+    lifecycle
+        .stop_with_durable_ack(Some(0), "completed", Duration::from_secs(10))
+        .await
+        .expect("its STOP is stored");
+    ledger
+        .record_stop_lossless(ProcessStop::from_start(&before, Some(0)))
+        .expect("the STOP of an accepted START is accepted");
+
+    let outcome = drain_and_join_ledger_writer(&ledger, writer, Duration::from_secs(10)).await;
+    assert!(
+        matches!(outcome, LedgerDrainJoinOutcome::Flushed),
+        "got {outcome:?}"
+    );
+    for (scope, process_uuid) in [(&before_scope, before_uuid), (&after_scope, after_uuid)] {
+        let stored = fixture
+            .store
+            .inspect_ownership_by_process_uuid(scope, process_uuid)
+            .await
+            .expect("read the row of a good session")
+            .expect("the row exists");
+        assert_eq!(stored.lifecycle_state, LedgerEventKind::Stop);
+    }
+
+    // A refusal is no overflow and no writer fault.
+    let overflow = InMemoryOverflowSink::default();
+    let (writer, join) = ProcessLedgerWriter::spawn(
+        fixture.store.clone(),
+        Arc::new(overflow.clone()),
+        WriterConfig::default(),
+    );
+    let start = unscoped();
+    let uuid = start.process_uuid;
+    assert_refused(
+        writer.append_start(start).unwrap_err(),
+        "START",
+        uuid,
+        missing_scope,
+    );
+    assert!(overflow.events().is_empty());
+    assert_eq!(writer.refused_rows(), 1);
+    assert!(!writer.is_degraded());
+    writer.begin_close();
+    join.await.expect("writer task").expect("writer ends");
     fixture.close().await;
 }
 
