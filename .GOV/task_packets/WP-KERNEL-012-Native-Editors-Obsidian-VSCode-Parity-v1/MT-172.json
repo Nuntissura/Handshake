@@ -51154,5 +51154,23 @@
       "inside an authorised run attachment an update of the derived value alone would pass; it can only store the value that the field derives itself, no test",
       "a store already at revision 172 is not refreshed; a development store of an earlier build of 172 is refused because its hash differs"
     ]
+  },
+  "host_lead_20261223_review_of_127": {
+    "recorded_at_utc": "2026-12-23T05:46:41.835817+00:00",
+    "verdict": "GO a7712e22ec5e7484e by reading; af19d44964f4edc04 open",
+    "also": "the same reviewer gives GO for its two named parts of 112a",
+    "limits": [
+      "a crash watcher that survives the kill keeps its open row until the next start of the backend; the running backend does not take it",
+      "that later clean-up writes the STOP but does not retire the verifier, so a new launch with the same session id is refused",
+      "when START is refused and the kill is unproven there is no row, only a warning in the log",
+      "one worker thread is blocked for up to 5 seconds; 98efa4d0 blocked it without a limit"
+    ],
+    "correction_ordered": "the comment on close_unready_launch says that the reconciliation needs the verifier; it does not"
+  },
+  "host_lead_20261223_watcher_adapter_id_confirmed": {
+    "recorded_at_utc": "2026-12-23T05:46:41.835817+00:00",
+    "by": "a7712e22ec5e7484e, independently of the first finder",
+    "effect": "by reading, recovery of a surviving watcher and joining it again after a restart are always refused for a normal launch; proof needs a run",
+    "belongs_to": "design 101, which waits for the Operator"
   }
 }
