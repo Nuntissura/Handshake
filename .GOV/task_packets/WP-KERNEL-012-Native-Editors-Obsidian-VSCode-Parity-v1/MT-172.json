@@ -60423,5 +60423,53 @@
     "weight": "slower, not wrong; none measured; lost before 34fb6f34 with 4ed7b60a and bfcf691a, outside the paths of MT-172",
     "for_the_final_validator": "because rule 1 also names what is worse than 98efa4d0, the 14 statements in the unassigned files and REORDER_ALBUM_ITEMS are listed as EXCEPTION REQUESTED by name, not as settled",
     "corrects": "host_lead_20261223_order_234d_withdrawn counted 25 and 3 statements"
+  },
+  "operator_decision_20261223_three_parts_stay": {
+    "recorded_at_utc": "2026-12-23T11:17:42.594805+00:00",
+    "question": "Do you want me to move these three parts out of MT-172 into their own tasks? (connecting the crash watcher, cleaning up half-finished runs after a crash, and runs that need a separate validator's approval)",
+    "operator_answer_verbatim": "no",
+    "effect": "all three stay in MT-172 and block its PASS until built and proven; no exception is requested for them; never ask again",
+    "resolves": [
+      "host_lead_20261223_validator_lane_needs_operator",
+      "host_lead_20261223_boot_cleanup_196"
+    ],
+    "not_answered_by_this": "the rules inside the three parts, and whether a new sign-in may close what an earlier one left half finished",
+    "orders": {
+      "101_crash_watcher": "abdb3223ddf00424f, design-101-v2.md",
+      "98_196_cleanup": "a3a61f433a76b1283, design-boot-cleanup-2.md",
+      "validator_lane": "a672583dc5aa3fd19, design-validator-lane-1.md"
+    },
+    "paths": "no exception granted yet; decided per file after the designs"
+  },
+  "host_lead_20261223_probe_15b_result": {
+    "recorded_at_utc": "2026-12-23T11:17:42.594805+00:00",
+    "run": "r52/engine-probe/run-15b",
+    "run_log_sha256": "9e872645ab243d0de4d81451fcb05e167daf37ddcbb394cb9471ff517f0da7f4",
+    "receipt_sha256": "2fcbcaa63e3ed9a1157a9740dafed1a1ceaebc7628d4e1d606e1f770581347c5",
+    "result": "SAME 46 DIFFERENT 17 PROVES NOTHING 6, expected SAME 69; not accepted for part R",
+    "open_finding": "a first search is stored, its result rows are not found, the same search again is refused as inconsistent; also with the old table rule; cause not determined, product or probe",
+    "cause_ordered": "ac958711ea80ac78b, probe 15c",
+    "valid_measurement": "ledger read at 415 rows 8777 to 9028 ms by table scan, 49 to 53 ms with the key in a variable",
+    "no_unchanged_retry": true,
+    "234_family": "stays held until the cause is known and probe 18 ran"
+  },
+  "host_lead_20261223_reviews_of_242": {
+    "recorded_at_utc": "2026-12-23T11:17:42.594805+00:00",
+    "a7712e22ec5e7484e": "GO by reading",
+    "af19d44964f4edc04": "accepted, conditions go into 242b",
+    "into_242b": [
+      "blank action_id",
+      "zero operation_id",
+      "reused ids",
+      "task_id of the snapshot 1 to 512 without control characters",
+      "exact repeat in the test"
+    ]
+  },
+  "host_lead_20261223_probe_18_checked_first": {
+    "recorded_at_utc": "2026-12-23T11:17:42.594805+00:00",
+    "main_sha256": "e30bd38aee2427c1edd9cf64c3553bb40bdf741f8bd46fe88fb40576bbd1aa86",
+    "expected": "SAME 1794 DIFFERENT 0 PROVES NOTHING 0",
+    "checker": "aae5c5a0251ecda21",
+    "released": false
   }
 }
