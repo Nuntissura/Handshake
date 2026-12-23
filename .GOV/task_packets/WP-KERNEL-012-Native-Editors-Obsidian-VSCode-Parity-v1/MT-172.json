@@ -63067,5 +63067,20 @@
     "combined_with": "N4 tests, 101-d1 and N1: 6eeedf0851a03303595a49c914556dc69a3ffee3",
     "checked_by_host_lead": "the difference to version a is only the ordered check; restore EQUAL, 0 wrong calls, no double names; not compiled",
     "open": "second looks of af19d44964f4edc04 and a6addd25ecae27ab8 on the changed function"
+  },
+  "host_lead_20261223_n6_lock_files_and_n3": {
+    "recorded_at_utc": "2026-12-23T13:04:12.268087+00:00",
+    "refines": "host_lead_20261223_validator_lane_split",
+    "path_exceptions_n6": {
+      "files": [
+        "app/src-tauri/Cargo.lock",
+        "src/frontend/handshake_native_composition_tests/Cargo.lock",
+        "src/backend/handshake_core/tests/pidless_cloud_lifecycle_harness/Cargo.lock, only if it needs the entry"
+      ],
+      "reason": "these projects depend on handshake_core by path; a build with --locked stops until their lock file lists handshake_validator_review",
+      "limit": "only this entry, no outside package, inside N6 itself",
+      "basis": "operator_delegation_20261221"
+    },
+    "n3": "n3-the-lane-of-a-validator-runner-is-stored-and-ended.patch, 3df2ef8fbf81e4058a3d0b7030625c3b8f6905d03b1fd9f2cae42000fe9b444c, author a672583dc5aa3fd19, in review, not compiled; combined tree 26024a8391f2960df47536fdaa7b6de36f048c27"
   }
 }
