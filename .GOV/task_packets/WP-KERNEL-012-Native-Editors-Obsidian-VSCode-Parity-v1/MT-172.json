@@ -66309,5 +66309,21 @@
       "after it: the errors grouped by patch with file and line, sent to the host lead"
     ],
     "not_in_it": "ui-5-pictures, tests only; joins the next check"
+  },
+  "host_lead_20261223_new_tests_list_12": {
+    "recorded_at_utc": "2026-12-23T15:33:21.317459+00:00",
+    "list": "closeout-drafts/new-tests-for-the-plan-12.tsv 8d692e1305c026fd03a1c02539d142daaf9137c9df285c3ce6d10f6661547b7b",
+    "proofs": "closeout-drafts/new-tests-for-the-plan-12-plan-proofs.tsv e16784aafef052ee118ce55f1415c16f73da0669ef279692077bff0df0165b88",
+    "by": "abdb3223ddf00424f, by reading, complete for tree 62e3039e5256093d7e0cfc4daea02c8e202db3cb",
+    "decisions": [
+      "64 unchanged screen tests run, because they prove that no function was lost",
+      "ac9 directly before the two promotion tests",
+      "mt021_production_settings_consent_concurrency_and_console_main_detached last and alone with an own release, because it opens windows",
+      "mt108 left out with its reason",
+      "draft-13 by abdb3223ddf00424f, read by a668e1b86ce6575e9"
+    ],
+    "ui_5_pictures": "dfc23f28e5c4df04a390147ae4d239cb4b1d09c35eb2e7b7f737d41a27039ae1 by a2539380c15b9591e, tests only, tree 9ff728d07d908f5e36a5c1a507fb4c223a2dd875, review a7712e22ec5e7484e open",
+    "pictures_script": "ad1ca30f2ac10807d: two blockers and further faults, in repair; every start logs out before it ends, number of Windows credentials equal before and after",
+    "manual_81": "draft 3 0a43e2802d4b1f9871fee7165eb8f256738cad75119c927584b4506bd3098a65, tree 253aefbd92be2d50c377cda49a199bb0d21a5b94, difference with a7712e22ec5e7484e; it also corrects two false statements on a start without a model and on a failed reconciliation"
   }
 }
