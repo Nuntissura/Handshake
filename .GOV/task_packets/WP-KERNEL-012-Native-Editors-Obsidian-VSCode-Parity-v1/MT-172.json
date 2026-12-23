@@ -64908,5 +64908,22 @@
     "by": "ad1ca30f2ac10807d, by reading: app-check.py 8f2a8ff7, start.sh 6bf1f15c",
     "order": "after core check 7 and before the renewal of the clone for native-check-2",
     "state": "NOT released"
+  },
+  "host_lead_20261223_101_e_rust": {
+    "recorded_at_utc": "2026-12-23T14:02:58.534265+00:00",
+    "patch": "r52/patches/101-e-rust-the-import-of-the-report-of-an-own-earlier-run.patch 4d8f08d48c7bbe00a8852bba00756cd611a667c0aa0689cce2c0faf366080a93",
+    "by": "a2539380c15b9591e",
+    "replayed_by_the_host_lead": "on 02b5848aeba0a5a4c537075f9f8d7edfe0bf5079 gives d42d7521c1534a1b06583345761c6038d819f769; with 101-h1 behind it d4cd59f9fedb1a37b7c5c277349be484f93d02f1; 0 wrong arguments",
+    "content": "a person imports the signed crash report of an own earlier run after the new sign-in; process_uuid, parent_creation_time_100ns and host_scope_id are compared with the custodian and a report that differs is refused",
+    "to_be_judged_by_the_reviewers": "the older import, of a watcher that the backend started itself, shares the route and becomes reachable in the product; it now needs the native-app check and refuses a watcher with a custodian",
+    "limits": [
+      "only the workspace of the asking app's own watcher is searched",
+      "the end of an app can be proven only on Windows"
+    ],
+    "reviews_open": [
+      "a7712e22ec5e7484e (code)",
+      "af19d44964f4edc04 (rights)"
+    ],
+    "state": "not compiled, not run"
   }
 }
