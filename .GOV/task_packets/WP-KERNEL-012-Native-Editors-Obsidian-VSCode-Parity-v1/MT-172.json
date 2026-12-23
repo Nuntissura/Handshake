@@ -44940,5 +44940,31 @@
       "batch-runtime.py is included in the hash list"
     ],
     "count_for_closeout": "Only tests that can pass are counted, not the measurement."
+  },
+  "host_lead_20261223_commit_release_51_52_53_44": {
+    "recorded_at_utc": "2026-12-23T01:52:18.200927+00:00",
+    "reviewer": "a7712e22ec5e7484e, source reading only",
+    "verdict": {
+      "51": "GO",
+      "52": "GO",
+      "53": "GO",
+      "44": "GO"
+    },
+    "on_head": "6c6cd5dd2b05122855ccdbac3e5541325f8c04c5",
+    "contains": "50 and 50b, committed by af7b957f013b5deab, tree 6329fb1e828c8510e665274eb9d9d1d2e004be13",
+    "trees_in_order": {
+      "51": "9415a4343b823004ae9dba4d44f5ccb0954c59a4",
+      "52": "cbf05faa3cbbbf0c607f3fd59087aee0b5f6e71c",
+      "53": "d108499f04cec0eeabcf9de45a144b6ed2b33d8b",
+      "44": "c925f5f87464b4b4c12704391199dbb4d3b24604"
+    },
+    "by": "af7b957f013b5deab in M/r52/c2",
+    "order": "44 no longer waits for 54; 54 touches only the ledger writer and tests and comes last.",
+    "limits": [
+      "51 and 52 are safe only with one fresh process per selector",
+      "the cli_login child has about 10 seconds to start and its test copies a much larger executable now; a red there is first examined as a time or space question",
+      "the time limit of both console-gate steps must be clearly above 120 seconds",
+      "that a routed BYOK preflight can never pass today is taken from the author's record, the order and the error path were confirmed"
+    ]
   }
 }
