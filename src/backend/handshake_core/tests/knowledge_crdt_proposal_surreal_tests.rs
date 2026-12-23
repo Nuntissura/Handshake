@@ -1,6 +1,8 @@
 //! MT-018 production proposal lifecycle over one embedded SurrealDB scope.
 
 mod surreal_test_store_support;
+#[path = "model_lane_cloud_consent_scope_surreal_tests.rs"]
+mod consent_scope;
 
 use handshake_core::storage::surreal::{CrdtProposalLedgerTamper, SurrealStorage, SurrealStorageError};
 use handshake_core::swarm_orchestration::model_lane::{
