@@ -59513,5 +59513,52 @@
     ],
     "order": "patch 214c: another name for the variable in text and bind, nothing else; author a3a61f433a76b1283; reviewers ac958711ea80ac78b and af19d44964f4edc04; release 16",
     "rule_from_now_on": "query_bindings.py runs on the end tree of every release before I record it, beside the restore check and fn_arguments.py"
+  },
+  "host_lead_20261223_workspace_with_atelier_link": {
+    "recorded_at_utc": "2026-12-23T09:44:39.780922+00:00",
+    "found_by": "abdb3223ddf00424f",
+    "checked_by_host_lead": "delete text, guard and table rule read",
+    "basis": "source reading only, UNVERIFIED by a run",
+    "corrects": "host_lead_20261223_workspace_delete_guards_read: no guard refuses, and no patch 228",
+    "finding": "the owner cannot delete a workspace in which an Atelier intake item is linked to a Loom block: fn::mt120_workspace_delete refuses while such a link exists, and the delete asks it before it removes the link; the comment of the link table says that delete stays with the workspace owner",
+    "at_98efa4d0": "the guard did not exist and the link was removed with the workspace: a loss, blocks under rule 1",
+    "order": "patch 232: drop the line of the guard that counts atelier_intake_item_loom_projection, so that links of the owner and of a member both go with the workspace; entry in schema_revision171.rs; a test with a link of the owner and one with a link of another account if a member can create one; refusal without the delete right unchanged; author abdb3223ddf00424f, reviewers a7712e22ec5e7484e and aae5c5a0251ecda21",
+    "why_not_the_order_of_deletes": "the link of another account would be skipped silently and the guard would still refuse",
+    "expected_schema_change": "fn::mt120_workspace_delete (already on the list because of 218)"
+  },
+  "host_lead_20261223_unset_inside_the_cascade": {
+    "recorded_at_utc": "2026-12-23T09:44:39.780922+00:00",
+    "found_by": "abdb3223ddf00424f",
+    "basis": "source reading only, UNVERIFIED",
+    "finding": "the delete of a workspace probably fails when it holds a repair entry that names its receipt (after a failed extraction) or a picture tier whose thumbnail is older than the picture, because the engine checks the rewritten row against a workspace that is already gone",
+    "at_98efa4d0": "the same definitions; no loss",
+    "decision": "probe 17 asks it (proposed, reader ac958711ea80ac78b); if true, open condition of the whole WP, unless one changed line of the open schema round repairs it; I decide after the probe"
+  },
+  "host_lead_20261223_reviews_hundred_twenty_eighth_round": {
+    "recorded_at_utc": "2026-12-23T09:44:39.780922+00:00",
+    "basis": "source reading only",
+    "222g": {
+      "abdb3223ddf00424f": "ACCEPT",
+      "a7712e22ec5e7484e": "open",
+      "remark_for_81": "if the rights end while the run is being read, the two diagnostics routes answer 403 MODEL_LANE_DIAGNOSTICS_SCOPE_DENIED"
+    },
+    "214": {
+      "af19d44964f4edc04": "corrected to ACCEPT WITH CONDITION 214c"
+    },
+    "214c": {
+      "sha256": "0f9110ced15a9485c90ed3c8f4a25d27b40c826f30712c12ba46980a25f482ef",
+      "tree": "4f9d3c0b9e049f5b73a4bfb985f17cacae8de087",
+      "reviews": "open"
+    },
+    "214b-v2": {
+      "sha256": "84ce37b35ebc337dbf65cf505e4a75aec9c83632556c1e824e0cd76364fa90d3",
+      "tree": "83572d2ae908c4eae7007a1eba42b7a968c190b9",
+      "reviews": "open"
+    },
+    "limit_of_221b_with_214": "an artifact publication whose commit answer is still unknown when the store closes keeps a copy of the database client; the close then fails in its limit with exit code 1; nothing false is stored"
+  },
+  "host_lead_20261223_manual_entries_for_two_routes": {
+    "recorded_at_utc": "2026-12-23T09:44:39.780922+00:00",
+    "decision": "81 gets registry entries for POST /operator-chat/validator-designation (added by MT-172) and DELETE /knowledge/documents/:document_id, after a script has compared all mounted routes of the changed files"
   }
 }
