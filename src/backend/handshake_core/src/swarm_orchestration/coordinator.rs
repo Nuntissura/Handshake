@@ -4829,6 +4829,8 @@ impl SwarmCoordinator {
         }
         let mut live = Vec::new();
         let mut superseded = Vec::new();
+        // Sessions whose lane has ended, but whose ordinary cleanup failed and is not running.
+        let mut unfinished = Vec::new();
         // Lanes that an ordinary cleanup ended or is ending. Its receipt has the same key as a
         // revocation receipt and keeps its own reason, so it proves no cancelled provider call.
         let mut ordinary_lane_ids = std::collections::BTreeSet::new();
@@ -4879,6 +4881,14 @@ impl SwarmCoordinator {
                                 .into(),
                         ));
                     }
+                    // The store hides the ended lane from a revocation, not its waiting session.
+                    if ended
+                        && handle.cleanup.as_ref().is_some_and(|cleanup| {
+                            !cleanup.in_progress && cleanup.cloud_revocation.is_none()
+                        })
+                    {
+                        unfinished.push((handle.instance_id, handle.spawn_generation));
+                    }
                     continue;
                 };
                 match handle.cleanup.as_mut() {
@@ -4896,6 +4906,8 @@ impl SwarmCoordinator {
                                     cleanup.terminal_authority = None;
                                     handle.dexterity_model_lane_persisted = false;
                                     superseded.push((handle.instance_id, handle.spawn_generation));
+                                } else if !cleanup.in_progress {
+                                    unfinished.push((handle.instance_id, handle.spawn_generation));
                                 }
                                 continue;
                             }
@@ -4962,14 +4974,21 @@ impl SwarmCoordinator {
             }
             errors
         };
-        let finish = futures::future::join_all(superseded.into_iter().map(
-            |(instance_id, spawn_generation)| {
+        let finish = |sessions: Vec<(ModelInstanceId, u64)>| {
+            futures::future::join_all(sessions.into_iter().map(|(instance_id, spawn_generation)| {
                 self.finish_superseded_cleanup(instance_id, spawn_generation)
-            },
-        ));
-        let (revoked, finished) = tokio::join!(revoke, finish);
+            }))
+        };
+        let (revoked, finished, retried) =
+            tokio::join!(revoke, finish(superseded), finish(unfinished));
         errors.extend(revoked);
         errors.extend(finished.into_iter().filter_map(Result::err));
+        // The lane of such a session needs nothing from this revocation, so the other lanes get their
+        // end first and its error is returned last.
+        let mut unfinished: Vec<_> = retried.into_iter().filter_map(Result::err).collect();
+        if !errors.is_empty() {
+            errors.append(&mut unfinished);
+        }
         if errors.len() > 1 {
             return Err(SwarmError::LedgerFailed(
                 errors
@@ -4996,7 +5015,7 @@ impl SwarmCoordinator {
             }
         }
 
-        store
+        let cancelled = store
             .finalize_cloud_consent_revocation(
                 consent_receipt_id,
                 revoked_by_ref,
@@ -5004,7 +5023,17 @@ impl SwarmCoordinator {
                 &provider_cancelled_lane_ids,
             )
             .await
-            .map_err(|error| SwarmError::LedgerFailed(error.to_string()))
+            .map_err(|error| SwarmError::LedgerFailed(error.to_string()))?;
+        if unfinished.is_empty() {
+            return Ok(cancelled);
+        }
+        Err(SwarmError::LedgerFailed(
+            unfinished
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(" | "),
+        ))
     }
 
     /// The process that a covered cloud lane names. `None` when it names no coordinator process.
@@ -5053,8 +5082,9 @@ impl SwarmCoordinator {
         }))
     }
 
-    /// Drives an ordinary cleanup whose lane a revocation took over. The wait is bounded; the cleanup
-    /// itself runs in its own task and stays pending for the background retry.
+    /// Drives an ordinary cleanup whose lane a revocation took over, or whose lane has ended while nobody
+    /// runs the cleanup. The wait is bounded; the cleanup itself runs in its own task and stays pending for
+    /// the background retry.
     async fn finish_superseded_cleanup(
         &self,
         instance_id: ModelInstanceId,

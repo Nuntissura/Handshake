@@ -3577,6 +3577,94 @@ fn a_failed_cleanup_reaches_the_caller_and_a_retry_ends_the_lane_once() {
     });
 }
 
+/// Lane A runs. Lane B was cancelled, but its clean-up failed. Red when `revoke_cloud_consent_receipt` leaves out a
+/// session whose lane has ended while nobody runs its clean-up (the first revocation then succeeds), or when it returns
+/// the error of B before the lane of A is stored as cancelled. The last part is red when a lane that was cancelled is
+/// named in the answer of a failed launch.
+#[test]
+fn a_failed_cleanup_of_an_ended_lane_does_not_keep_another_lane_open() {
+    run_batch_test("batch-ended-and-live", || async {
+        let run = "run-batch-ended-and-live";
+        let harness = Harness::create("batch-ended-and-live").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        launch_batch(&harness, &rig, batch_request(&harness.scope, run, checkout.two_providers()))
+            .await
+            .expect("launch two lanes");
+        let started = rig.probe.started();
+        let (live, ended) = (&started[0], &started[1]);
+        rig.probe.failing_teardown.store(2, Ordering::SeqCst);
+        create_as(&harness, rig.coordinator.cancel_session(ended.instance, "cancel one lane"))
+            .await
+            .expect_err("the program of this lane does not end");
+        assert_eq!(
+            status_of(&replay_batch(&harness, run).await, &ended.lane_id),
+            Some(ModelLaneStatus::Cancelled)
+        );
+
+        let consent = batch_consent_id(run);
+        let revoke = || {
+            rig.service.revoke_single_run_cloud_consent(&consent, BATCH_REVOKER, BATCH_REVOKE_REASON)
+        };
+        let error = update_as(&harness, revoke())
+            .await
+            .expect_err("one program still runs")
+            .to_string();
+        assert!(error.contains("Retry the revocation"), "{error}");
+        assert!(error.contains(&ended.instance.to_string()), "{error}");
+        assert!(!error.contains(&live.instance.to_string()), "{error}");
+        assert_ended_once(&harness, &rig, live).await;
+        assert!(rig.coordinator.session_state(ended.instance).is_some());
+        assert_eq!(stop_count(&harness, ended.process).await, 0);
+        assert_eq!(
+            consent_status(&harness, run).await,
+            (ModelLaneCloudConsentReceiptStatus::Revoked, Some(BATCH_REVOKER.into()))
+        );
+        assert_eq!(
+            status_of(&replay_batch(&harness, run).await, &live.lane_id),
+            Some(ModelLaneStatus::Cancelled)
+        );
+
+        rig.probe.failing_teardown.store(0, Ordering::SeqCst);
+        let cancelled = update_as(&harness, revoke()).await.expect("repeat the revocation");
+        assert_eq!(
+            cancelled.iter().map(|lane| lane.lane_id.as_str()).collect::<Vec<_>>(),
+            [live.lane_id.as_str()],
+            "the lane that was cancelled before keeps its own end"
+        );
+        for lane in &started {
+            assert_ended_once(&harness, &rig, lane).await;
+        }
+
+        // The factory calls go on: 3 and 4 start, 5 fails, and the clean-up of 4 fails.
+        let run = "run-batch-one-of-two-cleaned";
+        rig.probe.failing_create.store(5, Ordering::SeqCst);
+        rig.probe.failing_teardown.store(4, Ordering::SeqCst);
+        let (base, server) = serve_batch(&harness, &rig).await;
+        let request = batch_request(&harness.scope, run, checkout.three_lanes());
+        let (status, body) = post_batch(&harness, &base, "grant-launch", &request).await;
+        let started = rig.probe.started();
+        assert_eq!((status, started.len()), (500, 4), "{body}");
+        let cleanup = &body["cleanup"];
+        assert_eq!(
+            cleanup["uncancelled_instance_ids"],
+            json!([started[3].instance.to_string()]),
+            "{body}"
+        );
+        assert_ended_once(&harness, &rig, &started[2]).await;
+        rig.probe.failing_teardown.store(0, Ordering::SeqCst);
+        let (status, body) =
+            post_batch(&harness, &base, "revoke", &cleanup["retry_revocation"]).await;
+        assert_eq!(status, 200, "{body}");
+        assert_ended_once(&harness, &rig, &started[3]).await;
+
+        server.abort();
+        let _ = server.await;
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
 /// The factory of the second lane succeeds, but its lane is not stored. Red when `spawn_session_with_run` does not
 /// end the loaded session of a refused lane.
 #[test]
