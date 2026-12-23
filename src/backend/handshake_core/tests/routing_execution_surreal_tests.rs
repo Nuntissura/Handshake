@@ -1206,6 +1206,42 @@ async fn signed_in_claim_and_authority_request_commit_or_leave_nothing() {
     routing.cleanup().await;
 }
 
+/// The product statement stores no execution row when the permission of the table refuses it.
+const NO_EXECUTION_ROW: &str = "atomic routing commit returned no row for the execution";
+
+/// The login writes the record of a new execution itself. Red when one is stored that has already ended, or whose graph
+/// or authority is not that of its selecting decision.
+#[tokio::test]
+async fn a_new_routing_execution_is_that_of_its_selecting_decision() {
+    let routing = SeededRouting::create("forged-creation").await;
+    let (initial, stage, _) = routing.initial();
+    let mut ended_stage = stage.clone();
+    ended_stage.state = ModelLaneRoutingStageStateKind::Succeeded;
+    let mut stage_ended = initial.clone();
+    stage_ended.stages.insert(STAGE_ID.into(), ended_stage.clone());
+    let mut execution_ended = initial.clone();
+    execution_ended.status = ModelLaneRoutingExecutionStatus::Succeeded;
+    let mut graph = initial.clone();
+    graph.canonical_graph["stages"][1]["target"] = "local_model".into();
+    graph.canonical_graph_sha256 = canonical_sha256(&graph.canonical_graph);
+    let mut authority = initial;
+    authority.authority.operator_authority_ref = Some("operator://another".into());
+    for (name, forged, stage, outbox) in [
+        ("a stage that has succeeded", stage_ended, ended_stage, "acked"),
+        ("an execution that has succeeded", execution_ended, stage.clone(), "pending"),
+        ("another graph", graph, stage.clone(), "pending"),
+        ("another authority", authority, stage, "pending"),
+    ] {
+        let events = required_events(&forged, &stage, "forged", outbox);
+        let refused = routing.commit(0, outbox, (forged, stage, events)).await.expect_err(name);
+        assert!(refused.to_string().contains(NO_EXECUTION_ROW), "{name}: {refused}");
+    }
+    routing.assert_rows(&[("model_lane_routing_execution", 0), ("model_lane_routing_stage_attempt", 0),
+        ("model_lane_routing_outbox", 0)]).await;
+    routing.commit(0, "pending", routing.initial()).await.expect("the execution of the decision");
+    routing.cleanup().await;
+}
+
 /// The update permission takes its row for the stored one when it equals `SELECT * FROM ONLY $row.id`. An
 /// update that changes nothing passes on that equality alone, because its receipt is not newer than the
 /// stored one. The receipts prove the scope and the fence. The two statements that keep the stored receipt
@@ -1674,7 +1710,11 @@ fn projection(
             canonical_graph_sha256,
             canonical_launch_plan,
             canonical_launch_plan_sha256,
-            authority: ModelLaneRoutingAuthority::default(),
+            authority: ModelLaneRoutingAuthority {
+                cloud_consent_receipt_ref: selection.diagnostic_payload["cloud_consent_receipt_ref"].as_str().map(str::to_owned),
+                validator_authority_ref: selection.validator_authority_ref.clone(),
+                operator_authority_ref: selection.operator_authority_ref.clone(),
+            },
             initial_input_ref: selection.selected_input_refs.first().cloned(),
             initial_input_sha256: Some(HASH_B.into()),
             status,
@@ -3327,6 +3367,19 @@ mod stage_launch {
             let events = required_events(&next, &attempt, action, status);
             self.seeded.commit(revision - 1, status, (next, attempt, events)).await
                 .unwrap_or_else(|error| panic!("store routing revision {revision}: {error}"));
+        }
+        /// Stores the revision after `execution`, see [`one_later`].
+        async fn store_next(&self, name: &str, execution: &ModelLaneRoutingExecutionState,
+            status: ModelLaneRoutingExecutionStatus, stage: ModelLaneRoutingStageState) -> ModelLaneRoutingExecutionState {
+            let (commit, outbox) = one_later(execution, status, stage);
+            self.seeded.commit(execution.revision, outbox, commit).await.unwrap_or_else(|error| panic!("{name}: {error}"))
+        }
+        /// The permission of the execution row refuses `commit`, and no routing row changes.
+        async fn assert_write_refused(&self, name: &str, (commit, outbox): (RoutingCommit, &'static str)) {
+            let before = self.seeded.stored().await;
+            let refused = self.seeded.commit(commit.0.revision - 1, outbox, commit).await.expect_err(name);
+            assert!(refused.to_string().contains(NO_EXECUTION_ROW), "{name}: {refused}");
+            assert_eq!(self.seeded.stored().await, before, "{name}");
         }
         /// Stores the execution with its scheduled first stage and runs only the first wave, which is a recovery. A
         /// lifecycle request would go on with the next wave.
@@ -5105,6 +5158,9 @@ mod stage_launch {
         let counts = launch.stored_messages_and_artifacts().await;
         assert_eq!(launch.post("authority", approval.clone()).await, already_used(), "the stage has ended with it");
         assert_eq!(launch.stored_messages_and_artifacts().await, counts);
+        launch.assert_write_refused("a later write turns the success into a failure", one_later(&completed.execution,
+            ModelLaneRoutingExecutionStatus::Failed,
+            in_state(&completed.execution.stages[DECISION], ModelLaneRoutingStageStateKind::Failed))).await;
         launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
         launch.finish().await;
     }
@@ -7587,5 +7643,113 @@ mod stage_launch {
             ("local-execute", ModelLaneRoutingStageStateKind::Succeeded)], "{:?}", batch.dispatched);
         assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::Succeeded);
         launch.finish().await;
+    }
+
+    /// `stage` in another state, with a new lease only where the product gives one.
+    fn in_state(stage: &ModelLaneRoutingStageState, state: ModelLaneRoutingStageStateKind) -> ModelLaneRoutingStageState {
+        use ModelLaneRoutingStageStateKind as State;
+        let leased = matches!(state, State::Claimed | State::InFlight | State::AwaitingAuthority);
+        ModelLaneRoutingStageState {
+            state,
+            lease_owner: leased.then(|| "worker-a".into()),
+            fencing_token: leased.then(|| "fence-a".into()),
+            lease_expires_at_unix_ms: leased.then(|| now_ms() + 600_000),
+            updated_at_unix_ms: now_ms(),
+            ..stage.clone()
+        }
+    }
+
+    /// The revision after `execution`, with `status` and the changed `stage`, and the outbox status of that stage.
+    fn one_later(execution: &ModelLaneRoutingExecutionState, status: ModelLaneRoutingExecutionStatus,
+        stage: ModelLaneRoutingStageState) -> (RoutingCommit, &'static str) {
+        use ModelLaneRoutingStageStateKind as State;
+        let outbox = match stage.state {
+            State::Scheduled => "pending",
+            State::Claimed | State::InFlight | State::AwaitingAuthority => "claimed",
+            State::Succeeded | State::Failed | State::Joined => "acked",
+            State::Cancelled => "cancelled",
+            State::Compensated => "compensated",
+        };
+        let mut next = execution.clone();
+        next.revision += 1;
+        next.status = status;
+        next.stages.insert(stage.stage_id.clone(), stage.clone());
+        let events = required_events(&next, &stage, "one-later", outbox);
+        ((next, stage, events), outbox)
+    }
+
+    /// The login writes the records itself, without an acknowledgement and without a worker. The decision stage enters
+    /// the record at its first claim, as in the product. Red when such a write stores the decision, ends its execution,
+    /// or changes who decides and by which authority. What the product writes before and after it stays allowed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_waiting_decision_and_its_execution_change_only_as_the_product_changes_them() {
+        use ModelLaneRoutingExecutionStatus as Status;
+        use ModelLaneRoutingStageStateKind as State;
+        for (label, policy, candidate, decision) in [
+            ("stage-forged-operator", ModelLaneRoutingPolicy::OperatorLane, "operator-candidate", "operator-decision"),
+            ("stage-forged-validator", ModelLaneRoutingPolicy::ValidatorLane, "validation-candidate", "validator-verdict"),
+        ] {
+            let launch = StageLaunch::create(label, policy, End::AtOnce).await;
+            launch.store_stage(candidate, 1, 1, (State::Scheduled, "initial", "pending", None)).await;
+            let mut head = launch.seeded.snapshot().await.expect("the stored execution");
+            for state in [State::Claimed, State::InFlight, State::Succeeded] {
+                let stage = in_state(&head.stages[candidate], state);
+                head = launch.store_next(label, &head, Status::Running, stage).await;
+            }
+            launch.assert_write_refused("the execution succeeds before its decision",
+                one_later(&head, Status::Succeeded, head.stages[candidate].clone())).await;
+
+            let planned = launch.plan.selection.inner.routing_launch_plan.iter().find(|stage| stage.stage_id == decision)
+                .expect("the planned decision");
+            let claimed = ModelLaneRoutingStageState {
+                stage_id: decision.into(),
+                dispatch_target: planned.dispatch_target,
+                expected_lane_id: planned.lane_id.clone().expect("the lane of the decision"),
+                expected_model_id: String::new(),
+                expected_provider: None,
+                authority_ref: if policy == ModelLaneRoutingPolicy::OperatorLane { head.authority.operator_authority_ref.clone() }
+                    else { head.authority.validator_authority_ref.clone() },
+                ..in_state(&head.stages[candidate], State::Claimed)
+            };
+            head = launch.store_next("the first claim", &head, Status::Running, claimed.clone()).await;
+            let waiting = ModelLaneRoutingStageState {
+                lane_id: Some(claimed.expected_lane_id.clone()),
+                authority_request_message_ref: Some("message-request".into()),
+                ..in_state(&claimed, State::AwaitingAuthority)
+            };
+            head = launch.store_next("the wait", &head, Status::AwaitingAuthority, waiting.clone()).await;
+
+            for (name, status, forged) in [
+                ("the decision succeeds", Status::Succeeded, in_state(&waiting, State::Succeeded)),
+                ("another target", Status::AwaitingAuthority, ModelLaneRoutingStageState {
+                    dispatch_target: ModelLaneRoutingDispatchTarget::LocalModel, ..waiting.clone() }),
+                ("another authority", Status::AwaitingAuthority, ModelLaneRoutingStageState {
+                    authority_ref: Some("operator://another".into()), ..waiting.clone() }),
+                ("another lane", Status::AwaitingAuthority, ModelLaneRoutingStageState {
+                    expected_lane_id: launch.plan.lane_id.clone(), ..waiting.clone() }),
+            ] {
+                launch.assert_write_refused(name, one_later(&head, status, forged)).await;
+            }
+            let mut unnamed = head.clone();
+            unnamed.stages.insert(decision.into(), in_state(&waiting, State::Succeeded));
+            launch.assert_write_refused("a write that names the candidate",
+                one_later(&unnamed, Status::Succeeded, head.stages[candidate].clone())).await;
+            // The product statement compares the hash of these fields first, so this one goes to the permission alone.
+            let mut other = head.clone();
+            other.authority.operator_authority_ref = Some("operator://another".into());
+            let (mut commit, outbox) = one_later(&other, Status::AwaitingAuthority, waiting.clone());
+            commit.2 = required_events(&commit.0, &commit.1, "other-authority", outbox);
+            assert_eq!(launch.seeded.write(genuine(commit, outbox), &[ModelLaneRoutingTestStep::Receipts,
+                ModelLaneRoutingTestStep::Execution]).await.expect("a valid transition"), [3, 0], "{label}: another authority");
+
+            head = launch.store_next("a new lease", &head, Status::AwaitingAuthority, in_state(&waiting, State::AwaitingAuthority)).await;
+            head = launch.seeded.commit(head.revision, "compensated", taken_back(&head, decision)).await
+                .expect("the recovery takes the attempt back");
+            let second = ModelLaneRoutingStageState { attempt: 2, ..in_state(&head.stages[decision], State::Scheduled) };
+            head = launch.store_next("the second attempt", &head, Status::AwaitingAuthority, second.clone()).await;
+            head = launch.store_next("its claim", &head, Status::AwaitingAuthority, in_state(&second, State::Claimed)).await;
+            launch.store_next("the cancellation", &head, Status::Cancelled, in_state(&second, State::Cancelled)).await;
+            launch.finish().await;
+        }
     }
 }
