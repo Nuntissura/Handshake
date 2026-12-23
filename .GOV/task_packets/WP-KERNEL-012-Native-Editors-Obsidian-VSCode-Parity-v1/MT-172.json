@@ -57811,5 +57811,23 @@
     "effect": "an operator or a validator cannot confirm a result that contains such a character",
     "judgement": "BLOCKS if a product path reaches it: code that MT-172 wrote new, neither function exists at 98efa4d0 or 34fb6f34",
     "decision": "217, author abdb3223ddf00424f, reviewers aae5c5a0251ecda21 and af19d44964f4edc04. First choice without a schema change: new artifacts carry the hash the database computes, stored ones with the older hash stay readable, texts without such characters keep their hash. A schema change only after asking the host lead"
+  },
+  "host_lead_20261223_reviews_hundred_second_round": {
+    "recorded_at_utc": "2026-12-23T08:49:44.250459+00:00",
+    "basis": "source reading only",
+    "a37e1919321a7c901": "GO for 211b-v2 and 197c-v2; GO for 207 with a wrong sentence; CHANGE for 191c",
+    "both_reviewers_have_accepted": [
+      "211b-v2",
+      "197c-v2"
+    ],
+    "207": "v2: a teardown without an identity after a new login also looks for the row of the person and does not report success while that row is live or unproven; named limits: crate code with a foreign scope, a missing row keeps the session in cleanup pending",
+    "191c": "v2: the clock runs inside the authorized operation, because the coordinator asks for no right at a lane end; the same for the measurement of 191b"
+  },
+  "host_lead_20261223_rows_96_and_97_settled": {
+    "recorded_at_utc": "2026-12-23T08:49:44.250459+00:00",
+    "by": "af19d44964f4edc04, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/lost-database-rules-v4.tsv",
+    "sha256": "6eab90a15f50edda11a57b0d31dc101e4426f09f79d2344fac48309b3b4121ce",
+    "result": "no product action reaches it: each launch has its own run and the second writer has no product caller; note for MT-173, no repair in MT-172"
   }
 }
