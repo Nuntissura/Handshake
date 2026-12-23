@@ -20,6 +20,7 @@
 //! `fr_event_id` field so downstream filtering still works.
 
 use std::{
+    collections::HashSet,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
@@ -27,6 +28,7 @@ use std::{
     time::Duration,
 };
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -190,6 +192,18 @@ impl SwarmEventSink for RecordingSwarmSink {
             .push(event);
         Ok(())
     }
+}
+
+/// The time that a stable event id carries. A repeat of the event must be identical, or the outbox
+/// refuses it as other content, so this never reads the clock. An id without a time gives the Unix epoch.
+fn stable_event_time(event_id: Uuid) -> DateTime<Utc> {
+    event_id
+        .get_timestamp()
+        .and_then(|timestamp| {
+            let (seconds, nanos) = timestamp.to_unix();
+            DateTime::<Utc>::from_timestamp(i64::try_from(seconds).ok()?, nanos)
+        })
+        .unwrap_or(DateTime::<Utc>::UNIX_EPOCH)
 }
 
 /// Production sink: maps swarm events to flight-recorder envelopes. The
@@ -415,6 +429,7 @@ where
             _ => None,
         } {
             fr_event.event_id = event_id;
+            fr_event.timestamp = stable_event_time(event_id);
         }
         if let Some(model_id) = model_id {
             fr_event = fr_event.with_model_id(model_id);
@@ -561,6 +576,8 @@ impl DurableSwarmFrBridge {
         let task_drain_failed = Arc::clone(&drain_failed);
         let task = tokio::spawn(async move {
             let mut retry_tick = tokio::time::interval(Duration::from_millis(100));
+            // Terminal events that the outbox refused and that no repeat has stored since.
+            let mut refused = HashSet::new();
             loop {
                 tokio::select! {
                     biased;
@@ -575,7 +592,12 @@ impl DurableSwarmFrBridge {
                                     capacity,
                                     command,
                                     &task_retry_count,
+                                    &mut refused,
                                 ).await;
+                            }
+                            // The fence may be lifted by now, but these events are not stored.
+                            if !refused.is_empty() {
+                                task_drain_failed.store(true, Ordering::Release);
                             }
                             while let Some(event) = rx.recv().await {
                                 #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
@@ -622,6 +644,7 @@ impl DurableSwarmFrBridge {
                             capacity,
                             command,
                             &task_retry_count,
+                            &mut refused,
                         ).await;
                     },
                     event = rx.recv() => match event {
@@ -647,7 +670,9 @@ impl DurableSwarmFrBridge {
                     },
                     _ = retry_tick.tick(), if outbox.is_some() => {
                         if let Some(outbox) = outbox.as_ref() {
-                            if matches!(retry_one_terminal_outbox(outbox, &recorder, &task_retry_count).await, Ok(true)) {
+                            // The fence holds no event: a refused producer has its error and may repeat.
+                            // A readable outbox is enough to lift it, also when no row waits.
+                            if retry_one_terminal_outbox(outbox, &recorder, &task_retry_count).await.is_ok() {
                                 task_terminal_fenced.store(false, Ordering::Release);
                             }
                         }
@@ -672,7 +697,8 @@ impl DurableSwarmFrBridge {
 
     /// Synchronous emit for the `FlightRecorderSwarmSink` closure. Terminal
     /// success means the embedded outbox commit was acknowledged; rejection
-    /// is returned to the lifecycle producer and fences later terminal writes.
+    /// is returned to the lifecycle producer and fences later terminal writes
+    /// until the worker has read the outbox and delivered its next row, if any.
     pub fn emit(&self, event: FlightRecorderEvent) -> Result<(), String> {
         if !self.accepting.load(Ordering::Acquire) {
             self.dropped.fetch_add(1, Ordering::Relaxed);
@@ -775,11 +801,13 @@ async fn persist_and_attempt_terminal(
     capacity: usize,
     command: DurableTerminalCommand,
     retry_count: &AtomicU64,
+    refused: &mut HashSet<Uuid>,
 ) {
     let DurableTerminalCommand { event, ack } = command;
     if let Some(outbox) = outbox {
         match persist_terminal_outbox(outbox, &event, capacity).await {
             Ok(outcome) => {
+                refused.remove(&event.event_id);
                 let _ = ack.send(Ok(()));
                 if outcome == SurrealSwarmOutboxPersistOutcome::AlreadyCommitted {
                     return;
@@ -795,6 +823,7 @@ async fn persist_and_attempt_terminal(
                 }
             }
             Err(error) => {
+                refused.insert(event.event_id);
                 let _ = ack.send(Err(error));
             }
         }
@@ -956,7 +985,7 @@ impl SwarmEventSink for FanoutSwarmSink {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     #[test]
@@ -973,11 +1002,31 @@ mod tests {
             reason: "retryable terminal event".to_string(),
             event_id: Some(event_id),
         };
-        sink.emit(event.clone()).unwrap();
-        sink.emit(event).unwrap();
+        // An id without a time must give a repeatable event as well.
+        let timeless = SwarmEvent::ResourceEvicted {
+            instance_id: ModelInstanceId::new(crate::model_runtime::ModelId::new_v7(), 1),
+            terminal_state: ModelSessionState::Cancelled,
+            event_id: Some(Uuid::new_v4()),
+        };
+        for event in [event, timeless] {
+            sink.emit(event.clone()).unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+            sink.emit(event).unwrap();
+        }
         let events = recorded.lock().expect("capture poisoned");
-        assert_eq!(events.len(), 2);
-        assert!(events.iter().all(|event| event.event_id == event_id));
+        assert_eq!(events.len(), 4);
+        assert!(events[..2].iter().all(|event| event.event_id == event_id));
+        let (seconds, nanos) = event_id.get_timestamp().expect("a UUIDv7 has a time").to_unix();
+        assert_eq!(u64::try_from(events[0].timestamp.timestamp()), Ok(seconds));
+        assert_eq!(events[0].timestamp.timestamp_subsec_nanos(), nanos);
+        assert_eq!(events[2].timestamp, DateTime::<Utc>::UNIX_EPOCH);
+        for repeat in events.chunks(2) {
+            assert_eq!(
+                serde_json::to_string(&repeat[0]).unwrap(),
+                serde_json::to_string(&repeat[1]).unwrap(),
+                "the outbox compares the whole event"
+            );
+        }
     }
 
     #[test]
@@ -1071,8 +1120,8 @@ mod tests {
     /// Deterministic in-process recorder so the bridge test runs in default CI
     /// without the `duckdb-flight-recorder` feature (the real production recorder
     /// is DuckDB; the bridge contract is recorder-agnostic).
-    struct CollectingRecorder {
-        events: std::sync::Arc<Mutex<Vec<FlightRecorderEvent>>>,
+    pub(in crate::swarm_orchestration) struct CollectingRecorder {
+        pub(in crate::swarm_orchestration) events: std::sync::Arc<Mutex<Vec<FlightRecorderEvent>>>,
     }
 
     #[async_trait::async_trait]
@@ -1385,6 +1434,228 @@ mod tests {
         drop((bridge, drain, outbox));
         backend.close_and_remove().await?;
         Ok(())
+    }
+
+    /// Holds every delivery until it is opened.
+    struct GatedRecorder {
+        open: AtomicBool,
+        events: Arc<Mutex<Vec<FlightRecorderEvent>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::flight_recorder::FlightRecorder for GatedRecorder {
+        async fn record_event(
+            &self,
+            event: FlightRecorderEvent,
+        ) -> Result<(), crate::flight_recorder::RecorderError> {
+            while !self.open.load(Ordering::Acquire) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            self.events.lock().unwrap().push(event);
+            Ok(())
+        }
+
+        async fn enforce_retention(&self) -> Result<u64, crate::flight_recorder::RecorderError> {
+            Ok(0)
+        }
+
+        async fn list_events(
+            &self,
+            _filter: crate::flight_recorder::EventFilter,
+        ) -> Result<Vec<FlightRecorderEvent>, crate::flight_recorder::RecorderError> {
+            Ok(self.events.lock().unwrap().clone())
+        }
+    }
+
+    /// The production sink on a bridge with its own outbox in an isolated database.
+    struct DurableSwarmEvents {
+        backend: crate::storage::tests::EmbeddedTestBackend,
+        outbox: SurrealSwarmOutboxStore,
+        bridge: DurableSwarmFrBridge,
+        drain: DurableSwarmFrDrain,
+        sink: Box<dyn SwarmEventSink>,
+    }
+
+    impl DurableSwarmEvents {
+        async fn open(recorder: Arc<dyn crate::flight_recorder::FlightRecorder>) -> Self {
+            use super::super::resource_scope::{
+                AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId,
+                WorkspaceScopeRef,
+            };
+            let scope = ExactResourceScopeAttribution {
+                owner_account_id: OwnerAccountId::mint(),
+                actor_principal_id: ActorPrincipalId::mint(),
+                authenticated_session_id: AuthenticatedSessionRef::mint(),
+                access_space_id: AccessSpaceRef::mint(),
+                workspace_id: WorkspaceScopeRef::new("workspace-terminal-repeat")
+                    .expect("valid workspace scope"),
+            };
+            let backend = crate::storage::tests::embedded_test_backend()
+                .await
+                .expect("isolated embedded database");
+            let outbox =
+                SurrealSwarmOutboxStore::new_exact(backend.storage.clone(), scope.clone());
+            outbox.prepare().await.expect("prepare the outbox before its worker starts");
+            let (bridge, drain) =
+                DurableSwarmFrBridge::spawn_with_surreal_outbox(recorder, outbox.clone(), 8);
+            let producer = bridge.clone();
+            let sink = Box::new(FlightRecorderSwarmSink::new_scoped(
+                Uuid::now_v7(),
+                scope,
+                move |event| producer.emit(event),
+            ));
+            Self { backend, outbox, bridge, drain, sink }
+        }
+
+        /// Whether the producer is free again within ten seconds.
+        async fn fence_lifts(&self) -> bool {
+            for _ in 0..200 {
+                if !self.bridge.terminal_is_fenced() {
+                    return true;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            false
+        }
+
+        async fn close(self) {
+            let Self { backend, outbox, bridge, drain, sink } = self;
+            drain.drain_and_join(Duration::from_secs(30)).await;
+            drop((outbox, bridge, drain, sink));
+            backend.close_and_remove().await.expect("close and remove the database");
+        }
+    }
+
+    /// The end of a session, and the id that every repeat of it keeps.
+    fn session_end(instance: u32, reason: &str) -> (Uuid, SwarmEvent) {
+        let event_id = Uuid::now_v7();
+        let event = SwarmEvent::SessionCancelled {
+            instance_id: ModelInstanceId::new(crate::model_runtime::ModelId::new_v7(), instance),
+            reason: reason.to_string(),
+            event_id: Some(event_id),
+        };
+        (event_id, event)
+    }
+
+    fn recorded_ids(events: &Mutex<Vec<FlightRecorderEvent>>) -> Vec<Uuid> {
+        events.lock().unwrap().iter().map(|event| event.event_id).collect()
+    }
+
+    /// A repeat meets its first event either still in the outbox or already delivered.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_repeated_terminal_event_is_accepted_and_stored_once() {
+        let undelivered = Arc::new(Mutex::new(Vec::new()));
+        let durable = DurableSwarmEvents::open(Arc::new(RecoveringRecorder {
+            failures_remaining: AtomicU64::new(u64::MAX),
+            events: undelivered.clone(),
+        }))
+        .await;
+        let (event_id, event) = session_end(1, "still queued");
+        durable.sink.emit(event.clone()).expect("the first event is stored");
+        durable.sink.emit(event).expect("its repeat is the same event");
+        assert!(!durable.drain.drain_and_join(Duration::from_secs(30)).await, "nothing was recorded");
+        let pending = durable.outbox.next_pending().await.unwrap().expect("one waiting row");
+        assert_eq!(pending.event_id, event_id.to_string());
+        durable.outbox.mark_delivered(&pending.event_id).await.expect("remove that row");
+        assert_eq!(durable.outbox.next_pending().await.unwrap(), None, "the repeat added no row");
+        assert!(undelivered.lock().unwrap().is_empty());
+        durable.close().await;
+
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let durable = DurableSwarmEvents::open(Arc::new(CollectingRecorder {
+            events: recorded.clone(),
+        }))
+        .await;
+        let (event_id, event) = session_end(2, "already delivered");
+        durable.sink.emit(event.clone()).expect("the first event is stored");
+        durable.sink.emit(event).expect("its repeat is the same event");
+        assert!(durable.drain.drain_and_join(Duration::from_secs(30)).await);
+        assert_eq!(recorded_ids(&recorded), [event_id], "recorded once");
+        durable.close().await;
+    }
+
+    /// The producer gives up on an acknowledgement, but the event is stored and delivered later. Then no
+    /// row waits, and nothing but the readable outbox can free the producer.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_late_acknowledgement_does_not_block_later_session_ends() {
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let recorder = Arc::new(GatedRecorder {
+            open: AtomicBool::new(false),
+            events: recorded.clone(),
+        });
+        let durable = DurableSwarmEvents::open(recorder.clone()).await;
+        let (first_id, first) = session_end(1, "held at the recorder");
+        let (late_id, late) = session_end(2, "acknowledged too late");
+        let (next_id, next) = session_end(3, "ends afterwards");
+
+        durable.sink.emit(first).expect("stored before its delivery");
+        let error = durable.sink.emit(late.clone()).expect_err("the worker is held");
+        assert!(error.contains("acknowledgement failed"), "{error}");
+        assert!(durable.bridge.terminal_is_fenced());
+        recorder.open.store(true, Ordering::Release);
+
+        assert!(durable.fence_lifts().await, "an outbox without a waiting row frees the producer");
+        durable.sink.emit(late).expect("the repeat finds its stored event");
+        durable.sink.emit(next).expect("another session can end");
+        assert!(durable.drain.drain_and_join(Duration::from_secs(30)).await);
+        assert_eq!(durable.bridge.dropped_count(), 0);
+        assert_eq!(recorded_ids(&recorded), [first_id, late_id, next_id], "each recorded once");
+        durable.close().await;
+    }
+
+    /// Other content under a stored id stays refused, and the shutdown reports it as not delivered. It
+    /// does not keep other sessions from ending.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_conflicting_terminal_event_stays_refused_without_blocking_other_sessions() {
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let durable = DurableSwarmEvents::open(Arc::new(CollectingRecorder {
+            events: recorded.clone(),
+        }))
+        .await;
+        let (first_id, first) = session_end(1, "first reason");
+        let mut conflicting = first.clone();
+        let SwarmEvent::SessionCancelled { reason, .. } = &mut conflicting else {
+            unreachable!("a cancelled session");
+        };
+        *reason = "other reason".to_string();
+        durable.sink.emit(first).expect("the first event is stored");
+        let error = durable.sink.emit(conflicting).expect_err("the id belongs to other content");
+        assert!(error.contains("reused for different content"), "{error}");
+
+        assert!(durable.fence_lifts().await, "a refusal blocks no other session");
+        let (other_id, other) = session_end(2, "another session");
+        durable.sink.emit(other).expect("another session can end");
+        assert!(
+            !durable.drain.drain_and_join(Duration::from_secs(30)).await,
+            "the refused event is not reported as delivered"
+        );
+        assert_eq!(durable.bridge.dropped_count(), 0, "only the refusal makes the drain fail");
+        assert_eq!(recorded_ids(&recorded), [first_id, other_id]);
+        assert_eq!(recorded.lock().unwrap()[0].payload["reason"], "first reason");
+        durable.close().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_unreadable_outbox_keeps_the_terminal_producer_fenced() {
+        let durable = DurableSwarmEvents::open(Arc::new(CollectingRecorder {
+            events: Arc::new(Mutex::new(Vec::new())),
+        }))
+        .await;
+        durable.backend.storage.shutdown().await.expect("close the database under the worker");
+        durable
+            .sink
+            .emit(session_end(1, "closed database").1)
+            .expect_err("a closed database stores nothing");
+        // Several passes of the worker, each of which fails to read.
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert!(durable.bridge.terminal_is_fenced());
+        let error = durable
+            .sink
+            .emit(session_end(2, "still closed").1)
+            .expect_err("the producer stays fenced");
+        assert!(error.contains("fenced"), "{error}");
+        assert!(!durable.drain.drain_and_join(Duration::from_secs(30)).await);
+        durable.close().await;
     }
 
     struct TestRecordingSink {

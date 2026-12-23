@@ -3239,6 +3239,144 @@ async fn stop_queue_failure_retains_teardown_receipt_and_retries_without_double_
     assert_eq!(unload_calls.load(Ordering::SeqCst), 1);
 }
 
+/// Refuses the first eviction event; everything else reaches `inner`.
+struct RefuseFirstEvictionSink {
+    inner: Box<dyn SwarmEventSink>,
+    refused: AtomicBool,
+}
+
+impl SwarmEventSink for RefuseFirstEvictionSink {
+    fn emit(&self, event: SwarmEvent) -> Result<(), String> {
+        if matches!(event, SwarmEvent::ResourceEvicted { .. })
+            && !self.refused.swap(true, Ordering::SeqCst)
+        {
+            return Err("injected eviction refusal".to_string());
+        }
+        self.inner.emit(event)
+    }
+}
+
+/// The production sink, bridge and outbox in `storage`, with a recorder that a test can read.
+struct DurableEvents {
+    outbox: crate::storage::surreal::SurrealSwarmOutboxStore,
+    drain: super::events::DurableSwarmFrDrain,
+    recorded: Arc<Mutex<Vec<crate::flight_recorder::FlightRecorderEvent>>>,
+}
+
+impl DurableEvents {
+    async fn open(
+        storage: &crate::storage::surreal::SurrealStorage,
+        scope: super::resource_scope::ExactResourceScopeAttribution,
+    ) -> (Self, Box<dyn SwarmEventSink>) {
+        let outbox = crate::storage::surreal::SurrealSwarmOutboxStore::new_exact(
+            storage.clone(),
+            scope.clone(),
+        );
+        outbox.prepare().await.expect("prepare the outbox before its worker starts");
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let recorder = Arc::new(super::events::tests::CollectingRecorder {
+            events: recorded.clone(),
+        });
+        let (bridge, drain) = super::events::DurableSwarmFrBridge::spawn_with_surreal_outbox(
+            recorder,
+            outbox.clone(),
+            64,
+        );
+        let sink = Box::new(super::events::FlightRecorderSwarmSink::new_scoped(
+            uuid::Uuid::now_v7(),
+            scope,
+            move |event| bridge.emit(event),
+        ));
+        (Self { outbox, drain, recorded }, sink)
+    }
+
+    /// Every session of `ended` was reported as cancelled and as evicted, once each.
+    async fn assert_each_ended_once(self, ended: &[ModelInstanceId]) {
+        assert!(
+            self.drain.drain_and_join(Duration::from_secs(30)).await,
+            "no terminal event was refused or left behind"
+        );
+        assert_eq!(self.outbox.next_pending().await.expect("read the outbox"), None);
+        let recorded = self.recorded.lock().unwrap();
+        for instance_id in ended {
+            for kind in [SwarmFrEventId::SessionCancelled, SwarmFrEventId::ResourceEvicted] {
+                let count = recorded
+                    .iter()
+                    .filter(|event| {
+                        event.payload["fr_event_id"] == kind.as_str()
+                            && event.payload["instance_id"] == instance_id.to_string()
+                    })
+                    .count();
+                assert_eq!(count, 1, "{} of {instance_id}", kind.as_str());
+            }
+        }
+    }
+}
+
+/// The session end is stored, its eviction is not. The next pass sends both again under their ids.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cleanup_with_a_refused_eviction_event_finishes_on_the_next_pass() {
+    use super::resource_scope::{
+        AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
+        OwnerAccountId, WorkspaceScopeRef,
+    };
+
+    let backend = crate::storage::tests::embedded_test_backend()
+        .await
+        .expect("isolated embedded database");
+    let scope = ExactResourceScopeAttribution {
+        owner_account_id: OwnerAccountId::mint(),
+        actor_principal_id: ActorPrincipalId::mint(),
+        authenticated_session_id: AuthenticatedSessionRef::mint(),
+        access_space_id: AccessSpaceRef::mint(),
+        workspace_id: WorkspaceScopeRef::new("workspace-refused-eviction")
+            .expect("valid workspace scope"),
+    };
+    let (events, inner) = DurableEvents::open(&backend.storage, scope).await;
+    let (ledger, _drain) = ledger_pair();
+    let factory = ControllableFactory::new(
+        FactoryBehavior::Succeed,
+        Duration::from_millis(1),
+        ledger.clone(),
+    );
+    let teardowns = factory.teardown_invocations.clone();
+    let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+        SwarmConfig::new(RunBudget::defaulted(2)),
+        Arc::new(factory),
+        Arc::new(RefuseFirstEvictionSink { inner, refused: AtomicBool::new(false) }),
+        ledger,
+    );
+    let (first, second) = (instance(93), instance(94));
+    for instance_id in [first, second] {
+        coordinator.spawn_session(spawn_req(instance_id)).await.expect("spawn the session");
+    }
+
+    let error = coordinator
+        .cancel_session(first, "refused_eviction")
+        .await
+        .expect_err("the eviction event is refused");
+    assert!(
+        matches!(&error, SwarmError::EventSinkFailed(detail) if detail == "injected eviction refusal"),
+        "{error:?}"
+    );
+    assert_eq!(coordinator.session_state(first), Some(ModelSessionState::Cancelling));
+    coordinator
+        .retry_pending_session_cleanups()
+        .await
+        .expect("the repeat of the stored session end is accepted");
+    assert_eq!(coordinator.session_state(first), None);
+    coordinator
+        .cancel_session(second, "ends_afterwards")
+        .await
+        .expect("another session can end");
+    assert_eq!(coordinator.live_session_count(), 0);
+    assert_eq!(teardowns.load(Ordering::SeqCst), 2, "one teardown per session");
+
+    events.assert_each_ended_once(&[first, second]).await;
+    drop(coordinator);
+    backend.close_and_remove().await.expect("close and remove the database");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_cancel_and_cleanup_retry_have_one_owner_one_teardown_and_one_stop() {
     let (ledger, drain_handle) = ledger_pair();
@@ -5134,6 +5272,70 @@ mod lane_restart {
         assert_eq!(changed_fields(&first, &second), RESTARTED_FIELDS);
         launches.assert_refused("a cloud lane", 2, second, &ended).await;
         launches.cleanup().await;
+    }
+
+    /// Both terminal events are stored when the last receipt of a cleanup fails. The next pass sends them
+    /// again under their ids, and finishes without another teardown.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_cleanup_whose_completed_receipt_fails_finishes_on_the_next_pass() {
+        let mut isolated = IsolatedSurrealTestStore::create().await.expect("isolated cleanup database");
+        let authority = AuthenticatedModelLaneFixture::create(isolated.storage(), "completed-receipt", &[]).await
+            .expect("canonical authenticated ModelLane fixture");
+        let store = authority.store();
+        let create = authority.workspace_create().await.expect("the Workspace Create of the login");
+        let (events, sink) = DurableEvents::open(&authority.storage, authority.identity.exact.clone()).await;
+        let (ledger, _drain) = ledger_pair();
+        let factory = ControllableFactory::new(FactoryBehavior::Succeed, Duration::from_millis(1), ledger.clone());
+        let teardowns = factory.teardown_invocations.clone();
+        let mut config = SwarmConfig::new(RunBudget::defaulted(2)).with_lease_ttl(Duration::from_secs(3600));
+        config.teardown_timeout = Duration::from_secs(60);
+        let coordinator = SwarmCoordinator::new_with_model_lane_store(config, Arc::new(factory),
+            Arc::from(sink), ledger, store.clone());
+        let (first, second) = (instance(61), instance(62));
+        for instance_id in [first, second] {
+            let request = DexterityLaunchContract::attach_to_spawn_request(spawn_req(instance_id),
+                "WP-KERNEL-012", "MT-172").expect("local launch contract");
+            create.run_with_configured_registry(authority.capabilities.clone(), async {
+                Ok(coordinator.spawn_session(request).await)
+            }).await.expect("sign in for the launch").expect("spawn the session");
+        }
+        let cancel = |instance_id: ModelInstanceId, reason: &'static str| {
+            let coordinator = &coordinator;
+            create.run_with_configured_registry(authority.capabilities.clone(), async move {
+                Ok(coordinator.cancel_session(instance_id, reason).await)
+            })
+        };
+
+        authority.storage.test_admin_query("DEFINE EVENT completed_receipt_failure ON TABLE model_lane_authority \
+            WHEN $after.record_kind = 'session_cleanup_receipt' \
+                AND encoding::json::decode($after.record_json).status = 'completed' \
+            THEN { THROW 'INJECTED_COMPLETED_RECEIPT_FAILURE'; };".to_owned()).await.expect("inject the failure");
+        let error = cancel(first, "failed-receipt").await.expect("sign in for the cancel")
+            .expect_err("the completed receipt fails");
+        assert!(matches!(&error, SwarmError::LedgerFailed(detail)
+            if detail.contains("session cleanup receipt persistence failed")), "{error:?}");
+        assert_eq!(coordinator.session_state(first), Some(ModelSessionState::Cancelling));
+        authority.storage.test_admin_query(
+            "REMOVE EVENT completed_receipt_failure ON TABLE model_lane_authority;".to_owned()).await
+            .expect("remove the failure");
+
+        coordinator.retry_pending_session_cleanups().await.expect("the repeat of both events is accepted");
+        assert_eq!(coordinator.session_state(first), None);
+        cancel(second, "ends-afterwards").await.expect("sign in for the cancel").expect("another session can end");
+        assert_eq!(coordinator.live_session_count(), 0);
+        assert_eq!(teardowns.load(Ordering::SeqCst), 2, "one teardown per session");
+        let mut receipts = store.test_cleanup_receipts_bounded(8).await
+            .expect("read the cleanup receipts").into_iter()
+            .map(|receipt| (receipt.instance_id, receipt.status, receipt.reason)).collect::<Vec<_>>();
+        receipts.sort();
+        let mut expected = [(first, "failed-receipt"), (second, "ends-afterwards")]
+            .map(|(instance_id, reason)| (instance_id.to_string(), "completed".to_owned(), reason.to_owned()));
+        expected.sort();
+        assert_eq!(receipts, expected);
+
+        events.assert_each_ended_once(&[first, second]).await;
+        drop((coordinator, create, store, authority));
+        isolated.cleanup().await.expect("close and clean the cleanup database");
     }
 
     fn anthropic_request() -> SpawnRequest {
