@@ -56595,5 +56595,52 @@
     "recorded_at_utc": "2026-12-23T08:16:06.230009+00:00",
     "202": "in the two lines the status and the text of the assertion may change, because the text explains the 403; the first file was already on the list as file 29",
     "list_draft_12_sha256": "c4bae15f19ff9ffeb26d7ec7d5226a9834082b2af111b0e52f74d10588b8ca21, replaces 42105ff62cc7b4491c19c848dd1bd450de8ffc5f4bcc5d91523f2bd5ed6201da"
+  },
+  "host_lead_20261223_reviews_eighty_fifth_round": {
+    "recorded_at_utc": "2026-12-23T08:16:33.680814+00:00",
+    "basis": "source reading only",
+    "a37e1919321a7c901": {
+      "197b": "GO",
+      "193": "GO given and withdrawn, the old incomplete checkpoint is a fault",
+      "193b": "right, and only together with 193-v2"
+    },
+    "both_reviewers_have_accepted": [
+      "197b"
+    ],
+    "to_run_197b": "the compensation after a search, as a signed-in user without a delete right on the results table; a skip does not count",
+    "exceptions_193": [
+      "a session held for the second reason counts only as examined",
+      "such a hold ends only by hand",
+      "a record with a complete but different scope is left out without a warning",
+      "unfinished sessions of another workspace or access space are not mentioned"
+    ]
+  },
+  "host_lead_20261223_patch_204_scope": {
+    "recorded_at_utc": "2026-12-23T08:16:33.680814+00:00",
+    "finding": "in the mixed-lane test the writer called revoked is a store for reading only, no revoked or stale writer is tested for a message write",
+    "decision": "204 names the case truthfully and adds a stale and a revoked writer, unless another planned test proves exactly that; then the test is named in the header"
+  },
+  "host_lead_20261223_desktop_escalation_gap": {
+    "recorded_at_utc": "2026-12-23T08:16:33.680814+00:00",
+    "by": "abdb3223ddf00424f, source reading only",
+    "finding": "in the escalation chat of the old desktop app a cloud session can receive the prompt without a consent receipt, also with force_local; 98efa4d0 refused both, 00caecea has the same gap; not reachable today because this app starts no model",
+    "decision": "205: the existing check require_local_direct_chat in both paths and the two lost tests; protection of consent, small, so it is repaired and not requested as an exception",
+    "path_exception": {
+      "file": "app/src-tauri/src/commands/swarm_runtime.rs",
+      "only": "these two calls and the two tests",
+      "authority": "delegation of 2026-12-21, needs the explicit yes of the Operator"
+    },
+    "author": "abdb3223ddf00424f",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "a7712e22ec5e7484e"
+    ],
+    "other_differences_of_the_old_app": [
+      "on exit it ends no live model sessions and flushes no process ledger",
+      "session lists, chat logs, transcripts, exports and templates are not separated by account and workspace",
+      "the steering comparison calls the runtime past the recorded client",
+      "no launch contract"
+    ],
+    "their_state": "files are EXCLUDED_REFERENCE_ONLY in the source map; they belong to the open question to the Operator about the old app and to its list"
   }
 }
