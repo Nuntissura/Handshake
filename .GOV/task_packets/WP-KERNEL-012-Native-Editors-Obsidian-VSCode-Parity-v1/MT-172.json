@@ -65201,5 +65201,15 @@
       "af19d44964f4edc04 (rights)"
     ],
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_101_h1_c2": {
+    "recorded_at_utc": "2026-12-23T14:23:52.163928+00:00",
+    "patch": "r52/patches/101-h1-c2-an-ended-registration-begins-again.patch 39eb2b6cdd5c965e6b5a9a24141f841438d94d64d1544f7edfd15f8a7de157dc",
+    "by": "a37e1919321a7c901",
+    "content": "the app takes a new operation id after HSK-409-WATCHER-REGISTRATION-ENDED",
+    "replayed_by_the_host_lead": "behind 101-e-rust-c3 gives 9b2826e5409144e190f354cda39575004b75f508",
+    "native_check_list": "open again for this one patch, 56 lines, end tree 9b2826e5409144e190f354cda39575004b75f508",
+    "codes_of_part_c": "compared with the app by its author, by reading; d2 still open",
+    "review_open": "a7712e22ec5e7484e, difference only"
   }
 }
