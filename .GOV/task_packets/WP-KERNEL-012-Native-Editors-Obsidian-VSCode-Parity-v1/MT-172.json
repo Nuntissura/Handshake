@@ -47086,5 +47086,22 @@
     ],
     "reviewer": "af19d44964f4edc04",
     "state": "in review, not compiled or run"
+  },
+  "host_lead_20261223_patch_75_review_a6b0": {
+    "recorded_at_utc": "2026-12-23T03:26:35.515269+00:00",
+    "refines": [
+      "host_lead_20261223_patch_75_review_af19",
+      "host_lead_20261223_patch_75c_received",
+      "host_lead_20261223_workspace_lease_limit"
+    ],
+    "reviewer": "a6b0cac3c7533c6be",
+    "verdict": "GO for 75 and for 75c, source reading only; the reviewer read 75 against a copy of tree e3becef3",
+    "required_test": "promotion_of_a_crdt_bound_message_is_approved_only_on_its_current_readable_base alone proves the comparison in crdt_dependency_access and the lease rule, so it must be in the required run",
+    "limits": [
+      "the case with a document no named message uses would stay green without the document comparison, which is older code",
+      "no test for a decision with two CRDT messages or with an already promoted proposal"
+    ],
+    "workspace_lease": "The independent search found no product caller that claims a workspace lease. The gap does not block and stays open for the final validator.",
+    "commit": "75, 75c and 76 are released together once af19d44964f4edc04 has judged 75c"
   }
 }
