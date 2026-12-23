@@ -64295,5 +64295,19 @@
     ],
     "old_version": "v02.230 stays where it was, unchanged, and is also in spec_archive",
     "reading_note": "in B1 the answer on own earlier chats quotes the recommendation of the host lead before the words '* approved'; only 'approved' is the Operator's own word"
+  },
+  "host_lead_20261223_native_run_review": {
+    "recorded_at_utc": "2026-12-23T13:48:16.219236+00:00",
+    "by": "ad1ca30f2ac10807d, by reading (author of 260, not of 250n or 255)",
+    "verdict": "the scripts cannot report a false PASS; not READY",
+    "fault_in_the_test": "the reader of the projection file builds its folder with std::fs::canonicalize, the product helper with dunce::canonicalize; on Windows the two forms differ and the joint part stops",
+    "repair": "260b by ad1ca30f2ac10807d, one place in test_swarm_lane_diagnostics_argus.rs; reviewer a7712e22ec5e7484e",
+    "asked_of_a668e1b86ce6575e9": [
+      "the producer file is checked before the slot is taken",
+      "process id recorded, report after about 35 minutes",
+      "refusal when the two joint files exist, hashes afterwards",
+      "the producer in the plan gets the same nonce as native-run/input.json"
+    ],
+    "build": "one, on a head with 260 and 260b; needs its own release"
   }
 }
