@@ -49767,5 +49767,10 @@
     "corrects_the_test_of": "host_lead_20261223_test_of_88_v6_is_wrong; the author searched the other tests of 88 and 61c part 2 for the same assumption and found none",
     "limit": "a generation that ends with the finish reason Error stores the stage as Failed, but its lane ends as Cancelled",
     "commit_rule": "88-v6 and 102 are both in the head before any build"
+  },
+  "host_lead_20261223_patch_85_v2_complete": {
+    "recorded_at_utc": "2026-12-23T04:59:27.978144+00:00",
+    "reviews": "GO of a7712e22ec5e7484e and a6b0cac3c7533c6be, by reading",
+    "limit": "backend_runtime/genie_x.rs retire() returns on the error of this drain before it writes the STOP of the configured adapter. When the STOP of a child takes longer than about 20 seconds, the child is reported as held and the row of that adapter stays open too. GenieX does not exist at 98efa4d0."
   }
 }
