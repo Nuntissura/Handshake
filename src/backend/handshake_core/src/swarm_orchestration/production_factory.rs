@@ -6856,6 +6856,11 @@ pub(crate) mod tests {
                 self.ledger.clone(),
             )
         }
+
+        fn pending(&self, session: ModelInstanceId) -> Arc<PendingGenieXCreate> {
+            let sessions = self.production.genie_x_creates.lock().unwrap();
+            Arc::clone(sessions.get(&session).expect("the factory knows the session"))
+        }
     }
 
     #[async_trait]
@@ -7158,6 +7163,85 @@ pub(crate) mod tests {
             let rows = store.events.lock().unwrap().clone();
             assert_one_lifecycle(&rows, None, None, "genie-x-session-closed");
         }
+    }
+
+    /// The START is still unanswered when the cancellation arrives, so the creation can only go on
+    /// after it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn genie_x_creation_canceled_before_its_hand_over_is_stopped_by_its_factory() {
+        use futures::FutureExt;
+
+        let (ledger, drain) = ledger_pair();
+        let factory = GenieXSessionFactory::new(&ledger);
+        let session = instance(0);
+        let request = genie_x_request(session);
+        let mut creation = factory.create(&request);
+        assert!(
+            (&mut creation).now_or_never().is_none(),
+            "the creation waits for its START"
+        );
+        let pending = factory.pending(session);
+        let mut cancellation = factory.cancel_pending_create(&request);
+        assert!(
+            (&mut cancellation).now_or_never().is_none(),
+            "the cancellation waits for the same START"
+        );
+        {
+            let ownership = genie_x_lock(&pending.ownership);
+            assert!(ownership.canceled && !ownership.handed_over);
+        }
+
+        let pump = PumpedProcessLedgerDrain::start(drain);
+        let (created, canceled) = tokio::join!(creation, cancellation);
+        let refused = created.err().expect("a canceled creation returns no session");
+        assert!(refused.to_string().contains("GenieX creation was canceled"), "{refused}");
+        canceled.expect("the factory ends the creation");
+        // A later drain finds nothing left to end.
+        factory.drain_pending_creates().await.expect("drain the factory");
+
+        let store = Arc::new(InMemoryStore::default());
+        pump.drain_available_to(store.clone())
+            .await
+            .expect("read the ledger rows");
+        let rows = store.events.lock().unwrap().clone();
+        assert_one_lifecycle(&rows, None, None, "genie-x-session-closed");
+    }
+
+    /// The cancellation finds the session already handed over. It may end the resources, but the
+    /// STOP stays with the coordinator.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn genie_x_creation_canceled_after_its_hand_over_is_stopped_by_its_coordinator() {
+        let store = Arc::new(InMemoryStore::default());
+        let (ledger, writer) = spawned_ledger(store.clone());
+        let owner = test_runtime_owner();
+        let ledger = ledger.with_runtime_owner(owner.clone());
+        let factory = GenieXSessionFactory::new(&ledger);
+        let coordinator = factory.coordinator();
+        let session = instance(0);
+        coordinator
+            .spawn_session(genie_x_request(session))
+            .await
+            .expect("start the GenieX session");
+        let pending = factory.pending(session);
+        assert!(genie_x_lock(&pending.ownership).handed_over);
+
+        // The factory cancels only for the exact request that it stored.
+        factory
+            .cancel_pending_create(&pending.request)
+            .await
+            .expect("the factory ends the session's resources");
+        {
+            let ownership = genie_x_lock(&pending.ownership);
+            assert!(ownership.canceled && ownership.handed_over);
+        }
+        assert_eq!(coordinator.live_session_count(), 1);
+        coordinator
+            .complete_session(session)
+            .await
+            .expect("the session ends with its STOP");
+        assert_eq!(coordinator.live_session_count(), 0);
+        let rows = drain_spawned(&ledger, writer, store).await;
+        assert_one_lifecycle(&rows, Some(&owner), Some(0), "completed");
     }
 
     #[tokio::test(flavor = "current_thread")]
