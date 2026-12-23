@@ -45341,5 +45341,18 @@
       "af19d44964f4edc04"
     ],
     "state": "In review; not committed, compiled or run."
+  },
+  "host_lead_20261223_patches_55_57_committed": {
+    "recorded_at_utc": "2026-12-23T02:12:59.226084+00:00",
+    "refines": "host_lead_20261223_commit_release_55_57",
+    "committer": "af7b957f013b5deab",
+    "verified_by": "host lead: heads, parents, tree and clean checkout",
+    "commits": {
+      "55-v2": "81698648409be2cf1e86a14e995742f112be8846",
+      "57-v2": "ad048915b027f4a0a0e8248ab94d8fb2df6862b4"
+    },
+    "head": "ad048915b027f4a0a0e8248ab94d8fb2df6862b4",
+    "tree": "0c8474e724ecb1c42bf3c53280bdb38f78c5b167",
+    "state": "Not pushed, compiled or run; not the final head."
   }
 }
