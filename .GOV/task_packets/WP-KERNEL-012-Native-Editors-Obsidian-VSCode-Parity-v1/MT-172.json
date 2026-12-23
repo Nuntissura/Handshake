@@ -63790,5 +63790,21 @@
       "with a cloud client the person decides twice for a micro task: resume and consent; goes into the manual"
     ],
     "260_for_the_run": "one process for each test; the mounted micro task program needs the feature duckdb-flight-recorder"
+  },
+  "host_lead_20261223_reviews_261_262_261b": {
+    "recorded_at_utc": "2026-12-23T13:34:56.969659+00:00",
+    "by": "a6addd25ecae27ab8, code, source only: no blocking finding",
+    "patches": [
+      "261 0ad769e9",
+      "262 cb6d6e56",
+      "261b cc2cc0fa9883045cd6fc197c7872a812914e1759ae350db540900330f1bdcc9a"
+    ],
+    "261b": "the check for the Owner account stands beside the new check; a Member with a Create right is refused for these chats, with a test",
+    "rights_review_of_261b": "af19d44964f4edc04 open (difference)",
+    "tree_on_the_whole_chain": "0ff4b1cffb544f335ca06e415dd8e63f574bd13e",
+    "manual_places_for_81": [
+      "registry.rs near 1447",
+      "seed.rs near 5188, 5355 to 5364, 6545, 6677"
+    ]
   }
 }
