@@ -63932,5 +63932,32 @@
       "181e: header line 19 is true for the LOCKED governance mode, not for the LOCKED automation level; the code is right"
     ],
     "state": "accepted by reading, not compiled, not run"
+  },
+  "host_lead_20261223_earlier_chats_read_without_the_login": {
+    "recorded_at_utc": "2026-12-23T13:37:56.185645+00:00",
+    "found_by": "ac958711ea80ac78b, first raised by a6addd25ecae27ab8; the host lead confirmed the cause in the code: require_mounted_caller checks the right and passes the caller on, but sets no record user, and with_data_operation then uses the connection without a sign-in, where the table rules do not count",
+    "affects": [
+      "258-v2 581b3747",
+      "259-v3 f9baa7fe",
+      "258-v2-c1 488f7dc5"
+    ],
+    "effect": "nothing of another person is shown, because the queries filter by person, access space and workspace; but chats that still run under another live login of the same person are shown, and messages of own runs that are no chat",
+    "withdraws": "the ACCEPT of af19d44964f4edc04 for 258-v2 and 259-v3 does not hold until the repair",
+    "repair": "small patch 259b on the whole chain: both handlers read inside with_record_user_scope and with_model_lane_subject, as with_routing_request_authority does; by aae5c5a0251ecda21; reviewers ac958711ea80ac78b and af19d44964f4edc04",
+    "side_effect": "a damaged own run then gives 404 instead of 500",
+    "same_question_for": [
+      "B1 3b7736b5, with its reviewers",
+      "the routes that MT-172 put behind this guard: ac958711ea80ac78b reads them once, only for the question whether a read shows something of another person or workspace"
+    ]
+  },
+  "host_lead_20261223_159c_accepted": {
+    "recorded_at_utc": "2026-12-23T13:37:56.185645+00:00",
+    "sha256": "8e8ad92a92b4055a28d1f7d59ad9ed378f7e87f3c95e8c7e903c90548537b2b4",
+    "by": [
+      "a7712e22ec5e7484e GO",
+      "ac958711ea80ac78b ACCEPT"
+    ],
+    "path_exception": "granted in host_lead_20261223_252e_v2_and_exceptions",
+    "state": "accepted by reading, not compiled, not run"
   }
 }
