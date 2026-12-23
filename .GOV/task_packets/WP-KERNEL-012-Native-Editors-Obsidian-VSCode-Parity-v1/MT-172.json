@@ -64763,5 +64763,21 @@
       "B1b-c1, with the question under R2-013 (c)"
     ],
     "reviewer": "af19d44964f4edc04"
+  },
+  "host_lead_20261223_table_of_reads_4bef": {
+    "recorded_at_utc": "2026-12-23T13:58:18.543210+00:00",
+    "file": "r52/projection/texts-read-4bef4802.tsv d0b3606a07e12368ec50b6cb3f4db7ca1d12d9484a972bd79d776fcda39fd5da, 192 rows",
+    "by": "a7712e22ec5e7484e: 21 definitions changed since c8eb3898, none new or removed, all read, no fault; restore EQUAL; counts 471 and 198",
+    "replaces": "texts-read-c8eb3898.tsv",
+    "pins_wait_for": [
+      "watcher part c, if it brings schema text",
+      "pin scripts r6 and their review",
+      "manual 81"
+    ]
+  },
+  "host_lead_20261223_file_tables": {
+    "recorded_at_utc": "2026-12-23T13:58:18.543210+00:00",
+    "by": "a6b0cac3c7533c6be",
+    "state": "up to 06c137edafbcfc382a4d68cb301f86579fecd670 77 files outside the lists and 0 changes without a record; a new draft follows on the final head"
   }
 }
