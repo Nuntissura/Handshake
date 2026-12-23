@@ -43207,5 +43207,25 @@
       "the block is removed for workspace deletes and the work profile, not in general: logout, revoke, disable and switch space keep the fence after a conflict",
       "any other unknown outcome of a delete is released only by the same session repeating it, or by a restart; deliberate"
     ]
+  },
+  "host_lead_20261223_patches_34_35_release": {
+    "recorded_at_utc": "2026-12-23T00:35:58.971943+00:00",
+    "refines": "host_lead_20261223_patches_34_35_received",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": "GO for 34 and 35, no must-fix",
+    "commit_release": {
+      "committer": "af7b957f013b5deab",
+      "base": "0e3726f771a562dee48524bc1f69be00df115ace",
+      "order": [
+        "34, tree 8426501b25dbd9798e0940592fdc2e5f140c20e0",
+        "35, tree 652cfc2def1c2eee9febbdb7cf0a75cb91484bdb"
+      ]
+    },
+    "confirmed": "The reviewer found the retained writer fence independently (R1); repaired by patch 38.",
+    "limits": [
+      "conflict, then revocation, then refusal is shown by reading only, n8 stays test debt",
+      "under heavy disk load the new delete test can turn red wrongly, not green wrongly: not beside other load",
+      "account, principal and access space are guarded alone only by the source-text test"
+    ]
   }
 }
