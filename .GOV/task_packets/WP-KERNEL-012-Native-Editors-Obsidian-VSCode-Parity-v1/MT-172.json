@@ -51282,5 +51282,20 @@
     "found_by": "af7b957f013b5deab, read again by the host lead",
     "status": "open whole-WP condition, not of MT-172",
     "what": "user_manual_pane.rs looks for the section text under body_markdown, markdown, body or content, the backend sends body_md; by reading the native manual shows headings without text. The same at 98efa4d0. Native GUI file, outside the paths."
+  },
+  "host_lead_20261223_reviews_twenty_third_round": {
+    "recorded_at_utc": "2026-12-23T05:51:52.963034+00:00",
+    "basis": "source reading only",
+    "124c": "GO af19d44964f4edc04; a6b0cac3c7533c6be open",
+    "124d": "GO af19d44964f4edc04; a6b0cac3c7533c6be open",
+    "122": "GO a2539380c15b9591e; af19d44964f4edc04 open",
+    "limits": [
+      "124c: a program with exactly the same arguments, the random id included, would be ended, because the executable is not checked",
+      "124c: a Linux program requested just before wsl.exe is dropped could start after the search; the comment in the code promises more and is to be corrected with the next version of the patch, or by itself before the commit",
+      "124d: an exec that is killed while its files are written back answers killed although the host files may be complete",
+      "a dropped exec can leave host files half written, unchanged",
+      "122: whoever may propose, review or commit memory sees the events of the present login also without memory.read, these are the own events; the sentence in the patch text is not exact",
+      "122: the lists of sessions and of candidates have no limit and are read at each request of the recorder"
+    ]
   }
 }
