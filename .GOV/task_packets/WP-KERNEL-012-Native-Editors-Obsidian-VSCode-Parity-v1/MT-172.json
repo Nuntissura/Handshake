@@ -54945,5 +54945,36 @@
       "18": "MT-020 AC-5 needs new wording",
       "19": "nothing in the product writes a recovery checkpoint; how it was at 98efa4d0 is being looked up"
     }
+  },
+  "host_lead_20261223_rows_16_and_19": {
+    "recorded_at_utc": "2026-12-23T07:38:10.412911+00:00",
+    "by": "a672583dc5aa3fd19, git and source reading only",
+    "16": {
+      "origin": "the test demanding no row came with a3f74f04 (patch 76) on the order of the host lead",
+      "clause": "WP-1 MT-004 AC-4 does not name wrong role references",
+      "decision": "code and test stay; exception by name",
+      "open_point": "98efa4d0 accepted one of two references (model_lane.rs 3258), today both are needed (5882)"
+    },
+    "19": {
+      "fact": "no product path writes a recovery checkpoint, neither at 98efa4d0 nor today; the call at start is gone since then",
+      "clause": "WP-1 MT-007 AC-4, AC-7, AC-10, a source contract of MT-172",
+      "judgement": "no loss, UNMET CLAUSE, blocks until met or accepted by name",
+      "ordered": "short design, no code"
+    }
+  },
+  "host_lead_20261223_desktop_app_red_tests": {
+    "recorded_at_utc": "2026-12-23T07:38:10.412911+00:00",
+    "by": "aae5c5a0251ecda21, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/desktop-app-red-tests.tsv",
+    "sha256": "cb76e41f9df2b47d69c097a4be1882005948ed03ed1e4512cf352a53757bd854",
+    "finding": "18 tests, all green before 34fb6f34 by reading; nine are guard rules without proof while they stay red; the factory also asks for the complete scope of a signed-in account",
+    "ordered": {
+      "178": "two guard tests in app/src-tauri/src/commands/swarm_runtime.rs, exception of the 158 family extended to added tests",
+      "179": "three core tests",
+      "plan": "eight existing tests added"
+    },
+    "waiting_for_the_operator": [
+      "A3 and C4: swarm_schedule.rs and the schedule crate"
+    ]
   }
 }
