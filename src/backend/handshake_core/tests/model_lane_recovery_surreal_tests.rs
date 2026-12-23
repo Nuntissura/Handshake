@@ -3161,6 +3161,94 @@ async fn recovery_refuses_each_foreign_or_relinked_receipt_and_recovers_after_re
     harness.cleanup().await;
 }
 
+/// What the links of the test above leave out: the receipt of a message, of its payload artifact and of its lane, and
+/// the stored payload itself. Each value is changed as the owner of the database and put back. One orphan write is due
+/// in every denied recovery.
+#[tokio::test]
+async fn recovery_refuses_a_relinked_message_or_artifact_a_changed_payload_and_a_foreign_lane_receipt() {
+    use handshake_core::storage::surreal::{RowFilter, TableSelector, TestFieldMutation, TestMutationValue};
+    let harness = Harness::create("source-receipts").await;
+    let posture = harness.posture("source-receipts").await;
+    harness.create_record(harness.store.record_message(posture.message.clone())).await.expect("canonical CRDT-bound message");
+    let (ordinary, binding) = ordinary_payload_case(&posture, "source-receipts");
+    let artifact = harness.create_record(harness.store.record_context_bundle_artifact_binding(binding))
+        .await.expect("the payload of the ordinary message");
+    let message = harness.create_record(harness.store.record_message(ordinary)).await.expect("ordinary message");
+    let lane_lease = harness.create_record(harness.store.record_lane_lease(
+        lease(&posture, "lease-source-receipts", "2026-09-02T00:00:00Z"))).await.expect("lane lease");
+    let mut input = checkpoint(&posture, &message, "checkpoint-source-receipts");
+    input.last_event_ledger_seq = harness.head(&posture.run_id).await;
+    input.last_message_id = None;
+    input.open_payload_refs.clear();
+    harness.create_record(harness.store.record_recovery_checkpoint(input)).await.expect("checkpoint");
+    let at = |text: &str| DateTime::parse_from_rfc3339(text).expect("timestamp").with_timezone(&Utc);
+    // Before its expiry the lane lease is active and recovery writes nothing; after it one orphan is due.
+    let (lease_active, lease_expired) = (at("2026-09-01T23:00:00Z"), at("2026-09-02T01:00:00Z"));
+    let baseline = harness.recover(harness.store.test_recover_run_after_restart_at(&posture.run_id, lease_active))
+        .await.expect("the unchanged run recovers");
+    assert_eq!((baseline.replay.messages.len(), baseline.replay.lanes.len()), (2, 1));
+    let lane_receipt = baseline.replay.lanes[0].event_ledger_event_id.clone();
+
+    let inspector = harness.storage.test_inspector();
+    let mutator = harness.storage.test_mutator();
+    let authority = inspector.table_selector("model_lane_authority").await.expect("authority catalog");
+    let ledger = inspector.table_selector("kernel_event_ledger").await.expect("ledger catalog");
+    let one_row = |table: TableSelector, field: &str, value: &str, read: &str| {
+        let (selector, read) = (table.field(field).expect("cataloged field"), table.field(read).expect("cataloged field"));
+        let (inspector, value) = (&inspector, value.to_owned());
+        async move {
+            let rows = inspector.project(&table, &[read.clone()], RowFilter::FieldEquals { field: selector, value: value.into() })
+                .await.expect("read one row as root");
+            assert_eq!(rows.len(), 1);
+            (rows[0].record_id.key_string().expect("row key").to_owned(), rows[0].values[read.name()].clone())
+        }
+    };
+    let (message_key, _) = one_row(authority.clone(), "event_id", &message.event_ledger_event_id, "event_id").await;
+    let (artifact_key, artifact_record) = one_row(authority.clone(), "event_id", &artifact.event_ledger_event_id, "record_json").await;
+    let artifact_record = artifact_record.as_str().expect("record text").to_owned();
+    let (_, lane_aggregate) = one_row(ledger.clone(), "event_id", &lane_receipt, "aggregate_id").await;
+    assert_eq!(lane_aggregate, json!(posture.lane_id));
+    let mut changed: serde_json::Value = serde_json::from_str(&artifact_record).expect("record JSON");
+    assert!(changed["payload_json"]["text"].is_string());
+    changed["payload_json"]["text"] = json!("another payload");
+    let changed = serde_json::to_string(&changed).expect("record text");
+
+    // Every replacement receipt is a valid one of the same owner and run.
+    let link = |event: &str| TestMutationValue::record(&ledger, event);
+    let no_payload = format!("message {} has no recovery-bounded exact-scope payload authority", message.message_id);
+    let cases = [
+        ("relinked message", &authority, message_key, "event_ledger_event_id", link(&lane_lease.event_ledger_event_id),
+            link(&message.event_ledger_event_id), "model-lane recovery required message membership denied"),
+        ("relinked artifact", &authority, artifact_key.clone(), "event_ledger_event_id", link(&lane_lease.event_ledger_event_id),
+            link(&artifact.event_ledger_event_id), no_payload.as_str()),
+        ("changed payload", &authority, artifact_key, "record_json", TestMutationValue::string(changed),
+            TestMutationValue::string(artifact_record), no_payload.as_str()),
+        ("lane receipt of another lane", &ledger, lane_receipt, "aggregate_id", TestMutationValue::string("lane-other"),
+            TestMutationValue::string(posture.lane_id.clone()), "stored CRDT source lane is unavailable"),
+    ];
+    for (case, table, key, field, damaged, original, reason) in cases {
+        let field = table.field(field).expect("cataloged field");
+        mutator.update_row(table, key.as_str(), &[TestFieldMutation::new(field.clone(), damaged)]).await
+            .unwrap_or_else(|error| panic!("{case}: change one value: {error}"));
+        let refused = harness.recover(harness.store.test_recover_run_after_restart_at(&posture.run_id, lease_expired))
+            .await.map(|_| ());
+        let orphans = ledger_rows_of(&harness.storage, "recovery_event").await;
+        mutator.update_row(table, key.as_str(), &[TestFieldMutation::new(field, original)]).await
+            .unwrap_or_else(|error| panic!("{case}: restore the value: {error}"));
+        let error = refused.expect_err(case).to_string();
+        assert!(error.contains(reason), "{case}: {error}");
+        assert_eq!(orphans, 0, "{case}: no orphan is written");
+        assert_eq!(harness.recover(harness.store.test_recover_run_after_restart_at(&posture.run_id, lease_active))
+            .await.unwrap_or_else(|error| panic!("{case}: the restored run recovers: {error}")), baseline, "{case}");
+    }
+    harness.recover(harness.store.test_recover_run_after_restart_at(&posture.run_id, lease_expired))
+        .await.expect("the restored run recovers with its expired lease");
+    assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, 1,
+        "the orphan that every denied recovery had to withhold is written once");
+    drop((mutator, inspector));
+    harness.cleanup().await;
+}
+
 /// MT-172 correction 3 (3A and 3B). A second record-user connection carries the bindings and the held run
 /// and lane fences of one RecoveryExecute operation. 3A: it reads one receipt of each component. 3B: it
 /// reads one row whose select permission is fn::wp012_validator_association_snapshot, which has no

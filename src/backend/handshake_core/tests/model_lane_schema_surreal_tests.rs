@@ -1716,12 +1716,18 @@ async fn model_registry_reads_are_exact_five_scoped_for_every_field() {
     let owner_rows = registry.persist_role_bound_boot_set_and_read_back(&exact, &[registration]).await
         .expect("persist owner registry row");
     assert_eq!(owner_rows.len(), 1);
+    let selections = registry.ensure_active_defaults(&exact, &[
+        (handshake_core::model_runtime::ModelRuntimeSelectionPurpose::ApplicationDefault, [0x51; 32]),
+    ]).await.expect("select the owner model");
+    assert_eq!(selections.len(), 1);
 
     for foreign in one_field_mismatches(&scope).iter().map(attribution) {
         registry.ensure_workspace_for_tests(&foreign).await.expect("create foreign workspace predecessor");
         assert!(registry.list_recoverable(&foreign).await.expect("foreign registry list is non-leaking").is_empty());
+        assert!(registry.list_active_selections(&foreign).await.expect("foreign selection list is non-leaking").is_empty());
     }
     assert_eq!(registry.list_recoverable(&exact).await.expect("owner registry row remains readable").len(), 1);
+    assert_eq!(registry.list_active_selections(&exact).await.expect("owner selection remains readable").len(), 1);
 
     drop(registry);
     drop(storage);
@@ -1780,6 +1786,203 @@ async fn signed_in_second_launch_attaches_its_lane_to_the_existing_run() {
     assert_eq!(retried, (run.clone(), lane));
     assert_eq!(harness.ledger_rows_where("aggregate_id", &run.run_id).await, 2, "creation and extension");
     assert_eq!(harness.ledger_rows_where("aggregate_id", "lane-second").await, 1);
+    harness.cleanup().await;
+}
+
+/// Two identical second launches at once extend the run once. Then the lane id, run id and model id in the receipt of
+/// that extension are changed as the owner of the database, each with a payload hash that matches again. The run is
+/// then not read.
+#[tokio::test]
+async fn two_identical_second_launches_extend_the_run_once_and_a_changed_attachment_hides_it() {
+    use handshake_core::storage::surreal::{TestFieldMutation, TestMutationValue};
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneError;
+    use sha2::{Digest, Sha256};
+    let label = "second-launch-twice";
+    let harness = Harness::create(label).await;
+    let launch = |records| Box::pin(harness.create.run_with_configured_registry(
+        harness.fixture.capabilities.clone(), harness.store.record_prepared_launch(records)));
+    let (_, first_lane) = launch((sample_run(label), sample_lane(label))).await.expect("the first launch creates the run");
+    let second = || (
+        sample_run_with_lanes(label, vec!["lane-second".into()], false),
+        scoped_lane(label, "lane-second", ModelLaneKind::LocalModel, RuntimeBinding::Local, LaunchAuthority::ModelRuntime),
+    );
+    let (left, right) = tokio::join!(launch(second()), launch(second()));
+    let (run, lane) = left.expect("the left second launch");
+    assert_eq!(right.expect("the right second launch"), (run.clone(), lane.clone()), "both launches return the same records");
+    assert_eq!(run.lane_ids, vec![default_lane_id(label), "lane-second".to_owned()]);
+    assert_eq!(harness.ledger_rows_where("aggregate_id", &run.run_id).await, 2, "creation and one extension");
+    assert_eq!(harness.ledger_rows_where("aggregate_id", "lane-second").await, 1, "one lane receipt");
+    let replay = || harness.read.run(harness.store.replay_run(&run.run_id));
+    let intact = replay().await.expect("replay the extended run");
+    assert_eq!((&intact.run, &intact.lanes), (&run, &vec![first_lane, lane.clone()]));
+
+    let inspector = harness.inspector();
+    let ledger = inspector.table_selector("kernel_event_ledger").await.expect("kernel_event_ledger is in the embedded catalog");
+    let field = |name: &str| ledger.field(name).expect("ledger field exists");
+    let receipts = inspector.project(&ledger, &[field("payload"), field("payload_hash")],
+        RowFilter::IdEquals(run.event_ledger_event_id.clone())).await.expect("read the extension receipt as root");
+    assert_eq!(receipts.len(), 1);
+    let (payload, hash) = (&receipts[0].values["payload"], receipts[0].values["payload_hash"].as_str().expect("payload hash"));
+    let event: serde_json::Value = serde_json::from_str(payload["event_payload_json"].as_str().expect("event text"))
+        .expect("event JSON");
+    assert_eq!((&event["run_attachment_lane"]["lane_id"], &event["run_attachment_lane"]["run_id"], &event["run_attachment_lane"]["model_id"]),
+        (&json!("lane-second"), &json!(run.run_id), &json!(lane.model_id)));
+    let mutator = harness.storage.test_mutator();
+    let store = |payload: serde_json::Value, hash: String| {
+        let fields = [TestFieldMutation::new(field("payload"), TestMutationValue::json(payload)),
+            TestFieldMutation::new(field("payload_hash"), TestMutationValue::string(hash))];
+        let (mutator, ledger, key) = (&mutator, &ledger, run.event_ledger_event_id.clone());
+        async move { mutator.update_row(ledger, key, &fields).await.expect("write the extension receipt as root") }
+    };
+    // Without a change the rewritten receipt is still read, so the change alone hides the run.
+    for (name, value) in [(None, ""), (Some("lane_id"), "lane-other"), (Some("run_id"), "run-other"), (Some("model_id"), "model-other")] {
+        let mut changed = event.clone();
+        if let Some(name) = name {
+            changed["run_attachment_lane"][name] = json!(value);
+        }
+        let text = serde_json::to_string(&changed).expect("event text");
+        let changed_hash = format!("{:x}", Sha256::digest(text.as_bytes()));
+        let mut changed_payload = payload.clone();
+        changed_payload["event_payload_json"] = json!(text);
+        store(changed_payload, changed_hash).await;
+        let read = replay().await;
+        store(payload.clone(), hash.to_owned()).await;
+        match (name, read) {
+            (None, read) => assert_eq!(read.expect("the rewritten receipt is read"), intact),
+            (Some(_), Err(ModelLaneError::NotFound(detail))) => assert_eq!(detail, format!("run_id {}", run.run_id), "{name:?}"),
+            (Some(_), other) => panic!("{name:?}: the run must not be read, got {other:?}"),
+        }
+        assert_eq!(replay().await.expect("the restored run is read"), intact, "{name:?}");
+    }
+    drop((mutator, inspector));
+    harness.cleanup().await;
+}
+
+/// One table of refused writes on two stored runs. Each refusal names its own reason and stores no receipt. The same
+/// inputs without the defect are stored.
+#[tokio::test]
+async fn hidden_payloads_foreign_streams_and_targets_and_changed_retries_are_refused() {
+    use handshake_core::swarm_orchestration::model_lane::{
+        ModelLaneError, ModelLaneLeaseScope, ModelLaneLeaseState, ModelLaneMtRuntimeStatus, NewModelLaneLease,
+        NewModelLaneMtRuntimeStatus,
+    };
+    let (label, other) = ("guard-table", "guard-table-other");
+    let harness = Harness::create(label).await;
+    for label in [label, other] {
+        harness.as_create(harness.store.record_prepared_launch((sample_run(label), sample_lane(label)))).await
+            .expect("store a run with its lane");
+    }
+    let (run_id, lane_id) = (run_id(label), default_lane_id(label));
+    let receipts = || harness.ledger_rows_where("kernel_task_run_id", &run_id);
+    let to_lane = |mut message: NewModelLaneMessage, lane: String| {
+        let routing = message.routing.as_mut().expect("typed routing");
+        routing.target_role = format!("role-{lane}");
+        routing.target_session = session_id_for(&lane);
+        message.to_lane = ModelLaneTarget::Lane(lane);
+        message
+    };
+    let send = |message| harness.as_create(harness.store.record_message(message));
+
+    let stored = send(sample_message(label)).await.expect("positive control: the message is stored");
+    let before = receipts().await;
+    let mut session_payload = sample_message_with(label, "msg-hidden-session");
+    session_payload.payload_ref = "provider-session://hidden/turn-1".into();
+    let mut memory_payload = sample_message_with(label, "msg-hidden-memory");
+    memory_payload.payload_ref = "provider-memory://hidden/fact-1".into();
+    let mut foreign_stream = sample_message_with(label, "msg-foreign-stream");
+    foreign_stream.event_ledger_stream_id = stream_id(other);
+    let hidden = "payload_ref cannot use hidden provider/session memory";
+    for (message, reason) in [
+        (session_payload, hidden),
+        (memory_payload, hidden),
+        (foreign_stream, "message.event_ledger_stream_id must match source_lane.event_ledger_stream_id"),
+        (to_lane(sample_message_with(label, "msg-foreign-target"), default_lane_id(other)),
+            "message.run_id must match target_lane.run_id"),
+    ] {
+        let case = message.message_id.clone();
+        match send(message).await {
+            Err(ModelLaneError::InvalidInput(detail)) => assert!(detail.contains(reason), "{case}: {detail}"),
+            outcome => panic!("{case} must be refused, got {outcome:?}"),
+        }
+        assert_eq!(receipts().await, before, "{case} stores nothing");
+    }
+    match send(to_lane(sample_message_with(label, "msg-missing-target"), "lane-missing".into())).await {
+        Err(ModelLaneError::AuthorityDenied(detail)) => assert_eq!(detail, "ModelLaneMessage target lane unavailable"),
+        outcome => panic!("a missing target lane must be refused, got {outcome:?}"),
+    }
+
+    // The same key and payload hash with another meaning.
+    let conflict = format!("model_lane_message idempotency_key {} already belongs to semantic_hash ", stored.inner.idempotency_key);
+    for (case, retry) in [
+        ("another target", to_lane(sample_message(label), lane_id.clone())),
+        ("added CRDT references", crdt_posture_message(label, &message_id(label))),
+    ] {
+        assert_eq!((&retry.idempotency_key, &retry.payload_sha256), (&stored.inner.idempotency_key, &stored.inner.payload_sha256));
+        match send(retry).await {
+            Err(ModelLaneError::IdempotencyConflict(detail)) => assert!(detail.starts_with(&conflict), "{case}: {detail}"),
+            outcome => panic!("{case} must be refused, got {outcome:?}"),
+        }
+    }
+    assert_eq!(receipts().await, before, "no refused message or retry stores a receipt");
+    assert_eq!(send(sample_message(label)).await.expect("the identical retry"), stored);
+    let replay = harness.read.run(harness.store.replay_run(&run_id)).await.expect("replay the run");
+    assert_eq!(replay.messages, vec![stored]);
+
+    let lease = |stream: String| NewModelLaneLease {
+        lease_id: "lease-guard-table".into(),
+        run_id: run_id.clone(),
+        lane_id: Some(lane_id.clone()),
+        scope: ModelLaneLeaseScope::Lane,
+        scope_ref: format!("model-lane://{run_id}/{lane_id}"),
+        holder_actor_id: "actor-guard-table".into(),
+        holder_session_id: session_id_for(&lane_id),
+        lease_expires_at_utc: "2099-09-02T00:00:00Z".into(),
+        takeover_policy_ref: "lease-policy://mt002/recover-or-reclaim".into(),
+        state: ModelLaneLeaseState::Active,
+        event_ledger_stream_id: stream,
+        work_packet_id: WP_ID.into(),
+        micro_task_id: MT_ID.into(),
+        task_board_id: TASK_BOARD_ID.into(),
+        owner_session: owner_session(label),
+        idempotency_key: "idem-lease-guard-table".into(),
+        recovery_hint_ref: None,
+        diagnostic_payload: json!({}),
+    };
+    let status = |stream: String| NewModelLaneMtRuntimeStatus {
+        mt_status_id: "mt-status-guard-table".into(),
+        run_id: run_id.clone(),
+        work_packet_id: WP_ID.into(),
+        micro_task_id: MT_ID.into(),
+        task_board_id: TASK_BOARD_ID.into(),
+        status: ModelLaneMtRuntimeStatus::ReadyForValidation,
+        claimed_by_ref: None,
+        blocker_ref: None,
+        missing_resource_ref: None,
+        proof_status_ref: None,
+        hbr_status_ref: None,
+        last_recovery_event_ref: None,
+        last_runtime_status_ref: None,
+        event_ledger_stream_id: stream,
+        owner_session: owner_session(label),
+        idempotency_key: "idem-mt-status-guard-table".into(),
+        diagnostic_payload: json!({}),
+    };
+    for (kind, denied) in [
+        ("model_lane_lease", harness.as_create(harness.store.record_lane_lease(lease(stream_id(other)))).await.map(|_| ())),
+        ("model_lane_mt_runtime_status",
+            harness.as_create(harness.store.record_mt_runtime_status(status(stream_id(other)))).await.map(|_| ())),
+    ] {
+        match denied {
+            Err(ModelLaneError::InvalidInput(detail)) => assert_eq!(detail,
+                format!("{kind}.event_ledger_stream_id must match run.event_ledger_stream_id")),
+            outcome => panic!("{kind} on a foreign stream must be refused, got {outcome:?}"),
+        }
+    }
+    assert_eq!(receipts().await, before, "no refused lease or status stores a receipt");
+    harness.as_create(harness.store.record_lane_lease(lease(stream_id(label)))).await.expect("positive control: the lease");
+    harness.as_create(harness.store.record_mt_runtime_status(status(stream_id(label)))).await
+        .expect("positive control: the MT status");
+    assert_eq!(receipts().await, before + 2, "one receipt each");
     harness.cleanup().await;
 }
 

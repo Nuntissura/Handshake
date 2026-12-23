@@ -3691,6 +3691,46 @@ mod stage_launch {
         launch.finish().await;
     }
 
+    /// The same request twice. First the second one comes while the stage of the first one is held after its launch
+    /// intent. Then both come at once; there the later writer may be refused, so only one answer has to be a success.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_same_lifecycle_request_twice_starts_one_session_and_stores_one_output() {
+        for held in [true, false] {
+            let label = if held { "stage-twice-held" } else { "stage-twice-at-once" };
+            let launch = StageLaunch::create(label, ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+            let [messages, artifacts] = launch.stored_messages_and_artifacts().await;
+            let batch = if held {
+                let intent = Hold::default();
+                launch.coordinator.set_routing_after_launch_intent_pause_for_test(intent.arrived.clone(), intent.release.clone());
+                let second = async {
+                    intent.reached("launch intent").await;
+                    let second = launch.dispatch("lifecycle").await;
+                    assert!(second.dispatched.is_empty(), "{:?}", second.dispatched);
+                    assert_eq!(second.execution.status, ModelLaneRoutingExecutionStatus::Running);
+                    launch.assert_factory_not_called();
+                    launch.assert_lease_of(STAGE_ID).await;
+                    intent.release.notify_one();
+                };
+                tokio::join!(launch.dispatch("lifecycle"), second).0
+            } else {
+                let (first, second) = tokio::join!(launch.post("lifecycle", launch.payload()), launch.post("lifecycle", launch.payload()));
+                let mut started: Vec<_> = [first, second].into_iter()
+                    .filter(|(status, _)| *status == StatusCode::OK).map(dispatched)
+                    .filter(|batch| !batch.dispatched.is_empty()).collect();
+                assert_eq!(started.len(), 1, "one request runs the stage");
+                started.remove(0)
+            };
+            assert_eq!(batch.dispatched.iter().map(|stage| (stage.stage_id.as_str(), stage.state)).collect::<Vec<_>>(),
+                [(STAGE_ID, ModelLaneRoutingStageStateKind::Succeeded)], "{label}");
+            assert_eq!(launch.probe.instances.lock().expect("instance probe").len(), 1, "{label}: one call of the factory");
+            launch.assert_only_local_attempts(1).await;
+            launch.assert_output(&launch.plan, &batch, STAGE_ID).await;
+            assert_eq!(launch.stored_messages_and_artifacts().await, [messages + 1, artifacts + 1], "{label}: one output");
+            launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
+            launch.finish().await;
+        }
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn an_http_recovery_restarts_an_ended_local_stage_at_generation_one() {
         let launch = StageLaunch::create("stage-restart", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
@@ -3909,7 +3949,7 @@ mod stage_launch {
             assert_eq!(launch.post("lifecycle", launch.payload()).await,
                 (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "model_lane_error" })), "{name}");
             let error = launch.lifecycle_error().await;
-            assert!(error.contains("routing selecting decision"), "{name}: {error}");
+            assert!(error.contains("model lane not found: routing selecting decision"), "{name}: {error}");
             launch.assert_nothing_started().await;
         }
 
@@ -4507,6 +4547,65 @@ mod stage_launch {
         assert_eq!(launch.plan.replay(&launch.seeded.authority).await.lanes, stored);
         assert_eq!(launch.lane_events_of(cloud_lane_id).await, cloud_events);
         assert_eq!(launch.probe.instances.lock().expect("instance probe").len(), 2, "the recovery did not call the factory");
+        launch.finish().await;
+    }
+
+    /// The stored end of the sibling fails once. The sibling is stopped all the same and the caller is told. What the
+    /// stage of the sibling then says is left open: its own worker may still store an end.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_sibling_whose_cancellation_is_not_stored_is_stopped_and_the_failure_is_returned() {
+        let launch = StageLaunch::create("stage-sibling-unsaved", ModelLaneRoutingPolicy::ParallelDebate,
+            End::CliStartFails { at_once: false }).await;
+        launch.coordinator.fail_next_sibling_cancellation_persistence_for_test();
+        let held = launch.hold_spawn_of(DEBATE_CLOUD);
+        let order = async {
+            let start = held.await;
+            launch.wait_for_generation_of(DEBATE_LOCAL).await;
+            launch.assert_lease_of(DEBATE_CLOUD).await;
+            start.notify_one();
+        };
+        let (error, ()) = timeout(Duration::from_secs(120), async { tokio::join!(launch.lifecycle_error(), order) }).await
+            .expect("the lifecycle ends although its sibling generates without an end");
+        assert!(error.contains("routing sibling cancellation persistence failed for debate-local attempt 1: \
+            injected sibling cancellation persistence failure"), "{error}");
+        // One session was started and is over. `finish` checks that it has one stored STOP.
+        launch.assert_lanes(1, &[(launch.plan.lane_of(DEBATE_LOCAL), ModelLaneStatus::Cancelled, 0)]).await;
+        let ended = launch.seeded.snapshot().await.expect("the stored execution");
+        assert_eq!((ended.status, ended.stages.len()), (ModelLaneRoutingExecutionStatus::Failed, 2), "no join was scheduled");
+        assert_eq!(ended.stages[DEBATE_CLOUD].state, ModelLaneRoutingStageStateKind::Failed);
+        launch.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn one_operator_cancel_ends_two_generating_siblings() {
+        let launch = StageLaunch::create("stage-cancel-both", ModelLaneRoutingPolicy::ParallelDebate, End::OnCancel).await;
+        let held = launch.hold_spawn_of(DEBATE_CLOUD);
+        let order = async {
+            let start = held.await;
+            launch.wait_for_generation_of(DEBATE_LOCAL).await;
+            launch.assert_lease_of(DEBATE_CLOUD).await;
+            start.notify_one();
+            launch.wait_for_generation().await;
+            assert_eq!(launch.coordinator.live_session_count(), 2, "both sessions run");
+            launch.post("cancel", json!({ "execution_id": launch.plan.request.execution_id, "reason": "operator stop" })).await
+        };
+        let (response, (status, cancelled)) = timeout(Duration::from_secs(180),
+            async { tokio::join!(launch.post("lifecycle", launch.payload()), order) }).await.expect("both generations end");
+        assert_eq!(status, StatusCode::OK, "{cancelled}");
+        let cancelled: ModelLaneRoutingExecutionState = serde_json::from_value(cancelled).expect("typed cancelled execution");
+        assert_eq!((cancelled.status, cancelled.cancel_reason.as_deref(), cancelled.stages.len()),
+            (ModelLaneRoutingExecutionStatus::Cancelled, Some("operator stop"), 2));
+        for stage in [DEBATE_LOCAL, DEBATE_CLOUD] {
+            assert_eq!(cancelled.stages[stage].state, ModelLaneRoutingStageStateKind::Cancelled, "{stage}");
+        }
+        let batch = dispatched(response);
+        let mut ends: Vec<_> = batch.dispatched.iter().map(|stage| (stage.stage_id.as_str(), stage.state)).collect();
+        ends.sort_by_key(|(stage, _)| *stage);
+        assert_eq!(ends, [(DEBATE_CLOUD, ModelLaneRoutingStageStateKind::Cancelled),
+            (DEBATE_LOCAL, ModelLaneRoutingStageStateKind::Cancelled)]);
+        assert_eq!(launch.seeded.snapshot().await.as_ref(), Some(&cancelled), "nothing changes after the cancel");
+        launch.assert_lanes(2, &[(launch.plan.lane_of(DEBATE_LOCAL), ModelLaneStatus::Cancelled, 0),
+            (launch.plan.lane_of(DEBATE_CLOUD), ModelLaneStatus::Cancelled, 0)]).await;
         launch.finish().await;
     }
 

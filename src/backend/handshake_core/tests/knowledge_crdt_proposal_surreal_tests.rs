@@ -1170,6 +1170,50 @@ async fn mt172_proposal_application_without_its_ledger_row_is_refused() {
     assert_proposal_write_refused(refused, "apply");
 }
 
+/// The update is the one that the approved proposal describes, but nobody has applied the proposal to it yet.
+#[tokio::test]
+async fn mt172_message_with_an_approved_but_unapplied_proposal_is_refused() {
+    let case = ProposalLedgerCase::create("n6-unapplied").await;
+    case.record().await.expect("record the proposal");
+    let approved = case.approve().await.expect("approve the proposal").expect("proposal present");
+    assert_eq!((approved.review_state.as_str(), approved.applied_update_id.as_deref()), ("approved", None));
+    let update_id = case.append_realizing_update().await;
+    let column = |rows: &StoredRows, name: &str| rows.0[0][name].as_str().expect("stored text").to_owned();
+    let update = case.stored_rows("kernel_crdt_updates", "update_id", &update_id, &["update_bytes_ref", "state_vector_after"]).await;
+    let snapshot = case.stored_rows("kernel_crdt_snapshots", "snapshot_id",
+        &format!("snapshot-{}", case.input.idempotency_key), &["snapshot_bytes_ref"]).await;
+    assert_eq!((update.0.len(), snapshot.0.len()), (1, 1));
+    let mut message = case.posture.message.clone();
+    message.message_id = "message-n6-unapplied".into();
+    message.message_span_id = "message-span-n6-unapplied".into();
+    message.promotion_gate_ref = Some("promotion-gate://model-lane-message/message-n6-unapplied".into());
+    message.idempotency_key = "message-key-n6-unapplied".into();
+    message.replay_order_key = "0004-n6-unapplied".into();
+    message.crdt_update_ref = Some(column(&update, "update_bytes_ref"));
+    message.crdt_state_vector = Some(column(&update, "state_vector_after"));
+    message.crdt_base_snapshot_ref = Some(column(&snapshot, "snapshot_bytes_ref"));
+    message.crdt_proposal_ref = Some(format!("crdt-proposal://{}", case.input.proposal_id));
+
+    let create = case.fixture.workspace_create().await.expect("workspace Create");
+    let stored_message = || case.stored_rows("model_lane_authority", "aggregate_id", "message-n6-unapplied", &["record_kind"]);
+    let before = case.stored().await;
+    match create.run(case.store.record_message(message.clone())).await {
+        Err(ModelLaneError::AuthorityDenied(detail)) => assert_eq!(detail, format!(
+            "CX-MM-006 ModelLane CRDT authority resolution failed: crdt_proposal_ref crdt-proposal://{} \
+             is not an approved applied proposal for update {update_id}", case.input.proposal_id)),
+        other => panic!("an unapplied proposal must be refused, got {other:?}"),
+    }
+    assert_eq!(case.stored().await, before, "the proposal and the ledger are unchanged");
+    assert!(stored_message().await.0.is_empty(), "no message is stored");
+
+    case.apply(&update_id).await.expect("apply the proposal").expect("proposal present");
+    let admitted = create.run(case.store.record_message(message)).await.expect("positive control: the same message after the application");
+    assert!(admitted.crdt_authority_binding.is_some());
+    assert_eq!(stored_message().await.0.len(), 1);
+    drop(create);
+    case.cleanup().await;
+}
+
 /// The receipt is written and the proposal is not: the refusal must take the receipt back with it.
 #[tokio::test]
 async fn mt172_unstored_proposal_transition_is_refused_and_rolls_back_its_ledger_row() {
