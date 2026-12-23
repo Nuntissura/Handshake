@@ -62846,5 +62846,31 @@
       "no new test, probe, table or side reading unless the contract of the task requires it or a repair needs its own test",
       "a test that a picotask names is group A in the sorting"
     ]
+  },
+  "host_lead_20261223_252c_go_both_n4_written": {
+    "recorded_at_utc": "2026-12-23T12:55:36.348628+00:00",
+    "252c": "GO of af19d44964f4edc04 (rights) and a6addd25ecae27ab8 (code)",
+    "n4": "n4-schema-a-routing-write-changes-only-what-the-product-changes.patch, 5ef807381fa1f4c1b49890f18f8ad458c2ad651348f4da267776a4c8a9acd2cf, author a2539380c15b9591e",
+    "n4_tree_on_32e9d3d7": "9f43af57b2dc83188814142db8336483104e9be8",
+    "checked_by_host_lead": "replayed, restore EQUAL, 0 wrong calls, no double names",
+    "n4_reviewers": [
+      "a6addd25ecae27ab8 code side in place of ac958711ea80ac78b",
+      "af19d44964f4edc04 rights side"
+    ]
+  },
+  "host_lead_20261223_own_earlier_chats_design": {
+    "recorded_at_utc": "2026-12-23T12:55:36.348628+00:00",
+    "file": "r52/closeout-drafts/design-own-earlier-chats-1.md",
+    "sha256": "f786a88d263970b777c4db5905a44af4701945d212bda1fb84968e3de4ebfbb8",
+    "decided": [
+      "finished chats of the same person in the same workspace may be read, also if the other login still lives",
+      "a chat still running under another live login is not shown, same 404 as an unknown one"
+    ],
+    "next": "two patches by aae5c5a0251ecda21: read rule with the transcript route, then the list route on B0"
+  },
+  "host_lead_20261223_243c_variant_b": {
+    "recorded_at_utc": "2026-12-23T12:55:36.348628+00:00",
+    "order": "ac958711ea80ac78b writes variant B now, contributors asked once per search; probe 22 confirms it or shows that more is needed",
+    "probe_21b": "main-21b.rs f3bfae7347273d508e923024a91ba1b89fc649f6eb20d23b2e1e91f2417345b7, expected SAME 49, reviewer af19d44964f4edc04, not released"
   }
 }
