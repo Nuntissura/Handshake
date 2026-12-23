@@ -18,12 +18,13 @@ use handshake_core::{
     },
     process_ledger::{
         drain_and_join_ledger_writer, LedgerBatcher, LedgerBatcherConfig, LedgerDrainJoinOutcome,
-        NoopOverflowSink, SurrealProcessLedgerStore,
+        NoopOverflowSink,
     },
     sandbox::{
         AdapterId, CloudHypervisorAdapter, CloudHypervisorConfig, Command, IsolationTier,
         ProcessStatus, SandboxAdapter, SandboxAdapterRegistry, Signal, CLOUD_HYPERVISOR_ADAPTER_ID,
     },
+    storage::surreal::SurrealProcessLedgerStore,
     swarm_orchestration::{
         build_production_swarm_coordinator_with_sandbox_registry,
         model_lane::{
