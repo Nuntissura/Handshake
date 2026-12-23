@@ -60356,5 +60356,23 @@
     "review": "GO by aae5c5a0251ecda21, 35 of 35 altered copies as expected",
     "limit": "exit 0 does not prove that the table column belongs to the same tree; whoever runs it checks that",
     "read_ahead": "a7712e22ec5e7484e reads the changed texts of tree 9b3fec7f1e32829b8dd9f974132972b0660b3b12"
+  },
+  "host_lead_20261223_patch_242_and_order_242b": {
+    "recorded_at_utc": "2026-12-23T11:10:50.971396+00:00",
+    "patch_242": {
+      "author": "a6b0cac3c7533c6be",
+      "sha256": "bd3bbfd7748c72077adf651c7cb54065748d1aa60c2964b172c1f0405f40c51d",
+      "tree_on_239": "2c42f3fcab1fd98202b6594b08ecfbb33ad2aed6",
+      "tree_at_the_end_of_the_chain": "1ff11e2c3b70451ce9ba663ecbe43dee1dd7cec5",
+      "reviewers": [
+        "a7712e22ec5e7484e",
+        "af19d44964f4edc04"
+      ]
+    },
+    "order_242b": "an action_id, idempotency_key or operation_id that was already used is refused before anything is stored; today a reused action_id makes the running session impossible to designate for good",
+    "limits": [
+      "an operation_id of only zeros answers 500 without effect",
+      "two requests at the same time are still decided by the unique rules"
+    ]
   }
 }
