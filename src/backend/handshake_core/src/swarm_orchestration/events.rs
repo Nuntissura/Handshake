@@ -31,10 +31,10 @@ use std::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use surrealdb::types::SurrealValue;
+use surrealdb::types::{RecordId, SurrealValue};
 
 use crate::flight_recorder::{FlightRecorderActor, FlightRecorderEvent, FlightRecorderEventType};
-use crate::storage::surreal::{SurrealSwarmOutboxPersistOutcome, SurrealSwarmOutboxStore};
+use crate::storage::surreal::{SurrealSwarmOutboxEvent, SurrealSwarmOutboxPersistOutcome, SurrealSwarmOutboxStore};
 use uuid::Uuid;
 
 use super::ids::ModelInstanceId;
@@ -928,10 +928,11 @@ async fn retry_one_terminal_outbox(
 ) -> Result<Option<String>, String> {
     use crate::flight_recorder::RecorderError;
 
-    let Some((event_id, event_json)) = next_terminal_row(outbox, set_aside).await? else {
+    let Some(row) = next_terminal_row(outbox, set_aside).await? else {
         return Ok(None);
     };
-    let recorded = match serde_json::from_str::<FlightRecorderEvent>(&event_json) {
+    let event_id = row.event_id.clone();
+    let recorded = match serde_json::from_str::<FlightRecorderEvent>(&row.event_json) {
         Ok(event) if event.event_id.to_string() == event_id => recorder.record_event(event).await,
         Ok(_) => Err(RecorderError::InvalidEvent(
             "embedded swarm outbox event identity mismatch".to_string(),
@@ -939,7 +940,7 @@ async fn retry_one_terminal_outbox(
         Err(error) => Err(RecorderError::InvalidEvent(error.to_string())),
     };
     let Err(error) = recorded else {
-        outbox.mark_delivered(&event_id).await.map_err(|error| error.to_string())?;
+        outbox.mark_delivered(&row).await.map_err(|error| error.to_string())?;
         return Ok(Some(event_id));
     };
     retry_count.fetch_add(1, Ordering::Relaxed);
@@ -954,7 +955,7 @@ async fn retry_one_terminal_outbox(
         set_aside.insert(event_id.clone());
     }
     outbox
-        .record_failure(&event_id, &error.to_string())
+        .record_failure(&row, &error.to_string())
         .await
         .map_err(|update_error| update_error.to_string())?;
     if refused { Ok(Some(event_id)) } else { Err(error.to_string()) }
@@ -965,7 +966,6 @@ struct TerminalRowBindings {
     set_aside: Vec<String>,
     owner_account_id: String,
     actor_principal_id: String,
-    authenticated_session_id: String,
     access_space_id: String,
     workspace_id: String,
 }
@@ -976,7 +976,6 @@ impl TerminalRowBindings {
             set_aside: set_aside.iter().cloned().collect(),
             owner_account_id: scope.owner_account_id.as_uuid().to_string(),
             actor_principal_id: scope.actor_principal_id.as_uuid().to_string(),
-            authenticated_session_id: scope.authenticated_session_id.as_uuid().to_string(),
             access_space_id: scope.access_space_id.as_uuid().to_string(),
             workspace_id: scope.workspace_id.as_str().to_owned(),
         }
@@ -985,6 +984,7 @@ impl TerminalRowBindings {
 
 #[derive(SurrealValue)]
 struct TerminalRow {
+    id: RecordId,
     event_id: String,
     event_json: String,
 }
@@ -1011,16 +1011,15 @@ impl UndeliveredTerminalEvent {
 
 /// `SurrealSwarmOutboxStore::next_pending` without the rows that are set aside.
 const NEXT_TERMINAL_ROW: &str = "\
-SELECT event_id, event_json, created_at FROM swarm_terminal_event_outbox \
+SELECT id, event_id, event_json, created_at FROM swarm_terminal_event_outbox \
 WHERE owner_account_id = $owner_account_id \
   AND actor_principal_id = $actor_principal_id \
-  AND authenticated_session_id = $authenticated_session_id \
   AND access_space_id = $access_space_id \
   AND workspace_id = $workspace_id \
   AND storage_authority = 'embedded_surrealdb' \
   AND event_ledger_event_id.owner_account_id = $owner_account_id \
   AND event_ledger_event_id.actor_principal_id = $actor_principal_id \
-  AND event_ledger_event_id.authenticated_session_id = $authenticated_session_id \
+  AND event_ledger_event_id.authenticated_session_id = authenticated_session_id \
   AND event_ledger_event_id.access_space_id = $access_space_id \
   AND event_ledger_event_id.workspace_id = $workspace_id \
   AND event_ledger_event_id.source_component = 'swarm_terminal_outbox' \
@@ -1028,12 +1027,13 @@ WHERE owner_account_id = $owner_account_id \
   AND event_id NOT IN $set_aside \
 ORDER BY created_at ASC, event_id ASC LIMIT 1;";
 
-/// Every row of the scope. `receipt_matches` is the condition of `NEXT_TERMINAL_ROW` on the receipt.
+/// Every row of this person in the space and workspace, of any login. `receipt_matches` is the
+/// condition of `NEXT_TERMINAL_ROW` on the receipt.
 const UNDELIVERED_TERMINAL_ROWS: &str = "\
 SELECT event_id, last_error, created_at, \
   (event_ledger_event_id.owner_account_id = $owner_account_id \
   AND event_ledger_event_id.actor_principal_id = $actor_principal_id \
-  AND event_ledger_event_id.authenticated_session_id = $authenticated_session_id \
+  AND event_ledger_event_id.authenticated_session_id = authenticated_session_id \
   AND event_ledger_event_id.access_space_id = $access_space_id \
   AND event_ledger_event_id.workspace_id = $workspace_id \
   AND event_ledger_event_id.source_component = 'swarm_terminal_outbox' \
@@ -1041,7 +1041,6 @@ SELECT event_id, last_error, created_at, \
 FROM swarm_terminal_event_outbox \
 WHERE owner_account_id = $owner_account_id \
   AND actor_principal_id = $actor_principal_id \
-  AND authenticated_session_id = $authenticated_session_id \
   AND access_space_id = $access_space_id \
   AND workspace_id = $workspace_id \
 ORDER BY created_at ASC, event_id ASC;";
@@ -1049,11 +1048,11 @@ ORDER BY created_at ASC, event_id ASC;";
 async fn next_terminal_row(
     outbox: &SurrealSwarmOutboxStore,
     set_aside: &HashSet<String>,
-) -> Result<Option<(String, String)>, String> {
+) -> Result<Option<SurrealSwarmOutboxEvent>, String> {
     let head = outbox.next_pending().await.map_err(|error| error.to_string())?;
     match head {
         Some(row) if set_aside.contains(&row.event_id) => {}
-        head => return Ok(head.map(|row| (row.event_id, row.event_json))),
+        head => return Ok(head),
     }
     let (storage, scope) = outbox.storage_and_scope();
     let bindings = TerminalRowBindings::new(scope, set_aside);
@@ -1065,10 +1064,14 @@ async fn next_terminal_row(
         })
         .await
         .map_err(|error| error.to_string())?;
-    Ok(rows.into_iter().next().map(|row| (row.event_id, row.event_json)))
+    Ok(rows.into_iter().next().map(|row| SurrealSwarmOutboxEvent {
+        record: row.id,
+        event_id: row.event_id,
+        event_json: row.event_json,
+    }))
 }
 
-/// All events of the scope that are still in the outbox, oldest first.
+/// All events of this person in the space and workspace that are still in the outbox, oldest first.
 async fn undelivered_terminal_events(
     outbox: &SurrealSwarmOutboxStore,
 ) -> Result<Vec<UndeliveredTerminalEvent>, String> {
@@ -1761,7 +1764,7 @@ pub(super) mod tests {
         assert!(!durable.drain.drain_and_join(Duration::from_secs(30)).await, "nothing was recorded");
         let pending = durable.outbox.next_pending().await.unwrap().expect("one waiting row");
         assert_eq!(pending.event_id, event_id.to_string());
-        durable.outbox.mark_delivered(&pending.event_id).await.expect("remove that row");
+        durable.outbox.mark_delivered(&pending).await.expect("remove that row");
         assert_eq!(durable.outbox.next_pending().await.unwrap(), None, "the repeat added no row");
         assert!(undelivered.lock().unwrap().is_empty());
         durable.close().await;
@@ -2043,6 +2046,47 @@ pub(super) mod tests {
         assert_eq!([first.as_str(), second.as_str()], ["unreadable", &event_id.to_string()]);
         assert_eq!(durable.bridge.dropped_count(), 0, "only the remaining row fails the drain");
         assert!(!durable.bridge.terminal_is_fenced());
+        durable.close().await;
+    }
+
+    /// Rows of earlier logins are read, but the receipt has to belong to the login of its row.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_receipt_of_another_login_does_not_count_for_a_row_of_an_earlier_login() {
+        let durable = DurableSwarmEvents::open(Arc::new(RecoveringRecorder {
+            failures_remaining: AtomicU64::new(u64::MAX),
+            events: Arc::new(Mutex::new(Vec::new())),
+        }))
+        .await;
+        let storage = &durable.backend.storage;
+        let mut earlier = durable.outbox.storage_and_scope().1.clone();
+        earlier.authenticated_session_id = super::super::resource_scope::AuthenticatedSessionRef::mint();
+        let mut other = earlier.clone();
+        other.authenticated_session_id = super::super::resource_scope::AuthenticatedSessionRef::mint();
+        for (scope, event_id) in [(&earlier, "earlier"), (&other, "other")] {
+            SurrealSwarmOutboxStore::new_exact(storage.clone(), scope.clone())
+                .persist(event_id, "{}".to_string(), 8).await.expect("store an event");
+        }
+        let both = [("earlier".to_string(), None), ("other".to_string(), None)];
+        assert_eq!(remaining(&durable.outbox, &[]).await, both, "both can still be delivered");
+        // The worker updates the same row after each failed delivery, so this can meet a conflict.
+        crate::storage::surreal::retry::retry_transaction_conflicts(
+            storage,
+            "replace-receipt-of-an-earlier-login".to_string(),
+            || storage.test_admin_query(
+                "UPDATE swarm_terminal_event_outbox SET event_ledger_event_id = \
+                 (SELECT VALUE event_ledger_event_id FROM swarm_terminal_event_outbox \
+                 WHERE event_id = 'other')[0] WHERE event_id = 'earlier';".to_string(),
+            ),
+        )
+        .await
+        .expect("replace the receipt");
+        let pending = durable.outbox.next_pending().await.unwrap().expect("the other event waits");
+        assert_eq!(pending.event_id, "other", "no delivery reaches the row with the wrong receipt");
+        let rows = remaining(&durable.outbox, &[]).await;
+        assert!(
+            matches!(rows.as_slice(), [(first, Some(_)), (second, None)] if first == "earlier" && second == "other"),
+            "{rows:?}"
+        );
         durable.close().await;
     }
 

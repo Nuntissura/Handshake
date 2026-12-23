@@ -213,8 +213,6 @@ fn one_field_mismatches(
     owner.owner_account_id = OwnerAccountId::mint();
     let mut actor = scope.clone();
     actor.actor_principal_id = ActorPrincipalId::mint();
-    let mut session = scope.clone();
-    session.authenticated_session_id = AuthenticatedSessionRef::mint();
     let mut access_space = scope.clone();
     access_space.access_space_id = AccessSpaceRef::mint();
     let mut workspace = scope.clone();
@@ -224,7 +222,6 @@ fn one_field_mismatches(
     vec![
         ("owner_account_id", owner),
         ("actor_principal_id", actor),
-        ("authenticated_session_id", session),
         ("access_space_id", access_space),
         ("workspace_id", workspace),
     ]
@@ -396,22 +393,19 @@ async fn exact_scope_enqueue_recovers_in_new_store_and_deletes_after_delivery() 
     assert_eq!(pending.event_json, first_json);
 
     reopened_store
-        .mark_delivered(first_id)
+        .mark_delivered(&pending)
         .await
         .expect("delete first delivered row");
     assert!(read_outbox(&storage, &scope, first_id).await.is_none());
     assert!(read_ledger(&storage, &scope, first_id).await.is_some());
-    assert_eq!(
-        reopened_store
-            .next_pending()
-            .await
-            .expect("read second pending row")
-            .expect("second event remains pending")
-            .event_id,
-        second_id
-    );
+    let pending = reopened_store
+        .next_pending()
+        .await
+        .expect("read second pending row")
+        .expect("second event remains pending");
+    assert_eq!(pending.event_id, second_id);
     reopened_store
-        .mark_delivered(second_id)
+        .mark_delivered(&pending)
         .await
         .expect("delete second delivered row");
     assert!(reopened_store
@@ -439,6 +433,11 @@ async fn each_scope_mismatch_and_incomplete_scope_fail_closed_without_mutation()
         .persist(event_id, original_json.clone(), 8)
         .await
         .expect("enqueue protected event");
+    let protected = exact_store
+        .next_pending()
+        .await
+        .expect("read protected event")
+        .expect("protected event is pending");
 
     for (dimension, mismatch) in one_field_mismatches(&scope) {
         let foreign_store = SurrealSwarmOutboxStore::new_exact(storage.clone(), mismatch);
@@ -451,11 +450,11 @@ async fn each_scope_mismatch_and_incomplete_scope_fail_closed_without_mutation()
             "{dimension} mismatch disclosed a pending event"
         );
         foreign_store
-            .record_failure(event_id, "foreign mutation")
+            .record_failure(&protected, "foreign mutation")
             .await
             .unwrap_or_else(|error| panic!("{dimension} mismatch failure update failed: {error}"));
         foreign_store
-            .mark_delivered(event_id)
+            .mark_delivered(&protected)
             .await
             .unwrap_or_else(|error| panic!("{dimension} mismatch delete failed: {error}"));
 
@@ -490,11 +489,64 @@ async fn each_scope_mismatch_and_incomplete_scope_fail_closed_without_mutation()
     assert!(read_ledger(&storage, &scope, event_id).await.is_some());
 
     exact_store
-        .mark_delivered(event_id)
+        .mark_delivered(&protected)
         .await
         .expect("clean protected event");
     drop(exact_store);
     drop(storage);
+    cleanup(&mut test_scope).await;
+}
+
+/// Red at the state before this change: the second login did not see the event of the first one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_undelivered_event_of_an_earlier_login_is_delivered_once_after_a_new_login() {
+    let mut test_scope = IsolatedSurrealTestStore::create()
+        .await
+        .expect("allocate isolated Surreal scope");
+    let storage = test_scope.storage().clone();
+    let first_login = exact_scope();
+    let mut second_login = first_login.clone();
+    second_login.authenticated_session_id = AuthenticatedSessionRef::mint();
+    let mut other_person = second_login.clone();
+    other_person.actor_principal_id = ActorPrincipalId::mint();
+
+    let first_store = SurrealSwarmOutboxStore::new_exact(storage.clone(), first_login.clone());
+    first_store.prepare().await.expect("prepare outbox before starting worker");
+    let mut event = terminal_event("the recorder is down in the first login");
+    event.payload["login"] = json!(first_login.authenticated_session_id.to_string());
+    let event_id = event.event_id.to_string();
+    let (bridge, drain) = DurableSwarmFrBridge::spawn_outbox_only(first_store, 4);
+    bridge.emit(event.clone()).expect("the event is stored");
+    assert!(!drain.drain_and_join(Duration::from_secs(5)).await, "nothing was delivered");
+    let others_id = "event-of-another-person";
+    SurrealSwarmOutboxStore::new_exact(storage.clone(), other_person.clone())
+        .persist(others_id, event_json(others_id, "private"), 4)
+        .await
+        .expect("another person stores an event");
+
+    // A failed delivery is counted on the row of the first login.
+    let second_store = SurrealSwarmOutboxStore::new_exact(storage.clone(), second_login);
+    let pending = second_store.next_pending().await.expect("read the outbox").expect("the event waits");
+    assert_eq!(pending.event_id, event_id);
+    let attempts = read_outbox(&storage, &first_login, &event_id).await.expect("the stored row").attempts;
+    second_store.record_failure(&pending, "still down").await.expect("record a failed delivery");
+    let row = read_outbox(&storage, &first_login, &event_id).await.expect("the stored row");
+    assert_eq!(row.attempts, attempts + 1);
+    assert_exact_scope(&first_login, &row);
+
+    let recorder = Arc::new(CollectingRecorder::default());
+    let recorder_port: Arc<dyn FlightRecorder> = recorder.clone();
+    let (healthy_bridge, healthy_drain) =
+        DurableSwarmFrBridge::spawn_with_surreal_outbox(recorder_port, second_store.clone(), 4);
+    assert!(healthy_drain.drain_and_join(Duration::from_secs(5)).await);
+    assert_eq!(recorder.event_ids(), [event.event_id], "delivered once, and only the own event");
+    let recorded = recorder.events.lock().expect("collecting recorder lock")[0].payload.clone();
+    assert_eq!(recorded, event.payload, "the event still names the first login");
+    assert!(read_outbox(&storage, &first_login, &event_id).await.is_none(), "the row is removed");
+    assert!(read_ledger(&storage, &first_login, &event_id).await.is_some(), "its receipt stays");
+    assert!(read_outbox(&storage, &other_person, others_id).await.is_some(), "the other row stays");
+
+    drop((bridge, drain, healthy_bridge, healthy_drain, second_store, storage));
     cleanup(&mut test_scope).await;
 }
 
@@ -545,30 +597,24 @@ async fn identical_retry_is_stable_conflict_and_capacity_preserve_order_and_rece
     assert!(read_outbox(&storage, &scope, rejected_id).await.is_none());
     assert!(read_ledger(&storage, &scope, rejected_id).await.is_none());
 
-    assert_eq!(
-        store
-            .next_pending()
-            .await
-            .expect("read first ordered event")
-            .expect("first ordered event exists")
-            .event_id,
-        first_id
-    );
+    let pending = store
+        .next_pending()
+        .await
+        .expect("read first ordered event")
+        .expect("first ordered event exists");
+    assert_eq!(pending.event_id, first_id);
     store
-        .mark_delivered(first_id)
+        .mark_delivered(&pending)
         .await
         .expect("deliver first ordered event");
-    assert_eq!(
-        store
-            .next_pending()
-            .await
-            .expect("read second ordered event")
-            .expect("second ordered event exists")
-            .event_id,
-        second_id
-    );
+    let pending = store
+        .next_pending()
+        .await
+        .expect("read second ordered event")
+        .expect("second ordered event exists");
+    assert_eq!(pending.event_id, second_id);
     store
-        .mark_delivered(second_id)
+        .mark_delivered(&pending)
         .await
         .expect("deliver second ordered event");
 

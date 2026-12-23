@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
-use surrealdb::types::SurrealValue;
+use surrealdb::types::{RecordId, SurrealValue};
 use thiserror::Error;
 use tokio::sync::OnceCell;
 
@@ -134,6 +134,8 @@ pub struct SurrealSwarmOutboxStore {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SurrealSwarmOutboxEvent {
+    /// The stored row. Its key contains the login that stored it, so it cannot be computed from a later one.
+    pub record: RecordId,
     pub event_id: String,
     pub event_json: String,
 }
@@ -169,12 +171,10 @@ struct PersistBindings {
 
 #[derive(Debug, SurrealValue)]
 struct EventBindings {
-    record_id: String,
-    event_id: String,
+    record: RecordId,
     last_error: String,
     owner_account_id: String,
     actor_principal_id: String,
-    authenticated_session_id: String,
     access_space_id: String,
     workspace_id: String,
 }
@@ -195,6 +195,7 @@ struct PersistResult {
 
 #[derive(Debug, SurrealValue)]
 struct PendingRow {
+    id: RecordId,
     event_id: String,
     event_json: String,
 }
@@ -346,6 +347,7 @@ impl SurrealSwarmOutboxStore {
         }
     }
 
+    /// The oldest waiting event of this person in this space and workspace, also one of an earlier login.
     pub async fn next_pending(
         &self,
     ) -> Result<Option<SurrealSwarmOutboxEvent>, SurrealSwarmOutboxError> {
@@ -353,22 +355,23 @@ impl SurrealSwarmOutboxStore {
         let bindings = self.scope_bindings();
         let rows = self.storage.with_data_operation(|database| Box::pin(async move {
             database.query_values::<PendingRow, _>(
-                "SELECT event_id, event_json, created_at FROM swarm_terminal_event_outbox WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND storage_authority = 'embedded_surrealdb' AND event_ledger_event_id.owner_account_id = $owner_account_id AND event_ledger_event_id.actor_principal_id = $actor_principal_id AND event_ledger_event_id.authenticated_session_id = $authenticated_session_id AND event_ledger_event_id.access_space_id = $access_space_id AND event_ledger_event_id.workspace_id = $workspace_id AND event_ledger_event_id.source_component = 'swarm_terminal_outbox' AND event_ledger_event_id.aggregate_type = 'swarm_terminal_event' ORDER BY created_at ASC, event_id ASC LIMIT 1;",
+                "SELECT id, event_id, event_json, created_at FROM swarm_terminal_event_outbox WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND storage_authority = 'embedded_surrealdb' AND event_ledger_event_id.owner_account_id = $owner_account_id AND event_ledger_event_id.actor_principal_id = $actor_principal_id AND event_ledger_event_id.authenticated_session_id = authenticated_session_id AND event_ledger_event_id.access_space_id = $access_space_id AND event_ledger_event_id.workspace_id = $workspace_id AND event_ledger_event_id.source_component = 'swarm_terminal_outbox' AND event_ledger_event_id.aggregate_type = 'swarm_terminal_event' ORDER BY created_at ASC, event_id ASC LIMIT 1;",
                 bindings,
             ).await
         })).await?;
         Ok(rows.into_iter().next().map(|row| SurrealSwarmOutboxEvent {
+            record: row.id,
             event_id: row.event_id,
             event_json: row.event_json,
         }))
     }
 
-    pub async fn mark_delivered(&self, event_id: &str) -> Result<(), SurrealSwarmOutboxError> {
+    pub async fn mark_delivered(&self, event: &SurrealSwarmOutboxEvent) -> Result<(), SurrealSwarmOutboxError> {
         self.prepare().await?;
-        let bindings = self.event_bindings(event_id, String::new())?;
+        let bindings = self.event_bindings(event, String::new());
         self.storage.with_data_operation(|database| Box::pin(async move {
             database.query_bound(
-                "DELETE type::record('swarm_terminal_event_outbox', $record_id) WHERE event_id = $event_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND storage_authority = 'embedded_surrealdb' AND event_ledger_event_id.owner_account_id = $owner_account_id AND event_ledger_event_id.actor_principal_id = $actor_principal_id AND event_ledger_event_id.authenticated_session_id = $authenticated_session_id AND event_ledger_event_id.access_space_id = $access_space_id AND event_ledger_event_id.workspace_id = $workspace_id AND event_ledger_event_id.source_component = 'swarm_terminal_outbox' AND event_ledger_event_id.aggregate_type = 'swarm_terminal_event';",
+                "DELETE $record WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND storage_authority = 'embedded_surrealdb' AND event_ledger_event_id.owner_account_id = $owner_account_id AND event_ledger_event_id.actor_principal_id = $actor_principal_id AND event_ledger_event_id.authenticated_session_id = authenticated_session_id AND event_ledger_event_id.access_space_id = $access_space_id AND event_ledger_event_id.workspace_id = $workspace_id AND event_ledger_event_id.source_component = 'swarm_terminal_outbox' AND event_ledger_event_id.aggregate_type = 'swarm_terminal_event';",
                 bindings,
             ).await?;
             Ok(())
@@ -378,15 +381,15 @@ impl SurrealSwarmOutboxStore {
 
     pub async fn record_failure(
         &self,
-        event_id: &str,
+        event: &SurrealSwarmOutboxEvent,
         error: &str,
     ) -> Result<(), SurrealSwarmOutboxError> {
         self.prepare().await?;
         let last_error: String = error.chars().take(4096).collect();
-        let bindings = self.event_bindings(event_id, last_error)?;
+        let bindings = self.event_bindings(event, last_error);
         self.storage.with_data_operation(|database| Box::pin(async move {
             database.query_bound(
-                "UPDATE type::record('swarm_terminal_event_outbox', $record_id) SET attempts += 1, last_error = $last_error, last_attempt_at = time::now() WHERE event_id = $event_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND storage_authority = 'embedded_surrealdb' AND event_ledger_event_id.owner_account_id = $owner_account_id AND event_ledger_event_id.actor_principal_id = $actor_principal_id AND event_ledger_event_id.authenticated_session_id = $authenticated_session_id AND event_ledger_event_id.access_space_id = $access_space_id AND event_ledger_event_id.workspace_id = $workspace_id AND event_ledger_event_id.source_component = 'swarm_terminal_outbox' AND event_ledger_event_id.aggregate_type = 'swarm_terminal_event';",
+                "UPDATE $record SET attempts += 1, last_error = $last_error, last_attempt_at = time::now() WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND storage_authority = 'embedded_surrealdb' AND event_ledger_event_id.owner_account_id = $owner_account_id AND event_ledger_event_id.actor_principal_id = $actor_principal_id AND event_ledger_event_id.authenticated_session_id = authenticated_session_id AND event_ledger_event_id.access_space_id = $access_space_id AND event_ledger_event_id.workspace_id = $workspace_id AND event_ledger_event_id.source_component = 'swarm_terminal_outbox' AND event_ledger_event_id.aggregate_type = 'swarm_terminal_event';",
                 bindings,
             ).await?;
             Ok(())
@@ -404,25 +407,16 @@ impl SurrealSwarmOutboxStore {
         }
     }
 
-    fn event_bindings(
-        &self,
-        event_id: &str,
-        last_error: String,
-    ) -> Result<EventBindings, SurrealSwarmOutboxError> {
-        if event_id.trim().is_empty() {
-            return Err(SurrealSwarmOutboxError::InvalidEvent);
-        }
+    fn event_bindings(&self, event: &SurrealSwarmOutboxEvent, last_error: String) -> EventBindings {
         let scope = self.scope_bindings();
-        Ok(EventBindings {
-            record_id: format!("swarm-outbox-{}", self.identity_hash(event_id)),
-            event_id: event_id.to_owned(),
+        EventBindings {
+            record: event.record.clone(),
             last_error,
             owner_account_id: scope.owner_account_id,
             actor_principal_id: scope.actor_principal_id,
-            authenticated_session_id: scope.authenticated_session_id,
             access_space_id: scope.access_space_id,
             workspace_id: scope.workspace_id,
-        })
+        }
     }
 
     fn identity_hash(&self, event_id: &str) -> String {
@@ -454,7 +448,6 @@ mod tests {
         AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId,
         WorkspaceScopeRef,
     };
-    use surrealdb::types::RecordId;
 
     #[derive(Debug, SurrealValue)]
     struct RecordBinding {
@@ -526,7 +519,7 @@ mod tests {
             .persist(event_id, r#"{"kind":"terminal"}"#.to_owned(), 8)
             .await
             .expect("persist canonical outbox and receipt");
-        let (_outbox_record, ledger_record) = record_ids(&store, event_id);
+        let (outbox_record, ledger_record) = record_ids(&store, event_id);
 
         let delete_result = storage
             .with_admin_operation(|database| {
@@ -550,6 +543,7 @@ mod tests {
         assert_eq!(
             store.next_pending().await.expect("read pending outbox"),
             Some(SurrealSwarmOutboxEvent {
+                record: outbox_record,
                 event_id: event_id.to_owned(),
                 event_json: r#"{"kind":"terminal"}"#.to_owned(),
             })
@@ -634,12 +628,17 @@ mod tests {
             None,
             "neither unattributed durable row may be returned"
         );
+        let event = |record: &RecordId, event_id: &str| SurrealSwarmOutboxEvent {
+            record: record.clone(),
+            event_id: event_id.to_owned(),
+            event_json: String::new(),
+        };
         local
-            .mark_delivered(missing_event_id)
+            .mark_delivered(&event(&missing_outbox, missing_event_id))
             .await
             .expect("missing receipt is a non-mutating delivery miss");
         local
-            .mark_delivered(foreign_event_id)
+            .mark_delivered(&event(&foreign_outbox, foreign_event_id))
             .await
             .expect("foreign receipt is a non-mutating delivery miss");
 
