@@ -46144,5 +46144,25 @@
     "operator_answer_verbatim": "no",
     "effect": "The finding 9b (a SingleRun consent for several cloud lanes is refused by the database) stays in MT-172 and blocks its PASS until it is repaired and proven. The question is not asked again.",
     "not_decided_by_it": "No other scope change follows from this answer. Direct BYOK, CLI and subagent launches and routed BYOK stages stay as recorded."
+  },
+  "host_lead_20261223_single_run_consent_repair": {
+    "recorded_at_utc": "2026-12-23T02:43:41.453772+00:00",
+    "refines": "host_lead_20261223_four_points_judged/9b",
+    "basis": "operator_decision_20261223_single_run_consent_stays; operator_delegation_20261221",
+    "fault": "Rust forbids a lane id on a SingleRun consent (model_lane.rs validate, scope SingleRun), while the database asks for one: cloud_model_lane_schema.surql requires the consent's lane_id among the run's lanes for cloud_run, and for cloud_lane one matching target binding, which SingleRun may not carry. Every such launch is refused, in production only after the runtime was created and a START recorded.",
+    "path_exception": "cloud_model_lane_schema.surql is in neither path list. Under the delegation it may be changed for this fault only: the rules that check a cloud_run and a cloud_lane against a SingleRun consent, plus the revision entries and pins that follow. Nothing else in the file, the checkpoint rule included.",
+    "protections_that_stay": [
+      "one consent covers exactly one run and only the lanes and providers the Operator approved",
+      "validity in time, revocation, export posture, five-field scope and hash binding stay checked by the database",
+      "SingleLane consent behaves exactly as before",
+      "an event of a consent for another run, provider or audience is refused before a provider is called"
+    ],
+    "order": [
+      "design, reading only, by a672583dc5aa3fd19",
+      "security review of the design by af19d44964f4edc04 and life cycle review by a6b0cac3c7533c6be",
+      "my release of the change and of an engine probe",
+      "patch 69 with tests, reviews, then the pin list is extended"
+    ],
+    "expected_schema_changes": "The list of 22 definitions grows; it is written anew from the approved design, never from a measured value."
   }
 }
