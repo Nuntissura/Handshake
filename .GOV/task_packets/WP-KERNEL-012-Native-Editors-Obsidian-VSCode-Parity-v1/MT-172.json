@@ -62910,5 +62910,26 @@
       "234i2",
       "234k1"
     ]
+  },
+  "host_lead_20261223_usable_app_reading": {
+    "recorded_at_utc": "2026-12-23T12:57:42.902385+00:00",
+    "answers": "operator_direction_20261223_finish_and_usable_app",
+    "file": "r52/closeout-drafts/usable-app-shortest-way.md",
+    "sha256": "b73878451db25905c5339d22b006b6e301612892bba5457f66b80036fa93beb4",
+    "by": "af19d44964f4edc04, reading only, nothing built or started",
+    "result": "no product change is needed to start, sign in and write notes; three programs and a start script with an own data folder",
+    "gaps_outside_mt172": [
+      "no open-file command in the native app",
+      "Runtime Chat pane never answers, Operator Chat is the working way",
+      "new documents only by the slash command or an unresolved link"
+    ],
+    "order": "a trial copy is built only after the pins of the last schema round, because no store opens before and a later 172 text refuses older trial data (F6)",
+    "not_started": "the open-file command belongs to the native editor or MT-212, not to MT-172"
+  },
+  "host_lead_20261223_n4_tests_and_252d_limit": {
+    "recorded_at_utc": "2026-12-23T12:57:42.902385+00:00",
+    "n4_tests": "8c308840396d3b19fc9447212acb6b9a30eb31564f1bfad6a0717bdd4beb368e, tree 29cfcd3ebf2b8e54111403ba507682fd3a1f6f43 on 9f43af57, reviewer a37e1919321a7c901",
+    "252d_third_limit": "a panic inside the engine's own commit call is not proven: the look could record nothing committed and free the lock too early; named in the patch header, GO stands",
+    "test_list_10b": "new-tests-for-the-plan-10b.tsv, 8ff963e4c21b33aa4d58865f97bc105e5dea4ac842344051262b4da5251ef05d, 148 rows"
   }
 }
