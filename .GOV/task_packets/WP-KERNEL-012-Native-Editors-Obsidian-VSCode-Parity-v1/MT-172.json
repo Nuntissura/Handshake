@@ -47990,5 +47990,39 @@
       "the product has the same 5 s default: on a slow disk a revocation can answer that it did not finish and ask for a repeat; the consent is revoked by then"
     ],
     "next": "v3 with all corrections by a672583dc5aa3fd19, short second look by af19d44964f4edc04, then one commit round with 83 and 79"
+  },
+  "host_lead_20261223_patch_64_v2_received": {
+    "recorded_at_utc": "2026-12-23T04:01:54.796193+00:00",
+    "refines": [
+      "host_lead_20261223_patch_64_review",
+      "host_lead_20261223_64_v2_moved"
+    ],
+    "author": "a672583dc5aa3fd19",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/64-v2-manual-names-and-paths-that-exist.patch",
+    "sha256": "17d887c4ddf9ad8d30053e2723466bbcc831d7bffacd4223a08d3d7ba25f18c4",
+    "base_tree": "27d52b48d1b85a723a545e2e96388123045e6523",
+    "tree": "1074a190be37e1e2dfed111e4365aed332232fa4",
+    "difference_to_v1_sha256": "a0cb966a114fc3de85c983ad3852114ac2c962c51aaf11c99a3c1fbf53810f49",
+    "verified_by": "host lead, hash, tree and path lists",
+    "manual_version": "2.0.48, covers the sentences of 69b and 78a",
+    "limits": [
+      "two older passages on the operator chat page are true only once 82 works",
+      "not every older sentence was proven again"
+    ],
+    "open_condition": "page_editor_preferences is never called and its five routes are missing from the surface registry (WP-KERNEL-012 MT-072, already listed), owner UNASSIGNED",
+    "reviewer": "a7712e22ec5e7484e, short, on the difference",
+    "state": "in review, not compiled or run"
+  },
+  "host_lead_20261223_patch_69b_v3_received": {
+    "recorded_at_utc": "2026-12-23T04:01:54.796193+00:00",
+    "refines": "host_lead_20261223_patch_69b_review_a6b0",
+    "author": "a672583dc5aa3fd19",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/69b-v3-tests-one-consent-for-several-cloud-lanes.patch",
+    "sha256": "e1d0c7178bcf48c22142af36fa7d20ce5d9187320b8c0e216083109ee173fb46",
+    "base": "80770c735967a115e08b874dace817dbaf377077",
+    "tree": "27d52b48d1b85a723a545e2e96388123045e6523",
+    "verified_by": "host lead: hash, tree, and the difference to v2 holds exactly the four ordered changes",
+    "stack_with_83_and_79": "6d0d0796bb6d66ccee0ba0492a70cfb5c1e7ede1",
+    "reviewer": "af19d44964f4edc04, on the difference"
   }
 }
