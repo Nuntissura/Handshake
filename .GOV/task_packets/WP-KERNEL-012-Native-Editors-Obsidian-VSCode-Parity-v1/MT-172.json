@@ -46584,5 +46584,26 @@
     "review": "a7712e22ec5e7484e GO, source reading only",
     "limit": "-1 is a fixed code of the reclaim: the lines prove who closed the row, not how the program ended",
     "patch_76_paths": "test_harness/ac9_role_authority.rs and authenticated_promotion_fixture/mod.rs are in neither path list; the author stops if a change there is needed"
+  },
+  "host_lead_20261223_ac1_proof_table_received": {
+    "recorded_at_utc": "2026-12-23T03:04:24.159870+00:00",
+    "author": "a7712e22ec5e7484e",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/ac1-proof-table.tsv",
+    "sha256": "9b42316075ae81037523c0b208a0bdc70aa2a512dd5d4733eaa959e8b8be7ce4",
+    "rows": {
+      "total": 187,
+      "committed": 140,
+      "in_work": 32,
+      "missing": 15
+    },
+    "meaning": "Committed means that the test stands in the code; it has not passed in this round.",
+    "missing": {
+      "still_with_an_author": "part 2 rows 11, 16, 20, 22, 24, 27 (af7b957f013b5deab, 61c part 2)",
+      "product_behaviour_or_open_condition": "part 1 rows 3, 13, 54; part 2 rows 18, 21; promotion gate and receipt references",
+      "excluded_earlier": "part 1 rows 5 and 6",
+      "named_limit": "the evidence rule on a CRDT proposal, schema.surql 4229"
+    },
+    "update": "after 59b, 59c, 61b, 61c, 69, 73, 75, 76 and the next plan draft",
+    "review_moves": "73 and the refusal rows of 61b go from af19d44964f4edc04 to a7712e22ec5e7484e"
   }
 }
