@@ -47334,5 +47334,15 @@
     "source": "a6b0cac3c7533c6be, receipts R08 to R48; the R07 logs are still being matched",
     "finding": "Apart from operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end (R48, e801596a) no routing or operator chat test has a green run in those receipts.",
     "consequence": "The early diagnosis also gets the first routing and operator chat cases, not only promotion, navigation and recovery."
+  },
+  "host_lead_20261223_patch_77_review_af19": {
+    "recorded_at_utc": "2026-12-23T03:35:18.902798+00:00",
+    "refines": "host_lead_20261223_patch_77_received",
+    "reviewer": "af19d44964f4edc04",
+    "verdict": "GO, source reading only; the second review by a7712e22ec5e7484e is still open",
+    "access": "no login reaches a run, or learns of one, that the selector refuses; the calls that leave the parameter out are not reached with it set to true under navigation_read",
+    "event": "accepts only the derived value; authority, record and version checks unchanged",
+    "rule": "$wp012_run_attachment_identity_only stays bound nowhere else, also in 78",
+    "not_proven": "that the nesting stays below the engine's limit for a real run with several lanes and messages; only an_extended_run_is_navigated_and_a_changed_extension_receipt_hides_only_that_run shows that and must be green before the fault counts as closed"
   }
 }
