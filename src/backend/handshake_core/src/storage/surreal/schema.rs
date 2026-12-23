@@ -15425,7 +15425,8 @@ mod tests {
         // MT-172 round 52: +1 production declaration (navigation_source_input.context).
         // MT-172 round 52: +1 production declaration (model_lane_navigation_naming_rows).
         // MT-172 round 52: +1 production declaration (model_lane_launch_event).
-        assert_eq!(changed.len(), if production { 361 } else { 161 });
+        // MT-172 round 52: +2 production declarations (model-lane payload and payload.* of kernel_event_ledger).
+        assert_eq!(changed.len(), if production { 363 } else { 161 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

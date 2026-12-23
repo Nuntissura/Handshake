@@ -1459,6 +1459,17 @@ const MODEL_LANE_DECLARATIONS: &[(&str, Inverse)] = &[
         Inverse::Previous(r#"DEFINE FIELD OVERWRITE payload_hash ON kernel_event_ledger TYPE string
     PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_recovery_head_only != true AND ($wp012_original_purpose != 'navigation_read' AND ($wp012_original_purpose != 'recovery_checkpoint_record' OR $this.aggregate_type IN ['run', 'lane', 'recovery_checkpoint'])));"#),
     ),
+    // MT-172 round 52: the checkpoint of a profile run reads the receipt that attached its lane.
+    (
+        "DEFINE FIELD OVERWRITE payload ON kernel_event_ledger ",
+        Inverse::Previous(r#"DEFINE FIELD OVERWRITE payload ON kernel_event_ledger TYPE object FLEXIBLE
+    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_recovery_head_only != true AND ($wp012_original_purpose != 'navigation_read' AND ($wp012_original_purpose != 'recovery_checkpoint_record' OR $this.aggregate_type IN ['run', 'lane', 'recovery_checkpoint'])));"#),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE payload.* ON kernel_event_ledger ",
+        Inverse::Previous(r#"DEFINE FIELD OVERWRITE payload.* ON kernel_event_ledger TYPE any
+    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_recovery_head_only != true AND ($wp012_original_purpose != 'navigation_read' AND ($wp012_original_purpose != 'recovery_checkpoint_record' OR $this.aggregate_type IN ['run', 'lane', 'recovery_checkpoint'])));"#),
+    ),
     (
         "DEFINE FIELD OVERWRITE applied_event_id ON knowledge_crdt_ai_edit_proposals ",
         Inverse::Previous("DEFINE FIELD IF NOT EXISTS applied_event_id ON knowledge_crdt_ai_edit_proposals TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE REJECT;"),
