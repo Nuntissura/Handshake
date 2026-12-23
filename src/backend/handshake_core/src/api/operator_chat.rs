@@ -20,7 +20,7 @@ use std::sync::Arc;
 use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
-    routing::{get, post},
+    routing::{get, post, put},
     Json, Router,
 };
 use serde::Deserialize;
@@ -243,11 +243,28 @@ pub fn routes(state: OperatorChatState) -> Router {
 /// Product router: every resource-bearing operation first extracts the exact
 /// server-owned scope. Optional HTTP scope headers can only assert equality;
 /// missing server authority and mismatches fail before handler side effects.
+/// A `guard`ed route admits only the mounted session, before it parses the
+/// request; the other handlers authorize their caller themselves.
 pub fn scoped_routes(state: OperatorChatState) -> Router {
+    use crate::storage::surreal::resource_authority::ResourceAction;
+    let guard = |capability_id, action, route| {
+        crate::api::authority::mounted_caller_only(
+            state.account_bootstrap.clone(), capability_id, action, route,
+        )
+    };
     Router::new()
-        .route("/operator-chat/models", get(scoped_enumerate_models))
-        .route("/operator-chat/selection", post(scoped_record_selection))
-        .route("/operator-chat/launch", post(scoped_launch_session))
+        .route(
+            "/operator-chat/models",
+            guard("fs.read", ResourceAction::Read, get(scoped_enumerate_models)),
+        )
+        .route(
+            "/operator-chat/selection",
+            guard("fs.write", ResourceAction::Create, post(scoped_record_selection)),
+        )
+        .route(
+            "/operator-chat/launch",
+            guard("fs.write", ResourceAction::Create, post(scoped_launch_session)),
+        )
         .route(
             "/operator-chat/validator-designation",
             post(scoped_designate_validator_runner),
@@ -262,7 +279,7 @@ pub fn scoped_routes(state: OperatorChatState) -> Router {
         )
         .route(
             "/operator-chat/transcript/:run_id",
-            get(scoped_fetch_transcript),
+            guard("fs.read", ResourceAction::Read, get(scoped_fetch_transcript)),
         )
         .route(
             "/operator-chat/routing/lifecycle",
@@ -282,7 +299,9 @@ pub fn scoped_routes(state: OperatorChatState) -> Router {
         )
         .route(
             "/operator-chat/swarm/max-concurrent",
-            get(scoped_get_swarm_max_concurrent).put(scoped_set_swarm_max_concurrent),
+            guard("fs.read", ResourceAction::Read, get(scoped_get_swarm_max_concurrent)).merge(
+                guard("fs.write", ResourceAction::Update, put(scoped_set_swarm_max_concurrent)),
+            ),
         )
         .with_state(state)
 }
@@ -694,21 +713,8 @@ where F: std::future::Future<Output = Result<T, crate::swarm_orchestration::oper
         let exact = store.access().exact_read_scope().ok_or_else(|| (
             StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "role_authority_authentication_unavailable"})),
         ))?;
-        let denied = crate::api::authority::constant_denial;
-        if let Some(owner) = headers.get(crate::api::account_scope::OWNER_ACCOUNT_HEADER) {
-            if owner.to_str().ok().and_then(|value| uuid::Uuid::parse_str(value.trim()).ok()).map(|value| value.to_string())
-                != Some(exact.owner_account_id.as_uuid().to_string()) { return Err(denied()); }
-        }
-        if let Some(workspace) = headers.get(crate::api::account_scope::WORKSPACE_HEADER) {
-            if workspace.to_str().ok().map(str::trim) != Some(exact.workspace_id.as_str()) { return Err(denied()); }
-        }
-        let authorization = crate::api::authority::authorize_bootstrap_request(bootstrap, headers,
-            "fs.write", crate::storage::surreal::resource_authority::ResourceKind::Workspace,
-            exact.workspace_id.as_str(), action).await?;
-        if authorization.account_id != exact.owner_account_id.as_uuid().to_string()
-            || authorization.principal_id != exact.actor_principal_id.as_uuid().to_string()
-            || authorization.session_id != exact.authenticated_session_id.as_uuid().to_string()
-            || authorization.access_space_id != exact.access_space_id.as_uuid().to_string() { return Err(denied()); }
+        let authorization = crate::api::authority::authorize_mounted_scope(
+            bootstrap, headers, exact, "fs.write", action).await?;
         crate::storage::surreal::with_configured_capability_registry(bootstrap.capability_registry.clone(),
             bootstrap.surreal.with_record_user_scope(authorization.record_user_scope,
                 crate::storage::surreal::with_model_lane_subject(crate::storage::surreal::ModelLaneOperationSubject {

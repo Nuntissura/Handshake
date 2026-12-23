@@ -3757,3 +3757,474 @@ async fn operator_chat_scoped_selection_route_records_durable_audit() {
     drop(auth);
     harness.cleanup().await;
 }
+
+// ---------------------------------------------------------------------------
+// MT-172: only the mounted session reaches the operator chat and the console
+// ---------------------------------------------------------------------------
+
+/// Reports every CLI provider as signed in and counts how often it is asked.
+#[derive(Default)]
+struct CountingCliProbe {
+    calls: AtomicUsize,
+}
+
+impl handshake_core::model_runtime::cloud::CliBridgeAuthStatusProbe for CountingCliProbe {
+    fn auth_status(
+        &self,
+        _provider: handshake_core::model_runtime::cloud::CliBridgeProvider,
+    ) -> handshake_core::model_runtime::cloud::CliBridgeAuthStatus {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        handshake_core::model_runtime::cloud::CliBridgeAuthStatus::LoggedIn
+    }
+}
+
+/// The product router for `harness.exact`, composed as `backend_runtime` composes it.
+struct MountedProduct {
+    router: axum::Router,
+    runtime: handshake_core::api::ApiRouteRuntime,
+    coordinator: Arc<SwarmCoordinator>,
+    probe: Arc<CountingCliProbe>,
+}
+
+impl MountedProduct {
+    async fn mount(harness: &Harness, auth: &AuthenticatedLaunch) -> Self {
+        use handshake_core::api::{
+            account_scope::ProductLocalResourceScope, model_access::ModelAccessState,
+            operator_chat::OperatorChatState, routes_with_scoped_operator_chat, ApiRoutes,
+        };
+        use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+        use handshake_core::model_runtime::{cloud::InMemoryAccessRegistry, ModelCatalog};
+        use handshake_core::process_ledger::{
+            production_process_sandbox_registry, ProcessReclaimRuntime, ReclaimResourceScope,
+        };
+        use handshake_core::storage::{surreal::SurrealDatabase, ModelSession, ModelSessionState};
+        use handshake_core::swarm_orchestration::production_factory::{
+            build_scoped_operator_chat_launch_service_with_sandbox_registry_and_lifecycle,
+            CloudLaneFactoryConfig,
+        };
+        use handshake_core::workflows::{SessionRegistry, SessionSchedulerConfig};
+
+        let storage = harness.storage.clone();
+        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+        let sessions = Arc::new(SessionRegistry::new(SessionSchedulerConfig::default()));
+        for (session_id, parent, spawn_depth) in
+            [("mounted-root", None, 0), (REGISTERED_OWNER_SESSION, Some("mounted-root"), 1)]
+        {
+            sessions
+                .upsert_session(ModelSession {
+                    engine_profile_binding: None,
+                    session_id: session_id.into(),
+                    parent_session_id: parent.map(str::to_owned),
+                    spawn_depth,
+                    state: ModelSessionState::Active,
+                    model_id: "gpt-test".into(),
+                    backend: "codex".into(),
+                    parameter_class: "standard".into(),
+                    role: "CODER".into(),
+                    wp_id: Some(WP_ID.into()),
+                    mt_id: Some(MT_ID.into()),
+                    work_profile_id: None,
+                    execution_mode: "delegated".into(),
+                    memory_policy: "SESSION_SCOPED".into(),
+                    consent_receipt_id: None,
+                    capability_grants: Vec::new(),
+                    capability_token_ids: None,
+                    job_id: None,
+                    checkpoint_artifact_id: None,
+                    last_checkpoint_at: None,
+                    checkpoint_count: 0,
+                    merge_back_artifact: None,
+                    agent: None,
+                    purpose: None,
+                    close_reason: None,
+                    closed_by_actor: None,
+                    closed_at: None,
+                    created_at: chrono::Utc::now(),
+                    updated_at: chrono::Utc::now(),
+                })
+                .await;
+        }
+        let state = handshake_core::AppState {
+            storage: Arc::new(SurrealDatabase::new(storage.clone())),
+            surreal: storage.clone(),
+            flight_recorder: recorder.clone(),
+            diagnostics: recorder.clone(),
+            llm_client: Arc::new(handshake_core::llm::InMemoryLlmClient::new("unused".into())),
+            capability_registry: auth.capabilities.clone(),
+            session_registry: sessions.clone(),
+        };
+        let process = ProcessReclaimRuntime::production(
+            storage.clone(),
+            ReclaimResourceScope::from_exact(&harness.exact).expect("reclaim scope"),
+            None,
+            production_process_sandbox_registry(),
+            format!("mounted-caller:{}", harness.isolated.namespace()),
+            Duration::from_secs(30),
+        )
+        .await
+        .expect("retained process runtime");
+        let (service, events) =
+            build_scoped_operator_chat_launch_service_with_sandbox_registry_and_lifecycle(
+                storage.clone(),
+                recorder.clone(),
+                None::<Arc<ModelCatalog>>,
+                process.ledger(),
+                process.reclaim(),
+                CloudLaneFactoryConfig::unconfigured(),
+                Some(process.sandbox_registry()),
+                None,
+                storage.resource_access_lifecycle(),
+                harness.exact.clone(),
+                uuid::Uuid::now_v7(),
+            );
+        let probe = Arc::new(CountingCliProbe::default());
+        let operator_chat = OperatorChatState::with_production_dependencies(
+            service.clone(),
+            None::<Arc<ModelCatalog>>,
+            Arc::new(InMemoryAccessRegistry::new()),
+            probe.clone(),
+            ["claude_code".to_owned()],
+            recorder,
+            sessions,
+        );
+        let coordinator = service.coordinator().clone();
+        let ApiRoutes { router, runtime } = routes_with_scoped_operator_chat(
+            state,
+            process,
+            ProductLocalResourceScope::from_exact(harness.exact.clone())
+                .expect("mount the exact owner context"),
+            ModelAccessState::production(),
+            operator_chat,
+            service,
+            events,
+        );
+        Self { router, runtime, coordinator, probe }
+    }
+
+    async fn send(
+        &self,
+        entry: &EntryPoint,
+        headers: &axum::http::HeaderMap,
+    ) -> axum::response::Response {
+        use axum::body::Body;
+        use tower::ServiceExt;
+
+        let mut request = axum::http::Request::builder()
+            .method(entry.method)
+            .uri(&entry.path)
+            .header("content-type", "application/json")
+            .body(Body::from(entry.body.clone()))
+            .expect("build the request");
+        request.headers_mut().extend(headers.clone());
+        self.router.clone().oneshot(request).await.expect("dispatch on the product router")
+    }
+
+    async fn retire(self) {
+        drop(self.router);
+        let report = self.runtime.drain_and_join(Duration::from_secs(30)).await;
+        assert!(report.coordinator_quiesced, "{report:?}");
+    }
+}
+
+/// An owner session the mounted registry knows, with an active parent.
+const REGISTERED_OWNER_SESSION: &str = "mounted-owner";
+
+struct EntryPoint {
+    label: &'static str,
+    method: &'static str,
+    path: String,
+    body: String,
+}
+
+fn entry_point(label: &'static str, method: &'static str, path: &str, body: impl ToString) -> EntryPoint {
+    EntryPoint { label, method, path: path.to_owned(), body: body.to_string() }
+}
+
+fn cli_launch(label: &'static str, owner_session_id: &str) -> EntryPoint {
+    entry_point(label, "POST", "/operator-chat/launch", json!({
+        "lane_kind": "cli",
+        "model_id": "claude-sonnet-4",
+        "cli_provider": "claude_code",
+        "working_dir": "D:/work/repo",
+        "prompt": "audit the repo",
+        "owner_session_id": owner_session_id,
+    }))
+}
+
+fn selection_for(run_id: &str) -> serde_json::Value {
+    json!({
+        "run_id": run_id,
+        "selected_model_id": "model-mounted-caller",
+        "reason": "operator picked this lane",
+    })
+}
+
+fn session_headers(token: Option<&str>, channel: Option<&str>) -> axum::http::HeaderMap {
+    let mut headers = axum::http::HeaderMap::new();
+    for (name, value) in [
+        (account_session_support::SESSION_TOKEN_HEADER, token),
+        (account_session_support::CHANNEL_BINDING_TOKEN_HEADER, channel),
+    ] {
+        if let Some(value) = value {
+            headers.insert(name, value.parse().expect("header value"));
+        }
+    }
+    headers
+}
+
+/// One more session of the harness owner's own account, principal and access space.
+async fn other_session_of_the_owner(
+    harness: &Harness,
+    auth: &AuthenticatedLaunch,
+    ttl: Duration,
+) -> handshake_core::storage::surreal::resource_authority::IssuedSession {
+    use sha2::{Digest, Sha256};
+    let key = &auth.account.actor_id;
+    let issued = harness
+        .storage
+        .provision_principal(
+            key, key, "human_account", key, "Operator",
+            &["fs.read".to_owned(), "fs.write".to_owned()], key,
+            Some(&hex::encode(Sha256::digest(auth.account.binding_token().as_bytes()))),
+            ttl,
+        )
+        .await
+        .expect("issue another session of the same principal");
+    assert_eq!(issued.identity.account_id, auth.account.account_id);
+    assert_eq!(issued.identity.principal_id, auth.account.principal_id);
+    assert_eq!(issued.identity.access_space_id, auth.account.access_space_id);
+    assert_ne!(issued.session.session_id, auth.account.session_id);
+    issued.session
+}
+
+/// The owner's own Locus-bound run, stored under the mounted scope. Its made-up process is stopped
+/// before a product is mounted, whose reclaim would otherwise look for it.
+async fn launch_owner_run(
+    harness: &Harness,
+    auth: &AuthenticatedLaunch,
+) -> String {
+    let (ledger, drain) =
+        LedgerBatcher::manual_for_tests(LedgerBatcherConfig::default(), Arc::new(NoopOverflowSink))
+            .expect("manual process ledger");
+    let _pumped = handshake_core::process_ledger::PumpedProcessLedgerDrain::start(drain);
+    let coordinator = SwarmCoordinator::new_with_model_lane_store(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_lease_ttl(Duration::from_secs(3600)),
+        Arc::new(DexterityLaunchProofFactory {
+            ledger: ledger.clone(),
+            loads: Arc::new(AtomicUsize::new(0)),
+            unloads: Arc::new(AtomicUsize::new(0)),
+        }),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+        harness.store.clone(),
+    );
+    let adapter = DexterityLaunchAdapterKind::LocalModelRuntime;
+    let launch = DexterityLaunchAdapterRegistry::standard()
+        .normalize(launch_request(adapter.clone(), 0, ModelLaneStatus::Ready))
+        .expect("local launch normalizes");
+    let spawn = spawn_request_for_adapter(adapter, 0, spawn_contract_from_normalized(&launch));
+    auth.create
+        .run_with_configured_registry(auth.capabilities.clone(), async {
+            Ok(coordinator.spawn_session(spawn).await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect("launch the owner's run");
+    coordinator.drain_all().await.expect("stop the owner's run");
+    launch.run_id
+}
+
+/// Every other caller gets the same status and the same bytes from all seven entry points, whether
+/// or not the run, the owner session or the body it names is valid, and nothing happens.
+#[test]
+fn mounted_product_refuses_every_other_caller_alike_and_without_side_effects() {
+    large_stack_support::run_on_large_stack(
+        "mounted_product_refuses_every_other_caller_alike_and_without_side_effects",
+        large_stack_support::Flavor::MultiThread { worker_threads: 2 },
+        mounted_product_refuses_every_other_caller_alike_and_without_side_effects_body,
+    );
+}
+
+async fn mounted_product_refuses_every_other_caller_alike_and_without_side_effects_body() {
+    use handshake_core::storage::surreal::resource_authority::ResourceAction;
+
+    let (harness, auth) = authenticated_launch_harness("mounted-refusals").await;
+    let run_id = launch_owner_run(&harness, &auth).await;
+    let product = MountedProduct::mount(&harness, &auth).await;
+    let cap = product.coordinator.requested_max_concurrent();
+
+    let limit = "/operator-chat/swarm/max-concurrent";
+    let transcript = "/operator-chat/transcript/";
+    let entries = [
+        entry_point("models", "GET", "/operator-chat/models", ""),
+        entry_point("limit", "GET", limit, ""),
+        entry_point("new limit", "PUT", limit, json!({"max_concurrent": cap + 1})),
+        entry_point("new limit, invalid body", "PUT", limit, "{"),
+        entry_point("selection", "POST", "/operator-chat/selection", selection_for(&run_id)),
+        entry_point("selection, unknown run", "POST", "/operator-chat/selection", selection_for("run-unknown")),
+        entry_point("selection, invalid body", "POST", "/operator-chat/selection", "{"),
+        entry_point("transcript", "GET", &format!("{transcript}{run_id}"), ""),
+        entry_point("transcript, unknown run", "GET", &format!("{transcript}run-unknown"), ""),
+        entry_point("console", "GET", "/wp1/diagnostics/console/stream", ""),
+        cli_launch("launch, registered owner session", REGISTERED_OWNER_SESSION),
+        cli_launch("launch, unknown owner session", "owner-session-unknown"),
+        entry_point("launch, invalid body", "POST", "/operator-chat/launch", "{"),
+    ];
+
+    let channel = auth.account.binding_token();
+    let hour = Duration::from_secs(3600);
+    let expired = other_session_of_the_owner(&harness, &auth, Duration::from_millis(1)).await;
+    let revoked = other_session_of_the_owner(&harness, &auth, hour).await;
+    harness.storage.revoke_session(&revoked.session_id).await.expect("revoke a session");
+    let other_session = other_session_of_the_owner(&harness, &auth, hour).await;
+    let other_account = account_session_support::OwnerSession::provision(&harness.storage, channel).await;
+    let mut other_workspace = auth.account.headers();
+    other_workspace.insert("x-handshake-workspace", "workspace-other".parse().expect("header value"));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let owner_token = auth.account.session_token.as_str();
+    let mut callers = vec![
+        ("no headers", session_headers(None, None)),
+        ("no session token", session_headers(None, Some(channel))),
+        ("malformed session token", session_headers(Some("not-a-token"), Some(channel))),
+        ("unknown session token", session_headers(Some(&"0".repeat(64)), Some(channel))),
+        ("no channel binding", session_headers(Some(owner_token), None)),
+        ("expired session", session_headers(Some(&expired.token), Some(channel))),
+        ("revoked session", session_headers(Some(&revoked.token), Some(channel))),
+        ("other session of the account", session_headers(Some(&other_session.token), Some(channel))),
+        ("other account", other_account.headers()),
+        ("other workspace", other_workspace),
+    ];
+
+    let mut accepted = Vec::new();
+    refuse_all(&product, &entries, &callers, &mut accepted).await;
+
+    // Last, because it takes the capability from the mounted session itself.
+    for (action, capability) in [
+        (ResourceAction::Read, "fs.read"),
+        (ResourceAction::Create, "fs.write"),
+        (ResourceAction::Update, "fs.write"),
+    ] {
+        while let Ok(decision) = harness
+            .storage
+            .authorize_protected_resource(workspace_authorization(
+                &auth.account, channel, harness.exact.workspace_id.as_str(), action, capability,
+            ))
+            .await
+        {
+            harness.storage.revoke_grant(&decision.grant_id).await.expect("revoke the grant");
+        }
+    }
+    callers = vec![("mounted session without its grants", auth.account.headers())];
+    refuse_all(&product, &entries, &callers, &mut accepted).await;
+
+    assert!(accepted.is_empty(), "not refused with the constant answer:\n{}", accepted.join("\n"));
+    assert_eq!(product.probe.calls.load(Ordering::SeqCst), 0, "no CLI sign-in probe started");
+    assert_eq!(product.coordinator.requested_max_concurrent(), cap, "the limit is unchanged");
+    let audits = harness
+        .inspector()
+        .table_selector("kernel_event_ledger")
+        .await
+        .expect("kernel_event_ledger is in the embedded catalog");
+    let kind = audits.field("aggregate_type").expect("aggregate_type");
+    let rows = harness
+        .inspector()
+        .project(&audits, &[kind.clone()], RowFilter::FieldEquals {
+            field: kind,
+            value: "selection_audit".to_owned().into(),
+        })
+        .await
+        .expect("read the stored selections");
+    assert!(rows.is_empty(), "no selection is stored");
+
+    product.retire().await;
+    drop(auth);
+    harness.cleanup().await;
+}
+
+/// Adds one line to `accepted` for every request that does not get the constant refusal.
+async fn refuse_all(
+    product: &MountedProduct,
+    entries: &[EntryPoint],
+    callers: &[(&str, axum::http::HeaderMap)],
+    accepted: &mut Vec<String>,
+) {
+    for (caller, headers) in callers {
+        for entry in entries {
+            let response = product.send(entry, headers).await;
+            let status = response.status();
+            // An accepted console stream never ends, so only a refusal has its body read.
+            if status != axum::http::StatusCode::FORBIDDEN {
+                accepted.push(format!("{caller}, {}: {status}", entry.label));
+                continue;
+            }
+            let body = axum::body::to_bytes(response.into_body(), 4096).await.expect("refusal body");
+            if &body[..] != br#"{"error":"HSK-403-PROTECTED-RESOURCE"}"# {
+                accepted.push(format!("{caller}, {}: {}", entry.label, String::from_utf8_lossy(&body)));
+            }
+        }
+    }
+}
+
+/// The mounted session itself reaches each of the seven entry points.
+#[test]
+fn mounted_product_serves_the_mounted_session() {
+    large_stack_support::run_on_large_stack(
+        "mounted_product_serves_the_mounted_session",
+        large_stack_support::Flavor::MultiThread { worker_threads: 2 },
+        mounted_product_serves_the_mounted_session_body,
+    );
+}
+
+async fn mounted_product_serves_the_mounted_session_body() {
+    use axum::http::StatusCode;
+
+    let (harness, auth) = authenticated_launch_harness("mounted-session").await;
+    let run_id = launch_owner_run(&harness, &auth).await;
+    let product = MountedProduct::mount(&harness, &auth).await;
+    let headers = auth.account.headers();
+    let answer = async |entry: EntryPoint, expected: StatusCode| -> serde_json::Value {
+        let response = product.send(&entry, &headers).await;
+        assert_eq!(response.status(), expected, "{}", entry.label);
+        let body = axum::body::to_bytes(response.into_body(), 256 * 1024).await.expect("answer body");
+        serde_json::from_slice(&body).expect("answer JSON")
+    };
+
+    let limit = "/operator-chat/swarm/max-concurrent";
+    let before = answer(entry_point("limit", "GET", limit, ""), StatusCode::OK).await;
+    assert_eq!(before["requested"], json!(product.coordinator.requested_max_concurrent()));
+    let changed = answer(
+        entry_point("new limit", "PUT", limit, json!({"max_concurrent": 2})), StatusCode::OK,
+    ).await;
+    assert_eq!(changed["requested"], 2);
+    assert_eq!(product.coordinator.requested_max_concurrent(), 2);
+
+    answer(entry_point("models", "GET", "/operator-chat/models", ""), StatusCode::OK).await;
+    assert!(product.probe.calls.load(Ordering::SeqCst) > 0, "the listing asked the CLI probe");
+
+    let recorded = answer(
+        entry_point("selection", "POST", "/operator-chat/selection", selection_for(&run_id)),
+        StatusCode::OK,
+    ).await;
+    assert_eq!(recorded["status"], "recorded");
+
+    let transcript = answer(
+        entry_point("transcript", "GET", &format!("/operator-chat/transcript/{run_id}"), ""),
+        StatusCode::OK,
+    ).await;
+    assert_eq!(transcript["run_id"], json!(run_id));
+
+    // Past the caller check a launch is judged as before: this owner session is not registered.
+    let launch = answer(cli_launch("launch", "owner-session-unknown"), StatusCode::BAD_REQUEST).await;
+    assert_eq!(launch["code"], "owner_session_not_registered");
+
+    let console = product
+        .send(&entry_point("console", "GET", "/wp1/diagnostics/console/stream", ""), &headers)
+        .await;
+    assert_eq!(console.status(), StatusCode::OK);
+    assert_eq!(console.headers()["content-type"], "text/event-stream");
+    drop(console);
+
+    product.retire().await;
+    drop(auth);
+    harness.cleanup().await;
+}

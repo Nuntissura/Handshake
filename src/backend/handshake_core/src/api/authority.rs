@@ -22,6 +22,7 @@ use crate::storage::surreal::resource_authority::{
     AuthorizationRequest, IssuedSession, ProvisionedPrincipal, RecordUserScope, ResourceAction,
     ResourceGrantSpec, ResourceKind,
 };
+use crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution;
 use crate::{AccountBootstrapState, AppState};
 
 pub(crate) async fn configured_registry_context(
@@ -2704,6 +2705,110 @@ pub(crate) async fn authorize_bootstrap_request(
 ) -> Result<AuthorizedResourceContext, (StatusCode, Json<Value>)> {
     authorize_resource_request(&state.surreal, &state.capability_registry, headers,
         capability_id, resource_kind, external_resource_id, action).await
+}
+
+/// Whether an authenticated identity is the one `exact` was mounted for. The workspace is not part
+/// of an identity; the callers prove it separately.
+fn is_mounted_identity(
+    exact: &ExactResourceScopeAttribution,
+    account_id: &str,
+    principal_id: &str,
+    session_id: &str,
+    access_space_id: &str,
+) -> bool {
+    account_id == exact.owner_account_id.as_uuid().to_string()
+        && principal_id == exact.actor_principal_id.as_uuid().to_string()
+        && session_id == exact.authenticated_session_id.as_uuid().to_string()
+        && access_space_id == exact.access_space_id.as_uuid().to_string()
+}
+
+/// The caller holds the mounted session, and that session may use `capability_id` for `action` on
+/// the mounted workspace. Every other caller gets the same [`constant_denial`].
+pub(crate) async fn authorize_mounted_scope(
+    state: &AccountBootstrapState,
+    headers: &HeaderMap,
+    exact: &ExactResourceScopeAttribution,
+    capability_id: &'static str,
+    action: ResourceAction,
+) -> Result<AuthorizedResourceContext, (StatusCode, Json<Value>)> {
+    if let Some(owner) = headers.get(crate::api::account_scope::OWNER_ACCOUNT_HEADER) {
+        let owner = owner.to_str().ok().and_then(|value| uuid::Uuid::parse_str(value.trim()).ok());
+        if owner.map(|value| value.to_string()) != Some(exact.owner_account_id.as_uuid().to_string()) {
+            return Err(constant_denial());
+        }
+    }
+    if let Some(workspace) = headers.get(crate::api::account_scope::WORKSPACE_HEADER) {
+        if workspace.to_str().ok().map(str::trim) != Some(exact.workspace_id.as_str()) {
+            return Err(constant_denial());
+        }
+    }
+    let caller = authorize_bootstrap_request(state, headers, capability_id,
+        ResourceKind::Workspace, exact.workspace_id.as_str(), action).await?;
+    if !is_mounted_identity(exact, &caller.account_id, &caller.principal_id,
+        &caller.session_id, &caller.access_space_id) {
+        return Err(constant_denial());
+    }
+    Ok(caller)
+}
+
+/// Repeats the session half of [`authorize_mounted_scope`] for a request that is still open: the
+/// presented session is valid and is the mounted one. Writes no authorization audit row.
+pub(crate) async fn mounted_session_is_current(
+    state: &AccountBootstrapState,
+    headers: &HeaderMap,
+    exact: &ExactResourceScopeAttribution,
+) -> bool {
+    match authenticated_session_bootstrap(state, headers).await {
+        Ok(session) => is_mounted_identity(exact, &session.identity.account_id,
+            &session.identity.principal_id, &session.session_id, &session.identity.access_space_id),
+        Err(_) => false,
+    }
+}
+
+#[derive(Clone)]
+struct MountedCallerRule {
+    state: Option<AccountBootstrapState>,
+    capability_id: &'static str,
+    action: ResourceAction,
+}
+
+/// Puts [`authorize_mounted_scope`] in front of every handler of `route`, before the path or the
+/// body is parsed, so a refusal never depends on either. The handler finds the decision as an
+/// `Extension<AuthorizedResourceContext>`.
+pub(crate) fn mounted_caller_only<S>(
+    state: Option<AccountBootstrapState>,
+    capability_id: &'static str,
+    action: ResourceAction,
+    route: axum::routing::MethodRouter<S>,
+) -> axum::routing::MethodRouter<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    route.route_layer(axum::middleware::from_fn_with_state(
+        MountedCallerRule { state, capability_id, action },
+        require_mounted_caller,
+    ))
+}
+
+async fn require_mounted_caller(
+    State(rule): State<MountedCallerRule>,
+    mut request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let headers = request.headers().clone();
+    let scope = request.extensions()
+        .get::<crate::api::account_scope::ProductLocalResourceScope>().cloned();
+    let (Some(state), Some(scope)) = (rule.state.as_ref(), scope) else {
+        return constant_denial().into_response();
+    };
+    match authorize_mounted_scope(state, &headers, scope.exact(), rule.capability_id, rule.action).await {
+        Ok(caller) => {
+            request.extensions_mut().insert(caller);
+            next.run(request).await
+        }
+        Err(denial) => denial.into_response(),
+    }
 }
 
 async fn authorize_resource_request(

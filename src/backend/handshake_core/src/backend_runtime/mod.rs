@@ -678,8 +678,14 @@ async fn run(
         let (mut serve_result, mut connection_drain_timed_out) = if publication_result.is_err() {
             (None, false)
         } else {
+            let mut streams_ended = false;
             loop {
                 tokio::select! {
+                    // The server only returns after its open response streams have ended.
+                    _ = wait_for_shutdown_request(shutdown_rx.clone()), if !streams_ended => {
+                        api_runtime.end_open_streams();
+                        streams_ended = true;
+                    }
                     result = &mut consumer_work, if !consumer_finished => {
                         consumer_finished = true;
                         if let Err(error) = result {
@@ -700,6 +706,8 @@ async fn run(
                 }
             }
         };
+        // An open stream holds the read side of `mounted`, which the unmount below waits for.
+        api_runtime.end_open_streams();
         let _ = consumer_cancel.send(true);
         if consumer.is_some() && publication_result.is_ok() && !consumer_finished {
             if let Err(error) = (&mut consumer_work).await {

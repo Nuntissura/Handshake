@@ -14,7 +14,18 @@ pub struct ApiRouteRuntime {
     swarm_event_drain: Option<crate::swarm_orchestration::events::DurableSwarmFrDrain>,
     operator_chat_launch_service: Option<Arc<crate::swarm_orchestration::operator_chat::OperatorChatLaunchService>>,
     coordinator_shutdown: Arc<tokio::sync::OnceCell<Result<(), String>>>,
+    streams_end: Arc<tokio::sync::watch::Sender<bool>>,
     _standalone_runtime_lease: Option<Arc<crate::process_ledger::EmbeddedRuntimeInstanceLease>>,
+}
+
+/// Tells the open response streams of one mount that the mount ends. A dropped sender means the same.
+#[derive(Clone)]
+pub(crate) struct MountedStreamsEnd(tokio::sync::watch::Receiver<bool>);
+
+impl MountedStreamsEnd {
+    pub(crate) async fn reached(mut self) {
+        let _ = self.0.wait_for(|ended| *ended).await;
+    }
 }
 
 #[derive(Debug)]
@@ -29,7 +40,14 @@ pub struct ApiRouteRuntimeDrainReport {
 }
 
 impl ApiRouteRuntime {
+    /// Ends every open response stream of this mount. Whoever replaces the mount or waits for its
+    /// connections has to call this first, because an open stream holds both.
+    pub fn end_open_streams(&self) {
+        self.streams_end.send_replace(true);
+    }
+
     pub async fn quiesce_swarm(&self, timeout: std::time::Duration) -> Result<(), String> {
+        self.end_open_streams();
         self.coordinator_shutdown.get_or_init(|| async {
             match &self.operator_chat_launch_service {
                 Some(service) => match tokio::time::timeout(timeout, service.coordinator().drain_all()).await {
@@ -105,10 +123,12 @@ pub fn routes_with_process_reclaim_runtime(
         product_scope.exact().clone(),
         process_runtime.reclaim(),
     ).with_capability_registry(state.capability_registry.clone());
+    let (streams_end, streams_ended) = tokio::sync::watch::channel(false);
     ApiRoutes {
         router: routes(state.clone())
             .merge(model_access::authenticated_routes(model_access_state, state.clone()))
             .merge(palmistry::receipt_routes(palmistry_state))
+            .layer(axum::Extension(MountedStreamsEnd(streams_ended)))
             .layer(axum::Extension(product_scope))
             .layer(axum::Extension(state.surreal.resource_access_lifecycle()))
             .layer(axum::middleware::from_fn_with_state(state.clone(), authority::configured_registry_context)),
@@ -119,6 +139,7 @@ pub fn routes_with_process_reclaim_runtime(
             swarm_event_drain: None,
             operator_chat_launch_service: None,
             coordinator_shutdown: Arc::new(tokio::sync::OnceCell::new()),
+            streams_end: Arc::new(streams_end),
             _standalone_runtime_lease: None,
         },
     }
@@ -211,7 +232,10 @@ pub fn routes(state: AppState) -> Router {
     let preferences_routes = preferences::routes(state.clone());
     let calendar_routes = calendar::routes(state.clone());
     let code_nav_index_routes = code_nav_index::routes(state.clone());
-    let console_stream_routes = console_stream::routes(crate::console_stream::ConsoleBroadcast::shared());
+    let console_stream_routes = console_stream::routes(
+        crate::console_stream::ConsoleBroadcast::shared(),
+        crate::AccountBootstrapState::from(&state),
+    );
     let locus_routes = locus::routes(state.clone());
     let canvas_routes = canvases::routes(state.clone());
     let job_routes = jobs::routes(state.clone());
