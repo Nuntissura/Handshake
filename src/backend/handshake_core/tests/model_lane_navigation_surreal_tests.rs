@@ -482,8 +482,49 @@ async fn resource_external_id_reads_only_for_an_active_exact_grant_holder() {
     isolated.cleanup().await.expect("cleanup grant-holder scope");
 }
 
+/// A table by name, with the fields that a test reads of it.
+type StoredTable = (&'static str, handshake_core::storage::surreal::TableSelector,
+    Vec<handshake_core::storage::surreal::FieldSelector>);
+
+/// The tables of the model lanes and of the ledger with all their fields. This reads the whole catalog, so a test
+/// asks once.
+async fn lane_and_ledger_tables(inspector: &handshake_core::storage::surreal::SurrealTestInspector) -> Vec<StoredTable> {
+    let mut tables = Vec::new();
+    for name in ["model_lane_authority", "kernel_event_ledger"] {
+        let catalog = inspector.table_catalog(name).await.expect("stored table");
+        let table = inspector.table_selector(name).await.expect("stored table");
+        let fields = catalog.fields.iter().filter(|field| field.name != "id"
+            && field.name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'))
+            .map(|field| table.field(&field.name)).collect::<Result<Vec<_>, _>>().expect("declared fields");
+        tables.push((name, table, fields));
+    }
+    tables
+}
+
+/// Every stored row of `tables`, read as the store owner.
+async fn stored_rows(
+    inspector: &handshake_core::storage::surreal::SurrealTestInspector,
+    tables: &[StoredTable],
+) -> std::collections::BTreeMap<String, serde_json::Value> {
+    let mut stored = std::collections::BTreeMap::new();
+    for (name, table, fields) in tables {
+        for row in inspector.project(table, fields, handshake_core::storage::surreal::RowFilter::All).await
+            .expect("read the stored rows") {
+            stored.insert(format!("{name}/{}", serde_json::to_string(&row.record_id).expect("row identity")),
+                serde_json::to_value(row.values).expect("row values"));
+        }
+    }
+    stored
+}
+
+/// Each refusal has its own exact error, and none of them changes or adds a lane or ledger row.
+/// A context that nobody registered stops before the database. A registered one stops at the signed-in session.
 #[tokio::test]
 async fn navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field() {
+    use handshake_core::storage::surreal::SurrealStorageError;
+    use handshake_core::swarm_orchestration::resource_scope::{ExactResourceScopeAttribution, ScopeDenied};
+    use lane::ModelLaneError;
+
     let observer = ledger_put_observer::Observer::start();
     let mut isolated = IsolatedSurrealTestStore::create()
         .await
@@ -497,26 +538,58 @@ async fn navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_fie
     let before = read.run(owner.test_scoped_authority_receipts(&posture.run_id, 64))
         .await
         .expect("baseline receipts");
+    let inspector = storage.test_inspector();
+    let tables = lane_and_ledger_tables(&inspector).await;
+    let stored = stored_rows(&inspector, &tables).await;
+    assert!(!stored.is_empty(), "the run, its lane and its message are stored");
 
-    for foreign_scope in one_field_mismatches(&scope) {
-        let foreign = ModelLaneStore::new_scoped_with_lifecycle(storage.clone(), foreign_scope, lifecycle.clone());
-        assert!(nav.run(foreign.navigation_by_run(&posture.run_id)).await.is_err());
-        assert!(nav.run(foreign.navigation_by_lane(&posture.lane_id)).await.is_err());
-        assert!(nav.run(foreign.navigation_by_message(&message.message_id))
-            .await
-            .is_err());
-        assert!(nav.run(foreign.navigation_by_lookup(ModelLaneNavigationLookup {
-                trace_id: Some(posture.trace_id.clone()),
-                ..Default::default()
-            }))
-            .await
-            .is_err());
+    // Asks for the run in four ways, checks the refusal of each, and compares the stored rows after each.
+    let refused = async |store: &ModelLaneStore, case: &str, expected: &dyn Fn(&ModelLaneError) -> bool| {
+        let by_trace = ModelLaneNavigationLookup { trace_id: Some(posture.trace_id.clone()), ..Default::default() };
+        for (way, answer) in [
+            ("run", nav.run(store.navigation_by_run(&posture.run_id)).await),
+            ("lane", nav.run(store.navigation_by_lane(&posture.lane_id)).await),
+            ("message", nav.run(store.navigation_by_message(&message.message_id)).await),
+            ("trace", nav.run(store.navigation_by_lookup(by_trace)).await),
+        ] {
+            match answer {
+                Err(error) => assert!(expected(&error), "{case}, by {way}: another refusal: {error:?}"),
+                Ok(_) => panic!("{case}, by {way}: resolved the run of the owner"),
+            }
+        }
+        assert_eq!(stored_rows(&inspector, &tables).await, stored, "{case}: the refusals changed a stored row");
+    };
+
+    let fields = ["owner account", "principal", "session", "access space", "workspace"];
+    let mismatches = one_field_mismatches(&scope);
+    assert_eq!(mismatches.len(), fields.len());
+    for (field, foreign_scope) in fields.into_iter().zip(mismatches) {
+        let unregistered = ModelLaneStore::new_scoped_with_lifecycle(
+            storage.clone(), foreign_scope.clone(), lifecycle.clone());
+        refused(&unregistered, &format!("unregistered {field}"), &|error: &ModelLaneError|
+            matches!(error, ModelLaneError::ScopeDenied(ScopeDenied::LifecycleUnknown))).await;
+
+        let exact = ExactResourceScopeAttribution::try_from_resource_scope(&foreign_scope).expect("complete foreign scope");
+        let registry = ResourceAccessLifecycleRegistry::default();
+        registry.register_active(exact).expect("register the foreign scope");
+        let registered = ModelLaneStore::new_scoped_with_lifecycle(storage.clone(), foreign_scope, registry);
+        // The signed-in request itself names a session and a workspace, so another one is refused before a read.
+        // Another account, principal or access space reads nothing and gets the answer for an unknown run.
+        let named_by_the_request = matches!(field, "session" | "workspace");
+        refused(&registered, &format!("registered {field}"), &|error: &ModelLaneError| if named_by_the_request {
+            matches!(error, ModelLaneError::Surreal(SurrealStorageError::TransactionAuthorityRequired))
+        } else {
+            matches!(error, ModelLaneError::NotFound(target) if target == "navigation target")
+        }).await;
     }
     let stale = ModelLaneStore::new_test_stale_access(storage.clone(), scope.clone());
+    refused(&stale, "stale context", &|error: &ModelLaneError|
+        matches!(error, ModelLaneError::ScopeDenied(ScopeDenied::LifecycleStale))).await;
     let revoked = ModelLaneStore::new_test_revoked_access(storage.clone(), scope.clone());
-    assert!(nav.run(stale.navigation_by_run(&posture.run_id)).await.is_err());
-    assert!(nav.run(revoked.navigation_by_run(&posture.run_id)).await.is_err());
-    assert!(nav.run(owner.navigation_by_run("absent-run")).await.is_err());
+    refused(&revoked, "revoked context", &|error: &ModelLaneError|
+        matches!(error, ModelLaneError::ScopeDenied(ScopeDenied::LifecycleRevoked))).await;
+    assert_navigation_target_absent(nav.run(owner.navigation_by_run("absent-run")).await, "a run that does not exist");
+    assert_eq!(stored_rows(&inspector, &tables).await, stored, "an unknown run changed a stored row");
     assert_eq!(
         read.run(owner.test_scoped_authority_receipts(&posture.run_id, 64))
             .await
@@ -532,7 +605,7 @@ async fn navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_fie
         1
     );
     drop(owner); drop(create); drop(read); drop(nav); drop(document_update); drop(catalog);
-    drop(stale); drop(revoked);
+    drop(stale); drop(revoked); drop(inspector);
     drop(storage);
     isolated
         .cleanup()

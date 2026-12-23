@@ -1172,6 +1172,7 @@ async fn promotion_covers_every_routing_policy_and_denies_version_and_idempotenc
         let seeded = AC9_DESIGNATION_PROBE
             .scope((), seed_authority(&harness.store, "policy-matrix", true)).await;
 
+        let mut first_hash = None;
         for (index, policy) in ModelLaneRoutingPolicy::all().iter().copied().enumerate() {
             let mut decision = sample_decision(
                 "policy-matrix",
@@ -1205,6 +1206,7 @@ async fn promotion_covers_every_routing_policy_and_denies_version_and_idempotenc
                 stored.event_ledger_seq > 0,
                 "{policy:?} decision must be EventLedger-backed"
             );
+            first_hash.get_or_insert(stored.canonical_decision_hash);
         }
         assert_eq!(
             harness
@@ -1241,14 +1243,12 @@ async fn promotion_covers_every_routing_policy_and_denies_version_and_idempotenc
             "idem-policy-0",
             seeded.proposal_version,
         );
-        assert!(
-            harness
-                .store
-                .record_promotion_decision(conflict)
-                .await
-                .is_err(),
-            "a reused idempotency key carrying a different canonical decision must conflict"
-        );
+        let inspector = harness.storage.test_inspector();
+        let before = stored_rows(&inspector).await;
+        let refused = harness.store.record_promotion_decision(conflict).await
+            .expect_err("a reused idempotency key carrying a different canonical decision must conflict");
+        assert_key_belongs_to(refused, "idem-policy-0", &first_hash.expect("the first policy is stored"));
+        assert_eq!(stored_rows(&inspector).await, before, "the refused decision stores no row");
     }).catch_unwind().await;
     let roles = std::panic::AssertUnwindSafe(async {
         harness.store.drain_roles().await.expect("role runtimes drain under Create");
@@ -2051,7 +2051,8 @@ async fn a_later_document_update_makes_a_promotion_stale_and_a_repeat_keeps_the_
         let mut other = decision("decision-other");
         other.idempotency_key = approved.inner.idempotency_key.clone();
         other.state_vector = later_vector.clone();
-        assert!(store.record_promotion_decision(other).await.is_err(), "the key belongs to another request");
+        let refused = store.record_promotion_decision(other).await.expect_err("the key belongs to another request");
+        assert_key_belongs_to(refused, &approved.inner.idempotency_key, &approved.canonical_decision_hash);
         assert_eq!(stored_rows(&inspector).await, before, "neither a repeat nor the refused request stores a row");
 
         let decisions = store.replay_promotion_decisions(&posture.run_id).await.expect("read the stored decisions");
@@ -2219,6 +2220,15 @@ async fn foreign_scope_run_and_lane_cannot_manufacture_message_append_authority(
     cross_account_append::run().await.expect("genuine cross-account append isolation and settled runtime");
 }
 
+
+/// The conflict names the key and the decision that already has it.
+fn assert_key_belongs_to(refused: ModelLaneError, key: &str, canonical_decision_hash: &str) {
+    match refused {
+        ModelLaneError::IdempotencyConflict(reason) => assert_eq!(reason,
+            format!("idempotency_key {key} already belongs to canonical_decision_hash {canonical_decision_hash}")),
+        other => panic!("another refusal than the conflict of {key}: {other:?}"),
+    }
+}
 
 /// Decisions, role consumptions and messages with their EventLedger rows.
 async fn stored_rows(inspector: &SurrealTestInspector) -> serde_json::Value {
