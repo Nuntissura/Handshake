@@ -52564,5 +52564,23 @@
     ],
     "for_the_operator": "a local GenieX chat can today only be set up by editing a file by hand (local_execution_policies) and sending two requests to the backend (work-profiles.registry, work-profiles.selection); shall the app get a screen for it",
     "native_test_id": "menu.run.user-manual was never in the menu; the two native tests with that id came with 34fb6f34 and e7d74013; owner of the pane is MT-175"
+  },
+  "host_lead_20261223_gap_read_g": {
+    "recorded_at_utc": "2026-12-23T06:37:32.555579+00:00",
+    "table": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/gap-read-g.tsv 7024c0a5911d7e0206a573be4ec56a7432d8ac3342852f940930ca60a71dcee8",
+    "rows": {
+      "NO_LOSS": 108,
+      "OWNER": 97,
+      "KNOWN": 25,
+      "PROTECTION": 9,
+      "LOSS": 8
+    },
+    "losses": {
+      "150": "three places in workflows.rs that ask the selected model",
+      "146": "five functions of storage/artifacts.rs",
+      "148": "GUARDED_MESSAGE_QUERY"
+    },
+    "second_reading": "a37e1919321a7c901 reads the rows about process ledger constants and the workflows.rs rows taken over from notes: gap-read-j.tsv",
+    "state": "parts A to J written except J; 146-v2 is not written yet"
   }
 }
