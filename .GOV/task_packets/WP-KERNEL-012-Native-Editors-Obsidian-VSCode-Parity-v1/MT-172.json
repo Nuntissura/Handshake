@@ -44043,5 +44043,26 @@
     ],
     "origin": "ensure_cloud_target_binding and the placeholder id in model_lane.rs first appear in 34fb6f34.",
     "decision": "Provisionally blocks MT-172 by the same rule as the ledger fault: AC1 durability and error protection. Independent check by af19d44964f4edc04; repair prepared meanwhile as patch 48."
+  },
+  "host_lead_20261223_patch_41_acceptance": {
+    "recorded_at_utc": "2026-12-23T01:10:47.176919+00:00",
+    "refines": "host_lead_20261223_patch_41_design",
+    "behaviour_reviewer": "a6b0cac3c7533c6be, points written before seeing the patch",
+    "authority_reviewer": "af19d44964f4edc04",
+    "order": "41a, 41b, 41c; no 41d, because no mounted path reaches the Palmistry START",
+    "added_to_41a": [
+      "both microVM lanes take the scope before the VM exists",
+      "the made-up pid of local sessions is removed; it made capture_session_stop refuse every local session, by the author's reading"
+    ],
+    "main_points": [
+      "refusal before a model loads or a child starts; a child that already started is still ended",
+      "every way into the ledger is checked, also reservations and STOPs without scope",
+      "a refused START leaves no STOP and no waiter; good rows around it are stored; shutdown ends Flushed",
+      "real storage failures are retried as before",
+      "local rows keep the marks patch 37 needs"
+    ],
+    "decision_test_stores": "Test stores that stamp the scope at write time stamp first and then ask the real check; their tests are no proof for 41.",
+    "open_point_known_now": "Rows of a CLI login or sign-in status check left by a crash have no session and are closed by no pass; they hold no session. They were never stored before 41. Final list, owner UNASSIGNED.",
+    "limit": "37 does not close local rows in every case: owner not confirmed dead, two descriptors, other host scope, missing owner or a failing STOP keep the session held."
   }
 }
