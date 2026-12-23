@@ -56358,5 +56358,18 @@
       "14 files, 333 functions, 2148 calls, 0 wrong"
     ],
     "use": "base tree for new patches; not reviewed as a whole, not compiled"
+  },
+  "host_lead_20261223_review_200": {
+    "recorded_at_utc": "2026-12-23T08:11:28.264833+00:00",
+    "by": "a7712e22ec5e7484e, source reading only",
+    "verdict": "GO, open af19d44964f4edc04",
+    "limits": [
+      "if the audit row of a refusal cannot be written, a caller without a grant gets 503 instead of 403, nothing is opened",
+      "a store fault in the second sign-in inside authorize_resource_grant still gives 403"
+    ],
+    "to_run": [
+      "provider_and_closed_storage_errors_are_redacted",
+      "the existing 403 tests of model_runtime_registry_api_tests.rs"
+    ]
   }
 }
