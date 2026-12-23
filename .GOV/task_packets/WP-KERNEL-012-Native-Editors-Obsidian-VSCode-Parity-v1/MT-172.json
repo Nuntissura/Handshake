@@ -53852,5 +53852,44 @@
       "validator-exceptions.tsv": "a37e1919321a7c901",
       "operator list draft-8": "af7b957f013b5deab"
     }
+  },
+  "host_lead_20261223_reviews_fifty_sixth_round": {
+    "recorded_at_utc": "2026-12-23T07:15:26.755164+00:00",
+    "basis": "source reading only",
+    "af19d44964f4edc04": {
+      "ACCEPT": [
+        "140i-2-v3",
+        "152c-v2",
+        "146b",
+        "157"
+      ]
+    },
+    "a7712e22ec5e7484e": {
+      "GO": [
+        "mounts-3 (33948bf8)",
+        "mounts-4 (3ebe3481)",
+        "build.py 91757e23",
+        "152c-v2",
+        "140i-2-v3 as difference to v2"
+      ],
+      "CHANGE": "140i-2: the method count in sandbox_adapter_trait_tests.rs"
+    },
+    "both_reviewers_have_accepted": [
+      "152c-v2",
+      "146b",
+      "157"
+    ],
+    "correction": "host_lead_20261223_reviews_fifty_fourth_round and earlier: a START left open by an embedded or configured model is NOT closed by the next start; a7712e22ec5e7484e withdrew that sentence",
+    "limits": {
+      "140i-2-v3": "the start script of a dead backend could move its folder in between check and removal, only for the same planned start; the shell behaviour is unproven until live_wsl_a_half_removed_root_is_removed_by_the_next_check has run",
+      "152c-v2": "a late GenieX end can still write a true STOP although the log says the START stays open",
+      "early_diagnosis": "growth above 25 GB is reported, not stopped",
+      "mounts": "several tests of user_manual_knowledge_surreal_tests must never run in one process"
+    },
+    "ordered": [
+      "140i-2-v4 with the count and a new test name",
+      "146b-v2 comment only",
+      "161 also corrects wording of 152c-v2 and embedded_ledger.rs"
+    ]
   }
 }
