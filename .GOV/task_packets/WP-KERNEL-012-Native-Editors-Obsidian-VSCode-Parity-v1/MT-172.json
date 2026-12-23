@@ -47758,5 +47758,29 @@
     "refines": "host_lead_20261223_pins_before_diagnosis",
     "decision": "Patch 81 is written after 78a AND 82 are committed, because 82 also changes schema.surql. PREDECESSOR_GENERATED_SURREALQL_SHA256 is, by its own comment, derived from the current schema.surql; af7b957f shows from the test how it is derived, whether it must move, and whether it was already stale before R52. It joins 81 if it must move.",
     "work_moved": "patches 83 and 79 go from aae5c5a0 to af7b957f, so that they run beside 82"
+  },
+  "host_lead_20261223_engine_profile_link_fault": {
+    "recorded_at_utc": "2026-12-23T03:50:05.060567+00:00",
+    "refines": "host_lead_20261223_profile_launch_link_fault",
+    "found_by": "af19d44964f4edc04, source reading; the text read by the host lead; not run",
+    "finding": "fn::wp012_engine_profile_row in model_registry_schema.surql passes the record link $event to fn::wp012_engine_profile_ledger_read, which takes an object. The call is reached only for a valid row, so no engine profile can be created or read. Local chat needs such a profile and would still not start after the first version of 82.",
+    "origin": "abebd9c5 (2026-10-23, MT-196), not an MT-172 commit",
+    "decision": "In patch 82. It blocks MT-172 all the same: 3fca9514 of MT-172 made local chat depend on an engine profile, and the required profile launch tests create theirs over this route.",
+    "path": "model_registry_schema.surql stands in both path lists of MT-172",
+    "proof": "an extra case in probe 9: select, create, the event and a second change, as record user; then the three profile launch tests, and engine_profile tests of model_runtime_registry_api_tests, which have no green run on record",
+    "search": "over all schema files for a link handed to an object parameter: five places, all known now; a link through a closure or a nested result can escape the search"
+  },
+  "host_lead_20261223_pin_tool_and_list": {
+    "recorded_at_utc": "2026-12-23T03:50:05.060567+00:00",
+    "refines": "host_lead_20261223_pin_rehearsal",
+    "check_expected": "c16de69d36ea590ade136fd9f1c18b96bf67d8918a07ea4f917d0d0e606d3ad1, in review with a7712e22ec5e7484e",
+    "new_record_keys": [
+      "changed_pins",
+      "changed_parts"
+    ],
+    "list": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/projection/rehearsal-813036d5/changed-definitions.txt",
+    "list_sha256": "32c4543617216fd18e3f99693c658b689f717753248161131a8c5e5bc7859db7",
+    "comparison": "compared by the host lead with the names taken from the patch records, result in the commit message",
+    "still_to_come": "69a, 78a and 82; 82 adds the part model_registry"
   }
 }
