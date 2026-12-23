@@ -47539,5 +47539,28 @@
       "ac9_lifecycle 467",
       "operator_chat_route_tests 287"
     ]
+  },
+  "host_lead_20261223_pins_before_diagnosis": {
+    "recorded_at_utc": "2026-12-23T03:43:35.719627+00:00",
+    "refines": [
+      "host_lead_20261223_early_diagnosis_place",
+      "host_lead_20261223_early_diagnosis_scripts"
+    ],
+    "found_by": "a668e1b86ce6575e9 in the offline simulation; the file hash checked by the host lead",
+    "finding": [
+      "75 and 75c change schema.surql, but GENERATED_SURREALQL_SHA256 in schema.rs was not changed with it, so no store opens on 813036d5",
+      "the projected pins date from 3b166b85 and are older than the present schema, so the start would refuse the catalogue as well"
+    ],
+    "missed_by": "The reviewers had named the red pin test until the pin commit. The host lead had planned that commit only for the final head and not for the diagnosis.",
+    "decision": "No build of a test program is released before the pins are set.",
+    "order": [
+      "last schema patch: 78a, 69a with 69b, 80, 78b",
+      "GENERATED_SURREALQL_SHA256 as one line with the previous value in a comment, by af7b957f013b5deab after the last change of schema.surql",
+      "record of the expected changes by the host lead, list, projection, check, text review by a7712e22ec5e7484e",
+      "pin commit",
+      "build of the diagnosis"
+    ],
+    "benefit": "If no schema patch follows, the same pins hold for the final head.",
+    "guard": "build.py refuses when the hash or the pins do not fit; short review by a7712e22ec5e7484e"
   }
 }
