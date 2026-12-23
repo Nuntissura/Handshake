@@ -178,7 +178,7 @@ LET $result = IF array::len($current) > 1 OR array::len($attempt_existing) > 1 O
         IF array::len($stored_message) != 1 { THROW 'atomic routing commit returned no row for the message'; };
     };
     IF $has_binding {
-        LET $binding_ledger = CREATE type::record('kernel_event_ledger', $binding.event_id) CONTENT { event_id: $binding.event_id, event_version: 'kernel_event_v1', kernel_task_run_id: $binding.run_id, session_run_id: $binding.event_ledger_stream_id, aggregate_type: $binding.record_kind, aggregate_id: $binding.aggregate_id, idempotency_key: $binding.event_id, event_type: 'MODEL_LANE_AUTHORITY_RECORDED', actor_kind: 'principal', actor_id: $actor_principal_id, causation_id: NONE, correlation_id: NONE, payload_hash: $binding.event_payload_hash, source_component: 'model_lane', payload: { record_kind: $binding.record_kind, run_id: $binding.run_id, event_stream_version: 1, event_payload_json: $binding.event_payload_json }, authority_resource_id: type::record('protected_resources', $routing_source_resource), authority_grant_id: type::record('resource_grants', $routing_source_grant), authority_session_id: $auth.id, authority_capability_id: $routing_source_capability, authority_action: $routing_source_action, wsids: [$workspace_id], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
+        LET $binding_ledger = CREATE type::record('kernel_event_ledger', $binding.event_id) CONTENT { event_id: $binding.event_id, event_version: 'kernel_event_v1', kernel_task_run_id: $binding.run_id, session_run_id: $binding.event_ledger_stream_id, aggregate_type: $binding.record_kind, aggregate_id: $binding.aggregate_id, idempotency_key: $binding.event_id, event_type: 'MODEL_LANE_AUTHORITY_RECORDED', actor_kind: 'principal', actor_id: $actor_principal_id, causation_id: IF $has_message { $message.event_id } ELSE { NONE }, correlation_id: NONE, payload_hash: $binding.event_payload_hash, source_component: 'model_lane', payload: { record_kind: $binding.record_kind, run_id: $binding.run_id, event_stream_version: 1, event_payload_json: $binding.event_payload_json }, authority_resource_id: type::record('protected_resources', $routing_source_resource), authority_grant_id: type::record('resource_grants', $routing_source_grant), authority_session_id: $auth.id, authority_capability_id: $routing_source_capability, authority_action: $routing_source_action, wsids: [$workspace_id], owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
         LET $stored_binding = CREATE type::record('model_lane_authority', $binding.record_id) CONTENT { record_kind: $binding.record_kind, aggregate_id: $binding.aggregate_id, run_id: $binding.run_id, idempotency_key: $binding.idempotency_key, record_json: $binding.record_json, search_terms: $binding.search_terms, event_id: $binding.event_id, event_ledger_event_id: type::record('kernel_event_ledger', $binding.event_id), event_seq: $binding_ledger[0].event_sequence, event_stream_version: 1, transaction_seq: $binding_ledger[0].event_sequence, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
         IF array::len($stored_binding) != 1 { THROW 'atomic routing commit returned no row for the payload binding'; };
     };
@@ -14524,7 +14524,7 @@ mod receipt_writer_schema_tests {
     const SOURCE_RESOURCE: &str = "sc3-source-resource";
     const SOURCE_GRANT: &str = "sc3-source-grant";
     const READ_RECEIPT: &str = "SELECT aggregate_type, event_type, wsids, workspace_id, authority_resource_id, authority_grant_id, \
-        authority_session_id, authority_capability_id, authority_action FROM type::record('kernel_event_ledger', $event_id);";
+        authority_session_id, authority_capability_id, authority_action, causation_id FROM type::record('kernel_event_ledger', $event_id);";
     const IMPORT_ADMISSION_STATE: &str = "OPTION IMPORT; INSERT INTO model_lane_profile_admission_state $rows;";
 
     /// The write-branch event-type check of `fn::wp012_routing_model_lane_receipt`, run on the stored row.
@@ -14542,6 +14542,7 @@ mod receipt_writer_schema_tests {
         authority_session_id: Option<RecordId>,
         authority_capability_id: Option<String>,
         authority_action: Option<String>,
+        causation_id: Option<String>,
     }
 
     #[derive(SurrealValue)]
@@ -14964,9 +14965,9 @@ mod receipt_writer_schema_tests {
             .await
             .expect("the routing message and binding receipts are accepted by the production schema");
         assert_eq!(rows.len(), 1, "one committed execution");
-        for (event_id, aggregate_type, event_type) in [
-            (message_event, "message", "MODEL_LANE_MESSAGE_RECORDED"),
-            (binding_event, "context_artifact", "MODEL_LANE_AUTHORITY_RECORDED"),
+        for (event_id, aggregate_type, event_type, causation_id) in [
+            (message_event.clone(), "message", "MODEL_LANE_MESSAGE_RECORDED", None),
+            (binding_event, "context_artifact", "MODEL_LANE_AUTHORITY_RECORDED", Some(message_event)),
         ] {
             // SC-3b: the routing message was written as MODEL_LANE_AUTHORITY_RECORDED, which the write branch rejects.
             assert_event_type_accepted(&storage, &event_id, event_type).await;
@@ -14976,6 +14977,8 @@ mod receipt_writer_schema_tests {
             assert_eq!(receipt.authority_grant_id, Some(RecordId::new("resource_grants", SOURCE_GRANT.to_owned())));
             assert_eq!(receipt.authority_capability_id.as_deref(), Some("fs.write"));
             assert_eq!(receipt.authority_action.as_deref(), Some("create"));
+            // The recovery accepts a payload receipt above the end of its checkpoint only when it names its message.
+            assert_eq!(receipt.causation_id, causation_id, "{aggregate_type}");
         }
 
         // From revision 2 the execution row exists, so the closing SELECT returns the old row when the
