@@ -17,7 +17,7 @@ use super::{
     AdapterCapabilities, AttachedNetworkMode, AttachedProcessSpec, AttachedSandboxProcess,
     AttachedStdioContract, BindMode, Command, DetachedProcessIdentity, ExecResult, NetPolicy,
     OwnedAttachedSpawnError, PlannedStart, ProcessHandle, ProcessSpec, ProcessStatus,
-    SandboxAdapter, SandboxAdapterError, Signal, SnapshotRef,
+    RestartCleanupOutcome, SandboxAdapter, SandboxAdapterError, Signal, SnapshotRef,
 };
 
 #[derive(Clone)]
@@ -358,6 +358,16 @@ impl SandboxAdapter for LedgerDecorator {
         self.inner.prove_no_unowned_vm().await
     }
 
+    /// Records no STOP. The caller (`process_ledger::restart_resume`) first stores a
+    /// durable marker of the clean-up and then writes the STOP itself. A STOP from here
+    /// would be a second one.
+    async fn cleanup_after_restart(
+        &self,
+        handle: &ProcessHandle,
+    ) -> Result<RestartCleanupOutcome, SandboxAdapterError> {
+        self.inner.cleanup_after_restart(handle).await
+    }
+
     async fn status(&self, handle: &ProcessHandle) -> Result<ProcessStatus, SandboxAdapterError> {
         let status = self.inner.status(handle).await?;
         self.record_end(handle, &status)?;
@@ -467,6 +477,9 @@ mod tests {
         copied_out: Mutex<Vec<(Uuid, PathBuf, PathBuf)>>,
         killed: Mutex<Vec<(Uuid, Signal)>>,
         refuses_kill: bool,
+        cleaned: Mutex<Vec<ProcessHandle>>,
+        /// `None` refuses the clean-up.
+        cleanup: Option<RestartCleanupOutcome>,
     }
 
     impl RecordingCopyAdapter {
@@ -533,6 +546,17 @@ mod tests {
 
         async fn prove_no_unowned_vm(&self) -> Result<(), SandboxAdapterError> {
             Ok(())
+        }
+
+        async fn cleanup_after_restart(
+            &self,
+            handle: &ProcessHandle,
+        ) -> Result<RestartCleanupOutcome, SandboxAdapterError> {
+            self.cleaned
+                .lock()
+                .expect("clean-up call ledger")
+                .push(handle.clone());
+            self.cleanup.ok_or_else(|| self.unavailable())
         }
 
         async fn exec(
@@ -829,6 +853,46 @@ mod tests {
                 .expect("the queue has room again");
         }
         assert_eq!(drained(&drain).await, [("stop", handle.id)]);
+    }
+
+    /// Red without the forward: the default body of the trait refuses every clean-up. Red
+    /// also when the decorator records a STOP, which the caller writes itself.
+    #[tokio::test]
+    async fn mt172_a_cleanup_after_restart_reaches_the_adapter_and_records_no_stop() {
+        for cleanup in [
+            Some(RestartCleanupOutcome::Terminated),
+            Some(RestartCleanupOutcome::AlreadyAbsent),
+            None,
+        ] {
+            let inner = Arc::new(RecordingCopyAdapter {
+                cleanup,
+                ..RecordingCopyAdapter::default()
+            });
+            let (adapter, drain) = one_row_decorator(inner.clone());
+            let earlier = adapter.plan_start(None).expect("a planned start").handle;
+            let own = adapter.plan_start(None).expect("a planned start").handle;
+            adapter
+                .spawn_planned(idle_spec(), Some(&own))
+                .await
+                .expect("the START fills the queue");
+            assert_eq!(drained(&drain).await, [("start", own.id)]);
+
+            for handle in [&earlier, &own] {
+                match (adapter.cleanup_after_restart(handle).await, cleanup) {
+                    (Ok(outcome), Some(expected)) => assert_eq!(outcome, expected),
+                    (Err(error), None) => {
+                        let text = error.to_string();
+                        assert!(text.contains("recording copy adapter"), "{text}");
+                    }
+                    (answer, _) => panic!("expected {cleanup:?}, got {answer:?}"),
+                }
+            }
+            assert_eq!(
+                *inner.cleaned.lock().expect("clean-up calls"),
+                [earlier, own]
+            );
+            assert!(drained(&drain).await.is_empty(), "no STOP from here");
+        }
     }
 
     #[derive(Default)]

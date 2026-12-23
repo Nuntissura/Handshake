@@ -4431,7 +4431,8 @@ mod tests {
                 .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
                 .open(&program)
                 .expect("lock the program");
-            // The registry of the application hands out decorated adapters.
+            // A registry that is built with a ledger wraps its adapters in this decorator. The
+            // production registry has none; the failure must pass through the decorator as well.
             let adapter = crate::sandbox::LedgerDecorator::new(
                 Arc::new(FailedStartSandbox(Mutex::new(failure.into()))),
                 test_ledger().0.as_ref().clone(),

@@ -4,26 +4,39 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicUsize, Ordering},
-        Arc,
+        Arc, Mutex,
     },
+    time::{Duration, Instant},
 };
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use handshake_core::model_runtime::CancellationToken;
 use handshake_core::process_ledger::{LedgerBatcher, LedgerBatcherConfig, NoopOverflowSink};
 use handshake_core::sandbox::{
     default_no_op_capabilities, AdapterCapabilities, AdapterId, AttachedNetworkMode,
-    AttachedProcessSpec, AttachedSandboxProcess, AttachedStdioContract, BindMode, BindSpec,
-    Command, ExecResult, GpuPassthrough, ImageRef, IsolationStrength, IsolationTier,
-    LedgerDecorator, NetPolicy, ProcessHandle, ProcessSpec, ProcessStatus, RequiredCapability,
-    ResourceLimits, SandboxAdapter, SandboxAdapterError, Signal, ThroughputClass, TrustClass,
+    AttachedProcessSpec, AttachedSandboxProcess, AttachedStdioContract, AttachedStdioMode,
+    BindMode, BindSpec, Command, ExecResult, GpuPassthrough, ImageRef, IsolationStrength,
+    IsolationTier, LedgerDecorator, NetPolicy, OwnedAttachedSpawnError, ProcessHandle, ProcessSpec,
+    ProcessStatus, RequiredCapability, ResourceLimits, SandboxAdapter, SandboxAdapterError, Signal,
+    ThroughputClass, TrustClass,
 };
+
+/// The arguments of one `spawn_attached_owned_with_stdio`.
+#[derive(Debug)]
+struct OwnedStart {
+    spec: AttachedProcessSpec,
+    stdio: AttachedStdioContract,
+    cancel: CancellationToken,
+    deadline: Instant,
+}
 
 #[derive(Debug, Clone)]
 struct NoopAdapter {
     capabilities: AdapterCapabilities,
     attached_spawn_calls: Arc<AtomicUsize>,
     attached_stdio_calls: Arc<AtomicUsize>,
+    owned_starts: Arc<Mutex<Vec<OwnedStart>>>,
     attached_network_validation_calls: Arc<AtomicUsize>,
     warm_agent_transport_calls: Arc<AtomicUsize>,
 }
@@ -34,6 +47,7 @@ impl Default for NoopAdapter {
             capabilities: default_no_op_capabilities(),
             attached_spawn_calls: Arc::new(AtomicUsize::new(0)),
             attached_stdio_calls: Arc::new(AtomicUsize::new(0)),
+            owned_starts: Arc::default(),
             attached_network_validation_calls: Arc::new(AtomicUsize::new(0)),
             warm_agent_transport_calls: Arc::new(AtomicUsize::new(0)),
         }
@@ -70,6 +84,25 @@ impl SandboxAdapter for NoopAdapter {
     ) -> Result<Box<dyn AttachedSandboxProcess>, SandboxAdapterError> {
         self.attached_stdio_calls.fetch_add(1, Ordering::SeqCst);
         Err(self.unavailable())
+    }
+
+    async fn spawn_attached_owned_with_stdio(
+        &self,
+        spec: AttachedProcessSpec,
+        stdio: AttachedStdioContract,
+        cancel: CancellationToken,
+        deadline: Instant,
+    ) -> Result<Box<dyn AttachedSandboxProcess>, OwnedAttachedSpawnError> {
+        self.owned_starts
+            .lock()
+            .expect("owned starts")
+            .push(OwnedStart {
+                spec,
+                stdio,
+                cancel,
+                deadline,
+            });
+        Err(OwnedAttachedSpawnError::BeforeSpawn(self.unavailable()))
     }
 
     fn validate_attached_network_mode(
@@ -224,6 +257,48 @@ async fn ledger_decorator_delegates_all_attached_contract_methods() {
         1
     );
     assert_eq!(inner.warm_agent_transport_calls.load(Ordering::SeqCst), 1);
+}
+
+/// The CLI bridge and the production factory start attached processes through this
+/// method. The decorator must hand over each argument unchanged, also a cancellation
+/// that comes after the call, and must pass the refusal of the inner adapter on. The
+/// default body of the trait would refuse with another text.
+#[tokio::test]
+async fn mt172_ledger_decorator_passes_an_owned_attached_start_on_unchanged() {
+    let inner = Arc::new(NoopAdapter::default());
+    let decorator = LedgerDecorator::new(inner.clone(), test_ledger());
+    let stdio = AttachedStdioContract {
+        stdin: AttachedStdioMode::Pipe,
+        stdout: AttachedStdioMode::Null,
+        stderr: AttachedStdioMode::Pipe,
+    };
+    let cancel = CancellationToken::new();
+    let deadline = Instant::now() + Duration::from_secs(4_321);
+
+    match decorator
+        .spawn_attached_owned_with_stdio(attached_spec(), stdio, cancel.clone(), deadline)
+        .await
+    {
+        Err(OwnedAttachedSpawnError::BeforeSpawn(error)) => {
+            assert_adapter_unavailable(Err::<(), _>(error));
+        }
+        Err(_) => panic!("the refusal must stay a refusal before the spawn"),
+        Ok(_) => panic!("recording adapter unexpectedly returned an owned process"),
+    }
+
+    let starts = inner.owned_starts.lock().expect("owned starts");
+    let [start] = starts.as_slice() else {
+        panic!("expected one start, got {starts:?}");
+    };
+    assert_eq!(start.spec, attached_spec());
+    assert_eq!(start.stdio, stdio);
+    assert_eq!(start.deadline, deadline);
+    assert!(!start.cancel.is_cancelled());
+    cancel.cancel();
+    assert!(
+        start.cancel.is_cancelled(),
+        "the inner adapter must hold the token of the caller"
+    );
 }
 
 #[test]
