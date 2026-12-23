@@ -65006,5 +65006,18 @@
     "content": "a crash report that cannot be read at the moment stays and is looked at again at a later scan",
     "review_open": "a7712e22ec5e7484e, with 101-h2",
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_101_e_rust_c2": {
+    "recorded_at_utc": "2026-12-23T14:09:10.306929+00:00",
+    "patch": "r52/patches/101-e-rust-c2-the-product-route-imports-only-under-a-sign-in.patch acd38e640edf2875ab6fcf7abf95103736863195f82c34f1272c751910ab3f75",
+    "by": "a2539380c15b9591e",
+    "replayed_by_the_host_lead": "behind 101-e-rust-c1 gives 9814e9c94401317a38073c68aa27bece70948d7f; with 101-h2-c1 behind it 6fcd22f34287c84ae26cc6fc7a71341fa4bf20f3; 0 wrong arguments",
+    "content": "the mounted route imports only under a sign-in; a file that cannot be read is answered 503 without a reason",
+    "reviews_open": [
+      "a7712e22ec5e7484e (code), difference",
+      "af19d44964f4edc04 (rights), difference"
+    ],
+    "expected_end_tree_of_the_native_check_list": "6fcd22f34287c84ae26cc6fc7a71341fa4bf20f3, 54 patches",
+    "state": "not compiled, not run"
   }
 }
