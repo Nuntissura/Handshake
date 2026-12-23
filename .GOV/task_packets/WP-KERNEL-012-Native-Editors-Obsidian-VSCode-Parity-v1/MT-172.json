@@ -64717,5 +64717,35 @@
     "end_tree": "4bef4802010a187d31a38cac8b894d330575bfc8",
     "takes_the_place_of": "273ffcb8",
     "state": "NOT released"
+  },
+  "host_lead_20261223_probe_25_go": {
+    "recorded_at_utc": "2026-12-23T13:57:52.685580+00:00",
+    "release": "one run, after probes 23 and 21d, by a668e1b86ce6575e9; one confirming run only after a written diagnosis",
+    "main_25": "r52/engine-probe/proposed-25-combined-schema/final-3/main-25.rs ade0f516ce4eef45f96faa462c1355c93330d8acdae414ebbb8555c9cf80d6e6",
+    "schema_tree": "4bef4802010a187d31a38cac8b894d330575bfc8, the whole chain without watcher part c",
+    "reviewer": "a6addd25ecae27ab8, GO by reading for exactly this file",
+    "expected_last_line": "SAME 105 DIFFERENT 0 PROVES NOTHING 0 NOT MEASURED 0 parts without a result 0",
+    "replaces": [
+      "9e36021a",
+      "d8556ed1"
+    ]
+  },
+  "host_lead_20261223_a1_c2_code_accepted": {
+    "recorded_at_utc": "2026-12-23T13:57:52.685580+00:00",
+    "by": "a6addd25ecae27ab8, by reading: no finding; 214 entries of the module, each header once",
+    "open": "af19d44964f4edc04 (rights)"
+  },
+  "host_lead_20261223_scripts_of_two_checks_read": {
+    "recorded_at_utc": "2026-12-23T13:57:52.685580+00:00",
+    "by": "ad1ca30f2ac10807d",
+    "verdict": "not ready; nothing is deleted and COMPILED is never written after a failed command",
+    "required_in_both": [
+      "slot C is looked at again after slot D is taken; the names of the probe programs are added",
+      "tree and script hashes are compared with the release record",
+      "renew-clone.sh refuses on slot C and on a running build"
+    ],
+    "core_check_7": "exit code 0 only for COMPILED",
+    "native_check_2": "what is not reached is listed as NOT_CHECKED; ui_heartbeat and handshake_shell are added as commands when their lock files allow it",
+    "state": "NOT released"
   }
 }
