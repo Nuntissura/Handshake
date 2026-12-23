@@ -134,7 +134,7 @@ DEFINE INDEX IF NOT EXISTS model_lane_routing_extra_event_scope_replay ON model_
 DEFINE FIELD IF NOT EXISTS applied_update_id ON knowledge_crdt_ai_edit_proposals TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS applied_update_sha256 ON knowledge_crdt_ai_edit_proposals TYPE option<string>;
 DEFINE FIELD OVERWRITE applied_event_id ON knowledge_crdt_ai_edit_proposals TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR $this.owner_account_id != NONE OR record::exists($value) REFERENCE ON DELETE REJECT;
-DEFINE FIELD OVERWRITE last_transition_event_id ON knowledge_crdt_ai_edit_proposals TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR $this.owner_account_id != NONE;
+DEFINE FIELD OVERWRITE last_transition_event_id ON knowledge_crdt_ai_edit_proposals TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR $this.owner_account_id != NONE REFERENCE ON DELETE REJECT;
 
 -- Every CRDT authority row is attributed directly to the same exact
 -- five-field ResourceScope used by ModelLane. Missing legacy attribution is
@@ -160,8 +160,8 @@ DEFINE FIELD OVERWRITE access_space_id ON knowledge_crdt_agent_lane_leases TYPE 
 DEFINE FIELD OVERWRITE workspace_id ON knowledge_crdt_agent_lane_leases TYPE option<string> ASSERT $value = NONE OR ($this.owner_account_id != NONE AND $this.actor_principal_id != NONE AND $this.authenticated_session_id != NONE AND $this.access_space_id != NONE AND $this.recorded_event_id != NONE AND $this.last_transition_event_id != NONE);
 DEFINE FIELD IF NOT EXISTS document_id ON knowledge_crdt_agent_lane_leases TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS crdt_document_id ON knowledge_crdt_agent_lane_leases TYPE option<string>;
-DEFINE FIELD OVERWRITE recorded_event_id ON knowledge_crdt_agent_lane_leases TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR ($this.owner_account_id != NONE AND $this.actor_principal_id != NONE AND $this.authenticated_session_id != NONE AND $this.access_space_id != NONE AND $this.workspace_id != NONE AND $this.last_transition_event_id != NONE);
-DEFINE FIELD OVERWRITE last_transition_event_id ON knowledge_crdt_agent_lane_leases TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR ($this.owner_account_id != NONE AND $this.actor_principal_id != NONE AND $this.authenticated_session_id != NONE AND $this.access_space_id != NONE AND $this.workspace_id != NONE AND $this.recorded_event_id != NONE);
+DEFINE FIELD OVERWRITE recorded_event_id ON knowledge_crdt_agent_lane_leases TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR ($this.owner_account_id != NONE AND $this.actor_principal_id != NONE AND $this.authenticated_session_id != NONE AND $this.access_space_id != NONE AND $this.workspace_id != NONE AND $this.last_transition_event_id != NONE) REFERENCE ON DELETE REJECT;
+DEFINE FIELD OVERWRITE last_transition_event_id ON knowledge_crdt_agent_lane_leases TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR ($this.owner_account_id != NONE AND $this.actor_principal_id != NONE AND $this.authenticated_session_id != NONE AND $this.access_space_id != NONE AND $this.workspace_id != NONE AND $this.recorded_event_id != NONE) REFERENCE ON DELETE REJECT;
 DEFINE INDEX IF NOT EXISTS model_lane_crdt_lease_scope_identity ON knowledge_crdt_agent_lane_leases FIELDS owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, lease_id UNIQUE;
 DEFINE INDEX IF NOT EXISTS model_lane_crdt_lease_scope_document ON knowledge_crdt_agent_lane_leases FIELDS owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, scope_kind, scope_id, expires_at_utc;
 

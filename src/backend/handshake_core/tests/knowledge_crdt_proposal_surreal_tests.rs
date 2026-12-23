@@ -1251,6 +1251,35 @@ impl ProposalLedgerCase {
         stored
     }
 
+    /// Deletes one ledger event as the store owner and answers how many rows went.
+    async fn delete_event(&self, event_id: &str) -> Result<usize, SurrealStorageError> {
+        #[derive(SurrealValue)]
+        struct Selector { event_id: String }
+        let selector = Selector { event_id: event_id.to_owned() };
+        self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values::<surrealdb::types::Value, _>(
+                "DELETE type::record('kernel_event_ledger', $event_id) RETURN BEFORE;", selector,
+            ).await.map(|rows| rows.len())
+        })).await
+    }
+
+    async fn event_rows(&self, event_id: &str) -> u64 {
+        use handshake_core::storage::surreal::{RowFilter, ScalarValue};
+        let inspector = self.storage.test_inspector();
+        let ledger = inspector.table_selector("kernel_event_ledger").await.expect("ledger table");
+        let filter = RowFilter::FieldEquals { field: ledger.field("event_id").expect("ledger id field"),
+            value: ScalarValue::String(event_id.to_owned()) };
+        inspector.row_count(&ledger, filter).await.expect("count the ledger event")
+    }
+
+    /// The deletion is refused because a row of `table` refers to the event, and the event stays.
+    async fn assert_event_is_held_by(&self, event_id: &str, table: &str) {
+        let refused = self.delete_event(event_id).await.expect_err("a named event must stay").to_string();
+        assert!(refused.contains("ON DELETE REJECT") && refused.contains(&format!("referenced by `{table}:")),
+            "{event_id} must be held by {table}: {refused}");
+        assert_eq!(self.event_rows(event_id).await, 1, "{event_id} is still stored");
+    }
+
     async fn cleanup(self) {
         let Self { mut isolated, storage, fixture, store, update, .. } = self;
         drop((update, store, fixture, storage));
@@ -1782,6 +1811,51 @@ async fn mt172_unstored_lease_transition_is_refused_and_rolls_back_its_ledger_ro
         assert_eq!(ended, None, "{transition} after expiry");
     }
     assert_eq!(case.stored_lease(&short.lease_id).await, stored, "nothing is written after the expiry");
+    case.cleanup().await;
+}
+
+/// The ledger events a lease and a proposal name in `recorded_event_id` and `last_transition_event_id`
+/// cannot be deleted, not even by the store owner. Each lease link is shown on its own: after a renewal
+/// the claim event is named by `recorded_event_id` only and the renewal event by
+/// `last_transition_event_id` only. The last transition of a proposal is always one of its other linked
+/// events too, so a refused deletion cannot show that link; there the stored field definition is read.
+#[tokio::test]
+async fn mt172_ledger_events_named_by_a_lease_or_a_proposal_cannot_be_deleted() {
+    let case = ProposalLedgerCase::create("event-links").await;
+    let lease_id = case.posture.lease.lease_id.clone();
+
+    let renewed = case.lease_transition("renew", &lease_id).await.expect("renew").expect("open lease");
+    assert_ne!(renewed.recorded_event_id, renewed.last_transition_event_id);
+    for event_id in [&renewed.recorded_event_id, &renewed.last_transition_event_id] {
+        case.assert_event_is_held_by(event_id, "knowledge_crdt_agent_lane_leases").await;
+    }
+
+    let proposal = case.record().await.expect("record the proposal");
+    case.assert_event_is_held_by(&proposal.last_transition_event_id, "knowledge_crdt_ai_edit_proposals").await;
+
+    let definitions = case.storage.with_data_operation(|database| Box::pin(async move {
+        database.query_values::<String, ()>(
+            "RETURN [
+                (INFO FOR TABLE knowledge_crdt_agent_lane_leases).fields.recorded_event_id,
+                (INFO FOR TABLE knowledge_crdt_agent_lane_leases).fields.last_transition_event_id,
+                (INFO FOR TABLE knowledge_crdt_ai_edit_proposals).fields.last_transition_event_id
+            ];",
+            (),
+        ).await
+    })).await.expect("read the stored field definitions");
+    assert_eq!(definitions.len(), 3);
+    for definition in &definitions {
+        assert!(definition.contains("REFERENCE ON DELETE REJECT"), "{definition}");
+    }
+
+    // Positive control: after the release no row names the renewal event, and the same statement deletes it.
+    let released = case.lease_transition("release", &lease_id).await.expect("release").expect("open lease");
+    assert_ne!(released.last_transition_event_id, renewed.last_transition_event_id);
+    assert_eq!(case.delete_event(&renewed.last_transition_event_id).await.expect("delete an unnamed event"), 1);
+    assert_eq!(case.event_rows(&renewed.last_transition_event_id).await, 0);
+    for event_id in [&released.recorded_event_id, &released.last_transition_event_id] {
+        case.assert_event_is_held_by(event_id, "knowledge_crdt_agent_lane_leases").await;
+    }
     case.cleanup().await;
 }
 
