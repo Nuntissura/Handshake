@@ -59933,5 +59933,44 @@
     },
     "decision": "no repair in this schema round; F1 to F5 go into the exceptions table and to the Operator list by name",
     "query_baseline": "tests.rs 7935 and schema_revision171.rs 1014 read and harmless, may go into the baseline"
+  },
+  "host_lead_20261223_patch_234_and_237_v2": {
+    "recorded_at_utc": "2026-12-23T10:15:41.544466+00:00",
+    "patch_234": {
+      "author": "a2539380c15b9591e",
+      "file": "234-the-reads-of-functions-rules-and-queries-use-their-index.patch",
+      "sha256": "f505cfafc0fa9f582254980218fab7c6530dbb51ea252144512f1044f57f8a10",
+      "tree_on_ec76f34a": "4d03ab360a26ebd4f1292850f93b36aa57243c61",
+      "content": "48 reads in 24 functions and 7 queries bind their value first so that the index is used; 13 of them lost an index against 98efa4d0, 33 are new",
+      "not_used": "234-after-237 (5ca27416...)",
+      "reviewers": [
+        "a6addd25ecae27ab8",
+        "aae5c5a0251ecda21"
+      ],
+      "release": "only after probe 15b, the new probe 18 on its exact texts (a672583dc5aa3fd19) and both reviews",
+      "unverified": "that it explains the slow cases; the cost record speaks of about 113 ms per evaluation with 16 rows, which an index does not explain"
+    },
+    "patch_234b": "ordered: knowledge_ingestion/store.rs 38 and 40, knowledge.rs 1341, both statements of MT-172 with recorded exceptions; other places outside stay named limits",
+    "patch_237": {
+      "first_version": "e19cf6aa... NO GO by aae5c5a0251ecda21: two guard lines missing, an entry of another workspace could go silently; my own check and the GO of ac958711ea80ac78b had not seen it",
+      "order": "237-v2 by abdb3223ddf00424f on tree 4d03ab36, counts 379 and 172 expected"
+    },
+    "order_in_release_17": [
+      "232-v2",
+      "234",
+      "234b",
+      "237-v2",
+      "235",
+      "239",
+      "236"
+    ],
+    "checks_by_me_on_the_chain_with_the_first_237": "restore EQUAL, 2151 calls 0 wrong, no protected name, no unbound variable; must be repeated on the end tree"
+  },
+  "host_lead_20261223_81_draft_5": {
+    "recorded_at_utc": "2026-12-23T10:15:41.544466+00:00",
+    "by": "af7b957f013b5deab",
+    "sha256": "cc37f9f4d598f29380cff135bdf22449c7b6b8f69e35848c6e68e6ef155d84bf",
+    "state": "in review by a7712e22ec5e7484e; DRAFT-6 follows after 239",
+    "first_workspace_after_confirmation": "cannot be deleted once an administrator for invitations is confirmed; already requested as an exception by name with 218; told to the Operator on 2026-12-23"
   }
 }
