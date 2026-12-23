@@ -63687,5 +63687,70 @@
       "line of the crash report: decided yes (K3), after the watcher's part e",
       "503 before the list is filled has no test, because nothing can hold that step back"
     ]
+  },
+  "host_lead_20261223_probe_21d_go": {
+    "recorded_at_utc": "2026-12-23T13:32:53.187575+00:00",
+    "release": "one run, after probes 22, 20b and 23, by a668e1b86ce6575e9; one confirming run only after a written diagnosis",
+    "main_21d": "e1bfac54f6f333cd795447e22394c440a1b2b3dfa898c4762e21e0b9e992fbe0",
+    "parts_21d": "47bc8bb28c26f5e56aff9fc3753a3201c0ab6b13456af5274dc8c6a87e1e6028",
+    "gen21d": "7b805e0ec39c3f4551b965076acfd86c7b0bb434cd7324508bbf2c31120c46a3",
+    "schema": "17f5fea with A1 9ff1ea9d and B0 e8ef1b17",
+    "author": "ac958711ea80ac78b",
+    "reviewer": "a6addd25ecae27ab8, GO by reading",
+    "expected_last_line": "SAME 56 DIFFERENT 0",
+    "replaces": "every earlier version of probe 21"
+  },
+  "host_lead_20261223_combined_chain": {
+    "recorded_at_utc": "2026-12-23T13:32:53.187575+00:00",
+    "base": "7671c3407a912b91bdc971b050182933059308f7 (release 20 with 234i1-v2, 234i2, 234k1)",
+    "order": [
+      "n4-schema-b e8a205c8",
+      "n4-tests 8c308840",
+      "101-d1 0e618312",
+      "N1 605b8555",
+      "N3 v2 1c0e1709",
+      "N2 v2 cf5922a9",
+      "N6 v3 7286d9e8",
+      "N7/N9 096531bc",
+      "A1-c1 2d95d6d3",
+      "243c-c1 5c3f2498",
+      "B0-c1 e48cc17b",
+      "258-v2-c1 488f7dc5",
+      "261-c1 93ac6bca",
+      "259-v3 f9baa7fe",
+      "B1 3b7736b5",
+      "N10 188a0130",
+      "N11 5893857c",
+      "262 cb6d6e56"
+    ],
+    "tree": "b510f394d30860c7ea536aef68fc3beeb95f150c",
+    "checked_by_host_lead": "every step replayed; the trees up to 0969c098 equal those of af7b957f013b5deab; restore check EQUAL, 359 functions, 2220 calls, 0 wrong",
+    "behind_it_apply": [
+      "181d 24495ac0",
+      "159c 8e8ad92a",
+      "260 0e389f4a",
+      "263-v2 725442eaa89cfd0405b4051a8d55021094e37039578b1d5e7cc7dabcc32b4e74",
+      "264 87363001"
+    ],
+    "tree_with_these": "4ba104444357dc4e044294d15f63d79f0b2191ed",
+    "does_not_apply_yet": "101-f1 behind A1-c1; a37e1919321a7c901 writes f1-c1",
+    "still_missing": [
+      "watcher b and schema part of e",
+      "234j",
+      "234k2",
+      "A2b",
+      "A3",
+      "N8",
+      "N12",
+      "181e",
+      "261b",
+      "watcher c, d2, g, h1, h2, Rust part of e"
+    ],
+    "state": "not compiled, not run"
+  },
+  "host_lead_20261223_f1_code_go": {
+    "recorded_at_utc": "2026-12-23T13:32:53.187575+00:00",
+    "by": "a7712e22ec5e7484e, GO by reading",
+    "condition_for_part_c": "the five scope fields in the metadata of the original START equal the scope columns of the row, not only present; a test of part c shows the STOP on a really adopted row"
   }
 }
