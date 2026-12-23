@@ -57446,5 +57446,38 @@
       "a6addd25ecae27ab8"
     ],
     "replaces": "210"
+  },
+  "host_lead_20261223_patch_211": {
+    "recorded_at_utc": "2026-12-23T08:37:40.630985+00:00",
+    "author": "a6b0cac3c7533c6be",
+    "sha256": "e10fbe6f998f098ab3f772959216124062d25843d9a080c6070e3c34dc52b54c",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a37e1919321a7c901"
+    ],
+    "order": "after 199-v2",
+    "corrects_host_lead_20261223_lane_events_reader": [
+      "the route in api/kernel.rs answers 200 with an empty list for lane rows and not 500; it never showed them, so nothing is lost and nothing is repaired; one sentence in the manual with 81",
+      "only one store helper and both account_events had the fault, routing receipts are readable"
+    ],
+    "next_stop": "both tests ask for diagnostics.read without the opt-in and outside the configured registry, and the product rightly refuses",
+    "decision": "211b: the setup and authorized_operation of both files follow test_harness/crdt_workspace.rs and send the explicit opt-in of a new first owner; nothing is granted by default and no assertion changes",
+    "path_exceptions": {
+      "tests/swarm_lane_diagnostics_surreal_tests.rs": "setup, creation of the second workspace, authorized_operation",
+      "src/test_harness/swarm_lane_diagnostics.rs": "the same"
+    },
+    "authority": "operator_diagnostics_opt_in_20261221 for the opt-in; delegation of 2026-12-21 for the paths, needs the explicit yes of the Operator",
+    "still_open": "the stops of host_lead_20261223_old_row_61"
+  },
+  "host_lead_20261223_reviews_ninety_sixth_round": {
+    "recorded_at_utc": "2026-12-23T08:37:40.630985+00:00",
+    "basis": "source reading only",
+    "a6b0cac3c7533c6be": {
+      "208-v2": "GO, sha256 f0edf9e42827cef6a30dc1261b7449a301815f26cc88a40eb31495da20a91bd5",
+      "live runner run.py 4195373fe3c37cbacb36ea710843de99675b1a203b90c80e79a4c5efa46429e1": "GO, a note on GREEN must be read by a person"
+    },
+    "open": {
+      "208-v2": "a37e1919321a7c901"
+    }
   }
 }
