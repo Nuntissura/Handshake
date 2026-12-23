@@ -4258,6 +4258,109 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_record_access($row: object, $write: 
         };
     } ELSE IF $write AND (($stored != NONE AND $ledger.event_sequence <= $stored.event_ledger_seq)
         OR !fn::wp012_routing_receipt($ledger, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision)) { RETURN false; };
+    -- An execution changes only as the product changes it: its own fields in $mutable, and of the stage map only the
+    -- stage that this write names. An operator or validator stage succeeds only by its acknowledgement.
+    -- Not compared: the hashes of graph and plan, run_span_id, locus_ref, initial_input_sha256, and whether the
+    -- dependencies of a claimed stage have ended.
+    IF $write AND !$replaced AND $aggregate = 'model_lane_routing_execution' {
+        LET $record = $row.record_json;
+        LET $earlier = IF $stored = NONE { NONE } ELSE { $stored.record_json };
+        LET $changed_id = $attempt.stage_id;
+        LET $changed = array::filter(object::entries($record.stages), |$entry| { $entry[0] = $changed_id });
+        LET $nodes = array::filter($record.canonical_graph.stages, |$node| { $node.stage_id = $changed_id });
+        IF array::len($changed) != 1 OR array::len($nodes) != 1 { RETURN false; };
+        LET $stage = $changed[0][1];
+        LET $target = $nodes[0].target;
+        LET $deciding = array::filter($record.canonical_graph.stages, |$node| { $node.target IN ['operator', 'validator'] });
+        LET $decides = $target IN ['operator', 'validator'] OR $stage.dispatch_target IN ['operator', 'validator'];
+        LET $former = IF $earlier = NONE { [] } ELSE { array::filter(object::entries($earlier.stages), |$entry| { $entry[0] = $changed_id }) };
+        IF $earlier = NONE {
+            -- A new execution is that of its selecting decision, with one scheduled stage and no end.
+            IF $record.revision != 1 OR $record.status != 'running' OR $record.failure_reason != NULL OR $record.cancel_reason != NULL
+                OR array::len(object::entries($record.stages)) != 1 { RETURN false; };
+            LET $decision_id = $record.selecting_decision_id;
+            LET $decisions = SELECT record_json, event_id, event_seq FROM model_lane_authority
+                WHERE record_kind = 'promotion_decision' AND aggregate_id = $decision_id AND run_id = $row.run_id
+                AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
+                AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
+                AND workspace_id = $row.workspace_id LIMIT 2;
+            IF array::len($decisions) != 1 { RETURN false; };
+            LET $decision = encoding::json::decode($decisions[0].record_json);
+            LET $consent = $decision.diagnostic_payload.cloud_consent_receipt_ref;
+            IF $decision.decision_id != $decision_id OR $decision.outcome != 'approved'
+                OR $decisions[0].event_id != $record.selecting_decision_event_id
+                OR $decisions[0].event_seq != $record.selecting_decision_event_seq
+                OR $decision.run_id != $record.run_id OR $decision.trace_id != $record.trace_id
+                OR $decision.coordinator_session_id != $record.coordinator_session_id
+                OR $decision.owner_session != $record.owner_session OR $decision.work_packet_id != $record.work_packet_id
+                OR $decision.micro_task_id != $record.micro_task_id OR $decision.task_board_id != $record.task_board_id
+                OR $decision.routing_policy != $record.canonical_graph.policy
+                OR $decision.diagnostic_payload.routing_graph != $record.canonical_graph
+                OR $decision.routing_launch_plan != $record.canonical_launch_plan
+                OR !type::is_string($record.initial_input_ref) OR $record.initial_input_ref NOT IN $decision.selected_input_refs
+                OR $record.authority != { cloud_consent_receipt_ref: IF type::is_string($consent) { $consent } ELSE { NULL },
+                    validator_authority_ref: $decision.validator_authority_ref, operator_authority_ref: $decision.operator_authority_ref }
+                { RETURN false; };
+            -- The policy says who decides, also when the graph in the decision names another target.
+            LET $deciders = array::map($deciding, |$node| { $node.target });
+            IF $deciders != (IF $decision.routing_policy = 'operator_lane' { ['operator'] }
+                ELSE IF $decision.routing_policy = 'validator_lane' { ['validator'] } ELSE { [] }) { RETURN false; };
+        } ELSE {
+            LET $mutable = ['status', 'failure_reason', 'cancel_reason', 'revision', 'stages', 'event_ledger_event_id', 'event_ledger_seq'];
+            IF object::from_entries(array::filter(object::entries($earlier), |$entry| { $entry[0] NOT IN $mutable }))
+                != object::from_entries(array::filter(object::entries($record), |$entry| { $entry[0] NOT IN $mutable }))
+                OR object::from_entries(array::filter(object::entries($earlier.stages), |$entry| { $entry[0] != $changed_id }))
+                != object::from_entries(array::filter(object::entries($record.stages), |$entry| { $entry[0] != $changed_id }))
+                OR ($earlier.status = 'succeeded' AND [$record.status, $record.failure_reason, $record.cancel_reason]
+                    != ['succeeded', $earlier.failure_reason, $earlier.cancel_reason]) { RETURN false; };
+        };
+        IF array::len($former) = 0 {
+            -- A stage enters the map scheduled with the execution, or later by its first claim, as the plan names it.
+            LET $plans = array::filter($record.canonical_launch_plan, |$plan| { $plan.stage_id = $changed_id });
+            IF array::len($plans) != 1 OR $plans[0].dispatch_target != $target { RETURN false; };
+            LET $reference = IF $target = 'operator' { $record.authority.operator_authority_ref }
+                ELSE IF $target = 'validator' { $record.authority.validator_authority_ref }
+                ELSE IF $target = 'cloud_model' { $record.authority.cloud_consent_receipt_ref } ELSE { NULL };
+            IF $stage.stage_id != $changed_id OR $stage.attempt != 1 OR $stage.dispatch_target != $target
+                OR $stage.state != (IF $earlier = NONE { 'scheduled' } ELSE { 'claimed' })
+                OR $stage.expected_run_id != $record.run_id OR $stage.expected_lane_id != ($plans[0].lane_id ?? '')
+                OR $stage.expected_model_id != ($plans[0].model_id ?? '') OR $stage.expected_provider != $plans[0].provider
+                OR $stage.authority_ref != $reference OR $record.initial_input_ref NOT IN $stage.input_refs
+                OR [$stage.authority_request_message_ref, $stage.output_ref, $stage.output_message_ref, $stage.output_sha256,
+                    $stage.output_payload] != [NULL, NULL, NULL, NULL, NULL] { RETURN false; };
+        } ELSE {
+            LET $old_stage = $former[0][1];
+            LET $waits = $old_stage.state = 'awaiting_authority' AND $stage.state = 'awaiting_authority';
+            LET $fixed = ['stage_id', 'dispatch_target', 'expected_run_id', 'expected_lane_id', 'expected_model_id', 'expected_provider', 'authority_ref'];
+            LET $held = array::filter(object::entries($old_stage), |$entry| { $entry[0] IN $fixed OR ($decides AND $entry[0] = 'input_refs')
+                OR ($waits AND $entry[0] IN ['lane_id', 'authority_request_message_ref']) });
+            IF array::len(array::filter(object::entries($stage), |$entry| { $entry IN $held })) != array::len($held)
+                OR $stage.attempt != (IF $old_stage.state = 'compensated' AND $stage.state = 'scheduled' { $old_stage.attempt + 1 } ELSE { $old_stage.attempt })
+                { RETURN false; };
+            -- An ended stage stays as it is. A compensated one is scheduled as the next attempt, or fails.
+            IF $stage != $old_stage AND ($old_stage.state IN ['succeeded', 'joined', 'failed', 'cancelled']
+                OR ($old_stage.state = 'compensated' AND $stage.state NOT IN ['scheduled', 'failed'])
+                OR ($old_stage.state = 'awaiting_authority'
+                    AND $stage.state NOT IN ['awaiting_authority', 'succeeded', 'failed', 'cancelled', 'compensated'])) { RETURN false; };
+        };
+        IF $decides AND $stage.state IN ['succeeded', 'joined'] AND (array::len($former) = 0 OR $former[0][1] != $stage)
+            AND !fn::wp012_routing_ack_fence($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) { RETURN false; };
+        -- An execution with a deciding stage succeeds only with it, also while that stage is not in the map yet.
+        LET $deciding_ids = array::map($deciding, |$node| { $node.stage_id });
+        IF $record.status = 'succeeded' AND array::len(array::filter(object::entries($record.stages), |$entry| { $entry[0] IN $deciding_ids AND $entry[1].state = 'succeeded' }))
+            != array::len($deciding_ids) { RETURN false; };
+    };
+    -- A new attempt or outbox row stands beside the stored execution that this write binds. An attempt begins open.
+    IF $write AND $stored = NONE AND $aggregate != 'model_lane_routing_execution' {
+        LET $beside_id = $row.execution_id;
+        LET $beside = SELECT VALUE record_json FROM model_lane_routing_execution
+            WHERE execution_id = $beside_id AND run_id = $row.run_id
+            AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
+            AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
+            AND workspace_id = $row.workspace_id LIMIT 2;
+        IF array::len($beside) != 1 OR $beside[0] != $execution.record_json
+            OR ($aggregate = 'model_lane_routing_stage_attempt' AND $row.state NOT IN ['scheduled', 'claimed']) { RETURN false; };
+    };
     IF $write AND $aggregate = 'model_lane_routing_stage_attempt' {
         LET $bound = array::filter(object::entries($execution.record_json.stages), |$entry| { $entry[0] = $attempt.stage_id });
         IF array::len($bound) != 1 OR $bound[0][1] != $attempt.record_json { RETURN false; };
@@ -4601,6 +4704,16 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_ack_fence($row: object, $wp012_origi
         OR $stage.stage_id != $ack.stage_id OR $stage.state != 'awaiting_authority' OR $stage.attempt != $ack.attempt
         OR $stage.lease_owner != $ack.lease_owner OR $stage.fencing_token != $ack.fencing_token
         OR $stage.lease_expires_at_unix_ms != $ack.lease_expires_at_unix_ms { RETURN false; };
+    -- The caller names the receipt of the waiting stage. It counts only if the observed execution holds the same stage.
+    LET $observed = array::filter(object::entries(fn::wp012_routing_execution_projection($old).stages), |$entry| { $entry[0] = $ack.stage_id });
+    IF array::len($observed) != 1
+        OR $observed[0][1] != object::extend($stage, { event_ledger_event_id: '', event_ledger_seq: 0 }) { RETURN false; };
+    -- The stored target of the stage chooses who decides. So far only an operator can: the success of a validator stage
+    -- needs three receipts of the role validator whose issuer is not the login, and nothing issues those yet.
+    IF $stage.dispatch_target != 'operator' { RETURN false; };
+    -- The one end that an acknowledgement writes.
+    IF $execution.record_json.status != 'succeeded' OR $execution.record_json.failure_reason != $old.failure_reason
+        OR $execution.record_json.cancel_reason != $old.cancel_reason { RETURN false; };
     LET $mutable = ['status', 'failure_reason', 'cancel_reason', 'revision', 'stages', 'event_ledger_event_id', 'event_ledger_seq'];
     IF object::from_entries(array::filter(object::entries($old), |$entry| { $entry[0] NOT IN $mutable }))
         != object::from_entries(array::filter(object::entries($execution.record_json), |$entry| { $entry[0] NOT IN $mutable }))
@@ -4636,6 +4749,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_ack_fence($row: object, $wp012_origi
         OR !fn::wp012_routing_role_receipt($ack_event, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision)
         OR $artifact.artifact_sha256 != $hash OR $artifact.content_hash != $hash OR $message.payload_sha256 != $hash { RETURN false; };
     LET $body = encoding::json::decode($ack_event.payload.event_payload_json).body;
+    IF $body.role != $stage.dispatch_target
+        OR encoding::json::decode($prior_event.payload.event_payload_json).body.role != $stage.dispatch_target { RETURN false; };
     IF $body.subject.artifact_ref != $artifact.artifact_ref OR $body.subject.manifest_ref != $artifact.artifact_manifest_ref
         OR $body.subject.sha256 != $hash OR $body.subject.version != $artifact.payload_json.artifact_version
         { RETURN false; };
