@@ -62837,5 +62837,14 @@
     "combined_places": "no conflict in operator_chat.rs, coordinator.rs and storage/surreal.rs, by reading",
     "guard_line": "no_if_branch_in_the_crate_holds_only_a_select stays red until patch 67 gets the final line",
     "dropped": "the own run of five desktop app tests, unless the sorting shows that MT-172 changed what they assert"
+  },
+  "operator_direction_20261223_no_skipping_no_detours": {
+    "recorded_at_utc": "2026-12-23T12:53:15.197958+00:00",
+    "operator_verbatim": "you do not skip microtasks or pico tasks but stop adding meaningless tests and detours",
+    "effect": [
+      "every microtask and picotask stays in and is finished; the sorting of the test plan may not drop one",
+      "no new test, probe, table or side reading unless the contract of the task requires it or a repair needs its own test",
+      "a test that a picotask names is group A in the sorting"
+    ]
   }
 }
