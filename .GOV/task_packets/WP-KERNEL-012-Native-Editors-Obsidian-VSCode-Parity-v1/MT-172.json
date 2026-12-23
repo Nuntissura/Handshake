@@ -60346,5 +60346,15 @@
     "exception_requested": "the launch plan comparison of the validator designation is reached by no product path; sessions of routing stages and of the reserved cloud batch of a single run cannot be designated",
     "decision": "nothing is built; the manual says which sessions can be designated",
     "belongs_to_the_open_question": "host_lead_20261223_validator_lane_needs_operator: may a session of the same routed run be its validator, or must it be a separate launch"
+  },
+  "host_lead_20261223_compare_lists_r2": {
+    "recorded_at_utc": "2026-12-23T11:08:11.769354+00:00",
+    "file": "compare_lists_r2.py",
+    "sha256": "bb58dd6785eb78683b5006ebf768f338479853177da3558798eb629a7c36e3c4",
+    "replaces": "compare_lists.py 9a977c35",
+    "author": "af7b957f013b5deab",
+    "review": "GO by aae5c5a0251ecda21, 35 of 35 altered copies as expected",
+    "limit": "exit 0 does not prove that the table column belongs to the same tree; whoever runs it checks that",
+    "read_ahead": "a7712e22ec5e7484e reads the changed texts of tree 9b3fec7f1e32829b8dd9f974132972b0660b3b12"
   }
 }
