@@ -58382,5 +58382,25 @@
       "sha256_before_a_correction_of_three_rows": "ebe2945859acf94085290beace99eafe8b276808577333704ab42018fafaefad",
       "rows": 42
     }
+  },
+  "host_lead_20261223_review_218_first": {
+    "recorded_at_utc": "2026-12-23T09:08:18.749524+00:00",
+    "basis": "source reading only",
+    "af19d44964f4edc04": "ACCEPT, no blocker",
+    "open": "a7712e22ec5e7484e",
+    "limits": [
+      "file, publication and resource row of a job artifact stay after the delete and nobody reaches them: clean-up gap, UNASSIGNED",
+      "a search or a job that writes at the same moment as the delete can leave a row; not checked whether the store reports a conflict"
+    ],
+    "to_check": "the counts 371 and 164 on the final tree, by the test"
+  },
+  "host_lead_20261223_counts_of_recorder_events": {
+    "recorded_at_utc": "2026-12-23T09:08:18.749524+00:00",
+    "by": "ad1ca30f2ac10807d, source reading only",
+    "result": "no test found that a patch since ec118fb3 made false in recorder, console, outbox or events of one aggregate, nor by the task of 213",
+    "limits": [
+      "some left-out targets and tests outside the plan were only searched",
+      "213 changes the timing of a launch: only the run of operator_chat_surreal_tests proves it"
+    ]
   }
 }
