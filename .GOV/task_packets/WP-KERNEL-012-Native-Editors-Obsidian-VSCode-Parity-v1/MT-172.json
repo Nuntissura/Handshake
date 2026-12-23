@@ -43305,5 +43305,30 @@
     "why": "The effect is process-wide: until a restart no session can be revoked, a compromised one included. By reading, a signed-in user could provoke it by writing while logging out. It fails closed; no wrong access seen.",
     "ready_repair_corrected": "check_query_response is no drop-in: the response must first be converted to ObservedQueryResults, and the inner database error must still pass through authority_mutation_error, as delete_workspace_record does; otherwise the fence would stay even after a THROW, which releases it today.",
     "remaining": "Revoke, disable and switch space also keep the fence after a conflict; neither patch 38 nor the logout repair changes that."
+  },
+  "host_lead_20261223_producer_order_test_known_red": {
+    "recorded_at_utc": "2026-12-23T00:40:20.111584+00:00",
+    "refines": "host_lead_20261223_producer_tests_and_sign_in_probe",
+    "source": "af7b957f013b5deab, source reading; callers, function and commits read by the host",
+    "patch_39": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/39-producer-test-active-scope.patch",
+      "sha256": "cbc8285b944b7eae82b671d121d8460c1d19ad1970425dd61e1cea3aa52fdef4",
+      "state": "replaced by 39-v2, not committed"
+    },
+    "finding": "After the fixture repair producer_source_capture_keeps_ordered_real_grants_and_rejects_invalid_pairs stays red by reading: record_producer_source_run (resource_authority.rs:2083) re-reads every source inside a transaction that admits only its own right, so the second source is refused with TransactionAuthorityRequired.",
+    "reach": "The function is private and its only caller is this test. No user-visible effect known.",
+    "origin": "f8259650 (2026-10-18) and 9044e6fc (2026-10-20); no record found that attributes them to MT-172. resource_authority.rs is outside its paths.",
+    "decision": [
+      "no product change in MT-172",
+      "the original test keeps its assertions and is listed as KNOWN RED, never as passed or covered",
+      "39-v2 adds one test with the assertions reachable before that point",
+      "owner UNASSIGNED, for the Operator's final list"
+    ],
+    "neighbours": "The revocation and expiry tests need no repair by reading and stay planned; their union-13 passes are no proof for the present head."
+  },
+  "host_lead_20261223_commit_message_correction": {
+    "recorded_at_utc": "2026-12-23T00:40:20.111584+00:00",
+    "fault": "The message of e55a94518679d228467d5ccc4170855468442a15 (patch 33) names a wrong route parameter; its code is right.",
+    "decision": "The unpublished commits 33, 34a, 34 and 35 are rebuilt with unchanged trees and the corrected message, so their ids change. New ids are recorded after verification."
   }
 }
