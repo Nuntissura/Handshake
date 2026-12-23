@@ -1928,7 +1928,7 @@ async fn mt200_access_points_resolve_proof(backend: &ManualTestBackend) {
                 element,
                 "menu.help.user-manual" | "menu.operator.user-manual"
             )),
-            "native_user_manual" => assert_eq!(element, "user-manual.surface"),
+            "native_user_manual" => assert_eq!(element, "manual-pane"),
             _ => assert!(element.starts_with("hs-usermanual-")),
         }
         hosts.insert(row["host_surface"].as_str().unwrap().to_string());

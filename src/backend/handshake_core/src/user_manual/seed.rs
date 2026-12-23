@@ -816,9 +816,12 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  entry of the logon SID that was set on the directory itself and that no journal records was \
                  there before Handshake and stays untouched. When a journal cannot be read and no other one \
                  names a user, the logon SID entry is kept; the package grant of the jail that ends is \
-                 still revoked. As long as that entry is there and the journal cannot be read, a new jail with \
-                 a ReadWrite bind of that directory is refused. Read-only binds \
-                 and files never receive it, and Everyone/Authenticated Users are never granted.",
+                 still revoked. A journal that cannot be read, or whose content is not valid, also stops every new \
+                 jail, for any directory and for read-only binds too; only the journal of a jail that still \
+                 runs is passed over. The error names the journal. Repair it if you can. If you remove it, \
+                 jails start again, but the record of its grants is lost and Handshake no longer revokes \
+                 them: check the rights of the directories by hand. Read-only binds \
+                 and files never receive the logon SID entry, and Everyone/Authenticated Users are never granted.",
             ),
             section_with_json(
                 "safety",
@@ -1026,7 +1029,9 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  - `GET /jobs` lists only jobs of workspaces the caller can read; `GET /jobs/:id`, \
                  `POST /jobs/:id/resume` and `POST /jobs/:id/cloud_escalation/consent` answer a job \
                  the caller cannot see exactly like an unknown id (constant 403). Resume and consent \
-                 re-check the job's workspace write grant.\n\
+                 re-check the job's workspace write grant. The login is checked first: if the store \
+                 fails in that step, the answer is still the 403. If it fails later, while the job or its rights \
+                 are read, all three answer 500 `HSK-500-DB`; that says nothing about the job or your rights, so try again.\n\
                  - The consent receipt's `user_id` is the authenticated session's principal; a \
                  `user_id` in the request body is ignored.\n\
                  - Locus ids are per account: two accounts may use the same work packet, microtask \
@@ -2020,8 +2025,15 @@ fn page_failure_modes_and_recovery() -> NewUserManualPage {
                  not see. It is decided before the identity headers and the request fields are validated, so an \
                  unauthorized request with missing headers or bad field values gets this 403 and not a 400.\n\n\
                  One step can come first. Documents and code-nav reads authorize in route \
-                 middleware, ahead of any query or body parsing (a request whose workspace, \
-                 document or symbol cannot be read out of it is answered with the same 403). Ingestion, \
+                 middleware. A signed-in request that names no workspace where one is needed, or whose query \
+                 or body cannot be read there, is answered with 400 `bad_request` and the reason in \
+                 `detail`; an unknown document or symbol is answered with the same 403. Without a valid \
+                 session the answer is the 403, or a 500 when the store cannot answer at all. The login is \
+                 checked first: if the store fails in that step, the answer is normally still the 403. If it \
+                 fails later, while the rights or the resource are read, the answer is 500 \
+                 `internal_error`, not a refusal. In a document batch such a fault is \
+                 reported for its document alone, with `error` = `internal` and `detail` = \
+                 `internal_error`, unless no document of the batch can be used. Ingestion, \
                  retrieval, memory, CRDT, the code-nav index run and most Notes/Loom routes parse the query \
                  or JSON body before their handler runs: a request whose query or body cannot be \
                  parsed may get a plain-text 400, 415 or 422 there (memory routes take only a query, \
@@ -3561,7 +3573,9 @@ fn page_cloud_model_access() -> NewUserManualPage {
                  `configured` / `unavailable` status (a missing key is `unavailable`, never an error), \
                  each CLI bridge's typed `logged_in` / `logged_out` / `expired` / `unavailable` auth \
                  status, the CLI-bridge login commands, and the explicit `excluded: [\"gemini\"]` list. This is \
-                 what the operator model-picker lists. `expired` remains a typed presentation state for a \
+                 what the operator model-picker lists. When the check of the providers itself breaks, the \
+                 list still comes, with nothing available; when the store fails during the rights check, \
+                 after the login step, the answer is 500 `internal_error`. `expired` remains a typed presentation state for a \
                  future exact provider signal; production never infers it from free text. The picker \
                  enables a CLI row only when the exact same provider has both a registered launch builder \
                  and `logged_in`; every other state remains visible but disabled.\n\
@@ -3593,6 +3607,7 @@ fn page_cloud_model_access() -> NewUserManualPage {
                  - 404 `cli_login_session_not_found` for any unknown or already-evicted session id.\n\n\
                  There is no route to read a stored key back out over HTTP.",
             ),
+            official_cli_configuration_section(),
             section(
                 "safety",
                 "Cloud consent / export posture is explicitly NOT WIRED",
@@ -4869,6 +4884,47 @@ fn page_dedicated_embedding_model_routing() -> NewUserManualPage {
     }
 }
 
+/// The file behind `HANDSHAKE_OFFICIAL_CLI_CONFIG_PATH`, as `api/model_access.rs` reads it.
+fn official_cli_configuration_section() -> NewManualSection {
+    section_with_json(
+        "inputs_outputs",
+        "Configure an official CLI",
+        "`HANDSHAKE_OFFICIAL_CLI_CONFIG_PATH` names a JSON file and is the only way to offer an \
+         official CLI. PATH is not searched. Without the variable no official CLI can be \
+         launched or logged in to from Handshake; the log then only has the warning \
+         `official_cli_configuration_unavailable`. The file describes one provider, so only one \
+         official CLI can be configured at a time. The body of this section shows the format for \
+         Codex on Windows.\n\n\
+         The variable must hold an absolute path. The file is at most 1 MiB, every field is \
+         required, and an unknown field is refused. `version` is 1 and `configured` is true. \
+         `provider` is `codex` or `claude_code`. `executable_path` is an existing file, absolute \
+         or relative to the folder of the JSON file; a shell or script interpreter is refused, \
+         and for Codex on Windows it must be the installed codex.cmd. `args_template` holds the \
+         arguments: `{model}` stands alone directly after `--model`, and `{prompt}` must occur. \
+         For Codex the arguments start with `exec`, contain `--json` and end with `{prompt}`, \
+         and `output_format` is `json_stream`; for Claude Code it may also be `json` or \
+         `raw_text`. `env_vars` may be empty. `working_dir` is an existing folder or null. \
+         `timeout_seconds` is above 0. `model_allowlist` names at least one model that may be \
+         used. Put no key or token in the file: the login belongs to the CLI.\n\n\
+         The backend reads the file each time a workspace is activated. With a mistake in it the \
+         workspace does not become active, and the log says `scoped model access initialization \
+         failed` with the reason. Correct the file, or remove the variable and \
+         start Handshake again. After that, log in under Settings > Cloud Models.",
+        json!({
+            "version": 1,
+            "configured": true,
+            "provider": "codex",
+            "executable_path": "<folder of the npm programs>/codex.cmd",
+            "args_template": ["exec", "--json", "--skip-git-repo-check", "--model", "{model}", "{prompt}"],
+            "output_format": "json_stream",
+            "env_vars": {},
+            "working_dir": null,
+            "timeout_seconds": 600,
+            "model_allowlist": ["<model name>"]
+        }),
+    )
+}
+
 /// The file behind `HANDSHAKE_GENIEX_CONFIG_PATH`, as `backend_runtime/genie_x.rs` reads it.
 fn genie_x_configuration_section() -> NewManualSection {
     let policy = json!({
@@ -5009,8 +5065,9 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                 "Pick a model + folder, launch, and watch the transcript",
                 "1. The picker enumerates LOCAL models via the MT-014 `ModelCatalog::list()`, \
                  BYOK cloud providers via the live cloud access registry, official CLI rows \
-                 from provider-specific CLI bridge configs that are enabled only when the provider \
-                 executable is found on PATH, and a SUBAGENT row for SubagentManager-owned lanes. \
+                 that are enabled only for the provider configured through \
+                 `HANDSHAKE_OFFICIAL_CLI_CONFIG_PATH` and logged in (PATH is not searched, see \
+                 [[cloud-model-access]]), and a SUBAGENT row for SubagentManager-owned lanes. \
                  An unconfigured cloud or CLI provider degrades to \
                  `unavailable`, never a mock. \
                  2. For non-profile rows, selecting a model records an auditable selection decision \
@@ -6894,7 +6951,8 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  The action result is independent from evidence durability. \
                  Durable receipts for Argus actions are NOT available yet: the route \
                  POST `/internal-diagnostics/argus/action-receipt` exists, but it accepts a receipt only for \
-                 a registered Palmistry watcher, and nothing registers one yet. So an action can be applied \
+                 a registered Palmistry watcher, and nothing registers one yet. If the store fails while the \
+                 receipt is checked, it answers 500 `internal_error`; a refusal stays 403. So an action can be applied \
                  while its result carries a `durability_error`, and no EventLedger receipt or Flight Recorder \
                  copy is written for it. The error does not change the observed UI result. Action values, \
                  errors, prompts, and content are excluded from the route's closed request shape. MT-008 uses the \
@@ -7953,6 +8011,7 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "404 provider_not_offered (provider is excluded or unknown)".into(),
             "503 keychain_unavailable (fail-closed when no OS keychain vault is wired)".into(),
             "500 vault_error (vault refused the write/delete without exposing key material)".into(),
+            "500 internal_error (the store failed while the rights were checked)".into(),
         ],
         SurfaceGroup::ModelRuntimeRegistry => vec![
             "400 MODEL_RUNTIME_SELECTION_INVALID (missing, oversized, or control-bearing selection input)".into(),
@@ -7996,6 +8055,7 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "403 HSK-403-PROTECTED-RESOURCE (no account session, no workspace named, no grant, or a job the caller cannot see)".into(),
             "409 HSK-409-JOB-NOT-RESUMABLE / HSK-409-JOB-NOT-AWAITING-USER (the job is in another state)".into(),
             "500 HSK-500-WORKFLOW (resume or consent write failed; fail-closed)".into(),
+            "500 HSK-500-DB (the store failed while the job or its rights were checked)".into(),
             "plain-text message body instead of JSON (job creation or listing rejected its input or failed)".into(),
         ],
         SurfaceGroup::DocumentBreakpoints => vec![

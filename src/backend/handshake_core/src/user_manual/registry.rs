@@ -260,7 +260,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/knowledge/code/symbols",
         "Symbol lookup by simple name and/or file path over the indexed code graph (no external LSP).",
         "Identity headers; workspace_id + name/path/limit query params.",
-        "JSON symbol list (entity_id, kind, file, span) + retrieval receipt id."
+        "JSON symbol list (entity_id, kind, file, span) + retrieval receipt id; 400 bad_request without workspace_id."
     ),
     surface!(
         "knowledge.code.symbols.get",
@@ -305,7 +305,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/knowledge/code/files/:path/lens",
         "Monaco code-lens payload for a file (symbols, references, tests per line).",
         "Identity headers; URL-encoded repo-relative path; workspace_id query.",
-        "JSON code-lens payload + staleness + receipt id."
+        "JSON code-lens payload + staleness + receipt id; 400 bad_request without workspace_id."
     ),
     surface!(
         "knowledge.code.workspace_index",
@@ -457,9 +457,9 @@ const SURFACES: &[SurfaceDescriptor] = &[
         SurfaceGroup::RichDocuments,
         "POST",
         "/knowledge/documents/batch",
-        "Safe batch rename/move/set-owner over MANY documents (canonical set, not a UI subset).",
-        "Identity headers (write permission); JSON {operation, document_ids, args}.",
-        "JSON per-document results (no silent partial success)."
+        "Safe batch rename/move/set_authority_label over MANY documents (canonical set, not a UI subset).",
+        "Identity headers (write permission); JSON {operations: [{op, document_id, ...}]}: rename with title, move with project_ref and/or folder_ref, set_authority_label with authority_label.",
+        "JSON per-document results (no silent partial success); 400 bad_request for a body that is not valid, over 8 MiB, or with no or more than 100 operations."
     ),
     // -- knowledge_retrieval (api/knowledge_retrieval.rs) ------------------
     surface!(
@@ -905,7 +905,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/workspaces/:workspace_id/loom/views/definitions/:block_id/results",
         "Execute a saved Block Collection View against the authoritative Loom query backend.",
         "workspace_id + block_id path params; required JSON body (use {} for defaults, or {limit, offset}); limit is 100 by default and at most 500.",
-        "JSON {kind, groups, total_returned} for a table, Kanban or calendar view."
+        "JSON {kind, blocks, groups?, total_returned}; groups only for a grouped Kanban view."
     ),
     surface!(
         "loom.blocks.pin_order",
@@ -1318,7 +1318,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/model-access/providers",
         "List non-secret cloud provider access status for the operator model picker.",
         "None.",
-        "JSON cloud access enumeration with byok, cli_bridge, and excluded provider rows; never key material."
+        "JSON cloud access enumeration with byok, cli_bridge, and excluded provider rows; never key material. 500 internal_error when the store fails during the rights check."
     ),
     surface!(
         "model_access.byok_key.store",
@@ -1807,7 +1807,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/jobs/:id",
         "Read one job the account can see.",
         "Account session; job id path param.",
-        "JSON job. An unknown id and another account's job both answer the constant 403."
+        "JSON job. An unknown id and another account's job both answer the constant 403; a store fault after the login step answers 500 HSK-500-DB."
     ),
     surface!(
         "jobs.resume",
@@ -1816,7 +1816,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/jobs/:id/resume",
         "Resume a job as the requesting account after re-checking its workspace write grant.",
         "Account session with the workspace's fs.write grant; job id path param.",
-        "JSON workflow run, or 409 HSK-409-JOB-NOT-RESUMABLE."
+        "JSON workflow run, or 409 HSK-409-JOB-NOT-RESUMABLE; 500 HSK-500-DB when the store fails during the check of the job or its rights."
     ),
     surface!(
         "jobs.cloud_escalation.consent",
@@ -1825,7 +1825,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/jobs/:id/cloud_escalation/consent",
         "Record the operator's decision on a job that waits for cloud-escalation consent.",
         "Account session with the workspace's fs.write grant; job id path param; JSON request_id, approved, user_id (ignored as authority), optional ui_surface and notes.",
-        "JSON status recorded, or 409 HSK-409-JOB-NOT-AWAITING-USER. The receipt names the session principal."
+        "JSON status recorded, or 409 HSK-409-JOB-NOT-AWAITING-USER; 500 HSK-500-DB when the store fails during the check of the job or its rights. The receipt names the session principal."
     ),
     // -- debugger breakpoints per document (api/debug_adapter.rs) -----------
     surface!(
@@ -1885,7 +1885,7 @@ pub struct AccessPoint {
     pub entry_kind: &'static str,
     /// The manual page the access point opens.
     pub target_page_slug: &'static str,
-    /// The backend route the UI calls to render the entry.
+    /// The backend route that serves the manual to this entry. The native app does not call it.
     pub ui_wiring_route: &'static str,
     /// Stable element id the frontend must use (visual-debug law).
     pub stable_element_id: &'static str,
@@ -1976,7 +1976,7 @@ const ACCESS_POINTS: &[AccessPoint] = &[
         target_page_slug: "manual-toc",
         ui_wiring_route: "/usermanual/pages",
         stable_element_id: "menu.help.user-manual",
-        note: "Native app, menu HELP: Open User Manual.",
+        note: "Native app, menu HELP: Open User Manual. Opens the manual pane (ap.native.manual_pane).",
     },
     AccessPoint {
         access_point_id: "ap.native.operator_menu.open_manual",
@@ -1985,7 +1985,7 @@ const ACCESS_POINTS: &[AccessPoint] = &[
         target_page_slug: "manual-toc",
         ui_wiring_route: "/usermanual/pages",
         stable_element_id: "menu.operator.user-manual",
-        note: "Native app, operator menu: Open User Manual.",
+        note: "Native app, operator menu: Open User Manual. Opens the manual pane (ap.native.manual_pane).",
     },
     AccessPoint {
         access_point_id: "ap.native.manual_pane",
@@ -1993,8 +1993,8 @@ const ACCESS_POINTS: &[AccessPoint] = &[
         entry_kind: "panel",
         target_page_slug: "manual-toc",
         ui_wiring_route: "/usermanual/pages",
-        stable_element_id: "user-manual.surface",
-        note: "Native manual pane that both menu entries open: lists, reads and searches the pages.",
+        stable_element_id: "manual-pane",
+        note: "Native manual pane that both menu entries open. It shows the manual of the native editors that is built into the app, with its own topics and search, and makes no backend request. The pages of this manual are not in it: read them over /usermanual/pages.",
     },
 ];
 
@@ -2071,7 +2071,7 @@ mod tests {
                     ap.stable_element_id,
                     "menu.help.user-manual" | "menu.operator.user-manual"
                 )),
-                "native_user_manual" => assert_eq!(ap.stable_element_id, "user-manual.surface"),
+                "native_user_manual" => assert_eq!(ap.stable_element_id, "manual-pane"),
                 _ => assert!(ap.stable_element_id.starts_with("hs-usermanual-")),
             }
         }
