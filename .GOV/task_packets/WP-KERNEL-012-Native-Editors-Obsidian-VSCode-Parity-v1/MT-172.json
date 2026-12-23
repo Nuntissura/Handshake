@@ -67921,5 +67921,53 @@
     ],
     "decision": "Both are failed required tests and get repaired in one batch on one new head. No formal step runs on 5979c3aa. The remaining planned tests of the built stage a program run early first, so that all their reds go into the same batch. The production build of 5979c3aa goes on for the trial copy of the Operator and has to be repeated for the new head.",
     "repair_by": "af7b957f013b5deab"
+  },
+  "host_lead_20261223_operator_widens_batch": {
+    "at": "2026-12-23T21:29:39.507818+00:00",
+    "operator_words": [
+      "fix everything and focus on delivering a working app as wp kernel 012 expects. you can use native computer use to test the app as a human, also make sure you can access it through api. continue driving wp 012 to  validated pass without dropping any mt or pt requirements and features. keep tests and proofs to the absolute minimum, only extra work is improving app and db speed, high and medium risk fixes, missing screens or gui/user interactions",
+      "start with mt 172 because it is the main blocker"
+    ],
+    "effect": [
+      "Order: MT-172 first, then the other open microtasks of WP-KERNEL-012. The earlier 'Stop after MT-172' no longer holds.",
+      "The locked finish line of MT-172 stays as it is for tests and proofs. Only by this order of the Operator the repair batch also takes high and medium risk faults, missing user interactions and speed. No tests are added to the plan for them beyond the smallest proof of each repair.",
+      "The Operator allowed starting and closing the app on this computer."
+    ],
+    "handshake_core_33180": "Closed on the Operator's explicit approval through its own window; it exited by itself."
+  },
+  "host_lead_20261223_early_look_and_repairs": {
+    "at": "2026-12-23T21:29:39.507818+00:00",
+    "early_look_on": "5979c3aafdc2ca0f49d9c6a3bf7455a2d6222058",
+    "results": "r52/el2/rows.jsonl: 487 run, 475 green, 12 red, about 596 left, released to continue. These are early looks, not the formal round.",
+    "repair_series": "r52/patches look-1 to look-16 judged GO by the reviewer (reading only, not compiled). look-17 (journal opens the note of the day) NO-GO: reopening a day could overwrite a change made elsewhere; repair ordered.",
+    "real_app_faults_found": [
+      "routed run cannot start",
+      "list of earlier chats fails after a crash with an open lane",
+      "local model chat always refused",
+      "new workspace does not open without a restart",
+      "new journal note cannot be typed in",
+      "Ctrl+P search always refused",
+      "journal does not find its note again"
+    ],
+    "memory_suspicion": "One flipped bit seen in a git object at 21:55:19. Trees and blobs are compared by id; a memory test is advised to the Operator before the next large build.",
+    "consequence": "A new head is needed. The builds and inputs on 5979c3aa stay as records and are not used for the formal steps."
+  },
+  "host_lead_20261223_gui_test": {
+    "at": "2026-12-23T21:29:39.507818+00:00",
+    "what": "Host lead used the trial copy (head 0c618256 = 5979c3aa + trial-fix.patch) with real mouse and keyboard, 22:16 to 22:23.",
+    "findings_file": "r52/../trial/GUI-TEST-FINDINGS-20261223.md sha256 fb7110d119cca604916667776fde7e301eed3305fb043ac1b3d37c4dc7681319",
+    "broken": [
+      "G1 mouse does not place the caret or select in notes",
+      "G2 arrow keys take the keyboard out of the note",
+      "G3 paste does nothing in notes and code page",
+      "G4 slash menu Table inserts nothing",
+      "G5 crash when the window goes to a screen with another scale",
+      "G6 top search bar DuplicateResult",
+      "G7 canvas page 403",
+      "G8 notes named by id",
+      "G9 no sign of saving",
+      "G10 to G15 see file"
+    ],
+    "orders": "G1 to G5 and /code-ref: second implementer (patches editor-N). G6 to G12: first implementer (patches look-N). G13 to G15 later, owner MT-212."
   }
 }
