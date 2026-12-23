@@ -65700,5 +65700,16 @@
     "draft": "a1a09c05245b0234e8fb9f144162af7435f6833eea993ff93e4c743e15d162aa, not a pin",
     "replaces": "the trials on 98327cec and ffc7c1bd",
     "file_of_101_d2_c2_in_the_release_list": "v3 368e24ec"
+  },
+  "host_lead_20261223_101_h1_c3": {
+    "recorded_at_utc": "2026-12-23T14:43:52.412736+00:00",
+    "patch": "101-h1-c3-an-adoption-is-read-before-it-begins-again.patch f9c73f0dec8d8f4ed011be65a1b2824e7bd95761ede85269c40fb19f8cd788d3",
+    "by": "a37e1919321a7c901",
+    "replayed_by_the_host_lead": "behind call-depth-b gives 11b9b9fcdc544645611866b32d7e31125d8b6ffa; one native file",
+    "reason": "in three narrow cases the app began a finished adoption again, after which the watcher cannot be connected until the next activation; now it always reads directly before it begins",
+    "left": "the adoption ends between the read and the begin directly after it; the app then says that it keeps trying and to restart Handshake if this stays",
+    "review_open": "a7712e22ec5e7484e (code)",
+    "native_list": "joins native-check-2",
+    "state": "not compiled, not run"
   }
 }
