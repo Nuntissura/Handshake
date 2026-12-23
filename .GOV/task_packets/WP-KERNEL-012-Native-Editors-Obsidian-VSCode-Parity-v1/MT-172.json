@@ -45466,5 +45466,23 @@
     "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/60-mount-cloud-consent-scope.patch",
     "sha256": "bdb5fb04339fb68ae5b326d2af86bd327ce689244b048364203d9abc6532bc36",
     "decision": "Not taken. In cloud_model_lane_policy_surreal_tests two copies of NATIVE_BINDING_ENV_LOCK would guard one process-wide variable, so the command the user manual gives for the whole target could fail wrongly with parallel threads. v2 mounts the file in knowledge_crdt_proposal_surreal_tests, same stage, if no other user of the binding is in that executable."
+  },
+  "host_lead_20261223_patch_60_v2_received": {
+    "recorded_at_utc": "2026-12-23T02:18:01.738600+00:00",
+    "refines": "host_lead_20261223_patch_60_received",
+    "author": "af7b957f013b5deab",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/60-v2-mount-cloud-consent-scope.patch",
+    "sha256": "54e82691c2223b566d8ba5689c8ec88a3d413e929205b82976bf2212b5bc068a",
+    "tree_on_ad048915": "caefce7b95d5fc11915e7d752c05090b0742e48c",
+    "tree_with_56": "1b9750e4f8a4388f17a984579b56b8904e133d39",
+    "content": "Two lines in tests/knowledge_crdt_proposal_surreal_tests.rs; 15 tests become 16; the test file is unchanged and keeps its own target.",
+    "author_finding": "No other test of that executable sets or reads the binding variable.",
+    "reviewer": "a7712e22ec5e7484e",
+    "state": "In review; not committed."
+  },
+  "host_lead_20261223_redaction_guard_test_left_out": {
+    "recorded_at_utc": "2026-12-23T02:18:01.738600+00:00",
+    "facts_by": "a668e1b86ce6575e9",
+    "decision": "knowledge_ingestion_hardening_tests is listed as left out: no commit naming MT-172 changed the test, its support or the writer guard. Limit: commits that do not name MT-172 escape the comparison; engine.rs was changed by 8d07bb20 of WP-KERNEL-019. The judgement on the missing database guard by a7712e22ec5e7484e is open and can change this."
   }
 }
