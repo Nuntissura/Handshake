@@ -44003,5 +44003,45 @@
       "a judgement on a red step of stage b names its follow-up; red with no such reason does not freeze stage c"
     ],
     "applies_to": "draft-8, which then goes to review as a whole after patches 41 to 43 and 46"
+  },
+  "host_lead_20261223_patches_42b_46_44_received": {
+    "recorded_at_utc": "2026-12-23T01:09:51.291831+00:00",
+    "author": "a672583dc5aa3fd19",
+    "verified": "hashes and trees replayed by the host; not compiled, not run",
+    "42b": {
+      "sha256": "a4761bd92661fdf2b068f53e7c03372792b1a7d978f27726de21f6da92048107",
+      "tree": "a5f2fb946dcdfd303b3f2c261b15d0a29b46ae66",
+      "what": "first launch with a failing factory stores run and Failed lane, local and official CLI"
+    },
+    "46": {
+      "sha256": "fe03e437b12525c3e93b57f00cc5ef27e87ed0b69e90c96b6f0757d7c1c64508",
+      "tree": "046d39a0f3453f69bf9b824f8b08fcf42bcb33a5",
+      "what": "five assertions for checks 111, 39, 83, 45 and 44"
+    },
+    "44_draft": {
+      "sha256": "f9263b13782eb54d5f904d45e17bf5df661b6ab4e00a2e9ecccd832ec909a2d8",
+      "state": "DRAFT, manual version 2.0.47, rebased as the last patch"
+    },
+    "tree_with_45": "70fd99dc3b48a2a486ff7d3dd46eb09b96f8cf9f",
+    "reviewer": "a7712e22ec5e7484e",
+    "left_open": "behavior_coverage.rs row wp1.embedded_model.os_lease_reclaim names a tool that does not prove the reclaim; correcting it changes a key. Three outdated code comments. Final list."
+  },
+  "host_lead_20261223_test_consent_expires": {
+    "recorded_at_utc": "2026-12-23T01:09:51.291831+00:00",
+    "found_by": "a672583dc5aa3fd19, confirmed by the host with a search for fixed dates",
+    "finding": "valid_until_utc is fixed at 2027-01-01T00:00:00Z in tests/model_lane_launch_surreal_tests.rs and tests/model_lane_launch_tests.rs:361. From that date, tests that launch with this consent fail although the product is right. No other fixed date of this kind was found in the backend.",
+    "ordered": "Patch 47, tests only: a time relative to the run."
+  },
+  "host_lead_20261223_failed_byok_launch_not_stored": {
+    "recorded_at_utc": "2026-12-23T01:09:51.291831+00:00",
+    "found_by": "a672583dc5aa3fd19, reading only; not run",
+    "finding": "A cloud launch over an own API key with single-lane consent whose factory fails is refused when its failed lane is stored, because ensure_cloud_target_binding compares the placeholder session id with the consent. A first launch then stores neither run nor lane, but a consent denial 'denied before provider call', although the consent was valid.",
+    "not_affected": [
+      "local models",
+      "official CLI",
+      "single-run consent"
+    ],
+    "origin": "ensure_cloud_target_binding and the placeholder id in model_lane.rs first appear in 34fb6f34.",
+    "decision": "Provisionally blocks MT-172 by the same rule as the ledger fault: AC1 durability and error protection. Independent check by af19d44964f4edc04; repair prepared meanwhile as patch 48."
   }
 }
