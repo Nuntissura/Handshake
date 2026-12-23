@@ -25336,10 +25336,7 @@ impl HandshakeApp {
                         }
                     });
                     ui.add_space(6.0);
-                    let plain = dialog
-                        .missing()
-                        .filter(|_| status == MODEL_SESSION_CHOOSE_STATUS)
-                        .map_or_else(|| Self::plain_model_session_status(&status), str::to_owned);
+                    let plain = self.plain_model_session_status(&status, Some(&dialog));
                     let status_response = ui.add(egui::Label::new(plain).wrap());
                     Self::name_launch_node(
                         ui.ctx(),
@@ -38377,7 +38374,7 @@ impl HandshakeApp {
         let Some(text) = self.model_session_launch_status.as_deref() else {
             return;
         };
-        let display_text = Self::compact_model_session_status(text);
+        let display_text = self.compact_model_session_status(text);
         let color = self.current_theme.palette().text_subtle;
         let response = ui
             .add(egui::Label::new(
@@ -38392,7 +38389,9 @@ impl HandshakeApp {
     }
 
     /// What is now true about the launch, in plain words. A text without a plain form comes back unchanged.
-    fn plain_model_session_status(text: &str) -> String {
+    /// `dialog` is the open launch window, if there is one.
+    fn plain_model_session_status(&self, text: &str, dialog: Option<&ModelSessionLaunchDialogState>) -> String {
+        let missing = dialog.and_then(ModelSessionLaunchDialogState::missing);
         let job_state = text
             .strip_prefix("Model session: /jobs job ")
             .and_then(|rest| rest.split_once("status="))
@@ -38410,13 +38409,20 @@ impl HandshakeApp {
                 "The job was created, but it stopped. You find it in the tab Jobs.",
             Some(_) => "The job was created. Its state is not known.",
             None if text == MODEL_SESSION_READY_STATUS => "Ready to launch.",
-            None if text == MODEL_SESSION_CHOOSE_STATUS => "Not everything is filled in yet.",
+            None if text == MODEL_SESSION_CHOOSE_STATUS => missing.unwrap_or("Not everything is filled in yet."),
             None if text.contains("POST /jobs pending") || text.contains("POST /jobs already pending") =>
                 "The job is being created.",
             None if text.contains("POST /jobs failed") =>
                 "It is not confirmed that the job was created. If you launch again, it can run twice.",
             None if text.contains("POST /jobs not issued") => "The job was not created. Nothing was started.",
-            None if text.contains("WorkspaceRootBound") => "The workspace folder is set. You can launch now.",
+            None if text.contains("WorkspaceRootBound") => {
+                let next = match missing {
+                    Some(missing) => missing,
+                    None if dialog.is_some() && !self.model_session_launch_pending => "You can launch now.",
+                    None => return "The workspace folder is set.".to_owned(),
+                };
+                return format!("The workspace folder is set. {next}");
+            }
             None if text.contains("recovery=FILE > Open Workspace") =>
                 "Choose the workspace folder first: FILE > Open Workspace…",
             None => text,
@@ -38424,8 +38430,8 @@ impl HandshakeApp {
         plain.to_owned()
     }
 
-    fn compact_model_session_status(text: &str) -> String {
-        let plain = Self::plain_model_session_status(text);
+    fn compact_model_session_status(&self, text: &str) -> String {
+        let plain = self.plain_model_session_status(text, self.model_session_launch_dialog.as_ref());
         if plain != text {
             return format!("Model session: {plain}");
         }

@@ -1010,19 +1010,24 @@ the dialog keeps the layout. A workspace or account change cancels the request. 
 their normal lifecycle before the reset applies. Models inspect layout.reset.dialog, then use \
 layout.reset.cancel or layout.reset.confirm and inspect the resulting panes again. A pane that says 'This \
 page has no content in this version yet.' has no function behind it.\n\n\
-When something waits for you, a line at the top of the window says how many things (waiting-items.count) and \
-shows one row for each; \"At least\" before the number means that not every request was looked at or could be \
-read. It appears only with an open workspace, and Handshake looks again every 30 seconds. A job that was \
-interrupted has \"Start again\" (waiting-items.job.<job id>.start-again); what it had already done may be done \
-a second time. \"Not now\" (waiting-items.job.<job id>.not-now) sets the job aside: it no longer counts and \
-stands under \"Stopped\" in the tab Jobs, where it can still be started again. This is forgotten when \
-Handshake closes or you sign in again. When something has only stopped, the line says so \
-(waiting-items.stopped) until you have seen it in the tab Jobs. Work that waits in Operator Chat has \"Look \
-at the work\" (waiting-items.work.<execution id>.<stage id>.open), which opens it there. \"Show in the tab \
-Jobs\" (waiting-items.show-jobs) opens the tab Jobs. It shows the same rows, or \"Nothing waits for you.\", and \
-below them \"Stopped\": jobs that you set aside, and jobs and work that cannot be continued from this window, \
-each with the reason. After \"Start again\" the row says the state of the job that was read; \"Close\" removes \
-the row. Ids and codes are under \"Details\" of each row.\n\n\
+When something waits for you or has stopped, one line stands at the top of the window. It appears only with \
+an open workspace, and Handshake looks again every 30 seconds. It says how many things wait for you \
+(waiting-items.count); \"At least\" before the number means that not every request was looked at or could be \
+read. It also says how many things have stopped (waiting-items.stopped) until you have opened the tab Jobs, \
+and \"Not everything that waits could be read.\" when that is so. \"Show all in the tab Jobs\" \
+(waiting-items.show-jobs) opens the tab. There is one row for each thing, or \"Nothing waits for you.\". \
+\"Start again\" (jobs-pane.<pane id>.job.<job id>.start-again) stands only at an interrupted terminal command, \
+model session or media download, and the row says what it runs; what it had already done may be done a \
+second time. If no answer to \"Start again\" came, the row says that it is not known yet whether it started; \
+wait until it was read again, about 30 seconds later, before you start anything a second time. Until then \
+the row has neither \"Start again\" nor \"Close\". \"Not now\" (jobs-pane.<pane id>.job.<job id>.not-now) sets the \
+job aside: it no longer counts and stands under \"Stopped\", where it can still be started again. This is \
+forgotten when Handshake closes or you sign in again. \"Close\" (jobs-pane.<pane id>.job.<job id>.close) \
+removes the row that tells the result of a start. Work that waits in Operator Chat has \"Look at the work\" \
+(jobs-pane.<pane id>.work.<execution id>.<stage id>.open), which opens it there. Under \"Stopped\" stand the \
+jobs that you set aside, and jobs and work that cannot be continued from this window, each with the reason. \
+Ids and codes are under \"Details\" of each row; there a media download that signs in also says that it uses a \
+stored sign-in for the site.\n\n\
 Operator Chat shows at the top the work that waits for an answer, one card at a time \
 (operator-chat.waiting). A card shows which model made the work, what was asked and the work itself. The \
 card never changes to other work by itself. After an answer, or when the work is gone or has changed, one \
@@ -1037,12 +1042,12 @@ be checked, one point in each line (operator-chat.waiting.criteria), and choose 
 (operator-chat.waiting.review). After a review the card says what the validator recommends, with the summary \
 and the findings. If the validator does not accept the work, the run ends. If it is not known whether an \
 answer arrived, \"Send again\" (operator-chat.waiting.send-again) sends exactly the same one; after a review \
-without a clear end only this button is there, no new review. \"Refuse and end this run\" \
-(operator-chat.waiting.refuse) asks once more before it ends the run. When a run is ended, its work can no \
-longer be read here. \"Copy the text\" (operator-chat.waiting.copy) stands beside that question, and on work \
-that was stopped by a restart or an interruption. Such work stands under \"Stopped, cannot go on here\" \
-(operator-chat.waiting.stopped); it can be read, copied and ended, but not approved or reviewed. Ask again \
-to get new work. \"Earlier chats and runs\" (operator-chat.earlier) lists work from before this sign-in; \
+without a clear end you can only send it again or end the run; no new review can be started. \"Refuse and end \
+this run\" (operator-chat.waiting.refuse) asks once more before it ends the run. When a run is ended, its \
+work can no longer be read here. \"Copy the text\" (operator-chat.waiting.copy) stands beside that question, \
+and on work that was stopped by a restart or an interruption. Such work stands under \"Stopped, cannot go on \
+here\" (operator-chat.waiting.stopped); it can be read, copied and ended, but not approved or reviewed. Ask \
+again to get new work. \"Earlier chats and runs\" (operator-chat.earlier) lists work from before this sign-in; \
 \"Read\" shows the stored text of a chat. The routing request in JSON and its actions are under \"Details\" \
 (operator-chat.details)."
         .to_owned()
