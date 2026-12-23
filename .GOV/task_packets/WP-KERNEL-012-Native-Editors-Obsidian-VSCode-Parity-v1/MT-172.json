@@ -45370,5 +45370,20 @@
       "content": "Mount model_lane_cloud_consent_scope_surreal_tests in an executable that is built anyway, so that its own target is not built in f; estimated gain 0.7 GB in f. Mount lines only, the test file unchanged, no test lost.",
       "reviewer": "a7712e22ec5e7484e"
     }
+  },
+  "host_lead_20261223_patch_56_authority_review": {
+    "recorded_at_utc": "2026-12-23T02:14:54.108173+00:00",
+    "refines": "host_lead_20261223_patch_56_received",
+    "reviewer": "af19d44964f4edc04, source reading only",
+    "verdict": "GO on authority and isolation; the lifecycle review by a6b0cac3c7533c6be is still open, so no commit yet",
+    "ground": "The read has no caller login; process_uuid and all five scope fields in its WHERE clause are the barrier, with the scope fixed when the coordinator was built. It replaces only the missing STOP acknowledgement after teardown has succeeded.",
+    "precision": "Left out are cleanups with a revocation intent. An ordinary cleanup already under way when consent is revoked may use the new path and does not count as proof that the provider was cancelled.",
+    "notes": [
+      "The foreign scope test varies only session_uuid; one case per field is wanted.",
+      "The comment is wrong for an undecided lane save: no receipt is then written and the cleanup goes on, so the evidence can be lost.",
+      "After sign-out the read is refused and the slot stays occupied.",
+      "A stored STOP without exit code never counts as closed; GenieX writes its session STOP so."
+    ],
+    "decision": "Comment, and the scope test per field, are corrected together with whatever the lifecycle review asks for."
   }
 }
