@@ -51672,5 +51672,121 @@
       "no test for two passes at once, nor for the real adapters; the state stopping of Podman needs a run"
     ],
     "older_observation": "a row made pending by a store of 98efa4d0 has no metadata.reclaim_pending_stop and would not be claimed today. By the recorded finding, stores of that build are refused as UNSUPPORTED_LINEAGE, so it is not reached; it belongs to the open point on those stores in the final list."
+  },
+  "host_lead_20261223_patches_received_thirtieth_round": {
+    "recorded_at_utc": "2026-12-23T06:09:10.013663+00:00",
+    "112c-v2": {
+      "author": "ad1ca30f2ac10807d",
+      "sha256": "08173fd54f4c7b03213ac162fb0a6068c6b7a10ec95472559e37040772faf577",
+      "difference": "112c-to-112c-v2.diff ad05ecec8a071d203a7e9506889f6ecea08cae3fdde472801f8e6f601f605139",
+      "open": "af19d44964f4edc04 and a6b0cac3c7533c6be, only the difference"
+    },
+    "128b": {
+      "author": "aae5c5a0251ecda21",
+      "sha256": "a571557680722469de360862785eb88bca4724d8f5c18fad77ae412795c78dad",
+      "open": "a2539380c15b9591e and a6b0cac3c7533c6be"
+    },
+    "130-v2": {
+      "author": "ad1ca30f2ac10807d",
+      "sha256": "0c1f552dc27d2cc24cb2f52929d0b0f1f1fedcd81d3988667a5794497ba8d51a",
+      "replaces": "130",
+      "GO": [
+        "a7712e22ec5e7484e",
+        "a2539380c15b9591e"
+      ],
+      "state": "complete"
+    },
+    "134": {
+      "author": "abdb3223ddf00424f",
+      "sha256": "b39b5033a37cce552653eb875328d8d0cf6cb818dd54c776783dd10d089ff560",
+      "open": "af19d44964f4edc04 and a6b0cac3c7533c6be",
+      "limits": [
+        "a START that the store holds and the coordinator does not know stays open until the reclaim passes take it",
+        "when the reclaimer writes the STOP after a failed teardown, it has no respawn_storm_capped",
+        "a repeated end event is shown again in the console",
+        "the teardown of a refused session waits a fixed 5 seconds"
+      ]
+    },
+    "139": {
+      "author": "a672583dc5aa3fd19",
+      "sha256": "082b1a392101e59a4cf2e9a48df7539f4a9bd52e4d9cae106e55906134092d2e",
+      "open": "its reviewers and patch 139b"
+    },
+    "checked_by_host_lead": "hashes; the whole stack with 126b, 128b, 130-v2, 112c-v2, 123b, 134 and 139 applies, tree d58fea5363491200cd56f14988d17f9f1a9caf92, restore script EQUAL. Nothing compiled, nothing run."
+  },
+  "host_lead_20261223_reviews_twenty_ninth_round": {
+    "recorded_at_utc": "2026-12-23T06:09:10.013663+00:00",
+    "basis": "source reading only",
+    "af19d44964f4edc04 ACCEPT": [
+      "124c-v2",
+      "124d-v2",
+      "124e",
+      "112a-v3 (difference)",
+      "112b-v2 (difference)",
+      "112c",
+      "127-v2 (difference)",
+      "133",
+      "123b"
+    ],
+    "a7712e22ec5e7484e GO": [
+      "132",
+      "130-v2"
+    ],
+    "complete_with_two_reviewers": [
+      "132",
+      "133",
+      "124c with 124c-v2",
+      "124d with 124d-v2",
+      "124e",
+      "112a-v3",
+      "112b-v2",
+      "130-v2"
+    ],
+    "reported_not_yet_seen": "a672583dc5aa3fd19 says that 123b also has the GO of a6b0cac3c7533c6be; it counts when that reviewer tells the host lead",
+    "small_changes_ordered": [
+      "124f: log the exit code and reason of a real failure that coincides with a cancel",
+      "127b: log a failed end of the watcher after a failed registration, and limit the repeated error line of the staleness loop",
+      "138: name CLAUDE_CONFIG_DIR and GEMINI_CLI_HOME"
+    ],
+    "limits": [
+      "133: whether wslpath accepts canonical paths on the third route is not verified; to be seen in the WSL run",
+      "130-v2: a row that DuckDB refuses because of its content counts as recorder down and holds back later events of that login; no producer known",
+      "130-v2: an event refused for good is missing in the Flight Recorder while the backend ends with success; the signs are the error log and the stored row"
+    ]
+  },
+  "host_lead_20261223_failed_workspace_creation_blocks_shutdown": {
+    "recorded_at_utc": "2026-12-23T06:09:10.013663+00:00",
+    "found_by": "a7712e22ec5e7484e; the host lead read the places, nothing run",
+    "fault": "a refused creation of a workspace stays in transaction_settlements; at shutdown FirstOwnerWorkspaceCreationOperation::drain calls workspace(), which turns every finished error into TransactionSettlementPending, also a clean rollback. The drain of member sessions then fails and the backend reports its retirement as unproven.",
+    "origin": "fb5624af, 2026-10-22, after 34fb6f34. The file belongs to MT-173 in the source map; the host lead found no text on this drain in MT-173 and MT-174.",
+    "decision": "blocks by rule 1. Repaired in MT-172 as patch 141 by a672583dc5aa3fd19.",
+    "path_exception": "storage/surreal/workspaces.rs, only the drain of FirstOwnerWorkspaceCreationOperation and its tests; goes into the Operator list and to the final validator by name",
+    "rule": "a finished failure counts as settled only when its rollback is proven; an unknown commit or cancel, an open settlement and a failed worker keep failing the shutdown. What a caller of workspace() gets stays unchanged.",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "af19d44964f4edc04"
+    ]
+  },
+  "host_lead_20261223_decisions_128b_139": {
+    "recorded_at_utc": "2026-12-23T06:09:10.013663+00:00",
+    "128b_replayed_capture": "accepted: an event that a replay writes again has no owner and stays hidden, also from the person who captured; limit",
+    "128b_refused_loom_events": "eight Loom events were refused by the check of their type at 98efa4d0 and before 34fb6f34 too, the preview included; open condition, no loss",
+    "128b_test_exception": "src/frontend/handshake_native/tests/test_ckc_embed.rs, WorkspaceBackendCleanup::cleanup: the read of the list records its own audit before it answers, so the list after a deletion is not empty. The assertion gets the filter that test_stage_interop.rs already has: only rows of the type capability_action whose policy_decision_id begins with workspace-delete: or native-fr-capability: are left out, every other row stays a fault. No other line of that file. Exception for the path, named to the final validator and in the Operator list.",
+    "139_limit_1": "not accepted: a dropped pass may still have a write with the database, and the 30 seconds of 98efa4d0 protected that. A claim of this start that was dropped stays protected for its old time; only claims of an earlier start are taken over at once.",
+    "139_limit_2": "yes, repaired: the recovery_failed checkpoint gets a fixed id, so that a repeat stores no second one. At 98efa4d0 one transaction prevented it by the report of the author. Patch 139b holds both."
+  },
+  "host_lead_20261223_probe_13_v3_release": {
+    "recorded_at_utc": "2026-12-23T06:09:10.013663+00:00",
+    "decision": "RELEASED, one compile and one run, only after a written GO of the reader ac958711ea80ac78b for exactly this hash, once slots c and d are free and no other probe or build runs",
+    "source": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/proposed-13-v3/main-13-v3.rs, copied unchanged to r52/engine-probe/released/main-13-v3.rs",
+    "sha256": "4c53ee34dc0b703fa54bd3cdaee2d1eb4d2e7fda6622de951df927456c5d715f",
+    "script_sha256": "2441211f4d886d36bb9eba023749e6669ad214fa0fc45328bdc139c4aa7df169",
+    "author": "a668e1b86ce6575e9",
+    "run_by": "a668e1b86ce6575e9",
+    "command": "python -B r52/engine-probe/probe.py run r52/engine-probe/released/main-13-v3.rs 4c53ee34dc0b703fa54bd3cdaee2d1eb4d2e7fda6622de951df927456c5d715f <scratchpad>/engine-probe/out-13, with full paths",
+    "checked_by_host_lead": "hashes; only the engine in memory, no access to files or network found",
+    "expected": "157 lines SAME, none DIFFERENT, none PROVES NOTHING",
+    "rule": "No retry. A DIFFERENT, PROVES NOTHING or NO_RESULT line goes to the host lead before anyone changes an expected value.",
+    "limits": "in-memory engine, no product proof"
   }
 }
