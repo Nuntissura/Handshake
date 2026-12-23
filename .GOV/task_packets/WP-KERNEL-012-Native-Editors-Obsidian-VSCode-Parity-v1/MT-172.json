@@ -60471,5 +60471,51 @@
     "expected": "SAME 1794 DIFFERENT 0 PROVES NOTHING 0",
     "checker": "aae5c5a0251ecda21",
     "released": false
+  },
+  "host_lead_20261223_search_hits_not_stored": {
+    "recorded_at_utc": "2026-12-23T11:18:22.007808+00:00",
+    "status": "BLOCKER, cause likely and not yet proven",
+    "seen": "probe 15b: a signed-in search is recorded, its hits are not, the same search again in the same login is refused as inconsistent",
+    "likely_cause": "loom_search_schema.surql line 64 reads ordered_hits[ordinal] behind a record link, where the engine knows no current row",
+    "found_by": "a668e1b86ce6575e9",
+    "checked_by_host_lead": "the rule has the form 22 times since 34fb6f34; at 98efa4d0 the table had PERMISSIONS NONE; api/workspaces.rs 4090 expects at least one stored result",
+    "order_243": "a2539380c15b9591e, before the end of the schema part of release 17",
+    "proof": "probe 15c by ac958711ea80ac78b, then the product tests",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "abdb3223ddf00424f"
+    ],
+    "consequence": "the end tree 9b3fec7f and all later trees of release 17 change; the read-ahead of the texts needs only the difference"
+  },
+  "host_lead_20261223_decision_table_received": {
+    "recorded_at_utc": "2026-12-23T11:18:22.007808+00:00",
+    "file": "r52/closeout-drafts/host-lead-decisions.tsv",
+    "sha256": "533834d2c0b8801479bef225962d17e27a1f4e0abc2a8ac360721232ae66a654",
+    "by": "a37e1919321a7c901",
+    "owners_proposed_not_accepted": {
+      "482": "MT-153",
+      "529, 530": "MT-141",
+      "39": "WP-1 MT-005",
+      "43": "WP-1 MT-007",
+      "67": "WP-1 MT-017"
+    },
+    "UNASSIGNED_rows": [
+      31,
+      32,
+      35,
+      40,
+      42,
+      477,
+      505,
+      506,
+      542,
+      556,
+      558,
+      564,
+      567,
+      579,
+      585
+    ],
+    "being_checked": "cancel_routing_execution only logs a failed session clean-up, 98efa4d0 returned an error"
   }
 }
