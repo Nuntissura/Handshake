@@ -64779,5 +64779,16 @@
     "recorded_at_utc": "2026-12-23T13:58:18.543210+00:00",
     "by": "a6b0cac3c7533c6be",
     "state": "up to 06c137edafbcfc382a4d68cb301f86579fecd670 77 files outside the lists and 0 changes without a record; a new draft follows on the final head"
+  },
+  "host_lead_20261223_core_check_7_renewal_released": {
+    "recorded_at_utc": "2026-12-23T13:58:37.105238+00:00",
+    "release": "the renewal of r52/app-clone by a668e1b86ce6575e9, once, after probe 25, with nothing else running, and only after ad1ca30f2ac10807d has no finding left on the three scripts",
+    "from": "c2 head e2a733c572bcbff740e93bc84bc9a34ac0a94272, tree 8fab9d41ef3348a9eaa95557e024717ad8eaae1d",
+    "list": "5c8f759ac4e44ea2b3ef15a52fb26ae543f9a8746ff149b947ce831bbc220ca2, 46 patches",
+    "end_tree": "4bef4802010a187d31a38cac8b894d330575bfc8",
+    "renew_clone_sh": "641d5e1e8882b5e9ab01cffaf579d1b312371494d9f1e4d15fd29a01a558961a",
+    "core_check_py": "92f27689aaf20b66b1900003bf033383d7be87b6923b345758e5e0408c543be6",
+    "start_sh": "469f29b56923a920f843b3ba8f8f6449b5d3d74deb3f18541084f2f41f699d5f",
+    "the_check_itself": "NOT released; gets a record of its own with the commit of the renewed clone"
   }
 }
