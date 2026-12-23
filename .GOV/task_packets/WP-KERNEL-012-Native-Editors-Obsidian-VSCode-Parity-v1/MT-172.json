@@ -46072,5 +46072,14 @@
     "covered_and_AC1": "line 90 selection route, auth",
     "tests_ordered": "With 59b and 59c by aae5c5a0251ecda21.",
     "reduced_check": "line 67: a wrong manual count alone is neither reported nor healed; only the store owner can cause it. Limit."
+  },
+  "host_lead_20261223_draft_10_decisions": {
+    "recorded_at_utc": "2026-12-23T02:41:11.620393+00:00",
+    "from": "a668e1b86ce6575e9",
+    "draft": "315 steps, 1725 tests, 22 targets; not simulated, reviewed or frozen; open until all patches are in.",
+    "crdt_mount": "YES in principle: mapping rows C2, C7, C16 and C20 name tests that no program of this round holds. Patch 68 by af7b957f013b5deab mounts knowledge_crdt_concurrency_tests, _proof_tests and _proposal_tests into a program that is built anyway. If one of them cannot be mounted without a change to its assertions, its rows stay listed as unproven.",
+    "c25": "A test that prints SKIP and passes without a store is no proof; not planned as proof.",
+    "mt154": "NOT mounted. POST /jobs/:id/resume and /jobs/:id/cloud_escalation/consent belong to MT-158 and MT-159, last verdicts FAIL_V4. Listed as unproven in this round and shown to the final validator with commit 15415cd6.",
+    "space_f": "Stage f is frozen only at a measured 208.0 GB or less. The proposed 208.7 rests on estimates; decided again after the measured growth of stages a to e."
   }
 }
